@@ -74,17 +74,18 @@
   "Summary": {
     "Dolphin": {
       "Profiles": 9,
-      "guided": 2,
+      "guided": 1,
       "needs-own-archive": 1,
-      "register-only": 6
+      "register-only": 6,
+      "tpm-applies-patch": 1
     },
     "ElfLdr2": {
       "Profiles": 101,
-      "guided": 38,
+      "guided": 37,
       "needs-own-archive": 10,
       "not-supported": 1,
       "register-only": 16,
-      "tpm-applies-patch": 9,
+      "tpm-applies-patch": 10,
       "tpm-warns": 27
     },
     "Lindbergh": {
@@ -134,11 +135,11 @@
     },
     "TeknoParrot": {
       "Profiles": 324,
-      "guided": 129,
+      "guided": 127,
       "needs-own-archive": 35,
       "not-supported": 3,
       "register-only": 79,
-      "tpm-applies-patch": 51,
+      "tpm-applies-patch": 53,
       "tpm-warns": 27
     },
     "Unspecified": {
@@ -803,12 +804,15 @@
       "Profile": "BlockKing",
       "Game": "Block King Ball Shooter",
       "Loader": "TeknoParrot",
-      "Disposition": "guided",
-      "Also": [],
+      "Disposition": "tpm-applies-patch",
+      "Also": [
+        "guided"
+      ],
       "Signals": [
+        "recipe",
         "notes"
       ],
-      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+      "Reason": "A reviewed patch is in the required patch catalog (1 recipe); TPM applies it only on an exact match, with a backup and a receipt."
     },
     {
       "Profile": "BorderBreakScramble",
@@ -1553,7 +1557,7 @@
         "recipe",
         "notes"
       ],
-      "Reason": "A reviewed patch is in the required patch catalog (1 recipe); TPM applies it only on an exact match, with a backup and a receipt."
+      "Reason": "A reviewed patch is in the required patch catalog (2 recipes); TPM applies it only on an exact match, with a backup and a receipt."
     },
     {
       "Profile": "Drakons",
@@ -2762,12 +2766,15 @@
       "Profile": "HOTDEX",
       "Game": "The House of the Dead EX",
       "Loader": "ElfLdr2",
-      "Disposition": "guided",
-      "Also": [],
+      "Disposition": "tpm-applies-patch",
+      "Also": [
+        "guided"
+      ],
       "Signals": [
+        "recipe",
         "notes"
       ],
-      "Reason": "Needs files from your own copy of the game. Game Notes shows the steps. TPM never downloads them."
+      "Reason": "A reviewed patch is in the required patch catalog (1 recipe); TPM applies it only on an exact match, with a backup and a receipt."
     },
     {
       "Profile": "HOTDSD",
@@ -6219,12 +6226,15 @@
       "Profile": "tatsuvscap",
       "Game": "Tatsunoko vs. Capcom",
       "Loader": "Dolphin",
-      "Disposition": "guided",
-      "Also": [],
+      "Disposition": "tpm-applies-patch",
+      "Also": [
+        "guided"
+      ],
       "Signals": [
+        "recipe",
         "notes"
       ],
-      "Reason": "Needs files from your own copy of the game. Game Notes shows the steps. TPM never downloads them."
+      "Reason": "A reviewed patch is in the required patch catalog (1 recipe); TPM applies it only on an exact match, with a backup and a receipt."
     },
     {
       "Profile": "TC5",

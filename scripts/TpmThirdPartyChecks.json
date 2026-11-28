@@ -19,9 +19,9 @@
       "Need": "A game.exe made for the JConfig loader (optional)",
       "CanCheck": false,
       "Checks": [],
-      "Message": "Only if you want the JConfig setup: use the JConfig game.exe from your own copy of the game. The modified game.exe is inside a ZIP that TeknoParrot Manager cannot open, so there is no automatic setup for it. TeknoParrot Manager cannot tell which game.exe you have and never replaces it.",
+      "Message": "Only if you want the JConfig setup. TeknoParrot Manager can replace game.exe for you from the ZIP \"GekiToDensetsu (Block King Ball Shooter)(JConfig).zip\" in your patch folder, but only when your game.exe is the exact original. It saves a copy first and Undo puts it back. It never runs JConfigBC.exe and never downloads anything. The game may not start on some PCs.",
       "GuideLink": "",
-      "Details": "Guide gives only checksums: clean game.exe CRC32 D81EDC9D, JConfig game.exe CRC32 1E882C69. The modified game.exe has a SHA-256 that starts 5F232417 and sits inside a ZIP that .NET cannot open, so TPM cannot read it and writes no recipe. TPM does not check CRC32 values. The guide also says the game may not start on some PCs."
+      "Details": "Guide: clean game.exe CRC32 D81EDC9D, JConfig game.exe CRC32 1E882C69. Measured: the clean game.exe has a SHA-256 that starts 787EEE74, the JConfig game.exe in the patch ZIP starts 5F232417, both 3,454,976 bytes. That is a recipe now. The ZIP also holds JConfigBC.exe (a setup tool that TPM never runs), JVSEmuBC.dll and a README; the README does not say the DLL is needed, so TPM copies only game.exe. The guide also says the game may not start on some PCs."
     },
     {
       "Profile": "Castlevania",
@@ -62,9 +62,9 @@
           "Description": "ddraw.dll (DDrawCompat) is missing from the game folder. Get it yourself and put it in the game folder."
         }
       ],
-      "Message": "TeknoParrot Manager checks that Game_liong.exe and ddraw.dll are in the game folder. If one is missing, get it yourself from your own copy or from the DDrawCompat project, and put it in the game folder. TeknoParrot Manager can replace iDmacDrv32.dll for you from your own Dragon Dance.rar (7-Zip is needed), but there is no automatic setup for Game_liong.exe, because no source for the changed Game_liong.exe was found. TeknoParrot Manager never downloads anything.",
+      "Message": "TeknoParrot Manager checks that Game_liong.exe and ddraw.dll are in the game folder. If one is missing, get it yourself from your own copy or from the DDrawCompat project, and put it in the game folder. TeknoParrot Manager can replace iDmacDrv32.dll for you from your own Dragon Dance.rar (7-Zip is needed). It can also put ddraw.dll in from your own DDrawCompat-v0.7.2.zip; it then renames the other DLL files in the game folder by adding .tpm-off, deletes nothing, and Undo renames them back. There is no automatic setup for Game_liong.exe, because no source for the changed Game_liong.exe was found. TeknoParrot Manager never downloads anything.",
       "GuideLink": "",
-      "Details": "Guide: new exe CRC32 B2836DB7; the game now uses DDrawCompat as a fix. The source of the modified Game_liong.exe was not found (a CRC of B2836DB7 was not found in any patch file), so TPM writes no exe recipe. The iDmacDrv32.dll in Dragon Dance.rar is a recipe. TPM checks only that the files exist, not their contents. Neither file is in the DAT files."
+      "Details": "Guide: new exe CRC32 B2836DB7; the game now uses DDrawCompat as a fix. The source of the modified Game_liong.exe was not found (a CRC of B2836DB7 was not found in any patch file), so TPM writes no exe recipe. The iDmacDrv32.dll in Dragon Dance.rar and the ddraw.dll in DDrawCompat-v0.7.2.zip are recipes; the ddraw.dll recipe also renames the other DLL files aside. TPM checks only that the files exist, not their contents. Neither file is in the DAT files."
     },
     {
       "Profile": "FarCryParadiseLost",

@@ -2,7 +2,7 @@
 
 ![TeknoParrot Manager](banner.png)
 
-TeknoParrot Manager sets up your extracted TeknoParrot games for you. It registers them, sets up their controls from your controller layout, and keeps your library tidy. It backs up your game settings before it changes them. Every game profile in your TeknoParrot is supported, including the ten extra emulator types (Tekno3DO, TeknoCoJag, TeknoEagle, TeknoFL, TeknoG3D, TeknoGRE, TeknoPNet, TeknoPsikyo, TeknoTZ and TeknoVP). Checked with TeknoParrot 1.0.0.2339 (2,572 profiles).
+TeknoParrot Manager sets up your extracted TeknoParrot games for you. It registers them, sets up their controls from your controller layout, and keeps your library tidy. It backs up your game settings before it changes them. Every game profile in your TeknoParrot is supported, including the ten extra emulator types (Tekno3DO, TeknoCoJag, TeknoEagle, TeknoFL, TeknoG3D, TeknoGRE, TeknoPNet, TeknoPsikyo, TeknoTZ and TeknoVP). Checked with TeknoParrot 1.0.0.2343 (2,594 profiles).
 
 It is made for beginners and is also useful if you already know TeknoParrot. It hides complexity, not detail: repeatable bulk steps save manual work, and Details and the log show what was done.
 
@@ -17,7 +17,7 @@ Test one game after each run before you trust the rest.
 
 1. Read [[Quick Start]]. It takes a few minutes.
 2. Run `TeknoParrotUi.exe` once so it downloads its game profiles.
-3. Run TeknoParrot Manager and choose **AutoSync** (games are ZIP files) or **Register only** (games are already extracted). It first asks `P`, `R` or `B`. `P` (Preview, the default) only shows what would change and registers nothing, so press **`R`** (Run now) to really set up your games.
+3. Run TeknoParrot Manager and choose **AutoSync** (games are ZIP files) or **Register only** (games are already extracted). It first asks `P`, `R` or `B`. Press `P` (Preview, the default) first. It only shows what would change and registers nothing. If the preview looks right, run it again and press `R` (Run now) to really set up your games.
 4. Open TeknoParrotUI. Your games are there (if you pressed `R`).
 5. Run TeknoParrot Manager again and choose **Controls**. Pick your controller layout (Xbox, PlayStation, Nintendo or arcade stick). It sets up your games with that layout.
 6. Test one game before you trust the rest.

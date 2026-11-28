@@ -74,7 +74,7 @@ If the file is not found, you see `ReShade 64-bit DLL not found.` with three cho
 - `B` -- browse for a file you already have
 - `N` -- skip
 
-The automatic download is checked before use: the installer must carry the trusted ReShade signature, or it is refused. A file you supply yourself is checked the same way. When a newer ReShade is out, setup offers to update it (`Y` or `N`).
+The automatic download is checked before use: the installer must carry the trusted ReShade signature, or it is refused. A file you supply yourself is also checked, but only as a warning: a missing or invalid signature is shown with a plain explanation and does not block the install. When a newer ReShade is out, setup offers to update it (`Y` or `N`).
 
 <details>
 <summary>Details: what goes into a game folder</summary>

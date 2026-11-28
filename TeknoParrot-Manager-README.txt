@@ -798,8 +798,8 @@
     TPFIX.ini, or choose the first-launch TeknoParrot.dll path.
     Compatibility and gameplay remain separate checks.
 
-  - Required game patches. Option 13 contains 132 exact-build recipes
-    across 79 exact ProfileId/build/executable identities (62 game
+  - Required game patches. Option 13 contains 137 exact-build recipes
+    across 83 exact ProfileId/build/executable identities (66 game
     profiles).
 
     The list started with 58 earlier recipes and has grown since. Later
@@ -1524,8 +1524,8 @@
   changed after TeknoParrot Manager's own change is left as it is.
 
   Mode 6, turning off TeknoParrot's own CRT look. This question is only
-  asked in an interactive run. An unattended run always keeps TeknoParrot's
-  setting. Removing ReShade later does not turn TeknoParrot's own CRT look
+  asked in an interactive run. Unattended mode never sets up ReShade, so it
+  never changes TeknoParrot's setting. Removing ReShade later does not turn TeknoParrot's own CRT look
   back on.
 
   Mode 7, dgVoodoo2. It deploys dgVoodoo2 compatibility DLLs. It
@@ -1749,8 +1749,8 @@
     The technical details behind D are: patch names, exact reason, result
     codes, and the folder with your undo copy. They are also in the log.
 
-  Option 13 has 132 exact-build recipes across 79 exact
-  ProfileId/build/executable identities (62 game profiles).
+  Option 13 has 137 exact-build recipes across 83 exact
+  ProfileId/build/executable identities (66 game profiles).
 
   The list started with 58 earlier recipes and has grown since. Later
   additions include absent-only Main restores: MaiMai GreeN
@@ -2226,8 +2226,8 @@
   first choice.
 
   A profile-backup folder or copy failure stops real AutoSync before
-  extraction. There is no "continue anyway" override, including in
-  unattended runs.
+  extraction. There is no "continue anyway" override. Unattended mode
+  cannot run AutoSync at all.
 
   For an interrupted extraction, TeknoParrot Manager preserves
   incomplete-operation evidence and reports ACTION REQUIRED. Review the
@@ -2311,7 +2311,7 @@
   EVERY TEKNOPARROT GAME
 
   TPM is checked against every game setup file in TeknoParrot
-  1.0.0.2334 (2,544 of them), and against the Eggman game list (a community
+  1.0.0.2343 (2,594 of them), and against the Eggman game list (a community
   list of game names) and guide. docs\GAME-SUPPORT.md lists every game
   and what TPM does for it. These cases work with no extra steps:
 
@@ -2336,7 +2336,7 @@
 
   Games that use more than one ZIP. A game set has a child game that uses
   a parent ZIP. A child game is never registered only because its parent
-  ZIP is present, unless the Eggman list names that parent ZIP. A
+  ZIP is present, unless the Eggman list names that parent ZIP.
   An arcade game that uses the TeknoS11 loader (System 10, System 11, System 12, Sony ZN, Konami 573, Taito G-NET and similar boards) that names two ZIPs (child and parent)
   is registered only when both are in the same folder. If a game needs a
   disc image (*.chd), it is chosen for you when there is exactly one. With
@@ -2525,9 +2525,9 @@
 
   AutoSync and Register only use the same layout. Their last step,
   Controller Layout, sets up your games with the layout you chose. Preview
-  shows only what would change. An unattended AutoSync run applies your
-  saved layout after a backup, or skips if there is none. The -Unattended
-  switch alone runs only the read-only Library Health Check.
+  shows only what would change. The -Unattended switch alone runs only the
+  read-only Library Health Check. It does not run AutoSync or set up
+  controls.
 
   Everything is reported, so you can see exactly what changed.
 
@@ -2641,7 +2641,7 @@
       ("Your cabinet has no button 3" is shown on that row), and which
       device the game needs (trackball, spinner, wheel and pedals, light
       gun) that you said you do not have. If you have no wheel but have
-      a gamepad, or no light gun but have a trackball or an
+      a gamepad, or no light gun but have a trackball or a
       gamepad, it says that can stand in. If you never told
       TPM, it says it does not know instead of guessing. This only
       compares: it sets up nothing and changes no game file. The same
@@ -3375,7 +3375,8 @@
 
     TeknoParrot Manager detects the correct name automatically by scanning
     the game's executable. For BudgieLoader games it always uses
-    opengl32.dll regardless of what the scan finds. For OpenParrot games the
+    opengl32.dll. A BudgieLoader game whose program file is a Linux-style
+    file is skipped for now and gets no ReShade file. For OpenParrot games the
     DLL is placed in an openparrot subfolder rather than the game root.
 
   HOW TO SET IT UP
@@ -5401,8 +5402,8 @@
 
     Method 1 -- controls file (easiest after your first run):
 
-      After any run, TeknoParrot Manager writes a file called
-      TeknoParrot-Manager-controls.txt in
+      After every real run (not a preview), TeknoParrot Manager writes a file
+      called TeknoParrot-Manager-controls.txt in
       <TeknoParrotRoot>\TeknoParrotManager\Reports\.
 
       Open it. Every registered game is listed with its profile code. Copy
@@ -5660,7 +5661,7 @@
   At the end of every run, the script prints an ACTION REQUIRED section. It
   lists everything that needs your attention.
 
-  It has up to twelve parts. A part with nothing in it is left out.
+  It has up to eleven parts. A part with nothing in it is left out.
 
   Here is what each part means, in plain words:
 
@@ -5989,8 +5990,8 @@
   Without saved settings it exits with: ERROR: Unattended mode requires
   saved settings.
 
-  An unattended run always keeps TeknoParrot's own screen settings (it does
-  not offer to turn off TeknoParrot's own CRT effect).
+  Unattended mode never sets up ReShade, so it never asks about or changes
+  TeknoParrot's own CRT effect.
 
 
 -------------------------------------------------------------------------------

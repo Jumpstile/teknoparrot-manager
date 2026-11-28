@@ -1,4 +1,4 @@
-$script:TpmRequiredPatchCatalogSha256 = '671953A7CB0A41E287D4D94BA782826E804E8DFDB1A168B1B97AE07161DFE2EE'
+$script:TpmRequiredPatchCatalogSha256 = '23551DC67FFF91F8086CC6FFBBEBE442FBE968EF192776210FF6891F409CF47E'
 # Largest single patch file the engine will stage, back up or replace (512 MiB). Files are always streamed and hashed in 64 KiB blocks, never read whole into memory.
 $script:TpmPatchMaxBytes = 536870912
 # Largest receipt.json any reader accepts (256 KiB). One limit for every reader, so a long receipt is never skipped by one and read by another.
@@ -21,16 +21,23 @@ function Get-TpmRegisteredPatchContext {
     $settings.DtdProcessing=[Xml.DtdProcessing]::Prohibit;$settings.XmlResolver=$null;$settings.MaxCharactersInDocument=4194304
     $reader=[Xml.XmlReader]::Create($registeredProfile,$settings);$doc=New-Object Xml.XmlDocument;$doc.XmlResolver=$null
     try{$doc.Load($reader)}finally{$reader.Dispose()}
-    $gameNodes=@($doc.SelectNodes('/GameProfile/GamePath'))
-    if($gameNodes.Count -ne 1){throw 'One registered GamePath is required.'}
-    $gamePath=[string]$gameNodes[0].InnerText
-    if ([string]::IsNullOrWhiteSpace($gamePath) -or -not [IO.Path]::IsPathRooted($gamePath)) { throw 'The registered game executable is unavailable.' }
-    $gamePath=[IO.Path]::GetFullPath($gamePath.Trim())
-    $relative=[string]$Entry.Executable;$suffix='\'+$relative.Replace('/','\')
-    if (-not $gamePath.EndsWith($suffix,[StringComparison]::OrdinalIgnoreCase)) { throw 'Registered GamePath does not match this patch executable.' }
-    $gameRoot=$gamePath.Substring(0,$gamePath.Length-$suffix.Length)
-    if ((Resolve-TpmPatchPath $gameRoot $relative) -ine $gamePath -or -not (Test-Path -LiteralPath $gamePath -PathType Leaf) -or
-        (Get-FileHash -LiteralPath $registeredProfile -Algorithm SHA256).Hash -ine $profileHash) { throw 'The registered game identity changed.' }
+    $programFreeRoot=Get-TpmProgramFreeGameRoot -Entry $Entry -TpRoot $TpRoot
+    if($programFreeRoot){
+        # A folder copy into the TeknoParrot folder for a game with no program file name: the exact registered profile found above is the proof.
+        $gamePath='';$gameRoot=$programFreeRoot
+        if ((Get-FileHash -LiteralPath $registeredProfile -Algorithm SHA256).Hash -ine $profileHash) { throw 'The registered game identity changed.' }
+    }else{
+        $gameNodes=@($doc.SelectNodes('/GameProfile/GamePath'))
+        if($gameNodes.Count -ne 1){throw 'One registered GamePath is required.'}
+        $gamePath=[string]$gameNodes[0].InnerText
+        if ([string]::IsNullOrWhiteSpace($gamePath) -or -not [IO.Path]::IsPathRooted($gamePath)) { throw 'The registered game executable is unavailable.' }
+        $gamePath=[IO.Path]::GetFullPath($gamePath.Trim())
+        $relative=[string]$Entry.Executable;$suffix='\'+$relative.Replace('/','\')
+        if (-not $gamePath.EndsWith($suffix,[StringComparison]::OrdinalIgnoreCase)) { throw 'Registered GamePath does not match this patch executable.' }
+        $gameRoot=$gamePath.Substring(0,$gamePath.Length-$suffix.Length)
+        if ((Resolve-TpmPatchPath $gameRoot $relative) -ine $gamePath -or -not (Test-Path -LiteralPath $gamePath -PathType Leaf) -or
+            (Get-FileHash -LiteralPath $registeredProfile -Algorithm SHA256).Hash -ine $profileHash) { throw 'The registered game identity changed.' }
+    }
     $recovery=Join-Path $ManagerRoot 'UpdateBackups\GamePatches'
     # Use RC8's existing owned layout when present; retain the production helper.
     $layoutVariable=Get-Variable -Name TpmOwnedLayout -Scope Script -ErrorAction SilentlyContinue
@@ -457,7 +464,7 @@ function Get-TpmPatchPlan {
         } elseif ([string]::IsNullOrWhiteSpace($entry.SourceUrl) -and [string]::IsNullOrWhiteSpace($entry.SourceRevision)) {
             $localSource = $entry.PSObject.Properties['SourceRole'] -and $entry.PSObject.Properties['SourceSet'] -and $entry.PSObject.Properties['SourceEntry']
             if (-not $localSource -or $entry.SourceRole -cnotin @('Main','Supplementary','UserSelected') -or
-                [string]::IsNullOrWhiteSpace($entry.SourceSet) -or [string]::IsNullOrWhiteSpace($entry.SourceEntry)) {
+                [string]::IsNullOrWhiteSpace($entry.SourceSet) -or ([string]::IsNullOrWhiteSpace($entry.SourceEntry) -and -not (Test-TpmRequiredPatchCopyFolder -Entry $entry))) {
                 throw 'A local recipe must name one user-supplied source role, set, and exact member.'
             }
         } else {
@@ -750,9 +757,11 @@ function Resolve-TpmSetIniValueOperation {
 # ReplaceFile operations the rest of the engine already backs up, receipts, rolls back and undoes, so there is no second undo path.
 # A file that already has the patched bytes is left alone; if every file does, the plan is "already installed" and nothing is written.
 # Undo is rebuilt from the receipt (which files were new, which were replaced) and each one is checked against the recipe pins.
-# Folders are never created or removed: every destination folder must already exist.
+# Folders are only created by a copy into the TeknoParrot folder, and only inside the allowed folders below: every folder created is recorded in the receipt, and undo removes only those folders, and only when they are empty.
 # A recipe with NeedsMeasured (a list of what is still unknown) is a labeled placeholder; the engine reports it as not ready.
 $script:TpmTeknoParrotTargetPrefix = '<TeknoParrot>/'
+# The only folders inside the TeknoParrot folder a recipe may write into.
+$script:TpmTeknoParrotAllowedFolders = @('CrediarDolphin\User\Wii', 'elfldr2\libs')
 
 # The saved copy (receipt) of an earlier install of a settings edit or folder copy, read with one set of path and size checks.
 function Read-TpmSavedPatchReceipt {
@@ -783,8 +792,9 @@ function Get-TpmCopyFolderRows {
     if ($notReady) { throw $notReady }
     $names = @($Operation.PSObject.Properties.Name)
     $required = @('Type', 'DestinationRoot', 'Destination', 'Files')
-    if (@($required | Where-Object { $_ -notin $names }).Count -or @($names | Where-Object { $_ -notin $required }).Count) { throw 'Unknown or missing catalog fields.' }
+    if (@($required | Where-Object { $_ -notin $names }).Count -or @($names | Where-Object { $_ -notin $required -and $_ -cne 'MoveAsideOtherDlls' }).Count) { throw 'Unknown or missing catalog fields.' }
     if ($Operation.DestinationRoot -cnotin @('Game', 'TeknoParrot') -or $Operation.Destination -isnot [string] -or $Operation.Files -isnot [array] -or $Operation.Files.Count -lt 1 -or $Operation.Files.Count -gt 256) { throw 'Invalid folder-copy recipe.' }
+    [void](Get-TpmMoveAsideKeepNames -Operation $Operation)
     $prefix = if ($Operation.DestinationRoot -ceq 'TeknoParrot') { $script:TpmTeknoParrotTargetPrefix } else { '' }
     $folder = if ($Operation.Destination) { $Operation.Destination + '/' } else { '' }
     $seen = @{}
@@ -811,10 +821,87 @@ function Resolve-TpmPatchTargetPath {
     $teknoParrot = $script:TpmPatchTeknoParrot
     if (-not $teknoParrot) { throw 'This patch needs the TeknoParrot folder, and TeknoParrot Manager was not given one.' }
     $path = Resolve-TpmPatchPath $teknoParrot.Root $Relative.Substring($prefix.Length) -ForUndo:$ForUndo
+    if (-not $ForUndo -and -not (Test-TpmPatchFolderAllowed $path)) { throw 'This patch may only write into the Wii folder or the elfldr2 libs folder of your TeknoParrot folder.' }
     foreach ($protected in $teknoParrot.ProtectedRoots) {
         if (Test-TpmPathOverlap $path $protected) { throw 'This patch would overlap a protected TeknoParrot or TeknoParrot Manager file.' }
     }
     return $path
+}
+
+# True when the full path is one of the allowed TeknoParrot-folder destinations or inside one.
+function Test-TpmPatchFolderAllowed {
+    param([Parameter(Mandatory)][string]$Path)
+    $teknoParrot = $script:TpmPatchTeknoParrot
+    if (-not $teknoParrot) { return $false }
+    return (@($script:TpmTeknoParrotAllowedFolders | Where-Object { Test-PathInside $Path (Join-Path $teknoParrot.Root $_) }).Count -gt 0)
+}
+
+# The folders a TeknoParrot-folder copy has to create before it can write, parents first (full paths).
+# Only an allowed folder, or a folder inside one, can be created, so the allowed folder's own parent must already exist.
+function Get-TpmPatchFoldersToCreate {
+    param([Parameter(Mandatory)][string]$Parent)
+    $missing = @()
+    $walk = $Parent
+    while (-not [IO.Directory]::Exists($walk)) {
+        if (-not (Test-TpmPatchFolderAllowed $walk)) { throw 'Grouped targets require existing safe parents.' }
+        $missing = @($walk) + $missing
+        $walk = [IO.Path]::GetDirectoryName($walk)
+        if ([string]::IsNullOrEmpty($walk)) { throw 'Grouped targets require existing safe parents.' }
+    }
+    return $missing
+}
+
+# The folders an earlier run created, from its saved copy. Each one is checked again: inside the TeknoParrot folder, no shortcut, and inside an allowed folder.
+function Get-TpmSavedCreatedFolders {
+    param([Parameter(Mandatory)][string]$GameRoot,[string]$ReceiptDirectory)
+    $mismatch = 'The saved copy of this folder copy does not match this recipe.'
+    $saved = Read-TpmSavedPatchReceipt -ReceiptDirectory $ReceiptDirectory -Description 'folder copy'
+    if (-not $saved.PSObject.Properties['CreatedFolders']) { return @() }
+    $items = @($saved.CreatedFolders)
+    if ($items.Count -gt 64) { throw $mismatch }
+    $folders = @()
+    foreach ($item in $items) {
+        if ($item -isnot [string] -or -not $item.StartsWith($script:TpmTeknoParrotTargetPrefix, [StringComparison]::Ordinal)) { throw $mismatch }
+        $path = Resolve-TpmPatchTargetPath $GameRoot $item -ForUndo
+        if (-not (Test-TpmPatchFolderAllowed $path)) { throw $mismatch }
+        $folders += @([pscustomobject]@{ Relative = $item; Path = $path })
+    }
+    return $folders
+}
+
+# Removes folders this patch created, deepest first. A folder is removed only if it still exists, is not a shortcut or junction,
+# and is EMPTY (the non-recursive delete fails on anything inside). Returns the names of the folders left in place.
+function Remove-TpmPatchCreatedFolders {
+    param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Folders)
+    $left = @()
+    foreach ($folder in @($Folders | Sort-Object { $_.Path.Length } -Descending)) {
+        try {
+            if ([IO.Directory]::Exists($folder.Path)) {
+                if (-not (Test-TpmNoReparsePath $folder.Path)) { throw 'Unsafe folder.' }
+                [IO.Directory]::Delete($folder.Path, $false)
+            }
+        } catch { $left += @([string]$folder.Relative) }
+    }
+    return $left
+}
+
+# A folder copy into the TeknoParrot folder may have no program file name (Executable is ""): the game is then proven by its exact
+# registered profile alone. No other kind of recipe may leave the program file name out.
+function Assert-TpmProgramFreeRecipe {
+    param([Parameter(Mandatory)]$Entry)
+    $operations = @($Entry.Operations)
+    if ([string]$Entry.ExecutableSha256 -cne '' -or $operations.Count -ne 1 -or $operations[0].Type -cne 'CopyFolder' -or $operations[0].DestinationRoot -cne 'TeknoParrot') {
+        throw 'Only a folder copy into the TeknoParrot folder may leave out the game program file name.'
+    }
+}
+
+# '' for a recipe with a program file name. For a recipe without one, the folder that stands in for the game folder:
+# the first folder of its destination inside the TeknoParrot folder (for example CrediarDolphin).
+function Get-TpmProgramFreeGameRoot {
+    param([Parameter(Mandatory)]$Entry,[Parameter(Mandatory)][string]$TpRoot)
+    if ([string]$Entry.Executable -cne '') { return '' }
+    Assert-TpmProgramFreeRecipe -Entry $Entry
+    return (Resolve-TpmPatchPath $TpRoot (([string]$Entry.Operations[0].Destination -split '/')[0]))
 }
 
 function New-TpmCopyFolderOperation {
@@ -835,7 +922,7 @@ function Resolve-TpmCopyFolderOperations {
     $items = @()
     if ($ForUndo) {
         $saved = Read-TpmSavedPatchReceipt -ReceiptDirectory $ReceiptDirectory -Description 'folder copy'
-        $records = @($saved.Operations)
+        $records = @($saved.Operations | Where-Object { $_.Type -cne 'MoveAside' })
         if ($records.Count -lt 1 -or $records.Count -gt 256) { throw 'The saved copy of this folder copy could not be read.' }
         foreach ($record in $records) {
             $row = @($rows | Where-Object { $_.Relative -ceq [string]$record.Target })
@@ -856,6 +943,83 @@ function Resolve-TpmCopyFolderOperations {
     return $items
 }
 
+# MoveAside: a CopyFolder into the GAME folder may also list MoveAsideOtherDlls, the DLL names to keep. When the plan is made, every other
+# *.dll that sits directly in the game folder (names and hashes read live) is planned as a rename to <name>.tpm-off, in the same batch as
+# the copy, so the one rollback covers both. Nothing is deleted: the renamed file is the saved copy. The names and hashes go into the
+# receipt, and undo renames each file back (it refuses if the original name has been taken again).
+$script:TpmMoveAsideSuffix = '.tpm-off'
+$script:TpmMoveAsideMaxFiles = 200
+
+# $null when the recipe has no MoveAsideOtherDlls; otherwise the DLL names that are never renamed.
+function Get-TpmMoveAsideKeepNames {
+    param([Parameter(Mandatory)]$Operation)
+    if (-not $Operation.PSObject.Properties['MoveAsideOtherDlls']) { return $null }
+    $keep = $Operation.MoveAsideOtherDlls
+    if ($keep -isnot [array] -or $keep.Count -lt 1 -or $keep.Count -gt 16 -or $Operation.DestinationRoot -cne 'Game' -or $Operation.Destination -cne '' -or
+        @($keep | Where-Object { $_ -isnot [string] -or $_ -cnotmatch '^[A-Za-z0-9._-]+\.dll$' }).Count) { throw 'Invalid folder-copy recipe.' }
+    return ,@($keep)
+}
+
+# Where the file of an operation lives: the original name before the patch, and for a MoveAside the .tpm-off name after it.
+function Get-TpmPatchLivePath {
+    param([Parameter(Mandatory)]$Operation,[Parameter(Mandatory)][bool]$After)
+    if ($After -and $Operation.Operation -ceq 'MoveAside') { return $Operation.AsideTarget }
+    return $Operation.Target
+}
+
+# Before: the original name holds the pinned bytes. After: the original name is free and the .tpm-off name holds them. Anything else already at the
+# .tpm-off name is not ours: the plan and the install refuse to start over it, and a rollback leaves it alone.
+function Test-TpmMoveAsideState {
+    param([Parameter(Mandatory)]$Operation,[Parameter(Mandatory)][bool]$After)
+    foreach ($path in @($Operation.Target, $Operation.AsideTarget)) { if (-not (Test-TpmNoReparsePath $path)) { return $false } }
+    $original = Get-TpmFileState $Operation.Target
+    if (-not $original.Readable -or $original.IsDirectory) { return $false }
+    if (-not $After) { return ($original.Exists -and $original.Sha256 -ieq $Operation.BeforeSha256) }
+    $aside = Get-TpmFileState $Operation.AsideTarget
+    return ($aside.Readable -and -not $aside.IsDirectory -and (-not $original.Exists) -and $aside.Exists -and $aside.Sha256 -ieq $Operation.BeforeSha256)
+}
+
+# The MoveAside items of a plan: read live from the game folder, or (undo) from the saved copy. Every refusal happens here, before anything is written.
+function Resolve-TpmMoveAsideOperations {
+    param([Parameter(Mandatory)]$Operation,[Parameter(Mandatory)][string]$GameRoot,[Parameter(Mandatory)][int]$CopyCount,[switch]$ForUndo,[string]$ReceiptDirectory = '')
+    $keep = Get-TpmMoveAsideKeepNames -Operation $Operation
+    if ($null -eq $keep) { return @() }
+    $found = @()
+    if ($ForUndo) {
+        $mismatch = 'The saved copy of this folder copy does not match this recipe.'
+        $saved = Read-TpmSavedPatchReceipt -ReceiptDirectory $ReceiptDirectory -Description 'folder copy'
+        foreach ($record in @($saved.Operations | Where-Object { $_.Type -ceq 'MoveAside' })) {
+            if ($record.Target -isnot [string] -or $record.BeforeSha256 -isnot [string] -or $keep -contains $record.Target) { throw $mismatch }
+            $found += @([pscustomobject]@{ Name = [string]$record.Target; Sha256 = [string]$record.BeforeSha256 })
+        }
+    } else {
+        foreach ($file in @([IO.Directory]::EnumerateFiles($GameRoot, '*.dll', [IO.SearchOption]::TopDirectoryOnly) | Sort-Object)) {
+            $name = [IO.Path]::GetFileName($file)
+            # The *.dll search also matches longer extensions such as .dllx, so the ending is checked again.
+            if (-not $name.EndsWith('.dll', [StringComparison]::OrdinalIgnoreCase) -or $keep -contains $name) { continue }
+            if (-not (Test-TpmNoReparsePath $file)) { throw ('TeknoParrot Manager will not rename "{0}" because it is a shortcut or link, not a real file. Nothing was changed.' -f $name) }
+            $asideName = $name + $script:TpmMoveAsideSuffix
+            if ([IO.File]::Exists($file + $script:TpmMoveAsideSuffix) -or [IO.Directory]::Exists($file + $script:TpmMoveAsideSuffix)) { throw ('TeknoParrot Manager will not rename "{0}" because "{1}" already exists in the game folder. Nothing was changed.' -f $name, $asideName) }
+            $state = Get-TpmFileState $file
+            if (-not $state.Readable -or -not $state.Exists -or $state.IsDirectory) { throw ('"{0}" is in use or cannot be read, so it was not renamed. Close the game and any other program that uses this folder, then try again. Nothing was changed.' -f $name) }
+            $found += @([pscustomobject]@{ Name = $name; Sha256 = [string]$state.Sha256 })
+        }
+    }
+    if ($found.Count -gt $script:TpmMoveAsideMaxFiles -or $found.Count + $CopyCount -gt 256) { throw ('TeknoParrot Manager will not rename more than {0} DLL files at once. Nothing was changed.' -f $script:TpmMoveAsideMaxFiles) }
+    return @($found | ForEach-Object { [pscustomobject]@{ Operation = [pscustomobject]@{ Type = 'MoveAside'; Target = $_.Name; BeforeSha256 = $_.Sha256 }; NoOp = $false } })
+}
+
+# One MoveAside as the plan carries it: full paths, the live hash in both the before and after slots (a rename keeps the bytes), no payload.
+function New-TpmMoveAsidePlanOperation {
+    param([Parameter(Mandatory)]$Operation,[Parameter(Mandatory)][string]$GameRoot,[switch]$ForUndo)
+    $name = [string]$Operation.Target
+    if ($name -cne [IO.Path]::GetFileName($name) -or -not $name.EndsWith('.dll', [StringComparison]::OrdinalIgnoreCase) -or [string]$Operation.BeforeSha256 -notmatch '^[a-fA-F0-9]{64}$') { throw 'Invalid folder-copy recipe.' }
+    $target = Resolve-TpmPatchPath $GameRoot $name -ForUndo:$ForUndo
+    $aside = $target + $script:TpmMoveAsideSuffix
+    if (-not $ForUndo -and -not (Test-TpmPathLengthAllowed -Length $aside.Length)) { throw ('A file path is too long for Windows to patch safely ({0} characters). Move TeknoParrot or the game to a folder with a shorter path.' -f $aside.Length) }
+    return [pscustomobject]@{ Operation = 'MoveAside'; Target = $target; RelativeTarget = $name; Payload = ''; BeforeSha256 = [string]$Operation.BeforeSha256; AfterSha256 = [string]$Operation.BeforeSha256; AsideTarget = $aside }
+}
+
 function Get-TpmMultiPatchPlan {
     param([Parameter(Mandatory)]$Entry,[Parameter(Mandatory)][string]$PatchId,[Parameter(Mandatory)][string]$ProfileId,
         [Parameter(Mandatory)][string]$GameRoot,[Parameter(Mandatory)][string]$PayloadRoot,[Parameter(Mandatory)][string]$RecoveryRoot,
@@ -867,10 +1031,10 @@ function Get-TpmMultiPatchPlan {
     if($Entry.ExclusiveGroup -isnot [string] -or ($Entry.ExclusiveGroup -and $Entry.ExclusiveGroup -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$')){throw 'Invalid exclusive group.'}
     $selfExecutable = $Entry.PSObject.Properties['AllowExecutableSelfPatch'] -and $Entry.AllowExecutableSelfPatch
     $noProgramHash=(@($Entry.Operations|Where-Object {$_.Type -cnotin @('SetIniValue','CopyFolder')}).Count -eq 0)
-    $exe=Resolve-TpmPatchPath $GameRoot $Entry.Executable -ForUndo:$ForUndo
+    if($Entry.Executable -ceq ''){Assert-TpmProgramFreeRecipe -Entry $Entry;$exe=''}else{$exe=Resolve-TpmPatchPath $GameRoot $Entry.Executable -ForUndo:$ForUndo}
     if($noProgramHash -and $Entry.ExecutableSha256 -ceq ''){
         # No exact program hash is known for these games; the program file only has to be present so the right game folder is proven.
-        if(-not $ForUndo -and -not [IO.File]::Exists($exe)){throw 'The game program was not found in this folder.'}
+        if(-not $ForUndo -and $exe -and -not [IO.File]::Exists($exe)){throw 'The game program was not found in this folder.'}
         $executableSha256=''
     }else{
         if($Entry.ExecutableSha256 -notmatch '^[a-fA-F0-9]{64}$'){throw 'Executable revision mismatch.'}
@@ -879,10 +1043,13 @@ function Get-TpmMultiPatchPlan {
     }
     if($selfExecutable -and ($Entry.Operations.Count -ne 1 -or $Entry.Operations[0].Type -cne 'ReplaceFile' -or
         $Entry.Operations[0].BeforeSha256 -ine $Entry.ExecutableSha256)){throw 'Executable self-patch requires one exact ReplaceFile before-state.'}
+    $undoFolders=@();$newFolders=@{}
     $declaredOperations=@($Entry.Operations)
     if(@($Entry.Operations|Where-Object {$_.Type -ceq 'CopyFolder'}).Count){
         if($Entry.Operations.Count -ne 1 -or $Entry.ExclusiveGroup){throw 'A folder-copy recipe needs exactly one CopyFolder operation and no exclusive group.'}
         $declaredOperations=@(Resolve-TpmCopyFolderOperations -Operation $Entry.Operations[0] -GameRoot $GameRoot -ForUndo:$ForUndo -ReceiptDirectory $ReceiptDirectory)
+        $declaredOperations+=@(Resolve-TpmMoveAsideOperations -Operation $Entry.Operations[0] -GameRoot $GameRoot -CopyCount $declaredOperations.Count -ForUndo:$ForUndo -ReceiptDirectory $ReceiptDirectory)
+        if($ForUndo){$undoFolders=@(Get-TpmSavedCreatedFolders -GameRoot $GameRoot -ReceiptDirectory $ReceiptDirectory)}
     }
     $targets=@{};$payloads=@{};$operations=@();$ready=0;$applied=0;$total=0L;$opIndex=-1
     foreach($declared in $declaredOperations){
@@ -891,6 +1058,15 @@ function Get-TpmMultiPatchPlan {
         elseif($declared.Type -ceq 'SetIniValue'){
             $resolved=Resolve-TpmSetIniValueOperation -Operation $declared -Index $opIndex -GameRoot $GameRoot -PayloadRoot $PayloadRoot -ForUndo:$ForUndo -ReceiptDirectory $ReceiptDirectory
             $operation=$resolved.Operation;$noOp=$resolved.NoOp
+        }
+        if($operation.Type -ceq 'MoveAside'){
+            $move=New-TpmMoveAsidePlanOperation -Operation $operation -GameRoot $GameRoot -ForUndo:$ForUndo
+            if($targets.ContainsKey($move.Target)){throw 'Duplicate target/payload.'}
+            $targets[$move.Target]=$true
+            if(-not $Historical){
+                if(Test-TpmMoveAsideState $move $false){$ready++}elseif(Test-TpmMoveAsideState $move $true){$applied++}else{throw 'Grouped target conflict.'}
+            }
+            $operations+=@($move);continue
         }
         $create=($operation.Type -ceq 'CreateFile')
         $pre=if($create){'BeforeState'}else{'BeforeSha256'}
@@ -910,7 +1086,12 @@ function Get-TpmMultiPatchPlan {
         if($targets.ContainsKey($target) -or $payloads.ContainsKey($payload)){throw 'Duplicate target/payload.'}
         foreach($other in $targets.Keys){if(Test-TpmPathOverlap $target $other){throw 'Overlapping grouped target paths.'}}
         $targets[$target]=$true;$payloads[$payload]=$true
-        if(-not [IO.Directory]::Exists([IO.Path]::GetDirectoryName($target))){throw 'Grouped targets require existing safe parents.'}
+        $parent=[IO.Path]::GetDirectoryName($target)
+        if(-not [IO.Directory]::Exists($parent)){
+            if($ForUndo){if(@($undoFolders|Where-Object {$_.Path -ieq $parent}).Count -eq 0){throw 'Grouped targets require existing safe parents.'}}
+            elseif($operation.Target.StartsWith($script:TpmTeknoParrotTargetPrefix,[StringComparison]::Ordinal)){foreach($folder in @(Get-TpmPatchFoldersToCreate $parent)){$newFolders[$folder.ToLowerInvariant()]=$folder}}
+            else{throw 'Grouped targets require existing safe parents.'}
+        }
         if(-not $ForUndo -and -not $noOp){
             $facts=Get-TpmPatchPayloadFacts $payload
             if($facts.IsDirectory){throw 'Grouped payload is not a file.'}
@@ -933,8 +1114,14 @@ function Get-TpmMultiPatchPlan {
         }
         $operations+=@([pscustomobject]@{Operation=$operation.Type;Target=$target;RelativeTarget=$operation.Target;Payload=$payload;BeforeSha256=$(if($create){''}else{$operation.BeforeSha256});AfterSha256=$operation.AfterSha256})
     }
+    if($ForUndo){
+        $createFolders=@($undoFolders)
+        foreach($folder in $undoFolders){if(@($operations|Where-Object {Test-PathInside ([IO.Path]::GetDirectoryName($_.Target)) $folder.Path}).Count -eq 0){throw 'The saved copy of this folder copy does not match this recipe.'}}
+    }else{
+        $createFolders=@($newFolders.Values|Sort-Object {$_.Length}|ForEach-Object {[pscustomobject]@{Relative=$script:TpmTeknoParrotTargetPrefix+$_.Substring($script:TpmPatchTeknoParrot.Root.Length+1).Replace('\','/');Path=[string]$_}})
+    }
     if(-not $Historical -and -not $ReceiptChainTarget -and $ready -ne $operations.Count -and $applied -ne $operations.Count){throw 'Mixed/partially applied target set; no writes are authorized.'}
-    $plan=[pscustomobject]@{Status=$(if($Historical){'Historical'}elseif($ReceiptChainTarget){'Structural'}elseif($ready -eq $operations.Count){'Ready'}else{'AlreadyApplied'});Reason=$null;Operation='MultiFile';Operations=$operations;PatchId=$PatchId;ProfileId=$ProfileId;GameRoot=$GameRoot;PayloadRoot=$PayloadRoot;RecoveryRoot=$RecoveryRoot;Target=[string]::Join(', ',@($operations.RelativeTarget));Executable=$exe;ExecutableSha256=$Entry.ExecutableSha256;ExecutableSelfPatch=[bool]$selfExecutable;SourceUrl=$Entry.SourceUrl;SourceRevision=$Entry.SourceRevision;ExclusiveGroup=$Entry.ExclusiveGroup;CatalogEntries=$CatalogEntries}
+    $plan=[pscustomobject]@{Status=$(if($Historical){'Historical'}elseif($ReceiptChainTarget){'Structural'}elseif($ready -eq $operations.Count){'Ready'}else{'AlreadyApplied'});Reason=$null;Operation='MultiFile';Operations=$operations;PatchId=$PatchId;ProfileId=$ProfileId;GameRoot=$GameRoot;PayloadRoot=$PayloadRoot;RecoveryRoot=$RecoveryRoot;Target=[string]::Join(', ',@($operations.RelativeTarget));Executable=$exe;ExecutableSha256=$Entry.ExecutableSha256;ExecutableSelfPatch=[bool]$selfExecutable;SourceUrl=$Entry.SourceUrl;SourceRevision=$Entry.SourceRevision;ExclusiveGroup=$Entry.ExclusiveGroup;CatalogEntries=$CatalogEntries;CreateFolders=@($createFolders)}
     if(-not $Probe){Assert-TpmMultiPatchExclusive $plan}
     if(-not $Probe -and $plan.Status -ceq 'AlreadyApplied'){
         $found=@()
@@ -957,7 +1144,12 @@ function Assert-TpmMultiPatchReceipt {
     if($Historical -and ($Plan.Status -cne 'Historical' -or $Receipt.State -cnotin @('Restored','RolledBack'))){throw 'Only completed receipts may use historical validation.'}
     if($ReceiptChainTarget -and $Plan.Status -notin @('Structural','Historical')){throw 'Receipt-chain validation requires a structural plan.'}
     if($ReceiptChainTarget -and (Get-PSCallStack)[1].FunctionName -cne 'Test-TpmMultiPatchReceiptChain'){throw 'Receipt-chain validation is internal to the exclusive gate.'}
-    Assert-TpmPatchFields $Receipt @('Schema','PatchId','CatalogSha256','ProfileId','GameRoot','TransactionId','ExclusiveGroup','State','Operations')
+    $receiptFields=@('Schema','PatchId','CatalogSha256','ProfileId','GameRoot','TransactionId','ExclusiveGroup','State','Operations')
+    if($Receipt.PSObject.Properties['CreatedFolders']){
+        if($Receipt.CreatedFolders -isnot [array] -or @($Receipt.CreatedFolders|Where-Object {$_ -isnot [string]}).Count){throw 'Invalid grouped receipt folder list.'}
+        $receiptFields+=@('CreatedFolders')
+    }
+    Assert-TpmPatchFields $Receipt $receiptFields
     foreach($field in @('PatchId','CatalogSha256','ProfileId','GameRoot','TransactionId','ExclusiveGroup','State')){if($Receipt.PSObject.Properties[$field].Value -isnot [string]){throw 'Invalid grouped receipt field.'}}
     if(($Receipt.Schema -isnot [int] -and $Receipt.Schema -isnot [long]) -or $Receipt.Schema -ne 3 -or
         $Receipt.PatchId -cne $Plan.PatchId -or $Receipt.ProfileId -cne $Plan.ProfileId -or $Receipt.CatalogSha256 -ine $CatalogSha256 -or
@@ -974,8 +1166,10 @@ function Assert-TpmMultiPatchReceipt {
         if($record.Type -ceq 'ReplaceFile'){
             if($record.BeforeFileIdentity -cnotmatch '^[A-F0-9]{8}:[A-F0-9]{16}$' -or -not (Test-PathInside $record.Backup $Directory) -or -not (Test-TpmNoReparsePath $record.Backup) -or
                 (Get-Item -LiteralPath $record.Backup).Length -gt $script:TpmPatchMaxBytes -or (Get-FileHash -LiteralPath $record.Backup -Algorithm SHA256).Hash -ine $record.BeforeSha256){throw 'Grouped retained backup invalid.'}
+        }elseif($record.Type -ceq 'MoveAside'){
+            if($record.Backup -cne '' -or $record.BeforeFileIdentity -cnotmatch '^[A-F0-9]{8}:[A-F0-9]{16}$' -or $record.BeforeFileIdentity -cne $record.AfterFileIdentity){throw 'Invalid grouped move-aside evidence.'}
         }elseif($record.Backup -cne '' -or $record.BeforeFileIdentity -cne '' -or $record.RestoredFileIdentity -cne ''){throw 'Invalid grouped creation absence evidence.'}
-        if($record.Type -ceq 'ReplaceFile' -and
+        if($record.Type -cin @('ReplaceFile','MoveAside') -and
             (($Receipt.State -ceq 'Restored' -and $record.RestoredFileIdentity -cnotmatch '^[A-F0-9]{8}:[A-F0-9]{16}$') -or
             ($Receipt.State -ceq 'RolledBack' -and $record.RestoredFileIdentity -cne ''))){throw 'Invalid grouped completed file identity.'}
         if($Historical){continue}
@@ -983,10 +1177,10 @@ function Assert-TpmMultiPatchReceipt {
         if($Receipt.State -ceq 'Prepared'){continue}
         $after=($Receipt.State -ceq 'Applied')
         if(-not (Test-TpmPatchTargetState $expected $after)){throw 'Grouped receipt target state changed.'}
-        if($after -or $record.Type -ceq 'ReplaceFile'){
+        if($after -or $record.Type -cin @('ReplaceFile','MoveAside')){
             $identity=if($after){$record.AfterFileIdentity}elseif($Receipt.State -ceq 'RolledBack'){$record.BeforeFileIdentity}else{$record.RestoredFileIdentity}
             if($identity -cnotmatch '^[A-F0-9]{8}:[A-F0-9]{16}$'){throw 'Grouped receipt file identity is unavailable.'}
-            $opened=Open-TpmPatchCreationFile $expected.Target
+            $opened=Open-TpmPatchCreationFile (Get-TpmPatchLivePath $expected $after)
             try{if([TpmSupportNativeMethods]::PatchFileIdentity($opened.SafeFileHandle) -cne $identity){throw 'Grouped target object identity changed.'}}finally{$opened.Dispose()}
         }
     }
@@ -1000,7 +1194,7 @@ function Assert-TpmMultiPatchReceipt {
             else{
                 if(-not (Test-TpmPatchTargetState $Plan $true)){throw 'the targets are neither all original nor all promoted'}
                 for($i=0;$i -lt $Plan.Operations.Count;$i++){
-                    $opened=Open-TpmPatchCreationFile $Plan.Operations[$i].Target
+                    $opened=Open-TpmPatchCreationFile (Get-TpmPatchLivePath $Plan.Operations[$i] $true)
                     try{if([TpmSupportNativeMethods]::PatchFileIdentity($opened.SafeFileHandle) -cne $Receipt.Operations[$i].AfterFileIdentity){throw 'a promoted file is not the recorded object'}}finally{$opened.Dispose()}
                 }
             }
@@ -1074,11 +1268,13 @@ function Invoke-TpmPatchFileBatch {
     param([Parameter(Mandatory)]$Plan,[Parameter(Mandatory)][string]$CatalogSha256,
         [ValidateSet('Apply','Undo')][string]$Action='Apply',[string]$RecoveryDirectory='',$Receipt=$null,[scriptblock]$ValidationAction=$null)
     $apply=($Action -ceq 'Apply');$run=$RecoveryDirectory;$records=@();$locks=@();$exeGuard=$null;$gate=$null;$committed=$false;$receiptReady=$false
+    $createdFolders=@();$toCreate=@(if($apply -and $Plan.PSObject.Properties['CreateFolders']){$Plan.CreateFolders})
     try{
         foreach($parent in @($Plan.Operations|ForEach-Object {[IO.Path]::GetDirectoryName($_.Target)}|Sort-Object -Unique)){
+            if(@($toCreate|Where-Object {$_.Path -ieq $parent}).Count){continue}
             $locks+=@(Open-TpmPatchDirectoryBoundary $parent)
         }
-        $exeGuard=Open-TpmPatchCreationFile $Plan.Executable -MaximumBytes ([int64]::MaxValue)
+        if($Plan.Executable){$exeGuard=Open-TpmPatchCreationFile $Plan.Executable -MaximumBytes ([int64]::MaxValue)}
         # Games recorded without an exact program hash only prove the program file is there.
         if($Plan.ExecutableSha256){
             $exePin=if($Plan.ExecutableSelfPatch){if($apply){$Plan.Operations[0].BeforeSha256}else{$Plan.Operations[0].AfterSha256}}else{$Plan.ExecutableSha256}
@@ -1087,17 +1283,18 @@ function Invoke-TpmPatchFileBatch {
         $sourceTotal=0L;$beforeTotal=0L
         for($i=0;$i -lt $Plan.Operations.Count;$i++){
             $operation=$Plan.Operations[$i]
-            $record=[pscustomobject]@{Operation=$operation;Source=$null;Before=$null;BeforeIdentity='';Desired=$null;DesiredIdentity='';Guard=$null;Aside='';Current=$null;Published=$false;ReceiptRecord=$null}
+            $record=[pscustomobject]@{Operation=$operation;Source=$null;Before=$null;BeforeIdentity='';Desired=$null;DesiredIdentity='';Guard=$null;Aside='';Current=$null;Published=$false;ReceiptRecord=$null;From=(Get-TpmPatchLivePath $operation (-not $apply));To=$(if($operation.Operation -ceq 'MoveAside'){Get-TpmPatchLivePath $operation $apply}else{''});Moved=$false}
             $records+=@($record)
-            $exists=$apply -and $operation.Operation -ceq 'ReplaceFile'
+            $exists=$apply -and $operation.Operation -cin @('ReplaceFile','MoveAside')
             if(-not $apply){$exists=$true}
             if($exists){
-                $record.Before=Open-TpmPatchCreationFile $operation.Target
+                $record.Before=Open-TpmPatchCreationFile $record.From
                 $record.BeforeIdentity=[TpmSupportNativeMethods]::PatchFileIdentity($record.Before.SafeFileHandle)
                 $pin=if($apply){$operation.BeforeSha256}else{$operation.AfterSha256}
                 if((Get-TpmPatchStreamSha256 $record.Before) -ine $pin){throw 'Grouped current bytes changed before any write.'}
                 if($Plan.ExecutableSelfPatch -and [TpmSupportNativeMethods]::PatchFileIdentity($exeGuard.SafeFileHandle) -cne $record.BeforeIdentity){throw 'Self-executable object identity changed before any write.'}
                 if(-not $apply -and $record.BeforeIdentity -cne $Receipt.Operations[$i].AfterFileIdentity){throw 'Grouped undo object changed before any write.'}
+                if($record.To -and ([IO.File]::Exists($record.To) -or [IO.Directory]::Exists($record.To))){throw ('"'+[IO.Path]::GetFileName($record.To)+'" already exists in the game folder, so "'+[IO.Path]::GetFileName($record.From)+'" was not renamed. Nothing was changed.')}
                 $beforeTotal+=$record.Before.Length
             }elseif(-not (Test-TpmPatchTargetState $operation $false)){throw 'Grouped create target is no longer absent.'}
             $sourcePath=if($apply){$operation.Payload}elseif($operation.Operation -ceq 'ReplaceFile'){$Receipt.Operations[$i].Backup}else{''}
@@ -1113,7 +1310,7 @@ function Invoke-TpmPatchFileBatch {
         $needs=@()
         for($i=0;$i -lt $records.Count;$i++){
             if($records[$i].Source){$needs+=@(@{Path=$records[$i].Operation.Target;Bytes=$records[$i].Source.Length})}
-            if($apply -and $records[$i].Before){$needs+=@(@{Path=$Plan.RecoveryRoot;Bytes=2*$records[$i].Before.Length})}
+            if($apply -and $records[$i].Before -and -not $records[$i].To){$needs+=@(@{Path=$Plan.RecoveryRoot;Bytes=2*$records[$i].Before.Length})}
         }
         Assert-TpmPatchFreeSpace $needs
         if($ValidationAction){[void](& $ValidationAction)}
@@ -1135,6 +1332,17 @@ function Invoke-TpmPatchFileBatch {
             if(-not (Test-TpmNoReparsePath $run)){throw 'Unsafe grouped recovery run.'}
             $locks+=@(Open-TpmPatchDirectoryBoundary $run)
             $Receipt=[ordered]@{Schema=3;PatchId=$Plan.PatchId;CatalogSha256=$CatalogSha256;ProfileId=$Plan.ProfileId;GameRoot=$Plan.GameRoot;TransactionId=[IO.Path]::GetFileName($run);ExclusiveGroup=$Plan.ExclusiveGroup;State='Prepared';Operations=@()}
+            # Folders come first, one at a time, parents first, each under a lock on its parent. Each is recorded as soon as it exists.
+            foreach($folder in $toCreate){
+                $locks+=@(Open-TpmPatchDirectoryBoundary ([IO.Path]::GetDirectoryName($folder.Path)))
+                if([IO.Directory]::Exists($folder.Path) -or -not (Test-TpmNoReparsePath $folder.Path)){throw 'A folder this patch has to create changed before it could be created.'}
+                [void][IO.Directory]::CreateDirectory($folder.Path)
+                $createdFolders+=@($folder)
+            }
+            foreach($parent in @($Plan.Operations|ForEach-Object {[IO.Path]::GetDirectoryName($_.Target)}|Sort-Object -Unique)){
+                if(@($toCreate|Where-Object {$_.Path -ieq $parent}).Count){$locks+=@(Open-TpmPatchDirectoryBoundary $parent)}
+            }
+            if($createdFolders.Count){$Receipt['CreatedFolders']=@($createdFolders|ForEach-Object {$_.Relative})}
         }
         for($i=0;$i -lt $records.Count;$i++){
             $record=$records[$i];$operation=$record.Operation
@@ -1147,9 +1355,9 @@ function Invoke-TpmPatchFileBatch {
                     $backup=New-ManagerUpdateBackup $original
                     if(-not (Test-PathInside $backup $run) -or (Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash -ine $operation.BeforeSha256){throw 'Grouped existing-file backup failed verification.'}
                 }
-                $record.ReceiptRecord=[ordered]@{Type=$operation.Operation;Target=$operation.RelativeTarget;BeforeSha256=$operation.BeforeSha256;AfterSha256=$operation.AfterSha256;Backup=$backup;BeforeFileIdentity=$record.BeforeIdentity;AfterFileIdentity='';RestoredFileIdentity=''}
+                $record.ReceiptRecord=[ordered]@{Type=$operation.Operation;Target=$operation.RelativeTarget;BeforeSha256=$operation.BeforeSha256;AfterSha256=$operation.AfterSha256;Backup=$backup;BeforeFileIdentity=$record.BeforeIdentity;AfterFileIdentity=$(if($record.To){$record.BeforeIdentity}else{''});RestoredFileIdentity=''}
                 $Receipt.Operations+=@($record.ReceiptRecord)
-            }else{$record.ReceiptRecord=$Receipt.Operations[$i]}
+            }else{$record.ReceiptRecord=$Receipt.Operations[$i];if($record.To){$record.ReceiptRecord.RestoredFileIdentity=$record.BeforeIdentity}}
             if($record.Source){
                 $stagePath=Join-Path ([IO.Path]::GetDirectoryName($operation.Target)) ('.tpm-batch-'+[guid]::NewGuid().ToString('N')+'.tmp')
                 $record.Desired=Open-TpmPatchCreationFile $stagePath -NewFile
@@ -1166,15 +1374,23 @@ function Invoke-TpmPatchFileBatch {
         foreach($record in $records){
             if($record.Before){
                 $record.Before.Dispose();$record.Before=$null
-                $record.Current=Open-TpmPatchCreationFile $record.Operation.Target -ForRemoval
+                $record.Current=Open-TpmPatchCreationFile $record.From -ForRemoval
                 $pin=if($apply){$record.Operation.BeforeSha256}else{$record.Operation.AfterSha256}
                 if([TpmSupportNativeMethods]::PatchFileIdentity($record.Current.SafeFileHandle) -cne $record.BeforeIdentity -or (Get-TpmPatchStreamSha256 $record.Current) -ine $pin){throw 'Grouped leaf changed at publication boundary.'}
             }elseif(-not (Test-TpmPatchTargetState $record.Operation $false)){throw 'Grouped absent leaf changed at publication boundary.'}
         }
         foreach($record in $records){
             if($record.Current){
-                $record.Aside=Join-Path ([IO.Path]::GetDirectoryName($record.Operation.Target)) ('.tpm-aside-'+[guid]::NewGuid().ToString('N')+'.tmp')
-                Move-TpmPatchCreationHandle $record.Current.SafeFileHandle $record.Aside
+                if($record.To){
+                    Move-TpmPatchCreationHandle $record.Current.SafeFileHandle $record.To
+                    if([TpmSupportNativeMethods]::PatchFileIdentity($record.Current.SafeFileHandle) -cne $record.BeforeIdentity){throw 'Grouped renamed file identity changed.'}
+                    # The renamed file is kept, never deleted: its delete-access handle is closed so it can be read, and a read-only guard holds the object.
+                    $record.Current.Dispose();$record.Current=$null;$record.Moved=$true
+                    $record.Guard=Open-TpmPatchCreationFile $record.To
+                }else{
+                    $record.Aside=Join-Path ([IO.Path]::GetDirectoryName($record.Operation.Target)) ('.tpm-aside-'+[guid]::NewGuid().ToString('N')+'.tmp')
+                    Move-TpmPatchCreationHandle $record.Current.SafeFileHandle $record.Aside
+                }
             }
             if($record.Desired){
                 Move-TpmPatchCreationHandle $record.Desired.SafeFileHandle $record.Operation.Target
@@ -1199,6 +1415,10 @@ function Invoke-TpmPatchFileBatch {
         for($i=$records.Count-1;$i -ge 0;$i--){
             $record=$records[$i]
             try{
+                if($record.Moved){
+                    if($record.Guard){$record.Guard.Dispose();$record.Guard=$null}
+                    $record.Current=Open-TpmPatchCreationFile $record.To -ForRemoval
+                }
                 if($record.Published -and -not $record.Desired){
                     $record.Desired=Open-TpmPatchCreationFile $record.Operation.Target -ForRemoval
                     $pin=if($apply){$record.Operation.AfterSha256}else{$record.Operation.BeforeSha256}
@@ -1207,17 +1427,26 @@ function Invoke-TpmPatchFileBatch {
                 if($record.Desired){Remove-TpmSupportHandle $record.Desired.SafeFileHandle;$record.Desired.Dispose();$record.Desired=$null}
                 if($record.Current){
                     $location=Get-TpmSupportFinalPathFromHandle $record.Current.SafeFileHandle
-                    if($location -ine (Resolve-TpmSupportExpectedFinalPath $record.Operation.Target)){Move-TpmPatchCreationHandle $record.Current.SafeFileHandle $record.Operation.Target}
+                    if($location -ine (Resolve-TpmSupportExpectedFinalPath $record.From)){Move-TpmPatchCreationHandle $record.Current.SafeFileHandle $record.From}
                     $pin=if($apply){$record.Operation.BeforeSha256}else{$record.Operation.AfterSha256}
                     if([TpmSupportNativeMethods]::PatchFileIdentity($record.Current.SafeFileHandle) -cne $record.BeforeIdentity -or (Get-TpmPatchStreamSha256 $record.Current) -ine $pin){throw 'Grouped rollback object/bytes mismatch.'}
                     $record.Current.Dispose();$record.Current=$null
-                    $record.Guard=Open-TpmPatchCreationFile $record.Operation.Target
+                    $record.Guard=Open-TpmPatchCreationFile $record.From
                 }
             }catch{$rollbackErrors+=@($_.Exception.Message)}
         }
         if($rollbackErrors.Count -or -not (Test-TpmPatchTargetState $Plan (-not $apply))){throw ('Grouped rollback requires attention; evidence retained at '+$run+'; '+[string]::Join('; ',$rollbackErrors)+'; original: '+$failure.Exception.Message)}
+        $foldersLeft=@()
+        if($createdFolders.Count){
+            # The files are back. Remove only the (empty) folders this run created, after the locks and handles that hold them are closed.
+            foreach($boundary in $locks){foreach($handle in $boundary){$handle.Dispose()}}
+            $locks=@()
+            foreach($record in $records){if($record.Guard){$record.Guard.Dispose();$record.Guard=$null}}
+            $foldersLeft=@(Remove-TpmPatchCreatedFolders $createdFolders)
+        }
         if($Receipt -and $run -and $receiptReady){$Receipt.State=if($apply){'RolledBack'}else{'Applied'};Write-TpmPatchCreationReceipt $run $Receipt}
         if($Receipt -and $run -and $receiptReady -and $apply){New-TpmMultiPatchTerminalCheckpoint -Plan $Plan -Receipt $Receipt -Directory $run}
+        if($foldersLeft.Count){throw ($failure.Exception.Message+' The folders this patch created could not be removed and were left in place: '+[string]::Join(', ',$foldersLeft)+'.')}
         throw $failure
     }finally{
         foreach($record in $records){foreach($name in @('Source','Before','Desired','Guard')){$property=$record.PSObject.Properties[$name];if($property -and $property.Value){$property.Value.Dispose()}}}
@@ -1232,6 +1461,10 @@ function Invoke-TpmPatchFileBatch {
         if($record.Current){try{Remove-TpmSupportHandle $record.Current.SafeFileHandle}catch{$cleanupErrors+=@($_.Exception.Message);$leftoverFiles+=@([string]$record.Aside)}finally{$record.Current.Dispose()}}
     }
     $leftover=if($cleanupErrors.Count){'An old copy of a replaced file could not be removed. The change itself is done and checked. You can delete the leftover copy later: '+[string]::Join('; ',$leftoverFiles)}else{''}
+    if(-not $apply -and $Plan.PSObject.Properties['CreateFolders'] -and @($Plan.CreateFolders).Count){
+        $foldersLeft=@(Remove-TpmPatchCreatedFolders @($Plan.CreateFolders))
+        if($foldersLeft.Count){$leftover=(($leftover+' Some folders this patch created were left in place because something else is in them: '+[string]::Join(', ',$foldersLeft)+'.').Trim())}
+    }
     return [pscustomobject]@{Status=$(if($apply){'Applied'}else{'Restored'});RecoveryDirectory=$run;SourceUrl=$Plan.SourceUrl;SourceRevision=$Plan.SourceRevision;LeftoverNote=$leftover}
 }
 
@@ -1308,6 +1541,7 @@ function Test-TpmPatchTargetState {
         foreach($operation in $Plan.Operations){if(-not (Test-TpmPatchTargetState $operation $After)){return $false}}
         return $true
     }
+    if($Plan.Operation -ceq 'MoveAside'){return (Test-TpmMoveAsideState $Plan $After)}
     if(-not (Test-TpmNoReparsePath $Plan.Target)){return $false}
     if($Plan.Operation -ceq 'CreateFile' -and -not $After){
         $state=Get-TpmFileState $Plan.Target
@@ -1665,6 +1899,15 @@ function Start-TpmSevenZipMember {
     return $process
 }
 
+# The staging step already proved every member against its recipe pin. This only checks the first staged file still has those bytes.
+# Folder-copy recipes have no single top-level SourceSha256, so the staged file's own hash is the reference.
+function Assert-TpmRequiredPatchStagedPayloadUnchanged {
+    param([Parameter(Mandatory)]$Stage)
+    if ($Stage.Payload -and (Get-FileHash -LiteralPath $Stage.Payload -Algorithm SHA256 -ErrorAction Stop).Hash -ine [string]$Stage.Sha256) {
+        throw 'The staged local payload changed before publication.'
+    }
+}
+
 function New-TpmRequiredPatchPayloadStage {
     param([Parameter(Mandatory)]$Entry,[Parameter(Mandatory)][string]$SourceRoot)
     $stage = $null
@@ -1851,6 +2094,8 @@ function Get-TpmManualPatchContext {
     if ([IO.Path]::GetFullPath($UserProfilesDir) -ine [IO.Path]::GetFullPath((Join-Path $TpRoot 'UserProfiles')) -or
         -not (Test-Path -LiteralPath (Join-Path $TpRoot 'TeknoParrotUi.exe') -PathType Leaf)) { throw 'A configured TeknoParrot installation is required.' }
     if ($Entry.ProfileId -isnot [string] -or $Entry.ProfileId -notmatch '^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$') { throw 'Invalid exact profile identity.' }
+    $programFreeRoot = Get-TpmProgramFreeGameRoot -Entry $Entry -TpRoot $TpRoot
+    if ($programFreeRoot) { $GameRoot = $programFreeRoot }
     $official = Resolve-TpmPatchPath (Join-Path $TpRoot 'GameProfiles') ($Entry.ProfileId + '.xml') -ForUndo:$ForUndo
     if (-not (Test-Path -LiteralPath $official -PathType Leaf) -or -not (Test-TpmNoReparsePath $official)) {
         throw 'The exact TeknoParrot GameProfile template is unavailable.'
@@ -1871,10 +2116,13 @@ function Get-TpmManualPatchContext {
     foreach ($root in $protected) {
         if (Test-TpmPathOverlap $game $root) { throw 'The selected game folder overlaps TeknoParrot, TeknoParrot Manager, or a patch source.' }
     }
-    $gamePath = Resolve-TpmPatchPath $game ([string]$Entry.Executable) -ForUndo:$ForUndo
-    $gameNative = if ($gamePath.StartsWith('\\')) { '\\?\UNC\' + $gamePath.Substring(2) } else { '\\?\' + $gamePath }
-    if (-not [IO.File]::Exists($gameNative) -or -not (Test-TpmNoReparsePath $gamePath)) {
-        throw 'The exact recipe executable is not present in the selected game folder.'
+    $gamePath = ''
+    if (-not $programFreeRoot) {
+        $gamePath = Resolve-TpmPatchPath $game ([string]$Entry.Executable) -ForUndo:$ForUndo
+        $gameNative = if ($gamePath.StartsWith('\\')) { '\\?\UNC\' + $gamePath.Substring(2) } else { '\\?\' + $gamePath }
+        if (-not [IO.File]::Exists($gameNative) -or -not (Test-TpmNoReparsePath $gamePath)) {
+            throw 'The exact recipe executable is not present in the selected game folder.'
+        }
     }
     $registered = $false
     $profileHash = ''
@@ -1890,16 +2138,19 @@ function Get-TpmManualPatchContext {
         $doc = New-Object Xml.XmlDocument
         $doc.XmlResolver = $null
         try { $doc.Load($reader) } finally { $reader.Dispose() }
-        $nodes = @($doc.SelectNodes('/GameProfile/GamePath'))
-        if ($nodes.Count -ne 1 -or -not [IO.Path]::IsPathRooted([string]$nodes[0].InnerText)) {
-            throw 'The existing registered profile has no one rooted GamePath.'
-        }
-        if ([IO.Path]::GetFullPath(([string]$nodes[0].InnerText).Trim()) -ine [IO.Path]::GetFullPath($gamePath) -or
-            (Get-FileHash -LiteralPath $profilePath -Algorithm SHA256).Hash -ine $profileHash) {
-            throw 'The registered profile changed or points to a different game executable.'
+        if (-not $programFreeRoot) {
+            $nodes = @($doc.SelectNodes('/GameProfile/GamePath'))
+            if ($nodes.Count -ne 1 -or -not [IO.Path]::IsPathRooted([string]$nodes[0].InnerText)) {
+                throw 'The existing registered profile has no one rooted GamePath.'
+            }
+            if ([IO.Path]::GetFullPath(([string]$nodes[0].InnerText).Trim()) -ine [IO.Path]::GetFullPath($gamePath) -or
+                (Get-FileHash -LiteralPath $profilePath -Algorithm SHA256).Hash -ine $profileHash) {
+                throw 'The registered profile changed or points to a different game executable.'
+            }
         }
         $registered = $true
     }
+    if ($programFreeRoot -and -not $ForUndo -and -not $registered) { throw 'Register this game with TeknoParrot Manager first. This patch only installs for a registered game.' }
     if ($script:TpmOwnedLayout) {
         if (-not (Test-PathInside $script:TpmOwnedLayout.Backups $script:TpmOwnedLayout.Root) -or
             -not (Test-TpmNoReparsePath $script:TpmOwnedLayout.Backups)) {
@@ -2149,6 +2400,12 @@ function Test-TpmRequiredPatchCopyFolder {
     return ($operations.Count -gt 0 -and @($operations | Where-Object { $_.Type -cne 'CopyFolder' }).Count -eq 0)
 }
 
+# A folder copy that also renames the other DLL files in the game folder aside (MoveAsideOtherDlls).
+function Test-TpmRequiredPatchMoveAside {
+    param([Parameter(Mandatory)]$Entry)
+    return (@(@($Entry.Operations) | Where-Object { $_.Type -ceq 'CopyFolder' -and $_.PSObject.Properties['MoveAsideOtherDlls'] }).Count -gt 0)
+}
+
 # True for the recipe kinds that may leave the program hash empty (the program file only has to be there): settings edits and folder copies.
 function Test-TpmRequiredPatchProgramHashOptional {
     param([Parameter(Mandatory)]$Entry)
@@ -2248,6 +2505,7 @@ function Get-TpmRequiredPatchPlainReason {
         @('older patch list', 'This saved copy was made by an older patch list. Nothing was changed.'),
         @('receipt|backup invalid', 'The saved copy for undo was not found or is not correct. Nothing was changed.'),
         @('target conflict|Mixed/partially|target is unknown', 'A file in the game folder is different from what the patch expects. It was left alone.'),
+        @('will not rename|was not renamed', 'A DLL file in the game folder could not be renamed out of the way, so nothing was changed. Details say which file and why.'),
         @('inside your source folder', 'This game is inside your source folder (where your game collection is kept). TeknoParrot Manager never changes your source folder. Move the game out of it, or fix the game folder in its profile.'),
         @('overlap|unsafe|reparse|containment', 'This folder cannot be used safely, so nothing was changed.'),
         @('More than one video adapter', 'This PC has more than one graphics card and none was picked. Run this again and choose the card the game uses.'),
@@ -2401,6 +2659,9 @@ function Write-TpmRequiredPatchPlan {
         if (Test-TpmRequiredPatchOptional -Entry $edit.Entry) { $editText += ' This is optional. Use it only if the game crashes.' }
         Write-TpmText -Text $editText -BlankBefore -HangingIndent 2
     }
+    foreach ($move in @($Candidates | Where-Object { Test-TpmRequiredPatchMoveAside -Entry $_.Entry })) {
+        Write-TpmText -Text ('{0}: TeknoParrot Manager will also rename the other DLL files in the game folder by adding .tpm-off to their names, so the game does not use them. Nothing is deleted, and undo renames them back.' -f (Get-TpmRequiredPatchShortName -BuildName (Get-TpmRequiredPatchBuildName -Entry $move.Entry))) -BlankBefore -HangingIndent 2
+    }
     Write-TpmText -Text 'TeknoParrot Manager keeps a saved copy of the original files, so you can undo this later.' -BlankBefore -BlankAfter
 }
 
@@ -2424,6 +2685,7 @@ function Get-TpmRequiredPatchPlanBlocks {
                 [void]$lines.Add('Checked: the game file and the file inside the ZIP match what the patch expects.')
             }
         }
+        if (@($game.Entries | Where-Object { Test-TpmRequiredPatchMoveAside -Entry $_ }).Count -gt 0) { [void]$lines.Add('Renamed, not deleted: the other DLL files in the game folder get .tpm-off added to their names. Undo renames them back.') }
         [void]$lines.Add('Saved copy: TeknoParrot Manager keeps a backup and an undo receipt.')
         [void]$blocks.Add(@{ Heading = $game.BuildName; Lines = $lines.ToArray() })
     }
@@ -2459,7 +2721,8 @@ function Invoke-TpmRequiredPatchMenu {
     )
     $sourceFolders = @($MainSource, $SupplementarySource)
     $assertGameClosed = {
-        param([Parameter(Mandatory)][string]$GamePath)
+        param([Parameter(Mandatory)][AllowEmptyString()][string]$GamePath)
+        if ([string]::IsNullOrWhiteSpace($GamePath)) { return }
         $name=[WildcardPattern]::Escape([IO.Path]::GetFileNameWithoutExtension($GamePath))
         if(@(Get-Process -Name $name -ErrorAction SilentlyContinue).Count -gt 0){throw 'Close the game before applying or undoing its patch.'}
     }.GetNewClosure()
@@ -2523,7 +2786,8 @@ function Invoke-TpmRequiredPatchMenu {
             $group = Read-TpmRequiredPatchGameChoice -Groups @(Get-TpmRequiredPatchGameGroups -Entries $selectedEntries)
             if ($null -eq $group) { return }
             $selectedEntries = @($group.Entries)
-            $gameRoot = Read-TpmRequiredPatchGameFolder -Choice $choice -Group $group -InitialDirectory $gamesInstallFolder
+            $gameRoot = Get-TpmProgramFreeGameRoot -Entry $selectedEntries[0] -TpRoot $TpRoot
+            if (-not $gameRoot) { $gameRoot = Read-TpmRequiredPatchGameFolder -Choice $choice -Group $group -InitialDirectory $gamesInstallFolder }
             if ([string]::IsNullOrWhiteSpace($gameRoot)) {
                 Add-TpmRequiredPatchResult -Results $reported -Entry $selectedEntries[0] -Status 'CANCELLED' -Reason 'No game folder was selected.'
                 $selectedEntries = @()
@@ -2677,7 +2941,7 @@ function Invoke-TpmRequiredPatchMenu {
                                 $expectedExecutable = if ($validationState -ceq 'published') { [string]$entry.Operations[0].BeforeSha256 } else { [string]$entry.Operations[0].AfterSha256 }
                             }
                             if ($expectedExecutable -or -not (Test-TpmRequiredPatchProgramHashOptional -Entry $entry)) { if ((Get-FileHash -LiteralPath $context.GamePath -Algorithm SHA256 -ErrorAction Stop).Hash -ine $expectedExecutable) { throw 'The exact game executable changed before undo.' } }
-                            elseif (-not (Test-Path -LiteralPath $context.GamePath -PathType Leaf)) { throw 'The game program was not found in this folder.' }
+                            elseif ($context.GamePath -and -not (Test-Path -LiteralPath $context.GamePath -PathType Leaf)) { throw 'The game program was not found in this folder.' }
                         }
                         $result = Undo-TpmCatalogPatch -CatalogContent $catalog.Content -CatalogSha256 $catalog.CatalogSha256 -PatchId $entry.Id -ProfileId $entry.ProfileId -GameRoot $context.GameRoot -PayloadRoot $emptyStage -RecoveryRoot $context.RecoveryRoot -ProtectedRoots $context.ProtectedRoots -RecoveryDirectory $validReceipts[0] -ValidationAction $validation -TeknoParrotRoot $TpRoot -Confirm:$false
                         Add-TpmRequiredPatchResult -Results $reported -Entry $entry -Status 'UNDONE' -Reason (('Undo result: {0}. The receipt and current target state were verified. {1}' -f $result.Status,$(if($result.PSObject.Properties['LeftoverNote']){[string]$result.LeftoverNote})).Trim())
@@ -2761,12 +3025,10 @@ function Invoke-TpmRequiredPatchMenu {
                     }
                     if ($expectedExecutable -or -not (Test-TpmRequiredPatchProgramHashOptional -Entry $candidate.Entry)) {
                         if ((Get-FileHash -LiteralPath $candidate.Context.GamePath -Algorithm SHA256 -ErrorAction Stop).Hash -ine $expectedExecutable) { throw 'The exact game executable changed before publication.' }
-                    } elseif (-not (Test-Path -LiteralPath $candidate.Context.GamePath -PathType Leaf)) { throw 'The game program was not found in this folder.' }
+                    } elseif ($candidate.Context.GamePath -and -not (Test-Path -LiteralPath $candidate.Context.GamePath -PathType Leaf)) { throw 'The game program was not found in this folder.' }
                     $check = Test-TpmRequiredPatchPrerequisites -Entry $candidate.Entry -GameRoot $candidate.Context.GameRoot
                     if (-not $check.Satisfied) { throw ($check.Guidance -join ' ') }
-                    if ($candidate.Stage.Payload -and (Get-FileHash -LiteralPath $candidate.Stage.Payload -Algorithm SHA256 -ErrorAction Stop).Hash -ine $candidate.Entry.SourceSha256) {
-                        throw 'The staged local payload changed before publication.'
-                    }
+                    Assert-TpmRequiredPatchStagedPayloadUnchanged -Stage $candidate.Stage
                     if ($candidate.Context.Registered -and
                         (Get-FileHash -LiteralPath $candidate.Context.ProfilePath -Algorithm SHA256 -ErrorAction Stop).Hash -ine $candidate.Context.ProfileSha256) {
                         throw 'The registered TeknoParrot profile changed before publication.'

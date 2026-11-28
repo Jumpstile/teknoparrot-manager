@@ -128,7 +128,7 @@ Describe 'ADR-0155 Phase 3 eligibility report builder' {
   $report=New-TPMEligibilityReportV1 -Eligibility $eligibility
   $report.Bytes[0]|Should -Not -Be 0xEF
  }
- It 'rejects a synthetic eligibility object that was never issued by a dispatcher' {
+ It 'does not itself tell a dispatcher-issued eligibility object from a caller-built one of the right type (the workflow must prove where it came from)' {
   Initialize-TPMCertificationTypesV1|Out-Null
   $type='Jumpstile.TPM.Certification.V1.TPMEligibilitySnapshotV1'-as[type]
   $ctor=$type.GetConstructors([Reflection.BindingFlags]'NonPublic,Instance')[0]
@@ -385,6 +385,11 @@ Describe 'ADR-0155 Phase 3 scorecard report builder' {
   $headings|Should -Be @('Repository','Pester','Static Analysis','Real Install Health','Backups','Smoke File Safety','Artifacts','pcsx2x6 crosshair path (issue #79)','Behavioral Certification (Virtual Beta Tester)','Unattended TPM root binding','Unattended TPM config restoration')
   ($report.Markdown|Select-String -Pattern 'Failure-Code: ' -AllMatches).Matches.Count|Should -Be 11
   $report.Bytes[0]|Should -Not -Be 0xEF
+ }
+ It 'tells the reader that screenshots may include unrelated desktop content' {
+  $eligibility=New-IssuedEligibilityV1 $root
+  $report=New-TPMScorecardReportV1 -Eligibility $eligibility
+  $report.Markdown|Should -Match 'Screenshots saved with this run may include unrelated desktop content'
  }
  It 'renders N/A for not-applicable categories and PASS for applicable passing categories' {
   $eligibility=New-IssuedEligibilityV1 $root

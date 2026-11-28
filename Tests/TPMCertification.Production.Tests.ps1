@@ -64,7 +64,6 @@ Describe 'ADR-0155 Phase 3 production dispatcher lifecycle' {
   $finalPayload=$final.CanonicalJson|ConvertFrom-Json
   $finalPayload.FinalStatus|Should -Be 'CERTIFIED'
   $finalPayload.ExitCode|Should -Be 0
-  $finalPayload.EligibilityPayloadSha256|Should -Be $finalPayload.EligibilityPayloadSha256
   $eligibilityBytes=(New-Object Text.UTF8Encoding $false).GetBytes($eligibility.CanonicalJson)
   $expectedHash=-join([Security.Cryptography.SHA256]::Create().ComputeHash($eligibilityBytes)|ForEach-Object{$_.ToString('x2')})
   $finalPayload.EligibilityPayloadSha256|Should -Be $expectedHash

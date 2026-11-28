@@ -382,7 +382,7 @@ ReShade, BepInEx and download details:
 
 Required game patches details:
 
-- It installs 132 evidence-pinned recipes across 79 exact ProfileId/build/executable identities (62 game profiles). Most use files from your own local ZIPs; four change one setting in a game settings file instead.
+- It installs 137 evidence-pinned recipes across 83 exact ProfileId/build/executable identities (66 game profiles). Most use files from your own local ZIPs; four change one setting in a game settings file instead.
 
 - One hundred eight operations create only absent files. One hundred fifty-two require an exact known before-state.
 
@@ -768,7 +768,7 @@ Menu 13 fixes a few specific games that are missing files or need a known fix.
 - It uses ZIP files you already have. It never downloads patch files.
 - It saves a copy before it changes anything, so you can undo.
 - If your game version is not covered, nothing is changed.
-- A few games need a file that menu 13 cannot add for you, for example Street Fighter V Type Arcade (a modified `.pak`), Block King and Dragon Dance (a modified `.exe`). Game Notes tells you in plain words what to get and why TeknoParrot Manager does not do it. Pigs Might Fly is only checked: Game Notes says which `game.ini` or `Install.ini` is missing from the `Sega\Shell` and `Sega\PigsMightFly` folders. Nothing is changed or downloaded.
+- A few games need a file that menu 13 cannot add for you, for example Street Fighter V Type Arcade (a modified `.pak`) and Dragon Dance (a modified `.exe`). Game Notes tells you in plain words what to get and why TeknoParrot Manager does not do it. Pigs Might Fly is only checked: Game Notes says which `game.ini` or `Install.ini` is missing from the `Sega\Shell` and `Sega\PigsMightFly` folders. Nothing is changed or downloaded.
 
 More help is in [Start Here: Required patches](START-HERE.md#8-required-game-patches-menu-13).
 
@@ -819,11 +819,11 @@ After a fix, still register the game and set up its controls. Then test it.
 
 - Ghost Squad Evolution (1.0 Rev A) can get the AMD or the NVIDIA shader fix. Pick the one for your graphics card. For AMD cards, also turn on EnableAmdFix for the game in TeknoParrot.
 
-- Some games need a whole folder of patch files copied in: The House of the Dead EX, Tatsunoko vs. Capcom and Ghost Squad Evolution. TeknoParrot Manager can now do this. All files go in together, or none do. Every file it would overwrite is saved first, and **U) Undo** puts everything back. It copies only into the game's own folder, or into your TeknoParrot folder when the game needs that, and it never follows a shortcut or junction out of those folders. It reads the files from a ZIP you already own and never downloads them. These three games are not switched on yet: until the real files have been measured, the menu says "not ready yet" and changes nothing.
+- Some games need a whole folder of patch files copied in: The House of the Dead EX, Tatsunoko vs. Capcom and Ghost Squad Evolution. TeknoParrot Manager can now do this. All files go in together, or none do. Every file it would overwrite is saved first, and **U) Undo** puts everything back. It copies only into the game's own folder, or into your TeknoParrot folder when the game needs that, and it never follows a shortcut or junction out of those folders. It reads the files from a ZIP you already own and never downloads them. The House of the Dead EX and Tatsunoko vs. Capcom are now switched on. The House of the Dead EX needs its game program `hodexRI.elf` set as the game path in TeknoParrot. Tatsunoko vs. Capcom only needs to be registered in TeknoParrot Manager. If the `Wii` folder (or a folder inside it) is not in your TeknoParrot folder yet, TeknoParrot Manager creates it, and only inside `CrediarDolphin\User\Wii`. **U) Undo** removes only the folders it created, and only when they are empty. Ghost Squad Evolution has no recipe yet.
 
 - When a game has several patch versions and nothing on your PC tells them apart, the menu asks you to pick one (Back cancels). The Fast and the Furious: Drift (screen size) and Chase H.Q. 2 (region) work this way. Only the version you pick is installed.
 
-- For Street Fighter V Type Arcade, Block King and Dragon Dance, there is no recipe. Game Notes tells you what to get.
+- For Street Fighter V Type Arcade and Dragon Dance (its modified `.exe`), there is no recipe. Game Notes tells you what to get.
 
 - It asks only for the ZIP of the game version you have. Patch ZIPs can be up to 512 MB and can be 7z or RAR files when 7-Zip is installed. Long folder paths work. Free space is checked first.
 
@@ -1056,7 +1056,7 @@ Rules:
 - An invalid typed or browsed path is rejected before it is saved or used
 - The script warns if the drive has less than ~1.5x the total ZIP size free
 
-If TeknoParrot Manager cannot make a backup of your game settings (a backup folder or copy failure), a real AutoSync run stops before it extracts anything. There is no "continue anyway" choice, including for unattended runs.
+If TeknoParrot Manager cannot make a backup of your game settings (a backup folder or copy failure), a real AutoSync run stops before it extracts anything. There is no "continue anyway" choice. Unattended mode cannot run AutoSync at all.
 
 **If an extraction is interrupted:**
 
@@ -1091,7 +1091,7 @@ After new games are registered, you are asked once which country they should sta
 
 ### Every TeknoParrot game
 
-TeknoParrot Manager is checked against every game profile in TeknoParrot 1.0.0.2334 (2,544 profiles), and against the Eggman game list and guide. [docs/GAME-SUPPORT.md](GAME-SUPPORT.md) lists every game and what TPM does for it. These cases work with no extra steps:
+TeknoParrot Manager is checked against every game profile in TeknoParrot 1.0.0.2343 (2,594 profiles), and against the Eggman game list and guide. [docs/GAME-SUPPORT.md](GAME-SUPPORT.md) lists every game and what TPM does for it. These cases work with no extra steps:
 
 - **Two versions of a game.** Each version is registered. If TeknoParrot has only one profile for both, the second one is reported as a duplicate. It is never dropped without a message.
 - **A Lindbergh game.** TeknoParrot has retired its Lindbergh profile and replaced it with a newer ElfLdr2 profile. The Eggman list names both, and both are registered. If the ElfLdr2 profile needs a game file that is not in the folder, it is left out and the log says why.
@@ -2049,7 +2049,7 @@ It also shows a block `About turning it off`:
 - `First: a saved copy of your game profiles is made`
 - `Undo: use Restore backup; removing ReShade later does not turn it back on`
 
-An unattended run (no questions asked) always keeps TeknoParrot's setting.
+Unattended mode (no questions asked) never sets up ReShade, so it never changes TeknoParrot's setting.
 In the log you may see `ReShade: the user kept TeknoParrot's own CRT effect.`
 If the game's profile is damaged, the result says `Next: Open Restore backup from the main menu and pick the newest saved copy.`
 
@@ -3023,7 +3023,7 @@ A missing icon does not mean the game is unsupported.
 
 Files already in Icons are never overwritten.
 
-**Finding a game's profile code:** after any run, open `TeknoParrot-Manager-controls.txt` in `<TeknoParrotRoot>\TeknoParrotManager\Reports\`.
+**Finding a game's profile code:** after every real run (not a preview), open `TeknoParrot-Manager-controls.txt` in `<TeknoParrotRoot>\TeknoParrotManager\Reports\`.
 Every registered game is listed there with its exact profile code.
 
 ### More detail: Thumbnail Download
@@ -3081,6 +3081,7 @@ The file is created empty on the first run.
 {
   "noSync": ["ZipBaseName1", "ZipBaseName2"],
   "onlySync": ["ZipBaseName1", "ZipBaseName2"],
+  "subFolderMap": { "ProfileCode": "Folder\\Sub" },
   "datFile": "C:\\full\\path\\to\\collection.dat"
 }
 ```
@@ -3089,6 +3090,7 @@ The file is created empty on the first run.
 | -------------------- | ------ |
 | `noSync`             | ZIP base names to always skip during extraction |
 | `onlySync`           | Whitelist -- if it has anything in it, ONLY these ZIPs are extracted |
+| `subFolderMap`       | For a game whose program file sits in a subfolder: the profile code and that subfolder, for example `{ "ProfileCode": "Folder\\Sub" }` |
 | `datFile`            | Full path to a dat file -- used instead of the dat file path from setup. If an Eggman DAT ZIP is set up, that ZIP is used and this file is ignored. TeknoParrot Manager does not ask the start-up DAT question while this is set and the file exists. If the file is missing, it asks as usual. |
 
 All keys are optional.
@@ -3633,7 +3635,7 @@ AutoSync replaces a game folder only when its ZIP changed. The files that were e
 **Controls were not set up for a game.**
 Use Controls (menu 4), choice 3, to see which games still miss controls. Common reasons:
 
-- You have not chosen a controller layout yet (Controls, choice 2). An unattended AutoSync applies your saved layout after it makes a backup; with no saved layout it skips this step.
+- You have not chosen a controller layout yet (Controls, choice 2). Setting a layout is part of AutoSync and Register only. The -Unattended switch does not run those, so it never sets a layout.
 - The game's saved settings are a different revision than TeknoParrot's game file. Open the game once in TeknoParrotUI, then try again.
 - A button the layout wants is already used by another control in that game, so TPM skipped that one control and listed it as still needing you.
 - Triggers and analog sticks (steering, aim, throttle) are never set by TPM. Set them in TeknoParrotUI.

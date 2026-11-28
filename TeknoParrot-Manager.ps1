@@ -4173,7 +4173,7 @@ function Get-TpmSupportSystemFactLines {
     [void]$lines.Add('Controls choice TPM saved: ' + $(if (& $failed $f) { & $why $f } elseif (-not $f.Recorded) { $f.Note } else { '{0} players, {1} buttons each, controller kinds: {2}' -f $f.Players, $f.ButtonsPerPlayer, (@($f.ControllerKinds) -join ', ') }))
     foreach ($pair in @(@('TeknoParrot', 'TeknoParrot drive'), @('Games', 'Games drive'), @('Scratch', 'Temporary files drive'))) {
         $f = $Facts['Drives'][$pair[0]]
-        [void]$lines.Add($pair[1] + ': ' + $(if (& $failed $f) { & $why $f } else { '{0} ({1}), free space {2} GB; network or mapped drive: {3}' -f $f.Drive, $f.DriveType, $f.FreeGB, (& $yesNo $f.IsNetworkOrMapped) }))
+        [void]$lines.Add($pair[1] + ': ' + $(if (& $failed $f) { & $why $f } elseif ([string]::IsNullOrWhiteSpace([string]$f.Drive)) { '{0}, free space not available; network or mapped drive: {1}' -f $f.DriveType, (& $yesNo $f.IsNetworkOrMapped) } else { '{0} ({1}), free space {2} GB; network or mapped drive: {3}' -f $f.Drive, $f.DriveType, $f.FreeGB, (& $yesNo $f.IsNetworkOrMapped) }))
     }
     $f = $Facts['WindowsDefender']
     [void]$lines.Add('Windows Defender real-time protection on: ' + $(if (& $failed $f) { & $why $f } else { & $yesNo $f.RealTimeProtectionEnabled }))
@@ -4296,7 +4296,7 @@ $lines.Add('OS: Windows ' + [Environment]::OSVersion.Version.ToString()) | Out-N
 $lines.Add('64-bit operating system: ' + [Environment]::Is64BitOperatingSystem) | Out-Null
 $safeAffectedGameSummary = (Redact-TpmSupportText -Text $AffectedGameSummary).Text
 $lines.Add('Affected game scope: ' + $safeAffectedGameSummary) | Out-Null
-$lines.Add($(if ($RegisteredGameCount -ge 0) { 'Games considered: {0} of {1} registered games (their log files and plugin lists were collected)' -f $GameCodes.Count, $RegisteredGameCount } else { 'Games considered: ' + $GameCodes.Count })) | Out-Null
+$lines.Add($(if ($RegisteredGameCount -ge 0) { 'Games considered: {0} of {1} registered {2} (their log files and plugin lists were collected)' -f $GameCodes.Count, $RegisteredGameCount, $(if ($RegisteredGameCount -eq 1) { 'game' } else { 'games' }) } else { 'Games considered: ' + $GameCodes.Count })) | Out-Null
 if ($EvidenceLines.Count -gt 0) {
     $lines.Add('') | Out-Null
     $lines.Add('Registration, identity and inventory evidence:') | Out-Null
@@ -4745,7 +4745,8 @@ function New-TpmSupportPackage {
         [void]$evidenceLines.Add(('Profile inventory: discovered {0}; snapshot included {1}; unsafe {2}; unreadable or malformed {3}; not present {4}; intentionally omitted {5} (by collection limit {6}); enumeration complete: {7}' -f $inventoryDoc.Discovered, $dispositionCounts['SNAPSHOT_INCLUDED'], $dispositionCounts['UNSAFE'], $dispositionCounts['UNREADABLE_OR_MALFORMED'], $dispositionCounts['NOT_PRESENT'], $dispositionCounts['INTENTIONALLY_OMITTED'], $omittedByLimit, $inventoryDoc.EnumerationComplete))
         $registeredGameCount = if ($inventoryNote -eq '') { [int]$inventoryDoc.Discovered } else { -1 }
         if ($registeredGameCount -ge 0) {
-            [void]$evidenceLines.Add($(if ($outsideGames.Count -eq 0) { '{0} registered games; none have game folders outside the Games folder.' -f $registeredGameCount } else { '{0} registered games; {1} have game folders outside the Games folder, so their log files were not collected, but their registration details are included.' -f $registeredGameCount, $outsideGames.Count }))
+            $registeredText = if ($registeredGameCount -eq 1) { '1 registered game' } else { '{0} registered games' -f $registeredGameCount }
+            [void]$evidenceLines.Add($(if ($outsideGames.Count -eq 0) { '{0}; none have game folders outside the Games folder.' -f $registeredText } elseif ($outsideGames.Count -eq 1) { '{0}; 1 has a game folder outside the Games folder, so its log files were not collected, but its registration details are included.' -f $registeredText } else { '{0}; {1} have game folders outside the Games folder, so their log files were not collected, but their registration details are included.' -f $registeredText, $outsideGames.Count }))
         }
         [void]$evidenceLines.Add('Product and workflow outcomes are reported only by the registration ledger and workflow-result.json; support collection failures never change them.')
         if ($partialReasons.Count -gt 0 -or @($records | Where-Object Status -eq 'CollectionFailed').Count -gt 0) { [void]$evidenceLines.Add('PARTIAL PACKAGE: some evidence could not be collected. See the records above and the lines below.') }
@@ -23798,7 +23799,7 @@ function Resolve-Pcsx2Directory {
     param([Parameter(Mandatory)][string]$TeknoParrotRoot)
     foreach ($candidate in @("pcsx2x6","PCSX2x6","pcsx2","PCSX2")) {
         $try = Join-Path $TeknoParrotRoot $candidate
-        if (Test-Path -LiteralPath $try) { return $try }
+        if (Test-Path -LiteralPath $try -PathType Container) { return $try }
     }
     return Get-ChildItem -LiteralPath $TeknoParrotRoot -Directory -ErrorAction SilentlyContinue |
            Where-Object { $_.Name -imatch '^pcsx2' } | Select-Object -First 1 -ExpandProperty FullName
@@ -24314,6 +24315,7 @@ function New-TpmBezelPlanRows {
         $picked = if ($pickName) { @($ranked | Where-Object { $_.Bezel.Name -ieq $pickName } | Select-Object -First 1) } else { @() }
         if ($null -ne $pickName -and $pickName -eq '') { $confidence = 'Skipped' }
         elseif ($picked.Count -gt 0) { $chosen = $picked[0].Bezel; $confidence = 'Your choice' }
+        elseif ($pickName) { $confidence = 'Low' }   # the remembered bezel is gone or no longer a top match: never swap in a guess, ask again
         elseif ($ranked.Count -gt 0 -and $ranked[0].Score -ge 0.5) {
             $top = $ranked[0]
             $rival = @($ranked | Select-Object -Skip 1 | Where-Object { -not $_.NumberMismatch } | Select-Object -First 1)
@@ -27872,7 +27874,20 @@ function Invoke-TpmDownload {
     # Falls back to the destination directory for existing callers. A
     # thumbnail destination must never be used for download staging.
     $tempDir = $env:TEMP
-    if ([string]::IsNullOrWhiteSpace($tempDir) -or -not (Test-Path -LiteralPath $tempDir -PathType Container)) {
+    # A real probe write: a TEMP folder that exists but refuses writes must also fall back.
+    $tempWritable = $false
+    if (-not [string]::IsNullOrWhiteSpace($tempDir) -and (Test-Path -LiteralPath $tempDir -PathType Container)) {
+        $probePath = Join-Path $tempDir ('.tpm-write-test-{0}.tmp' -f [guid]::NewGuid().ToString('N'))
+        try {
+            [System.IO.File]::WriteAllBytes($probePath, [byte[]]@())
+            [System.IO.File]::Delete($probePath)
+            $tempWritable = $true
+        } catch {
+            Write-Verbose "Temp folder '$tempDir' is not writable: $_"
+            try { if (Test-Path -LiteralPath $probePath) { [System.IO.File]::Delete($probePath) } } catch { Write-Verbose "Probe cleanup failed: $_" }
+        }
+    }
+    if (-not $tempWritable) {
         $tempDir = if ($AllowedRoot) { [System.IO.Path]::GetTempPath() } else { $saveDir }
     }
     $tempName = '.{0}.{1}.partial' -f ([System.IO.Path]::GetFileName($DestinationPath)), ([guid]::NewGuid().ToString('N'))
@@ -31105,7 +31120,7 @@ function Invoke-PostgresGameSetupLocked {
                 }
             }
             $waitingCount = @($gameOutcomes | Where-Object { $_.Outcome -eq 'WaitingForFirstStart' }).Count
-            if ($waitingCount -gt 0) { $Summary = $Summary + (' TeknoParrot makes the database of {0} itself the first time the game starts.' -f (Format-TpmGameCount -Count $waitingCount)) }
+            if ($waitingCount -gt 0) { $Summary = $Summary.Replace('Every game database was checked and is ready.', 'Every database that exists was checked and is ready.') + (' TeknoParrot makes the database of {0} itself the first time the game starts.' -f (Format-TpmGameCount -Count $waitingCount)) }
         }
         # FIXDB27: a game that was left out of this run (no starting database file) means the run is never a clean success.
         $notReadyGames = @()
@@ -39293,7 +39308,7 @@ function Get-TpmRegionOffers {
 
 # Shows the regions as a numbered list. Returns Back (0 was chosen), Neutral (A was chosen, only with -OfferNeutral) and Region.
 function Read-TpmRegionChoice {
-    param([Parameter(Mandatory)][object[]]$Offers, [Parameter(Mandatory)][string]$ZeroText, [switch]$OfferNeutral)
+    param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Offers, [Parameter(Mandatory)][string]$ZeroText, [switch]$OfferNeutral)
     Write-Host ''
     Write-TpmText -Text 'Which country do you want your games to start in?' -Color Cyan -Indent 2
     Write-TpmText -Text 'Some games can start in a country you pick. It changes things like the language. Games left on Auto or Default usually start as Japan.' -Color DarkCyan -Indent 2
@@ -39301,9 +39316,9 @@ function Read-TpmRegionChoice {
     Write-Host ('    0) ' + $ZeroText) -ForegroundColor DarkCyan
     for ($i = 0; $i -lt $Offers.Count; $i++) { Write-Host ('    {0}) {1} ({2})' -f ($i + 1), $Offers[$i].Name, (Format-TpmGameCount -Count ([int]$Offers[$i].Count))) -ForegroundColor DarkCyan }
     $choices = @(0..$Offers.Count | ForEach-Object { [string]$_ })
-    $choices += @(1..$Offers.Count | ForEach-Object { 'L' + $_ })
+    if ($Offers.Count -gt 0) { $choices += @(1..$Offers.Count | ForEach-Object { 'L' + $_ }) }
     if ($OfferNeutral) { Write-Host '    A) Back to automatic (Auto or Default: the games go back to their normal setting)' -ForegroundColor DarkCyan; $choices += 'A' }
-    Write-TpmText -Text 'Type L and a number to see the games in a country (example: L1).' -Color DarkCyan -Indent 2
+    if ($Offers.Count -gt 0) { Write-TpmText -Text 'Type L and a number to see the games in a country (example: L1).' -Color DarkCyan -Indent 2 }
     do {
         $answer = Read-TpmChoice -Prompt ('  Choice (0 = {0})' -f $ZeroText.ToLowerInvariant()) -Choices $choices -Default '0'
         $listed = $answer -match '^L(\d+)$'
@@ -49027,8 +49042,8 @@ function Write-TpmGuideOnScreen {
     }
 }
 
-# Saves a guide as a web page in TPM's own Reports\Control Guides folder and returns the path. Only a page TPM made
-# earlier for the same name is replaced.
+# Saves a guide as a web page in TPM's own Reports\Control Guides folder and returns the path. The file names are fixed, so a
+# page with the same name from an earlier run is replaced (the write is atomic).
 function Save-TpmControlGuideFile {
     param([Parameter(Mandatory)]$Guide, [Parameter(Mandatory)][string]$FileName, [string]$GuideRoot = '')
     $root = $(if ($GuideRoot) { $GuideRoot }
@@ -49052,7 +49067,7 @@ function Get-TpmControlsAllGames {
     $games = New-Object System.Collections.Generic.List[object]
     $skipped = 0
     foreach ($file in @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Game list' -EnumerationErrorAction SilentlyContinue | Sort-Object BaseName)) {
-        try { $doc = Read-Xml $file.FullName; [void]$games.Add([pscustomobject]@{ Code = $file.BaseName; Doc = $doc; Title = (Get-TpmProfileFriendlyTitle -Doc $doc -BaseName $file.BaseName -FullName) }) } catch { $skipped++ }
+        try { $doc = Read-Xml $file.FullName; [void]$games.Add([pscustomobject]@{ Code = $file.BaseName; Doc = $doc; Title = (Get-TpmProfileFriendlyTitle -Doc $doc -BaseName $file.BaseName) }) } catch { $skipped++ }
     }
     return [pscustomobject]@{ Games = @($games.ToArray()); Skipped = $skipped }
 }
@@ -63785,6 +63800,11 @@ $mode = $null
             $restoreResult = Invoke-TpmProgressGroup -Title 'Restore PostgreSQL backup' -Action { Invoke-RestorePostgresBackup }
         } elseif ($restoreChoice -eq '3') {
             $restoreRoot = Read-TpmLaunchBoxFolder
+            if (-not $restoreRoot) {
+                [void](Stop-TpmWorkflowStatus -Context $restoreStatus -Reason 'LaunchBox restore canceled')
+                [void](Close-TpmWorkflowStatus -Context $restoreStatus)
+                continue
+            }
             $restoreResult = Invoke-RestoreLaunchBoxBackup -lbRoot $restoreRoot
             Write-TpmLaunchBoxResult -Result $restoreResult
         } else {
@@ -65305,13 +65325,19 @@ $mode = $null
 
     $zipPathsJustCaptured = $false
     Clear-TpmDeferredDetails
-    if ($mode -eq "AutoSync" -and -not $zipSource) {
+    if ($mode -eq "AutoSync" -and ($zipSource -and -not (Test-Path -LiteralPath $zipSource -PathType Container))) {
+        Write-Host ""
+        Write-Host ("  The saved game ZIP folder was not found: {0}" -f $zipSource) -ForegroundColor Yellow
+        Write-Log "AutoSync: saved ZIP folder not found: $zipSource; asking for a folder."
+    }
+    if ($mode -eq "AutoSync" -and (-not $zipSource -or -not (Test-Path -LiteralPath $zipSource -PathType Container))) {
         Write-Host ""
         Write-Host "  Game ZIP folder (your own game .zip files)" -ForegroundColor Cyan
         Write-Host "  Choose the folder directly containing your original .zip files, not a folder above it." -ForegroundColor DarkCyan
         Write-Host ("  This must be DIFFERENT from your games folder (staging folder): {0}" -f $gamesInstallFolder) -ForegroundColor Yellow
         Write-Host "  Example: <ROM folder>\TeknoParrot Collection" -ForegroundColor DarkCyan
         # Ask again after a closed browse window, an empty answer or a folder that does not exist; Q goes back to the menu.
+        $previousZipSource = $zipSource
         $zipSource = ''
         while ($true) {
             $zipAnswer = ([string](Read-PathWithBrowse "  Path (Q to go back)")).Trim().Trim('"')
@@ -65332,6 +65358,7 @@ $mode = $null
             break
         }
         if ([string]::IsNullOrWhiteSpace($zipSource)) {
+            $zipSource = $previousZipSource   # keep the saved folder (for example a drive that is not plugged in right now)
             Write-Host "  No ZIP folder chosen. Nothing was changed." -ForegroundColor Yellow
             Write-Log "AutoSync: no ZIP folder chosen; returned to menu."; if (-not $Unattended) { [void](Read-HostSafe "  Press Enter to return to menu") }; continue
         }
@@ -65343,8 +65370,8 @@ $mode = $null
         Write-Host "  A second folder of your own game .zip files, if you keep some apart from the first." -ForegroundColor DarkCyan
         Write-Host "  (This is not the Supplementary DAT. No second folder? Press Enter to skip.)" -ForegroundColor DarkCyan
         Write-Host "  Example: <ROM folder>\TeknoParrot Supplementary" -ForegroundColor DarkCyan
-        $rawSupp = Read-PathWithBrowse "  Path (or press Enter to skip)"
-        if ($rawSupp -and (Test-Path -LiteralPath $rawSupp)) {
+        $rawSupp = ([string](Read-PathWithBrowse "  Path (or press Enter to skip)")).Trim().Trim('"')
+        if ($rawSupp -and (Test-Path -LiteralPath $rawSupp -PathType Container)) {
             $zipSourceSupplementary = $rawSupp
             Write-Log "Config: supplementary ZIP source set to $rawSupp"
         } elseif ($rawSupp) {
@@ -65463,12 +65490,12 @@ $mode = $null
                     # The numbers above cover the WHOLE ZIP folder. The user may only pick a few games next, and each game
                     # is checked for space again right before it is extracted, so low space here must not stop the run.
                     Write-Host ""
-                    Write-Host "  Heads-up: all the ZIPs together are bigger than your free space." -ForegroundColor Yellow
+                    Write-Host "  Heads-up: all the ZIPs together may need more space than you have free once they are unpacked." -ForegroundColor Yellow
                     Write-Host "  That is OK. You do not have to extract everything at once." -ForegroundColor Yellow
                     Write-Host "  On the next screen, pick only some games (for example 20)." -ForegroundColor Yellow
                     Write-Host "  Run AutoSync again later for more, after you free up space." -ForegroundColor Yellow
                     Write-Host "  If space runs out, that game is skipped and nothing is changed for it." -ForegroundColor DarkCyan
-                    Write-Log "AutoSync: all ZIPs together are bigger than free space; continuing to the game picker so fewer games can be chosen."
+                    Write-Log "AutoSync: all ZIPs together may need more space than is free once unpacked; continuing to the game picker so fewer games can be chosen."
                 }
             }
             Write-Log "Space check: free=$([Math]::Round($freeBytes/1GB,1))GB zips=$([Math]::Round($zipBytes/1GB,1))GB"
@@ -66310,7 +66337,7 @@ Write-TpmOutcome -Title $registrationRecap.Title -Status $registrationRecap.Stat
 # uncertain match AND a supplementary dat isn't already configured; a clean
 # run with no ambiguous matches sees no extra prompt at all.
 if (-not $dryRunActive -and -not $Unattended -and -not $includeSupplementary -and
-    ($eggmanDatZip -or $datFilePath) -and $result.Ambiguous.Count -gt 0) {
+    ($datFilePath -and -not $eggmanDatZip) -and $result.Ambiguous.Count -gt 0) {
     Write-Host ""
     Write-Host ("  {0} game(s) had an uncertain match this run. An extra version-info" -f $result.Ambiguous.Count) -ForegroundColor Yellow
     Write-Host "  file (supplementary DAT) may help. Choose Y only if you already have" -ForegroundColor Yellow
@@ -67136,7 +67163,7 @@ function New-TpmLedPreviewFile {
 function Get-TpmLedNeedsChoiceCount {
     param([Parameter(Mandatory)]$Plan)
     $total = 0
-    if ($null -ne $Plan.Pairing) { $total += @($Plan.Pairing.Held).Count + @($Plan.Pairing.LedsWithoutControl).Count + @($Plan.Pairing.Families).Count }
+    if ($null -ne $Plan.Pairing) { $total += @($Plan.Pairing.Held).Count + @($Plan.Pairing.LedsWithoutControl).Count + @($Plan.Pairing.Families | Where-Object { $_.Status -eq 'DetectedNoControl' }).Count }
     foreach ($group in $Plan.Groups) { $total += ([object[]]@($group.NeedsChoice)).Length }
     return $total
 }
@@ -67173,7 +67200,9 @@ function Get-TpmLedPlanDetailBlocks {
     $games = @($Plan.Groups | Select-Object -First 40 | ForEach-Object { ('{0} ({1}): {2} lit controls{3}' -f $_.Title, $_.Key, $_.Buttons, $(if ($_.Primary) { ', ' + $_.Primary } else { '' })); if ($_.Colors) { '    Colors: ' + $(if ($_.Colors.Length -gt 62) { $_.Colors.Substring(0, 59) + '...' } else { $_.Colors }) } })
     if ($Plan.Groups.Count -gt 40) { $games += ('... and {0} more' -f ($Plan.Groups.Count - 40)) }
     if ($games.Count -gt 0) { [void]$blocks.Add(@{ Heading = 'Games'; Lines = $games }) }
-    $gameChoice = @($Plan.Groups | ForEach-Object { $g = $_; @($g.NeedsChoice) | ForEach-Object { if (@($_.Candidates).Count -gt 0) { '{0}: {1} (could be {2})' -f $g.Title, $_.Label, (@($_.Candidates) -join ', ') } else { '{0}: {1} (no known match)' -f $g.Title, $_.Label } } } | Select-Object -First 40)
+    $gameChoiceAll = @($Plan.Groups | ForEach-Object { $g = $_; @($g.NeedsChoice) | ForEach-Object { if (@($_.Candidates).Count -gt 0) { '{0}: {1} (could be {2})' -f $g.Title, $_.Label, (@($_.Candidates) -join ', ') } else { '{0}: {1} (no known match)' -f $g.Title, $_.Label } } })
+    $gameChoice = @($gameChoiceAll | Select-Object -First 40)
+    if ($gameChoiceAll.Count -gt 40) { $gameChoice += ('... and {0} more' -f ($gameChoiceAll.Count - 40)) }
     if ($gameChoice.Count -gt 0) { [void]$blocks.Add(@{ Heading = 'Needs your choice (games)'; Lines = $gameChoice }) }
     $notOn = @($Plan.Groups | ForEach-Object { @($_.NotOnCabinet) } | Group-Object | Sort-Object Count -Descending | Select-Object -First 30 | ForEach-Object { '{0} ({1})' -f $_.Name, (Format-TpmGameCount -Count $_.Count) })
     if ($notOn.Count -gt 0) { [void]$blocks.Add(@{ Heading = 'No light found (not written)'; Lines = $notOn }) }

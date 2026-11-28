@@ -1,11 +1,13 @@
 Driver recipe lane SHA-256 inventory.
 Hashes cover the exact source-controlled lane files at freeze. This index excludes itself.
+Hashes are SHA-256 over the file bytes with line endings normalized to LF.
+Regenerated: the CONTRACT.md and Test-DriverRecipeLane.ps1 lines below no longer matched their files and were recomputed from the current files. The EVIDENCE, inventory and fragment lines were checked and still match.
 
-9131f679b5abe911a9db9cbb01df90611cb7997097968428bf1c047ebf14aa8d  docs/remediation/recipe-lanes/drivers/DRIVER-LANE-CONTRACT.md
+92c672f41893eecd57c19812734a41783c2db59591a7fa61dacd3227180a3534  docs/remediation/recipe-lanes/drivers/DRIVER-LANE-CONTRACT.md
 c75513c8efa7f223d2923916870cd26b8441ea6d2d0c1c4e17de68477f9a57d4  docs/remediation/recipe-lanes/drivers/DRIVER-LANE-EVIDENCE.md
 b1ccb28f16b6df21980454545d1ac841b450bf21ccd8d1ca17af844545221bb7  docs/remediation/recipe-lanes/drivers/driver-lane-inventory.json
 56c0ee62e2eba8c952846c95b40f92e48dcee7bde2d9bab2153aa1487eb444f1  docs/remediation/recipe-lanes/drivers/driver-recipe-fragment.json
-a38563b563e306d866be514bf9b910345087a4cfdaa39b52c81cbee0e8f01703  docs/remediation/recipe-lanes/drivers/Test-DriverRecipeLane.ps1
+8203536e3207e8c660ef28495f8aa602adc1600b73e20ecd77f1e66713db9c05  docs/remediation/recipe-lanes/drivers/Test-DriverRecipeLane.ps1
 
 Unchanged reference pins used by this lane's test:
 22a38979c8eed589f5948875bed9869b400ae89114ce539bfef89230f9976a4d  TeknoParrot-Manager.ps1

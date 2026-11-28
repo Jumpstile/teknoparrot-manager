@@ -12,6 +12,9 @@
 
   v1.0 RC9.5 (changes since RC9.4)
   ----------------------------------------------------------------
+  - Guides corrected: a ReShade file you supply yourself only gives a
+    warning if its signature is missing, the subFolderMap override is
+    listed, and unattended mode is described as the Health Check only.
   - Controller layout, choice 5 (My learned arcade controls): before you
     are asked to keep or change it, TPM now shows the keys it saved, grouped
     as Player 1, Player 2 (and 3 or 4 if used), menu and admin controls, and
@@ -57,17 +60,18 @@
     game that is unresolved, on a drive that is not connected or ignored is
     named once instead of warned about in every step.
 
-  - Required patches: Dragon Dance now has a patch for its newer
-    iDmacDrv32.dll, read from the RAR inside "Dragon Dance.rar" (7-Zip must
-    be installed; a RAR inside a RAR now works). It saves a copy and can be
-    undone. Block King's patch is listed as "not ready yet".
+  - Required patches: Dragon Dance now has patches for its newer
+    iDmacDrv32.dll (read from the RAR inside "Dragon Dance.rar"; 7-Zip must
+    be installed) and for ddraw.dll (from "DDrawCompat-v0.7.2.zip", which
+    also renames the other DLLs aside). They save a copy and can be undone.
+    Block King's patch replaces game.exe from its JConfig ZIP.
 
   - Required patches: TeknoParrot Manager can now copy a whole folder of
     patch files into a game (or into your TeknoParrot folder), all files
     together or none, with a saved copy of every file it replaces and one
     Undo. It never downloads the files. The House of the Dead EX and Tatsunoko
-    vs. Capcom use it, but stay "not ready yet" until the real files are
-    measured.
+    vs. Capcom use it and are switched on. It creates a missing Wii folder
+    for Tatsunoko vs. Capcom; Undo removes only folders it created.
 
   - Library health repair (R) now points a game only at the same game and
     version. It no longer picks a different version's folder just because

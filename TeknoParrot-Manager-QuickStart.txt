@@ -2725,7 +2725,7 @@
     8. If a game already uses TeknoParrot's own CRT look, you will see a
        question. Read TURNING OFF TEKNOPARROT'S OWN CRT LOOK below.
 
-   10. Wait for ReShade to be installed. You will see: "Installing
+    9. Wait for ReShade to be installed. You will see: "Installing
        ReShade into N games..."
 
        Next: read the result screen (see THE RESULT SCREEN below).
@@ -2853,8 +2853,9 @@
   native effect). A ReShade CRT look on top can look doubled.
 
   You see this question only when a game you picked already has a CRT,
-  SSAA or shader setting. It is asked only on an interactive run. An
-  unattended run always keeps TeknoParrot's setting.
+  SSAA or shader setting. It is asked only on an interactive run.
+  Unattended mode never sets up ReShade, so it never changes TeknoParrot's
+  setting.
 
   If the look you chose is a CRT look, you will see:
 
@@ -2957,7 +2958,7 @@
 
     3. At "Which games should get ReShade?" type A.
 
-    5. At "Apply <look> to M games?" press Enter for [Y] Yes.
+    4. At "Apply <look> to M games?" press Enter for [Y] Yes.
 
        If some games were last set up by TeknoParrot Manager with a
        different look, you will see "[A] Change these ..." and "[K] Keep

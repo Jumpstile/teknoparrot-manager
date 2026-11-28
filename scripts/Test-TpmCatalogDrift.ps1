@@ -127,7 +127,10 @@ function Compare-TpmCatalogDrift {
             $item = [pscustomobject]@{ Code = $code; EmulatorType = [string]$fact.EmulatorType; Source = $decision.Source; Disposition = $decision.Disposition; Family = $decision.Family; Unreadable = [string]$fact.Unreadable }
             [void]$new.Add($item)
             if ($decision.Source -eq 'GenericDefault' -or $item.Unreadable) { [void]$needsDecision.Add($item) }
-        } elseif (-not $fact.Unreadable -and $pinned[$code] -cne [string]$fact.SemanticSha256) {
+        } elseif ($fact.Unreadable) {
+            # A pinned profile that no longer reads as XML cannot be compared, so a person must look at it.
+            [void]$needsDecision.Add([pscustomobject]@{ Code = $code; EmulatorType = [string]$fact.EmulatorType; Source = 'Pinned'; Disposition = ''; Family = ''; Unreadable = [string]$fact.Unreadable })
+        } elseif ($pinned[$code] -cne [string]$fact.SemanticSha256) {
             [void]$changed.Add($code)
         }
     }

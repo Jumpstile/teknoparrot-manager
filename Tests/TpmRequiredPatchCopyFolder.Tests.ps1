@@ -67,7 +67,7 @@ BeforeAll {
     #   a.bin and sub\c.bin exist and get replaced; b.bin and pack.zip are new. pack.zip is a stored ZIP that holds a nested ZIP.
     function New-CfCase {
         param([Parameter(Mandatory)][string]$Name, [ValidateSet('Game', 'TeknoParrot')][string]$Root = 'Game', [string]$Destination = 'data',
-            [string]$ExtraPath = '', [string]$WrongPatchedA = '', [switch]$NoSubFolder)
+            [string]$ExtraPath = '', [string]$WrongPatchedA = '', [switch]$NoSubFolder, [switch]$NoDestination)
         $base = Join-Path $TestDrive $Name
         $game = Join-Path $base 'g'; $tp = Join-Path $base 'tp'; $payload = Join-Path $base 'p'; $recovery = Join-Path $base 'r'; $protected = Join-Path $base 'x'; $src = Join-Path $base 's'; $temp = Join-Path $base 't'
         foreach ($directory in @($game, $tp, $payload, $recovery, $protected, $src, $temp, (Join-Path $tp 'GameProfiles'), (Join-Path $tp 'UserProfiles'))) { [void][IO.Directory]::CreateDirectory($directory) }
@@ -76,8 +76,10 @@ BeforeAll {
         [IO.File]::WriteAllBytes((Join-Path $tp 'TeknoParrotUi.exe'), (Get-CfBytes 'synthetic launcher; never run'))
         $rootFolder = if ($Root -ceq 'TeknoParrot') { $tp } else { $game }
         $target = Join-Path $rootFolder $Destination
-        $makeFiles = ($Destination -notmatch '\.\.|:')
+        $makeFiles = ($Destination -notmatch '\.\.|:') -and -not $NoDestination
         if ($makeFiles) { [void][IO.Directory]::CreateDirectory((Join-Path $target 'sub')) }
+        # The destination and the folders inside it are missing; only the folder above it exists (a Wii folder not made yet).
+        if ($NoDestination) { [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target)) }
         if ($NoSubFolder) { Remove-Item -LiteralPath (Join-Path $target 'sub') -Recurse -Force }
         $inner = New-CfStoredZipBytes @(@{ Name = 'deep.txt'; Bytes = (Get-CfBytes 'deep file') })
         $pack = New-CfStoredZipBytes @(@{ Name = 'inner.zip'; Bytes = [byte[]]$inner }, @{ Name = 'note.txt'; Bytes = (Get-CfBytes 'note') })
@@ -270,7 +272,7 @@ Describe 'A folder copy never leaves the folder it is allowed to write in' {
     }
 
     It 'copies into the TeknoParrot folder only when the recipe says so and the folder was given' {
-        $case = New-CfCase 'tp' -Root TeknoParrot -Destination 'Libs'
+        $case = New-CfCase 'tp' -Root TeknoParrot -Destination 'elfldr2/libs'
         $inputs = Get-CfStagedInputs $case
         $applied = Invoke-TpmCatalogPatch @inputs -Confirm:$false
         $applied.Status | Should -BeExactly 'Applied'
@@ -287,6 +289,15 @@ Describe 'A folder copy never leaves the folder it is allowed to write in' {
         $plan = Get-TpmPatchPlan @inputs
         $plan.Status | Should -BeExactly 'Unavailable'
         (Get-TpmRequiredPatchPlainReason -Status 'BLOCKED' -Reason $plan.Reason) | Should -BeLike 'This patch copies files into your TeknoParrot folder*'
+    }
+
+    It 'refuses a TeknoParrot-folder recipe that writes outside the two allowed folders' {
+        $case = New-CfCase 'tpoutside' -Root TeknoParrot -Destination 'Other'
+        $inputs = @{} + $case.Inputs
+        $plan = Get-TpmPatchPlan @inputs
+        $plan.Status | Should -BeExactly 'Unavailable'
+        $plan.Reason | Should -BeLike '*only write into*'
+        (Get-CfDiskBytes $case 'a.bin') | Should -Be $case.Orig['a.bin']
     }
 
     It 'never overwrites a protected TeknoParrot file such as the launcher or a profile' {
@@ -311,22 +322,6 @@ Describe 'A folder copy that fails part way is rolled back' {
     }
 }
 
-Describe 'The three games that need a folder copy are honest about what is missing' {
-    It '<Id> reports "not ready yet" and changes nothing' -TestCases @(
-        @{ Id = 'the-house-of-the-dead-ex-folder-copy'; Profile = 'HOTDEX' }
-        @{ Id = 'tatsunoko-vs-capcom-folder-copy'; Profile = 'tatsuvscap' }
-    ) {
-        $catalog = Read-TpmRequiredPatchCatalog -ProgramRoot ([IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')))
-        $base = Join-Path $TestDrive ('real-' + $Id)
-        foreach ($name in @('g', 'p', 'r', 'x')) { [void][IO.Directory]::CreateDirectory((Join-Path $base $name)) }
-        $plan = Get-TpmPatchPlan -CatalogContent $catalog.Content -CatalogSha256 $catalog.CatalogSha256 -PatchId $Id -ProfileId $Profile -GameRoot (Join-Path $base 'g') -PayloadRoot (Join-Path $base 'p') -RecoveryRoot (Join-Path $base 'r') -ProtectedRoots @((Join-Path $base 'x'))
-        $plan.Status | Should -BeExactly 'Unavailable'
-        $plan.Reason | Should -BeLike 'This patch is not ready yet.*Still needed:*Nothing was changed.'
-        (Get-TpmRequiredPatchPlainReason -Status 'BLOCKED' -Reason $plan.Reason) | Should -BeLike 'This patch is not ready in this version of TeknoParrot Manager yet.*'
-        @(Get-ChildItem -LiteralPath (Join-Path $base 'g') -Recurse).Count | Should -Be 0
-    }
-}
-
 Describe 'A game ZIP made of stored entries with ZIP files inside it can be read' {
     It 'reads a nested ZIP member out of a stored game ZIP, exactly' {
         $case = New-CfCase 'storezip'
@@ -343,5 +338,308 @@ Describe 'A game ZIP made of stored entries with ZIP files inside it can be read
         [IO.File]::ReadAllBytes($stage.Payload) | Should -Be $inner
         $opened = [IO.Compression.ZipFile]::OpenRead($stage.Payload)
         try { @($opened.Entries.FullName) | Should -Be @('deep.txt') } finally { $opened.Dispose() }
+    }
+}
+
+Describe 'A folder copy of about a hundred files still fits the saved-copy limit' {
+    It 'installs 100 files (half new, half replaced) and the saved copy stays under the size limit' {
+        $case = New-CfCase 'big'
+        $names = @(0..99 | ForEach-Object { 'content-00015000-52564130-file-{0:D3}.bin' -f $_ })
+        $pinBytes = @{}
+        foreach ($i in 0..99) { $pinBytes[$names[$i]] = Get-CfBytes ('patched file ' + $i) }
+        foreach ($i in 0..49) { [IO.File]::WriteAllBytes((Join-Path $case.Target $names[$i]), (Get-CfBytes ('original file ' + $i))) }
+        $members = @(foreach ($name in $names) { @{ Name = 'Patch/Fix/' + $name; Bytes = [byte[]]$pinBytes[$name] } })
+        [IO.File]::WriteAllBytes((Join-Path $case.Src 'game.zip'), (New-CfStoredZipBytes $members))
+        $files = @(foreach ($name in $names) { [pscustomobject]@{ Path = $name; Size = [int64]$pinBytes[$name].Length; Sha256 = (Get-CfSha256 $pinBytes[$name]) } })
+        $case.Entry.Operations[0].Files = $files
+        $content = [pscustomobject]@{ Schema = 3; Entries = @($case.Entry) } | ConvertTo-Json -Depth 8
+        $inputs = @{} + $case.Inputs
+        $inputs.CatalogContent = $content
+        $inputs.CatalogSha256 = Get-TpmPatchTextSha256 $content
+        $stage = New-TpmRequiredPatchPayloadStage -Entry $case.Entry -SourceRoot $case.Src
+        $inputs.PayloadRoot = $stage.Root
+        $applied = Invoke-TpmCatalogPatch @inputs -Confirm:$false
+        $applied.Status | Should -BeExactly 'Applied'
+        $receiptFile = Join-Path $applied.RecoveryDirectory 'receipt.json'
+        (Get-Item -LiteralPath $receiptFile).Length | Should -BeLessThan $script:TpmReceiptMaxBytes
+        @(([IO.File]::ReadAllText($receiptFile) | ConvertFrom-Json).Operations).Count | Should -Be 100
+    }
+}
+
+Describe 'The shipped House of the Dead EX and Tatsunoko vs. Capcom file lists are the measured ones' {
+    It '<Id> copies only the pinned files into <Destination>' -TestCases @(
+        @{ Id = 'the-house-of-the-dead-ex-folder-copy'; Destination = 'elfldr2/libs'; Count = 2 }
+        @{ Id = 'tatsunoko-vs-capcom-folder-copy'; Destination = 'CrediarDolphin/User/Wii'; Count = 100 }
+    ) {
+        $catalog = Read-TpmRequiredPatchCatalog -ProgramRoot ([IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')))
+        $operation = @($catalog.Entries | Where-Object Id -CEQ $Id)[0].Operations[0]
+        $operation.DestinationRoot | Should -BeExactly 'TeknoParrot'
+        $operation.Destination | Should -BeExactly $Destination
+        @($operation.Files).Count | Should -Be $Count
+        @($operation.Files | Where-Object { $_.Path -match '\.bak$' }).Count | Should -Be 0
+        @($operation.Files | Measure-Object -Property Size -Sum).Sum | Should -BeLessThan $script:TpmPatchMaxBytes
+        $rows = @(Get-TpmCopyFolderRows -Operation ([pscustomobject]@{ Type = $operation.Type; DestinationRoot = $operation.DestinationRoot; Destination = $operation.Destination; Files = $operation.Files }))
+        $rows.Count | Should -Be $Count
+    }
+}
+
+Describe 'A folder copy into the TeknoParrot folder creates the folders it needs, and undo removes only those' {
+    It 'creates the missing folders, records them in the saved copy, and undo removes the files and only those folders' {
+        $case = New-CfCase 'mk' -Root TeknoParrot -Destination 'CrediarDolphin/User/Wii' -NoDestination
+        $inputs = Get-CfStagedInputs $case
+        Test-Path -LiteralPath $case.Target | Should -BeFalse
+        $plan = Get-TpmPatchPlan @inputs
+        $plan.Status | Should -BeExactly 'Ready'
+        @($plan.CreateFolders.Relative) | Should -Be @('<TeknoParrot>/CrediarDolphin/User/Wii', '<TeknoParrot>/CrediarDolphin/User/Wii/sub')
+        Test-Path -LiteralPath $case.Target | Should -BeFalse -Because 'planning creates nothing'
+        $applied = Invoke-TpmCatalogPatch @inputs -Confirm:$false
+        $applied.Status | Should -BeExactly 'Applied'
+        Assert-CfPatched $case
+        $receipt = [IO.File]::ReadAllText((Join-Path $applied.RecoveryDirectory 'receipt.json')) | ConvertFrom-Json
+        @($receipt.CreatedFolders) | Should -Be @('<TeknoParrot>/CrediarDolphin/User/Wii', '<TeknoParrot>/CrediarDolphin/User/Wii/sub')
+        $undone = Undo-TpmCatalogPatch @inputs -RecoveryDirectory $applied.RecoveryDirectory -Confirm:$false
+        $undone.Status | Should -BeExactly 'Restored'
+        $undone.LeftoverNote | Should -BeExactly ''
+        Test-Path -LiteralPath $case.Target | Should -BeFalse
+        Test-Path -LiteralPath (Join-Path $case.Tp 'CrediarDolphin\User') -PathType Container | Should -BeTrue
+    }
+
+    It 'never removes a folder that was there before the patch' {
+        $case = New-CfCase 'keep' -Root TeknoParrot -Destination 'elfldr2/libs' -NoSubFolder
+        $inputs = Get-CfStagedInputs $case
+        $applied = Invoke-TpmCatalogPatch @inputs -Confirm:$false
+        $receipt = [IO.File]::ReadAllText((Join-Path $applied.RecoveryDirectory 'receipt.json')) | ConvertFrom-Json
+        @($receipt.CreatedFolders) | Should -Be @('<TeknoParrot>/elfldr2/libs/sub')
+        [void](Undo-TpmCatalogPatch @inputs -RecoveryDirectory $applied.RecoveryDirectory -Confirm:$false)
+        Test-Path -LiteralPath (Join-Path $case.Target 'sub') | Should -BeFalse
+        Test-Path -LiteralPath $case.Target -PathType Container | Should -BeTrue
+        (Get-CfDiskBytes $case 'a.bin') | Should -Be $case.Orig['a.bin']
+    }
+
+    It 'does not remove a created folder that now holds another file, and says so' {
+        $case = New-CfCase 'mine' -Root TeknoParrot -Destination 'CrediarDolphin/User/Wii' -NoDestination
+        $inputs = Get-CfStagedInputs $case
+        $applied = Invoke-TpmCatalogPatch @inputs -Confirm:$false
+        [IO.File]::WriteAllText((Join-Path $case.Target 'sub\mine.txt'), 'my own file')
+        $undone = Undo-TpmCatalogPatch @inputs -RecoveryDirectory $applied.RecoveryDirectory -Confirm:$false
+        $undone.Status | Should -BeExactly 'Restored'
+        $undone.LeftoverNote | Should -BeLike '*left in place*'
+        [IO.File]::ReadAllText((Join-Path $case.Target 'sub\mine.txt')) | Should -BeExactly 'my own file'
+        Test-Path -LiteralPath (Join-Path $case.Target 'a.bin') | Should -BeFalse
+        Test-Path -LiteralPath (Join-Path $case.Target 'sub\c.bin') | Should -BeFalse
+    }
+
+    It 'removes the folders it created when the copy fails and is rolled back' {
+        $case = New-CfCase 'mkroll' -Root TeknoParrot -Destination 'CrediarDolphin/User/Wii' -NoDestination
+        $inputs = Get-CfStagedInputs $case
+        $check = { param($State) if ($State -ceq 'published') { throw 'simulated failure after the files were copied' } }
+        { Invoke-TpmCatalogPatch @inputs -ValidationAction $check -Confirm:$false } | Should -Throw '*simulated failure*'
+        Test-Path -LiteralPath $case.Target | Should -BeFalse
+        Test-Path -LiteralPath (Join-Path $case.Tp 'CrediarDolphin\User') -PathType Container | Should -BeTrue
+        $run = @(Get-ChildItem -LiteralPath $case.Inputs.RecoveryRoot -Directory | Where-Object Name -Match '^[a-f0-9]{32}$')
+        ([IO.File]::ReadAllText((Join-Path $run[0].FullName 'receipt.json')) | ConvertFrom-Json).State | Should -BeExactly 'RolledBack'
+    }
+
+    It 'creates nothing outside the two allowed folders' {
+        $case = New-CfCase 'outside' -Root TeknoParrot -Destination 'Other/Deep' -NoDestination
+        Remove-Item -LiteralPath (Join-Path $case.Tp 'Other') -Recurse -Force
+        $inputs = Get-CfStagedInputs $case
+        $plan = Get-TpmPatchPlan @inputs
+        $plan.Status | Should -BeExactly 'Unavailable'
+        $plan.Reason | Should -BeLike '*only write into*'
+        Test-Path -LiteralPath (Join-Path $case.Tp 'Other') | Should -BeFalse
+    }
+
+    It 'does not create the parent of an allowed folder' {
+        $case = New-CfCase 'noparent' -Root TeknoParrot -Destination 'elfldr2/libs' -NoDestination
+        Remove-Item -LiteralPath (Join-Path $case.Tp 'elfldr2') -Recurse -Force
+        $inputs = Get-CfStagedInputs $case
+        $plan = Get-TpmPatchPlan @inputs
+        $plan.Status | Should -BeExactly 'Unavailable'
+        $plan.Reason | Should -BeExactly 'Grouped targets require existing safe parents.'
+        Test-Path -LiteralPath (Join-Path $case.Tp 'elfldr2') | Should -BeFalse
+    }
+
+    It 'refuses to create folders under a junction' {
+        $case = New-CfCase 'mkjunc' -Root TeknoParrot -Destination 'CrediarDolphin/User/Wii' -NoDestination
+        $outside = Join-Path $case.Base 'outside'
+        [void][IO.Directory]::CreateDirectory($outside)
+        Remove-Item -LiteralPath (Join-Path $case.Tp 'CrediarDolphin\User') -Recurse -Force
+        New-Item -ItemType Junction -Path (Join-Path $case.Tp 'CrediarDolphin\User') -Target $outside | Out-Null
+        $inputs = Get-CfStagedInputs $case
+        (Get-TpmPatchPlan @inputs).Status | Should -BeExactly 'Unavailable'
+        { Invoke-TpmCatalogPatch @inputs -Confirm:$false } | Should -Throw
+        @(Get-ChildItem -LiteralPath $outside -Force).Count | Should -Be 0
+    }
+}
+
+Describe 'The House of the Dead EX and Tatsunoko vs. Capcom are found by the right game, and no other' {
+    BeforeAll {
+        function New-CfRegistered {
+            param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string]$ProfileId, [string]$GamePathText = '', [switch]$NoRegistered)
+            $base = Join-Path $TestDrive $Name
+            $tp = Join-Path $base 'tp'
+            foreach ($directory in @($tp, (Join-Path $base 'm'), (Join-Path $tp 'GameProfiles'), (Join-Path $tp 'UserProfiles'), (Join-Path $tp 'CrediarDolphin'), (Join-Path $base 'g'), (Join-Path $base 'p'), (Join-Path $base 'r'))) { [void][IO.Directory]::CreateDirectory($directory) }
+            [IO.File]::WriteAllBytes((Join-Path $tp 'TeknoParrotUi.exe'), (Get-CfBytes 'synthetic launcher; never run'))
+            [IO.File]::WriteAllBytes((Join-Path $base 'g\hodexRI.elf'), (Get-CfBytes 'synthetic program; never run'))
+            $xml = '<GameProfile><GamePath>' + [Security.SecurityElement]::Escape($GamePathText) + '</GamePath></GameProfile>'
+            [IO.File]::WriteAllText((Join-Path $tp ('GameProfiles\' + $ProfileId + '.xml')), $xml)
+            if (-not $NoRegistered) { [IO.File]::WriteAllText((Join-Path $tp ('UserProfiles\' + $ProfileId + '.xml')), $xml) }
+            $script:TpmOwnedLayout = $null
+            return [pscustomobject]@{ Base = $base; Tp = $tp; Game = (Join-Path $base 'g'); Roots = @{ TpRoot = $tp; UserProfilesDir = (Join-Path $tp 'UserProfiles'); ManagerRoot = (Join-Path $base 'm') } }
+        }
+        function Get-CfShippedEntry {
+            param([Parameter(Mandatory)][string]$Id)
+            $catalog = Read-TpmRequiredPatchCatalog -ProgramRoot ([IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')))
+            return @($catalog.Entries | Where-Object Id -CEQ $Id)[0]
+        }
+    }
+
+    It 'The House of the Dead EX is switched on and needs the game path to end with hodexRI.elf' {
+        $entry = Get-CfShippedEntry 'the-house-of-the-dead-ex-folder-copy'
+        $entry.Executable | Should -BeExactly 'hodexRI.elf'
+        (Get-TpmCopyFolderNotReadyText -Entry $entry) | Should -BeExactly ''
+        $good = New-CfRegistered 'hot-good' 'HOTDEX' 'placeholder'
+        [IO.File]::WriteAllText((Join-Path $good.Tp 'UserProfiles\HOTDEX.xml'), ('<GameProfile><GamePath>' + (Join-Path $good.Game 'hodexRI.elf') + '</GamePath></GameProfile>'))
+        $roots = $good.Roots
+        $context = Get-TpmRegisteredPatchContext -Entry $entry @roots
+        $context.GameRoot | Should -BeExactly $good.Game
+        $context.GamePath | Should -BeExactly (Join-Path $good.Game 'hodexRI.elf')
+        $other = New-CfRegistered 'hot-other' 'HOTDEX' (Join-Path $good.Game 'other.elf')
+        $otherRoots = $other.Roots
+        { Get-TpmRegisteredPatchContext -Entry $entry @otherRoots } | Should -Throw '*does not match this patch executable*'
+        $empty = New-CfRegistered 'hot-empty' 'HOTDEX' ''
+        $emptyRoots = $empty.Roots
+        { Get-TpmRegisteredPatchContext -Entry $entry @emptyRoots } | Should -Throw '*registered game executable is unavailable*'
+        $catalog = Read-TpmRequiredPatchCatalog -ProgramRoot ([IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')))
+        $plan = Get-TpmPatchPlan -CatalogContent $catalog.Content -CatalogSha256 $catalog.CatalogSha256 -PatchId $entry.Id -ProfileId 'SomeOtherGame' -GameRoot $good.Game -PayloadRoot (Join-Path $good.Base 'p') -RecoveryRoot (Join-Path $good.Base 'r') -ProtectedRoots @((Join-Path $good.Tp 'TeknoParrotUi.exe'))
+        $plan.Reason | Should -BeExactly 'Profile mismatch.'
+    }
+
+    It 'Tatsunoko vs. Capcom is found by its registered profile alone, and not without it' {
+        $entry = Get-CfShippedEntry 'tatsunoko-vs-capcom-folder-copy'
+        $entry.Executable | Should -BeExactly ''
+        (Get-TpmCopyFolderNotReadyText -Entry $entry) | Should -BeExactly ''
+        $note = 'YOU NEED TO INSTALL ON YOUR CREDIARDOLPHIN DIR! DO NOT ENTER ANYTHING!'
+        $registered = New-CfRegistered 'tatsu-reg' 'tatsuvscap' $note
+        $roots = $registered.Roots
+        $context = Get-TpmRegisteredPatchContext -Entry $entry @roots
+        $context.GameRoot | Should -BeExactly (Join-Path $registered.Tp 'CrediarDolphin')
+        $context.GamePath | Should -BeExactly ''
+        $context.Registered | Should -BeTrue
+        $manual = Get-TpmManualPatchContext -Entry $entry @roots -GameRoot (Join-Path $registered.Base 'anything')
+        $manual.GameRoot | Should -BeExactly (Join-Path $registered.Tp 'CrediarDolphin')
+        $none = New-CfRegistered 'tatsu-none' 'tatsuvscap' $note -NoRegistered
+        $noneRoots = $none.Roots
+        { Get-TpmRegisteredPatchContext -Entry $entry @noneRoots } | Should -Throw
+        { Get-TpmManualPatchContext -Entry $entry @noneRoots -GameRoot (Join-Path $none.Base 'anything') } | Should -Throw '*Register this game*'
+        (Get-TpmManualPatchContext -Entry $entry @noneRoots -GameRoot (Join-Path $none.Base 'anything') -ForUndo).GameRoot | Should -BeExactly (Join-Path $none.Tp 'CrediarDolphin')
+    }
+
+    It 'a recipe may leave out the program name only when it copies into the TeknoParrot folder with no program hash' {
+        $entry = Get-CfShippedEntry 'tatsunoko-vs-capcom-folder-copy'
+        { Assert-TpmProgramFreeRecipe -Entry $entry } | Should -Not -Throw
+        $gameCopy = $entry | ConvertTo-Json -Depth 8 | ConvertFrom-Json
+        $gameCopy.Operations[0].DestinationRoot = 'Game'
+        { Assert-TpmProgramFreeRecipe -Entry $gameCopy } | Should -Throw '*Only a folder copy into the TeknoParrot folder*'
+        $hashed = $entry | ConvertTo-Json -Depth 8 | ConvertFrom-Json
+        $hashed.ExecutableSha256 = ('A' * 64)
+        { Assert-TpmProgramFreeRecipe -Entry $hashed } | Should -Throw '*Only a folder copy into the TeknoParrot folder*'
+    }
+}
+
+Describe 'A copy with no program name installs the real Tatsunoko vs. Capcom paths and undoes them' {
+    It 'creates the Wii folders, copies 100 files, undoes it all, and the saved copy stays under the size limit' {
+        $catalog = Read-TpmRequiredPatchCatalog -ProgramRoot ([IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')))
+        $real = @($catalog.Entries | Where-Object Id -CEQ 'tatsunoko-vs-capcom-folder-copy')[0]
+        $paths = @($real.Operations[0].Files | ForEach-Object { [string]$_.Path })
+        $paths.Count | Should -Be 100
+        $case = New-CfCase ('wii-' + ('x' * 30)) -Root TeknoParrot -Destination 'CrediarDolphin/User/Wii' -NoDestination
+        $bytes = @{}
+        foreach ($path in $paths) { $bytes[$path] = Get-CfBytes ('patched ' + $path) }
+        $members = @(foreach ($path in $paths) { @{ Name = 'Patch/Fix/' + $path; Bytes = [byte[]]$bytes[$path] } })
+        [IO.File]::WriteAllBytes((Join-Path $case.Src 'game.zip'), (New-CfStoredZipBytes $members))
+        $case.Entry.Executable = ''
+        $case.Entry.Operations[0].Files = @(foreach ($path in $paths) { [pscustomobject]@{ Path = $path; Size = [int64]$bytes[$path].Length; Sha256 = (Get-CfSha256 $bytes[$path]) } })
+        $content = [pscustomobject]@{ Schema = 3; Entries = @($case.Entry) } | ConvertTo-Json -Depth 8
+        $inputs = @{} + $case.Inputs
+        $inputs.CatalogContent = $content
+        $inputs.CatalogSha256 = Get-TpmPatchTextSha256 $content
+        $inputs.GameRoot = Join-Path $case.Tp 'CrediarDolphin'
+        $inputs.PayloadRoot = (New-TpmRequiredPatchPayloadStage -Entry $case.Entry -SourceRoot $case.Src).Root
+        $wanted = @{ 'Wii' = $true }
+        foreach ($path in $paths) { $parts = @($path -split '/'); for ($n = 1; $n -lt $parts.Count; $n++) { $wanted[('Wii/' + ($parts[0..($n - 1)] -join '/'))] = $true } }
+        $applied = Invoke-TpmCatalogPatch @inputs -Confirm:$false
+        $applied.Status | Should -BeExactly 'Applied'
+        foreach ($path in $paths) { [IO.File]::ReadAllBytes((Join-Path $case.Target $path.Replace('/', '\'))) | Should -Be $bytes[$path] }
+        $receiptFile = Join-Path $applied.RecoveryDirectory 'receipt.json'
+        $freshSize = (Get-Item -LiteralPath $receiptFile).Length
+        $receipt = [IO.File]::ReadAllText($receiptFile) | ConvertFrom-Json
+        @($receipt.Operations).Count | Should -Be 100
+        @($receipt.CreatedFolders).Count | Should -Be $wanted.Count
+        Write-Host ('RECEIPT-SIZE fresh install (100 new files, {0} folders created): {1} bytes; limit {2}; game folder path {3} characters' -f $wanted.Count, $freshSize, $script:TpmReceiptMaxBytes, $case.Target.Length)
+        $freshSize | Should -BeLessThan $script:TpmReceiptMaxBytes
+        (Undo-TpmCatalogPatch @inputs -RecoveryDirectory $applied.RecoveryDirectory -Confirm:$false).Status | Should -BeExactly 'Restored'
+        Test-Path -LiteralPath $case.Target | Should -BeFalse
+        # Worst case: every file already there with other bytes, so every record carries a saved-copy path.
+        foreach ($path in $paths) {
+            $file = Join-Path $case.Target $path.Replace('/', '\')
+            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file))
+            [IO.File]::WriteAllBytes($file, (Get-CfBytes ('original ' + $path)))
+        }
+        $second = Invoke-TpmCatalogPatch @inputs -Confirm:$false
+        $second.Status | Should -BeExactly 'Applied'
+        $replaceSize = (Get-Item -LiteralPath (Join-Path $second.RecoveryDirectory 'receipt.json')).Length
+        Write-Host ('RECEIPT-SIZE every file replaced (100 saved-copy paths): {0} bytes; limit {1}' -f $replaceSize, $script:TpmReceiptMaxBytes)
+        $replaceSize | Should -BeLessThan $script:TpmReceiptMaxBytes
+        (Undo-TpmCatalogPatch @inputs -RecoveryDirectory $second.RecoveryDirectory -Confirm:$false).Status | Should -BeExactly 'Restored'
+        foreach ($path in $paths) { [IO.File]::ReadAllBytes((Join-Path $case.Target $path.Replace('/', '\'))) | Should -Be (Get-CfBytes ('original ' + $path)) }
+    }
+}
+
+Describe 'The patch menu check lets a folder copy install' {
+    # The recipe has no single top-level SourceSha256, so the menu check once refused every folder copy as "payload changed".
+    It 'installs a folder copy when the menu check runs, and refuses when the staged file was swapped' {
+        $case = New-CfCase 'menu'
+        $case.Entry.PSObject.Properties['SourceSha256'] | Should -BeNullOrEmpty
+        $stage = New-TpmRequiredPatchPayloadStage -Entry $case.Entry -SourceRoot $case.Src
+        $inputs = @{} + $case.Inputs
+        $inputs.PayloadRoot = $stage.Root
+        $menuCheck = { param($validationState) Assert-TpmRequiredPatchStagedPayloadUnchanged -Stage $stage }
+        { Assert-TpmRequiredPatchStagedPayloadUnchanged -Stage $stage } | Should -Not -Throw
+        [IO.File]::WriteAllBytes($stage.Payload, (Get-CfBytes 'swapped after staging'))
+        { Assert-TpmRequiredPatchStagedPayloadUnchanged -Stage $stage } | Should -Throw '*staged local payload changed*'
+        { Invoke-TpmCatalogPatch @inputs -ValidationAction $menuCheck -Confirm:$false } | Should -Throw
+        Assert-CfOriginals $case
+        [IO.File]::WriteAllBytes($stage.Payload, $case.Pins['a.bin'])
+        (Invoke-TpmCatalogPatch @inputs -ValidationAction $menuCheck -Confirm:$false).Status | Should -BeExactly 'Applied'
+        Assert-CfPatched $case
+    }
+
+    # The menu itself cannot be driven here: it needs the live catalog, a real source ZIP, hardware checks and console input, so the
+    # rest of the repo mocks it piece by piece. Instead this reads the REAL apply check out of Invoke-TpmRequiredPatchMenu's source
+    # and runs it, so a change that puts the SourceSha256 comparison back into it is caught.
+    It 'the real apply check inside Invoke-TpmRequiredPatchMenu accepts a folder copy and still refuses a swapped staged file' {
+        $menuAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot '..\scripts\TpmRequiredPatchEngine.ps1'), [ref]$null, [ref]$null)
+        $menuFunction = $menuAst.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq 'Invoke-TpmRequiredPatchMenu' }, $true)
+        $assignment = @($menuFunction.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -ceq '$validation' -and $node.Right.Extent.Text -match 'Assert-TpmRequiredPatchStagedPayloadUnchanged' }, $true))
+        $assignment.Count | Should -Be 1
+        $assignment = $assignment[0]
+        $closureText = $assignment.Right.Extent.Text
+        $closureText | Should -Not -Match 'SourceSha256'
+        $validation = [scriptblock]::Create($closureText.Trim().Substring(1, $closureText.Trim().Length - 2))
+        $case = New-CfCase 'menuclosure'
+        $case.Entry.PSObject.Properties['SourceSha256'] | Should -BeNullOrEmpty
+        $stage = New-TpmRequiredPatchPayloadStage -Entry $case.Entry -SourceRoot $case.Src
+        $assertGameClosed = { param($GamePath) }
+        $candidate = [pscustomobject]@{
+            Entry = $case.Entry; Stage = $stage; Plan = $null
+            Context = [pscustomobject]@{ GamePath = ''; GameRoot = $case.Game; Registered = $false; ProfilePath = ''; ProfileSha256 = '' }
+        }
+        Mock Test-TpmRequiredPatchProgramHashOptional { $true }
+        Mock Test-TpmRequiredPatchPrerequisites { [pscustomobject]@{ Satisfied = $true; Guidance = @() } }
+        { & $validation 'published' } | Should -Not -Throw
+        [IO.File]::WriteAllBytes($stage.Payload, (Get-CfBytes 'swapped after staging'))
+        { & $validation 'published' } | Should -Throw '*staged local payload changed*'
     }
 }

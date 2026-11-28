@@ -11,12 +11,15 @@ The previous published release was v1.0 RC9.3: https://github.com/Jumpstile/tekn
 
 ## v1.0 RC9.5 (changes since RC9.4), not published yet
 
+- Guides corrected: a ReShade file you supply yourself only gives a
+  warning if its signature is missing, the subFolderMap override is
+  listed, and unattended mode is described as the Health Check only.
 - Required patches: TeknoParrot Manager can now copy a whole folder of
   patch files into a game (or into your TeknoParrot folder), all files
   together or none, with a saved copy of every file it replaces and one
-  Undo. It never downloads the files. The House of the Dead EX, Tatsunoko
-  vs. Capcom and Ghost Squad Evolution use it, but stay "not ready yet"
-  until the real files are measured.
+  Undo. It never downloads the files. The House of the Dead EX and Tatsunoko
+  vs. Capcom use it and are switched on. It creates a missing Wii folder
+  for Tatsunoko vs. Capcom; Undo removes only folders it created.
 - New games: Jet Wave, Midnight Run Road Fighter 2 and Winding Heat
   (TeknoParrot 1.0.0.2343).
 - When a game could not be registered, the result now counts it, names it

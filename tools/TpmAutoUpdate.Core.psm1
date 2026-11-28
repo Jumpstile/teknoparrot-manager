@@ -803,7 +803,20 @@ function Invoke-TpmDownload {
     # disk instead of next to $DestinationPath, which can be a network-mapped
     # drive. Falls back to $saveDir if local temp isn't writable.
     $tempDir = $env:TEMP
-    if ([string]::IsNullOrWhiteSpace($tempDir) -or -not (Test-Path -LiteralPath $tempDir -PathType Container)) {
+    # A real probe write: a TEMP folder that exists but refuses writes must also fall back.
+    $tempWritable = $false
+    if (-not [string]::IsNullOrWhiteSpace($tempDir) -and (Test-Path -LiteralPath $tempDir -PathType Container)) {
+        $probePath = Join-Path $tempDir ('.tpm-write-test-{0}.tmp' -f [guid]::NewGuid().ToString('N'))
+        try {
+            [System.IO.File]::WriteAllBytes($probePath, [byte[]]@())
+            [System.IO.File]::Delete($probePath)
+            $tempWritable = $true
+        } catch {
+            Write-Verbose "Temp folder '$tempDir' is not writable, using '$saveDir': $_"
+            try { if (Test-Path -LiteralPath $probePath) { [System.IO.File]::Delete($probePath) } } catch { Write-Verbose "Probe cleanup failed: $_" }
+        }
+    }
+    if (-not $tempWritable) {
         $tempDir = $saveDir
     }
     $tempPath = Join-Path $tempDir ('.{0}.{1}.partial' -f ([System.IO.Path]::GetFileName($DestinationPath)), ([guid]::NewGuid().ToString('N')))

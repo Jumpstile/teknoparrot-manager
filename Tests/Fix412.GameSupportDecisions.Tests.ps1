@@ -72,7 +72,8 @@ Describe 'Game support decisions file' {
     }
 
     It 'lists exactly the profiles of the reviewed patch catalog as patch decisions' {
-        $recipeProfiles = @($script:f412Recipes.Entries | Where-Object { $_.Operations[0].Type -cne 'CopyFolder' } | ForEach-Object { $_.ProfileId } | Sort-Object -Unique)
+        # A folder copy still marked NeedsMeasured (Block King) is not a working patch yet, so it has no patch decision.
+        $recipeProfiles = @($script:f412Recipes.Entries | Where-Object { -not $_.Operations[0].PSObject.Properties['NeedsMeasured'] } | ForEach-Object { $_.ProfileId } | Sort-Object -Unique)
         $decided = @($script:f412Decisions.Profiles | Where-Object { @($_.Signals) -contains 'recipe' } | ForEach-Object { $_.Profile } | Sort-Object)
         ($decided -join ',') | Should -BeExactly ($recipeProfiles -join ',')
         foreach ($row in @($script:f412Decisions.Profiles | Where-Object { @($_.Signals) -contains 'recipe' })) {
@@ -99,8 +100,8 @@ Describe 'Third-party items for the guided games' {
         foreach ($entry in @($script:f412Checks.Entries)) {
             $row = @($script:f412Decisions.Profiles | Where-Object { $_.Profile -eq $entry.Profile })
             $row.Count | Should -Be 1 -Because $entry.Profile
-            # A game whose file part has a recipe (Dragon Dance iDmacDrv32.dll) is a patch row that is still guided for the rest.
-            if ($entry.Profile -ceq 'DragonDanceNesica') { $row[0].Disposition | Should -BeExactly 'tpm-applies-patch'; @($row[0].Also) | Should -Contain 'guided'; $row[0].Reason | Should -Match 'catalog' } else { $row[0].Disposition | Should -BeExactly 'guided'; $row[0].Reason | Should -Match 'never downloads' }
+            # A game whose file part has a recipe (Dragon Dance iDmacDrv32.dll, Block King game.exe) is a patch row that is still guided for the rest.
+            if ($entry.Profile -cin @('DragonDanceNesica', 'BlockKing')) { $row[0].Disposition | Should -BeExactly 'tpm-applies-patch'; @($row[0].Also) | Should -Contain 'guided'; $row[0].Reason | Should -Match 'catalog' } else { $row[0].Disposition | Should -BeExactly 'guided'; $row[0].Reason | Should -Match 'never downloads' }
             $entry.Message | Should -Match 'never (downloads|installs|replaces|runs)' -Because $entry.Profile
         }
     }

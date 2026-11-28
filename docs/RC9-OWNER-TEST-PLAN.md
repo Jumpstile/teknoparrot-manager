@@ -9,7 +9,7 @@ Every step has a tag in square brackets:
 - **[real LaunchBox]**: you need a real LaunchBox with Big Box and your TeknoParrot games in it. Use a copy of your LaunchBox folder, or make a backup first.
 - **[real controller]**: you need a real controller, and for some steps a real arcade encoder or a real game that reads it.
 
-Do the parts in order. Stop at the first failure of a part and write down the step number and what you saw. Steps are numbered from 1 to 143 with no repeats.
+Do the parts in order. Stop at the first failure of a part and write down the step number and what you saw. Steps are numbered in one running sequence from 1, with no repeats. Do every step up to the last numbered step in this file.
 
 # Part 1: no hardware needed
 

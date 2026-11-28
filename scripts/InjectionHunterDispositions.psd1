@@ -238,6 +238,14 @@
             Reasoning   = 'Review round 2 (Luna Max) correction: Test-TPMInteractiveDisplayAvailable (added to prove, live, whether this session has a usable interactive display before the headless-screen-capture test attempts a real GDI+ capture) added a fourth textually-identical "Add-Type -AssemblyName System.Drawing" call, inserted before Save-TPMScreenCapture -- shifting every later line in this file and displacing the ordinal position this registry matches by (File+RuleName+Extent, consumed in ascending Line order). AssemblyName is a fixed string literal here exactly as in the other three occurrences; no attacker-controlled input reaches Add-Type.'
         }
         @{
+            File        = 'scripts/Invoke-TPM-RealInstanceSmoke.ps1'
+            RuleName    = 'InjectionRisk.AddType'
+            Line        = 1643
+            Extent      = 'Add-Type -AssemblyName System.Drawing'
+            Disposition = 'FalsePositive'
+            Reasoning   = 'Third textually-identical "Add-Type -AssemblyName System.Drawing" call in this file (the other two are the Line 1195 and Line 1383 entries above; entries sharing a match key are matched in ascending Line order). AssemblyName is a fixed string literal; no variable, path or external input reaches Add-Type.'
+        }
+        @{
             File        = 'TeknoParrot-Manager.ps1'
             RuleName    = 'InjectionRisk.AddType'
             Line        = 4366

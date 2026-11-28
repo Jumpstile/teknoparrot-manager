@@ -560,7 +560,7 @@ Next: after T, you will see `Next: You can undo this in ReShade > Undo ReShade c
 
 If your look is not a CRT look, or nothing can be turned off, you only see a notice: `TeknoParrot Manager keeps them as they are, so they stay on. A ReShade look can add another effect on top.` and the game name. Then it says `Press D for details, or Enter to continue` (one game) or `Press D at the next menu for details.` (several games).
 
-TeknoParrot Manager keeps the game's own settings unless you turn the CRT look off. It does this in interactive runs only. An unattended run always keeps TeknoParrot's setting.
+TeknoParrot Manager keeps the game's own settings unless you turn the CRT look off. It does this in interactive runs only. Unattended mode never sets up ReShade, so it never changes TeknoParrot's setting.
 
 ### Change your ReShade look
 
@@ -828,7 +828,7 @@ A successful patch does not prove the game is ready. Register the game, set up i
 
 **What this release contains**
 
-- This build has 132 exact recipes across 79 exact ProfileId/build/executable identities (62 game profiles).
+- This build has 137 exact recipes across 83 exact ProfileId/build/executable identities (66 game profiles).
 
 - The list started as the historical 13-entry baseline and the 58-entry PR #355 checkpoint, and has grown since.
 
@@ -1293,7 +1293,7 @@ The pictures come from TeknoParrotUIThumbnails on GitHub. Missing games are skip
 
 Files already present are never overwritten.
 
-**Finding a game's profile code:** after any run, open `TeknoParrot-Manager-controls.txt` in `<TeknoParrotRoot>\TeknoParrotManager\Reports\`. Every registered game is listed with its exact profile code.
+**Finding a game's profile code:** after every real run (not a preview), open `TeknoParrot-Manager-controls.txt` in `<TeknoParrotRoot>\TeknoParrotManager\Reports\`. Every registered game is listed with its exact profile code.
 
 ### More detail
 

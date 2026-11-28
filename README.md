@@ -463,7 +463,7 @@ After a fix, still register the game and set up its controls. Then test it.
 
 - When a game has several patch versions and nothing on your PC tells them apart, the menu asks you to pick one (Back cancels). The Fast and the Furious: Drift (screen size) and Chase H.Q. 2 (region) work this way. Only the version you pick is installed.
 
-- The list has 132 exact recipes across 79 exact ProfileId/build/executable identities (62 game profiles). A few games have no recipe because the needed file is not in your ZIPs or cannot be checked. For Street Fighter V Type Arcade, Block King and Dragon Dance, Game Notes tells you what to get.
+- The list has 137 exact recipes across 83 exact ProfileId/build/executable identities (66 game profiles). A few games have no recipe because the needed file is not in your ZIPs or cannot be checked. For Street Fighter V Type Arcade and Dragon Dance (its modified `.exe`), Game Notes tells you what to get.
 
 - It asks only for the ZIP of the game version you have. Patch ZIPs can be up to 512 MB and can be 7z or RAR files when 7-Zip is installed. Long folder paths work. Free space is checked first.
 
@@ -675,7 +675,7 @@ Rules:
 - An invalid typed or browsed path is rejected before it is saved or used
 - The script warns if the drive has less than ~1.5x the total ZIP size free
 
-If TeknoParrot Manager cannot make a backup of your game settings (a backup folder or copy failure), a real AutoSync run stops before it extracts anything. There is no "continue anyway" choice, including for unattended runs.
+If TeknoParrot Manager cannot make a backup of your game settings (a backup folder or copy failure), a real AutoSync run stops before it extracts anything. There is no "continue anyway" choice. Unattended mode cannot run AutoSync at all.
 
 **If an extraction is interrupted:**
 
@@ -707,7 +707,7 @@ After new games are registered, you are asked once which country they should sta
 
 ### Every TeknoParrot game
 
-TeknoParrot Manager is checked against every game profile in TeknoParrot 1.0.0.2334 (2,544 profiles), and against the Eggman game list and guide. [docs/GAME-SUPPORT.md](docs/GAME-SUPPORT.md) lists every game and what TPM does for it. These cases work with no extra steps:
+TeknoParrot Manager is checked against every game profile in TeknoParrot 1.0.0.2343 (2,594 profiles), and against the Eggman game list and guide. [docs/GAME-SUPPORT.md](docs/GAME-SUPPORT.md) lists every game and what TPM does for it. These cases work with no extra steps:
 
 - **Two versions of a game.** Each version is registered. If TeknoParrot has only one profile for both, the second one is reported as a duplicate. It is never dropped without a message.
 - **A Lindbergh game.** TeknoParrot has retired its Lindbergh profile and replaced it with a newer ElfLdr2 profile. The Eggman list names both, and both are registered. If the ElfLdr2 profile needs a game file that is not in the folder, it is left out and the log says why.
@@ -1663,7 +1663,7 @@ It also shows a block `About turning it off`:
 - `First: a saved copy of your game profiles is made`
 - `Undo: use Restore backup; removing ReShade later does not turn it back on`
 
-An unattended run (no questions asked) always keeps TeknoParrot's setting.
+Unattended mode (no questions asked) never sets up ReShade, so it never changes TeknoParrot's setting.
 In the log you may see `ReShade: the user kept TeknoParrot's own CRT effect.`
 If the game's profile is damaged, the result says `Next: Open Restore backup from the main menu and pick the newest saved copy.`
 
@@ -2635,7 +2635,7 @@ A missing icon does not mean the game is unsupported.
 
 Files already in Icons are never overwritten.
 
-**Finding a game's profile code:** after any run, open `TeknoParrot-Manager-controls.txt` in `<TeknoParrotRoot>\TeknoParrotManager\Reports\`.
+**Finding a game's profile code:** after every real run (not a preview), open `TeknoParrot-Manager-controls.txt` in `<TeknoParrotRoot>\TeknoParrotManager\Reports\`.
 Every registered game is listed there with its exact profile code.
 
 ### More detail: Thumbnail Download

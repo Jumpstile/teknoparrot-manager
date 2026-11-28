@@ -63,3 +63,16 @@ Describe 'Test-TpmCatalogDrift.ps1' {
         (Get-Content -LiteralPath $report -Raw) | Should -Match 'BrandNewLoaderGame \| SomeLoaderFromTheFuture'
     }
 }
+
+Describe 'Compare-TpmCatalogDrift with a pinned profile that no longer reads' {
+    It 'lists it under needs a decision, says it is not readable in the report, and does not call it changed' {
+        $manifest = [pscustomobject]@{ Files = @([pscustomobject]@{ Root = 'GameProfiles'; ProfileCode = 'PinnedBroken'; SemanticSha256 = ('A' * 64) }) }
+        $facts = @([pscustomobject]@{ Code = 'PinnedBroken'; EmulatorType = ''; SemanticSha256 = ''; Unreadable = 'Data at the root level is invalid.' })
+        $drift = Compare-TpmCatalogDrift -Facts $facts -Manifest $manifest -Index $script:driftIndex
+        @($drift.NeedsDecision).Count | Should -Be 1
+        $drift.NeedsDecision[0].Code | Should -BeExactly 'PinnedBroken'
+        @($drift.New).Count | Should -Be 0
+        @($drift.Changed).Count | Should -Be 0
+        (Get-TpmCatalogDriftReport -Drift $drift) | Should -Match 'PinnedBroken \| \(none\) \| not readable: Data at the root level is invalid\.'
+    }
+}
