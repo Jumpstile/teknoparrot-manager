@@ -40241,16 +40241,10 @@ function Register-GamesLegacy {
                                             Write-Log "Register (dat) FAILED $datCode -- $_"
                                         }
                                     } else {
-                                        Write-Log ("DatIndex: template '{0}.xml' not in GameProfiles -- flagging as ambiguous." -f $datCode)
+                                        Write-Log ("DatIndex: TeknoParrot has no game profile named '{0}' -- folder {1} is not in TeknoParrot (update TeknoParrot, then run this again)" -f $datCode, $folderKey)
                                         # No profile to register: the claim is released like the other branches that write nothing, so a later folder is not reported as a duplicate of it.
+                                        # The folder stays unresolved, so the list pass below reports it as "not in TeknoParrot", not as a game to add by hand.
                                         [void]$seenCodes.Remove($datCode); [void]$codeClaimedBy.Remove($datCode)
-                                        [void]$ambiguous.Add([pscustomobject]@{
-                                            Exe       = $exe.FullName
-                                            Codes     = ($matchList | ForEach-Object { $_.Code }) -join ", "
-                                            BestGuess = $datCode
-                                            BestScore = 1.0
-                                            Reason    = "shared"
-                                        })
                                         $resolved = $false
                                     }
                                 }
@@ -40624,9 +40618,9 @@ function Register-GamesLegacy {
 
             $templatePath = Join-Path $gameProfilesDir ($bestCode + ".xml")
             if (-not (Test-Path -LiteralPath $templatePath)) {
-                Write-Log ("ProfileCode (pass3): no template for '{0}' -- skipping {1}" -f $bestCode, $folderKey)
-                Add-TpmRegistrationMappingFailure -Folder $origName -Code $bestCode -Match 'code-pass3' -Reason 'TEMPLATE_MISSING' -TemplatePath $templatePath -DryRun $DryRun
-                [void]$mutationRecords.Failures.Add([pscustomobject]@{ Code=$bestCode; WriteAttempted=$false; Reason='TEMPLATE_MISSING' })
+                Write-Log ("DatIndex (pass3): TeknoParrot has no game profile named '{0}' -- folder {1} is not in TeknoParrot (update TeknoParrot, then run this again)" -f $bestCode, $folderKey)
+                # Not a failure of TPM: the folder is listed as "not in TeknoParrot", like pass 2 does.
+                [void]$matchedFolders.Remove($folderKey); [void]$seenCodes.Remove($bestCode); [void]$codeClaimedBy.Remove($bestCode)
                 continue
             }
 
