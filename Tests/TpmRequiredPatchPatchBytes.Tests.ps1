@@ -245,6 +245,80 @@ Describe 'Releasing the locked game fonts' {
     }
 }
 
+Describe 'Freeing the Dragon Dance fonts automatically' {
+    BeforeEach {
+        $base = Join-Path $TestDrive ('auto-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        $script:autoProfiles = Join-Path $base 'UserProfiles'
+        $script:autoGame = Join-Path $base 'game'
+        [void][IO.Directory]::CreateDirectory($script:autoProfiles)
+        [void][IO.Directory]::CreateDirectory((Join-Path $script:autoGame 'font'))
+        foreach ($id in @('DragonDanceNesica', 'OtherGame')) { [IO.File]::WriteAllText((Join-Path $script:autoProfiles ($id + '.xml')), '<x/>') }
+        $script:autoRunning = $false
+        $script:autoEntries = @(
+            [pscustomobject]@{ Id = 'dd'; ProfileId = 'DragonDanceNesica'; Operations = @([pscustomobject]@{ Type = 'PatchBytes'; ReleaseFonts = @('font/a.ttf') }) },
+            [pscustomobject]@{ Id = 'other'; ProfileId = 'OtherGame'; Operations = @([pscustomobject]@{ Type = 'PatchBytes' }) }
+        )
+        Mock Read-TpmRequiredPatchCatalog { [pscustomobject]@{ Entries = $script:autoEntries } }
+        Mock Get-TpmRegisteredPatchContext { [pscustomobject]@{ GamePath = (Join-Path $script:autoGame 'game.exe'); GameRoot = $script:autoGame } }
+        Mock Test-TpmPatchGameRunning { $script:autoRunning }
+        Mock Invoke-TpmReleaseGameFonts { , @([pscustomobject]@{ Path = 'x'; Released = 2 }) }
+        Mock Write-Log { }
+    }
+
+    It 'frees the fonts once for the registered Dragon Dance game and never looks at a game without the recipe' {
+        Invoke-TpmAutoReleaseFonts -TpRoot 'T' -UserProfilesDir $script:autoProfiles -ManagerRoot 'M' -ProgramRoot 'P'
+        Should -Invoke Invoke-TpmReleaseGameFonts -Times 1 -Exactly
+        Should -Invoke Get-TpmRegisteredPatchContext -Times 1 -Exactly
+    }
+
+    It 'does nothing when Dragon Dance is not registered' {
+        Remove-Item -LiteralPath (Join-Path $script:autoProfiles 'DragonDanceNesica.xml')
+        Invoke-TpmAutoReleaseFonts -TpRoot 'T' -UserProfilesDir $script:autoProfiles -ManagerRoot 'M' -ProgramRoot 'P'
+        Should -Invoke Invoke-TpmReleaseGameFonts -Times 0 -Exactly
+    }
+
+    It 'does nothing while the game is running' {
+        $script:autoRunning = $true
+        Invoke-TpmAutoReleaseFonts -TpRoot 'T' -UserProfilesDir $script:autoProfiles -ManagerRoot 'M' -ProgramRoot 'P'
+        Should -Invoke Invoke-TpmReleaseGameFonts -Times 0 -Exactly
+    }
+
+    It 'does nothing when the game has no font folder' {
+        Remove-Item -LiteralPath (Join-Path $script:autoGame 'font') -Recurse
+        Invoke-TpmAutoReleaseFonts -TpRoot 'T' -UserProfilesDir $script:autoProfiles -ManagerRoot 'M' -ProgramRoot 'P'
+        Should -Invoke Invoke-TpmReleaseGameFonts -Times 0 -Exactly
+    }
+
+    It 'swallows and logs a failed release, an unknown game folder and an unreadable catalog' {
+        Mock Invoke-TpmReleaseGameFonts { throw 'boom' }
+        { Invoke-TpmAutoReleaseFonts -TpRoot 'T' -UserProfilesDir $script:autoProfiles -ManagerRoot 'M' -ProgramRoot 'P' } | Should -Not -Throw
+        Mock Get-TpmRegisteredPatchContext { throw 'no folder' }
+        { Invoke-TpmAutoReleaseFonts -TpRoot 'T' -UserProfilesDir $script:autoProfiles -ManagerRoot 'M' -ProgramRoot 'P' } | Should -Not -Throw
+        Mock Read-TpmRequiredPatchCatalog { throw 'bad catalog' }
+        { Invoke-TpmAutoReleaseFonts -TpRoot 'T' -UserProfilesDir $script:autoProfiles -ManagerRoot 'M' -ProgramRoot 'P' } | Should -Not -Throw
+        Should -Invoke Write-Log -Times 3 -Exactly
+    }
+
+    It 'reports how many font registrations were freed, and nothing when the release failed' {
+        $entry = $script:autoEntries[0]
+        Invoke-TpmReleaseEntryFonts -Entry $entry -GameRoot $script:autoGame | Should -Be 2
+        Mock Invoke-TpmReleaseGameFonts { throw 'boom' }
+        Invoke-TpmReleaseEntryFonts -Entry $entry -GameRoot $script:autoGame | Should -BeNullOrEmpty
+    }
+
+    It 'already-applied menu text: frees once and says so, says nothing needed freeing, or refuses while the game runs' {
+        $entry = $script:autoEntries[0]
+        Get-TpmAlreadyAppliedFontNote -Entry $entry -GamePath 'g.exe' -GameRoot $script:autoGame | Should -Be ' The game font files were freed.'
+        Should -Invoke Invoke-TpmReleaseGameFonts -Times 1 -Exactly
+        Mock Invoke-TpmReleaseGameFonts { , @([pscustomobject]@{ Path = 'x'; Released = 0 }) }
+        Get-TpmAlreadyAppliedFontNote -Entry $entry -GamePath 'g.exe' -GameRoot $script:autoGame | Should -Be ' No game font files needed freeing.'
+        $script:autoRunning = $true
+        Get-TpmAlreadyAppliedFontNote -Entry $entry -GamePath 'g.exe' -GameRoot $script:autoGame | Should -BeLike '*font files were not freed*'
+        Should -Invoke Invoke-TpmReleaseGameFonts -Times 2 -Exactly
+        Get-TpmAlreadyAppliedFontNote -Entry $script:autoEntries[1] -GamePath 'g.exe' -GameRoot $script:autoGame | Should -Be ''
+    }
+}
+
 Describe 'The Dragon Dance recipe in the bundled catalog' {
     BeforeAll {
         $script:recipePath = Join-Path $PSScriptRoot '..\scripts\TpmRequiredPatchRecipes.json'

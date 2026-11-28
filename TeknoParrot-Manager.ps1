@@ -25323,7 +25323,7 @@ function Write-TpmCompactExtractionProgress {
                 }
                 $script:TpmIndependentProgressTasks.Remove($Label)
             } else {
-                $finished = if (-not $Completed -and $Total -gt 0) { [Math]::Max(0, [Math]::Min($Current, $Total) - 1) } else { $Current }
+                $finished = if (-not $Completed -and $Total -gt 0) { [Math]::Max([long]0, [Math]::Min($Current, $Total) - 1) } else { $Current }
                 Set-TpmProgressTask -Id $taskId -Current $finished -Total $Total
             }
             return
@@ -25339,7 +25339,7 @@ function Write-TpmCompactExtractionProgress {
                 if ($Outcome -eq 'Final') {
                     # "<label> done" relabels the same measured work, so the stage clock is kept (-SameStage).
                     if ($Total -gt 0 -and $PSBoundParameters.ContainsKey('Current')) {
-                        Set-TpmProgressStage -Stage ("$Label done") -Current ([Math]::Max(0, [Math]::Min($Current, $Total))) -Total $Total -SameStage @unitArgs
+                        Set-TpmProgressStage -Stage ("$Label done") -Current ([Math]::Max([long]0, [Math]::Min($Current, $Total))) -Total $Total -SameStage @unitArgs
                     } else {
                         Set-TpmProgressStage -Stage ("$Label done") -StageOnly
                     }
@@ -25352,7 +25352,7 @@ function Write-TpmCompactExtractionProgress {
             }
             if ($Outcome -ne 'Final' -or -not $Substage) {
                 if ($Outcome -eq 'Final' -and $Total -gt 0 -and $PSBoundParameters.ContainsKey('Current') -and -not [string]::IsNullOrEmpty($Label)) {
-                    Set-TpmProgressStage -Stage $Label -Current ([Math]::Max(0, [Math]::Min($Current, $Total))) -Total $Total -SameStage @unitArgs
+                    Set-TpmProgressStage -Stage $Label -Current ([Math]::Max([long]0, [Math]::Min($Current, $Total))) -Total $Total -SameStage @unitArgs
                 }
                 Complete-TpmProgressOperation -State $Outcome
                 return
@@ -25361,7 +25361,7 @@ function Write-TpmCompactExtractionProgress {
             return
         }
         $finishedCurrent = $Current
-        if (-not $Completed -and $Total -gt 0) { $finishedCurrent = [Math]::Max(0, [Math]::Min($Current, $Total) - 1) }
+        if (-not $Completed -and $Total -gt 0) { $finishedCurrent = [Math]::Max([long]0, [Math]::Min($Current, $Total) - 1) }
         $stepTitle = if ($labelIsPlain) { '' } else { $Phase }
         # A new phase replacing a stage its owner never closed: that stage has no recorded result, so it must not read as done.
         if ((Test-TpmProgressActive) -and -not (Test-TpmProgressGroupOwned) -and (Get-TpmProgressTitle) -ne $stepTitle) { Complete-TpmProgressOperation -State Final -Superseded }
@@ -27099,7 +27099,7 @@ function Invoke-AutoSync {
                 Write-Log ("AutoSync: could not finish '{0}' ({1}, step {2}): {3}" -f $rawName, [string]$txResult.ReasonCode, [string](Get-TpmTransactionField -Object $failTechnical -Name 'Stage'), [string](Get-TpmTransactionField -Object $failTechnical -Name 'Error'))
                 $failReasonText = (Get-TpmPlainReason -Code ([string]$txResult.ReasonCode)).Text
                 [void]$failedNames.Add([string]$rawName)
-                [void]$failureNotes.Add($(if ([string]$txResult.ReasonCode -eq 'STAGING_FAILED') { "'{0}' could not be unpacked. {1} Check that the ZIP opens, the drive has room and a virus scanner is not removing files, then run AutoSync again." -f $rawName, $failReasonText } else { "'{0}': {1}" -f $rawName, $failReasonText }))
+                [void]$failureNotes.Add($(if ([string]$txResult.ReasonCode -eq 'STAGING_FAILED' -and [string](Get-TpmTransactionField -Object $failTechnical -Name 'Error') -match 'virus or potentially unwanted') { "'{0}' was blocked by Windows security while it was being unpacked, so it was not added. Your files are not damaged. To fix it: 1) Open Windows Security, then Virus & threat protection, then Protection history, and allow the item it blocked. 2) Run AutoSync again. The log has the details." -f $rawName } elseif ([string]$txResult.ReasonCode -eq 'STAGING_FAILED') { "'{0}' could not be unpacked. {1} Check that the ZIP opens, the drive has room and a virus scanner is not removing files, then run AutoSync again." -f $rawName, $failReasonText } else { "'{0}': {1}" -f $rawName, $failReasonText }))
                 if ($txResult.ReasonCode -eq 'AMBIGUOUS_EXTRACTION_ROOT') { $unsafePathSkipped++ } else { $failed++ }
             }
         }
@@ -63610,6 +63610,8 @@ if (-not (Test-Path -LiteralPath $requiredPatchEnginePath -PathType Leaf) -or
     throw 'The required-patch engine file is missing or unsafe.'
 }
 . $requiredPatchEnginePath
+# Frees the locked Dragon Dance fonts once at start (known game folder only; never stops startup; problems go to the log).
+Invoke-TpmAutoReleaseFonts -TpRoot $tpRoot -UserProfilesDir $userProfilesDir -ManagerRoot $PSScriptRoot -ProgramRoot $PSScriptRoot
 
 while ($true) {
     # Refresh the drive-info snapshot at the start of each menu iteration so
@@ -65895,6 +65897,8 @@ if ($Unattended -or $dryRunActive -or $skipAutoSyncRegistration) {
 } else {
     Write-TpmUnavailableDriveSummary -SearchFolder $gamesInstallFolder -UserProfilesDir $userProfilesDir -ProfileIndex $profileIndex
 }
+# Frees the locked Dragon Dance fonts after AutoSync or Register only (never in a preview). Never stops the run; problems go to the log.
+if (-not $dryRunActive) { Invoke-TpmAutoReleaseFonts -TpRoot $tpRoot -UserProfilesDir $userProfilesDir -ManagerRoot $PSScriptRoot -ProgramRoot $PSScriptRoot }
 
 foreach ($r in $result.Registered) {
     if ($dryRunActive) { Write-Host ('  [Preview] Would register: ' + (Get-TpmGameTitle ([string]$r.Code))) -ForegroundColor DarkCyan; continue }

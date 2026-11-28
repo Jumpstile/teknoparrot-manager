@@ -12,6 +12,10 @@
 
   v1.0 RC9.5 (changes since RC9.4)
   ----------------------------------------------------------------
+  - AutoSync: when Windows security (antivirus) blocks a file while a game
+    is being unpacked, TPM now says so in plain words and gives the steps to
+    allow it, instead of only saying the ZIP could not be unpacked. The
+    progress bar also no longer fails on game ZIPs over 2 GB.
   - Guides corrected: a ReShade file you supply yourself only gives a
     warning if its signature is missing, the subFolderMap override is
     listed, and unattended mode is described as the Health Check only.
@@ -64,8 +68,11 @@
     the menu. It only works on the exact original file, saves a copy first
     and Undo puts it back. If ddraw.dll is in the game folder it is renamed
     (never deleted) because the game crashes with it, and Undo renames it
-    back. When you install or undo, it also asks Windows to let go of the
-    two game fonts (the game locks them again each time it starts).
+    back. It also asks Windows to let go of the two game fonts each time
+    it starts, after AutoSync or Register only, and when you open the
+    patch screen; you do nothing. It does not launch the game, so the
+    fonts can be locked again right after you play, until it next starts
+    or you open the patch screen.
     The NVIDIA 640x480 screen size is still a manual step;
     Game Notes has the clicks. Credit: the community fix DragonDanceTPFixed
     by Eggmansworld (MIT license).

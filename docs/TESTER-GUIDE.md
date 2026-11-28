@@ -1,12 +1,12 @@
 # TeknoParrot Manager RC9.5 - Tester Guide
 
-Updated Nov 23, 2026
+Updated Nov 28, 2026
 
 Thank you for helping! You will try a program that sets up arcade games on a PC. We want to find out if every game starts and plays with no extra work.
 
 Follow the steps in order. Take your time. If you get stuck, stop and send a screenshot to the person who gave you this guide. If something goes wrong, your backup lets us fix it.
 
-**What is new in RC9.5?** This guide tests RC9.5. It keeps everything new in RC9.4 and RC9.3: RC9.3 shows progress by size while a game unpacks, keeps each ZIP in its own folder, and lists the games that still need a database or controls. Tests 1 to 51 are the same as before, except Test 17 (the database choice for games like Golden Tee) and Test 43 (LaunchBox). **Tests 52 to 66 are new since RC8.4. If you only have a little time, do tests 52 to 66 first.**
+**What is new in RC9.5?** This guide tests RC9.5. It keeps everything new in RC9.4 and RC9.3: RC9.3 shows progress by size while a game unpacks, keeps each ZIP in its own folder, and lists the games that still need a database or controls. Tests 1 to 51 are the same as before, except Test 17 (the database choice for games like Golden Tee) and Test 43 (LaunchBox). **Tests 52 to 69 are new since RC8.4. If you only have a little time, do tests 52 to 69 first.**
 
 Words you will see:
 
@@ -417,7 +417,7 @@ These tests try the new parts of RC8.4. Do them first if you are short on time.
 2. Find the lines "ReShade installed" and "BepInEx installed".
 3. You passed if a game whose profile says it needs BepInEx, and does not have it, is listed under "Games that need BepInEx and do not have it set up". ReShade is your choice for each game, so it must not be flagged.
 
-## New in RC9: tests 52 to 66
+## New in RC9: tests 52 to 69
 
 These tests try the new parts of RC9. Do them first if you are short on time.
 
@@ -529,6 +529,32 @@ These tests try the new parts of RC9. Do them first if you are short on time.
 3. You passed if both versions of the first game were registered or one was reported as a duplicate with a reason. It failed if one version is missing and nothing says why.
 4. Open TeknoParrot. You passed if After Burner Climax shows both its Lindbergh profile and its ElfLdr2 profile. If the ElfLdr2 one is missing, open the log and look for "was left alone because none of its game files is in folder".
 5. If you have a folder for a game that TeknoParrot has no profile for (a Sega Rally 3 track mod), you passed if it is listed as "not in TeknoParrot".
+
+### Test 67: Dragon Dance (2011, NESiCAxLive)
+
+1. Use this only if you have Dragon Dance in TeknoParrot. Skip this test if not. Close the game and TeknoParrot first.
+2. At the main menu, type 13 and press Enter (Required game patches). Pick Dragon Dance.
+3. Read the preview. It should say it fixes a few spots inside the game program, only if the program is the exact original version, and that a file named ddraw.dll (if you have one) is renamed, not deleted. If it says the program is a different version, write down the exact words and stop here. That is a correct "no", not a failure.
+4. Type Y. You passed this step if it says the patch was applied. If your game folder had a ddraw.dll, you should now see ddraw.dll.tpm-off in its place.
+5. Read the Game Notes for Dragon Dance. If your screen has no 640 x 480 setting (most 1440p and 4K screens), do the numbered NVIDIA steps it shows. AMD and Intel are untested: write down what you tried.
+6. Start the game from TeknoParrot. You passed if there is no small "malloc" window, no "Unable to initialize audio mixer" box, the game stays open for at least 2 minutes, and it runs full screen.
+7. Close the game. Start TeknoParrot Manager again, or open menu 13 and pick Dragon Dance. Then open the game folder, then the `font` folder. You passed if you can move the two files F5AJCFDK.TTF and F5AJCFR7.TTF (move them back after).
+8. At menu 13, pick Dragon Dance again and choose Undo. You passed if the game program and ddraw.dll are back exactly as before.
+
+### Test 68: The three ZR107 racing games (new Eggman list of Nov 28)
+
+1. Use this only if your Eggman collection list is dated Nov 28 2026 or newer and you have Jet Wave, Midnight Run Road Fighter 2 or Winding Heat. Skip this test if not.
+2. At the main menu, run AutoSync (or Register only) so it picks up those games. You can pick just these games with the only-these-games list.
+3. You passed if each game you have unpacked, was registered, and shows in the TeknoParrot game list as Jet Wave, Midnight Run: Road Fighter 2 or Winding Heat.
+4. If TeknoParrot Manager says your TeknoParrot is too old for these games (it has no ZR107 emulator), update TeknoParrot and run the step again. That message is a correct "no", not a failure. Write down the exact words.
+5. If you have the game files, start one game from TeknoParrot. Write down whether it started. A game that does not start is useful to report, but it is not a failure of the registration step.
+
+### Test 69: ReShade on a Linux-style game (ElfLdr2 or BudgieLoader)
+
+1. Use a Lindbergh game that runs through ElfLdr2 (for example House of the Dead 4 or Aliens Armageddon). Skip this test if you have none.
+2. At the main menu, type 6 and press Enter (ReShade setup). Pick that game.
+3. You passed if the screen says this game runs through BudgieLoader (a Linux-style game) and that TeknoParrot Manager does not set up ReShade for these games yet, and nothing is installed in the game folder.
+4. It failed if the screen says the game is "unsafe", says it could not tell whether the game is 32-bit or 64-bit, or if ReShade files appear in the game folder.
 
 ## How to report a problem
 

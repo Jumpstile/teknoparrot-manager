@@ -823,7 +823,7 @@ After a fix, still register the game and set up its controls. Then test it.
 
 - When a game has several patch versions and nothing on your PC tells them apart, the menu asks you to pick one (Back cancels). The Fast and the Furious: Drift (screen size) and Chase H.Q. 2 (region) work this way. Only the version you pick is installed.
 
-- For Street Fighter V Type Arcade there is no recipe. Game Notes tells you what to get. Dragon Dance (its modified `.exe`) has a recipe: it only fixes a `Game_liong.exe` that is the exact original, renames `ddraw.dll` aside if it is there (nothing is deleted), and Undo puts both back. The fix comes from the MIT-licensed community fix DragonDanceTPFixed by Eggmansworld.
+- For Street Fighter V Type Arcade there is no recipe. Game Notes tells you what to get. Dragon Dance (its modified `.exe`) has a recipe: it only fixes a `Game_liong.exe` that is the exact original, renames `ddraw.dll` aside if it is there (nothing is deleted), and Undo puts both back. It also frees the two game font files each time TeknoParrot Manager starts, after AutoSync or Register only, and when you open the patch screen; you do nothing. It does not launch the game, so the files can be locked again right after you play, until it next starts or you open the patch screen. The fix comes from the MIT-licensed community fix DragonDanceTPFixed by Eggmansworld.
 
 - It asks only for the ZIP of the game version you have. Patch ZIPs can be up to 512 MB and can be 7z or RAR files when 7-Zip is installed. Long folder paths work. Free space is checked first.
 

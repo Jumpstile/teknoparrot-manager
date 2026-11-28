@@ -2647,13 +2647,67 @@ function Invoke-TpmReleaseGameFonts {
     return ,$results
 }
 
+# The PatchBytes operations of a recipe that list ReleaseFonts.
+function Get-TpmReleaseFontOperations {
+    param([Parameter(Mandatory)]$Entry)
+    return @(@($Entry.Operations) | Where-Object { $_.Type -ceq 'PatchBytes' -and $_.PSObject.Properties['ReleaseFonts'] })
+}
+
+# True when a program of that name is running (the one "game closed" check; an empty path means no program to look for).
+function Test-TpmPatchGameRunning {
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$GamePath)
+    if ([string]::IsNullOrWhiteSpace($GamePath)) { return $false }
+    $name = [WildcardPattern]::Escape([IO.Path]::GetFileNameWithoutExtension($GamePath))
+    return (@(Get-Process -Name $name -ErrorAction SilentlyContinue).Count -gt 0)
+}
+
 # Runs the font release for a recipe that lists ReleaseFonts (only after the game is closed). The patch never fails because of fonts: a problem is only logged.
+# Returns how many font registrations were freed, or nothing when the recipe has no fonts or the release did not finish.
 function Invoke-TpmReleaseEntryFonts {
     param([Parameter(Mandatory)]$Entry,[Parameter(Mandatory)][string]$GameRoot)
-    foreach ($operation in @(@($Entry.Operations) | Where-Object { $_.Type -ceq 'PatchBytes' -and $_.PSObject.Properties['ReleaseFonts'] })) {
-        try { [void](Invoke-TpmReleaseGameFonts -GameRoot $GameRoot -FontPaths @($operation.ReleaseFonts)) }
+    $total = $null
+    foreach ($operation in @(Get-TpmReleaseFontOperations -Entry $Entry)) {
+        try {
+            $released = @(Invoke-TpmReleaseGameFonts -GameRoot $GameRoot -FontPaths @($operation.ReleaseFonts) | ForEach-Object { [int]$_.Released })
+            $total = [int]$total + [int](($released | Measure-Object -Sum).Sum)
+        }
         catch { Write-Log ('Font release for {0} did not finish: {1}' -f [string]$Entry.Id, $_.Exception.Message) }
     }
+    return $total
+}
+
+# The font part of an "already applied" menu result: empty for a recipe without fonts, otherwise what happened (frees the fonts once when the game is closed).
+function Get-TpmAlreadyAppliedFontNote {
+    param([Parameter(Mandatory)]$Entry,[Parameter(Mandatory)][AllowEmptyString()][string]$GamePath,[Parameter(Mandatory)][string]$GameRoot)
+    if (@(Get-TpmReleaseFontOperations -Entry $Entry).Count -eq 0) { return '' }
+    if (Test-TpmPatchGameRunning -GamePath $GamePath) { return ' The game is running, so its font files were not freed. Close the game and open this screen again.' }
+    $freed = Invoke-TpmReleaseEntryFonts -Entry $Entry -GameRoot $GameRoot
+    if ($freed -gt 0) { return ' The game font files were freed.' }
+    if ($null -ne $freed) { return ' No game font files needed freeing.' }
+    return ''
+}
+
+# Frees the locked game fonts of every registered game whose recipe lists ReleaseFonts (Dragon Dance). Used when TPM starts and after AutoSync or Register only.
+# Only the known game folder's own font folder is looked at; no scan. A running game, a missing folder or any failure is skipped; nothing is ever thrown.
+function Invoke-TpmAutoReleaseFonts {
+    param(
+        [Parameter(Mandatory)][string]$TpRoot,
+        [Parameter(Mandatory)][string]$UserProfilesDir,
+        [Parameter(Mandatory)][string]$ManagerRoot,
+        [Parameter(Mandatory)][string]$ProgramRoot
+    )
+    try {
+        $catalog = Read-TpmRequiredPatchCatalog -ProgramRoot $ProgramRoot
+        foreach ($entry in @($catalog.Entries | Where-Object { @(Get-TpmReleaseFontOperations -Entry $_).Count -gt 0 })) {
+            try {
+                if (-not (Test-Path -LiteralPath (Join-Path $UserProfilesDir ([string]$entry.ProfileId + '.xml')) -PathType Leaf)) { continue }
+                $context = Get-TpmRegisteredPatchContext -Entry $entry -TpRoot $TpRoot -UserProfilesDir $UserProfilesDir -ManagerRoot $ManagerRoot
+                if (Test-TpmPatchGameRunning -GamePath $context.GamePath) { continue }
+                if (-not (Test-Path -LiteralPath (Join-Path $context.GameRoot 'font') -PathType Container)) { continue }
+                [void](Invoke-TpmReleaseEntryFonts -Entry $entry -GameRoot $context.GameRoot)
+            } catch { Write-Log ('Automatic font release for {0} did not run: {1}' -f [string]$entry.Id, $_.Exception.Message) }
+        }
+    } catch { Write-Log ('Automatic font release did not run: {0}' -f $_.Exception.Message) }
 }
 
 # The installed executable is checked before any ZIP is asked for or staged, so a build the user does not have never asks for its ZIP.
@@ -2960,9 +3014,7 @@ function Invoke-TpmRequiredPatchMenu {
     $sourceFolders = @($MainSource, $SupplementarySource)
     $assertGameClosed = {
         param([Parameter(Mandatory)][AllowEmptyString()][string]$GamePath)
-        if ([string]::IsNullOrWhiteSpace($GamePath)) { return }
-        $name=[WildcardPattern]::Escape([IO.Path]::GetFileNameWithoutExtension($GamePath))
-        if(@(Get-Process -Name $name -ErrorAction SilentlyContinue).Count -gt 0){throw 'Close the game before applying or undoing its patch.'}
+        if (Test-TpmPatchGameRunning -GamePath $GamePath) { throw 'Close the game before applying or undoing its patch.' }
     }.GetNewClosure()
     $detailsNote = 'Installing a file patch does not by itself prove the game is ready or playable. Test each game in TeknoParrotUI.'
     $noPatchToUndo = 'This exact game has no verified applied patch state to undo.'
@@ -3171,7 +3223,7 @@ function Invoke-TpmRequiredPatchMenu {
                             continue
                         }
                         & $assertGameClosed $context.GamePath
-                        Invoke-TpmReleaseEntryFonts -Entry $entry -GameRoot $context.GameRoot
+                        [void](Invoke-TpmReleaseEntryFonts -Entry $entry -GameRoot $context.GameRoot)
                         $validation = {
                             param($validationState)
                             & $assertGameClosed $context.GamePath
@@ -3200,7 +3252,8 @@ function Invoke-TpmRequiredPatchMenu {
                     throw $plan.Reason
                 }
                 if ($plan.Status -eq 'AlreadyApplied') {
-                    Add-TpmRequiredPatchResult -Results $reported -Entry $entry -Status 'ALREADY_APPLIED' -Reason 'The exact pinned target bytes are already present; no write was made.'
+                    $appliedReason = 'The exact pinned target bytes are already present; no write was made.' + (Get-TpmAlreadyAppliedFontNote -Entry $entry -GamePath $context.GamePath -GameRoot $context.GameRoot)
+                    Add-TpmRequiredPatchResult -Results $reported -Entry $entry -Status 'ALREADY_APPLIED' -Reason $appliedReason
                     continue
                 }
                 $prerequisites = Test-TpmRequiredPatchPrerequisites -Entry $entry -GameRoot $context.GameRoot
@@ -3255,7 +3308,7 @@ function Invoke-TpmRequiredPatchMenu {
         foreach ($candidate in $candidates) {
             try {
                 & $assertGameClosed $candidate.Context.GamePath
-                Invoke-TpmReleaseEntryFonts -Entry $candidate.Entry -GameRoot $candidate.Context.GameRoot
+                [void](Invoke-TpmReleaseEntryFonts -Entry $candidate.Entry -GameRoot $candidate.Context.GameRoot)
                 $validation = {
                     param($validationState)
                     & $assertGameClosed $candidate.Context.GamePath
