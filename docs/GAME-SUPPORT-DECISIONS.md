@@ -46,6 +46,32 @@ Which emulator types have startup-file checks today is listed in the user guide,
 
 Owner decision: Chihiro `backup_ram.bin` is NOT a required file. The emulator creates it when it is absent. The four Chihiro firmware files stay as listed in the program: `ic10_g24lc64.bin`, `pc20_g24lc64.bin`, `ic11_24lc024.bin` and `fpr21042_m29w160et.bin`.
 
+## TeknoChi decisions
+
+The 19 TeknoChi profiles (SEGA Chihiro games, marked development only in TeknoParrot 1.0.0.2343) use the Chihiro (CxbxR) startup files, by owner decision. Each has a row in `scripts\TpmGameSupportDecisions.json` with `Loader` TeknoChi. `Game` is the profile code: the guide's game names for these profiles are not in this repository. `Tests\Fix412.GameSupportDecisions.Tests.ps1` checks that this table and the JSON rows match.
+
+| Profile | Game | Loader | Disposition | Reason |
+|---|---|---|---|---|
+| TeknoChiCrazyTaxi | TeknoChiCrazyTaxi | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiGhostSquad | TeknoChiGhostSquad | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiGolf2005 | TeknoChiGolf2005 | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiGolfNextTours | TeknoChiGolfNextTours | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiGundam | TeknoChiGundam | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiMJ2 | TeknoChiMJ2 | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiMJ3 | TeknoChiMJ3 | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiMJ3Evolution | TeknoChiMJ3Evolution | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiOllieKing | TeknoChiOllieKing | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiOutRun2 | TeknoChiOutRun2 | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiOutRun2RevB | TeknoChiOutRun2RevB | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiOutRun2SP | TeknoChiOutRun2SP | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiQuestOfD | TeknoChiQuestOfD | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiQuestOfDTheBattleKingdom | TeknoChiQuestOfDTheBattleKingdom | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiQuestOfDVer302 | TeknoChiQuestOfDVer302 | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiTheHouseOfTheDeadIII | TeknoChiTheHouseOfTheDeadIII | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiVirtuaCop3 | TeknoChiVirtuaCop3 | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiWanganMidnightMaximumTune | TeknoChiWanganMidnightMaximumTune | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiWanganMidnightMaximumTune2 | TeknoChiWanganMidnightMaximumTune2 | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
+
 ## Keeping it right
 
 `Tests\Fix412.GameSupportDecisions.Tests.ps1` re-applies the rules to the signals, checks that the patch catalog and the graphics card warning table agree with this file, and checks that no CPU wording became a graphics card warning. Rebuild the file from the current guide at the release freeze.

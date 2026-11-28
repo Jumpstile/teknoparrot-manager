@@ -9366,7 +9366,7 @@ function Invoke-TpmCps3SupplementaryOffer {
     )
     $cpsProfiles = @()
     if ($UserProfilesDir -and (Test-Path -LiteralPath $UserProfilesDir -PathType Container)) {
-        $cpsProfiles = @(Get-ChildItem -LiteralPath $UserProfilesDir -Filter 'cps_*.xml' -File -ErrorAction SilentlyContinue)
+        $cpsProfiles = @(Select-TpmEligibleProfileFiles -Files @(Get-ChildItem -LiteralPath $UserProfilesDir -Filter 'cps_*.xml' -File -ErrorAction SilentlyContinue))
     }
     if ($cpsProfiles.Count -eq 0) { return $null }
     Write-Host ""
@@ -11046,7 +11046,7 @@ function Select-DgVoodoo2GamesInteractive {
     } finally {
         Write-TpmCompactExtractionProgress -Phase Scanning -Label 'dgVoodoo2 picker profile discovery' -Current $profileDiscoveryCurrent -Total 0 -StartedAt $profileDiscoveryStarted -Complete -Outcome $(if ($profileDiscoveryCurrentCompleted) { 'Final' } else { 'Error' })
     }
-    $profiles = @($profileCandidates.ToArray() | Sort-Object BaseName)
+    $profiles = @(Select-TpmEligibleProfileFiles -Files @($profileCandidates.ToArray() | Sort-Object BaseName))
     if ($profiles.Count -eq 0) { return @() }
     $pageSize = 20
     $pages = [Math]::Ceiling($profiles.Count / $pageSize)
@@ -59818,7 +59818,9 @@ function Get-TpmRegistrationNextSteps {
     $next = 'Open TeknoParrotUI and check that your games appear.'
     $next += $(if ($HasActionRequired) { ' Then fix the items under ACTION REQUIRED above.' } else { ' Then try one game.' })
     $stepLines = New-Object System.Collections.Generic.List[string]
-    [void]$stepLines.Add('Step 1: Open TeknoParrotUi.exe and confirm the expected games appear. Extraction alone is not registration; review ACTION REQUIRED before treating games or controls as ready.')
+    $verifyGames = 'Step 1: Open TeknoParrotUi.exe and confirm the expected games appear. Extraction alone is not registration.'
+    if ($HasActionRequired) { $verifyGames += ' Review ACTION REQUIRED before treating games or controls as ready.' }
+    [void]$stepLines.Add($verifyGames)
     $stepNumber = 2
     if ($HasActionRequired) { [void]$stepLines.Add(('Step {0}: Work through the ACTION REQUIRED items above.' -f $stepNumber)); $stepNumber++ }
     [void]$stepLines.Add(('Step {0}: Test one game before trusting the rest.' -f $stepNumber))
@@ -67846,7 +67848,7 @@ foreach ($onboardingSummary in $onboardingSummaries) {
 # A game needs PostgreSQL settings but TPM has no saved PostgreSQL password: point at the manual recovery steps (they are saved in the report below).
 if ([string]::IsNullOrWhiteSpace([string]$script:postgresSuperPasswordEncrypted)) {
     $pgGameWaiting = $false
-    foreach ($pgProfile in @(Get-ChildItem -LiteralPath $userProfilesDir -Filter '*.xml' -File -ErrorAction SilentlyContinue)) {
+    foreach ($pgProfile in @(Select-TpmEligibleProfileFiles -Files @(Get-ChildItem -LiteralPath $userProfilesDir -Filter '*.xml' -File -ErrorAction SilentlyContinue))) {
         try { $pgDoc = Read-Xml $pgProfile.FullName } catch { continue }
         if ($pgDoc.GameProfile -and (Test-GameNeedsPostgres $pgDoc) -and -not (Test-TpmPostgresSettingsComplete -Doc $pgDoc)) { $pgGameWaiting = $true; break }
     }

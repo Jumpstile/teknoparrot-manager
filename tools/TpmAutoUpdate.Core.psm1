@@ -466,6 +466,10 @@ function New-TpmUpdateBackup {
     # .NET file APIs resolve relative paths against the process directory, not
     # the PowerShell location, so work with the resolved provider path.
     $sourcePath = (Resolve-Path -LiteralPath $Path).ProviderPath
+    $sourceItem = Get-Item -LiteralPath $sourcePath -Force -ErrorAction Stop
+    if ($sourceItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+        throw "Refusing update backup of '$sourcePath': it is a reparse point."
+    }
 
     $repoRoot = Split-Path -Parent $sourcePath
     $backupRoot = Join-Path $repoRoot 'UpdateBackups'
@@ -520,14 +524,14 @@ function New-TpmUpdateBackup {
         }
         throw "Refusing update backup to '$backupPath': a file already exists there."
     }
-    $sourceHash = (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash
+    $sourceHash = (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256 -ErrorAction Stop).Hash
     # Non-overwriting copy: fails instead of replacing anything at the target.
     [System.IO.File]::Copy($sourcePath, $backupPath, $false)
 
     if (-not (Test-Path -LiteralPath $backupPath -PathType Leaf)) {
         throw "Backup creation failed: $backupPath"
     }
-    $backupHash = (Get-FileHash -LiteralPath $backupPath -Algorithm SHA256).Hash
+    $backupHash = (Get-FileHash -LiteralPath $backupPath -Algorithm SHA256 -ErrorAction Stop).Hash
     if ($backupHash -ne $sourceHash) {
         throw "Backup verification failed: the SHA-256 of '$backupPath' does not match '$sourcePath'."
     }

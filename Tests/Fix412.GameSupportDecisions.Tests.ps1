@@ -82,7 +82,7 @@ Describe 'Game support decisions file' {
     }
 
     It 'says "emulator files" only for the loaders whose startup files TPM checks' {
-        $checked = @('pcsx2x6', 'cxbxr', 'RPCS3', 'Play')
+        $checked = @('pcsx2x6', 'cxbxr', 'TeknoChi', 'RPCS3', 'Play')
         foreach ($row in @($script:f412Decisions.Profiles | Where-Object { @($_.Signals) -contains 'emulator-files' })) { $checked | Should -Contain $row.Loader }
         foreach ($row in @($script:f412Decisions.Profiles | Where-Object { $checked -contains $_.Loader })) { @($row.Signals) | Should -Contain 'emulator-files' }
     }
@@ -222,5 +222,23 @@ Describe 'Game Notes names the extra archives, the linked profile and a game tha
         @($notes | Where-Object { $_.Code -eq 'abc' }).Count | Should -Be 0
         @($notes | Where-Object { -not $_.Generic }).Count | Should -Be 0
         @($notes | Where-Object { $_.Code -eq 'lonely' }).Count | Should -Be 1
+    }
+}
+
+Describe 'TeknoChi decisions match the markdown table' {
+    It 'has one JSON row per TeknoChi profile with every field filled, and the markdown table has the same rows word for word' {
+        $rows = @($script:f412Decisions.Profiles | Where-Object { $_.Loader -eq 'TeknoChi' })
+        $rows.Count | Should -Be 19
+        $markdown = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\docs\GAME-SUPPORT-DECISIONS.md') -Raw
+        foreach ($row in $rows) {
+            $row.Profile | Should -Not -BeNullOrEmpty
+            $row.Game | Should -Not -BeNullOrEmpty
+            $row.Disposition | Should -BeExactly 'tpm-checks-files'
+            $row.Reason | Should -Not -BeNullOrEmpty
+            $line = '| {0} | {1} | {2} | {3} | {4} |' -f $row.Profile, $row.Game, $row.Loader, $row.Disposition, $row.Reason
+            $markdown.Contains($line) | Should -BeTrue -Because ('markdown table row for ' + $row.Profile)
+        }
+        $tableRows = @($markdown -split "`r?`n" | Where-Object { $_ -match '^\| TeknoChi' })
+        $tableRows.Count | Should -Be 19
     }
 }

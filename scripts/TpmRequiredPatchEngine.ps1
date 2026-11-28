@@ -3012,9 +3012,11 @@ function Invoke-TpmRequiredPatchMenu {
         [string]$SupplementarySource = ''
     )
     $sourceFolders = @($MainSource, $SupplementarySource)
+    # A closure cannot see functions defined at script scope, so the helper is captured as a value first.
+    $testGameRunning = ${function:Test-TpmPatchGameRunning}
     $assertGameClosed = {
         param([Parameter(Mandatory)][AllowEmptyString()][string]$GamePath)
-        if (Test-TpmPatchGameRunning -GamePath $GamePath) { throw 'Close the game before applying or undoing its patch.' }
+        if (& $testGameRunning -GamePath $GamePath) { throw 'Close the game before applying or undoing its patch.' }
     }.GetNewClosure()
     $detailsNote = 'Installing a file patch does not by itself prove the game is ready or playable. Test each game in TeknoParrotUI.'
     $noPatchToUndo = 'This exact game has no verified applied patch state to undo.'
