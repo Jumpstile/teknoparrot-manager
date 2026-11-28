@@ -55,14 +55,13 @@ Describe 'Rabbids Assembly-CSharp.dll restore' {
         @(Get-ChildItem -LiteralPath $recovery -Force).Count | Should -Be 0
     }
 
-    It 'refuses an unknown Rabbids DLL and explains that it was left alone' {
+    It 'keeps an unknown Rabbids DLL as .tpm-off instead of refusing, and says how to get it back' {
         [IO.File]::WriteAllText($target, 'unknown synthetic DLL')
-        { Invoke-TpmCatalogPatch @inputs -Confirm:$false } | Should -Throw '*Grouped target conflict*'
-        $plan = Get-TpmPatchPlan @inputs
-        (Get-TpmRequiredPatchPlainReason -Status 'BLOCKED' -Reason $plan.Reason) |
-            Should -Be 'A file in the game folder is different from what the patch expects. It was left alone.'
-        [IO.File]::ReadAllText($target) | Should -Be 'unknown synthetic DLL'
-        @(Get-ChildItem -LiteralPath $recovery -Force).Count | Should -Be 0
+        $result = Invoke-TpmCatalogPatch @inputs -Confirm:$false
+        $result.Status | Should -Be 'Applied'
+        $result.LeftoverNote | Should -BeLike '*Assembly-CSharp.dll.tpm-off*Undo*'
+        (Get-FileHash -LiteralPath $target).Hash | Should -Be $entry.SourceSha256
+        [IO.File]::ReadAllText($target + '.tpm-off') | Should -Be 'unknown synthetic DLL'
     }
 }
 

@@ -159,12 +159,22 @@
     {
       "Profile": "StreetFighterVTypeArcade",
       "Game": "Street Fighter V: Type Arcade",
-      "Need": "A modified .pak file from the guide",
+      "Need": "Nothing is required (the guide names an optional community mod)",
       "CanCheck": false,
       "Checks": [],
-      "Message": "The guide asks for a modified .pak file. It is not in the game sets (they hold only the pakchunk files), so there is no automatic setup. Get it yourself and follow the guide for where it goes. TeknoParrot Manager cannot check it and never downloads or replaces it.",
+      "Message": "This version needs nothing extra. The guide names an optional community mod (a .pak file for the Paks ~mods folder). TeknoParrot Manager does not supply it, never downloads or replaces anything, and never runs installers.",
       "GuideLink": "",
-      "Details": "The modified .pak is in neither DAT file nor in the set ZIPs; the sets hold pakchunk0..N only. TPM writes no recipe without the file."
+      "Details": "The guide's mod is in neither the DAT file nor the set ZIPs (the sets hold pakchunk0..N only). TPM writes no recipe for it because the game does not need it."
+    },
+    {
+      "Profile": "StreetFighterVTypeArcade353",
+      "Game": "Street Fighter V: Type Arcade Version 3.53 / 4.12",
+      "Need": "Windows firewall left on: this game turns it off in admin mode",
+      "CanCheck": false,
+      "Checks": [],
+      "Message": "Do not run TeknoParrot in admin mode. In admin mode this game turns off the Windows firewall by itself. TeknoParrot Manager cannot see the firewall state and never runs installers.",
+      "GuideLink": "",
+      "Details": "Guide text: IF TP IS IN ADMIN MODE, THIS GAME WILL ACTUALLY TURN OFF THE WINDOWS FIREWALL BY ITSELF! The firewall state is stored in Windows, which TPM cannot read."
     },
     {
       "Profile": "SR3",

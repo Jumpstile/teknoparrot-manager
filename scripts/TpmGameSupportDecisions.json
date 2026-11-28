@@ -5772,7 +5772,7 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TPM tells you what to get: the modified .pak is not in the game sets, so there is no automatic setup. It never downloads or installs anything."
+      "Reason": "The guide names an optional community .pak mod for this older version. The game does not need it, TPM does not supply it, and nothing is required. It never downloads or installs anything."
     },
     {
       "Profile": "StreetFighterVTypeArcade353",
@@ -7508,7 +7508,7 @@
     },
     {
       "Profile": "TeknoChiCrazyTaxi",
-      "Game": "TeknoChiCrazyTaxi",
+      "Game": "Crazy Taxi High Roller",
       "Loader": "TeknoChi",
       "Disposition": "tpm-checks-files",
       "Also": [],
@@ -7519,7 +7519,7 @@
     },
     {
       "Profile": "TeknoChiGhostSquad",
-      "Game": "TeknoChiGhostSquad",
+      "Game": "Ghost Squad",
       "Loader": "TeknoChi",
       "Disposition": "tpm-checks-files",
       "Also": [],
@@ -7530,7 +7530,7 @@
     },
     {
       "Profile": "TeknoChiGolf2005",
-      "Game": "TeknoChiGolf2005",
+      "Game": "Sega Golf Club Network Pro Tour 2005",
       "Loader": "TeknoChi",
       "Disposition": "tpm-checks-files",
       "Also": [],
@@ -7541,7 +7541,7 @@
     },
     {
       "Profile": "TeknoChiGolfNextTours",
-      "Game": "TeknoChiGolfNextTours",
+      "Game": "Sega Golf Club Version 2006: Next Tours",
       "Loader": "TeknoChi",
       "Disposition": "tpm-checks-files",
       "Also": [],
@@ -7552,7 +7552,7 @@
     },
     {
       "Profile": "TeknoChiGundam",
-      "Game": "TeknoChiGundam",
+      "Game": "Gundam Battle Operating Simulator",
       "Loader": "TeknoChi",
       "Disposition": "tpm-checks-files",
       "Also": [],
@@ -7563,7 +7563,7 @@
     },
     {
       "Profile": "TeknoChiMJ2",
-      "Game": "TeknoChiMJ2",
+      "Game": "Mahjong Fight Club 2",
       "Loader": "TeknoChi",
       "Disposition": "tpm-checks-files",
       "Also": [],
@@ -7574,7 +7574,7 @@
     },
     {
       "Profile": "TeknoChiMJ3",
-      "Game": "TeknoChiMJ3",
+      "Game": "Mahjong Fight Club 3",
       "Loader": "TeknoChi",
       "Disposition": "tpm-checks-files",
       "Also": [],
@@ -7585,7 +7585,7 @@
     },
     {
       "Profile": "TeknoChiMJ3Evolution",
-      "Game": "TeknoChiMJ3Evolution",
+      "Game": "Mahjong Fight Club 3 Evolution",
       "Loader": "TeknoChi",
       "Disposition": "tpm-checks-files",
       "Also": [],
@@ -7596,7 +7596,7 @@
     },
     {
       "Profile": "TeknoChiOllieKing",
-      "Game": "TeknoChiOllieKing",
+      "Game": "Ollie King",
       "Loader": "TeknoChi",
       "Disposition": "tpm-checks-files",
       "Also": [],
@@ -7607,7 +7607,7 @@
     },
     {
       "Profile": "TeknoChiOutRun2",
-      "Game": "TeknoChiOutRun2",
+      "Game": "OutRun 2",
       "Loader": "TeknoChi",
       "Disposition": "tpm-checks-files",
       "Also": [],
@@ -7618,7 +7618,7 @@
     },
     {
       "Profile": "TeknoChiOutRun2RevB",
-      "Game": "TeknoChiOutRun2RevB",
+      "Game": "OutRun 2 Rev. B",
       "Loader": "TeknoChi",
       "Disposition": "tpm-checks-files",
       "Also": [],
@@ -7629,7 +7629,7 @@
     },
     {
       "Profile": "TeknoChiOutRun2SP",
-      "Game": "TeknoChiOutRun2SP",
+      "Game": "OutRun 2 Special Tours",
       "Loader": "TeknoChi",
       "Disposition": "tpm-checks-files",
       "Also": [],
@@ -7640,7 +7640,7 @@
     },
     {
       "Profile": "TeknoChiQuestOfD",
-      "Game": "TeknoChiQuestOfD",
+      "Game": "Quest of D",
       "Loader": "TeknoChi",
       "Disposition": "tpm-checks-files",
       "Also": [],
@@ -7651,7 +7651,7 @@
     },
     {
       "Profile": "TeknoChiQuestOfDTheBattleKingdom",
-      "Game": "TeknoChiQuestOfDTheBattleKingdom",
+      "Game": "Quest of D: The Battle Kingdom",
       "Loader": "TeknoChi",
       "Disposition": "tpm-checks-files",
       "Also": [],
@@ -7662,7 +7662,7 @@
     },
     {
       "Profile": "TeknoChiQuestOfDVer302",
-      "Game": "TeknoChiQuestOfDVer302",
+      "Game": "Quest of D Ver. 3.02",
       "Loader": "TeknoChi",
       "Disposition": "tpm-checks-files",
       "Also": [],
@@ -7673,7 +7673,7 @@
     },
     {
       "Profile": "TeknoChiTheHouseOfTheDeadIII",
-      "Game": "TeknoChiTheHouseOfTheDeadIII",
+      "Game": "The House of the Dead III",
       "Loader": "TeknoChi",
       "Disposition": "tpm-checks-files",
       "Also": [],
@@ -7684,7 +7684,7 @@
     },
     {
       "Profile": "TeknoChiVirtuaCop3",
-      "Game": "TeknoChiVirtuaCop3",
+      "Game": "Virtua Cop 3",
       "Loader": "TeknoChi",
       "Disposition": "tpm-checks-files",
       "Also": [],
@@ -7695,7 +7695,7 @@
     },
     {
       "Profile": "TeknoChiWanganMidnightMaximumTune",
-      "Game": "TeknoChiWanganMidnightMaximumTune",
+      "Game": "Wangan Midnight Maximum Tune",
       "Loader": "TeknoChi",
       "Disposition": "tpm-checks-files",
       "Also": [],
@@ -7706,7 +7706,7 @@
     },
     {
       "Profile": "TeknoChiWanganMidnightMaximumTune2",
-      "Game": "TeknoChiWanganMidnightMaximumTune2",
+      "Game": "Wangan Midnight Maximum Tune 2",
       "Loader": "TeknoChi",
       "Disposition": "tpm-checks-files",
       "Also": [],

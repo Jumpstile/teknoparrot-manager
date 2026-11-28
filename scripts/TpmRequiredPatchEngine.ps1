@@ -500,7 +500,7 @@ function Test-TpmMultiPatchReceiptChain {
     param([Parameter(Mandatory)]$Plan,[Parameter(Mandatory)]$RootReceipt,[Parameter(Mandatory)][string]$RootDirectory)
     if($Plan.Operations.Count -ne 1){return $false}
 $planTargets=@($Plan.Operations|ForEach-Object {$_.RelativeTarget});$rootOps=@($RootReceipt.Operations|Where-Object { $_.Target -is [string] -and $_.Target -in $planTargets })
-    if($rootOps.Count -ne 1 -or $RootReceipt.Operations.Count -ne 1 -or $RootReceipt.State -cne 'Applied'){return $false}
+    if($rootOps.Count -ne 1 -or $RootReceipt.Operations.Count -ne 1 -or $RootReceipt.State -cne 'Applied' -or $rootOps[0].Type -cne 'CreateFile'){return $false}
     $targetRelative=$rootOps[0].Target
     $rootEntry=@($Plan.CatalogEntries|Where-Object {$_.Id -ceq $RootReceipt.PatchId -and $_.ProfileId -ceq $RootReceipt.ProfileId})
     if($rootEntry.Count -ne 1 -or $rootEntry[0].Operations.Count -ne 1 -or $RootReceipt.ProfileId -cne $Plan.ProfileId -or $RootReceipt.GameRoot -ine $Plan.GameRoot){return $false}
@@ -979,6 +979,21 @@ function Test-TpmMoveAsideState {
     return ($aside.Readable -and -not $aside.IsDirectory -and (-not $original.Exists) -and $aside.Exists -and $aside.Sha256 -ieq $Operation.BeforeSha256)
 }
 
+# ReplaceAside: only for the recipe ids listed here. A CreateFile whose target already holds a DIFFERENT file keeps that file: it is renamed to
+# <name>.tpm-off (never deleted), the wanted file is placed, and undo removes the placed file and renames the old one back.
+# Before: the target holds the old bytes and the .tpm-off name is free. After: the target holds the wanted bytes and the .tpm-off name holds the old bytes.
+$script:TpmReplaceAsideRecipeIds = @('rabbids-hollywood-trigger-crosshairs-restore')
+
+function Test-TpmReplaceAsideState {
+    param([Parameter(Mandatory)]$Operation,[Parameter(Mandatory)][bool]$After)
+    foreach ($path in @($Operation.Target, $Operation.AsideTarget)) { if (-not (Test-TpmNoReparsePath $path)) { return $false } }
+    $target = Get-TpmFileState $Operation.Target
+    $aside = Get-TpmFileState $Operation.AsideTarget
+    if (-not $target.Readable -or $target.IsDirectory -or -not $target.Exists -or -not $aside.Readable -or $aside.IsDirectory) { return $false }
+    if (-not $After) { return ((-not $aside.Exists) -and $target.Sha256 -ieq $Operation.BeforeSha256) }
+    return ($aside.Exists -and $aside.Sha256 -ieq $Operation.BeforeSha256 -and $target.Sha256 -ieq $Operation.AfterSha256)
+}
+
 # The MoveAside items of a plan: read live from the game folder, or (undo) from the saved copy. Every refusal happens here, before anything is written.
 function Resolve-TpmMoveAsideOperations {
     param([Parameter(Mandatory)]$Operation,[Parameter(Mandatory)][string]$GameRoot,[Parameter(Mandatory)][int]$CopyCount,[switch]$ForUndo,[string]$ReceiptDirectory = '')
@@ -1266,6 +1281,28 @@ function Get-TpmMultiPatchPlan {
             $total+=$facts.Length
             if($total -gt $script:TpmPatchMaxBytes -or $facts.Sha256 -ine $operation.PayloadSha256){throw 'Grouped payload hash/size bound mismatch.'}
         }
+        # Opt-in recipes only: a different file at a CreateFile target is kept (renamed aside), then the wanted file is placed. Undo rebuilds this from the saved receipt.
+        $planOperation=$null
+        if($create -and $Entry.Operations.Count -eq 1 -and $Entry.Id -cin $script:TpmReplaceAsideRecipeIds){
+            $oldSha256=''
+            if($ForUndo){
+                if($ReceiptDirectory){
+                    $savedAside=@(@((Read-TpmSavedPatchReceipt -ReceiptDirectory $ReceiptDirectory -Description 'file replacement').Operations)|Where-Object {$_.Type -ceq 'ReplaceAside' -and $_.Target -ceq $operation.Target})
+                    if($savedAside.Count -eq 1){
+                        if($savedAside[0].BeforeSha256 -isnot [string] -or $savedAside[0].BeforeSha256 -notmatch '^[a-fA-F0-9]{64}$'){throw 'The saved copy of this file replacement does not match this recipe.'}
+                        $oldSha256=$savedAside[0].BeforeSha256
+                    }
+                }
+            }else{
+                $liveFile=Get-TpmFileState $target
+                if($liveFile.Readable -and $liveFile.Exists -and -not $liveFile.IsDirectory -and $liveFile.Sha256 -ine $operation.AfterSha256){$oldSha256=(Get-TpmMoveAsideCandidate -Path $target).Sha256}
+            }
+            if($oldSha256){
+                $asidePath=$target+$script:TpmMoveAsideSuffix
+                if(-not $ForUndo -and -not (Test-TpmPathLengthAllowed -Length $asidePath.Length)){throw ('A file path is too long for Windows to patch safely ({0} characters). Move TeknoParrot or the game to a folder with a shorter path.' -f $asidePath.Length)}
+                $planOperation=[pscustomobject]@{Operation='ReplaceAside';Target=$target;RelativeTarget=$operation.Target;Payload=$payload;BeforeSha256=$oldSha256;AfterSha256=$operation.AfterSha256;AsideTarget=$asidePath}
+            }
+        }
         if($noOp){$applied++}elseif(-not $Historical){
             $state=Get-TpmFileState $target
             if(-not $state.Readable -or $state.IsDirectory -or ($state.Exists -and ($state.Attributes -band [int][IO.FileAttributes]::ReadOnly))){throw 'Grouped target is unknown, a directory or read-only.'}
@@ -1273,13 +1310,15 @@ function Get-TpmMultiPatchPlan {
             if(-not ($ReceiptChainTarget -and $operation.Target -ceq $ReceiptChainTarget)){
                 $before=($create -and -not $state.Exists) -or (-not $create -and $state.Exists -and $state.Sha256 -ieq $operation.BeforeSha256)
                 $after=$state.Exists -and $state.Sha256 -ieq $operation.AfterSha256
-                if($before){$ready++}elseif($after){$applied++}else{throw 'Grouped target conflict.'}
+                if($planOperation){if(Test-TpmPatchTargetState $planOperation $false){$ready++}elseif(Test-TpmPatchTargetState $planOperation $true){$applied++}else{throw 'Grouped target conflict.'}}
+                elseif($before){$ready++}elseif($after){$applied++}else{throw 'Grouped target conflict.'}
             }
         }elseif($selfExecutable){
             $state=Get-TpmFileState $target
             if(-not $state.Readable -or $state.IsDirectory -or $state.Sha256 -ine $executableSha256 -or
                 $state.Sha256 -notin @($operation.BeforeSha256,$operation.AfterSha256)){throw 'Historical self-executable receipt is not bound to an exact current state.'}
         }
+        if($planOperation){$operations+=@($planOperation);continue}
         $operations+=@([pscustomobject]@{Operation=$operation.Type;Target=$target;RelativeTarget=$operation.Target;Payload=$payload;BeforeSha256=$(if($create){''}else{$operation.BeforeSha256});AfterSha256=$operation.AfterSha256})
     }
     if($ForUndo){
@@ -1336,8 +1375,10 @@ function Assert-TpmMultiPatchReceipt {
                 (Get-Item -LiteralPath $record.Backup).Length -gt $script:TpmPatchMaxBytes -or (Get-FileHash -LiteralPath $record.Backup -Algorithm SHA256).Hash -ine $record.BeforeSha256){throw 'Grouped retained backup invalid.'}
         }elseif($record.Type -ceq 'MoveAside'){
             if($record.Backup -cne '' -or $record.BeforeFileIdentity -cnotmatch '^[A-F0-9]{8}:[A-F0-9]{16}$' -or $record.BeforeFileIdentity -cne $record.AfterFileIdentity){throw 'Invalid grouped move-aside evidence.'}
+        }elseif($record.Type -ceq 'ReplaceAside'){
+            if($record.Backup -cne '' -or $record.BeforeFileIdentity -cnotmatch '^[A-F0-9]{8}:[A-F0-9]{16}$'){throw 'Invalid grouped move-aside evidence.'}
         }elseif($record.Backup -cne '' -or $record.BeforeFileIdentity -cne '' -or $record.RestoredFileIdentity -cne ''){throw 'Invalid grouped creation absence evidence.'}
-        if($record.Type -cin @('ReplaceFile','MoveAside') -and
+        if($record.Type -cin @('ReplaceFile','MoveAside','ReplaceAside') -and
             (($Receipt.State -ceq 'Restored' -and $record.RestoredFileIdentity -cnotmatch '^[A-F0-9]{8}:[A-F0-9]{16}$') -or
             ($Receipt.State -ceq 'RolledBack' -and $record.RestoredFileIdentity -cne ''))){throw 'Invalid grouped completed file identity.'}
         if($Historical){continue}
@@ -1345,7 +1386,7 @@ function Assert-TpmMultiPatchReceipt {
         if($Receipt.State -ceq 'Prepared'){continue}
         $after=($Receipt.State -ceq 'Applied')
         if(-not (Test-TpmPatchTargetState $expected $after)){throw 'Grouped receipt target state changed.'}
-        if($after -or $record.Type -cin @('ReplaceFile','MoveAside')){
+        if($after -or $record.Type -cin @('ReplaceFile','MoveAside','ReplaceAside')){
             $identity=if($after){$record.AfterFileIdentity}elseif($Receipt.State -ceq 'RolledBack'){$record.BeforeFileIdentity}else{$record.RestoredFileIdentity}
             if($identity -cnotmatch '^[A-F0-9]{8}:[A-F0-9]{16}$'){throw 'Grouped receipt file identity is unavailable.'}
             $opened=Open-TpmPatchCreationFile (Get-TpmPatchLivePath $expected $after)
@@ -1451,9 +1492,9 @@ function Invoke-TpmPatchFileBatch {
         $sourceTotal=0L;$beforeTotal=0L
         for($i=0;$i -lt $Plan.Operations.Count;$i++){
             $operation=$Plan.Operations[$i]
-            $record=[pscustomobject]@{Operation=$operation;Source=$null;Before=$null;BeforeIdentity='';Desired=$null;DesiredIdentity='';Guard=$null;Aside='';Current=$null;Published=$false;ReceiptRecord=$null;From=(Get-TpmPatchLivePath $operation (-not $apply));To=$(if($operation.Operation -ceq 'MoveAside'){Get-TpmPatchLivePath $operation $apply}else{''});Moved=$false}
+            $record=[pscustomobject]@{Operation=$operation;Source=$null;Before=$null;BeforeIdentity='';Desired=$null;DesiredIdentity='';Guard=$null;Aside='';Current=$null;Published=$false;ReceiptRecord=$null;From=(Get-TpmPatchLivePath $operation (-not $apply));To=$(if($operation.Operation -ceq 'MoveAside'){Get-TpmPatchLivePath $operation $apply}elseif($apply -and $operation.Operation -ceq 'ReplaceAside'){[string]$operation.AsideTarget}else{''});Moved=$false;KeepAt=''}
             $records+=@($record)
-            $exists=$apply -and $operation.Operation -cin @('ReplaceFile','MoveAside')
+            $exists=$apply -and $operation.Operation -cin @('ReplaceFile','MoveAside','ReplaceAside')
             if(-not $apply){$exists=$true}
             if($exists){
                 $record.Before=Open-TpmPatchCreationFile $record.From
@@ -1535,6 +1576,14 @@ function Invoke-TpmPatchFileBatch {
                 $record.DesiredIdentity=[TpmSupportNativeMethods]::PatchFileIdentity($record.Desired.SafeFileHandle)
                 if($apply){$record.ReceiptRecord.AfterFileIdentity=$record.DesiredIdentity}else{$record.ReceiptRecord.RestoredFileIdentity=$record.DesiredIdentity}
             }
+            if(-not $apply -and $operation.Operation -ceq 'ReplaceAside'){
+                # Undo: the old file is renamed back from its .tpm-off name. KeepAt makes a failed undo rename it back again; it is never deleted.
+                $record.KeepAt=$operation.AsideTarget
+                $record.Desired=Open-TpmPatchCreationFile $operation.AsideTarget -ForRemoval
+                $record.DesiredIdentity=[TpmSupportNativeMethods]::PatchFileIdentity($record.Desired.SafeFileHandle)
+                if($record.DesiredIdentity -cne $Receipt.Operations[$i].BeforeFileIdentity -or (Get-TpmPatchStreamSha256 $record.Desired) -ine $operation.BeforeSha256){throw 'Grouped saved original changed before undo.'}
+                $record.ReceiptRecord.RestoredFileIdentity=$record.DesiredIdentity
+            }
         }
         if($apply){Write-TpmPatchCreationReceipt $run $Receipt;$receiptReady=$true}
         if($ValidationAction){[void](& $ValidationAction)}
@@ -1564,6 +1613,7 @@ function Invoke-TpmPatchFileBatch {
                 Move-TpmPatchCreationHandle $record.Desired.SafeFileHandle $record.Operation.Target
                 $record.Published=$true
                 $record.Desired.Dispose();$record.Desired=$null
+                if($record.Guard){$record.Guard.Dispose()}
                 $record.Guard=Open-TpmPatchCreationFile $record.Operation.Target
                 $pin=if($apply){$record.Operation.AfterSha256}else{$record.Operation.BeforeSha256}
                 if([TpmSupportNativeMethods]::PatchFileIdentity($record.Guard.SafeFileHandle) -cne $record.DesiredIdentity -or (Get-TpmPatchStreamSha256 $record.Guard) -ine $pin){throw 'Grouped promoted file readback failed.'}
@@ -1592,7 +1642,11 @@ function Invoke-TpmPatchFileBatch {
                     $pin=if($apply){$record.Operation.AfterSha256}else{$record.Operation.BeforeSha256}
                     if([TpmSupportNativeMethods]::PatchFileIdentity($record.Desired.SafeFileHandle) -cne $record.DesiredIdentity -or (Get-TpmPatchStreamSha256 $record.Desired) -ine $pin){$record.Desired.Dispose();$record.Desired=$null;throw 'Published target changed; foreign content preserved.'}
                 }
-                if($record.Desired){Remove-TpmSupportHandle $record.Desired.SafeFileHandle;$record.Desired.Dispose();$record.Desired=$null}
+                if($record.Desired){
+                    if($record.KeepAt){if($record.Published){Move-TpmPatchCreationHandle $record.Desired.SafeFileHandle $record.KeepAt}}
+                    else{Remove-TpmSupportHandle $record.Desired.SafeFileHandle}
+                    $record.Desired.Dispose();$record.Desired=$null
+                }
                 if($record.Current){
                     $location=Get-TpmSupportFinalPathFromHandle $record.Current.SafeFileHandle
                     if($location -ine (Resolve-TpmSupportExpectedFinalPath $record.From)){Move-TpmPatchCreationHandle $record.Current.SafeFileHandle $record.From}
@@ -1633,6 +1687,8 @@ function Invoke-TpmPatchFileBatch {
         $foldersLeft=@(Remove-TpmPatchCreatedFolders @($Plan.CreateFolders))
         if($foldersLeft.Count){$leftover=(($leftover+' Some folders this patch created were left in place because something else is in them: '+[string]::Join(', ',$foldersLeft)+'.').Trim())}
     }
+    $asideNote=@($Plan.Operations|Where-Object {$_.Operation -ceq 'ReplaceAside'})
+    if($apply -and $asideNote.Count){$leftover=(('Your old file was kept and renamed to "{0}". To get it back, choose Undo for this game.' -f [IO.Path]::GetFileName([string]$asideNote[0].AsideTarget))+' '+$leftover).Trim()}
     return [pscustomobject]@{Status=$(if($apply){'Applied'}else{'Restored'});RecoveryDirectory=$run;SourceUrl=$Plan.SourceUrl;SourceRevision=$Plan.SourceRevision;LeftoverNote=$leftover}
 }
 
@@ -1710,6 +1766,7 @@ function Test-TpmPatchTargetState {
         return $true
     }
     if($Plan.Operation -ceq 'MoveAside'){return (Test-TpmMoveAsideState $Plan $After)}
+    if($Plan.Operation -ceq 'ReplaceAside'){return (Test-TpmReplaceAsideState $Plan $After)}
     if(-not (Test-TpmNoReparsePath $Plan.Target)){return $false}
     if($Plan.Operation -ceq 'CreateFile' -and -not $After){
         $state=Get-TpmFileState $Plan.Target
@@ -1824,7 +1881,7 @@ function Get-TpmSavedCopyCatalogHash {
 function Resolve-TpmOlderListReason {
     param([Parameter(Mandatory)][string]$Message,[AllowNull()][object[]]$Operations,[Parameter(Mandatory)][AllowEmptyCollection()][string[]]$RecoveryDirectory)
     if ($Message -cnotmatch 'target conflict|Mixed/partially|target is unknown' -or $null -eq $Operations) { return $Message }
-    $recipe = { param($Items) (@($Items | ForEach-Object { '{0}|{1}|{2}' -f $_.Target, ([string]$_.BeforeSha256).ToLowerInvariant(), ([string]$_.AfterSha256).ToLowerInvariant() }) -join ';') }
+    $recipe = { param($Items) (@($Items | ForEach-Object { '{0}|{1}|{2}' -f $_.Target, ([string]$(if ($_.PSObject.Properties['Type'] -and $_.Type -ceq 'ReplaceAside') { '' } else { $_.BeforeSha256 })).ToLowerInvariant(), ([string]$_.AfterSha256).ToLowerInvariant() }) -join ';') }
     $current = & $recipe $Operations
     foreach ($directory in $RecoveryDirectory) {
         try {
@@ -3169,7 +3226,7 @@ function Invoke-TpmRequiredPatchMenu {
                         [void]$stages.Add($emptyStage)
                         try {
                             # A settings edit is rebuilt from its saved copy, so the probe is given each saved copy folder in turn.
-                            $probeDirectories = if (Test-TpmRequiredPatchProgramHashOptional -Entry $entry) { @(Get-TpmPatchRecoveryDirectories -Request ([pscustomobject]@{Context=$context}) -PatchId $entry.Id) } else { @() }
+                            $probeDirectories = if ((Test-TpmRequiredPatchProgramHashOptional -Entry $entry) -or $entry.Id -cin $script:TpmReplaceAsideRecipeIds) { @(Get-TpmPatchRecoveryDirectories -Request ([pscustomobject]@{Context=$context}) -PatchId $entry.Id) } else { @() }
                             if ($probeDirectories.Count -eq 0) { $probeDirectories = @('') }
                             foreach ($probeDirectory in $probeDirectories) {
                                 $plan = Get-TpmPatchPlan -CatalogContent $catalog.Content -CatalogSha256 $catalog.CatalogSha256 -PatchId $entry.Id -ProfileId $entry.ProfileId -GameRoot $context.GameRoot -PayloadRoot $emptyStage -RecoveryRoot $context.RecoveryRoot -ProtectedRoots $context.ProtectedRoots -ForUndo -ReceiptDirectory $probeDirectory -TeknoParrotRoot $TpRoot

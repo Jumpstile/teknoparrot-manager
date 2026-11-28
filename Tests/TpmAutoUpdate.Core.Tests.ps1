@@ -457,6 +457,8 @@ Describe 'New-TpmUpdateBackup' {
             # The copy really happens; only the read-back of the backup reports a different hash.
             InModuleScope TpmAutoUpdate.Core -Parameters @{ ScriptPath = $scriptPath } {
                 param($ScriptPath)
+                # The source file is hashed for real; only the read-back of the backup copy reports a different hash.
+                Mock Get-FileHash { [pscustomobject]@{ Hash = (([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($LiteralPath)))) -replace '-', '') } }
                 Mock Get-FileHash { [pscustomobject]@{ Hash = ('0' * 64) } } -ParameterFilter { $LiteralPath -like '*UpdateBackups*' }
                 { New-TpmUpdateBackup -Path $ScriptPath } | Should -Throw '*Backup verification failed*'
             }

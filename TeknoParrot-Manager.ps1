@@ -1218,8 +1218,8 @@ function Write-Log {
 }
 
 # True for an error that PowerShell printed in red and the script did not handle: a command wrote it (its error id ends with the
-# command's class name, or it came from Write-Error) and the line that raised it has no -ErrorAction, -EA, 2> or splatted (@name)
-# arguments in it (a splat can carry ErrorAction, so such a line is left out to be safe). Errors that
+# command's class name, or it came from Write-Error) and the line that raised it does not silence or redirect it: no -ErrorAction
+# other than Continue, no 2> redirect, no splatted (@name) arguments (a splat can carry ErrorAction, so such a line is left out to be safe). Errors that
 # are thrown (throw, a failed .NET call, a bad parameter) are not counted here: the script catches them, or the final handler logs them.
 # Errors silenced with -ErrorAction Ignore never reach the error list at all.
 function Test-TpmErrorWasShown {
@@ -1229,7 +1229,9 @@ function Test-TpmErrorWasShown {
     if ($typeName -like 'System.Management.Automation.ParameterBinding*') { return $false }
     $fromCommand = ($Record.FullyQualifiedErrorId -match ',[A-Za-z0-9_.]*Command$') -or ($typeName -eq 'Microsoft.PowerShell.Commands.WriteErrorException')
     if (-not $fromCommand) { return $false }
-    if ([string]$Record.InvocationInfo.Line -match '(?i)ErrorAction|\s-EA\b|\s2>|\s@[A-Za-z_]') { return $false }
+    $line = [string]$Record.InvocationInfo.Line
+    if ($line -match '(?i)ErrorAction|\s-EA\b' -and $line -notmatch '(?i)-(ErrorAction|EA)[:\s]+[''"]?Continue\b') { return $false }
+    if ($line -match '\s2>|\s@[A-Za-z_]') { return $false }
     return $true
 }
 
@@ -15289,7 +15291,7 @@ function Show-TpmReShadeSetupResult {
     if ($reShadeResult.UnresolvedTarget -gt 0) { [void]$notChanged.Add(('{0} could not be matched to a ReShade file, so {1} left unchanged. The game is not damaged.' -f (Format-TpmGameCount -Count $reShadeResult.UnresolvedTarget), $(if ($reShadeResult.UnresolvedTarget -eq 1) { 'it was' } else { 'they were' }))) }
     if ($missingTotal -gt 0) { [void]$notChanged.Add(('{0} could not be found. The game file is missing or its drive is not connected.' -f (Format-TpmGameCount -Count $missingTotal))) }
     if ($reShadeResult.Unsupported -gt 0) { [void]$notChanged.Add(('{0} {1} skipped. The 32-bit ReShade file was not found. Download ReShade again to get it.' -f (Format-TpmCountNoun -Count $reShadeResult.Unsupported -Singular 'game' -Modifier '32-bit'), $(if ($reShadeResult.Unsupported -eq 1) { 'was' } else { 'were' }))) }
-    if ($reShadeResult.LinuxStyle -gt 0) { [void]$notChanged.Add(('{0} {1} skipped. {2} run through BudgieLoader, and ReShade is not set up for those games yet.' -f (Format-TpmCountNoun -Count $reShadeResult.LinuxStyle -Singular 'game' -Modifier 'Linux-style'), $(if ($reShadeResult.LinuxStyle -eq 1) { 'was' } else { 'were' }), $(if ($reShadeResult.LinuxStyle -eq 1) { 'It runs' } else { 'They' }))) }
+    if ($reShadeResult.LinuxStyle -gt 0) { [void]$notChanged.Add(('{0} skipped. ReShade cannot be set up for {1}.' -f (Format-TpmCountNoun -Count $reShadeResult.LinuxStyle -Singular 'game' -Modifier 'Linux-style'), $(if ($reShadeResult.LinuxStyle -eq 1) { 'it' } else { 'them' }))) }
     if ($reShadeResult.UnknownArch -gt 0) { [void]$notChanged.Add(('{0} {1} left unchanged. TeknoParrot Manager could not tell if the game file is 32-bit or 64-bit. The game is not damaged.' -f (Format-TpmGameCount -Count $reShadeResult.UnknownArch), $(if ($reShadeResult.UnknownArch -eq 1) { 'was' } else { 'were' }))) }
     if ($reShadeResult.KeptPrevious -gt 0) { [void]$notChanged.Add(('{0} kept the look you chose before.' -f (Format-TpmGameCount -Count $reShadeResult.KeptPrevious))) }
     $leftAloneText = if ($reShadeResult.Protected -gt 0 -and $reShadeResult.Protected -eq $notChangedTotal) {
@@ -15480,7 +15482,7 @@ function Get-TpmReShadeProfileOwnershipPath {
 function Get-TpmReShadeRemovalScan {
     param([Parameter(Mandatory)][string]$UserProfilesDir, [string]$StateRoot = '')
     $records = New-Object System.Collections.Generic.List[object]
-    $profileFiles = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'ReShade removal profile discovery' -EnumerationErrorAction Stop | Sort-Object BaseName)
+    $profileFiles = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'ReShade removal profile discovery' -EnumerationErrorAction Stop -EligibleOnly | Sort-Object BaseName)
     $progressStarted = Get-Date
     $progressCurrent = 0
     $progressCurrentDone = $false
@@ -18746,7 +18748,7 @@ function Get-TpmReShadeApplyPreflight {
             $has32BitDllForScan = ($architecture -eq 'x86') -and [bool](Get-TpmReShadeSourceDllForArchitecture -SourceDll $SourceDll -Architecture 'x86')
             if ($architecture -ne 'x64' -and -not $has32BitDllForScan) {
                 # Installing refuses these games (32-bit file not available, or the bit-ness cannot be read), so they are not counted as ready.
-                $record.Detail = if ($architecture -eq 'x86') { '32-bit game: the 32-bit ReShade file (ReShade32.dll) was not found.' } elseif (Test-TpmFileIsElf -Path $resolvedPath) { 'This game runs through BudgieLoader (a Linux-style game). TeknoParrot Manager does not set up ReShade for these games yet.' } else { 'TeknoParrot Manager could not tell whether this game is 32-bit or 64-bit.' }
+                $record.Detail = if ($architecture -eq 'x86') { '32-bit game: the 32-bit ReShade file (ReShade32.dll) was not found.' } elseif (Test-TpmFileIsElf -Path $resolvedPath) { 'This game is a Linux-style game file. ReShade cannot be set up for it.' } else { 'TeknoParrot Manager could not tell whether this game is 32-bit or 64-bit.' }
                 $unsafe++
                 [void]$records.Add([pscustomobject]$record)
                 continue
@@ -18880,7 +18882,7 @@ function Get-TpmReShadeBulkSkipGroups {
     & $add (& $count 'MissingDevice') 'the game files are on a drive that is not connected.' $true
     & $add (& $count 'MissingPath') 'the game file was not found.' $true
     & $add (& $count 'Unsupported') '32-bit game, and the 32-bit ReShade file was not found.' $true
-    & $add (& $count 'LinuxStyle') 'the game type does not use ReShade (it runs through BudgieLoader).'
+    & $add (& $count 'LinuxStyle') 'they are Linux-style game files, which ReShade cannot be set up for.'
     & $add (& $count 'UnknownArch') 'the 32-bit or 64-bit type could not be read, so nothing was changed.'
     & $add (& $count 'KeptPrevious') 'kept the look you chose before.'
     $accounted = 0
@@ -19168,6 +19170,19 @@ function Invoke-ReShadeSetup {
     # user's choice. The code tells the progress row and the workflow status that nothing failed.
     if ($errorCount -eq 0 -and $unverified.Count -eq 0 -and -not $cancelled -and $completeRun -and $notApplied -gt 0) { $reasonCode='SOME_GAMES_NOT_CHANGED' }
     return (ConvertTo-TpmLegacyTransactionResult -Legacy $legacy -WorkflowKey 'ReShade' -OperationKey 'DeployProfiles' -Items $items -ChangedItems $changed -CompletedItems $changed -FailedItems $failed -SkippedItems $skipped -Summary $summary -ReasonCode $reasonCode -Outcome $outcome -MutationStarted ($changed.Count -gt 0 -or $unverified.Count -gt 0) -FinalPassed ($unverified.Count -eq 0))
+}
+# Splits the selected ReShade games into the ones the player is asked about and the ones that cannot be changed now (left alone).
+# Skip is a lookup of lowercase game ids that cannot be changed; Adopt also accepts Protected games.
+function Get-TpmReShadeAskSplit {
+    param([object[]]$SelectedGames, [object[]]$PreflightRecords, [string]$Action)
+    $skip = @{}
+    foreach ($leftRecord in @($PreflightRecords)) {
+        $isAskable = ($leftRecord.Status -eq 'Ready') -or ($Action -eq 'Adopt' -and $leftRecord.Status -eq 'Protected')
+        if (-not $isAskable) { $skip[([string]$leftRecord.Id).ToLowerInvariant()] = $false }
+    }
+    $askGames = @($SelectedGames | Where-Object { -not $skip.ContainsKey(([string]$_.BaseName).ToLowerInvariant()) })
+    $notAskedGames = @($SelectedGames | Where-Object { $skip.ContainsKey(([string]$_.BaseName).ToLowerInvariant()) })
+    return [pscustomobject]@{ Skip = $skip; AskGames = $askGames; NotAskedGames = $notAskedGames }
 }
 # The ReShade one-by-one questions: one Install question per game. B goes back to the previous game; B on the first game leaves the loop (BackedOut).
 function Read-TpmReShadeOneByOneAnswers {
@@ -19476,17 +19491,15 @@ function Invoke-ReShadeSetupLegacy {
             if ($conflictChoice -eq 'K') { foreach ($conflict in $conflicts) { $keepSelections[$conflict.Game.BaseName] = $conflict.Previous } }
         }
     }
-    $askableNames = $null
+    $askableNames = @{}
     if (-not $bulkApply) {
-        if ($selectedGames.Count -gt 1) {
-            # Ask only about games that can be changed now. ($askableNames holds the games that cannot be: it is a skip list.) The others stay in the list and are reported as left alone, as before.
-            $askableNames = @{}
-            foreach ($leftRecord in @($preflightSummary.Records)) {
-                $isAskable = ($leftRecord.Status -eq 'Ready') -or ($Action -eq 'Adopt' -and $leftRecord.Status -eq 'Protected')
-                if (-not $isAskable) { $askableNames[([string]$leftRecord.Id).ToLowerInvariant()] = $false }
-            }
-            $askGames = @($selectedGames | Where-Object { -not $askableNames.ContainsKey(([string]$_.BaseName).ToLowerInvariant()) })
-            $notAskedGames = @($selectedGames | Where-Object { $askableNames.ContainsKey(([string]$_.BaseName).ToLowerInvariant()) })
+        # Games that cannot be changed now are skipped whatever the count. They stay in the list and are reported as left alone.
+        $split = Get-TpmReShadeAskSplit -SelectedGames $selectedGames -PreflightRecords $preflightSummary.Records -Action $Action
+        $askableNames = $split.Skip
+        $askGames = $split.AskGames
+        $notAskedGames = $split.NotAskedGames
+        # The one-by-one question is asked only when more than one game can be changed.
+        if ($askGames.Count -gt 1) {
             if ($notAskedGames.Count -gt 0) { Write-TpmText -Text ('Asking only about the {0} that can be changed. The other {1} will be left alone.' -f (Format-TpmGameCount -Count $askGames.Count), $notAskedGames.Count) -Color Yellow -BlankBefore }
             $oneByOne = Read-TpmReShadeOneByOneAnswers -Games $askGames
             $answers = $oneByOne.Answers
@@ -19498,7 +19511,7 @@ function Invoke-ReShadeSetupLegacy {
             $selectedGames = @($chosenGames) + @($notAskedGames)
         }
         foreach ($pf in $selectedGames) {
-            if ($null -ne $askableNames -and $askableNames.ContainsKey(([string]$pf.BaseName).ToLowerInvariant())) { continue }
+            if ($askableNames.ContainsKey(([string]$pf.BaseName).ToLowerInvariant())) { continue }
             $options = Get-TpmReShadeChooserOptions -GameId $pf.BaseName
             if ($options.Restore.Found -and $options.Restore.Valid) {
                 Write-Host ("  R) Reapply previous trusted profile for {0}: {1}" -f (Get-TpmGameTitle $pf.BaseName), $options.Restore.Profile.FriendlyName) -ForegroundColor DarkCyan
@@ -19643,8 +19656,8 @@ function Invoke-ReShadeSetupLegacy {
                     Write-Log ("ReShade: skipped {0}; 32-bit game and ReShade32.dll was not found next to ReShade64.dll" -f $pf.BaseName)
                 } elseif (Test-TpmFileIsElf -Path $gamePath) {
                     $linuxStyle++
-                    [void]$detailNotes.Add(('{0}: runs through BudgieLoader (a Linux-style game); ReShade is not set up for these games yet -- skipped' -f $gameLabel))
-                    Write-Log ("ReShade: skipped {0}; Linux-style game that runs through BudgieLoader (not supported yet)" -f $pf.BaseName)
+                    [void]$detailNotes.Add(('{0}: a Linux-style game file, which ReShade cannot be set up for -- skipped' -f $gameLabel))
+                    Write-Log ("ReShade: skipped {0}; Linux-style game file, which ReShade cannot be set up for" -f $pf.BaseName)
                 } else {
                     $unknownArch++
                     [void]$detailNotes.Add(('{0}: could not tell whether this game is 32-bit or 64-bit; the game is not damaged and was left unchanged' -f $gameLabel))
@@ -19900,7 +19913,7 @@ function Invoke-ReShadeSetupLegacy {
         [void]$summaryDetails.Add('Next safe action: repair the saved path or ownership metadata, use explicit Adopt only for protected installs, skip the game, or open Details/support for the exact path.')
     }
     if ($unsupported -gt 0) { [void]$summaryDetails.Add(('Skipped 32-bit games (the 32-bit ReShade file was not found): {0}' -f (Format-TpmGameCount -Count $unsupported))) }
-    if ($linuxStyle -gt 0) { [void]$summaryDetails.Add(('Skipped Linux-style games that run through BudgieLoader (not supported yet): {0}' -f (Format-TpmGameCount -Count $linuxStyle))) }
+    if ($linuxStyle -gt 0) { [void]$summaryDetails.Add(('Skipped Linux-style game files, which ReShade cannot be set up for: {0}' -f (Format-TpmGameCount -Count $linuxStyle))) }
     if ($unknownArch -gt 0) { [void]$summaryDetails.Add(('Left unchanged because TeknoParrot Manager could not tell if the game is 32-bit or 64-bit (the game is not damaged): {0}' -f (Format-TpmGameCount -Count $unknownArch))) }
     if ($protected -gt 0) { [void]$summaryDetails.Add(('Protected: {0} already had ReShade files, so TeknoParrot Manager left them unchanged.' -f (Format-TpmGameCount -Count $protected))) }
     if ($tutorialProgressFixed -gt 0) { [void]$summaryDetails.Add('TeknoParrot Manager marks the ReShade first-run tutorial as completed for manager-managed installs. ReShade may still show a brief normal startup/loading overlay.') }
@@ -20305,6 +20318,8 @@ function Invoke-DgVoodoo2Setup {
     $deployed = 0; $skipped = 0; $missingDevice = 0; $missingPath = 0; $errors = 0; $presetOverrides = 0; $presetCreated = 0
     # The preset (dgVoodoo.conf) each game folder gets, so a second profile in the same folder with a different preset is not called set up.
     $plannedConfHashes = @{}
+    # A game folder is owned by the first selected game planned into it, so a second game in that folder can say whose files they are.
+    $plannedFolderOwner = @{}
     $deploymentDetails = New-Object System.Collections.Generic.List[object]
     $deploymentOperations = New-Object System.Collections.Generic.List[object]
     # Two profiles of one game folder plan each destination once; a second ADD of the same file would roll the whole batch back.
@@ -20481,6 +20496,11 @@ function Invoke-DgVoodoo2Setup {
                     }) }
                 }
             }
+            # The first selected game planned into a folder owns it. A later game in that folder that wrote nothing shares it.
+            $folderKey = [System.IO.Path]::GetFullPath($exeDir).ToLowerInvariant()
+            if (-not $plannedFolderOwner.ContainsKey($folderKey)) { $plannedFolderOwner[$folderKey] = [string]$pf.BaseName }
+            $folderOwner = [string]$plannedFolderOwner[$folderKey]
+            $wroteFiles = ($deploymentOperations.Count -gt $opCountBefore)
             [void]$plannedProfiles.Add([pscustomobject]@{
                 Game=$pf.BaseName
                 LegacyApis=@($apis)
@@ -20488,7 +20508,8 @@ function Invoke-DgVoodoo2Setup {
                 Destination=$exeDir
                 Config=if($confNote){$confNote}else{'no config copied'}
                 ConfigApplied=[bool]$confNote
-                Written=($deploymentOperations.Count -gt $opCountBefore)
+                Written=$wroteFiles
+                SharedWith=if (-not $wroteFiles -and $folderOwner -ne [string]$pf.BaseName) { $folderOwner } else { '' }
             })
         } catch {
             $failureCode = Get-TpmGameMutationFailureCode -ErrorRecord $_
@@ -20577,6 +20598,7 @@ function Invoke-DgVoodoo2Setup {
         ScanLeftOut = [int]$scanLeftOut
         GameApis = $gameApis
         AlreadyConfigured = $alreadyConfiguredGames
+        SharedFolder = @($plannedProfiles | Where-Object { [string]$_.SharedWith } | ForEach-Object { [pscustomobject]@{ Game = [string]$_.Game; SharedWith = [string]$_.SharedWith } })
         Deployed = $deployed
         Skipped = $skipped
         MissingDevice = $missingDevice
@@ -20627,6 +20649,7 @@ function Get-TpmDgVoodoo2GameOutcomes {
     }
     foreach ($detail in @(Get-TpmTransactionField -Object $Result -Name 'FailedDetails' -Default @() | Where-Object { $null -ne $_ })) { & $add (Get-TpmTransactionField -Object $detail -Name 'Game' -Default '') 'failed' (Get-TpmTransactionField -Object $detail -Name 'Reason' -Default '') }
     foreach ($detail in @(Get-TpmTransactionField -Object $Result -Name 'DeploymentDetails' -Default @() | Where-Object { $null -ne $_ })) { & $add (Get-TpmTransactionField -Object $detail -Name 'Game' -Default '') 'changed' '' }
+    foreach ($detail in @(Get-TpmTransactionField -Object $Result -Name 'SharedFolder' -Default @() | Where-Object { $null -ne $_ })) { & $add (Get-TpmTransactionField -Object $detail -Name 'Game' -Default '') 'shared' ('Shares its folder with {0}, already done.' -f (Get-TpmGameTitle (Get-TpmTransactionField -Object $detail -Name 'SharedWith' -Default ''))) }
     foreach ($game in @(Get-TpmTransactionField -Object $Result -Name 'AlreadyConfigured' -Default @())) { & $add $game 'already' 'It already had every dgVoodoo2 file, so nothing was changed.' }
     foreach ($detail in @(Get-TpmTransactionField -Object $Result -Name 'SkipDetails' -Default @() | Where-Object { $null -ne $_ })) { & $add (Get-TpmTransactionField -Object $detail -Name 'Game' -Default '') 'skipped' (Get-TpmTransactionField -Object $detail -Name 'Reason' -Default '') }
     foreach ($game in $picked) { & $add $game 'notfinished' 'It was not reached, because the setup stopped before it got to this game.' }
@@ -20648,7 +20671,7 @@ function Get-TpmDgVoodoo2ResultView {
     if ($nothingInstalled -and ($failedRows.Count + $notFinishedRows.Count) -gt 0) { $noneAdded = 'dgVoodoo2 could not finish for every game you selected.' }
     $title = $noneAdded
     if (-not $nothingInstalled) { $title = ('dgVoodoo2 was added to {0}.' -f (Format-TpmGameCount -Count $installed.Count)) }
-    $alreadyHad = @(Get-TpmTransactionField -Object $Result -Name 'AlreadyConfigured' -Default @() | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+    $alreadyHad = @($alreadyRows | ForEach-Object { [string]$_.Game })
     if ($alreadyHad.Count -gt 0) {
         $alreadyText = ('{0} already had every dgVoodoo2 file, so nothing was changed there: {1}. Those files were kept as they are, not checked against the new ones.' -f (Format-TpmGameCount -Count $alreadyHad.Count), (Format-TpmNameList -Names @($alreadyHad | ForEach-Object { [string]$_ }) -Limit 1000))
         if ($nothingInstalled) { $title = ($noneAdded + ' ' + $alreadyText) } else { $title = ($title + ' ' + $alreadyText) }
@@ -20663,6 +20686,8 @@ function Get-TpmDgVoodoo2ResultView {
     }
     & $addNeeds $failedRows 'failed'
     & $addNeeds $notFinishedRows 'not finished'
+    $sharedRows = @($outcomes | Where-Object { $_.Outcome -eq 'shared' })
+    & $addNeeds $sharedRows 'already set up'
     & $addNeeds $skippedRows 'skipped'
     $skippedNames = @($skippedRows | ForEach-Object { $_.Game })
     $needDrives = @($skippedGames | Where-Object { [string](Get-TpmTransactionField -Object $_ -Name 'ReasonCode' -Default '') -eq 'DEVICE_UNAVAILABLE' -and $skippedNames -contains [string](Get-TpmTransactionField -Object $_ -Name 'Game' -Default '') } | ForEach-Object { try { ([string][System.IO.Path]::GetPathRoot(([string](Get-TpmTransactionField -Object $_ -Name 'SavedPath' -Default '')).Trim())).TrimEnd('\', '/') } catch { '' } } | Where-Object { $_ } | Sort-Object -Unique)
@@ -20684,7 +20709,7 @@ function Get-TpmDgVoodoo2ResultView {
         $notChanged = ('Existing dgVoodoo2 DLL files were not replaced or removed. The only exception is dgVoodoo.conf: {0}.' -f ($presetParts -join ', and '))
     }
     $done = New-Object System.Collections.Generic.List[string]
-    $countsLine = Get-TpmStepCountsLine -Picked @(Get-TpmTransactionField -Object $Result -Name 'PickedGames' -Default @()).Count -Changed $changedRows.Count -AlreadySetUp $alreadyRows.Count -Skipped $skippedRows.Count -Failed $failedRows.Count -ChangedWord 'set up now' -AlreadyWord 'already set up (nothing to change)'
+    $countsLine = Get-TpmStepCountsLine -Picked @(Get-TpmTransactionField -Object $Result -Name 'PickedGames' -Default @()).Count -Changed $changedRows.Count -AlreadySetUp ($alreadyRows.Count + $sharedRows.Count) -Skipped $skippedRows.Count -Failed $failedRows.Count -ChangedWord 'set up now' -AlreadyWord 'already set up (nothing to change)'
     $scanChecked = [int](Get-TpmTransactionField -Object $Result -Name 'ScanChecked' -Default 0)
     $scanLeftOut = [int](Get-TpmTransactionField -Object $Result -Name 'ScanLeftOut' -Default 0)
     if ($scanChecked -gt 0) {
@@ -20724,7 +20749,7 @@ function Get-TpmDgVoodoo2DetailBlocks {
     [void]$blocks.Add(@{ Heading = 'About this change'; Lines = $about.ToArray() })
     $everyGame = @(Get-TpmDgVoodoo2GameOutcomes -Result $Result)
     if ($everyGame.Count -gt 0) {
-        $wording = @{ changed = 'Set up now.'; already = 'Already set up.'; skipped = 'Skipped.'; failed = 'Failed.'; notfinished = 'Not finished.' }
+        $wording = @{ changed = 'Set up now.'; already = 'Already set up.'; shared = 'Already set up.'; skipped = 'Skipped.'; failed = 'Failed.'; notfinished = 'Not finished.' }
         $apiMap = Get-TpmTransactionField -Object $Result -Name 'GameApis' -Default @{}
         [void]$blocks.Add(@{ Heading = 'Every game you selected'; Lines = @($everyGame | ForEach-Object { $apiText = if ($apiMap -and $apiMap.ContainsKey([string]$_.Game) -and $apiMap[[string]$_.Game]) { ' API: ' + $apiMap[[string]$_.Game] + '.' } else { '' }; ('{0}: {1}{2} {3}' -f (Get-TpmGameTitle -Code ([string]$_.Game)), $wording[[string]$_.Outcome], $apiText, $_.Reason).Trim() }) })
     }
@@ -24244,7 +24269,7 @@ function Get-TpmBezelGames {
     param([Parameter(Mandatory)][string]$UserProfilesDir, [string[]]$ProtectedRoots = @())
     $games = New-Object System.Collections.Generic.List[object]
     $refused = 0
-    foreach ($pf in @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Bezel profile discovery' -EnumerationErrorAction SilentlyContinue | Sort-Object BaseName)) {
+    foreach ($pf in @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Bezel profile discovery' -EnumerationErrorAction SilentlyContinue -EligibleOnly | Sort-Object BaseName)) {
         try {
             $doc = Read-Xml $pf.FullName
             if ($null -eq $doc.GameProfile) { continue }
@@ -24991,7 +25016,7 @@ function Invoke-CursorHideSetup {
 
     $cursorFields = @('HideCursor','Hide Cursor','DisableCursor')
     try {
-        $profiles = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'CursorHide profile discovery' -EnumerationErrorAction Stop | Sort-Object BaseName)
+        $profiles = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'CursorHide profile discovery' -EnumerationErrorAction Stop -EligibleOnly | Sort-Object BaseName)
     } catch {
         Write-Host '  Cursor-hiding setup stopped: TeknoParrot Manager could not read the UserProfiles folder, so it could not check whether any change is needed. Nothing was changed.' -ForegroundColor Red
         Write-Log ("CursorHide: UserProfiles could not be read -- {0}" -f $_.Exception.Message)
@@ -39649,7 +39674,7 @@ function Invoke-TpmProfileSettingFixes {
 function Invoke-TpmRegionSetup {
     param([Parameter(Mandatory)][string]$UserProfilesDir)
     try {
-        $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Region setup profile discovery' -EnumerationErrorAction Stop | Sort-Object BaseName)
+        $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Region setup profile discovery' -EnumerationErrorAction Stop -EligibleOnly | Sort-Object BaseName)
     } catch {
         Write-Host '  TeknoParrot Manager could not read your game settings folder. Nothing was changed.' -ForegroundColor Red
         Write-Log ('Region setup: UserProfiles could not be read -- {0}' -f $_.Exception.Message)
@@ -47879,16 +47904,138 @@ function Read-TpmMameControlKeys {
     return [pscustomobject]@{ Found = $false; Controls = @(); Players = 0; Disagreements = @() }
 }
 
+# --- The player's own encoder and frontend config files (read-only) ----------------------------------------------------
+# A WinIPAC .ipc, a LEDBlinky LEDBlinkyInputMap.xml or a RetroArch autoconfig .cfg is turned into the same plain result:
+# Found, Format, Source (the file name), Message (plain words for the player), Items (Label, Key, Code, Button, Source, Verified)
+# and Controls (Control, InputCodes: the shape Get-TpmCabinetFileSuggestions uses). It only reads: the file is opened for reading
+# and never written, moved or locked. A missing, unreadable or unknown file gives Found = $false and a plain message, never an error.
+# WinIPAC: a .ipc is a list of numbers: 2 header numbers, then 28 pairs (key, second key) for the encoder inputs. A key number is a
+# PC key scan code. Only the key numbers that were checked against one real cabinet's key list are named; every other input is
+# listed as unknown. The file does not say which button is which, so no input gets a button label.
+function Read-TpmControlConfigFile {
+    param([Parameter(Mandatory)][string]$Path)
+    $leaf = [System.IO.Path]::GetFileName($Path)
+    $result = { param($found, $format, $message, $items, $controls) [pscustomobject]@{ Found = [bool]$found; Format = [string]$format; Source = $leaf; Message = [string]$message; Items = @($items); Controls = @($controls); Players = 0; Disagreements = @() } }
+    $unreadable = ('TPM could not read {0}, so it was skipped. You can press your buttons instead.' -f $leaf)
+    try {
+        $extension = [System.IO.Path]::GetExtension($Path).ToLowerInvariant()
+        if ($extension -notin @('.ipc', '.xml', '.cfg')) { return (& $result $false '' $unreadable @() @()) }
+        $info = New-Object System.IO.FileInfo -ArgumentList $Path
+        if (-not $info.Exists -or $info.Length -gt 1MB) { return (& $result $false '' $unreadable @() @()) }
+        if ($extension -eq '.xml') {
+            if ($leaf -ine 'LEDBlinkyInputMap.xml') { return (& $result $false '' $unreadable @() @()) }
+            $map = Get-TpmLedBlinkyKeyMap -Root @($info.DirectoryName)
+            if (-not $map.Found) { return (& $result $false '' $unreadable @() @()) }
+            $items = @($map.Controls | ForEach-Object {
+                    $code = [string](@($_.InputCodes | Where-Object { ([string]$_) -like 'KEYCODE_*' } | Select-Object -First 1))
+                    [pscustomobject]@{ Label = [string]$_.Control; Key = $(if ($code) { ConvertTo-TpmKeyName -Name $code -From Mame } else { '' }); Code = $code; Button = ''; Source = $leaf; Verified = $false }
+                })
+            return (& $result $true 'LEDBlinky' ('Found a button list from LEDBlinky ({0}). It names {1} controls. You confirm the keys below.' -f $leaf, $items.Count) $items @($map.Controls))
+        }
+        $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
+        try { $text = (New-Object System.IO.StreamReader -ArgumentList $stream, ([System.Text.Encoding]::ASCII)).ReadToEnd() } finally { $stream.Dispose() }
+        if ($extension -eq '.ipc') {
+            $tokens = @($text -split '\s+' | Where-Object { $_ -ne '' })
+            if ($tokens.Count -lt 58 -or $tokens.Count -gt 2000) { return (& $result $false '' $unreadable @() @()) }
+            $numbers = New-Object System.Collections.Generic.List[int]
+            foreach ($token in $tokens) {
+                if ($token -notmatch '^\d{1,3}$') { return (& $result $false '' $unreadable @() @()) }
+                [void]$numbers.Add([int]$token)
+            }
+            # Only the layout that was checked (first number 13, the I-PAC style files) is read. Other boards, such as the Mini-PAC, use another layout.
+            if ($numbers[0] -ne 13) { return (& $result $false '' $unreadable @() @()) }
+            # Scan codes checked against a real cabinet's key list: Esc, 1 2 5 6, Tab, A-J, X C V B N M and the comma.
+            $known = @{ 1 = 'Escape'; 2 = '1'; 3 = '2'; 6 = '5'; 7 = '6'; 15 = 'Tab'; 30 = 'A'; 31 = 'S'; 32 = 'D'; 33 = 'F'; 34 = 'G'; 35 = 'H'; 36 = 'J'; 45 = 'X'; 46 = 'C'; 47 = 'V'; 48 = 'B'; 49 = 'N'; 50 = 'M'; 51 = 'Comma' }
+            $inputs = New-Object System.Collections.Generic.List[object]
+            for ($slot = 0; $slot -lt 28; $slot++) {
+                $value = $numbers[2 + (2 * $slot)]
+                if ($value -eq 0) { continue }
+                $name = $(if ($known.ContainsKey($value)) { $known[$value] } else { '' })
+                [void]$inputs.Add([pscustomobject]@{ Label = ''; Position = ($slot + 1); Key = $name; Code = ''; Button = ''; Source = $leaf; Verified = [bool]$name })
+            }
+            $named = @($inputs | Where-Object { $_.Verified })
+            if ($named.Count -eq 0) { return (& $result $false '' $unreadable @() @()) }
+            $message = ('Found your WinIPAC file ({0}). It says your encoder sends these keys: {1}. It does not say which button is which, so you still press your buttons. {2} other inputs in it are not something TPM can read.' -f $leaf, ((@($named | ForEach-Object { $_.Key } | Select-Object -Unique)) -join ', '), ($inputs.Count - $named.Count))
+            return (& $result $true 'WinIPAC' $message @($inputs.ToArray()) @())
+        }
+        # RetroArch autoconfig: input_player1_start = "num1"  and  input_player1_a_btn = "0"
+        $retro = @{ alt = 'LALT'; ralt = 'RALT'; ctrl = 'LCONTROL'; rctrl = 'RCONTROL'; shift = 'LSHIFT'; rshift = 'RSHIFT'; space = 'SPACE'; enter = 'ENTER'; escape = 'ESC'; tab = 'TAB'
+                    left = 'LEFT'; right = 'RIGHT'; up = 'UP'; down = 'DOWN'; backspace = 'BACKSPACE'; del = 'DEL'; insert = 'INSERT'; home = 'HOME'; end = 'END'; pageup = 'PGUP'; pagedown = 'PGDN' }
+        $items = New-Object System.Collections.Generic.List[object]
+        $controls = New-Object System.Collections.Generic.List[object]
+        $seen = @{}
+        foreach ($line in ($text -split "`r?`n")) {
+            if ($line -notmatch '^\s*input_player(\d)_([a-z0-9_]+?)(_btn)?\s*=\s*"?([^"\r\n]*?)"?\s*$') { continue }
+            $player = [int]$Matches[1]; $name = $Matches[2]; $isButton = [bool]$Matches[3]; $value = $Matches[4].Trim()
+            if (-not $value -or $value -ieq 'nul' -or $seen.ContainsKey($line.Trim())) { continue }
+            $seen[$line.Trim()] = $true
+            $label = ('Player {0} {1}' -f $player, $name.ToUpperInvariant())
+            if ($isButton) { [void]$items.Add([pscustomobject]@{ Label = ($label + ' button'); Key = ''; Code = ''; Button = $value; Source = $leaf; Verified = $false }); continue }
+            $lower = $value.ToLowerInvariant()
+            $code = $(if ($retro.ContainsKey($lower)) { 'KEYCODE_' + $retro[$lower] } elseif ($lower -match '^num([0-9])$') { 'KEYCODE_' + $Matches[1] } elseif ($lower -match '^keypad([0-9])$') { 'KEYCODE_' + $Matches[1] + '_PAD' } else { 'KEYCODE_' + $lower.ToUpperInvariant() })
+            $display = ConvertTo-TpmKeyName -Name $code -From Mame
+            [void]$items.Add([pscustomobject]@{ Label = $label; Key = $(if ($display) { $display } else { $value }); Code = $code; Button = ''; Source = $leaf; Verified = $false })
+            $controlName = $(if ($name -eq 'start') { 'P{0}START' -f $player } elseif ($name -eq 'select') { 'COIN{0}' -f $player } elseif ($name -in @('up', 'down', 'left', 'right')) { 'P{0}{1}' -f $player, $name.ToUpperInvariant() } else { '' })
+            if ($controlName) { [void]$controls.Add([pscustomobject]@{ Control = $controlName; InputCodes = @($code) }) }
+        }
+        if ($items.Count -eq 0) { return (& $result $false '' $unreadable @() @()) }
+        $message = ('Found your RetroArch controller file ({0}). TPM can use {1} of its {2} controls (Start, Coin and the joystick directions). It cannot tell where your action buttons sit, so you press those yourself.' -f $leaf, $controls.Count, $items.Count)
+        return (& $result $true 'RetroArch' $message @($items.ToArray()) @($controls.ToArray()))
+    } catch {
+        return (& $result $false '' $unreadable @() @())
+    }
+}
+
+# The config files TPM looks for in their usual places, plus any path the player gave. It only lists files; Read-TpmControlConfigFile reads them.
+# WinIPAC: Documents and the WinIPAC folders (not the shipped Templates). RetroArch: autoconfig files named for an arcade encoder.
+function Get-TpmControlConfigFiles {
+    param([string]$LaunchBoxRoot = '', [string]$DocumentsRoot = '', [string]$ProgramFilesRoot = '', [string]$AppDataRoot = '', [string[]]$ExtraPath = @())
+    $files = New-Object System.Collections.Generic.List[string]
+    try {
+        if (-not $DocumentsRoot) { $DocumentsRoot = [Environment]::GetFolderPath('MyDocuments') }
+        if (-not $ProgramFilesRoot) { $ProgramFilesRoot = [string][Environment]::GetEnvironmentVariable('ProgramFiles(x86)') }
+        if (-not $AppDataRoot) { $AppDataRoot = [string][Environment]::GetEnvironmentVariable('APPDATA') }
+        $ipcFolders = @($DocumentsRoot, (Join-Path $DocumentsRoot 'WinIPAC'))
+        if ($ProgramFilesRoot) { $ipcFolders += @((Join-Path $ProgramFilesRoot 'WinIPAC'), (Join-Path (Join-Path $ProgramFilesRoot 'Ultimarc') 'WinIPAC')) }
+        $retroFolders = New-Object System.Collections.Generic.List[string]
+        if ($AppDataRoot) { [void]$retroFolders.Add((Join-Path (Join-Path $AppDataRoot 'RetroArch') 'autoconfig')) }
+        if ($LaunchBoxRoot) { [void]$retroFolders.Add((Join-Path (Join-Path (Join-Path $LaunchBoxRoot 'Emulators') 'RetroArch') 'autoconfig')) }
+        foreach ($folder in $ipcFolders) {
+            if ([string]::IsNullOrWhiteSpace($folder) -or -not (Test-Path -LiteralPath $folder -PathType Container)) { continue }
+            foreach ($file in @(Get-ChildItem -LiteralPath $folder -Filter '*.ipc' -File -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -First 3)) { if (-not $files.Contains($file.FullName)) { [void]$files.Add($file.FullName) } }
+        }
+        foreach ($folder in $retroFolders) {
+            if (-not (Test-Path -LiteralPath $folder -PathType Container)) { continue }
+            $places = @($folder) + @(Get-ChildItem -LiteralPath $folder -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+            foreach ($place in $places) {
+                foreach ($file in @(Get-ChildItem -LiteralPath $place -Filter '*.cfg' -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)ultimarc|i-?pac|j-?pac|mini-?pac|keyboard.?encoder' } | Sort-Object Name | Select-Object -First 3)) { if (-not $files.Contains($file.FullName)) { [void]$files.Add($file.FullName) } }
+            }
+        }
+    } catch { }
+    foreach ($path in @($ExtraPath)) {
+        if (-not [string]::IsNullOrWhiteSpace($path) -and (Test-Path -LiteralPath $path -PathType Leaf -ErrorAction SilentlyContinue) -and -not $files.Contains($path)) { [void]$files.Add($path) }
+    }
+    return @($files.ToArray() | Select-Object -First 8)
+}
+
 # What the player's own button files suggest, as TPM control id -> @{ Key; Source; From }. Sources in order: LEDBlinky, MAME.
 # The first source to name a control wins. A key two controls would share is not suggested (the player presses that one).
 # Returns Keys, Unsure (Id, Code, Why: not suggested), Notes and Details (plain lines), Players and Buttons (0 = unknown).
 function Get-TpmCabinetFileSuggestions {
-    param([string]$LedRoot = '', [string]$LaunchBoxRoot = '')
+    param([string]$LedRoot = '', [string]$LaunchBoxRoot = '', [string[]]$ConfigFiles = @())
     $sources = New-Object System.Collections.Generic.List[object]
     $ledRead = Read-TpmLedBlinkyControlKeys -Root $LedRoot
     if ($ledRead.Found) { [void]$sources.Add([pscustomobject]@{ From = 'your LEDBlinky file'; Source = 'LedBlinkyControls'; Read = $ledRead }) }
     $mameRead = Read-TpmMameControlKeys -Files @(Get-TpmMameCfgFiles -LaunchBoxRoot $LaunchBoxRoot)
     if ($mameRead.Found) { [void]$sources.Add([pscustomobject]@{ From = 'your MAME settings'; Source = 'MameSettings'; Read = $mameRead }) }
+    # The player's own encoder or frontend config files (found in their usual places, or a path the player gave). Same rules: the
+    # first source to name a control wins, and the player confirms every key before anything is saved.
+    $configReads = New-Object System.Collections.Generic.List[object]
+    foreach ($file in @($ConfigFiles)) {
+        $configRead = Read-TpmControlConfigFile -Path $file
+        [void]$configReads.Add($configRead)
+        if ($configRead.Found -and @($configRead.Controls).Count -gt 0) { [void]$sources.Add([pscustomobject]@{ From = ('your {0} file ({1})' -f $configRead.Format, $configRead.Source); Source = 'ConfigFile'; Read = $configRead }) }
+    }
     $all = @(Get-TpmCabinetControlList -Players 4 -Buttons 8 | Where-Object { -not ($_.PSObject.Properties['Optional'] -and $_.Optional) })
     $wanted = @{}
     foreach ($control in $all) { $wanted[[string]$control.Control] = [string]$control.Label }
@@ -47929,7 +48076,7 @@ function Get-TpmCabinetFileSuggestions {
     $ids = @($keys.Keys)
     if ($players -lt 1 -and $ids.Count -gt 0) { $players = [int](@($ids | ForEach-Object { if ($_ -match '^(?:P|Coin)(\d)') { [int]$Matches[1] } else { 0 } } | Measure-Object -Maximum).Maximum) }
     $buttons = [int](@($ids | ForEach-Object { if ($_ -match '^P1Button(\d+)$') { [int]$Matches[1] } else { 0 } } | Measure-Object -Maximum).Maximum)
-    return [pscustomobject]@{ Keys = $keys; Unsure = @($unsure.ToArray()); Notes = @($notes.ToArray()); Details = @($details.ToArray()); Players = [math]::Min($players, 4); Buttons = [math]::Min($buttons, 8) }
+    return [pscustomobject]@{ Keys = $keys; Unsure = @($unsure.ToArray()); Notes = @($notes.ToArray()); Details = @($details.ToArray()); Players = [math]::Min($players, 4); Buttons = [math]::Min($buttons, 8); ConfigReads = @($configReads.ToArray()) }
 }
 
 function Test-TpmKeyPressAvailable { return (-not [Console]::IsInputRedirected) }
@@ -48197,7 +48344,7 @@ function Get-TpmControllerSetNotice {
 
 # The screen that learns the arcade buttons. Nothing is saved until the player says Y at the end.
 function Invoke-TpmButtonLearning {
-    param([string]$StateRoot = '')
+    param([string]$StateRoot = '', [string[]]$ConfigPath = @())
     Write-Host ''
     Write-TpmText -Text 'Learn my arcade buttons' -Color Cyan
     Write-TpmText -Text 'TPM asks you to press each control on your cabinet and remembers the key it sends. No game file is changed.' -Color DarkCyan
@@ -48210,10 +48357,12 @@ function Invoke-TpmButtonLearning {
     $ledRoot = [string](Get-Variable -Name ledBlinkyRoot -Scope Script -ValueOnly -ErrorAction SilentlyContinue)
     $launchBoxRoot = [string](Get-Variable -Name lbRoot -Scope Script -ValueOnly -ErrorAction SilentlyContinue)
     $fromFiles = $null
-    if ((Get-TpmLedBlinkyFolderProblem -Path $ledRoot) -eq '' -or @(Get-TpmMameCfgFiles -LaunchBoxRoot $launchBoxRoot).Count -gt 0) {
+    $configFiles = @(Get-TpmControlConfigFiles -LaunchBoxRoot $launchBoxRoot -ExtraPath $ConfigPath)
+    if ((Get-TpmLedBlinkyFolderProblem -Path $ledRoot) -eq '' -or @(Get-TpmMameCfgFiles -LaunchBoxRoot $launchBoxRoot).Count -gt 0 -or $configFiles.Count -gt 0) {
         Write-TpmText -Text 'TPM found button files on this PC that may already say which key each control sends.' -Color DarkCyan -BlankBefore
         if ((Read-TpmYesNo -Prompt '  Read my cabinet files first? TPM only reads them. (Y/N)' -Default 'Y') -eq 'Y') {
-            $fromFiles = Get-TpmCabinetFileSuggestions -LedRoot $ledRoot -LaunchBoxRoot $launchBoxRoot
+            $fromFiles = Get-TpmCabinetFileSuggestions -LedRoot $ledRoot -LaunchBoxRoot $launchBoxRoot -ConfigFiles $configFiles
+            foreach ($configRead in @($fromFiles.ConfigReads)) { Write-TpmText -Text $configRead.Message -Color DarkCyan -Indent 2 }
             if ($fromFiles.Keys.Count -eq 0) { Write-TpmText -Text 'TPM could not get any keys from those files, so you will press the buttons yourself.' -Color Yellow; $fromFiles = $null }
         }
     }
@@ -51073,6 +51222,9 @@ function Show-TpmDetailBlocks {
         if ($null -eq $block) { continue }
         $heading = [string](Get-TpmTransactionField -Object $block -Name 'Heading' -Default '')
         $color = [string](Get-TpmTransactionField -Object $block -Name 'Color' -Default '')
+        foreach ($logged in @(Get-TpmTransactionField -Object $block -Name 'Lines' -Default @())) {
+            if (-not [string]::IsNullOrWhiteSpace([string]$logged)) { Write-Log ('Details shown [{0}]: {1}' -f $heading, (Redact-TpmSupportText -Text ([string]$logged)).Text) }
+        }
         $parsed = New-Object System.Collections.Generic.List[object]
         foreach ($line in @(Get-TpmTransactionField -Object $block -Name 'Lines' -Default @())) {
             $lineText = [string]$line
@@ -59196,7 +59348,7 @@ function Invoke-ThumbnailDownload {
     }
 
     # Load registered profiles first -- needed for custom thumbnail validation below.
-    $profiles = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $userProfilesDir -ProgressLabel 'Thumbnail profile discovery' -EnumerationErrorAction SilentlyContinue)
+    $profiles = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $userProfilesDir -ProgressLabel 'Thumbnail profile discovery' -EnumerationErrorAction SilentlyContinue -EligibleOnly)
 
     if ($profiles.Count -eq 0) {
         Write-Host "  No registered profiles found." -ForegroundColor DarkGray
@@ -59375,7 +59527,7 @@ function Copy-TpmPictureToIcons {
 function Get-TpmGamesWithoutPicture {
     param([Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string]$TpRoot)
     $iconsDir = Join-Path $TpRoot 'Icons'
-    $profiles = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Game picture check' -EnumerationErrorAction SilentlyContinue)
+    $profiles = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Game picture check' -EnumerationErrorAction SilentlyContinue -EligibleOnly)
     return @($profiles | Where-Object { -not (Test-Path -LiteralPath (Join-Path $iconsDir ($_.BaseName + '.png'))) })
 }
 
@@ -59946,7 +60098,7 @@ function Write-ControlsStatus {
     param([string]$userProfilesDir, [string]$outputPath, [string]$RunId = '')
     $effectiveRunId = if ([string]::IsNullOrWhiteSpace($RunId)) { Get-TpmSessionRunId } else { $RunId }
 
-    $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $userProfilesDir -ProgressLabel 'Controls status profile discovery' -EnumerationErrorAction SilentlyContinue | Sort-Object BaseName)
+    $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $userProfilesDir -ProgressLabel 'Controls status profile discovery' -EnumerationErrorAction SilentlyContinue -EligibleOnly | Sort-Object BaseName)
 
     $rows = New-Object System.Collections.ArrayList
     $profileIndex = 0
@@ -61011,7 +61163,7 @@ function Get-TpmControlCoverageAuditSummary {
 # The screen for the controls check (Controls choice 3).
 function Invoke-TpmControlAuditScreen {
     param([Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string]$GameProfilesDir)
-    $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Controls check game list' -EnumerationErrorAction SilentlyContinue | Sort-Object BaseName)
+    $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Controls check game list' -EnumerationErrorAction SilentlyContinue -EligibleOnly | Sort-Object BaseName)
     if ($files.Count -eq 0) { Write-TpmText -Text 'No registered games were found.' -Color Yellow; return }
     $audit = Invoke-TpmProgressGroup -Title 'Controls check' -Action { Get-TpmControlCoverageAudit -Profiles $files -GameProfilesDir $GameProfilesDir }
     $summary = Get-TpmControlCoverageAuditSummary -Audit $audit
