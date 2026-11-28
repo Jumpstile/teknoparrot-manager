@@ -12,6 +12,14 @@
 
   v1.0 RC9.5 (changes since RC9.4)
   ----------------------------------------------------------------
+  - Restore from Backup can now undo a firmware install made by TeknoParrot
+    Manager.
+  - Guide settings (#351): after your games are added, TPM now also applies
+    the guide's profile settings for Akuma, Let's Go Jungle, Elevator Action
+    Invasion, Primeval Hunt and Sonic Dash Extreme (Hide Cursor and FPS limit),
+    besides the 3 games it already covered (8 settings in all). A setting is
+    changed only if it still holds the stock value, after a
+    verified backup; Restore Backup undoes it.
   - AutoSync: when Windows security (antivirus) blocks a file while a game
     is being unpacked, TPM now says so in plain words and gives the steps to
     allow it, instead of only saying the ZIP could not be unpacked. The

@@ -24,9 +24,12 @@ TeknoParrot Manager saves copies for you:
 5) Rebuild one game from its ZIP: put one game folder back to exactly what
    its ZIP holds (your old folder is kept). It also has a choice to
    rebuild several games from their ZIPs at once.
+6) Undo a firmware install: remove the firmware folder that TeknoParrot
+   Manager installed for an emulator. You see how many files and about how
+   many MB will be removed, and type YES.
 ```
 
-3. At `Enter 1-5`, type a number and press Enter.
+3. At `Enter 1-6`, type a number and press Enter.
 
 Every list of backups is shown newest first. You pick every backup yourself, so restore cannot run in an unattended run.
 

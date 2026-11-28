@@ -6,7 +6,7 @@ Thank you for helping! You will try a program that sets up arcade games on a PC.
 
 Follow the steps in order. Take your time. If you get stuck, stop and send a screenshot to the person who gave you this guide. If something goes wrong, your backup lets us fix it.
 
-**What is new in RC9.5?** This guide tests RC9.5. It keeps everything new in RC9.4 and RC9.3: RC9.3 shows progress by size while a game unpacks, keeps each ZIP in its own folder, and lists the games that still need a database or controls. Tests 1 to 51 are the same as before, except Test 17 (the database choice for games like Golden Tee) and Test 43 (LaunchBox). **Tests 52 to 69 are new since RC8.4. If you only have a little time, do tests 52 to 69 first.**
+**What is new in RC9.5?** This guide tests RC9.5. It keeps everything new in RC9.4 and RC9.3: RC9.3 shows progress by size while a game unpacks, keeps each ZIP in its own folder, and lists the games that still need a database or controls. Tests 1 to 51 are the same as before, except Test 17 (the database choice for games like Golden Tee) and Test 43 (LaunchBox). **Tests 52 to 71 are new since RC8.4. If you only have a little time, do tests 52 to 71 first.**
 
 Words you will see:
 
@@ -417,7 +417,7 @@ These tests try the new parts of RC8.4. Do them first if you are short on time.
 2. Find the lines "ReShade installed" and "BepInEx installed".
 3. You passed if a game whose profile says it needs BepInEx, and does not have it, is listed under "Games that need BepInEx and do not have it set up". ReShade is your choice for each game, so it must not be flagged.
 
-## New in RC9: tests 52 to 69
+## New in RC9: tests 52 to 71
 
 These tests try the new parts of RC9. Do them first if you are short on time.
 
@@ -556,6 +556,24 @@ These tests try the new parts of RC9. Do them first if you are short on time.
 3. You passed if the screen says this game runs through BudgieLoader (a Linux-style game) and that TeknoParrot Manager does not set up ReShade for these games yet, and nothing is installed in the game folder.
 4. It failed if the screen says the game is "unsafe", says it could not tell whether the game is 32-bit or 64-bit, or if ReShade files appear in the game folder.
 
+### Test 70: Newly added games get registered
+
+1. Update TeknoParrot first, with its own updater. Write down its version number.
+2. Have at least 5 games from the newest Eggman list, unpacked or as ZIP files in your Game ZIP folder. Recently added games are best. Games that need a TeknoParrot subscription are fine to include.
+3. At the main menu, run AutoSync (menu 1) or Register only (menu 2). Do not use the only-these-games list. Let it finish.
+4. Read the registration screen. Write down how many games it says it registered and how many it skipped.
+5. Open TeknoParrot. You passed if every game that TeknoParrot Manager says it registered shows in the TeknoParrot game list, and every skipped game has a plain reason next to it (for example, that your TeknoParrot does not have that game yet, and that you should update TeknoParrot).
+6. It failed if a game you have is neither registered nor skipped with a reason, if a skip just says "no template" and does not say what to do, or if it blames a subscription.
+7. If it failed, send the support report, your TeknoParrot version, and the list of skipped games with their reasons.
+
+### Test 71: Undo a firmware install (PlayStation 3 style games)
+
+1. Use this only if TeknoParrot Manager installed PlayStation 3 firmware for you in Test 64. Skip this test if it did not.
+2. Open Restore from Backup from the main menu (the same place as Test 8). You should see six choices. Choice 6 is "Undo a firmware install".
+3. Type 6 and press Enter. You passed if the screen lists your firmware install and tells you how many files and about how many MB will be removed. Nothing is removed until you type YES.
+4. Type B to go back without removing anything. You passed if nothing changed.
+5. Only if you want to try the undo itself: do it again, type YES, then run Register only (menu 2). You passed if the screen then says the PlayStation 3 startup files are missing again and asks you once to install them. Run Test 64 again to put the firmware back.
+6. It failed if the screen removes anything before you type YES, if it removes anything other than the firmware folder TeknoParrot Manager made, or if it ends in an error.
 ## How to report a problem
 
 **Very important: the support report.** Every bug report needs a support report. Without it we often cannot find the cause. Make one every time something goes wrong. Never skip it.

@@ -25481,8 +25481,13 @@ Describe 'Required patch engine and local recipes' {
             (Get-TpmPatchPlan @inputs).Status | Should -Be 'AlreadyApplied'
             [IO.File]::WriteAllText($target,'unknown third-party file; never execute')
             $conflict = Get-TpmPatchPlan @inputs
-            $conflict.Status | Should -Be 'Unavailable'
-            $conflict.Reason | Should -Be 'Grouped target conflict.'
+            if ($entry.Id -cin $script:TpmReplaceAsideRecipeIds) {
+                # Opt-in recipe: an unknown file is kept (renamed aside), so the plan is ready instead of refused.
+                $conflict.Status | Should -Be 'Ready'
+            } else {
+                $conflict.Status | Should -Be 'Unavailable'
+                $conflict.Reason | Should -Be 'Grouped target conflict.'
+            }
             [IO.File]::ReadAllText($target) | Should -Be 'unknown third-party file; never execute'
         }
     }
@@ -27421,7 +27426,7 @@ Describe 'Next version: firmware, Play! game file and menu layout' {
                 $external = Join-Path $flash 'sys\external'
                 New-Item -ItemType Directory -Path $external -Force | Out-Null
                 [System.IO.File]::WriteAllText((Join-Path $external 'liblv2.sprx'), 'x')
-                1..600 | ForEach-Object { [System.IO.File]::WriteAllText((Join-Path $flash ('f{0}.bin' -f $_)), 'x') }
+                1..1100 | ForEach-Object { [System.IO.File]::WriteAllText((Join-Path $flash ('f{0}.bin' -f $_)), 'x') }
             }
             $found = Get-NfPlan -Fixture $fixture -Collection $collection
             $result = Invoke-TpmPrerequisiteInstall -Plan $found.Plan -TpRoot $fixture.Root
@@ -27437,17 +27442,12 @@ Describe 'Next version: firmware, Play! game file and menu layout' {
             @((Get-CompatibilityWarnings -UserProfilesDir $fixture.Profiles -TeknoParrotRoot $fixture.Root).BiosMissing).Count | Should -Be 0
         }
 
-        It 'fails when the emulator leaves <Case>, whatever the exit code says; a folder this run created is removed, one that was there is kept' -ForEach @(
-            @{ Case = 'no marker file'; Marker = $false; Files = 600; Existed = $false }
-            @{ Case = 'too few files'; Marker = $true; Files = 20; Existed = $false }
-            @{ Case = 'too few files in a folder that was already there'; Marker = $true; Files = 20; Existed = $true }
+        It 'fails when the emulator leaves <Case>, whatever the exit code says, and removes the folder this run created' -ForEach @(
+            @{ Case = 'no marker file'; Marker = $false; Files = 1100 }
+            @{ Case = 'too few files'; Marker = $true; Files = 20 }
         ) {
             $fixture = New-NfRoot -EmulatorType 'RPCS3' -Folder 'RPCS3' -Program 'rpcs3.exe'
             $collection = New-NfCollection -ZipName $script:NfZipName -ZipEntries @{ 'PS3UPDAT.PUP' = $script:NfPupBytes } -DatSet $script:NfZipName -DatFile 'PS3UPDAT.PUP' -DatBytes $script:NfPupBytes
-            if ($Existed) {
-                New-Item -ItemType Directory -Path $fixture.Flash -Force | Out-Null
-                [System.IO.File]::WriteAllText((Join-Path $fixture.Flash 'mine.txt'), 'the player''s own file')
-            }
             $script:nfMarker = $Marker
             $script:nfFiles = $Files
             $script:nfBehavior = {
@@ -27462,11 +27462,22 @@ Describe 'Next version: firmware, Play! game file and menu layout' {
             $result.Complete | Should -BeFalse
             $result.Outcome | Should -Be 'FAILED_AFTER_MUTATION'
             $result.ReasonCode | Should -Be 'FIRMWARE_INSTALL_INCOMPLETE'
-            if ($Existed) {
-                [System.IO.File]::ReadAllText((Join-Path $fixture.Flash 'mine.txt')) | Should -Be 'the player''s own file'
-            } else {
-                (Test-Path -LiteralPath $fixture.Flash) | Should -BeFalse
-            }
+            (Test-Path -LiteralPath $fixture.Flash) | Should -BeFalse
+            (Get-NfStagingLeft -Fixture $fixture) | Should -BeFalse
+        }
+
+        It 'never writes into a firmware folder that was already there: it fails before any change, starts nothing and keeps the player''s files' {
+            $fixture = New-NfRoot -EmulatorType 'RPCS3' -Folder 'RPCS3' -Program 'rpcs3.exe'
+            $collection = New-NfCollection -ZipName $script:NfZipName -ZipEntries @{ 'PS3UPDAT.PUP' = $script:NfPupBytes } -DatSet $script:NfZipName -DatFile 'PS3UPDAT.PUP' -DatBytes $script:NfPupBytes
+            New-Item -ItemType Directory -Path $fixture.Flash -Force | Out-Null
+            [System.IO.File]::WriteAllText((Join-Path $fixture.Flash 'mine.txt'), 'the player''s own file')
+            $found = Get-NfPlan -Fixture $fixture -Collection $collection
+            $result = Invoke-TpmPrerequisiteInstall -Plan $found.Plan -TpRoot $fixture.Root
+            $result.Complete | Should -BeFalse
+            $result.Outcome | Should -Be 'FAILED_BEFORE_MUTATION'
+            $result.ReasonCode | Should -Be 'FIRMWARE_FOLDER_EXISTS'
+            Should -Invoke Start-Process -Times 0 -Exactly
+            [System.IO.File]::ReadAllText((Join-Path $fixture.Flash 'mine.txt')) | Should -Be 'the player''s own file'
             (Get-NfStagingLeft -Fixture $fixture) | Should -BeFalse
         }
 
@@ -27502,7 +27513,7 @@ Describe 'Next version: firmware, Play! game file and menu layout' {
             Mock Save-Config { $true }
             Mock Read-TpmYesNo { throw 'must not ask a second time' }
             $script:nfMarker = $true
-            $script:nfFiles = 600
+            $script:nfFiles = 1100
             $script:nfBehavior = {
                 param($flash)
                 $external = Join-Path $flash 'sys\external'

@@ -275,6 +275,7 @@ The current page does not specify a .NET version or minimum Windows version.
 - [LaunchBox Integration](#launchbox-integration)
 - [Optional CPS3 first-boot files](#optional-cps3-first-boot-files)
 - [OPTIONAL: Saved game files for TeknoS11 arcade games](#optional-saved-game-files-for-teknos11-arcade-games)
+- [Already partly set up? Beginner guide](#already-partly-set-up-beginner-guide)
 - [RetroBat / Batocera](#retrobat--batocera)
 - [Thumbnail Download](#thumbnail-download)
 - [Controls Status File](#controls-status-file)
@@ -736,15 +737,16 @@ If some games kept their own PostgreSQL password or settings, a yellow line says
 
 **Restore backup (menu 15)**
 
-You will see a menu called Restore from Backup with five choices (1 to 5, plus B to go back):
+You will see a menu called Restore from Backup with six choices (1 to 6, plus B to go back):
 
 - `1) TeknoParrot UserProfiles backup`
 - `2) Postgres database backup (only relevant if you've used the Postgres setup mode)`
 - `3) LaunchBox library backup (verified current-state backup first)`
 - `4) Reset and Restore: put back one game or all games from a restore point saved when TeknoParrot Manager started`
 - `5) Rebuild one game from its ZIP: put one game folder back to exactly what its ZIP holds (your old folder is kept)`
+- `6) Undo a firmware install: remove the firmware folder that TeknoParrot Manager installed for an emulator. You pick the install, see how many files and about how many MB will be removed, and type YES`
 
-Type 1, 2, 3, 4 or 5 and press Enter. Pressing only Enter goes back to the main menu. Lists of saved copies show the newest first.
+Type 1, 2, 3, 4, 5 or 6 and press Enter. Pressing only Enter goes back to the main menu. Lists of saved copies show the newest first.
 
 Type the number of the copy you want. Press Enter instead to cancel. The product asks you to confirm before it puts anything back.
 
@@ -768,7 +770,7 @@ Menu 13 fixes a few specific games that are missing files or need a known fix.
 - It uses ZIP files you already have. It never downloads patch files.
 - It saves a copy before it changes anything, so you can undo.
 - If your game version is not covered, nothing is changed.
-- A few games need a file that menu 13 cannot add for you, for example Street Fighter V Type Arcade (a modified `.pak`). Game Notes tells you in plain words what to get and why TeknoParrot Manager does not do it. Dragon Dance's modified `.exe` now has a recipe: the required patches menu fixes it, and Game Notes explains the one step that is yours (a custom 640x480 screen size for NVIDIA cards). Pigs Might Fly is only checked: Game Notes says which `game.ini` or `Install.ini` is missing from the `Sega\Shell` and `Sega\PigsMightFly` folders. Nothing is changed or downloaded.
+- Some games need a file that menu 13 cannot add for you. Street Fighter V Type Arcade 1.01.00 needs nothing: its optional community `.pak` mod is not supplied by TeknoParrot Manager. Street Fighter V Type Arcade 3.53 has a recipe (see below). Dragon Dance's modified `.exe` now has a recipe: the required patches menu fixes it, and Game Notes explains the one step that is yours (a custom 640x480 screen size for NVIDIA cards). Pigs Might Fly is only checked: Game Notes says which `game.ini` or `Install.ini` is missing from the `Sega\Shell` and `Sega\PigsMightFly` folders. Nothing is changed or downloaded.
 
 More help is in [Start Here: Required patches](START-HERE.md#8-required-game-patches-menu-13).
 
@@ -823,7 +825,7 @@ After a fix, still register the game and set up its controls. Then test it.
 
 - When a game has several patch versions and nothing on your PC tells them apart, the menu asks you to pick one (Back cancels). The Fast and the Furious: Drift (screen size) and Chase H.Q. 2 (region) work this way. Only the version you pick is installed.
 
-- For Street Fighter V Type Arcade there is no recipe. Game Notes tells you what to get. Dragon Dance (its modified `.exe`) has a recipe: it only fixes a `Game_liong.exe` that is the exact original, renames `ddraw.dll` aside if it is there (nothing is deleted), and Undo puts both back. It also frees the two game font files each time TeknoParrot Manager starts, after AutoSync or Register only, and when you open the patch screen; you do nothing. It does not launch the game, so the files can be locked again right after you play, until it next starts or you open the patch screen. The fix comes from the MIT-licensed community fix DragonDanceTPFixed by Eggmansworld.
+- Street Fighter V Type Arcade 3.53 has a recipe: it adds `ftd2xx.dll`, a USB helper the game needs to talk to its I/O board, from the ZIP you choose (`Street Fighter V Type Arcade (3.53) - FTD2XX DLL Fix.zip`). It only creates that file when it is missing, and Undo puts back only what TeknoParrot Manager installed. Street Fighter V Type Arcade 4.12 has no recipe. Street Fighter V Type Arcade 1.01.00 needs nothing. Dragon Dance (its modified `.exe`) has a recipe: it only fixes a `Game_liong.exe` that is the exact original, renames `ddraw.dll` aside if it is there (nothing is deleted), and Undo puts both back. It also frees the two game font files each time TeknoParrot Manager starts, after AutoSync or Register only, and when you open the patch screen; you do nothing. It does not launch the game, so the files can be locked again right after you play, until it next starts or you open the patch screen. The fix comes from the MIT-licensed community fix DragonDanceTPFixed by Eggmansworld.
 
 - It asks only for the ZIP of the game version you have. Patch ZIPs can be up to 512 MB and can be 7z or RAR files when 7-Zip is installed. Long folder paths work. Free space is checked first.
 
@@ -2933,6 +2935,24 @@ If your set has no files for some of your games, you will see `Your set has no s
 
 ---
 
+## Already partly set up? Beginner guide
+
+**Can TeknoParrot Manager still help?** Yes. Your games can already be unzipped and partly set up. Point it at the right folders, and it detects what it can. Do not delete or reset anything first.
+
+**What changes in RetroBat mode?** Only the folder names (`GameName.teknoparrot`). It does not change RetroBat, its settings or its game list.
+
+**What stays owned by TeknoParrot or RetroBat?** TeknoParrot runs the games and keeps each game's controls and input type. RetroBat keeps its own game list and starts games its own way.
+
+**Why can mouse and keyboard (RawInput) work from TeknoParrot but not from RetroBat?** They are two separate launch paths. Starting from TeknoParrot uses TeknoParrot's own settings. Starting from RetroBat or another front end uses its own way to start the game. The same game can work one way and fail the other. TeknoParrot Manager does not fix every front-end input problem.
+
+**What to check before you change controls:** the game shows up in TeknoParrotUI, and it starts from TeknoParrotUI. TeknoParrot Manager saves a backup before it changes controls.
+
+**Shooter game with only a mouse and keyboard?** For now, set its controls in TeknoParrotUI and choose RawInput. Start the game from TeknoParrot first, and test one game before you trust the rest.
+
+**Sinden lightguns:** Sinden gun setup is a later hardware setup and is not built yet. TeknoParrot Manager does not set one up.
+
+For the full table of who does what, see [Already have games set up? Who does what](#already-have-games-set-up-who-does-what).
+
 ## RetroBat / Batocera
 
 RetroBat and Batocera need TeknoParrot game folders to end with a suffix.
@@ -3330,8 +3350,8 @@ If the backup cannot be created or completed, AutoSync does not start extraction
 **Restore:**
 
 1. At the main menu prompt `Enter 1-18:`, type 15 (Restore backup) and press Enter.
-2. You will see the `Restore from Backup` screen with five choices, 1 to 5, plus B to go back. It asks `Enter 1-5, or B to go back`.
-3. Type 1, 2, 3, 4 or 5, then press Enter. Each choice is explained below. Pressing only Enter goes back to the main menu.
+2. You will see the `Restore from Backup` screen with six choices, 1 to 6, plus B to go back. It asks `Enter 1-6, or B to go back`.
+3. Type 1, 2, 3, 4, 5 or 6, then press Enter. Each choice is explained below. Pressing only Enter goes back to the main menu.
 
 Every list of saved copies shows the newest one first.
 Press Enter at the number prompt to cancel.

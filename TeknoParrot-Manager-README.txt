@@ -1895,8 +1895,8 @@
 
   15) Restore from backup
        Puts back a saved copy. The menu calls this "Restore backup". You
-       will see "Restore from Backup" and five choices (1 to 5, plus B to
-       go back). Type 1, 2, 3, 4 or 5 and press Enter. Pressing only
+       will see "Restore from Backup" and six choices (1 to 6, plus B to
+       go back). Type 1, 2, 3, 4, 5 or 6 and press Enter. Pressing only
        Enter goes back to the main menu:
 
          1) TeknoParrot UserProfiles backup
@@ -1917,6 +1917,9 @@
             Puts one game or all games back to a restore point.
          5) Rebuild one game from its ZIP: put one game folder back to
             exactly what its ZIP holds (your old folder is kept)
+         6) Undo a firmware install: remove the firmware folder that
+            TeknoParrot Manager installed for an emulator. You see how many
+            files and about how many MB will be removed, and type YES.
 
        Lists of saved copies show the newest one first:
 
@@ -6178,7 +6181,7 @@
   To restore a saved copy:
 
   1. At the main menu, type 15 and press Enter. That is "Restore backup".
-     You will see: the "Restore from Backup" screen with options 1 to 5,
+     You will see: the "Restore from Backup" screen with options 1 to 6,
      plus B to go back.
 
   2. Type 1 and press Enter to choose TeknoParrot UserProfiles backups.
@@ -6201,6 +6204,8 @@
     - 4 is "Reset and Restore". It lists "Restore points, newest first".
     - 5 is "Rebuild one game from its ZIP". It puts one game folder back
       from its ZIP file (see mode 15 above).
+    - 6 is "Undo a firmware install". It removes a firmware folder that
+      TeknoParrot Manager installed. Type YES to confirm (see mode 15 above).
 
   The confirmation checks still apply before files or databases are
   changed.

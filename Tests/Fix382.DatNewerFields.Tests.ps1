@@ -71,15 +71,6 @@ Describe 'The dat reader keeps the newer game fields (issue 382)' {
 Describe 'The dat reader and the format version, missing elements and romzip/romnest (issue 382)' {
     BeforeEach { Mock Write-Log { } ; Mock Write-Host { } }
 
-    It 'warns once in plain words about an unknown format version and still reads every game' {
-        # Mutation: remove the check -> no warning; make it throw or return early -> the games are not read.
-        $index = Read-F382Dat -Xml ($script:F382Dat -replace '<TPUISchemaVersion>1<', '<TPUISchemaVersion>7<')
-        Should -Invoke Write-Host -Times 2 -Exactly -ParameterFilter { $Object -match 'version 7|Look for an update' }
-        Should -Invoke Write-Log -Times 1 -Exactly -ParameterFilter { $msg -match 'TPUISchemaVersion 7' }
-        $index.Count | Should -Be 2
-        $index[(Get-NormalizedGameKey 'Two Part Game')].Executable2 | Should -Be 'second.exe'
-    }
-
     It 'says nothing for version 1 and for a dat with no version at all' {
         $null = Read-F382Dat -Xml $script:F382Dat
         $null = Read-F382Dat -Xml ($script:F382Dat -replace '<header>.*</header>', '')

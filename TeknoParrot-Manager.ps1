@@ -27267,15 +27267,21 @@ function Build-DatIndexFromStream {
             $advance = $true
             if ($reader.NodeType -eq [System.Xml.XmlNodeType]::Element) {
                 $currentElem = $reader.Name
+                if ($currentElem -eq 'datafile' -and -not $schemaVersionText) {
+                    $rootVersion = $reader.GetAttribute('TPUISchemaVersion')
+                    if ($null -ne $rootVersion) { $schemaVersionText = $rootVersion.Trim() }
+                }
                 if ($currentElem -eq 'game') {
-                    # The header comes before the first game, so the format version is known here. An unknown version is only a warning
-                    # (the file is still read the way version 1 is read), said once, before the long read of the games.
+                    # The header comes before the first game, so the format version is known here. Versions 0 (or none) and 1 are known.
+                    # Any other version means the file changed shape: nothing is read from it, so a changed format is never parsed by guesswork.
                     if (-not $schemaChecked) {
                         $schemaChecked = $true
-                        if ($schemaVersionText -and $schemaVersionText -cne '1') {
-                            Write-Log ('DAT: the file says TPUISchemaVersion {0}; TPM knows version 1. It is read as version 1 and some games may not match.' -f $schemaVersionText)
-                            Write-Host ('  This game list (DAT) uses a format TeknoParrot Manager does not know (version {0}; it knows version 1).' -f $schemaVersionText) -ForegroundColor Yellow
-                            Write-Host '  It is still read, but some games may not match. Look for an update.' -ForegroundColor Yellow
+                        if ($schemaVersionText -and $schemaVersionText -cne '0' -and $schemaVersionText -cne '1') {
+                            Write-Log ('DAT: the file says TPUISchemaVersion {0}; TPM knows versions 0 and 1. The file was not read.' -f $schemaVersionText)
+                            Write-Host ('  This game list (DAT) is in a newer format than this version of TeknoParrot Manager understands (format {0}).' -f $schemaVersionText) -ForegroundColor Yellow
+                            Write-Host '  It was not used, to avoid wrong results. Look for an update of TeknoParrot Manager.' -ForegroundColor Yellow
+                            $progressCurrentCompleted = $true
+                            return @{}
                         }
                     }
                     $gameName    = $reader.GetAttribute('name')
@@ -43035,9 +43041,8 @@ function Get-TpmProfileFileExtensions {
 }
 
 # Registers the SECOND profile the Eggman list names for a game folder (GameProfile2), once the folder's first profile was registered
-# or found, but only when TeknoParrot has retired the first profile (IsDeprecated): then a Lindbergh game got only the retired Lindbergh
-# profile and never its ElfLdr2 one. For other games the meaning of a second profile is not documented, so none is written. The game
-# file is one of the file names the second profile itself lists (or, when it lists none, the file the list names); when neither is in
+# or found, so a game with two profiles (a Lindbergh game's ElfLdr2 profile, Raiden III, Raiden IV, Densha de GO) gets both (issue #382).
+# The game file is one of the file names the second profile itself lists (or, when it lists none, the file the list names); when neither is in
 # the folder nothing is guessed and the log says so.
 function Register-TpmDatSecondProfiles {
     param(
@@ -43062,13 +43067,6 @@ function Register-TpmDatSecondProfiles {
         $second = [string]$codes[1]
         if ($second -ieq $first -or -not $SeenCodes.ContainsKey($first) -or $SeenCodes.ContainsKey($second)) { continue }
         if ([string]$ClaimedBy[$first] -ine $folderName) { continue }
-        $firstTemplate = Join-Path $GameProfilesDir ($first + '.xml')
-        $retired = $false
-        try {
-            $retiredNode = (Read-Xml $firstTemplate).GameProfile.SelectSingleNode('IsDeprecated')
-            $retired = ($null -ne $retiredNode -and $retiredNode.InnerText.Trim() -ieq 'true')
-        } catch { $retired = $false }
-        if (-not $retired) { continue }
         $templatePath = Join-Path $GameProfilesDir ($second + '.xml')
         if (-not (Test-Path -LiteralPath $templatePath -PathType Leaf)) { Write-Log ("DatIndex (second profile): no GameProfiles template for '{0}' -- folder {1}" -f $second, $folderKey); continue }
         $folderFull = Join-Path $InstallBase $folderName
@@ -43599,8 +43597,8 @@ $EmulatorBiosRequirements = @{
             ArchiveFileName  = 'PS3UPDAT.PUP'
             ProgramName      = 'rpcs3.exe'
             ProgramArguments = @('--headless', '--installfw')
-            MinFileCount     = 500
-            MaxMinutes       = 3
+            MinFileCount     = 1000
+            MaxMinutes       = 10
             MaxArchiveBytes  = [int64]536870912
         }
     }
@@ -44174,6 +44172,175 @@ function Get-TpmFolderFileCount {
     return @(Get-ChildItem -LiteralPath $Path -Recurse -File -Force -ErrorAction SilentlyContinue).Count
 }
 
+# Receipts of firmware installs, in <TeknoParrot root>\TeknoParrotManager\Backups\FirmwareInstalls. A receipt names the dev_flash folder
+# TeknoParrot Manager made, the time just before it started the emulator (the folder was not there then), the folder's own creation time
+# and how many files and bytes it held when the install finished. Undo removes that folder only while all of this still matches.
+function Get-TpmFirmwareReceiptRoot {
+    param([Parameter(Mandatory)][string]$TpRoot)
+    return (Join-Path (Get-TpmOwnedLayout -TeknoParrotRoot $TpRoot).Backups 'FirmwareInstalls')
+}
+
+# Files, bytes and links (reparse points) under a folder. Throws when the folder cannot be read.
+function Get-TpmFolderStats {
+    param([Parameter(Mandatory)][string]$Path)
+    $all = @(Get-ChildItem -LiteralPath $Path -Recurse -Force -ErrorAction Stop)
+    $files = @($all | Where-Object { -not $_.PSIsContainer })
+    $bytes = [int64]0
+    foreach ($f in $files) { $bytes += [int64]$f.Length }
+    return [pscustomobject]@{ Count = $files.Count; Bytes = $bytes; Links = @($all | Where-Object { ($_.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0 }).Count }
+}
+
+# Saves the receipt of a finished install. Returns '' when saved, otherwise the reason it could not be.
+function Save-TpmFirmwareInstallReceipt {
+    param([Parameter(Mandatory)][string]$TpRoot, [Parameter(Mandatory)][string]$EmulatorDir, [Parameter(Mandatory)][string]$FlashFolder, [Parameter(Mandatory)][datetime]$StartedUtc, [string]$Label = 'RPCS3')
+    try {
+        $root = Get-TpmFirmwareReceiptRoot -TpRoot $TpRoot
+        if (-not (Test-TpmNoReparsePath -Path $root)) { return 'the receipt folder is not a plain folder' }
+        [void][System.IO.Directory]::CreateDirectory($root)
+        $stats = Get-TpmFolderStats -Path $FlashFolder
+        $id = [guid]::NewGuid().ToString('N')
+        $receipt = [ordered]@{
+            Schema = 'TPM.FirmwareInstallReceipt.v1'; ReceiptId = $id; Label = $Label
+            TpRoot = (Get-TpmFullFolderPath -Path $TpRoot); EmulatorDir = $EmulatorDir; FlashFolder = $FlashFolder
+            StartedTicks = [int64]$StartedUtc.ToUniversalTime().Ticks
+            FolderCreatedTicks = [int64](Get-Item -LiteralPath $FlashFolder -Force).CreationTimeUtc.Ticks
+            FileCount = [int]$stats.Count; TotalBytes = [int64]$stats.Bytes
+        }
+        $path = Join-Path $root ('firmware-{0}-{1}.json' -f (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssfff', [System.Globalization.CultureInfo]::InvariantCulture), $id.Substring(0, 8))
+        Write-TpmAtomicTextFile -Path $path -Text (($receipt | ConvertTo-Json -Depth 3) + "`r`n") -Operation 'firmware install receipt write' -Validate { param([string]$Written) [string](($Written | ConvertFrom-Json -ErrorAction Stop).Schema) -ceq 'TPM.FirmwareInstallReceipt.v1' }
+        return ''
+    } catch { return [string]$_.Exception.Message }
+}
+
+# The receipts that exist, newest first: @{ Path; Receipt } (Receipt is $null when the file cannot be read as a receipt).
+function Get-TpmFirmwareReceipts {
+    param([Parameter(Mandatory)][string]$TpRoot)
+    $root = Get-TpmFirmwareReceiptRoot -TpRoot $TpRoot
+    if (-not (Test-Path -LiteralPath $root -PathType Container)) { return @() }
+    $found = New-Object System.Collections.Generic.List[object]
+    foreach ($file in @(Get-ChildItem -LiteralPath $root -Filter 'firmware-*.json' -File -ErrorAction SilentlyContinue | Sort-Object -Property Name -Descending)) {
+        $receipt = $null
+        try { $receipt = [System.IO.File]::ReadAllText($file.FullName) | ConvertFrom-Json -ErrorAction Stop } catch { $receipt = $null }
+        [void]$found.Add([pscustomobject]@{ Path = $file.FullName; Receipt = $receipt })
+    }
+    return $found.ToArray()
+}
+
+# Does the receipt still describe the folder on disk? Returns @{ Ok; Code; Message; Count; Bytes } and never changes anything.
+# Code GONE = the folder is already not there (nothing to undo).
+function Test-TpmFirmwareReceipt {
+    param($Receipt, [Parameter(Mandatory)][string]$TpRoot)
+    $no = { param([string]$Code, [string]$Message) [pscustomobject]@{ Ok = $false; Code = $Code; Message = $Message; Count = 0; Bytes = [int64]0 } }
+    try {
+        $names = @('Schema', 'FlashFolder', 'EmulatorDir', 'TpRoot', 'StartedTicks', 'FolderCreatedTicks', 'FileCount', 'TotalBytes')
+        if ($null -eq $Receipt -or @($names | Where-Object { -not $Receipt.PSObject.Properties[$_] }).Count -gt 0 -or [string]$Receipt.Schema -cne 'TPM.FirmwareInstallReceipt.v1') {
+            return (& $no 'RECEIPT_DAMAGED' 'Nothing was removed. The record of this install is damaged, so TeknoParrot Manager cannot be sure the folder is its own.')
+        }
+        $tpFull = Get-TpmFullFolderPath -Path $TpRoot
+        $flash = [System.IO.Path]::GetFullPath([string]$Receipt.FlashFolder)
+        $emulator = [System.IO.Path]::GetFullPath([string]$Receipt.EmulatorDir)
+        if ((Get-TpmFullFolderPath -Path ([string]$Receipt.TpRoot)) -ine $tpFull -or -not (Test-PathInside -child $emulator -parent $tpFull) -or $flash -ine (Join-Path $emulator 'dev_flash')) {
+            return (& $no 'RECEIPT_STALE' 'Nothing was removed. This record is from another TeknoParrot folder, so it is out of date.')
+        }
+        if (-not (Test-Path -LiteralPath $flash)) {
+            return [pscustomobject]@{ Ok = $false; Code = 'GONE'; Message = 'The firmware folder is already gone. Nothing was removed.'; Count = 0; Bytes = [int64]0 }
+        }
+        if (-not (Test-Path -LiteralPath $flash -PathType Container) -or -not (Test-TpmNoReparsePath -Path $flash)) {
+            return (& $no 'FOLDER_UNSAFE' 'Nothing was removed. The firmware folder is a link or not a plain folder.')
+        }
+        $info = Get-Item -LiteralPath $flash -Force
+        # The folder must carry the creation time recorded at the end of the install, and cannot be older than the start of the install (2 s slack).
+        if ([int64]$info.CreationTimeUtc.Ticks -ne [int64]$Receipt.FolderCreatedTicks -or [int64]$Receipt.FolderCreatedTicks -lt ([int64]$Receipt.StartedTicks - 20000000)) {
+            return (& $no 'NOT_CREATED_BY_TPM' 'Nothing was removed. This firmware folder was not made by TeknoParrot Manager (or it was replaced later), so it is not touched.')
+        }
+        $stats = Get-TpmFolderStats -Path $flash
+        if ($stats.Links -gt 0 -or [int]$stats.Count -ne [int]$Receipt.FileCount -or [int64]$stats.Bytes -ne [int64]$Receipt.TotalBytes) {
+            return (& $no 'CHANGED_SINCE' 'Nothing was removed. The firmware folder has changed since TeknoParrot Manager made it (files were added, removed or changed), so it is not touched. You can delete it yourself.')
+        }
+        return [pscustomobject]@{ Ok = $true; Code = 'READY'; Message = ''; Count = [int]$stats.Count; Bytes = [int64]$stats.Bytes }
+    } catch {
+        return (& $no 'CHECK_FAILED' ('Nothing was removed. The folder could not be checked: {0}' -f $_.Exception.Message))
+    }
+}
+
+# Undo of a finished firmware install: removes only the dev_flash folder the receipt names, after Test-TpmFirmwareReceipt agrees.
+function Undo-TpmFirmwareInstall {
+    param([Parameter(Mandatory)][string]$ReceiptPath, [Parameter(Mandatory)][string]$TpRoot)
+    $receipt = $null
+    try { if (Test-Path -LiteralPath $ReceiptPath -PathType Leaf) { $receipt = [System.IO.File]::ReadAllText($ReceiptPath) | ConvertFrom-Json -ErrorAction Stop } } catch { $receipt = $null }
+    if ($null -eq $receipt) {
+        return (New-TpmResetRestoreResult -Outcome 'FAILED_BEFORE_MUTATION' -ReasonCode 'RECEIPT_MISSING' -Summary 'Nothing was removed. The record of this install is missing or cannot be read, so TeknoParrot Manager cannot be sure the folder is its own.')
+    }
+    $check = Test-TpmFirmwareReceipt -Receipt $receipt -TpRoot $TpRoot
+    if ($check.Code -eq 'GONE') {
+        try { Remove-Item -LiteralPath $ReceiptPath -Force -ErrorAction Stop } catch { }
+        return (New-TpmResetRestoreResult -Outcome 'NO_OP' -ReasonCode 'ALREADY_GONE' -Summary $check.Message)
+    }
+    if (-not $check.Ok) { return (New-TpmResetRestoreResult -Outcome 'FAILED_BEFORE_MUTATION' -ReasonCode $check.Code -Summary $check.Message) }
+    $emulatorDir = [System.IO.Path]::GetFullPath([string]$receipt.EmulatorDir)
+    $flash = [System.IO.Path]::GetFullPath([string]$receipt.FlashFolder)
+    $processName = [System.IO.Path]::GetFileNameWithoutExtension([string]$script:EmulatorBiosRequirements['RPCS3']['InstallVia']['ProgramName'])
+    $running = @(Get-Process -Name $processName -ErrorAction SilentlyContinue | Where-Object { try { $_.Path -and (Test-PathInside -child ([string]$_.Path) -parent $emulatorDir) } catch { $false } })
+    if ($running.Count -gt 0) {
+        return (New-TpmResetRestoreResult -Outcome 'FAILED_BEFORE_MUTATION' -ReasonCode 'PROGRAM_RUNNING' -Summary 'Nothing was removed. The emulator is open. Close it and try again.')
+    }
+    try {
+        Remove-Item -LiteralPath $flash -Recurse -Force -ErrorAction Stop
+    } catch {
+        Write-Log ('Firmware undo: {0} could not be removed completely -- {1}' -f $flash, $_.Exception.Message)
+        return (New-TpmResetRestoreResult -Outcome 'ACTION_REQUIRED' -ReasonCode 'UNDO_INCOMPLETE' -Summary ('The firmware folder could not be removed completely. Close the emulator and any window showing it, then try again, or delete it yourself: {0}' -f $flash))
+    }
+    if (Test-Path -LiteralPath $flash) {
+        return (New-TpmResetRestoreResult -Outcome 'ACTION_REQUIRED' -ReasonCode 'UNDO_INCOMPLETE' -Summary ('Some of the firmware folder is still there. You can delete it yourself: {0}' -f $flash))
+    }
+    try { Remove-Item -LiteralPath $ReceiptPath -Force -ErrorAction Stop } catch { Write-Log ('Firmware undo: the record could not be removed -- ' + $_.Exception.Message) }
+    Write-Log ('Firmware undo: removed {0} ({1} files) that TeknoParrot Manager made.' -f $flash, $check.Count)
+    return (New-TpmResetRestoreResult -Outcome 'SUCCEEDED' -ReasonCode 'FIRMWARE_REMOVED' -Summary 'The firmware that TeknoParrot Manager installed was removed. Nothing else was touched.' -ChangedItems @($flash))
+}
+
+# Restore backup > Undo a firmware install: pick an install, see how much will go, type YES.
+function Invoke-TpmFirmwareUndoMenu {
+    param([Parameter(Mandatory)][string]$TpRoot)
+    Write-TpmResetRestoreHeader -Title 'Undo a firmware install'
+    Write-Host ''
+    Write-TpmResetRestoreText -Text 'This removes the firmware folder (dev_flash) that TeknoParrot Manager installed for an emulator. It never removes a folder that TeknoParrot Manager did not make, or one that has changed since.'
+    $result = $null
+    try {
+        $entries = @(Get-TpmFirmwareReceipts -TpRoot $TpRoot)
+        if ($entries.Count -eq 0) {
+            $result = New-TpmResetRestoreResult -Outcome 'NO_OP' -ReasonCode 'NOTHING_TO_UNDO' -Summary 'TeknoParrot Manager has not installed any firmware, so there is nothing to undo.'
+        } else {
+            $invariant = [System.Globalization.CultureInfo]::InvariantCulture
+            $rows = @($entries | ForEach-Object {
+                if ($null -ne $_.Receipt -and $_.Receipt.PSObject.Properties['Label'] -and $_.Receipt.PSObject.Properties['StartedTicks']) { '{0} firmware, installed {1}' -f [string]$_.Receipt.Label, ([datetime]::new([int64]$_.Receipt.StartedTicks, [System.DateTimeKind]::Utc)).ToLocalTime().ToString('yyyy-MM-dd HH:mm', $invariant) }
+                else { 'A damaged record: ' + [System.IO.Path]::GetFileName([string]$_.Path) }
+            })
+            $picked = Read-TpmNumberedListChoice -Rows $rows -Prompt '  Choose a number, or B to go back' -Heading 'Firmware installs you can undo:'
+            if ($picked -ge 0) {
+                $entry = $entries[$picked]
+                $check = Test-TpmFirmwareReceipt -Receipt $entry.Receipt -TpRoot $TpRoot
+                if ($check.Code -eq 'GONE') {
+                    $result = Undo-TpmFirmwareInstall -ReceiptPath $entry.Path -TpRoot $TpRoot
+                } elseif (-not $check.Ok) {
+                    $result = New-TpmResetRestoreResult -Outcome 'FAILED_BEFORE_MUTATION' -ReasonCode $check.Code -Summary $check.Message
+                } else {
+                    $megabytes = [Math]::Max(1, [Math]::Round([double]$check.Bytes / 1048576))
+                    Write-Host ''
+                    Write-TpmResetRestoreText -Text ('Folder: {0}' -f [string]$entry.Receipt.FlashFolder) -Color Yellow
+                    Write-TpmResetRestoreText -Text ('{0} files, about {1} MB, will be removed. You can install the firmware again later.' -f $check.Count, $megabytes) -Color Yellow
+                    $confirm = Read-TpmResetRestoreAnswer -Intro 'Any answer other than YES cancels, and nothing is changed.' -Prompt 'Type YES to remove it'
+                    if ($confirm.Trim().ToUpperInvariant() -ne 'YES') { $result = New-TpmResetRestoreResult -Outcome 'NO_OP' -ReasonCode 'USER_DECLINED' -Summary 'Canceled. Nothing was changed.' }
+                    else { $result = Undo-TpmFirmwareInstall -ReceiptPath $entry.Path -TpRoot $TpRoot }
+                }
+            }
+        }
+    } catch {
+        Write-Log ('Firmware undo: stopped unexpectedly -- ' + $_.Exception.Message)
+        $result = New-TpmResetRestoreResult -Outcome 'ACTION_REQUIRED' -ReasonCode 'STOPPED_UNEXPECTEDLY' -Summary 'The undo stopped unexpectedly. Open the log from the main menu (L) to see why. Check the emulator folder before you try again.'
+    }
+    if ($null -ne $result) { Write-TpmResetRestoreResult -Result $result }
+}
+
 # Firmware that the emulator unpacks itself (table entry with InstallVia): the player's own firmware file is taken
 # from the collection, proven against the DAT, and handed to "<emulator> <arguments> <file>", which opens no window.
 # Success is the marker file plus a file count, never the exit code (RPCS3 crashes as it closes). A half-written
@@ -44284,15 +44451,16 @@ function Invoke-TpmPrerequisiteInstallViaEmulator {
         }
         $flash = Join-Path $emulatorDir 'dev_flash'
         $flashExisted = Test-Path -LiteralPath $flash
-        if ($flashExisted -and -not (Test-TpmNoReparsePath -Path $flash)) {
-            [void]$failed.Add($item.Name); [void]$reasons.Add(('{0}: {1} is not a plain folder' -f $item.Name, $flash))
-            return (& $finish 'FAILED_BEFORE_MUTATION' 'EMULATOR_FOLDER_UNSAFE' 'The firmware folder is not safe to write to. Nothing was changed.')
+        if ($flashExisted) {
+            [void]$failed.Add($item.Name); [void]$reasons.Add(('{0}: {1} is already there, so it was not touched' -f $item.Name, $flash))
+            return (& $finish 'FAILED_BEFORE_MUTATION' 'FIRMWARE_FOLDER_EXISTS' 'A firmware folder (dev_flash) is already there, so it was left alone. Nothing was changed. Move or delete it yourself if you want a fresh install.')
         }
         $markerSpec = @(Get-TpmPrerequisiteFileSpecs -Requirement $Plan.Warning.Requirement)[0]
         $marker = Join-Path (Join-Path $emulatorDir $markerSpec.RelativeDir) $markerSpec.Name
         $arguments = @($via['ProgramArguments']) + @(('"{0}"' -f $stagePath))
         Write-Log ("Prerequisites: starting {0} {1}" -f $programInfo.FullName, ($arguments -join ' '))
         $started = Get-Date
+        $startedUtc = [datetime]::UtcNow
         $process = Start-Process -FilePath $programInfo.FullName -ArgumentList $arguments -WorkingDirectory $emulatorDir -WindowStyle Hidden -PassThru
         $minFiles = [int]$via['MinFileCount']
         $deadline = $started.AddMinutes([double]$via['MaxMinutes'])
@@ -44317,14 +44485,16 @@ function Invoke-TpmPrerequisiteInstallViaEmulator {
         if ((Test-Path -LiteralPath $marker -PathType Leaf) -and $count -ge $minFiles) {
             [void]$installed.Add($item.Name)
             [void]$reasons.Add(('{0}: unpacked {1} files in {2} s' -f $item.Name, $count, [math]::Round(((Get-Date) - $started).TotalSeconds, 1)))
-            return (& $finish 'SUCCEEDED' 'FIRMWARE_INSTALLED' 'The firmware was installed and checked.')
+            $receiptProblem = Save-TpmFirmwareInstallReceipt -TpRoot $tpFull -EmulatorDir $emulatorDir -FlashFolder $flash -StartedUtc $startedUtc
+            if ($receiptProblem) { [void]$reasons.Add(('The firmware was installed, but its undo record could not be saved, so it cannot be undone from the menu: {0}' -f $receiptProblem)) }
+            return (& $finish 'SUCCEEDED' 'FIRMWARE_INSTALLED' $(if ($receiptProblem) { 'The firmware was installed and checked, but it cannot be undone from the menu.' } else { 'The firmware was installed and checked. You can undo it in Restore backup.' }))
         }
         [void]$failed.Add($item.Name)
         [void]$reasons.Add(('{0}: the emulator {1}; marker present: {2}; files found: {3} (at least {4} needed)' -f $item.Name, $(if ($timedOut) { 'did not finish in time' } else { 'stopped early' }), (Test-Path -LiteralPath $marker -PathType Leaf), $count, $minFiles))
         if (-not $flashExisted -and (Test-Path -LiteralPath $flash)) {
             try { Remove-Item -LiteralPath $flash -Recurse -Force -ErrorAction Stop; [void]$reasons.Add('The half-finished firmware folder that this run created was removed.') }
             catch { [void]$reasons.Add(('The half-finished firmware folder could not be removed: {0}' -f $_.Exception.Message)) }
-        } elseif ($flashExisted) { [void]$reasons.Add('The firmware folder was already there, so it was left as it is.') }
+        }
         return (& $finish 'FAILED_AFTER_MUTATION' 'FIRMWARE_INSTALL_INCOMPLETE' 'The firmware did not finish installing.')
     } catch {
         [void]$failed.Add([string]$item.Name)
@@ -63914,6 +64084,8 @@ $mode = $null
         Write-Host "     restore point saved when TeknoParrot Manager started"
         Write-Host "  5) Rebuild one game from its ZIP: put one game folder back to"
         Write-Host "     exactly what its ZIP holds (your old folder is kept)"
+        Write-Host "  6) Undo a firmware install: remove the firmware folder that"
+        Write-Host "     TeknoParrot Manager installed for an emulator"
         Write-Host "  B) Back to the main menu"
         $restoreStatus = New-TpmWorkflowStatusContext -WorkflowKey 'Restore' -Title 'Restore from backup' -Steps @(
             @{ Id = 'select'; Label = 'Select the backup to restore' }
@@ -63921,12 +64093,19 @@ $mode = $null
         [void](Start-TpmWorkflowStatus -Context $restoreStatus)
         [void](Start-TpmWorkflowStep -Context $restoreStatus -StepId 'select' -Activity 'Choosing a backup')
         [void](Set-TpmWorkflowWaiting -Context $restoreStatus -Message 'Choose which backup to restore.' -UserAction 'Enter a backup choice')
-        $restoreChoice = Read-TpmChoice -Prompt "  Enter 1-5, or B to go back" -Choices @('1', '2', '3', '4', '5', 'B', '0') -Default 'B'
+        $restoreChoice = Read-TpmChoice -Prompt "  Enter 1-6, or B to go back" -Choices @('1', '2', '3', '4', '5', '6', 'B', '0') -Default 'B'
         $restoreResult = $null
         [void](Clear-TpmWorkflowFooter -Context $restoreStatus)
         if ($restoreChoice -in @('B', '0')) {
             [void](Stop-TpmWorkflowStatus -Context $restoreStatus -Reason 'Back to the main menu')
             [void](Close-TpmWorkflowStatus -Context $restoreStatus)
+            continue
+        }
+        if ($restoreChoice -eq '6') {
+            [void](Stop-TpmWorkflowStatus -Context $restoreStatus -Reason 'Firmware undo opened')
+            [void](Close-TpmWorkflowStatus -Context $restoreStatus)
+            Invoke-TpmFirmwareUndoMenu -TpRoot ([string]$tpRoot)
+            [void](Read-HostSafe '  Press Enter to return to menu')
             continue
         }
         if ($restoreChoice -eq '5') {

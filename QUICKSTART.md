@@ -1307,7 +1307,7 @@ Files already present are never overwritten.
 **To put back an older saved copy:**
 
 1. At the main menu, choose **mode 15 -- Restore backup**.
-   You will see: the "Restore from Backup" screen with five choices, numbered 1 to 5, plus B to go back. Pressing only Enter also goes back to the main menu.
+   You will see: the "Restore from Backup" screen with six choices, numbered 1 to 6, plus B to go back. Pressing only Enter also goes back to the main menu.
 
 2. Pick which kind to restore:
    - **1) TeknoParrot UserProfiles backup**
@@ -1316,6 +1316,7 @@ Files already present are never overwritten.
    - **4) Reset and Restore** -- put back one game or all games from a restore point saved when TeknoParrot Manager started
    - **5) Rebuild one game from its ZIP** -- put one game folder back to exactly what its ZIP holds. It needs the game's ZIP in your ZIP folder, shows a preview, and asks for `YES`. Your old folder is not deleted: it is kept in `TPM-old-game-folders` beside your games folder. The same menu can put it back or delete it.
      In that same menu, **4) Rebuild several games from their ZIPs** does the same for the games you pick. Each game is checked first and skipped with a reason if it is running or has no ZIP or more than one ZIP. You type `YES` and then `REBUILD`. One failure does not stop the others, and every old folder is kept.
+   - **6) Undo a firmware install** -- remove the firmware folder that TeknoParrot Manager installed for an emulator. You see how many files and about how many MB will be removed, and type `YES`. Nothing else is touched.
 
 3. Pick the backup you want by its number.
    You will see: the list of backups, **newest first**.

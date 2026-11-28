@@ -1809,7 +1809,7 @@
 
   Symptom: you need your earlier controls or settings back after a change.
 
-  Choose 15) Restore backup from the main menu. It shows five choices:
+  Choose 15) Restore backup from the main menu. It shows six choices:
 
   - TeknoParrot UserProfiles backup
   - Postgres database backup
@@ -1818,6 +1818,9 @@
     saved when TeknoParrot Manager started
   - Rebuild one game from its ZIP: put one game folder back to exactly what
     its ZIP holds (your old folder is kept)
+  - Undo a firmware install: remove the firmware folder that TeknoParrot
+    Manager installed for an emulator (you see how many files and about how
+    many MB go, and type YES)
 
   Cause: the current settings are no longer what you want. These are
   separate kinds of saved copy.
@@ -1845,10 +1848,10 @@
 
   3. At the main menu, type 15 to choose 15) Restore backup.
 
-     You will see: the Restore from Backup screen with five numbered
+     You will see: the Restore from Backup screen with six numbered
      choices, plus B to go back.
 
-     Next: type 1, 2, 3, 4, or 5. Pressing only Enter goes back to the
+     Next: type 1, 2, 3, 4, 5, or 6. Pressing only Enter goes back to the
      main menu.
 
   4. Type 1 for your game settings (UserProfiles).
@@ -3824,11 +3827,14 @@
             restore point saved when TeknoParrot Manager started
          5) Rebuild one game from its ZIP: put one game folder back to
             exactly what its ZIP holds (your old folder is kept)
+         6) Undo a firmware install: remove the firmware folder that
+            TeknoParrot Manager installed for an emulator (you see how many
+            files and about how many MB go, and type YES)
 
        Next: go to step 2. (UserProfiles is TeknoParrot's saved game
        settings folder.)
 
-    2. Type 1, 2, 3, 4 or 5 and press Enter.
+    2. Type 1, 2, 3, 4, 5 or 6 and press Enter.
        You will see: a list of saved copies, newest first.
        If you press Enter alone, you go back to the main menu.
 
