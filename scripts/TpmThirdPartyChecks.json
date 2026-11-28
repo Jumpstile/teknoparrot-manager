@@ -46,25 +46,19 @@
     {
       "Profile": "DragonDanceNesica",
       "Game": "Dragon Dance for NESiCAxLive",
-      "Need": "The replacement Game_liong.exe and the DDrawCompat ddraw.dll in the game folder",
+      "Need": "Game_liong.exe in the game folder (TeknoParrot Manager patches it), and a custom 640x480 screen size for NVIDIA cards",
       "CanCheck": true,
       "Checks": [
         {
           "Id": "dragondance-exe",
           "Type": "File",
           "Path": "Game_liong.exe",
-          "Description": "Game_liong.exe is missing from the game folder. Use the replacement exe from your own copy of the game."
-        },
-        {
-          "Id": "dragondance-ddraw",
-          "Type": "File",
-          "Path": "ddraw.dll",
-          "Description": "ddraw.dll (DDrawCompat) is missing from the game folder. Get it yourself and put it in the game folder."
+          "Description": "Game_liong.exe is missing from the game folder. Use your own copy of the game."
         }
       ],
-      "Message": "TeknoParrot Manager checks that Game_liong.exe and ddraw.dll are in the game folder. If one is missing, get it yourself from your own copy or from the DDrawCompat project, and put it in the game folder. TeknoParrot Manager can replace iDmacDrv32.dll for you from your own Dragon Dance.rar (7-Zip is needed). It can also put ddraw.dll in from your own DDrawCompat-v0.7.2.zip; it then renames the other DLL files in the game folder by adding .tpm-off, deletes nothing, and Undo renames them back. There is no automatic setup for Game_liong.exe, because no source for the changed Game_liong.exe was found. TeknoParrot Manager never downloads anything.",
+      "Message": "Most of this is done for you. TeknoParrot Manager patches Game_liong.exe from the required patches menu: it fixes 3 spots in the exact original file, renames ddraw.dll to ddraw.dll.tpm-off if it is in the game folder (the game crashes with it), and when you install or undo it asks Windows to let go of the two game fonts. The game locks those fonts again each time it starts. Nothing is deleted, and Undo puts everything back. The patch comes from the community fix DragonDanceTPFixed by Eggmansworld (MIT license). TeknoParrot Manager never downloads anything. One step is yours, and it only applies to NVIDIA cards (AMD and Intel are untested): open NVIDIA Control Panel, go to Display, then Adjust desktop size and position. Set Scaling mode to Aspect ratio, set Perform scaling on to GPU, and tick Override the scaling mode set by games and programs. Next go to Change resolution, click Customize, tick Enable resolutions not exposed by the display, click Create Custom Resolution, and make a 640x480 resolution at 32-bit color with your normal refresh rate. If the game already fell back to a window, rename the game's save folder (inside its TeknoParrot subfolder; the name ends in _000) so the game starts fresh.",
       "GuideLink": "",
-      "Details": "Guide: new exe CRC32 B2836DB7; the game now uses DDrawCompat as a fix. The source of the modified Game_liong.exe was not found (a CRC of B2836DB7 was not found in any patch file), so TPM writes no exe recipe. The iDmacDrv32.dll in Dragon Dance.rar and the ddraw.dll in DDrawCompat-v0.7.2.zip are recipes; the ddraw.dll recipe also renames the other DLL files aside. TPM checks only that the files exist, not their contents. Neither file is in the DAT files."
+      "Details": "Guide: the community fix DragonDanceTPFixed (Eggmansworld, MIT license) patches 3 spots in the original Game_liong.exe (CRC32 E35694FF, 4,005,376 bytes; patched CRC32 F13B9808) and says to remove ddraw.dll. The catalog recipe dragon-dance-nesica-exe-patch does that: it needs the exact original bytes and both CRC32 values, saves a backup and a receipt, and Undo restores the original. ddraw.dll is renamed to ddraw.dll.tpm-off, not deleted. The two fonts F5AJCFDK.TTF and F5AJCFR7.TTF in the game's font folder stay locked after play because the game registers them with AddFontResourceA and never removes them; TPM calls RemoveFontResourceW on each until it returns false (at most 1000 times), then broadcasts WM_FONTCHANGE once. The NVIDIA custom resolution cannot be automated. The check below only looks for Game_liong.exe."
     },
     {
       "Profile": "FarCryParadiseLost",

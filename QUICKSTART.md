@@ -828,7 +828,7 @@ A successful patch does not prove the game is ready. Register the game, set up i
 
 **What this release contains**
 
-- This build has 137 exact recipes across 83 exact ProfileId/build/executable identities (66 game profiles).
+- This build has 136 exact recipes across 83 exact ProfileId/build/executable identities (66 game profiles).
 
 - The list started as the historical 13-entry baseline and the 58-entry PR #355 checkpoint, and has grown since.
 

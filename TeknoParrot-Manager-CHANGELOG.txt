@@ -60,10 +60,15 @@
     game that is unresolved, on a drive that is not connected or ignored is
     named once instead of warned about in every step.
 
-  - Required patches: Dragon Dance now has patches for its newer
-    iDmacDrv32.dll (read from the RAR inside "Dragon Dance.rar"; 7-Zip must
-    be installed) and for ddraw.dll (from "DDrawCompat-v0.7.2.zip", which
-    also renames the other DLLs aside). They save a copy and can be undone.
+  - Required patches: Dragon Dance's Game_liong.exe can now be fixed from
+    the menu. It only works on the exact original file, saves a copy first
+    and Undo puts it back. If ddraw.dll is in the game folder it is renamed
+    (never deleted) because the game crashes with it, and Undo renames it
+    back. When you install or undo, it also asks Windows to let go of the
+    two game fonts (the game locks them again each time it starts).
+    The NVIDIA 640x480 screen size is still a manual step;
+    Game Notes has the clicks. Credit: the community fix DragonDanceTPFixed
+    by Eggmansworld (MIT license).
     Block King's patch replaces game.exe from its JConfig ZIP.
 
   - Required patches: TeknoParrot Manager can now copy a whole folder of

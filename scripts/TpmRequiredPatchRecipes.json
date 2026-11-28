@@ -3063,65 +3063,6 @@
       ]
     },
     {
-      "Id": "dragon-dance-idmacdrv32-dll-fix-idmacdrv32",
-      "ProfileId": "DragonDanceNesica",
-      "BuildName": "Dragon Dance (2011)[Taito NESiCAxLive][TP]",
-      "Executable": "game_liong.exe",
-      "ExecutableSha256": "67616B1A816013EE5FF96EEEE92F9E3032B3C97FA2907E222C4E116027BC70FC",
-      "SourceUrl": "",
-      "SourceRevision": "",
-      "SourceRole": "UserSelected",
-      "SourceSet": "Dragon Dance.rar",
-      "SourceEntry": "Fix iDmacDrv32.rar>iDmacDrv32.dll",
-      "SourceSize": 77824,
-      "SourceSha1": "F34DDF44B5138517D548383E0E672B8AA70F1BC7",
-      "SourceSha256": "2911772C6A581BE079CA9AD775DF380BA2D8F796B70DC8BD77384D894FEC8F04",
-      "ExclusiveGroup": "",
-      "Prerequisites": [],
-      "Operations": [
-        {
-          "Type": "ReplaceFile",
-          "Target": "iDmacDrv32.dll",
-          "BeforeSha256": "CFD3BF5497348A168D68ECAF297F0387DFD24D8E5259F6E85CAFF1941A2BCC11",
-          "AfterSha256": "2911772C6A581BE079CA9AD775DF380BA2D8F796B70DC8BD77384D894FEC8F04",
-          "Payload": "payload/iDmacDrv32.dll",
-          "PayloadSha256": "2911772C6A581BE079CA9AD775DF380BA2D8F796B70DC8BD77384D894FEC8F04"
-        }
-      ]
-    },
-    {
-      "Id": "dragon-dance-ddraw-dll-ddrawcompat",
-      "ProfileId": "DragonDanceNesica",
-      "BuildName": "Dragon Dance (2011)[Taito NESiCAxLive][TP]",
-      "Executable": "game_liong.exe",
-      "ExecutableSha256": "67616B1A816013EE5FF96EEEE92F9E3032B3C97FA2907E222C4E116027BC70FC",
-      "SourceUrl": "",
-      "SourceRevision": "",
-      "SourceRole": "UserSelected",
-      "SourceSet": "DDrawCompat-v0.7.2.zip",
-      "SourceEntry": "",
-      "ExclusiveGroup": "",
-      "Prerequisites": [],
-      "Operations": [
-        {
-          "Type": "CopyFolder",
-          "DestinationRoot": "Game",
-          "Destination": "",
-          "Files": [
-            {
-              "Path": "ddraw.dll",
-              "Size": 3653632,
-              "Sha256": "94895CF6EDE8FD0F74EE1447FDC08B7044A9C65A1A25A49A4DF893A0370975A3"
-            }
-          ],
-          "MoveAsideOtherDlls": [
-            "iDmacDrv32.dll",
-            "ddraw.dll"
-          ]
-        }
-      ]
-    },
-    {
       "Id": "injustice-1-74-tpvirtualcards-dll-tpvirtualcards-v1-2",
       "ProfileId": "Injustice",
       "BuildName": "Injustice Arcade (1.74)(2022-05-05)[Raw Thrills PC][TP]",
@@ -5243,6 +5184,51 @@
           "AfterSha256": "5F2324174C0A7E9B3895EFE167593F252B7B934894ACF2BF39417469308A3AEB",
           "Payload": "payload/game.exe",
           "PayloadSha256": "5F2324174C0A7E9B3895EFE167593F252B7B934894ACF2BF39417469308A3AEB"
+        }
+      ]
+    },
+    {
+      "Id": "dragon-dance-nesica-exe-patch",
+      "ProfileId": "DragonDanceNesica",
+      "BuildName": "Dragon Dance (2011)[Taito NESiCAxLive][TP]",
+      "Executable": "game_liong.exe",
+      "ExecutableSha256": "",
+      "SourceUrl": "",
+      "SourceRevision": "",
+      "ExclusiveGroup": "",
+      "Prerequisites": [],
+      "Operations": [
+        {
+          "Type": "PatchBytes",
+          "Target": "game_liong.exe",
+          "Size": 4005376,
+          "BeforeCrc32": "E35694FF",
+          "AfterCrc32": "F13B9808",
+          "Patches": [
+            {
+              "Offset": "26677F",
+              "Old": "6A 10 68 A0 CE 6B 00 68 E8 D6 6F 00 6A 00 FF 15 08 03 69 00",
+              "New": "90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90"
+            },
+            {
+              "Offset": "1510",
+              "Old": "55",
+              "New": "C3"
+            },
+            {
+              "Offset": "10B36",
+              "Old": "55 8B EC 81 EC D8 02 00 00 89 8D 28 FD FF FF 8B 85 28 FD FF FF",
+              "New": "E3 FB 55 8B EC 81 EC D8 02 00 00 89 8D 28 FD FF FF 89 C8 90 90"
+            }
+          ],
+          "ReleaseFonts": [
+            "font/F5AJCFDK.TTF",
+            "font/F5AJCFR7.TTF"
+          ]
+        },
+        {
+          "Type": "MoveAsideFile",
+          "Target": "ddraw.dll"
         }
       ]
     }

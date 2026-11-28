@@ -337,33 +337,6 @@ Describe 'The receipt stays small with many DLLs' {
     }
 }
 
-Describe 'The real Dragon Dance catalog entry' {
-    BeforeAll {
-        $script:MaProgram = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-        $script:MaCatalog = Read-TpmRequiredPatchCatalog -ProgramRoot $script:MaProgram
-        $script:MaEntries = @(($script:MaCatalog.Content | ConvertFrom-Json).Entries | Where-Object { $_.ProfileId -ceq 'DragonDanceNesica' })
-    }
-    It 'has the ddraw.dll recipe next to the iDmacDrv32.dll recipe, with the same game gate' {
-        $script:MaEntries.Count | Should -Be 2
-        $ddraw = @($script:MaEntries | Where-Object Id -CEQ 'dragon-dance-ddraw-dll-ddrawcompat')[0]
-        $idmac = @($script:MaEntries | Where-Object Id -CEQ 'dragon-dance-idmacdrv32-dll-fix-idmacdrv32')[0]
-        $ddraw.Executable | Should -BeExactly $idmac.Executable
-        $ddraw.ExecutableSha256 | Should -BeExactly $idmac.ExecutableSha256
-        $ddraw.SourceSet | Should -BeExactly 'DDrawCompat-v0.7.2.zip'
-        $operation = $ddraw.Operations[0]
-        $operation.Type | Should -BeExactly 'CopyFolder'
-        $operation.DestinationRoot | Should -BeExactly 'Game'
-        $operation.Files[0].Path | Should -BeExactly 'ddraw.dll'
-        $operation.Files[0].Size | Should -Be 3653632
-        $operation.Files[0].Sha256 | Should -BeExactly '94895CF6EDE8FD0F74EE1447FDC08B7044A9C65A1A25A49A4DF893A0370975A3'
-        @($operation.MoveAsideOtherDlls) | Should -Be @('iDmacDrv32.dll', 'ddraw.dll')
-    }
-    It 'is covered by the pinned catalog hash and stays under the recipe file size limit' {
-        $script:MaCatalog.CatalogSha256 | Should -BeExactly $script:TpmRequiredPatchCatalogSha256
-        (Get-Item -LiteralPath (Join-Path $script:MaProgram 'scripts\TpmRequiredPatchRecipes.json')).Length | Should -BeLessThan 262144
-    }
-}
-
 Describe 'The patch menu check lets the ddraw.dll plan install' {
     It 'installs ddraw.dll and renames the other DLLs when the menu check runs' {
         $case = New-MaCase 'menu'

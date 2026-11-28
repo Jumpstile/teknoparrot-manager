@@ -798,7 +798,7 @@
     TPFIX.ini, or choose the first-launch TeknoParrot.dll path.
     Compatibility and gameplay remain separate checks.
 
-  - Required game patches. Option 13 contains 137 exact-build recipes
+  - Required game patches. Option 13 contains 136 exact-build recipes
     across 83 exact ProfileId/build/executable identities (66 game
     profiles).
 
@@ -1749,7 +1749,7 @@
     The technical details behind D are: patch names, exact reason, result
     codes, and the folder with your undo copy. They are also in the log.
 
-  Option 13 has 137 exact-build recipes across 83 exact
+  Option 13 has 136 exact-build recipes across 83 exact
   ProfileId/build/executable identities (66 game profiles).
 
   The list started with 58 earlier recipes and has grown since. Later

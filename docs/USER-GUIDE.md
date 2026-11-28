@@ -382,7 +382,7 @@ ReShade, BepInEx and download details:
 
 Required game patches details:
 
-- It installs 137 evidence-pinned recipes across 83 exact ProfileId/build/executable identities (66 game profiles). Most use files from your own local ZIPs; four change one setting in a game settings file instead.
+- It installs 136 evidence-pinned recipes across 83 exact ProfileId/build/executable identities (66 game profiles). Most use files from your own local ZIPs; four change one setting in a game settings file instead.
 
 - One hundred eight operations create only absent files. One hundred fifty-two require an exact known before-state.
 
@@ -768,7 +768,7 @@ Menu 13 fixes a few specific games that are missing files or need a known fix.
 - It uses ZIP files you already have. It never downloads patch files.
 - It saves a copy before it changes anything, so you can undo.
 - If your game version is not covered, nothing is changed.
-- A few games need a file that menu 13 cannot add for you, for example Street Fighter V Type Arcade (a modified `.pak`) and Dragon Dance (a modified `.exe`). Game Notes tells you in plain words what to get and why TeknoParrot Manager does not do it. Pigs Might Fly is only checked: Game Notes says which `game.ini` or `Install.ini` is missing from the `Sega\Shell` and `Sega\PigsMightFly` folders. Nothing is changed or downloaded.
+- A few games need a file that menu 13 cannot add for you, for example Street Fighter V Type Arcade (a modified `.pak`). Game Notes tells you in plain words what to get and why TeknoParrot Manager does not do it. Dragon Dance's modified `.exe` now has a recipe: the required patches menu fixes it, and Game Notes explains the one step that is yours (a custom 640x480 screen size for NVIDIA cards). Pigs Might Fly is only checked: Game Notes says which `game.ini` or `Install.ini` is missing from the `Sega\Shell` and `Sega\PigsMightFly` folders. Nothing is changed or downloaded.
 
 More help is in [Start Here: Required patches](START-HERE.md#8-required-game-patches-menu-13).
 
@@ -823,7 +823,7 @@ After a fix, still register the game and set up its controls. Then test it.
 
 - When a game has several patch versions and nothing on your PC tells them apart, the menu asks you to pick one (Back cancels). The Fast and the Furious: Drift (screen size) and Chase H.Q. 2 (region) work this way. Only the version you pick is installed.
 
-- For Street Fighter V Type Arcade and Dragon Dance (its modified `.exe`), there is no recipe. Game Notes tells you what to get.
+- For Street Fighter V Type Arcade there is no recipe. Game Notes tells you what to get. Dragon Dance (its modified `.exe`) has a recipe: it only fixes a `Game_liong.exe` that is the exact original, renames `ddraw.dll` aside if it is there (nothing is deleted), and Undo puts both back. The fix comes from the MIT-licensed community fix DragonDanceTPFixed by Eggmansworld.
 
 - It asks only for the ZIP of the game version you have. Patch ZIPs can be up to 512 MB and can be 7z or RAR files when 7-Zip is installed. Long folder paths work. Free space is checked first.
 

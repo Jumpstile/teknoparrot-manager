@@ -100,7 +100,7 @@ Describe 'Third-party items for the guided games' {
         foreach ($entry in @($script:f412Checks.Entries)) {
             $row = @($script:f412Decisions.Profiles | Where-Object { $_.Profile -eq $entry.Profile })
             $row.Count | Should -Be 1 -Because $entry.Profile
-            # A game whose file part has a recipe (Dragon Dance iDmacDrv32.dll, Block King game.exe) is a patch row that is still guided for the rest.
+            # A game whose file part has a recipe (Block King game.exe, Dragon Dance game_liong.exe) is a patch row that is still guided for the rest.
             if ($entry.Profile -cin @('DragonDanceNesica', 'BlockKing')) { $row[0].Disposition | Should -BeExactly 'tpm-applies-patch'; @($row[0].Also) | Should -Contain 'guided'; $row[0].Reason | Should -Match 'catalog' } else { $row[0].Disposition | Should -BeExactly 'guided'; $row[0].Reason | Should -Match 'never downloads' }
             $entry.Message | Should -Match 'never (downloads|installs|replaces|runs)' -Because $entry.Profile
         }
