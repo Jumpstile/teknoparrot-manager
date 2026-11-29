@@ -14,6 +14,16 @@
   ----------------------------------------------------------------
   - Restore from Backup can now undo a firmware install made by TeknoParrot
     Manager.
+  - Your TeknoParrot game profiles are better protected. The controller
+    layout step now stops if TeknoParrot is open, checks again before each
+    change, and confirms the new file is good before it replaces your
+    profile. If anything fails, TPM tells you plainly and leaves your
+    profile as it was. Restore from Backup now checks that each profile is
+    a valid file before putting it back.
+  - The support package now has more to help us find problems: the health
+    of your game profiles, the TeknoParrot and TPM versions, TeknoParrot's own
+    logs, the TeknoParrot program version, and any Windows error text from
+    the crash.
   - Guide settings (#351): after your games are added, TPM now also applies
     the guide's profile settings for Akuma, Let's Go Jungle, Elevator Action
     Invasion, Primeval Hunt and Sonic Dash Extreme (Hide Cursor and FPS limit),
