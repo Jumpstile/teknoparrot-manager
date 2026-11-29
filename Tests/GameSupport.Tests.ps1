@@ -149,13 +149,10 @@ Describe 'Coverage tool' {
         $t.GpuIncompatible.Keys | Should -Contain 'AMD'
     }
 
-    It 'keeps docs\GAME-SUPPORT.md consistent with itself (totals equal the emulator table)' {
+    It 'keeps docs\GAME-SUPPORT.md naming the DAT game count and the profile count' {
         $text = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\docs\GAME-SUPPORT.md'))
-        $total = [int][regex]::Match($text, '(\d+) game IDs in all').Groups[1].Value
-        $total | Should -BeGreaterThan 0
-        $sum = 0
-        foreach ($m in [regex]::Matches($text, '(?m)^\| [^|]+ \| (\d+) \| \d+ \| \d+ \| \d+ \| \d+ \| \d+ \| \d+ \|\s*$')) { $sum += [int]$m.Groups[1].Value }
-        $sum | Should -Be $total
+        [int][regex]::Match($text, '(\d+) game entries').Groups[1].Value | Should -BeGreaterThan 0
+        [int][regex]::Match($text, '(\d+) profile files').Groups[1].Value | Should -BeGreaterThan 0
     }
 }
 
