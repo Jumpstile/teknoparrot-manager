@@ -65,7 +65,7 @@ Describe 'Real-log follow-up (RC9.5 u4)' {
 
         $plan = @(Get-U4Plan -Index $index)
         @($plan | Where-Object Status -eq 'candidate').Count | Should -Be 0
-        foreach ($report in $plan) { $report.Reason | Should -Match 'not on this drive' }
+        foreach ($report in $plan) { $report.Reason | Should -Match 'Wrong version found' }
         $applied = Repair-GamePaths -userProfilesDir $script:u4Profiles -installFolder $script:u4Games -profileIndex $index -DryRun:$false
         @($applied.Reports | Where-Object Status -eq 'fixed').Count | Should -Be 0
         foreach ($code in 'Tekken7', 'Tekken7FR', 'Tekken7R2') { [System.IO.File]::ReadAllText((Join-Path $script:u4Profiles ($code + '.xml'))) | Should -BeExactly $before[$code] }
@@ -107,10 +107,10 @@ Describe 'Real-log follow-up (RC9.5 u4)' {
     }
 
     It 'F: every unresolved game gets one plain status line' {
-        $other = [pscustomobject]@{ Code = 'Tekken7R2'; Status = 'not-found'; Reason = 'this version of the game is not on this drive (a different version of the game is; TeknoParrot Manager will not point this game at it)'; CandidatePaths = @('G:\Games\x.exe') }
-        $several = [pscustomobject]@{ Code = 'A'; Status = 'ambiguous'; Reason = 'several game files fit and the old folder names do not show which one is right'; CandidatePaths = @('G:\Games\a.exe', 'G:\Games\b.exe') }
-        $nothing = [pscustomobject]@{ Code = 'B'; Status = 'not-found'; Reason = 'matching executable was not found'; CandidatePaths = @() }
-        Get-TpmUnresolvedStatusLine -Report $other | Should -BeExactly 'Registered: yes. Game file found: no. Right version: no. Ready: no.'
+        $other = [pscustomobject]@{ Code = 'JumpBox'; Status = 'not-found'; WrongVersion = $true; CandidatePaths = @('C:\Example\x.exe') }
+        $several = [pscustomobject]@{ Code = 'A'; Status = 'ambiguous'; CandidatePaths = @('C:\Example\a.exe', 'C:\Example\b.exe') }
+        $nothing = [pscustomobject]@{ Code = 'B'; Status = 'not-found'; CandidatePaths = @() }
+        Get-TpmUnresolvedStatusLine -Report $other | Should -BeExactly 'Registered: yes. Game file found: yes. Right version: no. Ready: no.'
         Get-TpmUnresolvedStatusLine -Report $several | Should -BeExactly 'Registered: yes. Game file found: yes. Right version: unknown. Ready: no.'
         Get-TpmUnresolvedStatusLine -Report $nothing | Should -BeExactly 'Registered: yes. Game file found: no. Right version: unknown. Ready: no.'
     }
@@ -122,11 +122,11 @@ Describe 'Real-log follow-up (RC9.5 u4)' {
         Mock Read-TpmChoice { 'R' }
         Mock Read-HostSafe { 'A' }
         Mock Read-TpmYesNo { 'Y' }
-        Mock Remove-TpmGameRegistrations { [pscustomobject]@{ Removed = @('Tekken7R2'); Failed = @(); Backup = [pscustomobject]@{ Path = 'C:\Backup' } } }
-        $row = [pscustomobject]@{ Code = 'Tekken7R2'; Status = 'not-found'; PreviousPath = 'G:\TP Games Arcade\Tekken 7 Fated Retribution Round 2 (1.08.00)(2019)[Namco ES3A][TP]\x.exe'; Reason = 'this version of the game is not on this drive'; CandidatePaths = @() }
+        Mock Remove-TpmGameRegistrations { [pscustomobject]@{ Removed = @('JumpBox'); Failed = @(); Backup = [pscustomobject]@{ Path = 'C:\Backup' } } }
+        $row = [pscustomobject]@{ Code = 'JumpBox'; Status = 'not-found'; PreviousPath = 'C:\Example\Jump Box (1.00)[TP]\x.exe'; Reason = 'Game file was not found in the folder searched'; CandidatePaths = @() }
         $result = Invoke-TpmUnresolvedGameOptions -Reports @($row) -UserProfilesDir $script:u4Profiles -GamesInstallFolder $script:u4Games -Interactive
-        @($result.Removed) | Should -Be @('Tekken7R2')
-        ($script:u4Said -join "`n") | Should -Match 'Registered: yes\. Game file found: no\. Right version: no\. Ready: no\.'
+        @($result.Removed) | Should -Be @('JumpBox')
+        ($script:u4Said -join "`n") | Should -Match 'Registered: yes\. Game file found: no\. Right version: unknown\. Ready: no\.'
         ($script:u4Said -join "`n") | Should -Match 'next scan registers it again'
     }
 

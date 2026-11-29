@@ -161,8 +161,7 @@ Describe 'Controller layout choice' {
         (Get-TpmBaselinePresets)['LearnedArcade'].Title | Should -Not -Match 'Xbox'
         @(Test-TpmBaseline -Baseline (New-TpmBaseline -Preset 'LearnedArcade')).Count | Should -Be 0
         $summary = (Get-TpmBaselineSummaryLines -Baseline (New-TpmBaseline -Preset 'LearnedArcade')) -join ' '
-        $summary | Should -Match 'as they are'
-        $summary | Should -Not -Match 'switched to its XInput mode'
+        $summary | Should -Match 'does not change your game controls or switch them to XInput'
     }
 
     It 'the layout list mentions XInput mode for an arcade stick only when a gamepad is found' {

@@ -515,7 +515,7 @@ Keep the original game files and ZIPs. Never delete leftover marker files just t
 
    You will see: the next question, without a repair.
 
-   If you choose Y and some games still cannot be matched to a game folder, you see a list of them with the choices Fix (F), Remove (R), Skip (S), Ignore (I) and Details (D). Plain Enter skips them all and changes nothing. Remove takes a game out of TeknoParrot after a safety backup and never deletes your game files. See "Game Repair" in the README.
+   If you choose Y and some games still need help, you see `[F] Fix`, `[R] Remove`, `[S] Skip`, `[I] Ignore`, and `[D] Details`. The first four work on one, some, or all games. Details shows the whole report. Press Enter to pick Skip, then Enter again to skip all for this run. Remove makes a safety backup first and never deletes game files. See "Game Repair" in the README.
 
    Next: answer the thumbnails question.
 

@@ -70,9 +70,9 @@ Describe 'RC95 lane B #467: the AutoSync staging difference names the first diff
 Describe 'RC95 lane B #507: every option for an unresolved game keeps the game files' {
     BeforeAll {
         $script:proofBGames = Join-Path $TestDrive 'Games'
-        $script:proofBProfiles = Join-Path $TestDrive 'UserProfiles'
+        $script:proofBProfiles = Join-Path $TestDrive 'Profiles'
         [void][System.IO.Directory]::CreateDirectory($script:proofBProfiles)
-        $script:proofBRow = [pscustomobject]@{ Code = 'ProofGame'; Status = 'not-found'; PreviousPath = 'G:\Old\Proof Game (1.00)[TP]\proof.exe'; Reason = 'matching executable was not found'; CandidatePaths = @() }
+        $script:proofBRow = [pscustomobject]@{ Code = 'ProofGame'; Status = 'not-found'; PreviousPath = (Join-Path $TestDrive 'Old\Proof Game (1.00)[TP]\proof.exe'); Reason = 'Game file was not found in the folder searched'; CandidatePaths = @() }
     }
     BeforeEach {
         $script:proofBSaid = New-Object System.Collections.Generic.List[string]
@@ -91,6 +91,51 @@ Describe 'RC95 lane B #507: every option for an unresolved game keeps the game f
         @($result.Skipped) | Should -Be @('ProofGame')
         @($result.Fixed).Count | Should -Be 0
         Test-Path -LiteralPath $script:proofBGameFile | Should -BeTrue
+    }
+
+    It 'labels every choice, shows the rejected version, and skips all only after two blank answers' {
+        $old = Join-Path $TestDrive 'Old'
+        $wrongFolder = [IO.Path]::GetDirectoryName((New-ProofBFile 'Sky Sprint (3.04)[TP]\bin\sprint.exe'))
+        $profiles = @(
+            @{ Code = 'SkySprint'; OldPath = (Join-Path $old 'Sky Sprint (1.02)[TP]\bin\sprint.exe'); File = 'sprint.exe' }
+            @{ Code = 'MazeRun'; OldPath = (Join-Path $old 'Maze Run (2.00)[TP]\maze.exe'); File = 'maze.exe' }
+        )
+        foreach ($entry in $profiles) {
+            $xml = '<GameProfile><GamePath>{0}</GamePath><ExecutableName>{1}</ExecutableName></GameProfile>' -f $entry.OldPath, $entry.File
+            [IO.File]::WriteAllText((Join-Path $script:proofBProfiles ($entry.Code + '.xml')), $xml)
+        }
+        $reports = @((Repair-GamePaths -UserProfilesDir $script:proofBProfiles -InstallFolder $script:proofBGames -ProfileIndex @{} -DryRun:$true).Reports)
+        [void](Write-TpmRepairOutcomeSummary -Reports $reports)
+        $summary = $script:proofBSaid -join "`n"
+        $summary | Should -Match 'Wrong version found.*SkySprint'
+        $summary | Should -Match 'Game file was not found.*MazeRun'
+
+        $script:proofBReplies = [System.Collections.Generic.Queue[string]]::new()
+        foreach ($reply in 'D', '', '') { $script:proofBReplies.Enqueue($reply) }
+        Mock Read-Host {
+            if ($script:proofBReplies.Count -eq 0) { throw 'Unexpected repair prompt.' }
+            $script:proofBReplies.Dequeue()
+        }
+        $blocks = @(Get-TpmRepairDetailBlocks -Reports $reports -InstallFolder $script:proofBGames)
+        $result = Invoke-TpmUnresolvedGameOptions -Reports $reports -UserProfilesDir $script:proofBProfiles -GamesInstallFolder $script:proofBGames -DetailBlocks $blocks -Interactive
+        @($result.Skipped | Sort-Object) | Should -Be @('MazeRun', 'SkySprint')
+        $screen = $script:proofBSaid -join "`n"
+        $screen | Should -Match '(?m)^\[F\] Fix: .+ \(one, some, or all\)\.$'
+        $screen | Should -Match '(?m)^\[R\] Remove: .+ \(one, some, or all\)\.$'
+        $screen | Should -Match '(?m)^\[S\] Skip: .+ \(one, some, or all\)\.$'
+        $screen | Should -Match '(?m)^\[I\] Ignore: .+ \(one, some, or all\)\.$'
+        $screen | Should -Match '(?m)^\[D\] Details: See all repair results\.$'
+        $screen | Should -Match '(?m)^Expected version: 1\.02$'
+        # The screen hides the user's profile folder as <user>, so check the found version and the game's own folder name.
+        $screen | Should -Match ('(?m)^Found version: 3\.04; folder: .*' + [regex]::Escape('Sky Sprint (3.04)[TP]\bin') + '$')
+        $screen | Should -Match 'Old saved path:'
+        $screen | Should -Match 'Game file found: yes\. Right version: no\. Ready: no\.'
+        $screen | Should -Match 'Game file found: no\. Right version: unknown\. Ready: no\.'
+        $followUp = New-TpmActionRequiredReportText -NotFound $reports -RunId 'test'
+        $sections = $followUp -split 'WRONG GAME VERSION FOUND'
+        $sections[0] | Should -Match '(?s)EXTRACT THESE GAMES FIRST.*\bMazeRun\b'
+        $sections[0] | Should -Not -Match '\bSkySprint\b'
+        $sections[1] | Should -Match '(?s)Find the right version.*\bSkySprint\b'
     }
 
     It 'ignore: adds the game to the Ignore list and keeps its files' {

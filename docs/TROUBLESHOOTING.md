@@ -707,9 +707,9 @@ Expected result: the line says `OK`, or only the games that cannot be played yet
 
 ## A game is not found or points to the wrong place
 
-Symptom: a game will not start, or TeknoParrot Manager says it cannot find a game. This often happens after you move your games to a new folder or drive. In Library Health Check you may see `Left unchanged, not pointed anywhere (N games):` or `N games could not be matched to a game folder:`.
+Symptom: a game will not start, or TeknoParrot Manager says it cannot find a game. This often happens after you move your games to a new folder or drive.
 
-Cause: the game's saved path is empty, or it points to a file that is no longer there. TeknoParrot Manager looks for the same game and the same version in the new place. It saves a path only when exactly one file clearly fits. It never points a game at a different game or a different version, even if the program file has the same name. It also never points two games at one folder, unless they are a known twin pair (a TeknoChi game and its older matching game). A typical reason is `this version of the game is not on this drive (a different version of the game is; TeknoParrot Manager will not point this game at it)`.
+Cause: the game's saved path is empty, or it points to a file that is no longer there. TeknoParrot Manager looks for the same game and version in the new place. It saves a path only when exactly one file clearly fits. It never points a game at a different game or version, or points two games at one folder unless they are a known twin pair (a TeknoChi game and its older matching game).
 
 Fix:
 
@@ -729,13 +729,13 @@ Fix:
 
    You will see: `Repair result:` with how many games were repaired and how many still need you, and a `Safety backup:` line with the backup folder.
 
-   Next: if some games are still listed, go to step 4.
+   Next: if repair could not find the game file, check the folder it searched. If TPM found a file from the wrong version's folder, find the version your game needs.
 
-4. For games that still could not be matched, read the list. Each game shows its reason and a status line such as `Registered: yes. Game file found: no. Right version: unknown. Ready: no.` Press **D** for Details to see the old saved path and the files that were checked.
+4. After registration, if you said Y to path repair, read the list of games TPM could not fix. A wrong-version row shows the expected version, the version it found, and the folder where it found the file.
 
-   You will see: `Fix`, `Remove`, `Skip`, `Ignore` and `Details`.
+   You will see: `[F] Fix`, `[R] Remove`, `[S] Skip`, `[I] Ignore`, and `[D] Details`, one choice per line. Details shows the whole report.
 
-   Next: type **F**, **R**, **S**, **I** or **D** and press **Enter**. Then answer "Which games?" with **A** for all, or numbers like `1,3` or `2-4`.
+   Next: for Fix, Remove, Skip, or Ignore, pick one or more games by number, or type **A** for all. Press Enter at the menu to pick Skip, then Enter again to skip all for this run.
 
 5. Choose what fits each game:
 

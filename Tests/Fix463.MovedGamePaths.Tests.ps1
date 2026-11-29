@@ -105,7 +105,7 @@ Describe 'Moved library: the old saved path helps find the game (issue 463)' {
 
         $reports = @(Get-F463Plan)
         $reports[0].Status | Should -BeExactly 'not-found'
-        $reports[0].Reason | Should -Match 'different version'
+        $reports[0].Reason | Should -Match 'Wrong version found|different version'
     }
 
     It 'does not replace a missing game ZIP with its partner ZIP' {
