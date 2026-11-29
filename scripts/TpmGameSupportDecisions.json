@@ -135,16 +135,17 @@
     },
     "TeknoParrot": {
       "Profiles": 324,
-      "guided": 127,
-      "needs-own-archive": 35,
+      "guided": 126,
+      "needs-own-archive": 32,
       "not-supported": 3,
       "register-only": 79,
-      "tpm-applies-patch": 53,
+      "tpm-applies-patch": 57,
       "tpm-warns": 27
     },
     "Unspecified": {
       "Profiles": 8,
-      "not-supported": 8
+      "not-supported": 6,
+      "register-only": 2
     },
     "cxbxr": {
       "Profiles": 14,
@@ -280,15 +281,17 @@
       "Profile": "AfterDark",
       "Game": "After Dark",
       "Loader": "TeknoParrot",
-      "Disposition": "needs-own-archive",
+      "Disposition": "tpm-applies-patch",
       "Also": [
+        "needs-own-archive",
         "guided"
       ],
       "Signals": [
+        "recipe",
         "supp_archives",
         "notes"
       ],
-      "Reason": "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+      "Reason": "A reviewed patch is in the required patch catalog (1 recipe); TPM applies it only on an exact match, with a backup and a receipt."
     },
     {
       "Profile": "AfterDark2",
@@ -517,9 +520,7 @@
       "Loader": "Unspecified",
       "Disposition": "register-only",
       "Also": [],
-      "Signals": [
-        "supp_archives",
-        "linked_profile"], "Reason": "Registered through TeknoParrot profile batlgr3. The player supplies the game files the guide names."
+      "Signals": [], "Reason": "Registered through TeknoParrot profile batlgr3. The player supplies the game files the guide names."
     },
     {
       "Profile": "batlgr3t",
@@ -3775,40 +3776,47 @@
       "Profile": "MKDX",
       "Game": "Mario Kart: Arcade GP DX",
       "Loader": "TeknoParrot",
-      "Disposition": "needs-own-archive",
+      "Disposition": "tpm-applies-patch",
       "Also": [
+        "needs-own-archive",
         "guided"
       ],
       "Signals": [
+        "recipe",
         "supp_archives",
         "notes"
       ],
-      "Reason": "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+      "Reason": "A reviewed patch is in the required patch catalog (1 recipe); TPM applies it only on an exact match, with a backup and a receipt."
     },
     {
       "Profile": "MKDX118",
       "Game": "Mario Kart: Arcade GP DX 1.18",
       "Loader": "TeknoParrot",
-      "Disposition": "needs-own-archive",
+      "Disposition": "tpm-applies-patch",
       "Also": [
+        "needs-own-archive",
         "guided"
       ],
       "Signals": [
+        "recipe",
         "supp_archives",
         "notes"
       ],
-      "Reason": "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+      "Reason": "A reviewed patch is in the required patch catalog (1 recipe); TPM applies it only on an exact match, with a backup and a receipt."
     },
     {
       "Profile": "MKDXUSA",
       "Game": "Mario Kart DX USA",
       "Loader": "TeknoParrot",
-      "Disposition": "guided",
-      "Also": [],
+      "Disposition": "tpm-applies-patch",
+      "Also": [
+        "guided"
+      ],
       "Signals": [
+        "recipe",
         "notes"
       ],
-      "Reason": "TPM's shipped profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "A reviewed patch is in the required patch catalog (1 recipe); TPM applies it only on an exact match, with a backup and a receipt."
     },
     {
       "Profile": "MKDXUSA106",
@@ -3822,7 +3830,7 @@
         "recipe",
         "notes"
       ],
-      "Reason": "A reviewed patch is in the required patch catalog (1 recipe); TPM applies it only on an exact match, with a backup and a receipt."
+      "Reason": "A reviewed patch is in the required patch catalog (2 recipes); TPM applies it only on an exact match, with a backup and a receipt."
     },
     {
       "Profile": "MotoGP",
@@ -7143,11 +7151,7 @@
       "Loader": "Unspecified",
       "Disposition": "register-only",
       "Also": [],
-      "Signals": [
-        "supp_archives",
-        "notes",
-        "setup_exe2",
-        "linked_profile"], "Reason": "Registered through TeknoParrot profile wg3dh. The player supplies the game files the guide names."
+      "Signals": [], "Reason": "Registered through TeknoParrot profile wg3dh. The player supplies the game files the guide names."
     },
     {
       "Profile": "WheelOfFortune",
