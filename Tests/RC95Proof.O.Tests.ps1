@@ -46,7 +46,7 @@ BeforeAll {
 Describe 'Bezel list leaves out ineligible games' {
     BeforeEach {
         $script:TpmValidatedGameList = $null
-        $script:profilesDir = Join-Path $TestDrive ('bezel-' + [guid]::NewGuid().ToString('N')) 'UserProfiles'
+        $script:profilesDir = Join-Path (Join-Path $TestDrive ('bezel-' + [guid]::NewGuid().ToString('N'))) 'UserProfiles'
         New-Item -ItemType Directory -Path $script:profilesDir -Force | Out-Null
         foreach ($code in 'ProofAlpha01', 'ProofBeta02', 'ProofGamma03') {
             Set-Content -LiteralPath (Join-Path $script:profilesDir ($code + '.xml')) -Value '<GameProfile><GamePath>C:\Synthetic\Game\game.exe</GamePath></GameProfile>' -Encoding utf8
@@ -71,7 +71,7 @@ Describe 'Bezel list leaves out ineligible games' {
 Describe 'Cursor-hide check leaves out ineligible games' {
     BeforeEach {
         $script:TpmValidatedGameList = $null
-        $script:profilesDir = Join-Path $TestDrive ('cursor-' + [guid]::NewGuid().ToString('N')) 'UserProfiles'
+        $script:profilesDir = Join-Path (Join-Path $TestDrive ('cursor-' + [guid]::NewGuid().ToString('N'))) 'UserProfiles'
         New-Item -ItemType Directory -Path $script:profilesDir -Force | Out-Null
         # Every file is a lightgun game with the cursor already hidden, so the result is NO_OP and lists the eligible games.
         $gun = '<GameProfile><GunGame>true</GunGame><ConfigValues><FieldInformation><FieldName>HideCursor</FieldName><FieldValue>1</FieldValue></FieldInformation></ConfigValues></GameProfile>'
