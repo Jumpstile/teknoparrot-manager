@@ -1,12 +1,12 @@
-# TeknoParrot Manager RC9.4 - Tester Guide
+# TeknoParrot Manager RC9.5 - Tester Guide
 
-Updated Nov 23, 2026
+Updated Nov 28, 2026
 
 Thank you for helping! You will try a program that sets up arcade games on a PC. We want to find out if every game starts and plays with no extra work.
 
 Follow the steps in order. Take your time. If you get stuck, stop and send a screenshot to the person who gave you this guide. If something goes wrong, your backup lets us fix it.
 
-**What is new in RC9.4?** This guide tests RC9.4. It keeps everything new in RC9.3: RC9.3 shows progress by size while a game unpacks, keeps each ZIP in its own folder, and lists the games that still need a database or controls. Tests 1 to 51 are the same as before, except Test 17 (the database choice for games like Golden Tee) and Test 43 (LaunchBox). **Tests 52 to 66 are new since RC8.4. If you only have a little time, do tests 52 to 66 first.**
+**What is new in RC9.5?** This guide tests RC9.5. It keeps everything new in RC9.4 and RC9.3: RC9.3 shows progress by size while a game unpacks, keeps each ZIP in its own folder, and lists the games that still need a database or controls. Tests 1 to 51 are the same as before, except Test 17 (the database choice for games like Golden Tee) and Test 43 (LaunchBox). **Tests 52 to 71 are new since RC8.4. If you only have a little time, do tests 52 to 71 first.**
 
 Words you will see:
 
@@ -23,7 +23,7 @@ Do all of these before you test. Tick each box when you are done.
 
 - [ ] Use a PC that has TeknoParrot and at least 3 games on it. Different kinds of games are best.
 - [ ] Make a backup. Find your TeknoParrot folder. Inside it is a folder named UserProfiles. Copy that folder and paste the copy on your desktop.
-- [ ] Get the file TeknoParrot.Manager.v1.0.RC9.4.zip from the person who sent you this guide, or from the release page: https://github.com/Jumpstile/teknoparrot-manager/releases. The release page shows a SHA-256 check value for the file. To see yours, open PowerShell and run: `Get-FileHash -Algorithm SHA256 "C:\path\to\the\zip"`. The two values must match. If they do not, download the file again.
+- [ ] Get the file TeknoParrot.Manager.v1.0.RC9.5.zip from the person who sent you this guide, or from the release page: https://github.com/Jumpstile/teknoparrot-manager/releases. The release page shows a SHA-256 check value for the file. To see yours, open PowerShell and run: `Get-FileHash -Algorithm SHA256 "C:\path\to\the\zip"`. The two values must match. If they do not, download the file again.
 - [ ] Right-click the zip file and choose Extract All. Pick a NEW empty folder. Do not pick an old folder.
 - [ ] Learn how to take a screenshot: press the Windows key + Shift + S.
 
@@ -185,8 +185,8 @@ Tests 9 to 28 try the rest of the program. Do the ones that fit your games and y
 
 ### Test 21: Move up from an older version (RC7 or RC8)
 
-1. Do this only if you used RC7 or RC8 before. Do not delete the old folder. (If you use RC8.1, RC8.2, RC8.3, RC8.4, RC9, RC9.1, RC9.2 or RC9.3, do Test 29 instead.)
-2. Extract the RC9.4 zip into a NEW empty folder.
+1. Do this only if you used RC7 or RC8 before. Do not delete the old folder. (If you use RC8.1, RC8.2, RC8.3, RC8.4, RC9, RC9.1, RC9.2, RC9.3 or RC9.4, do Test 29 instead.)
+2. Extract the RC9.5 zip into a NEW empty folder.
 3. Start TeknoParrot Manager from the new folder. Answer the first questions the same way you did before.
 4. At the main menu, type 14 and press Enter (Library health check).
 5. You passed if your games and settings are all still there and the health check ends in plain words with no failure.
@@ -244,11 +244,11 @@ These tests try the fixes made in RC8.2.
 
 ### Test 29: Update from RC8.1, RC8.2, RC8.3, RC8.4 or RC9 (menu 16)
 
-1. Do this only if you use RC8.1, RC8.2, RC8.3, RC8.4, RC9, RC9.1, RC9.2 or RC9.3 and RC9.4 is on the release page. Do not delete anything first.
+1. Do this only if you use RC8.1, RC8.2, RC8.3, RC8.4, RC9, RC9.1, RC9.2, RC9.3 or RC9.4 and RC9.5 is on the release page. Do not delete anything first.
 2. In your old version, at the main menu, type 16 and press Enter (Check for Updates).
 3. It should tell you a newer version is ready. It must ASK before it installs. Say yes.
 4. Wait until it says it is done. Close the program and start it again yourself.
-5. You passed if the title at the top now says v1.0 RC9.4, and your games and settings are all still there. Write down any message that did not make sense.
+5. You passed if the title at the top now says v1.0 RC9.5, and your games and settings are all still there. Write down any message that did not make sense.
 
 ### Test 30: Preview before setting up controls
 
@@ -417,7 +417,7 @@ These tests try the new parts of RC8.4. Do them first if you are short on time.
 2. Find the lines "ReShade installed" and "BepInEx installed".
 3. You passed if a game whose profile says it needs BepInEx, and does not have it, is listed under "Games that need BepInEx and do not have it set up". ReShade is your choice for each game, so it must not be flagged.
 
-## New in RC9: tests 52 to 66
+## New in RC9: tests 52 to 71
 
 These tests try the new parts of RC9. Do them first if you are short on time.
 
@@ -518,7 +518,7 @@ These tests try the new parts of RC9. Do them first if you are short on time.
 
 ### Test 65: Update screen at start (one Y)
 
-1. Do this only on a PC that still runs an older version while RC9.4 is on the release page. Skip this test if not.
+1. Do this only on a PC that still runs an older version while RC9.5 is on the release page. Skip this test if not.
 2. Start TPM. You passed if the Update Available screen shows before the "use saved settings?" question, with the choices Y = Update now, N = Remind me later and V = View release notes.
 3. Press V, read the notes, then choose again. Press Y. You passed if the update starts right away and it does not ask a second Y/N question.
 
@@ -530,6 +530,50 @@ These tests try the new parts of RC9. Do them first if you are short on time.
 4. Open TeknoParrot. You passed if After Burner Climax shows both its Lindbergh profile and its ElfLdr2 profile. If the ElfLdr2 one is missing, open the log and look for "was left alone because none of its game files is in folder".
 5. If you have a folder for a game that TeknoParrot has no profile for (a Sega Rally 3 track mod), you passed if it is listed as "not in TeknoParrot".
 
+### Test 67: Dragon Dance (2011, NESiCAxLive)
+
+1. Use this only if you have Dragon Dance in TeknoParrot. Skip this test if not. Close the game and TeknoParrot first.
+2. At the main menu, type 13 and press Enter (Required game patches). Pick Dragon Dance.
+3. Read the preview. It should say it fixes a few spots inside the game program, only if the program is the exact original version, and that a file named ddraw.dll (if you have one) is renamed, not deleted. If it says the program is a different version, write down the exact words and stop here. That is a correct "no", not a failure.
+4. Type Y. You passed this step if it says the patch was applied. If your game folder had a ddraw.dll, you should now see ddraw.dll.tpm-off in its place.
+5. Read the Game Notes for Dragon Dance. If your screen has no 640 x 480 setting (most 1440p and 4K screens), do the numbered NVIDIA steps it shows. AMD and Intel are untested: write down what you tried.
+6. Start the game from TeknoParrot. You passed if there is no small "malloc" window, no "Unable to initialize audio mixer" box, the game stays open for at least 2 minutes, and it runs full screen.
+7. Close the game. Start TeknoParrot Manager again, or open menu 13 and pick Dragon Dance. Then open the game folder, then the `font` folder. You passed if you can move the two files F5AJCFDK.TTF and F5AJCFR7.TTF (move them back after).
+8. At menu 13, pick Dragon Dance again and choose Undo. You passed if the game program and ddraw.dll are back exactly as before.
+
+### Test 68: The three ZR107 racing games (new Eggman list of Nov 28)
+
+1. Use this only if your Eggman collection list is dated Nov 28 2026 or newer and you have Jet Wave, Midnight Run Road Fighter 2 or Winding Heat. Skip this test if not.
+2. At the main menu, run AutoSync (or Register only) so it picks up those games. You can pick just these games with the only-these-games list.
+3. You passed if each game you have unpacked, was registered, and shows in the TeknoParrot game list as Jet Wave, Midnight Run: Road Fighter 2 or Winding Heat.
+4. If TeknoParrot Manager says your TeknoParrot is too old for these games (it has no ZR107 emulator), update TeknoParrot and run the step again. That message is a correct "no", not a failure. Write down the exact words.
+5. If you have the game files, start one game from TeknoParrot. Write down whether it started. A game that does not start is useful to report, but it is not a failure of the registration step.
+
+### Test 69: ReShade on a Linux-style game (ElfLdr2 or BudgieLoader)
+
+1. Use a Lindbergh game that runs through ElfLdr2 (for example House of the Dead 4 or Aliens Armageddon). Skip this test if you have none.
+2. At the main menu, type 6 and press Enter (ReShade setup). Pick that game.
+3. You passed if the screen says this game runs through BudgieLoader (a Linux-style game) and that TeknoParrot Manager does not set up ReShade for these games yet, and nothing is installed in the game folder.
+4. It failed if the screen says the game is "unsafe", says it could not tell whether the game is 32-bit or 64-bit, or if ReShade files appear in the game folder.
+
+### Test 70: Newly added games get registered
+
+1. Update TeknoParrot first, with its own updater. Write down its version number.
+2. Have at least 5 games from the newest Eggman list, unpacked or as ZIP files in your Game ZIP folder. Recently added games are best. Games that need a TeknoParrot subscription are fine to include.
+3. At the main menu, run AutoSync (menu 1) or Register only (menu 2). Do not use the only-these-games list. Let it finish.
+4. Read the registration screen. Write down how many games it says it registered and how many it skipped.
+5. Open TeknoParrot. You passed if every game that TeknoParrot Manager says it registered shows in the TeknoParrot game list, and every skipped game has a plain reason next to it (for example, that your TeknoParrot does not have that game yet, and that you should update TeknoParrot).
+6. It failed if a game you have is neither registered nor skipped with a reason, if a skip just says "no template" and does not say what to do, or if it blames a subscription.
+7. If it failed, send the support report, your TeknoParrot version, and the list of skipped games with their reasons.
+
+### Test 71: Undo a firmware install (PlayStation 3 style games)
+
+1. Use this only if TeknoParrot Manager installed PlayStation 3 firmware for you in Test 64. Skip this test if it did not.
+2. Open Restore from Backup from the main menu (the same place as Test 8). You should see six choices. Choice 6 is "Undo a firmware install".
+3. Type 6 and press Enter. You passed if the screen lists your firmware install and tells you how many files and about how many MB will be removed. Nothing is removed until you type YES.
+4. Type B to go back without removing anything. You passed if nothing changed.
+5. Only if you want to try the undo itself: do it again, type YES, then run Register only (menu 2). You passed if the screen then says the PlayStation 3 startup files are missing again and asks you once to install them. Run Test 64 again to put the firmware back.
+6. It failed if the screen removes anything before you type YES, if it removes anything other than the firmware folder TeknoParrot Manager made, or if it ends in an error.
 ## How to report a problem
 
 **Very important: the support report.** Every bug report needs a support report. Without it we often cannot find the cause. Make one every time something goes wrong. Never skip it.

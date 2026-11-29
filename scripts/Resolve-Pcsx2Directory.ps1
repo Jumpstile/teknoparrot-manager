@@ -27,7 +27,7 @@ function Resolve-Pcsx2Directory {
     $candidates = @('pcsx2x6', 'PCSX2x6', 'pcsx2', 'PCSX2')
     foreach ($candidate in $candidates) {
         $try = Join-Path $TeknoParrotRoot $candidate
-        if (Test-Path -LiteralPath $try) { return $try }
+        if (Test-Path -LiteralPath $try -PathType Container) { return $try }
     }
 
     return Get-ChildItem -LiteralPath $TeknoParrotRoot -Directory -ErrorAction SilentlyContinue |

@@ -1,0 +1,228 @@
+#Requires -Module Pester
+
+# RC9.5 lane B: proof for the AutoSync staging difference message (#467) and every option for an unresolved game (#507).
+# Synthetic folders under $TestDrive only. Prompts, the Ignore list, profile removal and the manual repair are mocked.
+# Each game folder is created and must still exist after the option runs: no option may delete game files.
+# What this CANNOT prove: a run on the tester's real library, or the real prompt screens.
+
+BeforeAll {
+    $scriptPath = Join-Path $PSScriptRoot '..\TeknoParrot-Manager.ps1'
+    $tokens = $null
+    $parseErrors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$tokens, [ref]$parseErrors)
+    if ($parseErrors.Count -gt 0) { throw 'RC95PROOF B bootstrap could not parse the production script.' }
+    $functions = @($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true))
+    $functionFile = Join-Path $TestDrive 'rc95proof-b-functions.ps1'
+    ($functions | ForEach-Object { $_.Extent.Text }) -join "`r`n`r`n" | Set-Content -LiteralPath $functionFile -Encoding utf8
+    Get-Module -Name TpmProgress -All | Remove-Module -Force -ErrorAction SilentlyContinue
+    . $functionFile
+    . (Join-Path $PSScriptRoot 'TpmExtractedScriptState.ps1')
+    $script:ActiveTpmWorkflowStatus = $null
+    $script:TpmWorkflowRendering = $false
+    function Write-Log { param([string]$msg) }
+    function Write-TpmCompactExtractionProgress { param([Parameter(ValueFromRemainingArguments)]$Rest) }
+
+    function New-ProofBFile {
+        param([string]$Relative)
+        $path = Join-Path $script:proofBGames $Relative
+        [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($path))
+        [System.IO.File]::WriteAllText($path, 'game')
+        return $path
+    }
+}
+
+Describe 'RC95 lane B #467: the AutoSync staging difference names the first difference' {
+    BeforeAll {
+        $script:entryA = [pscustomobject]@{ RelativePath = 'a.bin'; IsDirectory = $false; Length = [int64]3; Sha256 = 'AA' }
+        $script:inventory = [pscustomobject]@{ Entries = @($script:entryA) }
+        $script:manifest = { param($items) [pscustomobject]@{ Readable = $true; Exists = $true; IsDirectory = $true; Error = $null; Items = $items } }
+    }
+
+    It 'names an extra file that is not in the ZIP' {
+        $extra = [pscustomobject]@{ RelativePath = 'x.bin'; IsDirectory = $false; Length = [int64]1; Sha256 = 'XX' }
+        $difference = ''
+        (Test-TpmDirectoryAgainstZipInventory -Manifest (& $script:manifest @($script:entryA, $extra)) -Inventory $script:inventory -Difference ([ref]$difference)) | Should -BeFalse
+        $difference | Should -Be "the ZIP lists 1 items and the folder has 2; not in the ZIP: 'x.bin'"
+    }
+
+    It 'names a file whose size differs from the ZIP' {
+        $bigger = [pscustomobject]@{ RelativePath = 'a.bin'; IsDirectory = $false; Length = [int64]5; Sha256 = 'AA' }
+        $difference = ''
+        (Test-TpmDirectoryAgainstZipInventory -Manifest (& $script:manifest @($bigger)) -Inventory $script:inventory -Difference ([ref]$difference)) | Should -BeFalse
+        $difference | Should -Be "'a.bin' differs from the ZIP (3 bytes expected, 5 found)"
+    }
+
+    It 'names a file of the same size whose content differs' {
+        $changed = [pscustomobject]@{ RelativePath = 'a.bin'; IsDirectory = $false; Length = [int64]3; Sha256 = 'BB' }
+        $difference = ''
+        (Test-TpmDirectoryAgainstZipInventory -Manifest (& $script:manifest @($changed)) -Inventory $script:inventory -Difference ([ref]$difference)) | Should -BeFalse
+        $difference | Should -Be "'a.bin' differs from the ZIP (3 bytes expected, 3 found, same size but different content)"
+    }
+
+    It 'names a path that is a file in the ZIP but a folder on disk' {
+        $folder = [pscustomobject]@{ RelativePath = 'a.bin'; IsDirectory = $true; Length = [int64]0; Sha256 = '' }
+        $difference = ''
+        (Test-TpmDirectoryAgainstZipInventory -Manifest (& $script:manifest @($folder)) -Inventory $script:inventory -Difference ([ref]$difference)) | Should -BeFalse
+        $difference | Should -Be "file/folder mismatch: 'a.bin'"
+    }
+}
+
+Describe 'RC95 lane B #507: every option for an unresolved game keeps the game files' {
+    BeforeAll {
+        $script:proofBGames = Join-Path $TestDrive 'Games'
+        $script:proofBProfiles = Join-Path $TestDrive 'UserProfiles'
+        [void][System.IO.Directory]::CreateDirectory($script:proofBProfiles)
+        $script:proofBRow = [pscustomobject]@{ Code = 'ProofGame'; Status = 'not-found'; PreviousPath = 'G:\Old\Proof Game (1.00)[TP]\proof.exe'; Reason = 'matching executable was not found'; CandidatePaths = @() }
+    }
+    BeforeEach {
+        $script:proofBSaid = New-Object System.Collections.Generic.List[string]
+        $script:proofBGameFile = New-ProofBFile 'Proof Game (1.00)[TP]\proof.exe'
+        Mock Write-TpmText { $script:proofBSaid.Add([string]$Text) }
+        Mock Write-Host { }
+        Mock Write-Log { }
+    }
+
+    It 'skip: leaves the game out of this run and changes nothing' {
+        Mock Read-TpmChoice { 'S' }
+        Mock Read-HostSafe { '1' }
+        Mock Set-TpmIgnoredGames { throw 'skip must not touch the Ignore list' }
+        Mock Remove-TpmGameRegistrations { throw 'skip must not remove a registration' }
+        $result = Invoke-TpmUnresolvedGameOptions -Reports @($script:proofBRow) -UserProfilesDir $script:proofBProfiles -GamesInstallFolder $script:proofBGames -Interactive
+        @($result.Skipped) | Should -Be @('ProofGame')
+        @($result.Fixed).Count | Should -Be 0
+        Test-Path -LiteralPath $script:proofBGameFile | Should -BeTrue
+    }
+
+    It 'ignore: adds the game to the Ignore list and keeps its files' {
+        Mock Read-TpmChoice { 'I' }
+        Mock Read-HostSafe { '1' }
+        $script:proofBIgnored = @()
+        Mock Set-TpmIgnoredGames { $script:proofBIgnored = @($Codes) }
+        $result = Invoke-TpmUnresolvedGameOptions -Reports @($script:proofBRow) -UserProfilesDir $script:proofBProfiles -GamesInstallFolder $script:proofBGames -Interactive
+        $script:proofBIgnored | Should -Be @('ProofGame')
+        @($result.Ignored) | Should -Be @('ProofGame')
+        Test-Path -LiteralPath $script:proofBGameFile | Should -BeTrue
+    }
+
+    It 'fix: a game saved by hand is reported as fixed and keeps its files' {
+        Mock Read-TpmChoice { 'F' }
+        Mock Read-HostSafe { '1' }
+        Mock Invoke-LibraryHealthManualPathRepair { [pscustomobject]@{ ChangedItems = @('ProofGame'); FailedItems = @(); Backup = [pscustomobject]@{ RootPath = $null } } }
+        $result = Invoke-TpmUnresolvedGameOptions -Reports @($script:proofBRow) -UserProfilesDir $script:proofBProfiles -GamesInstallFolder $script:proofBGames -Interactive
+        @($result.Fixed) | Should -Be @('ProofGame')
+        Test-Path -LiteralPath $script:proofBGameFile | Should -BeTrue
+    }
+
+    It 'remove: takes the registration out and says no game file was touched' {
+        Mock Read-TpmChoice { 'R' }
+        Mock Read-HostSafe { '1' }
+        Mock Read-TpmYesNo { 'Y' }
+        Mock Remove-TpmGameRegistrations { [pscustomobject]@{ Removed = @('ProofGame'); Failed = @(); Backup = [pscustomobject]@{ Path = 'C:\Backup' } } }
+        $result = Invoke-TpmUnresolvedGameOptions -Reports @($script:proofBRow) -UserProfilesDir $script:proofBProfiles -GamesInstallFolder $script:proofBGames -Interactive
+        @($result.Removed) | Should -Be @('ProofGame')
+        ($script:proofBSaid -join "`n") | Should -Match 'No game file was touched'
+        Test-Path -LiteralPath $script:proofBGameFile | Should -BeTrue
+    }
+
+    It 'remove: a "no" answer removes nothing' {
+        $script:proofBChoices = @('R', 'S')
+        Mock Read-TpmChoice { $script:proofBChoices[0]; $script:proofBChoices = @($script:proofBChoices | Select-Object -Skip 1) }
+        Mock Read-HostSafe { '1' }
+        Mock Read-TpmYesNo { 'N' }
+        Mock Remove-TpmGameRegistrations { throw 'a no answer must not remove a registration' }
+        $result = Invoke-TpmUnresolvedGameOptions -Reports @($script:proofBRow) -UserProfilesDir $script:proofBProfiles -GamesInstallFolder $script:proofBGames -Interactive
+        @($result.Removed).Count | Should -Be 0
+        Test-Path -LiteralPath $script:proofBGameFile | Should -BeTrue
+    }
+}
+
+Describe 'RC95 lane B #495: all 19 TeknoChi profiles get the Chihiro prerequisite, and no TeknoChi folder is expected' {
+    BeforeAll {
+        $scriptPath = Join-Path $PSScriptRoot '..\TeknoParrot-Manager.ps1'
+        $source = [System.IO.File]::ReadAllText((Resolve-Path $scriptPath).Path)
+        $tokens = $null
+        $parseErrors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseInput($source, [ref]$tokens, [ref]$parseErrors)
+        if ($parseErrors.Count -gt 0) { throw 'RC95PROOF B #495 could not parse the production script.' }
+        $assignment = @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -eq '$EmulatorBiosRequirements' })
+        if ($assignment.Count -ne 1) { throw 'RC95PROOF B #495 expected exactly one production assignment of $EmulatorBiosRequirements.' }
+        $script:EmulatorBiosRequirements = & ([scriptblock]::Create($assignment[0].Right.Extent.Text))
+        $script:RawThrillsPathLimits = @{}
+        $script:FileVersionPins = @{}
+        $script:GpuIncompatibleGames = @{}
+        $script:ScriptVersion = 'test'
+        $script:tpRoot = $null
+        Add-Type -AssemblyName System.IO.Compression
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $script:proofRoot = Join-Path $TestDrive 'teknochi'
+        $script:proofProfiles = Join-Path $script:proofRoot 'UserProfiles'
+        [void][System.IO.Directory]::CreateDirectory($script:proofProfiles)
+        # A real TeknoParrot install has the Chihiro emulator folder; without it the check correctly reports the emulator as missing.
+        [void][System.IO.Directory]::CreateDirectory((Join-Path $script:proofRoot 'cxbxr'))
+        $script:teknoCodes = 1..19 | ForEach-Object { 'ProofTeknoChi{0:D2}' -f $_ }
+        foreach ($code in $script:teknoCodes) {
+            $xml = '<?xml version="1.0" encoding="utf-8"?><GameProfile><GameName>{0}</GameName><GamePath></GamePath><EmulatorType>TeknoChi</EmulatorType><EmulationProfile>TeknoChi</EmulationProfile><ExecutableName>game.zip</ExecutableName><DevOnly>true</DevOnly></GameProfile>' -f $code
+            [System.IO.File]::WriteAllText((Join-Path $script:proofProfiles ($code + '.xml')), $xml)
+        }
+    }
+
+    It 'the production table gives TeknoChi the cxbxr startup-file row, not a folder of its own' {
+        $script:EmulatorBiosRequirements.ContainsKey('TeknoChi') | Should -BeTrue
+        $script:EmulatorBiosRequirements['TeknoChi'].SameAs | Should -BeExactly 'cxbxr'
+    }
+
+    It 'all 19 TeknoChi profiles are read as TeknoChi and none is marked unknown, missing an emulator or not available' {
+        $report = Get-TpmGameTypeReport -Profiles @(Get-ChildItem -LiteralPath $script:proofProfiles -Filter '*.xml') -TeknoParrotRoot $script:proofRoot
+        @(Get-ChildItem -LiteralPath $script:proofProfiles -Filter '*.xml').Count | Should -Be 19
+        @($report.Unknown).Count | Should -Be 0
+        @($report.EmulatorMissing).Count | Should -Be 0
+        @($report.NotAvailable).Count | Should -Be 0
+    }
+
+    It 'the startup-file check expects the cxbxr files for TeknoChi and never a TeknoChi folder' {
+        New-Item -ItemType Directory -Path (Join-Path $script:proofRoot 'cxbxr') -Force | Out-Null
+        $found = @(Get-TpmMissingPrerequisites -Profiles @(Get-ChildItem -LiteralPath $script:proofProfiles -Filter '*.xml') -TeknoParrotRoot $script:proofRoot)
+        $found.Count | Should -Be 1
+        $found[0].EmulatorType | Should -BeExactly 'TeknoChi'
+        $found[0].AffectedGames.Count | Should -Be 19
+        ($found[0].MissingFiles -join ',') | Should -Not -Match 'TeknoChi'
+        ($found[0].MissingFiles -join ',') | Should -Not -Match 'TeknoChi'
+    }
+}
+
+Describe 'RC95 lane B #510: a game on the Ignore list is absent from the list every later step uses' {
+    BeforeAll {
+        $script:proofEligRoot = Join-Path $TestDrive 'eligible'
+        $script:proofEligProfiles = Join-Path $script:proofEligRoot 'UserProfiles'
+        $script:proofEligGames = Join-Path $script:proofEligRoot 'Games'
+        [void][System.IO.Directory]::CreateDirectory($script:proofEligProfiles)
+        [void][System.IO.Directory]::CreateDirectory($script:proofEligGames)
+        $okFile = Join-Path $script:proofEligGames 'ok.exe'
+        $ignoredFile = Join-Path $script:proofEligGames 'ignored.exe'
+        [System.IO.File]::WriteAllText($okFile, 'game')
+        [System.IO.File]::WriteAllText($ignoredFile, 'game')
+        foreach ($pair in @(@('ProofOk', $okFile), @('ProofIgnored', $ignoredFile))) {
+            $xml = '<GameProfile><GamePath>{0}</GamePath><ExecutableName>game.exe</ExecutableName></GameProfile>' -f $pair[1]
+            [System.IO.File]::WriteAllText((Join-Path $script:proofEligProfiles ($pair[0] + '.xml')), $xml)
+        }
+    }
+    AfterEach { Clear-TpmValidatedGameList }
+
+    It 'a game on the Ignore list is left out and named as ignored; an ordinary game stays eligible' {
+        Mock Get-TpmIgnoredGames { @('ProofIgnored') }
+        Mock Get-TpmGameExactLabel { [string]$Code }
+        $list = Set-TpmValidatedGameList -UserProfilesDir $script:proofEligProfiles
+        @($list.Eligible) | Should -Be @('ProofOk')
+        $list.Excluded.ContainsKey('ProofIgnored') | Should -BeTrue
+        $list.Excluded['ProofIgnored'].Reason | Should -BeExactly 'ignored'
+    }
+
+    It 'a later step that filters by the validated list never sees the ignored game' {
+        Mock Get-TpmIgnoredGames { @('ProofIgnored') }
+        Mock Get-TpmGameExactLabel { [string]$Code }
+        [void](Set-TpmValidatedGameList -UserProfilesDir $script:proofEligProfiles)
+        $files = @(Get-ChildItem -LiteralPath $script:proofEligProfiles -Filter '*.xml')
+        $later = @(Select-TpmEligibleProfileFiles -Files $files | ForEach-Object BaseName)
+        $later | Should -Be @('ProofOk')
+    }
+}

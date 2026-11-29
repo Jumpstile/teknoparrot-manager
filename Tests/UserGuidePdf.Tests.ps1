@@ -39,3 +39,17 @@ Describe 'User guide PDF shipped in the release package' {
         @($leaks).Count | Should -Be 0
     }
 }
+
+Describe 'New-UserGuidePdf.ps1 Edge arguments' {
+    It 'wraps the profile folder, the PDF path and the page address in quotes so folders with spaces survive' {
+        $script = Join-Path $script:repoRoot 'scripts/New-UserGuidePdf.ps1'
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script, [ref]$null, [ref]$null)
+        $function = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-EdgePrintArguments' }, $true)
+        $function | Should -Not -BeNullOrEmpty
+        . ([scriptblock]::Create($function.Extent.Text))
+        $arguments = @(Get-EdgePrintArguments -ProfileDir 'C:\Users\Jane Doe\Temp\edge-profile' -PdfPath 'C:\Users\Jane Doe\Temp\guide.pdf' -PageUri 'file:///C:/Jane%20Doe/page.html')
+        $arguments | Should -Contain '--user-data-dir="C:\Users\Jane Doe\Temp\edge-profile"'
+        $arguments | Should -Contain '--print-to-pdf="C:\Users\Jane Doe\Temp\guide.pdf"'
+        $arguments | Should -Contain '"file:///C:/Jane%20Doe/page.html"'
+    }
+}

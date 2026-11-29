@@ -110,12 +110,12 @@ Describe 'Every game of the real profile and game lists registers (issues 389 an
         }
     }
 
-    It 'registers the ElfLdr2 profile the list names next to a retired Lindbergh profile, and no second profile for other games' {
+    It 'registers the second profile the list names next to the first profile' {
         (Get-F389Codes 'After Burner Climax') | Should -Contain 'abc'
         (Get-F389Codes 'After Burner Climax') | Should -Contain 'abcELF2'
         (Get-F389Codes '2SPICY') | Should -Contain '2SpicyElf2'
         (Get-F389Codes 'Virtua Fighter 5') | Should -Contain 'VF5BElf2'
-        (Get-F389Codes 'Raiden IV') | Should -Not -Contain 'RaidenIVNesica'
+        (Get-F389Codes 'Raiden IV') | Should -Contain 'RaidenIVNesica'
         (Get-F389Codes 'Rambo') | Should -Contain 'RamboElf2'
     }
 

@@ -2431,21 +2431,9 @@ Describe "Screenshot privacy disclosure and capture-scope safeguard (issue #151 
         $shot.CaptureScope | Should -Be 'FullDesktop'
     }
 
-    It "the Certification Scorecard Markdown discloses that ScreenCapture entries may include unrelated desktop content" {
-        $fake = New-FakeResults -Pcsx2Present $true -SmokeMode $false
-        $fake.EffectiveTeknoParrotRoot = 'C:\fake\TeknoParrot'
-        $fake.Checks += [pscustomobject]@{ Name = 'Unattended TPM used requested root'; Passed = $true; Details = 'fixture requested root binding passed' }
-        $fake.Checks += [pscustomobject]@{ Name = 'Unattended TPM config restoration'; Passed = $true; Details = 'fixture config restoration passed' }
-        $fake.Screenshots = @(
-            [pscustomobject]@{ Name = 'certification-suite-running'; Label = 'certification-suite-running'; Path = 'C:\fake\a.png'; Status = 'Captured'; EvidenceType = 'ScreenCapture'; CaptureScope = 'FullDesktop'; Details = 'captured' }
-        )
-
-        $result = New-CertificationScorecard -Results $fake
-
-        # The disclosure decision itself (whether at least one ScreenCapture
-        # entry exists) is exercised directly here, matching the harness's
-        # own real gating logic for printing the disclosure paragraph.
-        @($result.Screenshots | Where-Object { $_.EvidenceType -eq 'ScreenCapture' }).Count | Should -BeGreaterThan 0
+    It "the certification scorecard report text discloses that ScreenCapture entries may include unrelated desktop content" {
+        $rendererText = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\scripts\TPMCertification.Reports.psm1'))
+        $rendererText | Should -Match 'unrelated desktop content'
     }
 }
 

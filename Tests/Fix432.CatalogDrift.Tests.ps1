@@ -10,7 +10,8 @@ BeforeAll {
     . $script:driftScript
     $script:driftDecisions = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\scripts\TpmGameSupportDecisions.json')) | ConvertFrom-Json
     $script:driftIndex = Get-TpmCatalogDecisionIndex -Decisions $script:driftDecisions
-    $script:driftManifestPath = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot '..\contracts\snapshots') -Filter 'snapshot-manifest.json' -File -Recurse)[0].FullName
+    $script:driftPin = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\contracts\snapshots\CURRENT-SNAPSHOT-PIN.json')) | ConvertFrom-Json
+    $script:driftManifestPath = Join-Path $PSScriptRoot ('..\contracts\snapshots\' + $script:driftPin.SnapshotId + '\snapshot-manifest.json')
 }
 
 Describe 'Every TeknoParrot profile resolves to a decision' {
@@ -60,5 +61,18 @@ Describe 'Test-TpmCatalogDrift.ps1' {
         $LASTEXITCODE | Should -Be 1
         (Get-Content -LiteralPath $report -Raw) | Should -Match '## Needs a decision'
         (Get-Content -LiteralPath $report -Raw) | Should -Match 'BrandNewLoaderGame \| SomeLoaderFromTheFuture'
+    }
+}
+
+Describe 'Compare-TpmCatalogDrift with a pinned profile that no longer reads' {
+    It 'lists it under needs a decision, says it is not readable in the report, and does not call it changed' {
+        $manifest = [pscustomobject]@{ Files = @([pscustomobject]@{ Root = 'GameProfiles'; ProfileCode = 'PinnedBroken'; SemanticSha256 = ('A' * 64) }) }
+        $facts = @([pscustomobject]@{ Code = 'PinnedBroken'; EmulatorType = ''; SemanticSha256 = ''; Unreadable = 'Data at the root level is invalid.' })
+        $drift = Compare-TpmCatalogDrift -Facts $facts -Manifest $manifest -Index $script:driftIndex
+        @($drift.NeedsDecision).Count | Should -Be 1
+        $drift.NeedsDecision[0].Code | Should -BeExactly 'PinnedBroken'
+        @($drift.New).Count | Should -Be 0
+        @($drift.Changed).Count | Should -Be 0
+        (Get-TpmCatalogDriftReport -Drift $drift) | Should -Match 'PinnedBroken \| \(none\) \| not readable: Data at the root level is invalid\.'
     }
 }

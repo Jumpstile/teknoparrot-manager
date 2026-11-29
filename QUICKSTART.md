@@ -1,6 +1,6 @@
 # TeknoParrot Manager - Quick Start
 
-> This guide is for v1.0 RC9.4. Test one game after every run. AutoSync backs up UserProfiles before extraction; preview mode skips the backup. Release page: [v1.0 RC9.4](https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.4). [All releases](https://github.com/Jumpstile/teknoparrot-manager/releases).
+> This guide is for v1.0 RC9.5. Test one game after every run. AutoSync backs up UserProfiles before extraction; preview mode skips the backup. Release page of the latest published release: [v1.0 RC9.4](https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.4). [All releases](https://github.com/Jumpstile/teknoparrot-manager/releases).
 
 Full documentation: [User guide](docs/USER-GUIDE.md) (project home page: [README.md](README.md))
 
@@ -169,8 +169,7 @@ It compares the list with your installed game profiles and prints plain counts. 
 
    **First time:** you will see `Welcome to TeknoParrot Manager`. Press Enter to continue. It then looks for TeknoParrot by itself.
 
-   - If it finds one copy, you will see `Auto-detected TeknoParrot at:` and the path. Type Y to use it, or N to choose another.
-   - If it finds several copies, it lists them with numbers. Type the number of the one you want.
+   - It looks on every drive in your PC (not network drives) and shows each TeknoParrot it finds as a numbered row with the drive letter, the full path and the version. Type the number of the one you want, R to search again, B to type or browse for the folder, or Q to quit. Nothing is changed until you choose.
    - If it finds none, it asks `Type the path of your TeknoParrot folder, the one with TeknoParrotUi.exe in it, or Q to quit (or type B to browse)`. Type the folder, type B to browse, or type Q to quit. Nothing is changed if you quit.
    - If you close the browse window without choosing, the question comes back. If the folder is wrong, you see `That folder does not exist. Check the spelling, or type B to browse.` or `TeknoParrotUi.exe is not in that folder. Pick the folder that has TeknoParrotUi.exe in it.` and it asks again.
 
@@ -561,7 +560,7 @@ Next: after T, you will see `Next: You can undo this in ReShade > Undo ReShade c
 
 If your look is not a CRT look, or nothing can be turned off, you only see a notice: `TeknoParrot Manager keeps them as they are, so they stay on. A ReShade look can add another effect on top.` and the game name. Then it says `Press D for details, or Enter to continue` (one game) or `Press D at the next menu for details.` (several games).
 
-TeknoParrot Manager keeps the game's own settings unless you turn the CRT look off. It does this in interactive runs only. An unattended run always keeps TeknoParrot's setting.
+TeknoParrot Manager keeps the game's own settings unless you turn the CRT look off. It does this in interactive runs only. Unattended mode never sets up ReShade, so it never changes TeknoParrot's setting.
 
 ### Change your ReShade look
 
@@ -829,11 +828,11 @@ A successful patch does not prove the game is ready. Register the game, set up i
 
 **What this release contains**
 
-- RC9.4 has 120 exact recipes across 71 exact ProfileId/build/executable identities (54 game profiles).
+- This build has 136 exact recipes across 83 exact ProfileId/build/executable identities (66 game profiles).
 
 - The list started as the historical 13-entry baseline and the 58-entry PR #355 checkpoint, and has grown since.
 
-- Later additions include MaiMai GreeN `freeglut.dll` and `libcurl.dll`, Rabbids Hollywood `RabbidsHollywood_Operator.exe`, and Cross Raid 1.05 Ver A `rom/shader.farc`.
+- Later additions include MaiMai GreeN `freeglut.dll` and `libcurl.dll`, Rabbids Hollywood `RabbidsHollywood_Operator.exe`, Cross Raid 1.05 Ver A `rom/shader.farc`, and the Ghost Squad Evolution AMD and NVIDIA shader fixes.
 
 - The existing 58-entry checkpoint includes three Taisen Hot Gimmick 5 (2.04) restores.
 
@@ -845,7 +844,7 @@ A successful patch does not prove the game is ready. Register the game, set up i
 
 - The Rabbids utility is separate from the existing Assembly-CSharp and BepInEx operator-plugin recipes. TeknoParrot Manager does not execute it or edit registry or `.conf` state.
 
-- One hundred eight `CreateFile` operations create only absent targets. Twelve `ReplaceFile` operations require the exact known before-state.
+- 108 `CreateFile` operations create only absent targets. 152 `ReplaceFile` operations require the exact known before-state.
 
 - Exact-after files are skipped. Other states are refused.
 
@@ -1294,7 +1293,7 @@ The pictures come from TeknoParrotUIThumbnails on GitHub. Missing games are skip
 
 Files already present are never overwritten.
 
-**Finding a game's profile code:** after any run, open `TeknoParrot-Manager-controls.txt` in `<TeknoParrotRoot>\TeknoParrotManager\Reports\`. Every registered game is listed with its exact profile code.
+**Finding a game's profile code:** after every real run (not a preview), open `TeknoParrot-Manager-controls.txt` in `<TeknoParrotRoot>\TeknoParrotManager\Reports\`. Every registered game is listed with its exact profile code.
 
 ### More detail
 
@@ -1308,7 +1307,7 @@ Files already present are never overwritten.
 **To put back an older saved copy:**
 
 1. At the main menu, choose **mode 15 -- Restore backup**.
-   You will see: the "Restore from Backup" screen with five choices, numbered 1 to 5, plus B to go back. Pressing only Enter also goes back to the main menu.
+   You will see: the "Restore from Backup" screen with six choices, numbered 1 to 6, plus B to go back. Pressing only Enter also goes back to the main menu.
 
 2. Pick which kind to restore:
    - **1) TeknoParrot UserProfiles backup**
@@ -1317,6 +1316,7 @@ Files already present are never overwritten.
    - **4) Reset and Restore** -- put back one game or all games from a restore point saved when TeknoParrot Manager started
    - **5) Rebuild one game from its ZIP** -- put one game folder back to exactly what its ZIP holds. It needs the game's ZIP in your ZIP folder, shows a preview, and asks for `YES`. Your old folder is not deleted: it is kept in `TPM-old-game-folders` beside your games folder. The same menu can put it back or delete it.
      In that same menu, **4) Rebuild several games from their ZIPs** does the same for the games you pick. Each game is checked first and skipped with a reason if it is running or has no ZIP or more than one ZIP. You type `YES` and then `REBUILD`. One failure does not stop the others, and every old folder is kept.
+   - **6) Undo a firmware install** -- remove the firmware folder that TeknoParrot Manager installed for an emulator. You see how many files and about how many MB will be removed, and type `YES`. Nothing else is touched.
 
 3. Pick the backup you want by its number.
    You will see: the list of backups, **newest first**.

@@ -283,7 +283,7 @@ $ReleaseCandidateLabel = "RC7"
 
     It '[UVO-08] reads the current manager identity from source without executing it' {
         $managerScriptPath = Join-Path $PSScriptRoot '..\TeknoParrot-Manager.ps1'
-        Get-TpmLocalVersion -Path $managerScriptPath | Should -Be '1.0-RC9.4'
+        Get-TpmLocalVersion -Path $managerScriptPath | Should -Be '1.0-RC9.5'
     }
 
     It 'throws when the file does not exist' {
@@ -449,7 +449,26 @@ Describe 'New-TpmUpdateBackup' {
     }
 
     It 'throws if the backup file cannot be verified after copy' {
-        { New-TpmUpdateBackup -Path (Join-Path ([System.IO.Path]::GetTempPath()) 'does-not-exist.ps1') } | Should -Throw
+        $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("tpm-backup-" + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
+        $scriptPath = Join-Path $tempDir 'TeknoParrot-Manager.ps1'
+        Set-Content -LiteralPath $scriptPath -Value '$ScriptVersion = "0.99.38"' -Encoding ascii
+        try {
+            # The copy really happens; only the read-back of the backup reports a different hash.
+            InModuleScope TpmAutoUpdate.Core -Parameters @{ ScriptPath = $scriptPath } {
+                param($ScriptPath)
+                # The source file is hashed for real; only the read-back of the backup copy reports a different hash.
+                Mock Get-FileHash { [pscustomobject]@{ Hash = (([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($LiteralPath)))) -replace '-', '') } }
+                Mock Get-FileHash { [pscustomobject]@{ Hash = ('0' * 64) } } -ParameterFilter { $LiteralPath -like '*UpdateBackups*' }
+                { New-TpmUpdateBackup -Path $ScriptPath } | Should -Throw '*Backup verification failed*'
+            }
+        } finally {
+            Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    It 'throws when the file to back up does not exist' {
+        { New-TpmUpdateBackup -Path (Join-Path ([System.IO.Path]::GetTempPath()) 'does-not-exist.ps1') } | Should -Throw '*source file not found*'
     }
 }
 
@@ -951,4 +970,56 @@ $ReleaseCandidateLabel = "RC8"
         }
     }
 
+}
+
+Describe 'Invoke-TpmDownload partial-file folder' {
+    It 'puts the partial file in the temp folder when the temp folder can be written to' {
+        $tempFolder = Join-Path $TestDrive 'temp-ok'
+        New-Item -ItemType Directory -Path $tempFolder -Force | Out-Null
+        $savedTemp = $env:TEMP
+        try {
+            $env:TEMP = $tempFolder
+            InModuleScope TpmAutoUpdate.Core -Parameters @{ SaveFolder = (Join-Path $TestDrive 'save-ok') } {
+                param($SaveFolder)
+                Mock Test-TpmDownloadBitsAvailable { $false }
+                Mock Start-Sleep {}
+                Mock Invoke-TpmDownloadHttpClient {
+                    $script:partialFolder = Split-Path -Parent $TempPath
+                    Set-Content -LiteralPath $TempPath -Value 'zip content' -NoNewline
+                }
+                Invoke-TpmDownload -DownloadUrl 'https://example.com/file.zip' -DestinationPath (Join-Path $SaveFolder 'file.zip') | Should -BeTrue
+                $script:partialFolder | Should -BeExactly $env:TEMP
+            }
+            @(Get-ChildItem -LiteralPath $tempFolder -Force).Count | Should -Be 0
+        } finally {
+            $env:TEMP = $savedTemp
+        }
+    }
+
+    It 'puts the partial file next to the destination when the temp folder exists but refuses writes' {
+        $tempFolder = Join-Path $TestDrive 'temp-locked'
+        New-Item -ItemType Directory -Path $tempFolder -Force | Out-Null
+        $sid = '*' + [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $savedTemp = $env:TEMP
+        try {
+            $null = & icacls.exe $tempFolder /deny "${sid}:(WD,AD)"
+            $LASTEXITCODE | Should -Be 0
+            $env:TEMP = $tempFolder
+            $saveFolder = Join-Path $TestDrive 'save-locked'
+            InModuleScope TpmAutoUpdate.Core -Parameters @{ SaveFolder = $saveFolder } {
+                param($SaveFolder)
+                Mock Test-TpmDownloadBitsAvailable { $false }
+                Mock Start-Sleep {}
+                Mock Invoke-TpmDownloadHttpClient {
+                    $script:partialFolder = Split-Path -Parent $TempPath
+                    Set-Content -LiteralPath $TempPath -Value 'zip content' -NoNewline
+                }
+                Invoke-TpmDownload -DownloadUrl 'https://example.com/file.zip' -DestinationPath (Join-Path $SaveFolder 'file.zip') | Should -BeTrue
+                $script:partialFolder | Should -BeExactly $SaveFolder
+            }
+        } finally {
+            $env:TEMP = $savedTemp
+            $null = & icacls.exe $tempFolder /remove:d $sid
+        }
+    }
 }

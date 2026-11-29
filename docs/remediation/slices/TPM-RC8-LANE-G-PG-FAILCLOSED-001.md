@@ -1,5 +1,7 @@
 # TPM Remediation Slice Contract
 
+> **PARTLY SUPERSEDED (FIX95, owner rule R4).** The automatic reset sequence named in this contract (stop, trust line, `ALTER ROLE`, restore, restart, verify) was removed from the product; reset now refuses and changes nothing. Read this contract only for the history and for the fail-closed rule on the authentication policy restore. See `TPM-POSTGRES-RESET-TRANSPORT-001.md`.
+
 ## 1. Slice name
 
 - Name: PostgreSQL recovery must fail closed when the authentication policy restore fails

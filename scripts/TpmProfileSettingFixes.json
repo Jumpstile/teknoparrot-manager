@@ -1,8 +1,14 @@
 {
   "Schema": 1,
+  "Source": "Eggman TeknoParrot guide data, snapshot 2026-11-28. Each row carries the guide sentence it comes from in Source.",
   "Entries": [
-    { "ProfileId": "D1GP", "GameName": "D1GP Arcade", "Category": "General", "Field": "UseD3DWrapper", "From": "0", "To": "1" },
-    { "ProfileId": "KODrive", "GameName": "K.O. Drive (Prototype)", "Category": "General", "Field": "DongleRegion", "From": "CHINA", "To": "JAPAN" },
-    { "ProfileId": "WinningEleven08", "GameName": "Winning Eleven 08", "Category": "General", "Field": "FpsLimitEnable", "From": "0", "To": "1" }
+    { "ProfileId": "D1GP", "GameName": "D1GP Arcade", "Category": "General", "Field": "UseD3DWrapper", "From": "0", "To": "1", "Source": "requires \"UseD3DWrapper\" to be set, otherwise can crash in non-windowed mode" },
+    { "ProfileId": "KODrive", "GameName": "K.O. Drive (Prototype)", "Category": "General", "Field": "DongleRegion", "From": "CHINA", "To": "JAPAN", "Source": "game must have the DongleRegion and PcbRegion set to JAPAN" },
+    { "ProfileId": "WinningEleven08", "GameName": "Winning Eleven 08", "Category": "General", "Field": "FpsLimitEnable", "From": "0", "To": "1", "Source": "General - FpsLimitEnable: ENABLED" },
+    { "ProfileId": "Akuma", "GameName": "Akuma", "Category": "General", "Field": "HideCursor", "From": "0", "To": "1", "Source": "setup game using RawInput, HideCursor, FpsLimitEnable (60), Crosshair Enable, Bezel Enable." },
+    { "ProfileId": "Akuma", "GameName": "Akuma", "Category": "General", "Field": "FpsLimitEnable", "From": "0", "To": "1", "Source": "setup game using RawInput, HideCursor, FpsLimitEnable (60), Crosshair Enable, Bezel Enable." },
+    { "ProfileId": "LGJ", "GameName": "Let's Go Jungle: Lost on the Island of Spice", "Category": "General", "Field": "HideCursor", "From": "0", "To": "1", "Source": "General - HideCursor" },
+    { "ProfileId": "ElevatorActionInvasion", "GameName": "Elevator Action Invasion", "Category": "General", "Field": "HideCursor", "From": "0", "To": "1", "Source": "best experience, check the following boxes: General - HideCursor" },
+    { "ProfileId": "Primevil", "GameName": "Primeval Hunt", "Category": "General", "Field": "HideCursor", "From": "0", "To": "1", "Source": "General - HideCursor ENABLED" }
   ]
 }
