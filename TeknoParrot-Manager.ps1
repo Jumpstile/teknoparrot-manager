@@ -20207,7 +20207,7 @@ function Invoke-DgVoodoo2Setup {
     }
     $scanDrives = @(Get-TpmBepInExDriveLetters -Records @($skipDetails | Where-Object { [string]$_.ReasonCode -eq 'DEVICE_UNAVAILABLE' }))
     if ($scanDrives.Count -gt 0) { Write-Host ("  Drive not connected: {0}. {1}" -f ($scanDrives -join ', '), (Get-TpmDriveSkipNext)) -ForegroundColor Yellow }
-    if ($scanPathReasons.ContainsKey('GAME_PATH_MISSING')) { Write-Host '  Some saved game files were not found. Choose 14 (Library health check) in the main menu to repair them.' -ForegroundColor Yellow }
+    if ($scanPathReasons.ContainsKey('GAME_PATH_MISSING')) { Write-TpmText -Text 'Some saved game files were not found. Choose 14 (Library health check) in the main menu to repair them.' -Color Yellow }
 
     $scanLeftOut = [int](($scanPathReasons.Values | Measure-Object -Sum).Sum) + $noSavedPath
     if ($noSavedPath -gt 0) {
@@ -20277,7 +20277,7 @@ function Invoke-DgVoodoo2Setup {
 
     # FIX110 (S-9): before the user chooses games, say what setup does to files that already exist.
     Write-Host ""
-    Write-Host "  Setup adds the DLL files a game folder is missing. It also adds the dgVoodoo.conf that came with the dgVoodoo2 files you set up (the download or your own copy), if the game folder has none. DLL files that are already there are kept. They are not checked or replaced." -ForegroundColor DarkGray
+    Write-TpmText -Text "Setup adds the DLL files a game folder is missing. It also adds the dgVoodoo.conf that came with the dgVoodoo2 files you set up (the download or your own copy), if the game folder has none. DLL files that are already there are kept. They are not checked or replaced." -Color DarkGray
     if ($confFiles.Count -gt 0) {
         Write-Host "  A game with its own preset file in dgVoodoo2Presets gets that file as its dgVoodoo.conf." -ForegroundColor Yellow
         Write-Host "  That REPLACES a dgVoodoo.conf that is already in the game folder." -ForegroundColor Yellow
@@ -27279,7 +27279,7 @@ function Build-DatIndexFromStream {
                         if ($schemaVersionText -and $schemaVersionText -cne '0' -and $schemaVersionText -cne '1') {
                             Write-Log ('DAT: the file says TPUISchemaVersion {0}; TPM knows versions 0 and 1. The file was not read.' -f $schemaVersionText)
                             Write-Host ('  This game list (DAT) is in a newer format than this version of TeknoParrot Manager understands (format {0}).' -f $schemaVersionText) -ForegroundColor Yellow
-                            Write-Host '  It was not used, to avoid wrong results. Look for an update of TeknoParrot Manager.' -ForegroundColor Yellow
+                            Write-TpmText -Text 'It was not used, to avoid wrong results. Look for an update of TeknoParrot Manager.' -Color Yellow
                             $progressCurrentCompleted = $true
                             return @{}
                         }
@@ -65819,7 +65819,7 @@ $mode = $null
                     # The numbers above cover the WHOLE ZIP folder. The user may only pick a few games next, and each game
                     # is checked for space again right before it is extracted, so low space here must not stop the run.
                     Write-Host ""
-                    Write-Host "  Heads-up: all the ZIPs together may need more space than you have free once they are unpacked." -ForegroundColor Yellow
+                    Write-TpmText -Text "Heads-up: all the ZIPs together may need more space than you have free once they are unpacked." -Color Yellow
                     Write-Host "  That is OK. You do not have to extract everything at once." -ForegroundColor Yellow
                     Write-Host "  On the next screen, pick only some games (for example 20)." -ForegroundColor Yellow
                     Write-Host "  Run AutoSync again later for more, after you free up space." -ForegroundColor Yellow

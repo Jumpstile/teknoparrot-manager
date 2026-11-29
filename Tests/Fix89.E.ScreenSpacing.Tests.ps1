@@ -15,7 +15,7 @@ BeforeAll {
     $wanted = @(
         'Show-TpmDetailBlocks', 'Write-TpmLabelValue', 'Write-TpmText', 'Split-TextForMenuWidth', 'Get-TpmResetRestoreLineWidth',
         'Get-TpmTransactionField', 'Get-TpmShortParagraphs', 'Write-TpmPostgresSetupResult', 'Write-TpmPostgresSetupResultLog',
-        'Get-TpmPostgresSetupGames', 'Get-TpmPostgresSetupGameName', 'Get-TpmPostgresSetupOutcomeLine', 'Join-TpmPostgresSetupNames'
+        'Get-TpmPostgresSetupGames', 'Get-TpmPostgresSetupGameName', 'Get-TpmPostgresSetupOutcomeLine', 'Join-TpmPostgresSetupNames', 'Redact-TpmSupportText'
     )
     $functions = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | Where-Object { $wanted -contains $_.Name })
     foreach ($name in $wanted) {
