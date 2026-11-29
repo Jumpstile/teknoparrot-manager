@@ -1673,7 +1673,8 @@ Describe "PR #321 prompt and result behavior" {
         $backup=Join-Path $profiles 'FullBackup\2026-10-01'
         [void](New-Item -ItemType Directory -Path $backup -Force)
         [System.IO.File]::WriteAllText((Join-Path $profiles 'Old.xml'),'old-live')
-        [System.IO.File]::WriteAllText((Join-Path $backup 'New.xml'),'new-profile')
+        # #513: restore only puts back files that are real game profiles, so the backup fixture must be valid GameProfile XML.
+        [System.IO.File]::WriteAllText((Join-Path $backup 'New.xml'),'<GameProfile>new-profile</GameProfile>')
         Mock Read-TpmChoice { '1' }
         # FIX29: a backup without a completion record needs the extra UNVERIFIED confirmation.
         Mock Read-HostSafe { if ($Prompt -like '*Type UNVERIFIED*') { 'UNVERIFIED' } else { 'YES' } }
@@ -1687,7 +1688,7 @@ Describe "PR #321 prompt and result behavior" {
 
         $result.Outcome | Should -Be 'SUCCEEDED'
         Test-Path -LiteralPath (Join-Path $profiles 'Old.xml') | Should -BeFalse
-        [System.IO.File]::ReadAllText((Join-Path $profiles 'New.xml')) | Should -Be 'new-profile'
+        [System.IO.File]::ReadAllText((Join-Path $profiles 'New.xml')) | Should -Be '<GameProfile>new-profile</GameProfile>'
         Test-Path -LiteralPath (Join-Path $profiles 'FullBackup\2026-10-01\New.xml') | Should -BeTrue
         @($script:legacyRestoreProgress | Where-Object { $_.Label -eq 'UserProfiles restore' -and -not $_.Complete -and $_.Total -eq 1 }).Count | Should -Be 1
         @($script:legacyRestoreProgress | Where-Object { $_.Label -eq 'UserProfiles restore' -and $_.Complete -and $_.Current -eq 1 }).Count | Should -Be 1
@@ -1702,7 +1703,7 @@ Describe "PR #321 prompt and result behavior" {
         $backup=Join-Path $profiles 'FullBackup\2026-10-01'
         [void](New-Item -ItemType Directory -Path $backup -Force)
         [System.IO.File]::WriteAllText((Join-Path $profiles 'Old.xml'),'old-live')
-        [System.IO.File]::WriteAllText((Join-Path $backup 'New.xml'),'new-profile')
+        [System.IO.File]::WriteAllText((Join-Path $backup 'New.xml'),'<GameProfile>new-profile</GameProfile>')
         Mock Read-TpmChoice { '1' }
         Mock Read-HostSafe { if ($Prompt -like '*Type UNVERIFIED*') { 'UNVERIFIED' } else { 'YES' } }
         Mock Wait-TpmForProcessClose { $true }
@@ -1838,10 +1839,10 @@ Describe "PR #321 prompt and result behavior" {
         $newest=Join-Path $profiles 'FullBackup\2026-10-02'
         $older=Join-Path $profiles 'FullBackup\2026-10-01'
         New-Item -ItemType Directory -Path $newest,$older -Force | Out-Null
-        [System.IO.File]::WriteAllText((Join-Path $newest 'GameA.xml'),'A')
-        [System.IO.File]::WriteAllText((Join-Path $newest 'GameB.xml'),'B')
+        [System.IO.File]::WriteAllText((Join-Path $newest 'GameA.xml'),'<GameProfile>A</GameProfile>')
+        [System.IO.File]::WriteAllText((Join-Path $newest 'GameB.xml'),'<GameProfile>B</GameProfile>')
         [System.IO.File]::WriteAllText((Join-Path $newest 'notes.txt'),'ignored by XML restore')
-        [System.IO.File]::WriteAllText((Join-Path $older 'Old.xml'),'old')
+        [System.IO.File]::WriteAllText((Join-Path $older 'Old.xml'),'<GameProfile>old</GameProfile>')
         Mock Read-TpmChoice { '1' }
         Mock Read-HostSafe { 'NO' }
         Mock Write-Log {}
