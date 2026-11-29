@@ -38238,9 +38238,10 @@ function Test-TpmGameRulesUrl {
     return ($uri.Scheme -ceq 'https' -and $uri.Host -ieq 'raw.githubusercontent.com' -and $uri.Port -eq 443 -and [string]::IsNullOrEmpty($uri.UserInfo))
 }
 
-# Downloads one file. A redirect is followed only to the same https host (at most 3 hops); anything else throws.
+# Downloads one file. A redirect is followed only to the same https host (at most 3 hops).
+# Only callers expecting an unpublished file can accept a direct 404 as no bytes.
 function Get-TpmGameRulesBytes {
-    param([string]$Url, [int]$MaxBytes, [int]$TimeoutSec)
+    param([string]$Url, [int]$MaxBytes, [int]$TimeoutSec, [switch]$AllowNotFound)
     if (-not (Test-TpmGameRulesUrl -Url $Url)) { throw 'The address is not an https address on the project raw GitHub host.' }
     $current = [System.Uri]$Url
     for ($hop = 0; $hop -le 3; $hop++) {
@@ -38252,6 +38253,7 @@ function Get-TpmGameRulesBytes {
             if ($bytes.Length -eq 0) { throw 'The file is empty.' }
             return ,$bytes
         }
+        if ($AllowNotFound -and $hop -eq 0 -and $status -eq [int][System.Net.HttpStatusCode]::NotFound) { return $null }
         if ($status -in 301, 302, 303, 307, 308) {
             $next = $null
             if (-not [System.Uri]::TryCreate($current, [string]$reply.Location, [ref]$next)) { throw 'The redirect address is not valid.' }
@@ -38401,7 +38403,11 @@ function Invoke-TpmGameRulesUpdate {
         $cached = Read-TpmGameRulesCache -Root $Root -PublicKeyXml $PublicKeyXml -BundledVersion $BundledVersion
         if ($null -ne $cached) { Set-TpmGameRulesOverlay -Document $cached; $inUse = [int64]$cached.Version }
         try {
-            $dataBytes = Get-TpmGameRulesBytes -Url ($BaseUrl + 'TpmGameRules.json') -MaxBytes $script:TpmGameRulesMaxBytes -TimeoutSec $script:TpmGameRulesTimeoutSec
+            $dataBytes = Get-TpmGameRulesBytes -Url ($BaseUrl + 'TpmGameRules.json') -MaxBytes $script:TpmGameRulesMaxBytes -TimeoutSec $script:TpmGameRulesTimeoutSec -AllowNotFound
+            if ($null -eq $dataBytes) {
+                Write-Log 'GameRules: no game-rules update has been published.'
+                return (& $result 'Skipped' $inUse '')
+            }
             $sigBytes = Get-TpmGameRulesBytes -Url ($BaseUrl + 'TpmGameRules.json.sig') -MaxBytes $script:TpmGameRulesMaxSignatureBytes -TimeoutSec $script:TpmGameRulesTimeoutSec
         } catch {
             Write-Log "GameRules: download failed, keeping version $inUse -- $($_.Exception.Message)"

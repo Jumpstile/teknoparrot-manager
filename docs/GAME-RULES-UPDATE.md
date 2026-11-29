@@ -19,6 +19,8 @@ The file can only do two things:
 - It cannot be faked. The file carries a digital signature (RSA, SHA-256) that is checked with a public key built into TeknoParrot Manager. A file that is changed, signed by someone else, older than the one in use, too big (over 1 MB), served from another host, or not https is ignored.
 - It only talks to one fixed address on this project's own GitHub raw host (https, no redirect to another host, 15-second limit).
 
+If no game-rules update has been published yet, TeknoParrot Manager keeps using the rules it already has and logs that there is no update. It does not show a warning or a Details line.
+
 If anything goes wrong (no internet, bad signature, bad file), TeknoParrot Manager keeps using the rules it already has, writes the reason in its log, and shows a plain line with Details.
 
 ## Turn it off
