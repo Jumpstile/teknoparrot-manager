@@ -1097,7 +1097,7 @@ TeknoParrot Manager is checked against every game profile in TeknoParrot 1.0.0.2
 
 - **Two versions of a game.** Each version is registered. If TeknoParrot has only one profile for both, the second one is reported as a duplicate. It is never dropped without a message.
 - **A Lindbergh game.** TeknoParrot has retired its Lindbergh profile and replaced it with a newer ElfLdr2 profile. The Eggman list names both, and both are registered. If the ElfLdr2 profile needs a game file that is not in the folder, it is left out and the log says why.
-- **Games TeknoParrot has no profile for,** such as the Sega Rally 3 track mods and Escape from Monster Manor, are listed as "not in TeknoParrot". That is not a failure.
+- **Games TeknoParrot has no profile for,** such as the Sega Rally 3 track mods, are listed as "not in TeknoParrot". That is not a failure.
 - **Unusual file names,** such as `.exec` and `.chd` game files and profile names with a hyphen (R-Tuned), are recognized.
 
 #### More detail: Every TeknoParrot game

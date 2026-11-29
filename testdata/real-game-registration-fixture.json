@@ -893,15 +893,6 @@
    ]
   },
   {
-   "Name": "Escape from Monster Manor (Standalone)(0.82)(1994)(USA)[Studio 3DO-NTG][TP]",
-   "GameProfile": "EFMM",
-   "GameProfile2": "",
-   "Executable": "windows/EscapeFromMonsterManor.exe",
-   "Files": [
-    "windows/EscapeFromMonsterManor.exe"
-   ]
-  },
-  {
    "Name": "SEGA Rally 3 (Sega Rally Revo PC Ver. 3B)(ArcadeAutist00 track mod)(2008)[Sega Europa-R][TP]",
    "GameProfile": "SR3_3B",
    "GameProfile2": "",

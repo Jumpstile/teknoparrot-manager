@@ -144,8 +144,8 @@ Describe 'Every game of the real profile and game lists registers (issues 389 an
     }
 
     It 'lists a game TeknoParrot has no profile for as not in TeknoParrot, not as a failed profile' {
-        @($script:fix389Result.Unmatched | Where-Object { $_ -like 'SEGA Rally 3*' -or $_ -like 'Escape from Monster Manor*' }).Count | Should -Be 2
-        @($script:fix389Result.MutationRecords.Failures | Where-Object { $_.Code -in @('SR3_3B', 'EFMM') }).Count | Should -Be 0
+        @($script:fix389Result.Unmatched | Where-Object { $_ -like 'SEGA Rally 3*' }).Count | Should -Be 1
+        @($script:fix389Result.MutationRecords.Failures | Where-Object { $_.Code -in @('SR3_3B') }).Count | Should -Be 0
     }
 
     It 'accounts for every game folder: registered, reported as a duplicate, or listed as not in TeknoParrot' {

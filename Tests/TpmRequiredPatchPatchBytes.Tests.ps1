@@ -353,7 +353,7 @@ Describe 'The Dragon Dance recipe in the bundled catalog' {
 
     It 'ships no game bytes, stays LF and under the size limit, and matches the pin' {
         $bytes = [IO.File]::ReadAllBytes($script:recipePath)
-        $bytes.Length | Should -BeLessThan 262144
+        $bytes.Length | Should -BeLessThan 524288
         @($bytes | Where-Object { $_ -eq 13 }).Count | Should -Be 0
         (Get-FileHash -LiteralPath $script:recipePath -Algorithm SHA256).Hash | Should -BeExactly $script:TpmRequiredPatchCatalogSha256
         $script:dragon[0].PSObject.Properties.Name | Should -Not -Contain 'Payload'

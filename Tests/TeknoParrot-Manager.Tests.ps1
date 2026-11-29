@@ -24555,7 +24555,7 @@ Describe 'Required patch engine and local recipes' {
         $script:requiredPatchInputQueue = $null
     }
     AfterEach {
-        $script:TpmRequiredPatchCatalogSha256 = 'E7E3F30FE17C5DF26C86CBFEF81B8C271D31324CF5514B8A489E0FC23C0C2DB9'
+        $script:TpmRequiredPatchCatalogSha256 = 'C4385A1744E01ADCC0A7B3DEEBC523EAF3EDF343BE0538992A4412D561137E90'
         $script:TpmOwnedLayout = $null
         $script:gamesInstallFolder = $null
         $script:requiredPatchInputQueue = $null
@@ -25889,7 +25889,7 @@ Describe 'Required patch engine and local recipes' {
         [IO.File]::ReadAllText($requiredPatchFixture.PluginTarget) | Should -Be 'synthetic required plugin'
         Test-Path -LiteralPath $userProfile | Should -BeFalse
         Should -Invoke Read-PathWithBrowse -Times 1 -Exactly
-        $script:TpmRequiredPatchCatalogSha256 = 'E7E3F30FE17C5DF26C86CBFEF81B8C271D31324CF5514B8A489E0FC23C0C2DB9'
+        $script:TpmRequiredPatchCatalogSha256 = 'C4385A1744E01ADCC0A7B3DEEBC523EAF3EDF343BE0538992A4412D561137E90'
         $script:TpmOwnedLayout = $null
     }
 
@@ -25942,7 +25942,7 @@ Describe 'Required patch engine and local recipes' {
         Invoke-TpmRequiredPatchMenu -TpRoot $tp -UserProfilesDir (Join-Path $tp 'UserProfiles') -ManagerRoot $manager -ProgramRoot $manager -MainSource $source -SupplementarySource ''
         Test-Path -LiteralPath $requiredPatchFixture.PluginTarget | Should -BeFalse
         @(Get-ChildItem -LiteralPath (Join-Path $owned 'Backups\GamePatches') -Directory -ErrorAction SilentlyContinue).Count | Should -Be 0
-        $script:TpmRequiredPatchCatalogSha256 = 'E7E3F30FE17C5DF26C86CBFEF81B8C271D31324CF5514B8A489E0FC23C0C2DB9'
+        $script:TpmRequiredPatchCatalogSha256 = 'C4385A1744E01ADCC0A7B3DEEBC523EAF3EDF343BE0538992A4412D561137E90'
         $script:TpmOwnedLayout = $null
     }
     It 'selects exact Cross Elysion GPU recipes and refuses a different executable revision' {
