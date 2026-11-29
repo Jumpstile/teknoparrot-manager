@@ -1,0 +1,2304 @@
+{
+    "Format":  "TpmGameRulesV1",
+    "Version":  2,
+    "Games":  [
+                  {
+                      "Profile":  "AfterDark2",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a Windows registry change. Game Notes shows the steps. TPM does not edit the registry."
+                  },
+                  {
+                      "Profile":  "airwlkrs",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "AkaiKatanaShinNesica",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "Akuma",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM fixes this setting in the profile. Game Notes shows the rest of the guide."
+                  },
+                  {
+                      "Profile":  "AliensExtermination",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+                  },
+                  {
+                      "Profile":  "AlpineRacer",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "AngryBirds",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "AquapazzaAquaplusDreamMatch",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "ArcadeLove",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "ArcanaHeart2Nesica",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "ArcanaHeart3Exboard",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "ArcanaHeart3Nesica",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "Ballistics",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "bassdx",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "batlgr37",
+                      "Disposition":  "register-only",
+                      "Reason":  "Registered through TeknoParrot profile batlgr3. The player supplies the game files the guide names."
+                  },
+                  {
+                      "Profile":  "Batman",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a change in a game file. Game Notes shows the exact line. TPM does not edit it."
+                  },
+                  {
+                      "Profile":  "BattleFantasia",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "BattleGear4",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "BattleGear4Tuned",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "BBHHDWild",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "bel",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "BladeArcus",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "BladeStrangers",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 2 extra archives the player must own. Game Notes lists them. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "BlazBlueCalaminityTrigger",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "BorderBreakX",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a change on your PC. Game Notes shows the steps."
+                  },
+                  {
+                      "Profile":  "BowlORama",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "BugBusters",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "BurningStriker",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "ByonByon",
+                      "Disposition":  "guided",
+                      "Reason":  "Depends on your screen and setup. Game Notes shows the tips."
+                  },
+                  {
+                      "Profile":  "CaladriusAC",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "Castlevania",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+                  },
+                  {
+                      "Profile":  "CC",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "Centipede",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "ChaosBreaker",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+                  },
+                  {
+                      "Profile":  "ChaosBreakerNesica",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                  },
+                  {
+                      "Profile":  "ChaosCodeNSOC103",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "ChaosCodeNSOC211",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "ChronoRegalia",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "ComeOnBaby2",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "Contra",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "Coopers9",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "CottonRnR",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs your own account or card. TPM does not store personal values."
+                  },
+                  {
+                      "Profile":  "CrazyRide",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "CrazySpeed",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "CrimzonClover",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a change on your PC. Game Notes shows the steps."
+                  },
+                  {
+                      "Profile":  "CrossbeatsRev",
+                      "Disposition":  "guided",
+                      "Reason":  "Depends on your screen and setup. Game Notes shows the tips."
+                  },
+                  {
+                      "Profile":  "CrossfirePaintball",
+                      "Disposition":  "guided",
+                      "Reason":  "Depends on your screen and setup. Game Notes shows the tips."
+                  },
+                  {
+                      "Profile":  "CruisnBlast",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "CSNEODedicated",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "CyberDiver",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs your own account or card. TPM does not store personal values."
+                  },
+                  {
+                      "Profile":  "D1GP",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM fixes this setting in the profile. Game Notes shows the rest of the guide."
+                  },
+                  {
+                      "Profile":  "DaemonBrideAG",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "DaemonBrideExboard",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "DanceDanceRevolution2013",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "DariusBurst",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "DarkAwakeNesica",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "dayto2pe",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "daytona",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "daytona2",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "Daytona3",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "Daytona3NSE",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "DeadHeat",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "DeadHeatRiders",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "DealOrNoDeal",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "DealOrNoDealDeluxe",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "DealOrNoDealUK",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "DengekiBunkoFightingClimax",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "DenshaDeGo",
+                      "Disposition":  "guided",
+                      "Reason":  "Pick the right version or setup. Game Notes shows which one."
+                  },
+                  {
+                      "Profile":  "DenshaDeGoRetro",
+                      "Disposition":  "guided",
+                      "Reason":  "Pick the right version or setup. Game Notes shows which one."
+                  },
+                  {
+                      "Profile":  "desert",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "DinoKing",
+                      "Disposition":  "guided",
+                      "Reason":  "Depends on your screen and setup. Game Notes shows the tips."
+                  },
+                  {
+                      "Profile":  "dirtdvls",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "doa",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "DOA5",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "DoNotFallRunforYourDrink",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "DoodleJump",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "dynabb",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "dynabb97",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "dynamcop",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "EADP",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                  },
+                  {
+                      "Profile":  "eca",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "ElevatorAction",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "ElevatorActionInvasion",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                  },
+                  {
+                      "Profile":  "EnEinsPerfektewelt",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "ExceptionNesica",
+                      "Disposition":  "guided",
+                      "Reason":  "Depends on your screen and setup. Game Notes shows the tips."
+                  },
+                  {
+                      "Profile":  "EXVS2",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a change on your PC. Game Notes shows the steps."
+                  },
+                  {
+                      "Profile":  "EXVS2IB",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "EXVS2OB",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "EXVS2XB",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a change on your PC. Game Notes shows the steps."
+                  },
+                  {
+                      "Profile":  "FantasySoccer",
+                      "Disposition":  "not-supported",
+                      "Reason":  "The guide lists this game as broken. TPM can register it but cannot make it work."
+                  },
+                  {
+                      "Profile":  "FarCryParadiseLost",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+                  },
+                  {
+                      "Profile":  "FightingClimax",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "FightingClimaxIgnition",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "FightingExLayer",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "FNFSC",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "FR",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a change on your PC. Game Notes shows the steps."
+                  },
+                  {
+                      "Profile":  "Friction",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "fvipers",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "fvipers2",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "FZeroAX",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+                  },
+                  {
+                      "Profile":  "FZeroAXMonster",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "GaelcoChampionshipTuningRace",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM fixes this setting in the profile. Game Notes shows the rest of the guide."
+                  },
+                  {
+                      "Profile":  "GaiaAttack4",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "GalagaAssault",
+                      "Disposition":  "guided",
+                      "Reason":  "Depends on your screen and setup. Game Notes shows the tips."
+                  },
+                  {
+                      "Profile":  "Gashaaaan",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                  },
+                  {
+                      "Profile":  "GekitouProYakyuu",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "GG",
+                      "Disposition":  "guided",
+                      "Reason":  "Depends on your screen and setup. Game Notes shows the tips."
+                  },
+                  {
+                      "Profile":  "GGXrd",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "GGXrdSIGN",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "GGXX",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "GhostBusters",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "GigaWingGenerations",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "GoGoDrummer",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "Goketsuji",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "GoldenTeeLive2006",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "GoldenTeeLive2007",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "GoldenTeeLive2008",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "GoldenTeeLive2009",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "GoldenTeeLive2010",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "GRID",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a change in a game file. Game Notes shows the exact line. TPM does not edit it."
+                  },
+                  {
+                      "Profile":  "GrooveCoaster2",
+                      "Disposition":  "guided",
+                      "Reason":  "Depends on your screen and setup. Game Notes shows the tips."
+                  },
+                  {
+                      "Profile":  "GSEVO",
+                      "Disposition":  "guided",
+                      "Reason":  "Pick the right version or setup. Game Notes shows which one."
+                  },
+                  {
+                      "Profile":  "GtiClub3",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "gunblade",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "GundamPod",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "GundamSpiritsOfZeon",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "GundamUC",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide. The guide status is Untested."
+                  },
+                  {
+                      "Profile":  "Gunslinger",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "Halo",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "Harley",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "harley_m3",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "HauntedMuseum",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+                  },
+                  {
+                      "Profile":  "HauntedMuseumII",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "HelloPopnMusic",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "HogWild",
+                      "Disposition":  "guided",
+                      "Reason":  "Depends on your screen and setup. Game Notes shows the tips."
+                  },
+                  {
+                      "Profile":  "Homura",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "hotd",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "HOTD4",
+                      "Disposition":  "guided",
+                      "Reason":  "Pick the right version or setup. Game Notes shows which one."
+                  },
+                  {
+                      "Profile":  "HOTD4ELF2",
+                      "Disposition":  "guided",
+                      "Reason":  "Pick the right version or setup. Game Notes shows which one."
+                  },
+                  {
+                      "Profile":  "HOTD4SP",
+                      "Disposition":  "guided",
+                      "Reason":  "Pick the right version or setup. Game Notes shows which one."
+                  },
+                  {
+                      "Profile":  "HOTD4SPELF2",
+                      "Disposition":  "guided",
+                      "Reason":  "Pick the right version or setup. Game Notes shows which one."
+                  },
+                  {
+                      "Profile":  "HOTDSD",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "HotWheels",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "hpyagu98",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "HyperSportsChina",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "HyperStreetFighterII",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a change on your PC. Game Notes shows the steps."
+                  },
+                  {
+                      "Profile":  "ID4Exp",
+                      "Disposition":  "guided",
+                      "Reason":  "Pick the right version or setup. Game Notes shows which one."
+                  },
+                  {
+                      "Profile":  "ID4ExpElf2",
+                      "Disposition":  "guided",
+                      "Reason":  "Pick the right version or setup. Game Notes shows which one."
+                  },
+                  {
+                      "Profile":  "ID4Jap",
+                      "Disposition":  "guided",
+                      "Reason":  "Pick the right version or setup. Game Notes shows which one."
+                  },
+                  {
+                      "Profile":  "ID4JapElf2",
+                      "Disposition":  "guided",
+                      "Reason":  "Pick the right version or setup. Game Notes shows which one."
+                  },
+                  {
+                      "Profile":  "ID5",
+                      "Disposition":  "guided",
+                      "Reason":  "Pick the right version or setup. Game Notes shows which one."
+                  },
+                  {
+                      "Profile":  "ID5Elf2",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                  },
+                  {
+                      "Profile":  "ID6",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "ID7",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "ID8",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "IDTA",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "IDTAS5",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "IDZ",
+                      "Disposition":  "not-supported",
+                      "Reason":  "The guide says this entry is no longer used (old third-party loader)."
+                  },
+                  {
+                      "Profile":  "IDZv2",
+                      "Disposition":  "not-supported",
+                      "Reason":  "The guide says this entry is no longer used (old third-party loader)."
+                  },
+                  {
+                      "Profile":  "Ikaruga",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "indy500",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "JojoLastSurvivor",
+                      "Disposition":  "guided",
+                      "Reason":  "Depends on your screen and setup. Game Notes shows the tips."
+                  },
+                  {
+                      "Profile":  "JusticeLeague",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a change in a game file. Game Notes shows the exact line. TPM does not edit it."
+                  },
+                  {
+                      "Profile":  "KanColle740",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                  },
+                  {
+                      "Profile":  "Kasiori",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs your own account or card. TPM does not store personal values."
+                  },
+                  {
+                      "Profile":  "KeyOfAvalon",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 8 extra archives the player must own. Game Notes lists them. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "KingofFighters2002",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "KingofFighters98UltimateMatchFinalEditionNesica",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "KingofFighters98UnlimitedMatch",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "KingofFightersSkyStage",
+                      "Disposition":  "guided",
+                      "Reason":  "Depends on your screen and setup. Game Notes shows the tips."
+                  },
+                  {
+                      "Profile":  "KingofFightersXII",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "KingofFightersXIII",
+                      "Disposition":  "guided",
+                      "Reason":  "Depends on your screen and setup. Game Notes shows the tips."
+                  },
+                  {
+                      "Profile":  "KingofFightersXIIIClimax",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "KingofFightersXIIIClimaxNesica",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "KingOfFightersXIV",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "KODrive",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM fixes this setting in the profile. Game Notes shows the rest of the guide."
+                  },
+                  {
+                      "Profile":  "Koihime",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "KOn2",
+                      "Disposition":  "guided",
+                      "Reason":  "Depends on your screen and setup. Game Notes shows the tips."
+                  },
+                  {
+                      "Profile":  "lamachin",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "lastbrnx",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "Left4Dead",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "lemans24",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "LethalEnforcers3",
+                      "Disposition":  "guided",
+                      "Reason":  "Depends on your screen and setup. Game Notes shows the tips."
+                  },
+                  {
+                      "Profile":  "LGI",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "LGI3D",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "LGJ",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "LGS",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "lostwsga",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "LovePlusArcade",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "LuigisMansion",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "MagicalBeat",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a change on your PC. Game Notes shows the steps."
+                  },
+                  {
+                      "Profile":  "magictg",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "magtruck",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "manxtt",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "MarioBros",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "MarioKartGP",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "MarioKartGP2",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "MaximumHeat",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+                  },
+                  {
+                      "Profile":  "MB",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "Mballblitz",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "MedaruNoGunman",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "MeltyBloodRE2",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "MetalGearArcade",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a change on your PC. Game Notes shows the steps."
+                  },
+                  {
+                      "Profile":  "MightyMoto",
+                      "Disposition":  "not-supported",
+                      "Reason":  "The guide lists this game as broken. TPM can register it but cannot make it work."
+                  },
+                  {
+                      "Profile":  "MilkChan",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "MillionArthurArcanaBlood",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "Minecraft",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "MissionImpossible",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "MotoGP",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "motoraid",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "MS",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "netmerc",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs your own archives. Game Notes shows which ones. Never downloaded."
+                  },
+                  {
+                      "Profile":  "Nirin",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "NitroplusBlasterz",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+                  },
+                  {
+                      "Profile":  "Nosferatu",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "oceanhun",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "OG",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                  },
+                  {
+                      "Profile":  "OmatsuriYasanGansoTakoyaki",
+                      "Disposition":  "guided",
+                      "Reason":  "Depends on your screen and setup. Game Notes shows the tips."
+                  },
+                  {
+                      "Profile":  "OmatsuriYasanKingyoSukui",
+                      "Disposition":  "guided",
+                      "Reason":  "Depends on your screen and setup. Game Notes shows the tips."
+                  },
+                  {
+                      "Profile":  "or2spdlx",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "or2spdlxelf2",
+                      "Disposition":  "guided",
+                      "Reason":  "Pick the right version or setup. Game Notes shows which one."
+                  },
+                  {
+                      "Profile":  "Otomedius",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "overrevb",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "PacmanChomp",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "Pengo5",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 2 extra archives the player must own. Game Notes lists them. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "Persona4A",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a change on your PC. Game Notes shows the steps."
+                  },
+                  {
+                      "Profile":  "PhantomBreaker",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "PigsMightFly",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+                  },
+                  {
+                      "Profile":  "PinkPanther",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "PlantsVsZombies",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "pltkids",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "PointBlankX",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "PokkenTournament",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "PolarWars",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "PoliceTrainer2",
+                      "Disposition":  "guided",
+                      "Reason":  "Depends on your screen and setup. Game Notes shows the tips."
+                  },
+                  {
+                      "Profile":  "PowerInstinctV",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "PPQ",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "PsychicForce2012",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "PuckOff",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "PuzzleBobble",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "Quake",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "RaccoonRampage",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "RadikalBikers",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "RaidenIII",
+                      "Disposition":  "guided",
+                      "Reason":  "Pick the right version or setup. Game Notes shows which one."
+                  },
+                  {
+                      "Profile":  "RaidenIIINesica",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "RaidenIV",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                  },
+                  {
+                      "Profile":  "RaidenIVNesica",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "Rambo",
+                      "Disposition":  "guided",
+                      "Reason":  "Pick the right version or setup. Game Notes shows which one."
+                  },
+                  {
+                      "Profile":  "RamboElf2",
+                      "Disposition":  "guided",
+                      "Reason":  "Pick the right version or setup. Game Notes shows which one."
+                  },
+                  {
+                      "Profile":  "Rampage",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "RastanSaga",
+                      "Disposition":  "guided",
+                      "Reason":  "Depends on your screen and setup. Game Notes shows the tips."
+                  },
+                  {
+                      "Profile":  "rchase2",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "RingRiders",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "RoadFighters3D",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 2 extra archives the player must own. Game Notes lists them. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "RobinHood",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "R-Tuned",
+                      "Disposition":  "guided",
+                      "Reason":  "Pick the right version or setup. Game Notes shows which one."
+                  },
+                  {
+                      "Profile":  "R-TunedElf2",
+                      "Disposition":  "guided",
+                      "Reason":  "Pick the right version or setup. Game Notes shows which one."
+                  },
+                  {
+                      "Profile":  "RumbleFish2Nesica",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "SamuraiShodown",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "SamuraiSpiritsSen",
+                      "Disposition":  "guided",
+                      "Reason":  "Depends on your screen and setup. Game Notes shows the tips."
+                  },
+                  {
+                      "Profile":  "SAO",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "SavageQuest",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "schamp",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "SchoolOfRagnarok",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a change on your PC. Game Notes shows the steps."
+                  },
+                  {
+                      "Profile":  "scud",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "scudplus",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "SDR",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                  },
+                  {
+                      "Profile":  "SeaWolf",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "SegaOlympic2016",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "segartv",
+                      "Disposition":  "guided",
+                      "Reason":  "Pick the right version or setup. Game Notes shows which one."
+                  },
+                  {
+                      "Profile":  "segartvelf2",
+                      "Disposition":  "guided",
+                      "Reason":  "Pick the right version or setup. Game Notes shows which one."
+                  },
+                  {
+                      "Profile":  "segawski",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "SenkoNoRondeDuo",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "SenkoNoRondeDuoNesica",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "SGC06",
+                      "Disposition":  "not-supported",
+                      "Reason":  "The guide lists this game as broken. TPM can register it but cannot make it work."
+                  },
+                  {
+                      "Profile":  "sgt24h",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "ShanghaiIv",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "Shigami3",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "ShiningForceCrossExlesia",
+                      "Disposition":  "not-supported",
+                      "Reason":  "The guide lists this game as broken. TPM can register it but cannot make it work."
+                  },
+                  {
+                      "Profile":  "Showdown",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+                  },
+                  {
+                      "Profile":  "SilentScopeBoneEater",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs your own account or card. TPM does not store personal values."
+                  },
+                  {
+                      "Profile":  "SilverStrikeBowlingLive",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "skichamp",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "skisuprg",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "Skullgirls2E",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "Skylanders",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                  },
+                  {
+                      "Profile":  "skytargt",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "SNKHeroines",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "Snowboarder",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "SonicBlastHeroes",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "SpaceInvaders",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "SpaceInvadersFrenzy",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "SpicaAdventure",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "Spiderman",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "spikeofe",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "spikeout",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "SpongeBob",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "SR3",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+                  },
+                  {
+                      "Profile":  "SR3_3B",
+                      "Disposition":  "not-supported",
+                      "Reason":  "TeknoParrot has no official profile for this game (the guide marks it unsupported). TPM cannot set it up as a TeknoParrot game."
+                  },
+                  {
+                      "Profile":  "SR3_3C",
+                      "Disposition":  "not-supported",
+                      "Reason":  "TeknoParrot has no official profile for this game (the guide marks it unsupported). TPM cannot set it up as a TeknoParrot game."
+                  },
+                  {
+                      "Profile":  "SR3_3D",
+                      "Disposition":  "not-supported",
+                      "Reason":  "TeknoParrot has no official profile for this game (the guide marks it unsupported). TPM cannot set it up as a TeknoParrot game."
+                  },
+                  {
+                      "Profile":  "SR3_3E",
+                      "Disposition":  "not-supported",
+                      "Reason":  "TeknoParrot has no official profile for this game (the guide marks it unsupported). TPM cannot set it up as a TeknoParrot game."
+                  },
+                  {
+                      "Profile":  "SR3_3F",
+                      "Disposition":  "not-supported",
+                      "Reason":  "TeknoParrot has no official profile for this game (the guide marks it unsupported). TPM cannot set it up as a TeknoParrot game."
+                  },
+                  {
+                      "Profile":  "SR3_3G",
+                      "Disposition":  "not-supported",
+                      "Reason":  "TeknoParrot has no official profile for this game (the guide marks it unsupported). TPM cannot set it up as a TeknoParrot game."
+                  },
+                  {
+                      "Profile":  "srally2",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "srallyc",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "SRC",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "SRG",
+                      "Disposition":  "guided",
+                      "Reason":  "Depends on your screen and setup. Game Notes shows the tips."
+                  },
+                  {
+                      "Profile":  "SSASR",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a change in a game file. Game Notes shows the exact line. TPM does not edit it."
+                  },
+                  {
+                      "Profile":  "StarTrekVoyager",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                  },
+                  {
+                      "Profile":  "StarTrekVoyagerElf2",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "StarWars",
+                      "Disposition":  "guided",
+                      "Reason":  "Depends on your screen and setup. Game Notes shows the tips."
+                  },
+                  {
+                      "Profile":  "StarWarsTFA",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "stcc",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "SteelChronicle",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a change on your PC. Game Notes shows the steps."
+                  },
+                  {
+                      "Profile":  "StormRider",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "StraniaTheStellaMachina",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "StreetFighterIII3rdStrike",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "StreetFighterIV",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "StreetFighterVTypeArcade",
+                      "Disposition":  "guided",
+                      "Reason":  "The guide names an optional community .pak mod for this older version. The game does not need it, TPM does not supply it, and nothing is required. It never downloads or installs anything."
+                  },
+                  {
+                      "Profile":  "StreetFighterZero3",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "SuggoiArcanaHeart2Nesica",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "SuperStreetFighterIVArcadeEdition",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "SuperStreetFighterIVArcadeEditionEXP",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "SuperStreetFighterIVArcadeEditionVer2012",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "swa",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "Swarm",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+                  },
+                  {
+                      "Profile":  "SWDC",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs your own account or card. TPM does not store personal values."
+                  },
+                  {
+                      "Profile":  "swtrilgy",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "Synchronica",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "TankTankTank",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                  },
+                  {
+                      "Profile":  "TargetBravo",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                  },
+                  {
+                      "Profile":  "TargetTerrorGold",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "TargetTossProBags",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "TC5",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "Tekken7",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "Tekken7FR",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "Tekken7R2",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "Teratoma",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs your own archives. Game Notes shows which ones. Never downloaded."
+                  },
+                  {
+                      "Profile":  "TetoteConnect",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "TetrisTheGrandMaster3TerrorInstinct",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "TheAct",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "Theatrhythm",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "ThrillDrive4",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "TippinBloks",
+                      "Disposition":  "guided",
+                      "Reason":  "Depends on your screen and setup. Game Notes shows the tips."
+                  },
+                  {
+                      "Profile":  "TombRaider",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a Windows registry change. Game Notes shows the steps. TPM does not edit the registry."
+                  },
+                  {
+                      "Profile":  "topskatr",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "TottemoEMahjong",
+                      "Disposition":  "guided",
+                      "Reason":  "Pick the right version or setup. Game Notes shows which one."
+                  },
+                  {
+                      "Profile":  "Transformers",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "TransformersShadowsRising",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "TroubleWitches",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "TroubleWitchesNesica",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "TuxRacer",
+                      "Disposition":  "not-supported",
+                      "Reason":  "The guide lists this game as broken. TPM can register it but cannot make it work."
+                  },
+                  {
+                      "Profile":  "UDX",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "UltimateArcticThunder",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "UltraStreetFighterIV",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs a step in the game. Game Notes shows it."
+                  },
+                  {
+                      "Profile":  "Umifresh",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "UnderNightAPM3",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "UnderNightInBirth",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "UnderNightInBirthExeLatest",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "VampireSavior",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "vcop",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "vcop2",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "vf",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs your own archives. Game Notes shows which ones. Never downloaded."
+                  },
+                  {
+                      "Profile":  "vf2",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "vf3",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "VF3TB",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "vf3tb_m3",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "VF5",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "VF5BElf2",
+                      "Disposition":  "guided",
+                      "Reason":  "Pick the right version or setup. Game Notes shows which one."
+                  },
+                  {
+                      "Profile":  "VF5CElf2",
+                      "Disposition":  "guided",
+                      "Reason":  "Pick the right version or setup. Game Notes shows which one."
+                  },
+                  {
+                      "Profile":  "VF5Esports",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "VF5FSapm3",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs your own account or card. TPM does not store personal values."
+                  },
+                  {
+                      "Profile":  "VF5FSOffline",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "VF5R800",
+                      "Disposition":  "guided",
+                      "Reason":  "Nothing for TPM to change. The guide only reports how the game runs."
+                  },
+                  {
+                      "Profile":  "vformula",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs your own archives. Game Notes shows which ones. Never downloaded."
+                  },
+                  {
+                      "Profile":  "VirtuaRLimit",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "VirtuaStriker3",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "VirtuaStriker4",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "von2",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "vonu",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "vr",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "vs2",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "vs298",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "vs2v991",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "vstriker",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "VT3",
+                      "Disposition":  "guided",
+                      "Reason":  "Pick the right version or setup. Game Notes shows which one."
+                  },
+                  {
+                      "Profile":  "VT3ELF2",
+                      "Disposition":  "guided",
+                      "Reason":  "Pick the right version or setup. Game Notes shows which one."
+                  },
+                  {
+                      "Profile":  "VT4",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "WackyRaces",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "WartranTroopers",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "WastelandRacers",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "waverunr",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "wg3dhfe",
+                      "Disposition":  "register-only",
+                      "Reason":  "Registered through TeknoParrot profile wg3dh. The player supplies the game files the guide names."
+                  },
+                  {
+                      "Profile":  "WheelOfFortune",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "wingwar",
+                      "Disposition":  "guided",
+                      "Reason":  "Needs your own archives. Game Notes shows which ones. Never downloaded."
+                  },
+                  {
+                      "Profile":  "WinningEleven08",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM fixes this setting in the profile. Game Notes shows the rest of the guide."
+                  },
+                  {
+                      "Profile":  "WMMT3",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "WMMT3DXP",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "WMMT5",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                  },
+                  {
+                      "Profile":  "WMMT5DX",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                  },
+                  {
+                      "Profile":  "WMMT5DXPlus",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                  },
+                  {
+                      "Profile":  "WMMT6",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                  },
+                  {
+                      "Profile":  "WMMT6R",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                  },
+                  {
+                      "Profile":  "WMMT6RR",
+                      "Disposition":  "guided",
+                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                  },
+                  {
+                      "Profile":  "WorldsLargestPacman",
+                      "Disposition":  "needs-own-archive",
+                      "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+                  },
+                  {
+                      "Profile":  "Xiyangyang",
+                      "Disposition":  "guided",
+                      "Reason":  "Depends on your screen and setup. Game Notes shows the tips."
+                  },
+                  {
+                      "Profile":  "zerogun",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is listed in the guide."
+                  }
+              ],
+    "GpuWarnings":  [
+                        {
+                            "Profile":  "BorderBreakScramble",
+                            "Vendor":  "AMD"
+                        },
+                        {
+                            "Profile":  "GoldenTeeLive2011",
+                            "Vendor":  "AMD"
+                        },
+                        {
+                            "Profile":  "GoldenTeeLive2012",
+                            "Vendor":  "AMD"
+                        },
+                        {
+                            "Profile":  "GoldenTeeLive2013",
+                            "Vendor":  "AMD"
+                        },
+                        {
+                            "Profile":  "GoldenTeeLive2014",
+                            "Vendor":  "AMD"
+                        },
+                        {
+                            "Profile":  "GoldenTeeLive2015",
+                            "Vendor":  "AMD"
+                        },
+                        {
+                            "Profile":  "GoldenTeeLive2016",
+                            "Vendor":  "AMD"
+                        },
+                        {
+                            "Profile":  "GoldenTeeLive2017",
+                            "Vendor":  "AMD"
+                        },
+                        {
+                            "Profile":  "GoldenTeeLive2018",
+                            "Vendor":  "AMD"
+                        },
+                        {
+                            "Profile":  "OCCPinball",
+                            "Vendor":  "AMD"
+                        },
+                        {
+                            "Profile":  "PowerPuttLive2012",
+                            "Vendor":  "AMD"
+                        },
+                        {
+                            "Profile":  "PowerPuttLive2013",
+                            "Vendor":  "AMD"
+                        },
+                        {
+                            "Profile":  "ProjectDiva",
+                            "Vendor":  "AMD"
+                        },
+                        {
+                            "Profile":  "SonicDashExtreme",
+                            "Vendor":  "AMD"
+                        },
+                        {
+                            "Profile":  "TargetTossProLawndarts",
+                            "Vendor":  "AMD"
+                        },
+                        {
+                            "Profile":  "WonderlandWars",
+                            "Vendor":  "AMD"
+                        },
+                        {
+                            "Profile":  "2Spicy",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "2SpicyElf2",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "abc",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "abcELF2",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "BorderBreakScramble",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "ChronoRegalia",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "Drakons",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "FGO",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "FrenzyExpress",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "GoldenTeeLive2011",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "GoldenTeeLive2012",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "GoldenTeeLive2013",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "GoldenTeeLive2014",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "GoldenTeeLive2015",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "GoldenTeeLive2016",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "GoldenTeeLive2017",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "GoldenTeeLive2018",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "GoldenTeeLive2019",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "GoldenTeeLive2020",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "HydroThunder",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "IDZTP",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "IDZv2TP",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "LGJ",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "LGJS",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "LGJSElf2",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "MIB",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "OCCPinball",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "OffroadThunder",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "PowerPuttLive2012",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "PowerPuttLive2013",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "ProjectDiva",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "PullTheTrigger",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "SegaOlympic2016",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "SegaOlympic2020",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "ShiningForceCross",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "ShiningForceCrossElysion",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "ShiningForceCrossExlesia",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "ShiningForceCrossRaid",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "SkyCurser",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "SonicBlastHeroes",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "SonicDashExtreme",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "SoulReverse",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "SpaceWarp66",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "TargetTossProLawndarts",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "TempleRun",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "TokyoCop",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "WildWestShootout",
+                            "Vendor":  "Intel"
+                        },
+                        {
+                            "Profile":  "WonderlandWars",
+                            "Vendor":  "Intel"
+                        }
+                    ]
+}
