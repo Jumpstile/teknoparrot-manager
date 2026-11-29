@@ -206,4 +206,18 @@ Describe 'The updater and the main script download helpers behave the same' {
             $harness | Should -BeExactly $main -Because ($layout -join ',')
         }
     }
+
+    It 'a FILE named like a PCSX2 folder is not returned, in the main script or the harness copy' {
+        foreach ($side in @(@('MainF', $mainPath), @('HarnessF', (Resolve-Path (Join-Path $PSScriptRoot '..\scripts\Resolve-Pcsx2Directory.ps1')).ProviderPath))) {
+            . ([scriptblock]::Create(((Get-DupFunctionText $side[1] 'Resolve-Pcsx2Directory') -replace '^function\s+Resolve-Pcsx2Directory', ('function ' + $side[0] + '_Resolve-Pcsx2Directory'))))
+        }
+        $root = Join-Path $TestDrive 'pcsx2fileonly'
+        [void][IO.Directory]::CreateDirectory($root)
+        [IO.File]::WriteAllText((Join-Path $root 'pcsx2x6'), 'x')
+        MainF_Resolve-Pcsx2Directory -TeknoParrotRoot $root | Should -BeNullOrEmpty
+        HarnessF_Resolve-Pcsx2Directory -TeknoParrotRoot $root | Should -BeNullOrEmpty
+        [void][IO.Directory]::CreateDirectory((Join-Path $root 'PCSX2'))
+        MainF_Resolve-Pcsx2Directory -TeknoParrotRoot $root | Should -Be (Join-Path $root 'PCSX2')
+        HarnessF_Resolve-Pcsx2Directory -TeknoParrotRoot $root | Should -Be (Join-Path $root 'PCSX2')
+    }
 }

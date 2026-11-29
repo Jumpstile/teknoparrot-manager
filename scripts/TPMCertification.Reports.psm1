@@ -169,6 +169,7 @@ function New-TPMScorecardReportV1 {
     [void]$lines.Add('# Certification Eligibility Scorecard')
     [void]$lines.Add('Eligibility: '+$(if([bool]$parsed.EligibleForCertification){$script:TpmMarkdownEligibleV1}else{$script:TpmMarkdownNotEligibleV1}))
     [void]$lines.Add("Score: $([int]$parsed.PassedCount)/$([int]$parsed.ApplicableCount) ($percentageText%)")
+    [void]$lines.Add('Note: Screenshots saved with this run may include unrelated desktop content. Look at them before you share them.')
     for($i=0;$i-lt$scoreItems.Count;$i++){
         $item=$scoreItems[$i]
         foreach($field in @('Identifier','Status','Details','FailureReasons')){if($null-eq$item.PSObject.Properties[$field]){throw "REPORT_INVALID: ScoreItems[$i] is missing $field"}}

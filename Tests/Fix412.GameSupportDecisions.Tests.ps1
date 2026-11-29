@@ -72,7 +72,8 @@ Describe 'Game support decisions file' {
     }
 
     It 'lists exactly the profiles of the reviewed patch catalog as patch decisions' {
-        $recipeProfiles = @($script:f412Recipes.Entries | ForEach-Object { $_.ProfileId } | Sort-Object -Unique)
+        # A folder copy still marked NeedsMeasured (Block King) is not a working patch yet, so it has no patch decision.
+        $recipeProfiles = @($script:f412Recipes.Entries | Where-Object { -not $_.Operations[0].PSObject.Properties['NeedsMeasured'] } | ForEach-Object { $_.ProfileId } | Sort-Object -Unique)
         $decided = @($script:f412Decisions.Profiles | Where-Object { @($_.Signals) -contains 'recipe' } | ForEach-Object { $_.Profile } | Sort-Object)
         ($decided -join ',') | Should -BeExactly ($recipeProfiles -join ',')
         foreach ($row in @($script:f412Decisions.Profiles | Where-Object { @($_.Signals) -contains 'recipe' })) {
@@ -81,7 +82,7 @@ Describe 'Game support decisions file' {
     }
 
     It 'says "emulator files" only for the loaders whose startup files TPM checks' {
-        $checked = @('pcsx2x6', 'cxbxr', 'RPCS3', 'Play')
+        $checked = @('pcsx2x6', 'cxbxr', 'TeknoChi', 'RPCS3', 'Play')
         foreach ($row in @($script:f412Decisions.Profiles | Where-Object { @($_.Signals) -contains 'emulator-files' })) { $checked | Should -Contain $row.Loader }
         foreach ($row in @($script:f412Decisions.Profiles | Where-Object { $checked -contains $_.Loader })) { @($row.Signals) | Should -Contain 'emulator-files' }
     }
@@ -92,22 +93,23 @@ Describe 'Third-party items for the guided games' {
         $script:f412Checks = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\scripts\TpmThirdPartyChecks.json') -Raw | ConvertFrom-Json
     }
 
-    It 'covers exactly the 15 external games, each a guided row, with a message in plain words' {
+    It 'covers exactly the 16 games with a plain third-party or firewall message, each a guided row, with a message in plain words' {
         $names = @($script:f412Checks.Entries | ForEach-Object { $_.Profile } | Sort-Object)
-        $names.Count | Should -Be 15
-        @($names | Sort-Object -Unique).Count | Should -Be 15
+        $names.Count | Should -Be 16
+        @($names | Sort-Object -Unique).Count | Should -Be 16
         foreach ($entry in @($script:f412Checks.Entries)) {
             $row = @($script:f412Decisions.Profiles | Where-Object { $_.Profile -eq $entry.Profile })
             $row.Count | Should -Be 1 -Because $entry.Profile
-            $row[0].Disposition | Should -BeExactly 'guided'
-            $row[0].Reason | Should -Match 'never downloads'
+            # A game whose file part has a recipe (Block King game.exe, Dragon Dance game_liong.exe, Street Fighter V 3.53) is a patch row that is still guided for the rest.
+            if ($entry.Profile -cin @('DragonDanceNesica', 'BlockKing', 'StreetFighterVTypeArcade353')) { $row[0].Disposition | Should -BeExactly 'tpm-applies-patch'; @($row[0].Also) | Should -Contain 'guided'; $row[0].Reason | Should -Match 'catalog' } else { $row[0].Disposition | Should -BeExactly 'guided'; $row[0].Reason | Should -Match 'never downloads' }
             $entry.Message | Should -Match 'never (downloads|installs|replaces|runs)' -Because $entry.Profile
         }
     }
 
-    It 'checks only files inside the game folder and gives a link only when the guide does' {
+    It 'checks only relative files (in the game folder, or at the top of the drive when the entry says so) and gives a link only when the guide does' {
         foreach ($entry in @($script:f412Checks.Entries)) {
             $entry.CanCheck | Should -Be (@($entry.Checks).Count -gt 0)
+            if ($entry.PSObject.Properties['CheckRoot']) { $entry.CheckRoot | Should -BeExactly 'DriveRoot' }
             foreach ($check in @($entry.Checks)) {
                 $check.Type | Should -BeExactly 'File'
                 $check.Path | Should -Not -Match '^[A-Za-z]:|^[\\/]|\.\.'
@@ -220,5 +222,23 @@ Describe 'Game Notes names the extra archives, the linked profile and a game tha
         @($notes | Where-Object { $_.Code -eq 'abc' }).Count | Should -Be 0
         @($notes | Where-Object { -not $_.Generic }).Count | Should -Be 0
         @($notes | Where-Object { $_.Code -eq 'lonely' }).Count | Should -Be 1
+    }
+}
+
+Describe 'TeknoChi decisions match the markdown table' {
+    It 'has one JSON row per TeknoChi profile with every field filled, and the markdown table has the same rows word for word' {
+        $rows = @($script:f412Decisions.Profiles | Where-Object { $_.Loader -eq 'TeknoChi' })
+        $rows.Count | Should -Be 19
+        $markdown = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\docs\GAME-SUPPORT-DECISIONS.md') -Raw
+        foreach ($row in $rows) {
+            $row.Profile | Should -Not -BeNullOrEmpty
+            $row.Game | Should -Not -BeNullOrEmpty
+            $row.Disposition | Should -BeExactly 'tpm-checks-files'
+            $row.Reason | Should -Not -BeNullOrEmpty
+            $line = '| {0} | {1} | {2} | {3} | {4} |' -f $row.Profile, $row.Game, $row.Loader, $row.Disposition, $row.Reason
+            $markdown.Contains($line) | Should -BeTrue -Because ('markdown table row for ' + $row.Profile)
+        }
+        $tableRows = @($markdown -split "`r?`n" | Where-Object { $_ -match '^\| TeknoChi' })
+        $tableRows.Count | Should -Be 19
     }
 }

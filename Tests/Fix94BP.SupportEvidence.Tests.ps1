@@ -149,6 +149,7 @@ Describe 'Support package system facts (R94BP item 1)' {
         $facts.Drives.Games.IsNetworkOrMapped | Should -BeTrue
         $facts.Drives.Games.DriveType | Should -Be 'network share'
         (Get-SupportAllZipText $r.PackagePath) | Should -Not -Match 'fixture-server'
+        (Get-SupportZipText $r.PackagePath 'MANIFEST.txt') | Should -Match 'Games drive: network share, free space not available; network or mapped drive: yes'
     }
 }
 
@@ -356,8 +357,9 @@ Describe 'Support package games outside the Games folder (R94BP item 5)' {
         $r = New-TpmSupportPackage -ScriptRoot $f.Script -UserProfilesDir $f.Profiles -ApprovedGamesRoot $f.Games -OutputRoot $f.Output
         $r.Succeeded | Should -BeTrue
         $manifest = Get-SupportZipText $r.PackagePath 'MANIFEST.txt'
-        $manifest | Should -Match 'Games considered: 0 of 1 registered games'
-        $manifest | Should -Match '1 registered games; 1 have game folders outside the Games folder'
+        $manifest | Should -Match 'Games considered: 0 of 1 registered game \('
+        $manifest | Should -Not -Match 'of 1 registered games'
+        $manifest | Should -Match '1 registered game; 1 has a game folder outside the Games folder'
         (Get-SupportZipText $r.PackagePath 'metadata/games-outside-games-folder.txt') | Should -Match 'Outside Racer \(OUT1\)'
     }
     It 'adds no snapshot when no game is outside the Games folder' {
@@ -365,7 +367,7 @@ Describe 'Support package games outside the Games folder (R94BP item 5)' {
         [void](Add-SupportGame $f 'INSIDE')
         $r = New-TpmSupportPackage -ScriptRoot $f.Script -UserProfilesDir $f.Profiles -ApprovedGamesRoot $f.Games -OutputRoot $f.Output
         (Get-SupportZipEntries $r.PackagePath) | Should -Not -Contain 'metadata/games-outside-games-folder.txt'
-        (Get-SupportZipText $r.PackagePath 'MANIFEST.txt') | Should -Match '1 registered games; none have game folders outside the Games folder'
+        (Get-SupportZipText $r.PackagePath 'MANIFEST.txt') | Should -Match '1 registered game; none have game folders outside the Games folder'
     }
 }
 

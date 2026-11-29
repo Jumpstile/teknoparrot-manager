@@ -455,6 +455,7 @@ Describe 'Recognizing the same controllers again' {
         Mock Read-TpmChoice { '1' }
         Mock Get-TpmKeysPressedOnTheirOwn { @() }
         Mock Get-TpmLedBlinkyKeyMap { [pscustomobject]@{ Found = $false; Controls = @() } }
+        Mock Get-TpmControlConfigFiles { @() }
         Mock Read-TpmYesNo { if ($Prompt -match 'Save this') { 'Y' } else { 'N' } }
         Mock Invoke-TpmLearnKeys { [pscustomobject]@{ Keys = @{ Coin1 = 'D5' }; Skipped = @() } }
         Mock Get-CimInstance { @([pscustomobject]@{ Name = 'USB Input Device'; DeviceID = 'HID\VID_D209&PID_0301&MI_00\7&AAA&0&0000' }, [pscustomobject]@{ Name = 'USB Input Device'; DeviceID = 'HID\VID_D209&PID_0301&MI_00\7&BBB&0&0000' }) }
@@ -480,6 +481,7 @@ Describe 'Learning arcade buttons again only asks for the controls TPM has no ke
         Mock Read-TpmChoice { '1' }
         Mock Get-TpmKeysPressedOnTheirOwn { @() }
         Mock Get-TpmLedBlinkyKeyMap { [pscustomobject]@{ Found = $false; Controls = @() } }
+        Mock Get-TpmControlConfigFiles { @() }
         Mock Get-TpmStandardArcadeKeys { [ordered]@{} }
         Mock Get-TpmControllerEvidence { [pscustomobject]@{ EvidenceStatus = 'Observed'; DeviceObservations = @() } }
         Mock Get-TpmEncoderCount { 0 }
@@ -658,6 +660,7 @@ Describe 'Learning arcade buttons from the cabinet files first' {
         Mock Test-TpmKeyPressAvailable { $true }
         Mock Get-TpmKeysPressedOnTheirOwn { @() }
         Mock Get-TpmLedBlinkyKeyMap { [pscustomobject]@{ Found = $false; Controls = @() } }
+        Mock Get-TpmControlConfigFiles { @() }
         Mock Get-TpmStandardArcadeKeys { [ordered]@{} }
         Mock Get-TpmControllerEvidence { [pscustomobject]@{ EvidenceStatus = 'Observed'; DeviceObservations = @() } }
         Mock Get-TpmEncoderCount { 0 }

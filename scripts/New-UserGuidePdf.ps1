@@ -18,6 +18,15 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+# Start-Process joins list items with plain spaces, so every path is wrapped in quotes here.
+function Get-EdgePrintArguments {
+    param([string]$ProfileDir, [string]$PdfPath, [string]$PageUri)
+    return @(
+        '--headless=new', '--disable-gpu', '--no-first-run', '--no-pdf-header-footer',
+        "--user-data-dir=`"$ProfileDir`"", "--print-to-pdf=`"$PdfPath`"", "`"$PageUri`""
+    )
+}
+
 $root = [System.IO.Path]::GetFullPath($SourceRoot)
 $docs = Join-Path $root 'docs'
 $markdownPath = Join-Path $docs $(if ($Guide -eq 'Tester') { 'TESTER-GUIDE.md' } else { 'USER-GUIDE.md' })
@@ -59,10 +68,7 @@ a { color: #0b5a63; }
         $tempPdf = Join-Path $work 'guide.pdf'
         $edgeProfile = Join-Path $work 'edge-profile'
         $uri = ([System.Uri]$htmlPath).AbsoluteUri
-        $arguments = @(
-            '--headless=new', '--disable-gpu', '--no-first-run', '--no-pdf-header-footer',
-            "--user-data-dir=$edgeProfile", "--print-to-pdf=$tempPdf", $uri
-        )
+        $arguments = Get-EdgePrintArguments -ProfileDir $edgeProfile -PdfPath $tempPdf -PageUri $uri
         $process = Start-Process -FilePath $edge -ArgumentList $arguments -PassThru -WindowStyle Hidden
         if (-not $process.WaitForExit(180000)) { try { $process.Kill() } catch {} ; throw 'EDGE_PRINT_TIMEOUT: Edge did not finish printing in 3 minutes' }
         if (-not (Test-Path -LiteralPath $tempPdf -PathType Leaf) -or (Get-Item -LiteralPath $tempPdf).Length -lt 10000) {

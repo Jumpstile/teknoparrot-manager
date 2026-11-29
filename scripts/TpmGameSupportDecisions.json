@@ -44,6 +44,7 @@
       "TeknoVUnit",
       "TeknoVegas",
       "TeknoViper",
+      "TeknoZR107",
       "TeknoZeus"
     ],
     "ExcludedBecause": "ROM-set loaders: the guide text for these is \"which ROM or disc to select\", covered by the ROM family decisions.",
@@ -73,17 +74,18 @@
   "Summary": {
     "Dolphin": {
       "Profiles": 9,
-      "guided": 2,
+      "guided": 1,
       "needs-own-archive": 1,
-      "register-only": 6
+      "register-only": 6,
+      "tpm-applies-patch": 1
     },
     "ElfLdr2": {
       "Profiles": 101,
-      "guided": 40,
+      "guided": 37,
       "needs-own-archive": 10,
       "not-supported": 1,
       "register-only": 16,
-      "tpm-applies-patch": 7,
+      "tpm-applies-patch": 10,
       "tpm-warns": 27
     },
     "Lindbergh": {
@@ -109,6 +111,10 @@
       "Profiles": 1,
       "not-supported": 1
     },
+    "TeknoChi": {
+      "Profiles": 19,
+      "tpm-checks-files": 19
+    },
     "TeknoMacaw": {
       "Profiles": 7,
       "guided": 6,
@@ -133,11 +139,11 @@
     },
     "TeknoParrot": {
       "Profiles": 324,
-      "guided": 135,
+      "guided": 127,
       "needs-own-archive": 35,
       "not-supported": 3,
       "register-only": 79,
-      "tpm-applies-patch": 45,
+      "tpm-applies-patch": 53,
       "tpm-warns": 27
     },
     "Unspecified": {
@@ -802,12 +808,15 @@
       "Profile": "BlockKing",
       "Game": "Block King Ball Shooter",
       "Loader": "TeknoParrot",
-      "Disposition": "guided",
-      "Also": [],
+      "Disposition": "tpm-applies-patch",
+      "Also": [
+        "guided"
+      ],
       "Signals": [
+        "recipe",
         "notes"
       ],
-      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+      "Reason": "A reviewed patch is in the required patch catalog (1 recipe); TPM applies it only on an exact match, with a backup and a receipt."
     },
     {
       "Profile": "BorderBreakScramble",
@@ -986,12 +995,15 @@
       "Profile": "ChaseHQ2",
       "Game": "Chase H.Q. 2",
       "Loader": "TeknoParrot",
-      "Disposition": "guided",
-      "Also": [],
+      "Disposition": "tpm-applies-patch",
+      "Also": [
+        "guided"
+      ],
       "Signals": [
+        "recipe",
         "notes"
       ],
-      "Reason": "Needs files from your own copy of the game. Game Notes shows the steps. TPM never downloads them."
+      "Reason": "A reviewed patch is in the required patch catalog (2 recipes); TPM applies it only on an exact match, with a backup and a receipt."
     },
     {
       "Profile": "ChronoRegalia",
@@ -1391,13 +1403,16 @@
       "Profile": "Deathsmiles2",
       "Game": "Deathsmiles II: Makai no Merry Christmas",
       "Loader": "TeknoParrot",
-      "Disposition": "guided",
-      "Also": [],
+      "Disposition": "tpm-applies-patch",
+      "Also": [
+        "guided"
+      ],
       "Signals": [
+        "recipe",
         "notes",
         "general_issues"
       ],
-      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+      "Reason": "A reviewed patch is in the required patch catalog (1 recipe); TPM applies it only on an exact match, with a backup and a receipt."
     },
     {
       "Profile": "DengekiBunkoFightingClimax",
@@ -1538,12 +1553,15 @@
       "Profile": "DragonDanceNesica",
       "Game": "Dragon Dance for NESiCAxLive",
       "Loader": "TeknoParrot",
-      "Disposition": "guided",
-      "Also": [],
+      "Disposition": "tpm-applies-patch",
+      "Also": [
+        "guided"
+      ],
       "Signals": [
+        "recipe",
         "notes"
       ],
-      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+      "Reason": "A reviewed patch is in the required patch catalog (1 recipe); TPM applies it only on an exact match, with a backup and a receipt."
     },
     {
       "Profile": "Drakons",
@@ -1853,12 +1871,15 @@
       "Profile": "FNFDrift",
       "Game": "The Fast and the Furious Drift",
       "Loader": "TeknoParrot",
-      "Disposition": "guided",
-      "Also": [],
+      "Disposition": "tpm-applies-patch",
+      "Also": [
+        "guided"
+      ],
       "Signals": [
+        "recipe",
         "notes"
       ],
-      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+      "Reason": "A reviewed patch is in the required patch catalog (3 recipes); TPM applies it only on an exact match, with a backup and a receipt."
     },
     {
       "Profile": "FNFSB",
@@ -2488,13 +2509,16 @@
       "Profile": "GSEVOELF2",
       "Game": "Ghost Squad Evolution (Elfloader2)",
       "Loader": "ElfLdr2",
-      "Disposition": "guided",
-      "Also": [],
+      "Disposition": "tpm-applies-patch",
+      "Also": [
+        "guided"
+      ],
       "Signals": [
+        "recipe",
         "notes",
         "linked_profile"
       ],
-      "Reason": "Needs files from your own copy of the game. Game Notes shows the steps. TPM never downloads them."
+      "Reason": "A reviewed shader patch is in the required patch catalog (2 recipes, one for AMD and one for Nvidia; you pick one); TPM applies it only on an exact match, with a backup and a receipt. It needs your own copy of the game ZIP and never downloads it."
     },
     {
       "Profile": "GtiClub3",
@@ -2746,12 +2770,15 @@
       "Profile": "HOTDEX",
       "Game": "The House of the Dead EX",
       "Loader": "ElfLdr2",
-      "Disposition": "guided",
-      "Also": [],
+      "Disposition": "tpm-applies-patch",
+      "Also": [
+        "guided"
+      ],
       "Signals": [
+        "recipe",
         "notes"
       ],
-      "Reason": "Needs files from your own copy of the game. Game Notes shows the steps. TPM never downloads them."
+      "Reason": "A reviewed patch is in the required patch catalog (1 recipe); TPM applies it only on an exact match, with a backup and a receipt."
     },
     {
       "Profile": "HOTDSD",
@@ -4265,7 +4292,7 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs files from your own copy of the game. Game Notes shows the steps. TPM never downloads them."
+      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
     },
     {
       "Profile": "PinkPanther",
@@ -5745,7 +5772,7 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs files from your own copy of the game. Game Notes shows the steps. TPM never downloads them."
+      "Reason": "The guide names an optional community .pak mod for this older version. The game does not need it, TPM does not supply it, and nothing is required. It never downloads or installs anything."
     },
     {
       "Profile": "StreetFighterVTypeArcade353",
@@ -6203,12 +6230,15 @@
       "Profile": "tatsuvscap",
       "Game": "Tatsunoko vs. Capcom",
       "Loader": "Dolphin",
-      "Disposition": "guided",
-      "Also": [],
+      "Disposition": "tpm-applies-patch",
+      "Also": [
+        "guided"
+      ],
       "Signals": [
+        "recipe",
         "notes"
       ],
-      "Reason": "Needs files from your own copy of the game. Game Notes shows the steps. TPM never downloads them."
+      "Reason": "A reviewed patch is in the required patch catalog (1 recipe); TPM applies it only on an exact match, with a backup and a receipt."
     },
     {
       "Profile": "TC5",
@@ -7475,6 +7505,215 @@
         "notes"
       ],
       "Reason": "TPM checks the PCSX2x6 firmware startup files and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiCrazyTaxi",
+      "Game": "Crazy Taxi High Roller",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [],
+      "Signals": [
+        "emulator-files"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiGhostSquad",
+      "Game": "Ghost Squad",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [],
+      "Signals": [
+        "emulator-files"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiGolf2005",
+      "Game": "Sega Golf Club Network Pro Tour 2005",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [],
+      "Signals": [
+        "emulator-files"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiGolfNextTours",
+      "Game": "Sega Golf Club Version 2006: Next Tours",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [],
+      "Signals": [
+        "emulator-files"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiGundam",
+      "Game": "Gundam Battle Operating Simulator",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [],
+      "Signals": [
+        "emulator-files"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiMJ2",
+      "Game": "Mahjong Fight Club 2",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [],
+      "Signals": [
+        "emulator-files"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiMJ3",
+      "Game": "Mahjong Fight Club 3",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [],
+      "Signals": [
+        "emulator-files"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiMJ3Evolution",
+      "Game": "Mahjong Fight Club 3 Evolution",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [],
+      "Signals": [
+        "emulator-files"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiOllieKing",
+      "Game": "Ollie King",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [],
+      "Signals": [
+        "emulator-files"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiOutRun2",
+      "Game": "OutRun 2",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [],
+      "Signals": [
+        "emulator-files"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiOutRun2RevB",
+      "Game": "OutRun 2 Rev. B",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [],
+      "Signals": [
+        "emulator-files"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiOutRun2SP",
+      "Game": "OutRun 2 Special Tours",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [],
+      "Signals": [
+        "emulator-files"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiQuestOfD",
+      "Game": "Quest of D",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [],
+      "Signals": [
+        "emulator-files"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiQuestOfDTheBattleKingdom",
+      "Game": "Quest of D: The Battle Kingdom",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [],
+      "Signals": [
+        "emulator-files"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiQuestOfDVer302",
+      "Game": "Quest of D Ver. 3.02",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [],
+      "Signals": [
+        "emulator-files"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiTheHouseOfTheDeadIII",
+      "Game": "The House of the Dead III",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [],
+      "Signals": [
+        "emulator-files"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiVirtuaCop3",
+      "Game": "Virtua Cop 3",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [],
+      "Signals": [
+        "emulator-files"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiWanganMidnightMaximumTune",
+      "Game": "Wangan Midnight Maximum Tune",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [],
+      "Signals": [
+        "emulator-files"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiWanganMidnightMaximumTune2",
+      "Game": "Wangan Midnight Maximum Tune 2",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [],
+      "Signals": [
+        "emulator-files"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
     }
   ],
   "Graphics": [

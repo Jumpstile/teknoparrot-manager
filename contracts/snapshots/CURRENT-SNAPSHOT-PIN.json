@@ -1,0 +1,22 @@
+{
+  "PinSchemaVersion": "1.0.0",
+  "SnapshotId": "TPM-GAME-SUPPORT-RELEASE-1.0.0.2346-ASSET-A967DC79",
+  "Version": "1.0.0.2346",
+  "AssetSha256": "a967dc792535faa218c4694d9f8ce383048796701754968b21e6a6f0efbb02d7",
+  "AssetSize": 13330600,
+  "SourceProofCommit": "installed-semantic-sha256:e207a8f6fd4ba07c0fdfaab3fcfa34f08d51a15dbbdbbdc382cd0ba53afaa8fd",
+  "CatalogCounts": {
+    "GameProfiles": 2594,
+    "GameSetup": 389,
+    "Metadata": 2592,
+    "TotalFiles": 5575
+  },
+  "Delta": {
+    "Historical": 2594,
+    "Current": 2594,
+    "Added": 0,
+    "Removed": 0,
+    "Changed": 3,
+    "Unchanged": 2591
+  }
+}

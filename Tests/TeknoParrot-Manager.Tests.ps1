@@ -2904,10 +2904,10 @@ Describe "TeknoParrot Wizard Readiness Handoff (issue #253)" {
             ($lines -join "`n") | Should -Match 'Set up your controls'
         }
 
-        It "still shows the steps when TeknoParrot has not written ParrotData.xml yet, and says TPM cannot tell" {
+        It "still shows the steps when TeknoParrot has not written ParrotData.xml yet, and says TeknoParrot Manager cannot tell" {
             $lines = @(Get-TeknoParrotWizardAdviceLines -WizardState (Get-TeknoParrotWizardState -TeknoParrotRoot $tpRoot) -TeknoParrotRoot $tpRoot)
 
-            $lines[0] | Should -Be 'TeknoParrot has its own first-time setup, and TPM cannot tell if it is finished.'
+            $lines[0] | Should -Be 'TeknoParrot has its own first-time setup, and TeknoParrot Manager cannot tell if it is finished.'
             $lines | Should -Contain ('  1. Open this file: ' + (Join-Path $tpRoot 'TeknoParrotUi.exe'))
         }
 
@@ -7756,6 +7756,11 @@ function Exit-PostgresRecoveryResume {
         Should -Invoke Read-HostSafe -Times 1 -Exactly
     }
 
+    It "starts with a plain 'Administrator permission is needed' heading (#385)" {
+        Write-PostgresAdministratorGuidance -Operation Recovery
+        $script:postgresGuidanceMessages[0] | Should -Match 'Administrator permission is needed'
+    }
+
     It "explains temporary administrator access and the complete UAC recovery handoff" {
         Write-PostgresAdministratorGuidance -Operation Recovery
 
@@ -10878,7 +10883,7 @@ Describe "Manager script version identity" {
     }
 
     It "extracts the current script's literal identity from its full source" {
-        Get-ManagerScriptVersionIdentityFromContent -Content $script:ProductionSource | Should -Be '1.0-RC9.4'
+        Get-ManagerScriptVersionIdentityFromContent -Content $script:ProductionSource | Should -Be '1.0-RC9.5'
     }
 
     It "ignores assignment-looking lines inside a here-string" {
@@ -19153,7 +19158,7 @@ Describe "ReShade protected adoption and accounting" {
         $invokeBody = $source.Substring($invokeStart, $invokeEnd - $invokeStart)
         $invokeBody | Should -Not -Match 'Format-Table|Format-List|Write-Output'
         $source | Should -Match 'ReShade result -- review before continuing to dgVoodoo2'
-        $source | Should -Match 'Press Enter to review the ReShade result before dgVoodoo2'
+        $source | Should -Match 'Press Enter to continue to dgVoodoo2'
         $source | Should -Match 'SelectedProfileTechniques'
         $source | Should -Match 'NativeShaderWarnings'
     }
@@ -24550,7 +24555,7 @@ Describe 'Required patch engine and local recipes' {
         $script:requiredPatchInputQueue = $null
     }
     AfterEach {
-        $script:TpmRequiredPatchCatalogSha256 = '9AF6BF561E62EF08AA822859D1381F0F6A3D71DFAB01790BB81206A6AD668EE3'
+        $script:TpmRequiredPatchCatalogSha256 = 'E7E3F30FE17C5DF26C86CBFEF81B8C271D31324CF5514B8A489E0FC23C0C2DB9'
         $script:TpmOwnedLayout = $null
         $script:gamesInstallFolder = $null
         $script:requiredPatchInputQueue = $null
@@ -24836,11 +24841,11 @@ Describe 'Required patch engine and local recipes' {
 
     It 'binds all current catalog expansion rows to exact build and source identities' {
         $catalog = Read-TpmRequiredPatchCatalog -ProgramRoot ([IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')))
-        $catalog.Entries.Count | Should -Be 124
-        @($catalog.Entries.ProfileId | Sort-Object -Unique).Count | Should -Be 58
-        @($catalog.Entries | ForEach-Object { '{0}|{1}|{2}|{3}' -f $_.ProfileId,$_.BuildName,$_.Executable,$_.ExecutableSha256 } | Sort-Object -Unique).Count | Should -Be 75
+        $catalog.Entries.Count | Should -Be 136
+        @($catalog.Entries.ProfileId | Sort-Object -Unique).Count | Should -Be 66
+        @($catalog.Entries | ForEach-Object { '{0}|{1}|{2}|{3}' -f $_.ProfileId,$_.BuildName,$_.Executable,$_.ExecutableSha256 } | Sort-Object -Unique).Count | Should -Be 83
         @($catalog.Entries | ForEach-Object { $_.Operations } | Where-Object Type -CEQ 'CreateFile').Count | Should -Be 108
-        @($catalog.Entries | ForEach-Object { $_.Operations } | Where-Object Type -CEQ 'ReplaceFile').Count | Should -Be 12
+        @($catalog.Entries | ForEach-Object { $_.Operations } | Where-Object Type -CEQ 'ReplaceFile').Count | Should -Be 153
         $infinityExpectedRows = @(
             [pscustomobject]@{ Id='infinity-blade-fx-matrix32-main-restore'; Target='Binaries/Win32/matrix32.dll'; Size=109056; Sha1='355E6F9557BAFC726694DC2E40820FF8429D61FB'; Sha256='CB25982F65A32E3D29B3F449BD8CCF2E4A4B47CA3096B454B6910341B213D547' }
             [pscustomobject]@{ Id='infinity-blade-fx-dinput8-main-restore'; Target='Binaries/Win32/dinput8.dll'; Size=2058752; Sha1='72E6862972409A4685545B21C0C687766F83DADC'; Sha256='E7E149EE9E8B64E23B739E236E5A61CAB7F2F56E632082993A95F05DE7D6CCB1' }
@@ -25476,8 +25481,13 @@ Describe 'Required patch engine and local recipes' {
             (Get-TpmPatchPlan @inputs).Status | Should -Be 'AlreadyApplied'
             [IO.File]::WriteAllText($target,'unknown third-party file; never execute')
             $conflict = Get-TpmPatchPlan @inputs
-            $conflict.Status | Should -Be 'Unavailable'
-            $conflict.Reason | Should -Be 'Grouped target conflict.'
+            if ($entry.Id -cin $script:TpmReplaceAsideRecipeIds) {
+                # Opt-in recipe: an unknown file is kept (renamed aside), so the plan is ready instead of refused.
+                $conflict.Status | Should -Be 'Ready'
+            } else {
+                $conflict.Status | Should -Be 'Unavailable'
+                $conflict.Reason | Should -Be 'Grouped target conflict.'
+            }
             [IO.File]::ReadAllText($target) | Should -Be 'unknown third-party file; never execute'
         }
     }
@@ -25879,7 +25889,7 @@ Describe 'Required patch engine and local recipes' {
         [IO.File]::ReadAllText($requiredPatchFixture.PluginTarget) | Should -Be 'synthetic required plugin'
         Test-Path -LiteralPath $userProfile | Should -BeFalse
         Should -Invoke Read-PathWithBrowse -Times 1 -Exactly
-        $script:TpmRequiredPatchCatalogSha256 = '9AF6BF561E62EF08AA822859D1381F0F6A3D71DFAB01790BB81206A6AD668EE3'
+        $script:TpmRequiredPatchCatalogSha256 = 'E7E3F30FE17C5DF26C86CBFEF81B8C271D31324CF5514B8A489E0FC23C0C2DB9'
         $script:TpmOwnedLayout = $null
     }
 
@@ -25932,7 +25942,7 @@ Describe 'Required patch engine and local recipes' {
         Invoke-TpmRequiredPatchMenu -TpRoot $tp -UserProfilesDir (Join-Path $tp 'UserProfiles') -ManagerRoot $manager -ProgramRoot $manager -MainSource $source -SupplementarySource ''
         Test-Path -LiteralPath $requiredPatchFixture.PluginTarget | Should -BeFalse
         @(Get-ChildItem -LiteralPath (Join-Path $owned 'Backups\GamePatches') -Directory -ErrorAction SilentlyContinue).Count | Should -Be 0
-        $script:TpmRequiredPatchCatalogSha256 = '9AF6BF561E62EF08AA822859D1381F0F6A3D71DFAB01790BB81206A6AD668EE3'
+        $script:TpmRequiredPatchCatalogSha256 = 'E7E3F30FE17C5DF26C86CBFEF81B8C271D31324CF5514B8A489E0FC23C0C2DB9'
         $script:TpmOwnedLayout = $null
     }
     It 'selects exact Cross Elysion GPU recipes and refuses a different executable revision' {
@@ -26607,6 +26617,17 @@ Describe 'LaunchBox verified backup write restore and discovery (#335-#338)' {
         $r.Outcome | Should -Be 'FAILED'
         $r.AttemptedPaths.Count | Should -Be 0
         (Get-LbLibraryBytes $script:Lb.Root) | Should -Be $before
+    }
+
+    It 'adds a TeknoChi game whose profile says development only, under its full name' {
+        # Mutation: skip a profile whose DevOnly is true, so the game never reaches LaunchBox.
+        $chi = '<GameProfile><GameName>Chihiro Test Game</GameName><Description>Chihiro Test Game</Description><EmulatorType>TeknoChi</EmulatorType><DevOnly>true</DevOnly><GamePath>' + (Join-Path $script:Lb.Home 'game.exe') + '</GamePath></GameProfile>'
+        [IO.File]::WriteAllText((Join-Path $script:Lb.Profiles 'TeknoChiTest.xml'), $chi)
+        $r = Invoke-LbFixtureWrite
+        $r.Outcome | Should -Be 'SAVED' -Because ($r.Errors -join '; ')
+        $r.Results['TeknoParrot'] | Should -Be 2
+        $titles = @((Read-Xml (Join-Path $script:Lb.Root 'Data\Platforms\TeknoParrot.xml')).LaunchBox.Game | ForEach-Object { [string]$_.Title })
+        $titles | Should -Contain 'Chihiro Test Game'
     }
 
     It 'skips one unreadable profile, names it, and still adds the other games' {
@@ -27405,7 +27426,7 @@ Describe 'Next version: firmware, Play! game file and menu layout' {
                 $external = Join-Path $flash 'sys\external'
                 New-Item -ItemType Directory -Path $external -Force | Out-Null
                 [System.IO.File]::WriteAllText((Join-Path $external 'liblv2.sprx'), 'x')
-                1..600 | ForEach-Object { [System.IO.File]::WriteAllText((Join-Path $flash ('f{0}.bin' -f $_)), 'x') }
+                1..1100 | ForEach-Object { [System.IO.File]::WriteAllText((Join-Path $flash ('f{0}.bin' -f $_)), 'x') }
             }
             $found = Get-NfPlan -Fixture $fixture -Collection $collection
             $result = Invoke-TpmPrerequisiteInstall -Plan $found.Plan -TpRoot $fixture.Root
@@ -27421,17 +27442,12 @@ Describe 'Next version: firmware, Play! game file and menu layout' {
             @((Get-CompatibilityWarnings -UserProfilesDir $fixture.Profiles -TeknoParrotRoot $fixture.Root).BiosMissing).Count | Should -Be 0
         }
 
-        It 'fails when the emulator leaves <Case>, whatever the exit code says; a folder this run created is removed, one that was there is kept' -ForEach @(
-            @{ Case = 'no marker file'; Marker = $false; Files = 600; Existed = $false }
-            @{ Case = 'too few files'; Marker = $true; Files = 20; Existed = $false }
-            @{ Case = 'too few files in a folder that was already there'; Marker = $true; Files = 20; Existed = $true }
+        It 'fails when the emulator leaves <Case>, whatever the exit code says, and removes the folder this run created' -ForEach @(
+            @{ Case = 'no marker file'; Marker = $false; Files = 1100 }
+            @{ Case = 'too few files'; Marker = $true; Files = 20 }
         ) {
             $fixture = New-NfRoot -EmulatorType 'RPCS3' -Folder 'RPCS3' -Program 'rpcs3.exe'
             $collection = New-NfCollection -ZipName $script:NfZipName -ZipEntries @{ 'PS3UPDAT.PUP' = $script:NfPupBytes } -DatSet $script:NfZipName -DatFile 'PS3UPDAT.PUP' -DatBytes $script:NfPupBytes
-            if ($Existed) {
-                New-Item -ItemType Directory -Path $fixture.Flash -Force | Out-Null
-                [System.IO.File]::WriteAllText((Join-Path $fixture.Flash 'mine.txt'), 'the player''s own file')
-            }
             $script:nfMarker = $Marker
             $script:nfFiles = $Files
             $script:nfBehavior = {
@@ -27446,11 +27462,22 @@ Describe 'Next version: firmware, Play! game file and menu layout' {
             $result.Complete | Should -BeFalse
             $result.Outcome | Should -Be 'FAILED_AFTER_MUTATION'
             $result.ReasonCode | Should -Be 'FIRMWARE_INSTALL_INCOMPLETE'
-            if ($Existed) {
-                [System.IO.File]::ReadAllText((Join-Path $fixture.Flash 'mine.txt')) | Should -Be 'the player''s own file'
-            } else {
-                (Test-Path -LiteralPath $fixture.Flash) | Should -BeFalse
-            }
+            (Test-Path -LiteralPath $fixture.Flash) | Should -BeFalse
+            (Get-NfStagingLeft -Fixture $fixture) | Should -BeFalse
+        }
+
+        It 'never writes into a firmware folder that was already there: it fails before any change, starts nothing and keeps the player''s files' {
+            $fixture = New-NfRoot -EmulatorType 'RPCS3' -Folder 'RPCS3' -Program 'rpcs3.exe'
+            $collection = New-NfCollection -ZipName $script:NfZipName -ZipEntries @{ 'PS3UPDAT.PUP' = $script:NfPupBytes } -DatSet $script:NfZipName -DatFile 'PS3UPDAT.PUP' -DatBytes $script:NfPupBytes
+            New-Item -ItemType Directory -Path $fixture.Flash -Force | Out-Null
+            [System.IO.File]::WriteAllText((Join-Path $fixture.Flash 'mine.txt'), 'the player''s own file')
+            $found = Get-NfPlan -Fixture $fixture -Collection $collection
+            $result = Invoke-TpmPrerequisiteInstall -Plan $found.Plan -TpRoot $fixture.Root
+            $result.Complete | Should -BeFalse
+            $result.Outcome | Should -Be 'FAILED_BEFORE_MUTATION'
+            $result.ReasonCode | Should -Be 'FIRMWARE_FOLDER_EXISTS'
+            Should -Invoke Start-Process -Times 0 -Exactly
+            [System.IO.File]::ReadAllText((Join-Path $fixture.Flash 'mine.txt')) | Should -Be 'the player''s own file'
             (Get-NfStagingLeft -Fixture $fixture) | Should -BeFalse
         }
 
@@ -27486,7 +27513,7 @@ Describe 'Next version: firmware, Play! game file and menu layout' {
             Mock Save-Config { $true }
             Mock Read-TpmYesNo { throw 'must not ask a second time' }
             $script:nfMarker = $true
-            $script:nfFiles = 600
+            $script:nfFiles = 1100
             $script:nfBehavior = {
                 param($flash)
                 $external = Join-Path $flash 'sys\external'

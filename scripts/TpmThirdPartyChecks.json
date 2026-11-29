@@ -19,9 +19,9 @@
       "Need": "A game.exe made for the JConfig loader (optional)",
       "CanCheck": false,
       "Checks": [],
-      "Message": "Only if you want the JConfig setup: use the JConfig game.exe from your own copy of the game. TeknoParrot Manager cannot tell which game.exe you have and never replaces it.",
+      "Message": "Only if you want the JConfig setup. TeknoParrot Manager can replace game.exe for you from the ZIP \"GekiToDensetsu (Block King Ball Shooter)(JConfig).zip\" in your patch folder, but only when your game.exe is the exact original. It saves a copy first and Undo puts it back. It never runs JConfigBC.exe and never downloads anything. The game may not start on some PCs.",
       "GuideLink": "",
-      "Details": "Guide gives only checksums: clean game.exe CRC32 D81EDC9D, JConfig game.exe CRC32 1E882C69. TPM does not check CRC32 values. The guide also says the game may not start on some PCs."
+      "Details": "Guide: clean game.exe CRC32 D81EDC9D, JConfig game.exe CRC32 1E882C69. Measured: the clean game.exe has a SHA-256 that starts 787EEE74, the JConfig game.exe in the patch ZIP starts 5F232417, both 3,454,976 bytes. That is a recipe now. The ZIP also holds JConfigBC.exe (a setup tool that TPM never runs), JVSEmuBC.dll and a README; the README does not say the DLL is needed, so TPM copies only game.exe. The guide also says the game may not start on some PCs."
     },
     {
       "Profile": "Castlevania",
@@ -44,37 +44,21 @@
       "Details": "Guide: needs RivaTuner at 60 FPS. Guide note of 2026-11-24: the game window opens briefly, then closes."
     },
     {
-      "Profile": "Deathsmiles2",
-      "Game": "Deathsmiles II: Makai no Merry Christmas",
-      "Need": "A patched cvgame.exe and, if you like, dgVoodoo",
-      "CanCheck": false,
-      "Checks": [],
-      "Message": "If your copy has problems, it is probably a patched copy. Use a cvgame.exe that works from your own copy of the game. Optional: dgVoodoo can reduce graphics glitches. TeknoParrot Manager cannot check either one, never replaces the exe and never installs anything.",
-      "GuideLink": "",
-      "Details": "Guide gives only checksums: original (MAME) cvgame.exe CRC32 6d6755f8, working hacked cvgame.exe CRC32 f9f619ae. Neither file is in the DAT files, so no SHA-256 is known."
-    },
-    {
       "Profile": "DragonDanceNesica",
       "Game": "Dragon Dance for NESiCAxLive",
-      "Need": "The replacement Game_liong.exe and the DDrawCompat ddraw.dll in the game folder",
+      "Need": "Game_liong.exe in the game folder (TeknoParrot Manager patches it), and a custom 640x480 screen size for NVIDIA cards",
       "CanCheck": true,
       "Checks": [
         {
           "Id": "dragondance-exe",
           "Type": "File",
           "Path": "Game_liong.exe",
-          "Description": "Game_liong.exe is missing from the game folder. Use the replacement exe from your own copy of the game."
-        },
-        {
-          "Id": "dragondance-ddraw",
-          "Type": "File",
-          "Path": "ddraw.dll",
-          "Description": "ddraw.dll (DDrawCompat) is missing from the game folder. Get it yourself and put it in the game folder."
+          "Description": "Game_liong.exe is missing from the game folder. Use your own copy of the game."
         }
       ],
-      "Message": "TeknoParrot Manager checks that Game_liong.exe and ddraw.dll are in the game folder. If one is missing, get it yourself from your own copy or from the DDrawCompat project, and put it in the game folder. TeknoParrot Manager never downloads it.",
+      "Message": "Most of this is done for you. TeknoParrot Manager patches Game_liong.exe from the required patches menu: it fixes 3 spots in the exact original file, renames ddraw.dll to ddraw.dll.tpm-off if it is in the game folder (the game crashes with it), and it asks Windows to let go of the two game fonts each time TeknoParrot Manager starts, after AutoSync or Register only, and when you open the patch screen, so you do nothing. TeknoParrot Manager does not launch the game, so the fonts can be locked again right after you play, until it next starts or you open the patch screen. Nothing is deleted, and Undo puts everything back. The patch comes from the community fix DragonDanceTPFixed by Eggmansworld (MIT license). TeknoParrot Manager never downloads anything. One step is yours, and it only applies to NVIDIA cards (AMD and Intel are untested): open NVIDIA Control Panel, go to Display, then Adjust desktop size and position. Set Scaling mode to Aspect ratio, set Perform scaling on to GPU, and tick Override the scaling mode set by games and programs. Next go to Change resolution, click Customize, tick Enable resolutions not exposed by the display, click Create Custom Resolution, and make a 640x480 resolution at 32-bit color with your normal refresh rate. If the game already fell back to a window, rename the game's save folder (inside its TeknoParrot subfolder; the name ends in _000) so the game starts fresh.",
       "GuideLink": "",
-      "Details": "Guide: new exe CRC32 B2836DB7; the game now uses DDrawCompat as a fix. TPM checks only that the files exist, not their contents. Neither file is in the DAT files."
+      "Details": "Guide: the community fix DragonDanceTPFixed (Eggmansworld, MIT license) patches 3 spots in the original Game_liong.exe (CRC32 E35694FF, 4,005,376 bytes; patched CRC32 F13B9808) and says to remove ddraw.dll. The catalog recipe dragon-dance-nesica-exe-patch does that: it needs the exact original bytes and both CRC32 values, saves a backup and a receipt, and Undo restores the original. ddraw.dll is renamed to ddraw.dll.tpm-off, not deleted. The two fonts F5AJCFDK.TTF and F5AJCFR7.TTF in the game's font folder stay locked after play because the game registers them with AddFontResourceA and never removes them; TPM calls RemoveFontResourceW on each until it returns false (at most 1000 times), then broadcasts WM_FONTCHANGE once. TPM does this automatically each time it starts, after AutoSync or Register only, and when the patch screen is opened; it does not launch the game, so the files can be locked again right after play until the next of those. The NVIDIA custom resolution cannot be automated. The check below only looks for Game_liong.exe."
     },
     {
       "Profile": "FarCryParadiseLost",
@@ -85,16 +69,6 @@
       "Message": "If the videos do not play, install the video codec named on the TeknoParrot wiki. TeknoParrot Manager cannot check for it and never installs it.",
       "GuideLink": "https://teknoparrot.com/wiki/compatibility/FarCryParadiseLost.htm",
       "Details": "Link is from the guide. Get it yourself; TPM does not open or download it."
-    },
-    {
-      "Profile": "FNFDrift",
-      "Game": "The Fast and the Furious Drift",
-      "Need": "A resolution-patched sdaemon.exe (optional)",
-      "CanCheck": false,
-      "Checks": [],
-      "Message": "Only if you want a higher resolution: use a patched sdaemon.exe from your own source. The menus stay small at higher resolutions. TeknoParrot Manager cannot check which sdaemon.exe you have and never replaces it.",
-      "GuideLink": "",
-      "Details": "Guide: replace sdaemon.exe with the patched version you want. No checksum is given and the file is not in the DAT files."
     },
     {
       "Profile": "FZeroAX",
@@ -137,6 +111,42 @@
       "Details": "Guide: REGSVR32 /s XAUDIO2_5.DLL and REGSVR32 /s XACTENGINE3_5.DLL before the first start. This changes the Windows registry, which TPM does not do."
     },
     {
+      "Profile": "PigsMightFly",
+      "Game": "Pigs Might Fly",
+      "Need": "Two Sega folders, each with game.ini and Install.ini",
+      "CanCheck": true,
+      "CheckRoot": "DriveRoot",
+      "Checks": [
+        {
+          "Id": "pigsmightfly-shell-game",
+          "Type": "File",
+          "Path": "Sega/Shell/game.ini",
+          "Description": "game.ini is missing from the Sega\\Shell folder."
+        },
+        {
+          "Id": "pigsmightfly-shell-install",
+          "Type": "File",
+          "Path": "Sega/Shell/Install.ini",
+          "Description": "Install.ini is missing from the Sega\\Shell folder."
+        },
+        {
+          "Id": "pigsmightfly-game-game",
+          "Type": "File",
+          "Path": "Sega/PigsMightFly/game.ini",
+          "Description": "game.ini is missing from the Sega\\PigsMightFly folder."
+        },
+        {
+          "Id": "pigsmightfly-game-install",
+          "Type": "File",
+          "Path": "Sega/PigsMightFly/Install.ini",
+          "Description": "Install.ini is missing from the Sega\\PigsMightFly folder."
+        }
+      ],
+      "Message": "The game needs two folders, Sega\\Shell and Sega\\PigsMightFly, and each one must have a game.ini and an Install.ini. TeknoParrot Manager looks for them at the top of the drive the game is on and tells you which file is missing. Get the missing files from your own copy of the game. TeknoParrot Manager never downloads them and never changes them.",
+      "GuideLink": "",
+      "Details": "Both Sega\\Shell and Sega\\PigsMightFly must contain game.ini and Install.ini. The guide text does not say which drive holds the Sega folder; TPM looks at the root of the game's own drive (CheckRoot DriveRoot). TPM checks only that the files exist, not their contents."
+    },
+    {
       "Profile": "Showdown",
       "Game": "Showdown",
       "Need": "The Rapture3D audio software installed",
@@ -145,6 +155,26 @@
       "Message": "The game needs Rapture3D audio software. The installer is in the Rapture3D audio installer folder inside your game folder. Run it yourself. TeknoParrot Manager cannot see if it is installed and never runs installers.",
       "GuideLink": "",
       "Details": "Guide text. The installer sits in the game folder, but whether it was run is stored in Windows, which TPM cannot see."
+    },
+    {
+      "Profile": "StreetFighterVTypeArcade",
+      "Game": "Street Fighter V: Type Arcade",
+      "Need": "Nothing is required (the guide names an optional community mod)",
+      "CanCheck": false,
+      "Checks": [],
+      "Message": "This version needs nothing extra. The guide names an optional community mod (a .pak file for the Paks ~mods folder). TeknoParrot Manager does not supply it, never downloads or replaces anything, and never runs installers.",
+      "GuideLink": "",
+      "Details": "The guide's mod is in neither the DAT file nor the set ZIPs (the sets hold pakchunk0..N only). TPM writes no recipe for it because the game does not need it."
+    },
+    {
+      "Profile": "StreetFighterVTypeArcade353",
+      "Game": "Street Fighter V: Type Arcade Version 3.53 / 4.12",
+      "Need": "Windows firewall left on: this game turns it off in admin mode",
+      "CanCheck": false,
+      "Checks": [],
+      "Message": "Do not run TeknoParrot in admin mode. In admin mode this game turns off the Windows firewall by itself. TeknoParrot Manager cannot see the firewall state and never runs installers.",
+      "GuideLink": "",
+      "Details": "Guide text: IF TP IS IN ADMIN MODE, THIS GAME WILL ACTUALLY TURN OFF THE WINDOWS FIREWALL BY ITSELF! The firewall state is stored in Windows, which TPM cannot read."
     },
     {
       "Profile": "SR3",

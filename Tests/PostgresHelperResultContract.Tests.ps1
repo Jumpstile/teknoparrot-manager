@@ -8,7 +8,7 @@
 # file is written and PGPASSFILE is never touched. These tests drive the real
 # helpers against synthetic psql/createdb/pg_restore/pg_dump executables (no
 # PostgreSQL server, service, registry, or user configuration is touched).
-# Inventory rows: PG-S10, INV-PG-05 (docs/RC8-REMEDIATION-INVENTORY.md).
+# Inventory rows: PG-S16, INV-PG-05 (docs/RC8-REMEDIATION-INVENTORY.md).
 
 BeforeAll {
     $script:PriorWorkflowVariableStates = @{}

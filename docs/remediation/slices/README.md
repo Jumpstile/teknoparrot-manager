@@ -69,6 +69,7 @@ lane.
 The RC8 user-guide and exact current-menu screenshot follow-up is mapped by
 `TPM-RELEASE-DOCUMENTATION-ASSETS-001`. The required capture remains a hard
 package gate until a real runtime image and its source identity are reviewed.
+Note (RC9.5 doc sweep): the RC8 capture `images/release/RC8-MainMenu.png` named in later evidence notes is not stored in this repository, so this gate is still open for that path. The repository holds only `images/release/RC9-MainMenu.png`.
 
 Slice 0 current implementation: `TPM-RELEASE-SNAPSHOT-001`.
 

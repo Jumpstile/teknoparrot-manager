@@ -140,7 +140,7 @@ Describe 'ADR-0155 Phase 3 publication staging builder' {
   [IO.File]::ReadAllBytes($remaining[0].FullName)|Should -Be ([byte[]](9,9,9))
  }
 
- It 'rolls back a freshly created empty staging directory entirely when the very first write fails' {
+ It 'keeps a pre-existing file in the run folder and leaves the run folder in place when the very first write collides with it' {
   $bundle=New-FullBundleV1 $root
   $parsedManifest=$bundle.Manifest.Json|ConvertFrom-Json
   $runDir=Join-Path ([IO.Path]::GetFullPath($stagingParent)) $parsedManifest.RunIdentity

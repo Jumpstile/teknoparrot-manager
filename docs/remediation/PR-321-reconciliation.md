@@ -346,6 +346,8 @@ Package rebuild, owner-runtime proof, and release authorization remain
 outstanding.
 ### Slice D -- PostgreSQL recovery
 
+> **Partly superseded (FIX95, owner rule R4).** The automatic PostgreSQL password-reset results and failure stages described in this section were removed from the product. Reset now refuses and changes nothing. Do not use this section as a requirement for an automatic reset. See `docs/remediation/slices/TPM-POSTGRES-RESET-TRANSPORT-001.md` and the control board row for owner ID 16.
+
 Owner ID 16 received the Slice 8B source implementation after owner evidence
 showed that the prior readable-name and diagnosis contracts were incomplete.
 Registered PostgreSQL profiles now resolve normal names from authoritative
@@ -2187,6 +2189,7 @@ The earlier missing-screenshot observation is historical. A genuine current
 main-menu image is now present at images/release/RC8-MainMenu.png.
 Main SHA-256: A4F849C60BF2B28B92284D551FC4F1D8C4303E5892276701AD3AF200246D0B91.
 Image SHA-256: 3B7CA689F7A46895CD6C51E9BD286AAEE86C323363B722AE4CDF468DC3D4EFC8.
+Correction (RC9.5 doc sweep): `images/release/RC8-MainMenu.png` is NOT in this repository, so the Image SHA-256 above cannot be checked here. The only menu capture in the repository is `images/release/RC9-MainMenu.png` (SHA-256 FAAD181A73D95F8FF3FA4749B261ED97C3AF94A4D0C328EBED9106AA1FACA05D), which is a later RC9 capture and not the image described above.
 The unmodified full script ran under Windows PowerShell 5.1 in a new owned
 Windows Terminal against an isolated runtime fixture. The default capture
 records actual 120x40 character dimensions and 1115x818 visible-window pixels.

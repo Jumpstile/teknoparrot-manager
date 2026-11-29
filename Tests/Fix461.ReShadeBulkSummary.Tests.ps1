@@ -53,7 +53,7 @@ Describe 'ReShade bulk result summary (issue 461)' {
         foreach ($line in @(
             '- 1 game: protected. ReShade files that TeknoParrot Manager did not install are already there',
             '- 100 games: the game files are on a drive that is not connected.',
-            '- 50 games: the game type does not use ReShade',
+            '- 50 games: they are Linux-style game files, which ReShade cannot be set up for.',
             '- 140 games: the 32-bit or 64-bit type could not be read, so nothing was changed.'
         )) { $text | Should -Match ([regex]::Escape($line)) }
         $text | Should -Match 'Native game settings were kept as they were in 1 game\.'

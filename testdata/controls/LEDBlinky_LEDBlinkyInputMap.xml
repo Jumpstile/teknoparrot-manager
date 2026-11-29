@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<dat>
+  <meta>
+    <description name="Used by LEDBlinky for LED Input Map Data."/>
+    <generatedBy name="GenLEDBlinkyInputMap.exe"/>
+    <version name="7.2.0.0"/>
+    <date name="08/06/2021 09:56:00"/>
+  </meta>
+  <ledController type="1" id="1" name="LEDWiz">
+    <port number="1" label="P1B1" type="B" inputCodes="KEYCODE_X"/>
+    <port number="2" label="P1B1" type="R" inputCodes="KEYCODE_X"/>
+    <port number="3" label="P1B1" type="G" inputCodes="KEYCODE_X"/>
+    <port number="4" label="P1B2" type="B" inputCodes="KEYCODE_C"/>
+    <port number="5" label="P1B2" type="R" inputCodes="KEYCODE_C"/>
+    <port number="6" label="P1B2" type="G" inputCodes="KEYCODE_C"/>
+    <port number="7" label="P1B3" type="B" inputCodes="KEYCODE_V"/>
+    <port number="8" label="P1B3" type="R" inputCodes="KEYCODE_V"/>
+    <port number="9" label="P1B3" type="G" inputCodes="KEYCODE_V"/>
+    <port number="10" label="P1B4" type="B" inputCodes="KEYCODE_B"/>
+    <port number="11" label="P1B4" type="R" inputCodes="KEYCODE_B"/>
+    <port number="12" label="P1B4" type="G" inputCodes="KEYCODE_B"/>
+    <port number="13" label="P1B5" type="B" inputCodes="KEYCODE_N"/>
+    <port number="14" label="P1B5" type="R" inputCodes="KEYCODE_N"/>
+    <port number="15" label="P1B5" type="G" inputCodes="KEYCODE_N"/>
+    <port number="16" label="TRACKBALL" type="B" inputCodes="TRACKBALL"/>
+    <port number="17" label="P1B6" type="B" inputCodes="KEYCODE_M"/>
+    <port number="18" label="P1B6" type="R" inputCodes="KEYCODE_M"/>
+    <port number="19" label="P1B6" type="G" inputCodes="KEYCODE_M"/>
+    <port number="20" label="P1B7" type="B" inputCodes="KEYCODE_COMMA"/>
+    <port number="21" label="P1B7" type="R" inputCodes="KEYCODE_COMMA"/>
+    <port number="22" label="P1B7" type="G" inputCodes="KEYCODE_COMMA"/>
+    <port number="23" label="EXIT" type="B" inputCodes="KEYCODE_ESC"/>
+    <port number="24" label="EXIT" type="R" inputCodes="KEYCODE_ESC"/>
+    <port number="25" label="EXIT" type="G" inputCodes="KEYCODE_ESC"/>
+    <port number="26" label="P1START" type="B" inputCodes="KEYCODE_1"/>
+    <port number="27" label="P1START" type="R" inputCodes="KEYCODE_1"/>
+    <port number="28" label="P1START" type="G" inputCodes="KEYCODE_1"/>
+    <port number="29" label="P1COIN" type="B" inputCodes="KEYCODE_5"/>
+    <port number="30" label="P1COIN" type="R" inputCodes="KEYCODE_5"/>
+    <port number="31" label="P1COIN" type="G" inputCodes="KEYCODE_5"/>
+    <port number="32" label="TRACKBALL" type="R" inputCodes="TRACKBALL"/>
+  </ledController>
+  <ledController type="1" id="2" name="LEDWiz">
+    <port number="1" label="P2B1" type="B" inputCodes="KEYCODE_A"/>
+    <port number="2" label="P2B1" type="R" inputCodes="KEYCODE_A"/>
+    <port number="3" label="P2B1" type="G" inputCodes="KEYCODE_A"/>
+    <port number="4" label="P2B2" type="B" inputCodes="KEYCODE_S"/>
+    <port number="5" label="P2B2" type="R" inputCodes="KEYCODE_S"/>
+    <port number="6" label="P2B2" type="G" inputCodes="KEYCODE_S"/>
+    <port number="7" label="P2B3" type="B" inputCodes="KEYCODE_D"/>
+    <port number="8" label="P2B3" type="G" inputCodes="KEYCODE_D"/>
+    <port number="9" label="P2B3" type="R" inputCodes="KEYCODE_D"/>
+    <port number="10" label="P2B4" type="B" inputCodes="KEYCODE_F"/>
+    <port number="11" label="P2B4" type="R" inputCodes="KEYCODE_F"/>
+    <port number="12" label="P2B4" type="G" inputCodes="KEYCODE_F"/>
+    <port number="13" label="P2B5" type="B" inputCodes="KEYCODE_G"/>
+    <port number="14" label="P2B5" type="R" inputCodes="KEYCODE_G"/>
+    <port number="15" label="P2B5" type="G" inputCodes="KEYCODE_G"/>
+    <port number="16" label="TRACKBALL" type="G" inputCodes="TRACKBALL"/>
+    <port number="17" label="P2B6" type="B" inputCodes="KEYCODE_H"/>
+    <port number="18" label="P2B6" type="R" inputCodes="KEYCODE_H"/>
+    <port number="19" label="P2B6" type="G" inputCodes="KEYCODE_H"/>
+    <port number="20" label="P2B7" type="B" inputCodes="KEYCODE_J"/>
+    <port number="21" label="P2B7" type="R" inputCodes="KEYCODE_J"/>
+    <port number="22" label="P2B7" type="G" inputCodes="KEYCODE_J"/>
+    <port number="23" label="MENU" type="B" inputCodes="KEYCODE_TAB"/>
+    <port number="24" label="MENU" type="R" inputCodes="KEYCODE_TAB"/>
+    <port number="25" label="MENU" type="G" inputCodes="KEYCODE_TAB"/>
+    <port number="26" label="P2START" type="B" inputCodes="KEYCODE_2"/>
+    <port number="27" label="P2START" type="R" inputCodes="KEYCODE_2"/>
+    <port number="28" label="P2START" type="G" inputCodes="KEYCODE_2"/>
+    <port number="29" label="P2COIN" type="B" inputCodes="KEYCODE_6"/>
+    <port number="30" label="P2COIN" type="R" inputCodes="KEYCODE_6"/>
+    <port number="31" label="P2COIN" type="G" inputCodes="KEYCODE_6"/>
+    <port number="32" label="" type="" inputCodes=""/>
+  </ledController>
+</dat>
