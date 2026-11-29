@@ -714,7 +714,7 @@ TeknoParrot Manager works with a LaunchBox you already have. It does not install
 
    Next: choose the folder.
 
-3. Select the LaunchBox installation folder when asked.
+3. Type the path to the folder with `LaunchBox.exe`, or type **B** to browse. If there is a saved folder, press Enter to use it or type **X** to go back. Without a saved folder, press Enter to go back.
 
    You will see: the platform choices.
 
@@ -728,29 +728,23 @@ TeknoParrot Manager works with a LaunchBox you already have. It does not install
 
 5. Choose **A** from the LaunchBox action menu when the preview is correct.
 
-   You will see: a backup-first confirmation. **B** skips instead. **F** creates a manual-import reference file without writing the library.
+   You will see: the folder and platform questions. Enter uses your saved folder and the platform you just previewed. **4** lets you type a platform name.
 
-   Next: confirm with LaunchBox closed.
+   Next: pick the folder and platform.
 
-6. Answer **Y** to continue, only with LaunchBox and BigBox still closed.
+6. After choosing the folder and platform, press Enter to see the preview or type **S** to skip it.
 
-   You will see: the folder and platform questions again, with your previewed choices offered as defaults when available. **4** now allows a custom platform name.
+   You will see: a short count above the final question either way. Press **D** for details.
 
-   Next: confirm the folder and platform.
+   Next: answer the final question.
 
-7. Confirm the folder and platform choices.
-
-   You will see: an exact plan and, if changes are needed, the final write confirmation.
-
-   Next: read the plan carefully.
-
-8. Answer **Y** to **Write exactly these changes after a verified backup? (Y/N, D = about the risks)**, only if the plan is correct.
+7. Close LaunchBox and BigBox if either is still open. Answer **Y** to **Make these changes after a verified backup?** only if the counts look right.
 
    You will see: the actual integration result and backup details, or a failure or partial result to fix.
 
    Next: open LaunchBox.
 
-9. Open LaunchBox after TeknoParrot Manager finishes.
+8. Open LaunchBox after TeknoParrot Manager finishes.
 
    You will see: successfully added games in the chosen platform. Use LaunchBox's own metadata and art tools if you like.
 
@@ -762,7 +756,7 @@ Stuck? See [LaunchBox is open](TROUBLESHOOTING.md#5-launchbox-or-bigbox-is-open)
 
 - If you took AutoSync's new-game-only shortcut and no LaunchBox menu appeared, a normal Register-only run can reach the optional menu.
 - Do not choose whole-library maintenance just to get past a missing menu without reviewing its scope.
-- The LaunchBox menu has more choices than the steps above use: **G** fills in game details and makes playlists, **V** groups regions and versions of a game into one game with a version picker, **S** keeps LaunchBox in step with TeknoParrot (removed and moved games), and **L** links games for art and details. Each one shows a preview, makes a backup first, and asks before it saves.
+- **G** fills in game details and makes playlists, **V** groups versions of a game, **S** keeps LaunchBox in step with TeknoParrot, **L** links games for art and details, and **C** fills in players and controllers. Each gives you the same choice to preview or skip, and checks the backup before saving.
 - A game you add gets its real game name (for example "Too Spicy", not "2Spicy"). A game is linked by itself only when TeknoParrot Manager is sure it is the same game. When it is not sure, you pick from the possible games.
 - A game that cannot start yet (its game file, firmware or BepInEx is missing) gets a `Needs setup` note and goes into a `Needs setup` playlist. Both go away by themselves when the problem is fixed.
 

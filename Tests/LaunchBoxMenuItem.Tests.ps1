@@ -53,6 +53,7 @@ Describe 'LaunchBox integration main-menu item' {
         }
         ($script:Lines -join "`n") | Should -Not -Match 'registration is finished'
         ($script:Lines -join "`n") | Should -Match '\[B\] Back to the main menu'
+        ($script:Lines -join "`n") | Should -Match 'preview first or skip it.*Nothing is written unless you answer Y'
     }
 
     It 'asks for a choice when opened directly, and keeps the registration wording after registration' {

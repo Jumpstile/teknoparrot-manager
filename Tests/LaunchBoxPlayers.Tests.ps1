@@ -231,20 +231,59 @@ Describe 'LaunchBox players and controllers screen' {
         Mock Write-Log {}
         Mock Test-LaunchBoxRunning { $false }
         Mock Write-TpmCompactExtractionProgress {}
-        Mock Write-TpmLaunchBoxResult {}
+        $script:LbpScreen = [System.Collections.Generic.List[string]]::new()
+        $script:LbpWritten = $null
+        Mock Write-TpmText { $script:LbpScreen.Add($Text) }
+        Mock Write-TpmLaunchBoxResult {
+            if ($Result.Reason -eq 'PREVIEW') { $script:LbpScreen.Add($Result.PlainTitle) }
+            if ($Result.Outcome -eq 'SAVED') { $script:LbpWritten = $Result }
+        }
+        Mock Get-TpmOwnedBackupsRoot { Join-Path $TestDrive 'screen-backups' }
         Mock Wait-TpmForProcessClose { $true }
-        Mock Read-TpmChoice { '2' }
+        Mock Read-HostSafe {
+            if ($Prompt -like '*Platform:*') { return '2' }
+            return $Default
+        }
     }
 
-    It 'answering No writes nothing at all' {
-        # Mutation: write before asking, or treat the default as yes -> the file or the backup folder changes.
-        Mock Read-TpmYesNo { 'N' }
+    It 'shows a preview by default and does not write when the user presses Enter at the backup question' {
+        $fx = New-LbpFixture
+        $before = Get-LbpHash $fx.Platform
+        Invoke-TpmLaunchBoxPlayerStep -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -TpRoot $fx.Tp
+        ($script:LbpScreen -join "`n") | Should -Match 'Preview: Fill in player info for [0-9]+ games.*\n.*Nothing has been written yet'
+        Should -Invoke Read-HostSafe -Times 1 -Exactly -ParameterFilter { $Prompt -like '*after a verified backup*' -and $Default -eq 'N' }
+        (Get-LbpHash $fx.Platform) | Should -BeExactly $before
+        Test-Path -LiteralPath (Join-Path $TestDrive 'screen-backups\LaunchBoxBackups') | Should -BeFalse
+    }
+
+    It 'skips the preview but shows a count, offers D, and only saves after Y and a checked backup' {
+        $script:LbpAnswers = [System.Collections.Queue]::new(@('2', 'S', 'D', 'Y', 'N'))
+        $fx = New-LbpFixture
+        $before = Get-LbpHash $fx.Platform
+        Mock Read-HostSafe { $script:LbpScreen.Add($Prompt); $script:LbpAnswers.Dequeue() }
+        Mock Show-TpmDetailBlocks {
+            foreach ($block in $Blocks) { foreach ($line in $block.Lines) { $script:LbpScreen.Add($line) } }
+        }
+        Invoke-TpmLaunchBoxPlayerStep -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -TpRoot $fx.Tp
+        $screen = $script:LbpScreen -join "`n"
+        $screen | Should -Not -Match 'Preview:|press Enter to continue'
+        $screen | Should -Match 'Fill in player info for [0-9]+ games[^\r\n]*\nMake these changes after a verified backup'
+        $screen | Should -Match 'Fighter Game:'
+        $screen | Should -Match 'A verified saved copy'
+        $script:LbpWritten.BackupVerified | Should -BeTrue
+        (Get-LbpHash (Join-Path $script:LbpWritten.BackupPath 'Data\Platforms\TeknoParrot.xml')) | Should -BeExactly $before
+        (Get-LbpHash $fx.Platform) | Should -Not -BeExactly $before
+    }
+
+    It 'does not write when the user skips the preview and cannot close LaunchBox or BigBox' {
+        $script:LbpAnswers = [System.Collections.Queue]::new(@('2', 'S', 'Y'))
+        Mock Read-HostSafe { $script:LbpAnswers.Dequeue() }
+        Mock Wait-TpmForProcessClose { $false }
         $fx = New-LbpFixture
         $before = Get-LbpHash $fx.Platform
         Invoke-TpmLaunchBoxPlayerStep -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -TpRoot $fx.Tp
         (Get-LbpHash $fx.Platform) | Should -BeExactly $before
-        Test-Path -LiteralPath (Join-Path $fx.Root 'Data\Playlists') | Should -BeFalse
-        Should -Invoke Read-TpmYesNo -Times 1 -Exactly
+        $script:LbpWritten | Should -BeNullOrEmpty
     }
 
     It 'a No to the second question keeps the new boxes; a Yes puts the old file back' {

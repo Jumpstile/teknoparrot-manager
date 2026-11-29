@@ -1240,38 +1240,6 @@ Describe 'Top-level FIX16A flows' {
             Where-Object { $_.Member.Extent.Text -eq 'CreateDirectory' }).Count | Should -Be 0
     }
 
-    It 'Finding E: LaunchBox [A] reuses the previewed folder and platform as defaults and still requires the exact-write Y/N (structural)' {
-        # The LaunchBox step lives in Invoke-TpmLaunchBoxStep (it is called from two menu paths), so the [A] branch is searched there.
-        $lbStep = @(Get-Fix16Nodes -Root $script:fix16Ast -Type ([System.Management.Automation.Language.FunctionDefinitionAst]) | Where-Object { $_.Name -eq 'Invoke-TpmLaunchBoxStep' })
-        $lbStep.Count | Should -Be 1
-        $aBranches = @(Get-Fix16Nodes -Root $lbStep[0] -Type ([System.Management.Automation.Language.IfStatementAst]) | Where-Object {
-            $_.Clauses[0].Item1.Extent.Text -eq "`$lbChoice -eq 'A'"
-        })
-        $aBranches.Count | Should -Be 1
-        $body = $aBranches[0].Clauses[0].Item2
-
-        @(Get-Fix16Commands -Root $body -Name 'Read-HostSafe' | Where-Object {
-            (Get-Fix16ParameterArgumentText -Command $_ -Name 'Default') -eq '$lbPreviewRoot'
-        }).Count | Should -Be 1
-        @(Get-Fix16Commands -Root $body -Name 'Read-TpmChoice' | Where-Object {
-            (Get-Fix16ParameterArgumentText -Command $_ -Name 'Default') -eq '$platformDefault'
-        }).Count | Should -Be 1
-
-        $consentIfs = @(Get-Fix16Nodes -Root $body -Type ([System.Management.Automation.Language.IfStatementAst]) | Where-Object {
-            @(Get-Fix16Commands -Root $_.Clauses[0].Item1 -Name 'Read-TpmYesNo' | Where-Object {
-                (Get-Fix16ParameterArgumentText -Command $_ -Name 'Prompt') -eq "'Write exactly these changes after a verified backup? (Y/N, D = about the risks)'" -and
-                    (Get-Fix16ParameterArgumentText -Command $_ -Name 'Default') -eq "'N'"
-            }).Count -eq 1
-        })
-        $consentIfs.Count | Should -Be 1
-        $consentBody = $consentIfs[0].Clauses[0].Item2
-        $writes = @(Get-Fix16Commands -Root $body -Name 'Invoke-LaunchBoxDirectWrite' | Where-Object { -not (Test-Fix16HasParameter -Command $_ -Name 'PlanOnly') })
-        $writes.Count | Should -BeGreaterThan 0
-        foreach ($write in $writes) {
-            Test-Fix16Within -Node $write -Container $consentBody | Should -BeTrue
-        }
-    }
-
     It 'Finding K: startup re-offers saved settings only for a true first run without accepted settings and not unattended (structural)' {
         $dotSources = @(Get-Fix16TopLevelNodes -Type ([System.Management.Automation.Language.CommandAst]) | Where-Object {
             $_.InvocationOperator -eq [System.Management.Automation.Language.TokenKind]::Dot -and

@@ -193,6 +193,50 @@ Describe 'Issue 368 AutoSync root for a registered game whose program is in a su
         @(Get-Fix402Residue $fx).Count | Should -Be 0
     }
 
+    It 'checks the DAT profile folder without replacing either copy when folder names disagree (<ZipText>)' -TestCases @(
+        @{ ZipText = 'installed'; ZipMatches = $true }
+        @{ ZipText = 'different'; ZipMatches = $false }
+    ) {
+        param($ZipText, $ZipMatches)
+        $fx = New-Fix402Fixture
+        $name = 'River Rally Edition 2 (Rev A)[TP]'
+        $registered = Join-Path $fx.Games 'River Rally 2 Edition'
+        $named = Join-Path $fx.Games $name
+        $other = Join-Path $fx.Games 'River Rally 1'
+        foreach ($folder in @($registered, $named, $other)) {
+            [void][IO.Directory]::CreateDirectory($folder)
+        }
+        $exe = Join-Path $registered 'race.xbe'
+        [IO.File]::WriteAllText($exe, 'installed')
+        [IO.File]::WriteAllText((Join-Path $named 'race.xbe'), 'unconfirmed')
+        [IO.File]::WriteAllText((Join-Path $other 'race.xbe'), 'different')
+        [IO.File]::WriteAllText((Join-Path $fx.Profiles 'RALLY2.xml'), ('<GameProfile><GamePath>' + $exe + '</GamePath></GameProfile>'))
+        $dat = @{
+            (Get-NormalizedGameKey $name) = [pscustomobject]@{ ProfileCode = 'RALLY2'; OriginalName = $name; Executable = 'race.xbe' }
+            (Get-NormalizedGameKey 'River Rally 1') = [pscustomobject]@{ ProfileCode = 'RALLY1'; OriginalName = 'River Rally 1'; Executable = 'race.xbe' }
+        }
+        New-Fix402Zip -Path (Join-Path $fx.Zips ($name + '.zip')) -Entries @{ 'race.xbe' = $ZipText }
+        $registeredBefore = Get-Fix402TreeDigest $registered
+        $namedBefore = Get-Fix402TreeDigest $named
+        $otherBefore = Get-Fix402TreeDigest $other
+
+        $result = Invoke-Fix402AutoSync -Fixture $fx -DatIndex $dat
+
+        $result.Synced | Should -Be 0
+        Get-Fix402TreeDigest $registered | Should -Be $registeredBefore
+        Get-Fix402TreeDigest $named | Should -Be $namedBefore
+        Get-Fix402TreeDigest $other | Should -Be $otherBefore
+        if ($ZipMatches) {
+            $result.UpToDate | Should -Be 1 -Because (Get-Fix402Diagnostic $result)
+            $state = Get-Content -LiteralPath $fx.SyncState -Raw | ConvertFrom-Json
+            $state.$name.LocalPath | Should -Be $registered
+        } else {
+            $result.UnsafePathSkipped | Should -Be 1 -Because (Get-Fix402Diagnostic $result)
+            Test-Path -LiteralPath $fx.SyncState | Should -BeFalse
+            ($result.FailureNotes -join ' ') | Should -Match 'point to different folders.*Check the game path in TeknoParrotUI'
+        }
+    }
+
     It 'copies the saves and changed settings of the old folder to Backups before replacing it' {
         # Mutation: skip the copy to Backups\AutoSyncReplaced -> the old save and old settings are gone after the run.
         $fx = New-Fix402Fixture
