@@ -95,6 +95,58 @@ Describe 'Game rules update' {
         @($script:GrScreen | Where-Object { $_ -like '*GameRulesUpdate*' }).Count | Should -Be 0
     }
 
+    It 'quietly keeps the <Rules> rules when no update has been published' -ForEach @(
+        @{ Rules = 'shipped'; Version = 1; Note = '' }
+        @{ Rules = 'cached'; Version = 2; Note = 'Game rules (version 2): Not supported. Broken on purpose for the test.' }
+    ) {
+        if ($Version -eq 2) {
+            $data = ConvertTo-GrBytes (New-GrJson -Version $Version)
+            Set-GrNetwork -Data $data -Sig (New-GrSignature $data)
+            (Invoke-GrUpdate -Root $script:GrRoot).Outcome | Should -Be 'Updated'
+        }
+        [void][System.IO.Directory]::CreateDirectory($script:GrRoot)
+        [System.IO.File]::WriteAllText((Join-Path $script:GrRoot 'notice-shown.txt'), 'shown')
+        $script:logLines.Clear()
+        $script:TpmGameRulesOverlay = $null
+        Mock Invoke-TpmGameRulesHttpRequest { [pscustomobject]@{ Status = 404; Location = ''; Bytes = [byte[]]@() } }
+
+        $result = Invoke-TpmGameRulesStartup -Root $script:GrRoot -PublicKeyXml $script:GrPublicXml -BaseUrl $script:GrBase -BundledVersion 1
+
+        $result.Outcome | Should -Be 'Skipped'
+        $result.Version | Should -Be $Version
+        $result.Details | Should -Be ''
+        Should -Invoke Write-Host -Times 0 -Exactly
+        ($script:logLines -join "`n") | Should -Be 'GameRules: no game-rules update has been published.'
+        (Get-TpmGameRuleNote -Code 'Alpha') | Should -Be $Note
+    }
+
+    It 'still warns at startup for <Problem>' -ForEach @(
+        @{ Problem = 'HTTP 500'; Details = 'The download failed: The server answered with status 500.' }
+        @{ Problem = 'a timeout'; Details = 'The download failed: The request timed out.' }
+        @{ Problem = 'a missing signature'; Details = 'The download failed: The server answered with status 404.' }
+        @{ Problem = 'a bad signature'; Details = 'The downloaded file was rejected: The signature does not match the file.' }
+        @{ Problem = 'a rejected file'; Details = 'The downloaded file was rejected: The file has missing or unknown top-level fields.' }
+    ) {
+        $data = if ($Problem -eq 'a rejected file') { ConvertTo-GrBytes (New-GrJson -Extra ',"Unknown":true') } else { ConvertTo-GrBytes (New-GrJson) }
+        $key = if ($Problem -eq 'a bad signature') { $script:GrOtherKey } else { $script:GrKey }
+        Set-GrNetwork -Data $data -Sig (New-GrSignature $data $key)
+        switch ($Problem) {
+            'HTTP 500' { Mock Invoke-TpmGameRulesHttpRequest { [pscustomobject]@{ Status = 500; Location = ''; Bytes = [byte[]]@() } } }
+            'a timeout' { Mock Invoke-TpmGameRulesHttpRequest { throw [System.TimeoutException]::new('The request timed out.') } }
+            'a missing signature' {
+                Mock Invoke-TpmGameRulesHttpRequest { [pscustomobject]@{ Status = 404; Location = ''; Bytes = [byte[]]@() } } -ParameterFilter { $Url.EndsWith('.sig') }
+            }
+        }
+        $script:GrScreen = New-Object System.Collections.Generic.List[string]
+        Mock Write-Host { [void]$script:GrScreen.Add([string]$Object) }
+        $result = Invoke-TpmGameRulesStartup -Root $script:GrRoot -PublicKeyXml $script:GrPublicXml -BaseUrl $script:GrBase -BundledVersion 1
+
+        $result.Outcome | Should -Be 'Failed'
+        $result.Details | Should -Be $Details
+        $script:GrScreen | Should -Contain '  The game rules could not be updated this time. TeknoParrot Manager is using the rules it already has.'
+        $script:GrScreen | Should -Contain "  Details: $Details"
+    }
+
     It 'rejects a signature made by another key and keeps the rules in use' {
         $data = ConvertTo-GrBytes (New-GrJson -Version 2)
         Set-GrNetwork -Data $data -Sig (New-GrSignature $data $script:GrOtherKey)
