@@ -2649,7 +2649,9 @@ Optional: add games to LaunchBox.
 [B] Skip this step.
 ```
 
-The default is `P`.
+For `A`, `G`, `V`, `S`, `L`, and `C`, press Enter to see the preview or type `S` to skip it. Both ways show a short count before asking if you want to save. Press `D` for details or `Y` to approve. Nothing is saved until LaunchBox and BigBox are closed and a backup has been checked.
+
+The default menu choice is `P`.
 
 Every LaunchBox choice uses the same game matching. Games you add get their real game name (for example "Too Spicy", not "2Spicy"). TeknoParrot Manager links a game by itself only when it is sure: the Eggman list, TeknoParrot and LaunchBox's own game list must agree. A different year or number is a different game. Region, version and board tags are ignored. When it is not sure, you choose from the possible games. Firmware updaters, drive checkers and test boards are never added. New games get their release year and developer when they are added.
 
@@ -2658,23 +2660,20 @@ What each choice does:
 - `P` reads your LaunchBox files and asks which platform to plan for. It prints what a write would do ("A write would add N game entries and change M file(s)"). It changes nothing in LaunchBox, then returns to this menu.
 - `A` writes directly into LaunchBox's own `Data\` files.
 - `G` fills in game details and makes playlists (backed up). It fills in the release year and developer where LaunchBox has nothing yet, using LaunchBox's own game list when it is sure of the game. It makes playlists for each arcade hardware family, plus "Light gun games" and "Driving games". LaunchBox shows these playlists under TeknoParrot. A playlist you already have with the same name, including one an older version made, is left as it is and no second one is made. A game that cannot start yet (game file missing, firmware missing, or BepInEx needed) gets a "Needs setup" note that says what to do, and goes into a "Needs setup" playlist; the note goes away by itself once the problem is fixed. Your own playlists, details and notes are never touched. Restore puts everything back.
-- `V` groups regions and versions of one game into one LaunchBox game with a version picker (backed up). Two entries are grouped only when they are certainly the same game (the same ID in LaunchBox's game list). The default version follows the region you chose in Region setup. You see the groups first and approve before anything is saved. Restore puts the separate games back.
-- `S` keeps LaunchBox in step with your TeknoParrot games (backed up). It only looks at games TPM added. A game you removed from TeknoParrot is removed from LaunchBox, a game whose TeknoParrot folder moved gets its new location, and an old TPM name (such as the profile name) is replaced by the clean game title. A game whose game file is only missing (for example an unplugged drive) is never removed. A name you typed yourself, or a game that already has an ID from LaunchBox's game list, is never renamed. If most games would be removed at once, nothing is removed, because that looks like the wrong folder. You see everything first and approve before anything is saved. Restore undoes it.
-- `L` links games for art and details (backed up). It looks each game up in LaunchBox's own game list on your PC. It shows every old name, new name and ID first, and you approve before anything is saved. Names you typed yourself are never replaced. Nothing is downloaded.
-- `C` fills in players and controllers for Big Box (backed up). It fills empty boxes only, from each game's TeknoParrot controls. You see every game and what it would get first, and you approve before anything is saved. Boxes you or LaunchBox already filled in are never changed. It offers to undo at once, and Restore puts everything back.
+- `V` groups regions and versions of one game into one LaunchBox game with a version picker (backed up). Two entries are grouped only when they are certainly the same game (the same ID in LaunchBox's game list). The default version follows the region you chose in Region setup. Restore puts the separate games back.
+- `S` keeps LaunchBox in step with your TeknoParrot games (backed up). It only looks at games TPM added. It removes games you removed from TeknoParrot, fixes moved paths, and cleans up old TPM names. A game whose file is missing, for example on an unplugged drive, is never removed. Names you typed and games with a Games Database ID are never renamed. If most games would be removed at once, none are removed. Restore undoes it.
+- `L` links games for art and details (backed up). It uses LaunchBox's own game list on your PC. Press `D` to see the old name, new name, and ID for each match. Names you typed yourself are never replaced. Nothing is downloaded.
+- `C` fills in empty player and controller boxes for Big Box from each game's TeknoParrot controls. It offers to undo at once, and Restore puts everything back.
 - `F` creates the reference file without a LaunchBox write.
 - `B` skips the optional step.
 
-If no LaunchBox folder is saved in your settings, TeknoParrot Manager asks for the LaunchBox install folder (the folder that contains `LaunchBox.exe`).
+When asked for the LaunchBox folder, type the path or type `B` to browse. Pick the folder that has `LaunchBox.exe`. If there is a saved folder, press Enter to use it or type `X` to go back. Without a saved folder, press Enter to go back.
 
 ### Choosing A: add the games
 
-1. TeknoParrot Manager tells you to close LaunchBox and BigBox (`Close LaunchBox and BigBox first. TeknoParrot Manager will not close them for you.`).
-   You already chose `A`, so there is no extra "now?" question.
+1. Close LaunchBox and BigBox. If asked for the LaunchBox folder, pick it before choosing the platform.
 2. Choose the platform for this action (see below). The choice is not saved. If LaunchBox's own game list is on your PC, you are also asked `Use official game names so LaunchBox finds info and artwork? 1 new games, 2 new and games already added, N no` (default 1). For a game where TeknoParrot Manager is not sure, you see the possible games as `[1] Name (ID ...)`. Pick one, or press Enter to skip that game.
-3. TeknoParrot Manager shows a read-only plan. Then it asks `Write exactly these changes after a
-   verified backup? (Y/N, D = about the risks)` (default N). This is the only approval. If nothing would change, it says so and
-   stops.
+3. Press Enter for the preview or `S` to skip it. Check the counts, then answer `Make these changes after a verified backup? (Y/N, D = details)` (default N). This is the only approval. If nothing would change, TeknoParrot Manager says so and stops.
 4. If LaunchBox or BigBox is still open, TeknoParrot Manager tells you and waits. Close it, then
    press Enter to check again, or type `N` to cancel with nothing written. It
    never force-closes either app.
@@ -2701,17 +2700,17 @@ New games have no box art or details yet. Choose `L` (Link games for art and det
 
 ### Choosing G or L: details, playlists and art
 
-Both choices read your LaunchBox files first, show you what would change, and ask before anything is saved. A checked backup is made first. To undo either one, choose menu option 15 (**Restore backup**), then **3 LaunchBox library backup**.
+Both choices read your LaunchBox files first. To undo either one, choose menu option 15 (**Restore backup**), then **3 LaunchBox library backup**.
 
-- `G` (Fill in game details and make playlists) asks which platform to use. Then it shows what it would change and asks `Make exactly these changes after a verified backup? (Y/N, D = about the risks)` (default N). It fills in the release year and developer only where LaunchBox has nothing yet. It makes playlists for each arcade hardware family, plus "Light gun games" and "Driving games". A game that cannot start yet (game file, firmware or BepInEx missing) gets a plain `Needs setup` note and goes into a "Needs setup" playlist. Both go away by themselves when the problem is fixed, and your own notes stay. Your own playlists and details are never touched.
-- `L` (Link games for art and details) looks each game up in LaunchBox's own game list on your PC and uses the official name and the Games Database ID, so LaunchBox can find info and artwork. It shows every old name, new name and ID first. For a close match it asks `Is this the same game? (Y/N)` (default N). Names you typed yourself are never replaced. Nothing is downloaded.
+- `G` (Fill in game details and make playlists) asks which platform to use. It fills in missing release years and developers and makes playlists for arcade hardware, light gun games, and driving games. Games that cannot start yet get a `Needs setup` note and playlist. Both go away when the problem is fixed. Your own notes, playlists, and details are kept.
+- `L` (Link games for art and details) uses LaunchBox's own game list on your PC. If a match is not sure, pick an entry or press Enter to skip it.
 
 ### Choosing C: players and controllers
 
 Big Box can show how many players a game has and which controller it needs. `C` fills those boxes in for your TeknoParrot games.
 
-1. It reads your LaunchBox files and your TeknoParrot controls first. The screen says how many games would get player info and how many would get a controller. Press `D` to see every game and exactly what it would get.
-2. You choose the platform. Then you answer `Make exactly these changes after a verified backup? (Y/N, D = about the risks)` (default N). Nothing is saved before you say yes, and LaunchBox and BigBox must be closed.
+1. Choose the platform. Press Enter for the preview or `S` to skip it.
+2. Check how many games would get player info or a controller. Press `D` to see each game and what it would get, or `Y` to approve.
 3. TeknoParrot Manager makes a checked backup, saves, and reads the files back. If a check fails, the old files are put back by themselves.
 4. It then asks `Undo this now and put your old LaunchBox files back? (Y/N)`. Yes undoes it in one step. Later, menu option 15 (**Restore backup**) does the same.
 

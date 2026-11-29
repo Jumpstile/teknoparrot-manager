@@ -213,9 +213,11 @@ Describe 'The LaunchBox step reaches the picture step on a first run' {
         $dryRunActive = $false; $Unattended = $false
         $userProfilesDir = Join-Path $TestDrive 'UserProfiles'; $null = New-Item -ItemType Directory -Path $userProfilesDir -Force
         $lbRoot = Join-Path $TestDrive 'LaunchBox'; $null = New-Item -ItemType Directory -Path (Join-Path $lbRoot 'Data\Platforms') -Force
+        Set-Content -LiteralPath (Join-Path $lbRoot 'LaunchBox.exe') -Value 'fixture'
+        $script:lbRoot = $lbRoot
         $pictures = Join-Path $TestDrive 'Pictures'; $null = New-Item -ItemType Directory -Path $pictures -Force
         $tpRoot = $TestDrive; $datIndex = @{}
-        foreach ($a in 'G', 'I', $pictures, '1', '2') { $script:Answers.Enqueue($a) }
+        foreach ($a in 'G', 'I', '', $pictures, '1', '2') { $script:Answers.Enqueue($a) }
         { Invoke-TpmLaunchBoxStep } | Should -Not -Throw
         ($script:Shown -join "`n") | Should -Not -Match 'is not recognized'
         ($script:Log -join "`n") | Should -Not -Match 'is not recognized'

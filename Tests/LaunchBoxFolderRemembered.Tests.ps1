@@ -9,7 +9,7 @@ BeforeAll {
     $parseErrors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($productionPath, [ref]$tokens, [ref]$parseErrors)
     if ($parseErrors.Count -gt 0) { throw 'LaunchBox folder tests could not parse the production script.' }
-    $wanted = @('Test-TpmLooksLikeLaunchBox', 'Get-TpmSavedLaunchBoxFolder', 'Save-TpmLaunchBoxFolder', 'Read-TpmLaunchBoxFolder')
+    $wanted = @('Read-PathWithBrowse', 'Test-TpmLooksLikeLaunchBox', 'Get-TpmSavedLaunchBoxFolder', 'Save-TpmLaunchBoxFolder', 'Read-TpmLaunchBoxFolder')
     $functionText = @($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -in $wanted }, $true) | ForEach-Object { $_.Extent.Text }) -join "`r`n`r`n"
     $file = Join-Path $TestDrive 'tpm-lbfolder-functions.ps1'
     [System.IO.File]::WriteAllText($file, $functionText, (New-Object System.Text.UTF8Encoding $false))
@@ -17,6 +17,7 @@ BeforeAll {
 
     function Save-Config { $true }
     function Read-HostSafe { param([string]$Prompt, [string]$Default = $null) }
+    function Write-TpmText { param([string]$Text, [string]$Color) }
 
     function New-FakeLaunchBox {
         param([string]$Name)
@@ -61,26 +62,29 @@ Describe 'LaunchBox folder is remembered' {
         $script:lbRoot = Join-Path $TestDrive 'LbGone'
         Mock Read-HostSafe { '' }
         (Read-TpmLaunchBoxFolder) | Should -BeExactly ''
-        Should -Invoke Read-HostSafe -Times 1 -Exactly -ParameterFilter { $Prompt -like '*LaunchBox install folder (Enter to go back)*' }
+        Should -Invoke Read-HostSafe -Times 1 -Exactly -ParameterFilter { $Prompt -like '*LaunchBox install folder*press Enter to go back*type B to browse*' }
     }
 
-    It 'B goes back and keeps the saved folder' {
+    It 'X goes back and keeps the saved folder' {
         $script:lbRoot = New-FakeLaunchBox 'LbKeep'
         $keep = $script:lbRoot
-        Mock Read-HostSafe { 'B' }
+        Mock Read-HostSafe { 'X' }
         (Read-TpmLaunchBoxFolder) | Should -BeExactly ''
         $script:lbRoot | Should -BeExactly $keep
         $script:SavedCount | Should -Be 0
     }
 
-    It 'does not save a typed folder that is not LaunchBox' {
+    It 'explains why the wrong folder was refused and accepts the next valid folder' {
         $script:lbRoot = New-FakeLaunchBox 'LbStay'
-        $keep = $script:lbRoot
+        $good = New-FakeLaunchBox 'LbPicked'
         $junk = Join-Path $TestDrive 'NotLaunchBox'
         [void](New-Item -ItemType Directory -Path $junk -Force)
-        Mock Read-HostSafe { $junk }
-        [void](Read-TpmLaunchBoxFolder)
-        $script:lbRoot | Should -BeExactly $keep
-        $script:SavedCount | Should -Be 0
+        $script:FolderAnswers = [System.Collections.Queue]::new(@($junk, $good))
+        Mock Read-HostSafe { $script:FolderAnswers.Dequeue() }
+        Mock Write-TpmText {}
+        (Read-TpmLaunchBoxFolder) | Should -BeExactly $good
+        $script:lbRoot | Should -BeExactly $good
+        $script:SavedCount | Should -Be 1
+        Should -Invoke Write-TpmText -Times 1 -Exactly -ParameterFilter { $Text -like '*folder does not look like LaunchBox*LaunchBox.exe*' }
     }
 }

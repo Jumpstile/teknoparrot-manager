@@ -547,14 +547,14 @@ Describe 'FIX80 LaunchBox step (audit item 16)' {
         (Get-F80MaxRun -Lines $lines) | Should -BeLessThan 6
     }
 
-    It 'keeps the race warning under D and the default notice to two sentences' {
+    It 'keeps the race warning under D' {
         # Mutation: print the race sentence in the default notice.
         Install-F80Mocks
         Write-TpmLaunchBoxWriteNotice
-        (Get-F80Flat) | Should -Match 'Close LaunchBox and BigBox first\. TeknoParrot Manager will not close them for you\. Only missing games are added\. Your own entries are kept\.'
+        (Get-F80Flat) | Should -Match 'Close LaunchBox and BigBox first\. TeknoParrot Manager will not close them for you\.'
         (Get-F80Flat) | Should -Not -Match 'race|atomic|reopen'
         $details = Get-F80BlockText -Blocks (Get-TpmLaunchBoxWriteNoticeBlocks)
-        foreach ($fact in @('TeknoParrot Manager never force-closes either app.', 'An app can reopen after a process check. Multi-file saves are not atomic.', 'only missing entries are added.', 'A verified saved copy of your LaunchBox files is made before anything is written.')) {
+        foreach ($fact in @('TeknoParrot Manager never force-closes either app.', 'An app can reopen after a process check. Multi-file saves are not atomic.', 'A verified saved copy of your LaunchBox files is made before anything is written.')) {
             $details | Should -Match ([regex]::Escape($fact))
         }
     }
@@ -712,18 +712,28 @@ Describe 'FIX80 LaunchBox step (audit item 16)' {
         (Get-F80MaxRun -Lines $lines) | Should -BeLessThan 6
     }
 
-    It 'passes the previewed summary to the plan in the main flow and keeps the exact consent question' {
-        # Mutation: call Write-TpmLaunchBoxResult for the plan again.
-        # The LaunchBox step is its own function now, so look inside Invoke-TpmLaunchBoxStep. The summary of the
-        # preview that was shown reaches the plan through $lbShownBefore, and is cleared when the plan has official
-        # game names (the plan then differs from the preview).
-        $stepAst = @($script:F80Ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -eq 'Invoke-TpmLaunchBoxStep' }, $true))[0]
-        $stepCalls = @($stepAst.FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] }, $true))
-        $planCalls = @($stepCalls | Where-Object { $_.GetCommandName() -eq 'Write-TpmLaunchBoxPlan' })
-        $planCalls.Count | Should -Be 1
-        Get-F80NamedArgument -Command $planCalls[0] -Name 'AlreadyShownSummary' | Should -BeExactly '$lbShownBefore'
-        $stepAst.Extent.Text | Should -Match ([regex]::Escape('$lbShownBefore = $lbPreviewShownSummary'))
-        @($stepCalls | Where-Object { $_.GetCommandName() -eq 'Read-TpmYesNo' -and (Get-F80NamedArgument -Command $_ -Name 'Prompt') -eq "'Write exactly these changes after a verified backup? (Y/N, D = about the risks)'" }).Count | Should -Be 1
+    It 'reuses the read-only folder and platform choices for Add and still asks before writing' {
+        Install-F80Mocks -Answers @('P', '', '3', 'A', '', '3', 'N', 'P', 'N')
+        $script:lbRoot = Join-Path $TestDrive 'LaunchBox'
+        [void](New-Item -Path $script:lbRoot -ItemType Directory)
+        Set-Content -LiteralPath (Join-Path $script:lbRoot 'LaunchBox.exe') -Value 'fixture'
+        Mock Get-TpmGamesDbPath { Join-Path $script:lbRoot 'LaunchBox.exe' }
+        Mock Invoke-TpmLaunchBoxMediaStep {}
+        Mock Invoke-LaunchBoxDirectWrite {
+            if (-not $PlanOnly) { throw 'Add wrote without approval.' }
+            $result = New-F80LaunchBoxResult
+            $result.Reason = 'PREVIEW'
+            $result.Results = @{ Arcade = 2; TeknoParrot = 2 }
+            $result | Add-Member -NotePropertyName WouldChangeFiles -NotePropertyValue 2
+            $result | Add-Member -NotePropertyName TitleChanges -NotePropertyValue @()
+            return $result
+        }
+        Invoke-TpmLaunchBoxStep -Direct
+        ($script:F80Prompts -join "`n") | Should -Match 'LaunchBox folder: .*Press Enter to use it'
+        ($script:F80Prompts -join "`n") | Should -Match 'Enter = previewed choice 3'
+        (Get-F80Flat) | Should -Match 'same preview you just saw.*Add 4 new game entries'
+        $script:F80Prompts[-1] | Should -Match 'Make these changes after a verified backup'
+        $script:F80Defaults[-1] | Should -BeExactly 'N'
     }
 }
 

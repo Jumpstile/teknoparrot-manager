@@ -92,6 +92,30 @@ Describe 'Moved library: the old saved path helps find the game (issue 463)' {
         $reports[0].PreviousPath | Should -BeLike ($script:f463Old + ':\*')
     }
 
+    It 'finds the saved merged ZIP in the same game version after the library moves' {
+        New-F463Game -Code 'Example' -OldRelative 'Example (v2)[TP]\merged.zip' -NewRelative 'Example (v2)[TP]\merged.zip' -ExeName 'standalone.zip; merged.zip'
+
+        $reports = @(Get-F463Plan)
+        $reports[0].Status | Should -BeExactly 'candidate'
+        $reports[0].NewPath | Should -BeExactly (Join-Path $script:f463Games 'Example (v2)[TP]\merged.zip')
+    }
+
+    It 'does not pick a saved merged ZIP from a different game version' {
+        New-F463Game -Code 'Example' -OldRelative 'Example (v2)[TP]\merged.zip' -NewRelative 'Example (v1)[TP]\merged.zip' -ExeName 'standalone.zip;merged.zip'
+
+        $reports = @(Get-F463Plan)
+        $reports[0].Status | Should -BeExactly 'not-found'
+        $reports[0].Reason | Should -Match 'different version'
+    }
+
+    It 'does not replace a missing game ZIP with its partner ZIP' {
+        New-F463Game -Code 'Example' -OldRelative 'Example (v2)[TP]\game.zip' -NewRelative 'Example (v2)[TP]\partner.zip' -ExeName 'game.zip;partner.zip'
+
+        $reports = @(Get-F463Plan)
+        $reports[0].Status | Should -BeExactly 'not-found'
+        $reports[0].Reason | Should -Match 'game\.zip is not inside it'
+    }
+
     It 'a candidate is applied only after Y, saved with a backup, and the old path is kept in the backup' {
         New-F463Game -Code 'ArcadeLove' -OldRelative 'Arcade Love\ArcadeLove.exe' -NewRelative 'Arcade Love\ArcadeLove.exe'
         $candidates = @(Get-F463Plan | Where-Object Status -eq 'candidate')
