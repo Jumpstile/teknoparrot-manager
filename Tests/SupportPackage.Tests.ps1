@@ -79,7 +79,64 @@ Describe 'New-TpmSupportPackage' {
         $r.Succeeded | Should -BeTrue
         $entries = Get-SupportZipEntries $r.PackagePath
         $entries | Should -Contain 'MANIFEST.txt'
+        $entries | Should -Contain 'metadata/userprofiles-health.json'
+        (Get-SupportZipText $r.PackagePath 'README.txt') | Should -Match 'TeknoParrot version TPM found: not found'
         @($entries | Where-Object { ($_ -replace '\\','/') -like 'diagnostics/tpm-*' }).Count | Should -BeGreaterThan 0
+    }
+
+    It 'lists XML problems without including profile content' {
+        $f = New-SupportFixture
+        [IO.File]::WriteAllText((Join-Path $f.Profiles 'Good.xml'), '<GameProfile/>', [Text.UTF8Encoding]::new($true))
+        Write-SupportText (Join-Path $f.Profiles 'Corrupt.xml') "<GameProfile><PrivateProfileTag></GameProfile>`r`n"
+        Write-SupportText (Join-Path $f.Profiles 'Empty.xml') ''
+        [IO.File]::WriteAllText((Join-Path $f.Profiles 'WrongRoot.xml'), '<OtherRoot/>', [Text.Encoding]::Unicode)
+        Write-SupportText (Join-Path $f.Profiles 'unfinished.tmp') 'not collected'
+        $large = [IO.File]::Create((Join-Path $f.Profiles 'Large.xml'))
+        try { $large.SetLength(16MB + 1) } finally { $large.Dispose() }
+
+        $r = New-TpmSupportPackage -ScriptRoot $f.Script -OutputRoot $f.Output -UserProfilesDir $f.Profiles
+        $r.Succeeded | Should -BeTrue
+        $json = Get-SupportZipText $r.PackagePath 'metadata/userprofiles-health.json'
+        $json | Should -Not -Match 'PrivateProfileTag|not collected|[A-Z]:\\\\'
+        $health = $json | ConvertFrom-Json
+        $health.Summary.Total | Should -Be 5
+        $health.Summary.Healthy | Should -Be 1
+        $health.Summary.Problems | Should -Be 4
+        $health.Summary.Utf8Bom | Should -Be 1
+        $health.Summary.TemporaryFiles | Should -Be 1
+        $health.HealthyCodes | Should -Contain 'Good'
+        $corrupt = $health.Problems | Where-Object Code -eq 'Corrupt'
+        $corrupt.ParsesAsXml | Should -BeFalse
+        $corrupt.ParseLine | Should -Be 1
+        $corrupt.ParsePosition | Should -BeGreaterThan 0
+        $corrupt.ParseMessage | Should -Not -BeNullOrEmpty
+        $corrupt.EndsWithGameProfile | Should -BeTrue
+        ($health.Problems | Where-Object Code -eq 'Empty').Empty | Should -BeTrue
+        $wrongRoot = $health.Problems | Where-Object Code -eq 'WrongRoot'
+        $wrongRoot.ParsesAsXml | Should -BeTrue
+        $wrongRoot.RootElement | Should -Be 'OtherRoot'
+        $wrongRoot.FirstFourBytesHex | Should -Be 'FFFE3C00'
+        $wrongRoot.ZeroBytes | Should -Be 12
+        ($health.Problems | Where-Object Code -eq 'Large').Problem | Should -Match 'larger than 16 MB'
+    }
+
+    It 'checks more than 200 profiles even when the game collection limit is reached' {
+        $f = New-SupportFixture
+        [void](Add-SupportGame $f 'P001')
+        foreach ($index in 2..204) {
+            Write-SupportText (Join-Path $f.Profiles ('P{0:D3}.xml' -f $index)) '<GameProfile/>'
+        }
+        Write-SupportText (Join-Path $f.Profiles 'P205.xml') '<GameProfile>'
+        $r = New-TpmSupportPackage -ScriptRoot $f.Script -OutputRoot $f.Output -UserProfilesDir $f.Profiles -ApprovedGamesRoot $f.Games -MaximumGameCollections 1
+        $r.Succeeded | Should -BeTrue
+        $r.ProfileInventory.OmittedByCollectionLimit | Should -Be 204
+        $health = (Get-SupportZipText $r.PackagePath 'metadata/userprofiles-health.json') | ConvertFrom-Json
+        $health.Summary.Total | Should -Be 205
+        $health.HealthyCodes | Should -HaveCount 204
+        $health.HealthyCodes | Should -Contain 'P204'
+        $health.Problems.Code | Should -Be 'P205'
+        $health.Problems.ParsesAsXml | Should -BeFalse
+        $health.Problems.EndsWithGameProfile | Should -BeFalse
     }
     It 'packages FFB provenance evidence with the support diagnostics' {
         $f = New-SupportFixture
@@ -115,9 +172,14 @@ Describe 'New-TpmSupportPackage' {
     It 'collects allowlisted TeknoParrot diagnostics including ParrotPatcher_Log.txt' {
         $f = New-SupportFixture
         Write-SupportText (Join-Path $f.Tp 'ParrotPatcher_Log.txt') 'launcher error'
+        Mock Get-TpmInstalledTeknoParrotVersion { '1.0.0.2346' }
         $r = New-TpmSupportPackage -ScriptRoot $f.Script -TeknoParrotRoot $f.Tp -OutputRoot $f.Output
         $r.Succeeded | Should -BeTrue
         @((Get-SupportZipEntries $r.PackagePath) | Where-Object { ($_ -replace '\\','/') -like 'diagnostics/tekno-*' }).Count | Should -BeGreaterThan 0
+        $readme = Get-SupportZipText $r.PackagePath 'README.txt'
+        $readme | Should -Match 'TeknoParrot version TPM found: 1\.0\.0\.2346'
+        $readme | Should -Match 'TPM version label: v1\.0 RC8'
+        $readme | Should -Match 'userprofiles-health\.json lists the XML check results'
     }
 
     It 'collects game-local BepInEx LogOutput.log' {

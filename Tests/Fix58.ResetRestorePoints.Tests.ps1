@@ -327,6 +327,24 @@ Describe 'FIX58 Reset and Restore for one game' {
         Get-F58Text -Path $gameA | Should -BeExactly 'a-new'
     }
 
+    It 'does not restore an unreadable profile even when its bytes match the restore point' {
+        $fx = New-F58Fixture -Name 'invalidxml'
+        Install-F58Mocks -Fixture $fx
+        $profile = Join-Path $fx.Profiles 'GameA.xml'
+        Set-F58File -Path $profile -Text '<GameProfile>'
+        $startup = Invoke-TpmStartupRestorePoint -UserProfilesDir $fx.Profiles -ConfigPath $fx.Config -RestorePointsRoot $fx.Points
+        $startup.Succeeded | Should -BeTrue
+        $baseline = Read-TpmRestorePoint -Path $startup.Path
+        $good = '<GameProfile><GameName>Current</GameName></GameProfile>'
+        Set-F58File -Path $profile -Text $good
+
+        $result = Restore-TpmRestorePointGame -RestorePoint $baseline -UserProfilesDir $fx.Profiles -RelativePath 'GameA.xml' -ConfigPath $fx.Config -RestorePointsRoot $fx.Points
+
+        $result.Outcome | Should -Be 'FAILED_BEFORE_MUTATION'
+        $result.ReasonCode | Should -Be 'BACKUP_PROFILE_INVALID'
+        Get-F58Text -Path $profile | Should -BeExactly $good
+    }
+
     It 'rolls back to the previous file and checks it when the swapped-in bytes are wrong' {
         # Mutation: remove the rollback in Restore-TpmRestorePointGame -> GameA keeps the corrupted bytes;
         # remove the after-swap hash check in Invoke-TpmVerifiedFileSwap -> SUCCEEDED is reported for wrong bytes.

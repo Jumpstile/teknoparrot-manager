@@ -5,7 +5,7 @@
 # file lists, only when the saved game settings are the same revision as that file, and never over an Xbox binding that is
 # already there. Keyboard and arcade-encoder bindings are never touched, a game that has no Xbox setting or that TPM cannot
 # check is left alone byte for byte, a preview changes nothing, a backup exists before anything is written, a saved file that
-# does not read back correctly is put back exactly, and Undo restores the exact bytes.
+# does not check out leaves the old bytes in place, and Undo restores the exact bytes.
 # The production script is parsed and only its function definitions are dot-sourced; no top-level product code runs.
 # What this CANNOT prove: that TeknoParrot reads the saved bindings and that a real controller presses them.
 
@@ -423,6 +423,36 @@ Describe 'Controller layout apply' {
         $r.Changed | Should -Be 2
         $r.Failed | Should -Be 0
         @(Get-ChildItem (Join-Path $script:Dir 'FullBackup') -Directory).Count | Should -Be 1
+    }
+
+    It 'leaves profiles and backups alone when TeknoParrotUI is open' {
+        [void](New-CtlTemplate -Dir $script:Game -Name 'GameA')
+        $path = New-CtlProfile -Dir $script:Dir -Name 'GameA'
+        $before = [IO.File]::ReadAllBytes($path)
+        Mock Get-Process { [pscustomobject]@{ Id = 1 } } -ParameterFilter { $Name -eq 'TeknoParrotUi' }
+
+        $batch = Invoke-TpmBaselineBatch -UserProfilesDir $script:Dir -ProfilePaths @($path) -GameProfilesDir $script:Game -Layout $script:Layout -DryRun $false
+
+        $batch.Changed | Should -Be 0
+        $batch.Failed | Should -Be 1
+        $batch.Results[0].Reason | Should -Match 'Close TeknoParrotUI'
+        [IO.File]::ReadAllBytes($path) | Should -Be $before
+        Test-Path (Join-Path $script:Dir 'FullBackup') | Should -BeFalse
+    }
+
+    It 'keeps a newer profile when a change during the safety backup makes it fail' {
+        [void](New-CtlTemplate -Dir $script:Game -Name 'GameA')
+        $script:CtlChangedDuringBackup = New-CtlProfile -Dir $script:Dir -Name 'GameA'
+        $newer = '<GameProfile><GameName>Newer settings</GameName></GameProfile>'
+        Mock New-TpmVerifiedUserProfilesBackup {
+            [IO.File]::WriteAllText($script:CtlChangedDuringBackup, $newer)
+            [pscustomobject]@{ Verified = $false }
+        }
+
+        $result = Invoke-CtlApply -Path $script:CtlChangedDuringBackup
+
+        $result.Status | Should -Be 'Failed'
+        [IO.File]::ReadAllText($script:CtlChangedDuringBackup) | Should -BeExactly $newer
     }
 
     It 'a batch preview writes nothing, makes no backup, and says why games are left alone' {
