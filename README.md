@@ -464,7 +464,7 @@ After a fix, still register the game and set up its controls. Then test it.
 
 - When a game has several patch versions and nothing on your PC tells them apart, the menu asks you to pick one (Back cancels). The Fast and the Furious: Drift (screen size) and Chase H.Q. 2 (region) work this way. Only the version you pick is installed.
 
-- The list has 136 exact recipes across 83 exact ProfileId/build/executable identities (66 game profiles). A few games have no recipe because the needed file is not in your ZIPs or cannot be checked. For Street Fighter V Type Arcade, Game Notes tells you what to get. Dragon Dance's `Game_liong.exe` is fixed from the menu (credit: the MIT-licensed community fix DragonDanceTPFixed by Eggmansworld); Game Notes explains the one step that is yours, the NVIDIA screen size.
+- The list has 141 exact recipes across 88 exact ProfileId/build/executable identities (70 game profiles). A few games have no recipe because the needed file is not in your ZIPs or cannot be checked. For Street Fighter V Type Arcade, Game Notes tells you what to get. Dragon Dance's `Game_liong.exe` is fixed from the menu (credit: the MIT-licensed community fix DragonDanceTPFixed by Eggmansworld); Game Notes explains the one step that is yours, the NVIDIA screen size.
 
 - It asks only for the ZIP of the game version you have. Patch ZIPs can be up to 512 MB and can be 7z or RAR files when 7-Zip is installed. Long folder paths work. Free space is checked first.
 
