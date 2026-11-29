@@ -7618,7 +7618,7 @@
     },
     {
       "Profile": "TeknoChiOutRun2RevB",
-      "Game": "OutRun 2 Rev. B",
+      "Game": "OutRun 2 (Revision B)",
       "Loader": "TeknoChi",
       "Disposition": "tpm-checks-files",
       "Also": [],
@@ -7662,7 +7662,7 @@
     },
     {
       "Profile": "TeknoChiQuestOfDVer302",
-      "Game": "Quest of D Ver. 3.02",
+      "Game": "Quest of D (Ver. 3.02)",
       "Loader": "TeknoChi",
       "Disposition": "tpm-checks-files",
       "Also": [],
