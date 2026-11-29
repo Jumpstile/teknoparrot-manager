@@ -2744,7 +2744,7 @@ function Get-TpmAlreadyAppliedFontNote {
     return ''
 }
 
-# Frees the locked game fonts of every registered game whose recipe lists ReleaseFonts (Dragon Dance). Used when TPM starts and after AutoSync or Register only.
+# Frees the locked game fonts of every registered game whose recipe lists ReleaseFonts (Dragon Dance). Used when TeknoParrot Manager starts and after AutoSync or Register only.
 # Only the known game folder's own font folder is looked at; no scan. A running game, a missing folder or any failure is skipped; nothing is ever thrown.
 function Invoke-TpmAutoReleaseFonts {
     param(
