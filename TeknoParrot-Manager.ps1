@@ -41284,11 +41284,25 @@ function Write-TpmRepairOutcomeSummary {
     return [pscustomobject]@{ Fixed = $fixed.Count; NeedHelp = $help.Count; Problems = $problems.Count }
 }
 
+# Shared follow-up for the end screen and the saved Action Required report.
+function Get-TpmRepairFileFollowUpBlocks {
+    param([object[]]$Reports = @())
+    foreach ($group in @($Reports | Group-Object { if (Get-TpmTransactionField -Object $_ -Name 'WrongVersion' -Default $false) { 'wrong-version' } else { 'missing' } })) {
+        $wrongVersion = $group.Name -eq 'wrong-version'
+        @{
+            Heading = if ($wrongVersion) { 'WRONG GAME VERSION FOUND' } else { 'EXTRACT THESE GAMES FIRST, THEN RE-RUN REPAIR' }
+            Next = if ($wrongVersion) { 'Find the right version shown in Game Path Repair, then run repair again.' }
+                else { 'TPM did not find these game files in the folder it searched. Check that folder, then copy or extract the games if needed and run repair again.' }
+            Codes = @($group.Group | Sort-Object Code | ForEach-Object Code)
+        }
+    }
+}
+
 # Details for the repair summary: every game with its reason, its old saved path and the files that were considered.
 function Get-TpmRepairDetailBlocks {
-    param([object[]]$Reports = @())
+    param([object[]]$Reports = @(), [string]$InstallFolder = '')
     $blocks = New-Object System.Collections.Generic.List[object]
-    foreach ($group in @($Reports | Group-Object Status)) {
+    foreach ($group in @($Reports | Group-Object { if (Get-TpmTransactionField -Object $_ -Name 'WrongVersion' -Default $false) { 'Wrong version' } else { $_.Status } })) {
         $lines = New-Object System.Collections.Generic.List[string]
         foreach ($report in $group.Group) {
             $reasonText = [string](Get-TpmTransactionField -Object $report -Name 'Reason' -Default '')
@@ -41297,8 +41311,12 @@ function Get-TpmRepairDetailBlocks {
             [void]$lines.Add(('  Old saved path: {0}' -f (ConvertTo-TpmDisplayPath ([string]$report.PreviousPath))))
             $newPath = [string](Get-TpmTransactionField -Object $report -Name 'NewPath' -Default '')
             if ($newPath) { [void]$lines.Add(('  New saved path: {0}' -f (ConvertTo-TpmDisplayPath $newPath))) }
-            foreach ($candidate in @(Get-TpmTransactionField -Object $report -Name 'CandidatePaths' -Default @())) {
-                if ([string]$candidate -ne $newPath) { [void]$lines.Add(('  Considered: {0}' -f (ConvertTo-TpmDisplayPath ([string]$candidate)))) }
+            if (Get-TpmTransactionField -Object $report -Name 'WrongVersion' -Default $false) {
+                foreach ($line in (Get-TpmRepairVersionLines -Report $report -InstallFolder $InstallFolder)) { [void]$lines.Add($line) }
+            } else {
+                foreach ($candidate in @(Get-TpmTransactionField -Object $report -Name 'CandidatePaths' -Default @())) {
+                    if ([string]$candidate -ne $newPath) { [void]$lines.Add(('  Considered: {0}' -f (ConvertTo-TpmDisplayPath ([string]$candidate)))) }
+                }
             }
         }
         [void]$blocks.Add(@{ Heading = ('{0} ({1})' -f $group.Name, $group.Count); Lines = $lines.ToArray() })
@@ -41336,6 +41354,36 @@ function Get-TpmFolderEditionMarks {
         if (@($marks.Version).Count + @($marks.Year).Count + @($marks.Round).Count -gt 0) { return $marks }
     }
     return (Get-TpmEditionMarks -Text '')
+}
+
+# Compare the names that repair checked, not the version of an unrelated file or a label from the library root.
+function Get-TpmRepairVersionLines {
+    param($Report, [string]$InstallFolder, [switch]$FirstOnly)
+    $oldPath = [string]$Report.PreviousPath
+    $oldFolder = Get-TpmGameFolderName -GamePath $oldPath
+    $expected = if ($oldFolder) { Get-TpmEditionMarks -Text $oldFolder } else { Get-TpmFolderEditionMarks -Path $oldPath }
+    if (-not $oldFolder -and ($expected.VersionText.Count -eq 0 -or $expected.Round.Count -eq 0)) {
+        $title = Get-TpmEditionMarks -Text (Get-TpmGameTitle -Code ([string]$Report.Code))
+        if ($expected.VersionText.Count -eq 0) { $expected.VersionText = $title.VersionText }
+        if ($expected.Round.Count -eq 0) { $expected.Round = $title.Round }
+    }
+    $showVersion = {
+        param($marks)
+        $version = if ($marks.VersionText.Count -gt 0) { $marks.VersionText -join ' / ' } else { 'not listed' }
+        if ($marks.Round.Count -gt 0) { $version += ', round ' + ($marks.Round -join ' / ') }
+        if ($marks.Year.Count -gt 0) { $version += ', year ' + ($marks.Year -join ' / ') }
+        $version
+    }
+    'Expected version: {0}' -f (& $showVersion $expected)
+    foreach ($path in $Report.CandidatePaths) {
+        $gameFolder = if ($oldFolder) { Get-TpmGameFolderName -GamePath $path }
+        $found = if ($gameFolder) { Get-TpmEditionMarks -Text $gameFolder } else { Get-TpmFolderEditionMarks -Path $path -Root $InstallFolder }
+        $where = if ($FirstOnly) { 'folder: ' + (ConvertTo-TpmDisplayPath ([System.IO.Path]::GetDirectoryName([string]$path))) }
+            else { 'file: ' + (ConvertTo-TpmDisplayPath ([string]$path)) }
+        'Found version: {0}; {1}' -f (& $showVersion $found), $where
+        if ($FirstOnly) { break }
+    }
+    if ($FirstOnly -and $Report.CandidatePaths.Count -gt 1) { 'Press D to see the other files found.' }
 }
 
 # True when a game file in another folder is the same edition and version the game was registered with. Used only when the old saved
@@ -41526,18 +41574,19 @@ function Get-TpmUnresolvedReasonText {
 # One plain status line for an unresolved game: Registered, Game file found, Right version, Ready. "unknown" is said when the repair could not tell.
 function Get-TpmUnresolvedStatusLine {
     [CmdletBinding()] [OutputType([string])] param([Parameter(Mandatory)]$Report)
-    $reason = [string](Get-TpmTransactionField -Object $Report -Name 'Reason' -Default '')
-    $candidates = @(Get-TpmTransactionField -Object $Report -Name 'CandidatePaths' -Default @())
-    $otherVersionOnly = ($reason -match 'not on this drive|different version')
-    $found = if ($otherVersionOnly) { 'no' } elseif ($candidates.Count -gt 0) { 'yes' } else { 'no' }
-    $version = if ($otherVersionOnly) { 'no' } else { 'unknown' }
+    $wrongVersion = Get-TpmTransactionField -Object $Report -Name 'WrongVersion' -Default $false
+    $found = if ($Report.Status -in @('not-found', 'drive-unavailable') -and -not $wrongVersion) { 'no' }
+        elseif (@(Get-TpmTransactionField -Object $Report -Name 'CandidatePaths' -Default @()).Count -gt 0) { 'yes' }
+        else { 'unknown' }
+    $version = if ($wrongVersion) { 'no' } else { 'unknown' }
     return ('Registered: yes. Game file found: {0}. Right version: {1}. Ready: no.' -f $found, $version)
 }
 
 # Unresolved games after path repair: one numbered list with the exact version of each game, then the choices
 #   Fix = pick the game folder yourself, Remove = take the game out of TeknoParrot (game files are never deleted, a safety backup comes first),
 #   Skip = leave it out of this run, Ignore = leave it out until the player turns it back on, Details = why it could not be resolved.
-# Each choice works on one game, several, or all. Without -Interactive nothing is asked and every game is skipped for this run.
+# Fix, Remove, Skip and Ignore work on one game, several, or all. Details shows the full report.
+# Without -Interactive nothing is asked and every game is skipped for this run.
 # Returns Fixed, Removed, Skipped and Ignored game codes.
 function Invoke-TpmUnresolvedGameOptions {
     [CmdletBinding()] param(
@@ -41559,9 +41608,18 @@ function Invoke-TpmUnresolvedGameOptions {
             Write-TpmText -Text ('{0,3}) {1}' -f ($i + 1), (Get-TpmGameExactLabel -Code ([string]$rows[$i].Code) -Path ([string](Get-TpmTransactionField -Object $rows[$i] -Name 'PreviousPath' -Default '')))) -Color White -Indent 4
             Write-TpmText -Text (Get-TpmUnresolvedReasonText -Report $rows[$i]) -Color DarkGray -Indent 10
             Write-TpmText -Text (Get-TpmUnresolvedStatusLine -Report $rows[$i]) -Color DarkGray -Indent 10
+            if (Get-TpmTransactionField -Object $rows[$i] -Name 'WrongVersion' -Default $false) {
+                foreach ($line in (Get-TpmRepairVersionLines -Report $rows[$i] -InstallFolder $GamesInstallFolder -FirstOnly)) {
+                    Write-TpmText -Text $line -Color DarkGray -Indent 10 -BreakLongWords
+                }
+            }
         }
-        Write-TpmText -Text 'Fix: pick the game folder yourself.  Remove: take the game out of TeknoParrot (your game files are never deleted).  Skip: leave it out of this run.  Ignore: leave it out until you turn it back on.  Details: why it could not be matched.' -Color DarkGray
-        $action = Read-TpmChoice -Prompt '  Choose F, R, S, I or D (Enter = skip them all)' -Choices @('F', 'R', 'S', 'I', 'D') -Default 'S'
+        Write-TpmText -Text '[F] Fix: Pick the game file (one, some, or all).' -Color White -BlankBefore
+        Write-TpmText -Text '[R] Remove: Take out of TeknoParrot, not off disk (one, some, or all).' -Color White
+        Write-TpmText -Text '[S] Skip: Leave out for this run (one, some, or all).' -Color White
+        Write-TpmText -Text '[I] Ignore: Leave out until you turn them back on (one, some, or all).' -Color White
+        Write-TpmText -Text '[D] Details: See all repair results.' -Color White
+        $action = Read-TpmChoice -Prompt '  Choose a letter (Enter = Skip; Enter again = skip all)' -Choices @('F', 'R', 'S', 'I', 'D') -Default 'S'
         if ($action -eq 'D') { Show-TpmDetailBlocks -Blocks $DetailBlocks; continue }
         $answer = (Read-HostSafe ('  Which games? A = all, or numbers like 1,3 or 2-4{0}' -f $(if ($action -eq 'S') { ' (Enter = all)' } else { ' (Enter = none)' }))).Trim().ToUpperInvariant()
         if (-not $answer -and $action -eq 'S') { $answer = 'A' }
@@ -41773,6 +41831,7 @@ function Repair-GamePathsLegacy {
     Write-TpmCompactExtractionProgress -Phase Scanning -Label 'game files' -Current 0 -Total 0 -StartedAt $repairStarted -Complete
 
     $reports = New-Object System.Collections.ArrayList
+    $wrongVersionReason = 'Wrong version found (the folder does not match the saved version)'
     $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $userProfilesDir -ProgressLabel 'Game path repair profile discovery' -EnumerationErrorAction SilentlyContinue)
     if (@($OnlyGames).Count -gt 0) {
         $allowedGames = @($OnlyGames | ForEach-Object { [string]$_ } | Where-Object { $_ } | ForEach-Object { $_.ToLowerInvariant() })
@@ -41870,25 +41929,25 @@ function Repair-GamePathsLegacy {
                 $ak = $alt.ToLowerInvariant()
                 if ($exeMap.ContainsKey($ak)) { foreach ($hitPath in $exeMap[$ak]) { if (-not $found.Contains([string]$hitPath)) { [void]$found.Add([string]$hitPath) } } }
             }
-            $hits = @($found.ToArray())
-            $anyHits = @($hits)
-            if ($oldGame) { $hits = @($hits | Where-Object { (Get-TpmGameFolderName -GamePath ([string]$_)) -ieq $oldGame }) }
-            $editionDropped = $false
-            if (-not $oldGame -and $hits.Count -gt 0) {
+            $anyHits = $found.ToArray()
+            $hits = $anyHits
+            if ($oldGame) {
+                $hits = @($hits | Where-Object { (Get-TpmGameFolderName -GamePath ([string]$_)) -ieq $oldGame })
+            } elseif ($hits.Count -gt 0) {
                 # No [TP] game folder in the old saved path: another edition or version of the game with the same file name is not this game.
                 $registeredTitle = Get-TpmGameTitle -Code ([string]$f.BaseName)
-                $sameEdition = @($hits | Where-Object { Test-TpmSameEdition -OldPath $curPath -NewPath ([string]$_) -InstallFolder $installFolder -Title $registeredTitle })
-                $editionDropped = ($sameEdition.Count -lt $hits.Count)
-                $hits = $sameEdition
+                $hits = @($hits | Where-Object { Test-TpmSameEdition -OldPath $curPath -NewPath ([string]$_) -InstallFolder $installFolder -Title $registeredTitle })
             }
             if ($hits.Count -eq 0) {
+                # If the right folder is already here but lacks the file, that is the problem to fix.
+                $wrongVersion = -not $folderThere -and $anyHits.Count -gt 0
                 $notThere = if ($folderThere) { ('Found the folder, but {0} is not inside it. Copy or extract the game again, or pick the file yourself.' -f ($alts -join ' or ')) }
-                    elseif (($oldGame -or $editionDropped) -and $anyHits.Count -gt 0) { 'this version of the game is not on this drive (a different version of the game is; TeknoParrot Manager will not point this game at it)' }
+                    elseif ($wrongVersion) { $wrongVersionReason }
                     elseif ($driveGone) { 'the saved drive is not connected and the game was not found in the folder searched' }
-                    else { 'matching executable was not found' }
+                    else { 'Game file was not found in the folder searched' }
                 [void]$reports.Add([pscustomobject]@{
                     Code = $f.BaseName; Status = $(if ($driveGone -and -not $folderThere -and $anyHits.Count -eq 0) { 'drive-unavailable' } else { 'not-found' }); Outcome = 'STILL BROKEN'
-                    Exe = $exeName; PreviousPath = $curPath; Reason = $notThere; CandidatePaths = @($anyHits)
+                    Exe = $exeName; PreviousPath = $curPath; Reason = $notThere; CandidatePaths = $anyHits; WrongVersion = $wrongVersion
                 })
                 continue
             }
@@ -41913,7 +41972,7 @@ function Repair-GamePathsLegacy {
         if ($differentEdition) {
             [void]$reports.Add([pscustomobject]@{
                 Code = $f.BaseName; Status = 'not-found'; Outcome = 'STILL BROKEN'
-                Exe = $exeName; PreviousPath = $curPath; Reason = 'the reviewed path is in a different version of the game folder'; CandidatePaths = @($newPath)
+                Exe = $exeName; PreviousPath = $curPath; Reason = $wrongVersionReason; CandidatePaths = @($newPath); WrongVersion = $true
             })
             continue
         }
@@ -46573,7 +46632,7 @@ function Get-TpmBaselineSummaryLines {
     param([Parameter(Mandatory)]$Baseline, $Cabinet = $null)
     $title = (Get-TpmBaselinePresets)[[string]$Baseline.Preset].Title
     if ([string]$Baseline.Preset -eq 'LearnedArcade') {
-        $learnedLines = @('Your controller layout: ' + $title, 'TPM uses your learned arcade controls as they are. Your learned keys, your input type (keyboard or DirectInput) and every button already set in your games stay exactly as they are. Nothing is switched to XInput.')
+        $learnedLines = @('Your controller layout: ' + $title, 'TPM can remember keyboard keys and trackball moves here. This screen does not change your game controls or switch them to XInput.')
         if ($null -ne $Cabinet) { $learnedLines += @(Get-TpmLearnedControlLines -Cabinet $Cabinet) }
         return $learnedLines
     }
@@ -46935,7 +46994,7 @@ function Get-TpmBaselineChooserNotes {
     [void]$notes.Add('PlayStation and Nintendo controllers work here only when something shows them to Windows as an XInput controller. XInput is the standard mode most pads use, including PlayStation and Nintendo pads through Windows.')
     if ($XboxPadFound) { [void]$notes.Add('An arcade stick can use choice 4 (6 buttons) or choice 6 (8 buttons) only while it is switched to its XInput mode.') }
     [void]$notes.Add('Choice 6 adds Button 7 on L3 and Button 8 on R3 (the left and right stick clicks). A game that has no Button 7 or 8 is left alone for them.')
-    [void]$notes.Add('If your arcade encoder is in keyboard or DirectInput mode, choose 5. TPM then uses your learned arcade controls as they are and does not ask you to change the mode.')
+    [void]$notes.Add('If your arcade encoder is in keyboard or DirectInput mode, choose 5. TPM does not change the mode.')
     return @($notes)
 }
 
@@ -46954,6 +47013,44 @@ function Get-TpmBaselineDetectedLine {
     param([Parameter(Mandatory)][string]$Preset, [Parameter(Mandatory)][string]$Title)
     $what = if ($Preset -eq 'Xbox') { 'a standard (XInput) gamepad' } else { 'an arcade stick or encoder' }
     return ('TPM found {0}, so "{1}" is already selected. Press Enter to use it, or pick another number.' -f $what, $Title)
+}
+
+function Invoke-TpmLearnedArcadeScreen {
+    param([Parameter(Mandatory)][string]$StateDir, [Parameter(Mandatory)]$Baseline)
+    $stateRoot = Join-Path $StateDir 'Controls'
+    while ($true) {
+        $cabinet = Read-TpmCabinetState -StateRoot $stateRoot
+        foreach ($line in (Get-TpmBaselineSummaryLines -Baseline $Baseline -Cabinet $cabinet)) { Write-TpmText -Text $line -Indent 4 }
+        Write-TpmText -Text 'For DirectInput buttons that do not send keys, set them in TeknoParrotUI. TPM keeps those game settings.' -Color DarkCyan
+        Write-TpmText -Text 'TPM saves each change when you say yes. Back does not undo saved changes.' -Color DarkCyan
+        $choice = Read-TpmChoice -Prompt '  L = learn all controls, C = change one control, K = keep this layout, B = back' -Choices @('L', 'C', 'K', 'B') -Default 'K'
+        if ($choice -in @('K', 'B')) { return ($choice -eq 'K') }
+        if ($choice -eq 'L') {
+            Invoke-TpmButtonLearning -StateRoot $stateRoot
+            Invoke-TpmTrackballLearning -StateRoot $stateRoot
+            continue
+        }
+        $controls = @(Get-TpmCabinetControlList -Players ([Math]::Max(2, [Math]::Min(4, $cabinet.Players))) -Buttons 8)
+        $rows = @($controls | ForEach-Object {
+            $key = Get-TpmCabinetKey -State $cabinet -Control $_.Control
+            '{0}: {1}' -f $_.Label, $(if ($key) { $key } else { 'not learned' })
+        }) + @('Trackball left and right (X)', 'Trackball up and down (Y)')
+        $index = Read-TpmNumberedListChoice -Rows $rows -Prompt '  Which arcade control? (number, or B to go back)' -Heading 'Arcade controls:' -Visible $rows.Count
+        if ($index -lt 0) { continue }
+        if ($index -ge $controls.Count) {
+            Invoke-TpmTrackballLearning -StateRoot $stateRoot -Axes (@('X', 'Y')[$index - $controls.Count])
+            continue
+        }
+        if (-not (Test-TpmKeyPressAvailable)) {
+            Write-TpmText -Text 'Open TPM in a normal console window so it can see your key presses.' -Color Yellow
+            continue
+        }
+        $control = $controls[$index]
+        $saved = Set-TpmManualKey -Control $control.Control -Label $control.Label -ReadKey { Read-TpmLearnKey } -StateRoot $stateRoot -ConfirmSave
+        if ($saved.Status -eq 'Changed') { Write-TpmText -Text 'Key saved. No game file was changed.' -Color Green }
+        elseif ($saved.Status -eq 'Cancelled') { Write-TpmText -Text 'Nothing was saved.' -Color DarkGray }
+        else { Write-TpmText -Text $saved.Reason -Color Yellow }
+    }
 }
 
 # Asks once for the layout, shows it, and lets the user change single buttons. Saves it and returns it, or $null when the
@@ -46989,11 +47086,13 @@ function Invoke-TpmBaselineChooseScreen {
         if ($pick -eq 'B') { return $null }
         $baseline = New-TpmBaseline -Preset $keys[[int]$pick - 1]
         if ($null -ne $Current -and [string]$Current.Preset -eq $baseline.Preset) { $baseline = $Current }
+        if ($baseline.Preset -eq 'LearnedArcade') {
+            if (Invoke-TpmLearnedArcadeScreen -StateDir $StateDir -Baseline $baseline) { break chooseLayout }
+            continue chooseLayout
+        }
         while ($true) {
             Write-Host ''
-            $cabinetNow = $null
-            if ([string]$baseline.Preset -eq 'LearnedArcade') { $cabinetNow = Read-TpmCabinetState }
-            foreach ($line in (Get-TpmBaselineSummaryLines -Baseline $baseline -Cabinet $cabinetNow)) { Write-TpmText -Text $line -Indent 4 }
+            foreach ($line in (Get-TpmBaselineSummaryLines -Baseline $baseline)) { Write-TpmText -Text $line -Indent 4 }
             Write-Host ''
             $keepChange = Read-TpmChoice -Prompt '  K = keep this layout, C = change one button, or B to go back' -Choices @('K', 'C', 'B') -Default 'K'
             if ($keepChange -eq 'B') { continue chooseLayout }
@@ -47015,7 +47114,8 @@ function Invoke-TpmBaselineChooseScreen {
         }
     }
     Save-TpmBaseline -StateDir $StateDir -Baseline $baseline
-    Write-Log ('Baseline: layout saved: {0}. {1}' -f $baseline.Preset, (Get-TpmBaselineLayoutSource))
+    if ($baseline.Preset -eq 'LearnedArcade') { Write-Log 'Baseline: layout saved: LearnedArcade.' }
+    else { Write-Log ('Baseline: layout saved: {0}. {1}' -f $baseline.Preset, (Get-TpmBaselineLayoutSource)) }
     Write-TpmText -Text 'Layout saved.' -Color Green
     return $baseline
 }
@@ -47058,23 +47158,23 @@ function Invoke-TpmBaselineScreen {
     Write-Host ''
     Write-TpmText -Text 'Set up games with my controller layout' -Color Cyan
     $baseline = Read-TpmBaseline -StateDir $StateDir
+    if ($null -ne $baseline -and $baseline.Preset -eq 'LearnedArcade') {
+        [void](Invoke-TpmLearnedArcadeScreen -StateDir $StateDir -Baseline $baseline)
+    }
     if ($null -eq $baseline) {
         Write-TpmText -Text 'You have not chosen a controller layout yet.' -Color DarkCyan
         $baseline = Invoke-TpmBaselineChooseScreen -StateDir $StateDir
         if ($null -eq $baseline) { return }
+    }
+    if ($baseline.Preset -eq 'LearnedArcade') {
+        Write-Log 'Baseline: learned arcade layout selected; no game was changed.'
+        return
     }
     foreach ($line in (Get-TpmControllerPowerReminder -Preset ([string]$baseline.Preset))) { Write-TpmText -Text $line -Color DarkCyan }
     $layout = @(Get-TpmBaselineLayout -Baseline $baseline)
     $presetTitle = (Get-TpmBaselinePresets)[$baseline.Preset].Title
     Write-Host ''
     Write-TpmText -Text ('Your layout: {0}. (Choose 2 in the Controls menu to change it.)' -f $presetTitle) -Color DarkCyan
-    if ([string]$baseline.Preset -eq 'LearnedArcade') {
-        Write-Host ''
-        foreach ($line in (Get-TpmBaselineSummaryLines -Baseline $baseline -Cabinet (Read-TpmCabinetState))) { Write-TpmText -Text $line -Color DarkCyan }
-        Write-TpmText -Text 'Nothing needs your approval because nothing is changed. Choose 2 in the Controls menu to pick a different layout.' -Color DarkCyan
-        Write-Log 'Baseline: learned arcade layout selected; no game was changed.'
-        return
-    }
     Write-TpmText -Text '1 = one game' -Indent 4
     Write-TpmText -Text '2 = all my games at once (you see a preview and approve once)' -Indent 4
     Write-TpmText -Text '3 = game by game (you confirm each one)' -Indent 4
@@ -47383,10 +47483,11 @@ function Restore-TpmOwnPadChoice {
 # Sets, clears or puts back the key TPM remembers for one arcade control. The key is read with -ReadKey (Esc or no press cancels
 # and nothing changes). Status: Changed, Cancelled, Refused, Failed. The older file is kept as a .bak copy and the new one is read back.
 function Set-TpmManualKey {
-    param([Parameter(Mandatory)][string]$Control, [string]$Label = '', [scriptblock]$ReadKey = $null, [switch]$Clear, [switch]$PutBack, [string]$StateRoot = '')
+    param([Parameter(Mandatory)][string]$Control, [string]$Label = '', [scriptblock]$ReadKey = $null, [switch]$Clear, [switch]$PutBack, [string]$StateRoot = '', [switch]$ConfirmSave)
     $result = [pscustomobject]@{ Status = 'Failed'; Reason = ''; Key = '' }
     $cabinet = Read-TpmCabinetState -StateRoot $StateRoot
     if ($cabinet.FileStatus -eq 'Unreadable') { $result.Reason = 'TPM could not read its saved keys, so nothing was changed.'; return $result }
+    if ($ConfirmSave -and (Read-TpmOwnControls -StateRoot $StateRoot).Status -eq 'Unreadable') { $result.Reason = 'TPM could not read the list of controls you set by hand, so nothing was changed.'; return $result }
     $old = Get-TpmCabinetKey -State $cabinet -Control $Control
     $key = ''
     if ($PutBack) {
@@ -47394,12 +47495,14 @@ function Set-TpmManualKey {
         if ($null -eq $mark) { $result.Status = 'Cancelled'; return $result }
         $key = [string]$mark.Previous
     } elseif (-not $Clear) {
-        Write-TpmText -Text ('Press {0} now. Esc cancels.' -f $(if ($Label) { $Label } else { $Control })) -Color Cyan
+        $allowEscape = $ConfirmSave -and $Control -eq 'Exit'
+        Write-TpmText -Text ('Press {0} now.{1}' -f $(if ($Label) { $Label } else { $Control }), $(if (-not $allowEscape) { ' Esc cancels.' })) -Color Cyan
         $key = Get-TpmPressKey -Press (& $ReadKey)
-        if ($key -eq '' -or $key -eq 'Escape') { $result.Status = 'Cancelled'; return $result }
+        if ($key -eq '' -or ($key -eq 'Escape' -and -not $allowEscape)) { $result.Status = 'Cancelled'; return $result }
         foreach ($property in @($cabinet.Keys.PSObject.Properties)) {
             if ($property.Name -cne $Control -and [string]$property.Value.Key -eq $key) { $result.Status = 'Refused'; $result.Reason = ('That key ({0}) is already used for {1}. Nothing was changed.' -f $key, $property.Name); return $result }
         }
+        if ($ConfirmSave -and (Read-TpmYesNo -Prompt ('  Save {0} for {1}? (Y/N)' -f $key, $Label) -Default 'N') -ne 'Y') { $result.Status = 'Cancelled'; return $result }
     }
     try {
         if ($key -eq '') { Remove-TpmCabinetKey -State $cabinet -Control $Control } else { Set-TpmCabinetKeys -State $cabinet -Keys @{ $Control = @{ Key = $key; Source = 'PressedByHand' } } }
@@ -48040,13 +48143,13 @@ function Read-TpmTrackballDevice {
 # Asks for the two trackball directions in turn. -ReadMove is the movement reader (a script block, so tests need no hardware);
 # it returns '' or { Dx; Dy }. A roll that is mostly the other direction, or diagonal, is refused and asked again.
 function Invoke-TpmLearnTrackballAxes {
-    param([Parameter(Mandatory)][scriptblock]$ReadMove)
+    param([Parameter(Mandatory)][scriptblock]$ReadMove, [ValidateSet('X', 'Y')][string[]]$Axes = @('X', 'Y'))
     $learned = New-Object System.Collections.Generic.List[string]
     $stopped = $false
-    foreach ($axis in @('X', 'Y')) {
+    foreach ($axis in $Axes) {
         $ask = $(if ($axis -eq 'X') { 'left and right' } else { 'up and down' })
         while ($true) {
-            Write-TpmText -Text ('({0} of 2) Roll the trackball {1} a few times.' -f $(if ($axis -eq 'X') { 1 } else { 2 }), $ask) -Color Cyan
+            Write-TpmText -Text ('Roll the trackball {0} a few times.' -f $ask) -Color Cyan
             $move = & $ReadMove
             if ($null -eq $move -or $move -is [string]) {
                 if ((Read-TpmYesNo -Prompt '  The trackball did not move. Stop learning here? (Y/N)' -Default 'N') -eq 'Y') { $stopped = $true; break }
@@ -48205,16 +48308,17 @@ function Invoke-TpmTrackballGameStep {
 # The trackball step of Learn my arcade buttons. Nothing is saved until the player says Y. A game file is changed only after its
 # own preview and Y (see Invoke-TpmTrackballGameStep), and the keys already saved are left as they are.
 function Invoke-TpmTrackballLearning {
-    param([string]$StateRoot = '', [string]$UserProfilesDir = '')
+    param([string]$StateRoot = '', [string]$UserProfilesDir = '', [ValidateSet('X', 'Y')][string[]]$Axes = @('X', 'Y'))
     $cabinet = Read-TpmCabinetState -StateRoot $StateRoot
     if ($cabinet.FileStatus -eq 'Unreadable') { Write-TpmText -Text 'TPM could not read its saved answers, so it does not change them now.' -Color Yellow; return }
     Write-Host ''
     Write-TpmText -Text 'Learn my trackball' -Color Cyan
     $savedX = Get-TpmCabinetTrackball -State $cabinet -Axis 'X'; $savedY = Get-TpmCabinetTrackball -State $cabinet -Axis 'Y'
-    if ($null -ne $savedX -or $null -ne $savedY) { Write-TpmText -Text 'TPM already has a saved trackball. Learning again replaces it (a copy of the old file is kept).' -Color DarkCyan }
+    if ($null -ne $savedX -or $null -ne $savedY) { Write-TpmText -Text 'TPM already has a saved trackball. Learning again updates the directions you choose. A copy of the old file is kept.' -Color DarkCyan }
     if ((Read-TpmYesNo -Prompt '  Does your cabinet have a trackball? Learn it now? (Y/N)' -Default 'N') -ne 'Y') { return }
-    Write-TpmText -Text 'A trackball shows up to Windows as a mouse, so TPM watches how the pointer moves. Then you pick which device it is, and TPM can put it in the games that use it (you see the games first and say Y). This has not been verified with a real trackball.' -Color DarkCyan
-    $result = Invoke-TpmLearnTrackballAxes -ReadMove { Read-TpmMouseMove }
+    Write-TpmText -Text 'A trackball shows up to Windows as a mouse. TPM watches how the pointer moves, then asks which device it is. This has not been verified with a real trackball.' -Color DarkCyan
+    if ($UserProfilesDir) { Write-TpmText -Text 'TPM can put the trackball in games that use it. You see the games first and say Y.' -Color DarkCyan }
+    $result = Invoke-TpmLearnTrackballAxes -ReadMove { Read-TpmMouseMove } -Axes $Axes
     if ($result.Learned.Count -eq 0) { Write-TpmText -Text 'No trackball movement was learned, so nothing was saved.' -Color Yellow; return }
     $device = (@(Get-TpmPointingDeviceNames) -join '; ')
     $picked = Read-TpmTrackballDevice
@@ -60248,10 +60352,11 @@ function New-TpmActionRequiredReportText {
             [void]$builder.AppendLine(("  Open TeknoParrotUI and point each game to the folder containing {0}." -f $exeName))
         }
     }
-    if (@($NotFound).Count -gt 0) {
-        [void]$builder.AppendLine(""); [void]$builder.AppendLine("EXTRACT THESE GAMES FIRST, THEN RE-RUN REPAIR")
+    foreach ($block in (Get-TpmRepairFileFollowUpBlocks -Reports $NotFound)) {
+        [void]$builder.AppendLine(""); [void]$builder.AppendLine($block.Heading)
         [void]$builder.AppendLine("----------------------------------------------------------")
-        foreach ($item in (@($NotFound) | Sort-Object Code | ForEach-Object { $_.Code })) { [void]$builder.AppendLine("  $item") }
+        [void]$builder.AppendLine($block.Next)
+        foreach ($item in $block.Codes) { [void]$builder.AppendLine("  $item") }
     }
     $registrationFailedCodes = @(@(Get-TpmTransactionField -Object $Result -Name 'FailedItems' -Default @()) + @(Get-TpmTransactionField -Object $Result -Name 'UnknownItems' -Default @()) | ForEach-Object { [string]$_ } | Where-Object { $_ } | Select-Object -Unique)
     if ($registrationFailedCodes.Count -gt 0) {
@@ -64696,7 +64801,7 @@ $mode = $null
                             $goneDrives = @($repairDriveGone | ForEach-Object { try { ([string][System.IO.Path]::GetPathRoot(([string]$_.PreviousPath).Trim())).TrimEnd('\', '/') } catch { '' } } | Where-Object { $_ } | Sort-Object -Unique)
                             Write-TpmText -Text ('{0} {1} saved on a drive that is not connected{2}. Nothing can be repaired until the drive is back, or you choose the new top folder that holds your games (S).' -f (Format-TpmGameCount -Count $repairDriveGone.Count), $(if ($repairDriveGone.Count -eq 1) { 'is' } else { 'are' }), $(if ($goneDrives.Count -gt 0) { ' (' + ($goneDrives -join ', ') + ')' } else { '' })) -Color Yellow
                         }
-                        $repairDetails = @(Get-TpmRepairDetailBlocks -Reports $repairReports)
+                        $repairDetails = @(Get-TpmRepairDetailBlocks -Reports $repairReports -InstallFolder $searchRoot)
                         Write-TpmRepairOutcomeSummary -Reports $repairReports | Out-Null
                         $reCopySources = @($zipSource, $zipSourceSupplementary | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) })
                         if ($reCopySources.Count -gt 0) {
@@ -66917,7 +67022,7 @@ if ($doRepair.Trim().ToUpperInvariant() -eq "Y") {
         if ($ignoredHidden -gt 0) { Write-Host ("  Nothing left to repair. {0} on your Ignore list {1} left out." -f (Format-TpmGameCount -Count $ignoredHidden), $(if ($ignoredHidden -eq 1) { 'is' } else { 'are' })) -ForegroundColor Green }
         else { Write-Host "  All game paths are valid. Nothing to repair." -ForegroundColor Green }
     } else {
-        $repairDetails = @(Get-TpmRepairDetailBlocks -Reports $repair)
+        $repairDetails = @(Get-TpmRepairDetailBlocks -Reports $repair -InstallFolder $gamesInstallFolder)
         $repairSummary = Write-TpmRepairOutcomeSummary -Reports $repair
         # Fix, Remove, Skip, Ignore or Details for the games the automatic search could not resolve (never asked in preview or unattended runs).
         $unresolvedOptions = Invoke-TpmUnresolvedGameOptions -Reports @($repair | Where-Object { $_.Status -notin @('fixed', 'candidate') }) -UserProfilesDir $userProfilesDir -GamesInstallFolder $gamesInstallFolder -DetailBlocks $repairDetails -Interactive:(-not $Unattended -and -not $dryRunActive)
@@ -68789,25 +68894,11 @@ if ($hasAnyAction) {
         }
     }
 
-    # -- 3. Games not yet extracted (informational) ---------------------------
-    if ($nf.Count -gt 0) {
-        Write-Host "  EXTRACT THESE GAMES FIRST, THEN RE-RUN REPAIR" -ForegroundColor DarkCyan
-        Write-Host "  ----------------------------------------------------------" -ForegroundColor DarkGray
-        Write-Host "  These profiles exist but their game has not been extracted to" -ForegroundColor DarkCyan
-        Write-Host "  your staging folder yet. No action needed now -- use AutoSync" -ForegroundColor DarkCyan
-        Write-Host "  to extract the game, then run the script again and answer Y to" -ForegroundColor DarkCyan
-        Write-Host "  the repair question." -ForegroundColor DarkCyan
-        Write-Host ""
-        $lineLen = 70; $line = "  "; $first = $true
-        foreach ($item in ($nf | Sort-Object Code | ForEach-Object { $_.Code })) {
-            $add = if ($first) { $item } else { ", $item" }
-            if (($line + $add).Length -gt $lineLen) {
-                Write-Host $line -ForegroundColor DarkGray
-                $line = "  $item"; $first = $false
-            } else { $line += $add; $first = $false }
-        }
-        if ($line.Trim()) { Write-Host $line -ForegroundColor DarkGray }
-        Write-Host ""
+    # -- 3. Game files missing or in a different version folder -------------
+    foreach ($block in (Get-TpmRepairFileFollowUpBlocks -Reports $nf)) {
+        Write-TpmText -Text $block.Heading -Color Yellow -BlankBefore
+        Write-TpmText -Text $block.Next -Color DarkCyan
+        Write-TpmText -Text ($block.Codes -join ', ') -Color DarkGray -BlankAfter
     }
 
     # -- 5. Game folders not recognized by TeknoParrot ------------------------

@@ -75,7 +75,7 @@ Describe 'Health repair never points a game at another version (RC9.5)' {
         $reports = @(Get-RcPlan -Index $script:rcTekkenIndex)
         $reports[0].Status | Should -BeExactly 'not-found'
         $reports[0].NewPath | Should -BeNullOrEmpty
-        $reports[0].Reason | Should -Match 'not on this drive'
+        $reports[0].Reason | Should -Match 'Wrong version found'
         $applied = Repair-GamePaths -userProfilesDir $script:rcProfiles -installFolder $script:rcGames -profileIndex $script:rcTekkenIndex -DryRun:$false -ReviewedCandidates @($reports | Where-Object Status -eq 'candidate')
         [System.IO.File]::ReadAllText((Join-Path $script:rcProfiles 'Tekken7.xml')) | Should -BeExactly $before
     }
@@ -91,13 +91,13 @@ Describe 'Health repair never points a game at another version (RC9.5)' {
         $reports[0].NewPath | Should -BeExactly $right
     }
 
-    It 'a version that is not on the drive at all is reported as not on this drive' {
+    It 'reports a file from another version as the wrong version, not a missing file' {
         New-RcProfile -Code 'Tekken7R2' -OldRelative ('Tekken 7 Fated Retribution Round 2 (1.08.00)(2019)[Namco ES3A][TP]\' + $script:rcTekken) -ExeName 'TekkenGame-Win64-Shipping.exe'
         [void](New-RcFile ('Tekken 7 Fated Retribution Round 2 (4.20, TR2 15.01)(2019)[Namco ES3X][TP]\' + $script:rcTekken))
 
         $reports = @(Get-RcPlan -Index $script:rcTekkenIndex)
         $reports[0].Status | Should -BeExactly 'not-found'
-        $reports[0].Reason | Should -Match 'not on this drive'
+        $reports[0].Reason | Should -Match 'Wrong version found'
     }
 
     It 'Silver Strike style: game.bin inside the same-named folder is found' {

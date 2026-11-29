@@ -59,7 +59,7 @@ Describe 'A different edition or version is never offered as the repair (issue 5
         $reports = @(Get-R95Plan)
         $reports[0].Status | Should -Not -BeExactly 'candidate'
         $reports[0].Status | Should -BeExactly 'not-found'
-        $reports[0].Reason | Should -Match 'this version of the game is not on this drive'
+        $reports[0].Reason | Should -Match 'Wrong version found'
         $reports[0].PSObject.Properties['NewPath'] | Should -BeNullOrEmpty
     }
 

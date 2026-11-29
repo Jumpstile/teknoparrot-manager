@@ -713,12 +713,12 @@
 
      You will see: the next question, without a repair.
 
-     If you choose Y and some games still cannot be matched to a game
-     folder, you see a list of them with the choices Fix (F), Remove (R),
-     Skip (S), Ignore (I) and Details (D). Plain Enter skips them all and
-     changes nothing. Remove takes a game out of TeknoParrot after a
-     safety backup and never deletes your game files. See "Game Repair" in
-     the README.
+     If you choose Y and some games still need help, the menu shows
+     [F] Fix, [R] Remove, [S] Skip, [I] Ignore, and [D] Details.
+     The first four work on one, some, or all games. Details shows the
+     whole report. Press Enter to pick Skip, then Enter again to skip
+     all for this run. Remove makes a safety backup first and never
+     deletes game files. See "Game Repair" in the README.
 
      Next: answer the thumbnails question.
 
@@ -4138,10 +4138,14 @@
                             one to the correct game folder.
 
     EXTRACT THESE GAMES FIRST, THEN RE-RUN REPAIR
-                            Games not yet in your staging folder.
+                            Game files TPM did not find in the search
+                            folder. Check the folder. Copy or extract the
+                            games if needed, then run repair again.
 
-                            What to do: extract them, then run again and
-                            answer Y to the repair question.
+    WRONG GAME VERSION FOUND
+                            A file was found in the wrong version's
+                            folder. Find the right version shown in Game
+                            Path Repair, then run repair again.
 
     CONTROLS NOT READY : <game code>
                             Registered games whose controls are Missing,

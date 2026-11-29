@@ -46,7 +46,7 @@ Describe 'Saved learned controls are listed by group' {
         $cabinet = Read-TpmCabinetState -StateRoot (New-StateFolder)
         Set-TpmCabinetKeys -State $cabinet -Keys @{ P1ButtonStart = @{ Key = '1'; Source = 'PressedByPlayer' } }
         $learned = (Get-TpmBaselineSummaryLines -Baseline (New-TpmBaseline -Preset 'LearnedArcade') -Cabinet $cabinet) -join "`n"
-        $learned | Should -Match 'as they are'
+        $learned | Should -Match 'does not change your game controls'
         $learned | Should -Match 'Start: keyboard key 1'
         ((Get-TpmBaselineSummaryLines -Baseline (New-TpmBaseline -Preset 'Xbox') -Cabinet $cabinet) -join "`n") | Should -Not -Match 'keyboard key'
     }
@@ -98,6 +98,11 @@ Describe 'Trackball learning' {
         $result = Invoke-TpmLearnTrackballAxes -ReadMove { '' }
         $result.Learned.Count | Should -Be 0
         $result.Stopped | Should -BeTrue
+    }
+
+    It 'learns just the selected up-and-down direction' {
+        $result = Invoke-TpmLearnTrackballAxes -Axes Y -ReadMove { [pscustomobject]@{ Dx = 5; Dy = 250 } }
+        ($result.Learned -join ',') | Should -Be 'Y'
     }
 
     It 'saves the trackball and keeps every key already saved' {

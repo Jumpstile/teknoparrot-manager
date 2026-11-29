@@ -123,6 +123,38 @@ Describe 'FIX143 Invoke-TpmAutoSyncLayoutStep' {
     }
 }
 
+Describe 'Learning arcade keys during registration' {
+    It 'saves Player 2 Coin without changing Player 1 Coin or using a pad list' {
+        $state = Join-Path $TestDrive 'arcade'
+        $root = Join-Path $state 'Controls'
+        Mock Write-TpmText {}
+        Mock Write-Log {}
+        Mock Get-TpmControllerEvidence { [pscustomobject]@{ DeviceObservations = @() } }
+        $cabinet = Read-TpmCabinetState -StateRoot $root
+        Set-TpmCabinetKeys -State $cabinet -Keys @{ Coin1 = @{ Key = '5'; Source = 'Saved' } }
+        Save-TpmCabinetState -StateRoot $root -State $cabinet
+        $script:arcadeAnswers = [System.Collections.Queue]::new()
+        foreach ($answer in @('5', 'C', 'K', 'C', 'K')) { $script:arcadeAnswers.Enqueue($answer) }
+        Mock Read-TpmChoice { $script:arcadeAnswers.Dequeue() }
+        Mock Read-TpmNumberedListChoice {
+            $Rows -join "`n" | Should -Match '(?si)Player 2 Coin:.*Player 2 button 8:.*Menu or admin button:.*Trackball left and right.*Trackball up and down'
+            14
+        }
+        Mock Test-TpmKeyPressAvailable { $true }
+        Mock Read-TpmLearnKey { '6' }
+        Mock Read-TpmYesNo { 'Y' }
+        $argsForStep = @{ UserProfilesDir = (Join-Path $TestDrive 'profiles'); GameProfilesDir = (Join-Path $TestDrive 'games'); StateDir = $state }
+        (Invoke-TpmAutoSyncLayoutStep @argsForStep).GamesChanged | Should -Be 0
+        (Read-TpmBaseline -StateDir $state).Preset | Should -Be 'LearnedArcade'
+        Get-TpmCabinetKey -State (Read-TpmCabinetState -StateRoot $root) -Control 'Coin2' | Should -Be '6'
+        Mock Read-TpmLearnKey { '7' }
+        (Invoke-TpmAutoSyncLayoutStep @argsForStep).GamesChanged | Should -Be 0
+        $after = Read-TpmCabinetState -StateRoot $root
+        Get-TpmCabinetKey -State $after -Control 'Coin1' | Should -Be '5'
+        Get-TpmCabinetKey -State $after -Control 'Coin2' | Should -Be '7'
+    }
+}
+
 Describe 'FIX143 the recap does not claim controls were set up when the step did nothing' {
     It 'says nothing about the controller layout when no game was set up' {
         # Mutation: always add the line -> the Done list names a layout step that did nothing.

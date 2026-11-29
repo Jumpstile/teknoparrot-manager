@@ -70,7 +70,7 @@ Describe 'Path repair never applies the wrong game or version (real log, issue 5
         $reports = @(Get-RcPlan -Index $script:rcEbootIndex)
         $reports[0].Status | Should -BeExactly 'not-found'
         $reports[0].NewPath | Should -BeNullOrEmpty
-        $reports[0].Reason | Should -Match 'not on this drive'
+        $reports[0].Reason | Should -Match 'Wrong version found'
         [void](Repair-GamePaths -userProfilesDir $script:rcProfiles -installFolder $script:rcGames -profileIndex $script:rcEbootIndex -DryRun:$false)
         [System.IO.File]::ReadAllText((Join-Path $script:rcProfiles 'dbzenkai.xml')) | Should -BeExactly $before
     }

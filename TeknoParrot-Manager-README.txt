@@ -1631,12 +1631,8 @@
 
   If some games were found but cannot be pointed anywhere safely, the
   screen says "Left unchanged, not pointed anywhere (N games):" with one
-  line per reason, and those games are not changed. Reasons include
-  "this version of the game is not on this drive (a different version of
-  the game is; TeknoParrot Manager will not point this game at it)" and
-  "another game would also be pointed at this same game folder, and the
-  two are not a known twin pair, so TeknoParrot Manager changed neither.
-  Pick the right file yourself."
+  line per reason, and those games are not changed. For example, a game
+  file may not be found, or a file may be in the wrong version's folder.
 
   If no candidate is found, TeknoParrot Manager says "No safe automatic
   candidates were found in this folder. Nothing was changed.", shows the
@@ -5492,8 +5488,8 @@
     - A game whose path is broken.
       Those appear in "Fix these game paths".
 
-    - A game that is not extracted yet.
-      Those appear under "EXTRACT THESE GAMES FIRST, THEN RE-RUN REPAIR".
+    - A game file TPM could not find, or a file found in the wrong
+      version's folder. ACTION REQUIRED lists these separately.
 
   The not-recognized list is only for folders where no executable
   matched any game setup file at all.
@@ -5703,10 +5699,15 @@
                               to look for, in groups to keep it short.
 
     EXTRACT THESE GAMES FIRST, THEN RE-RUN REPAIR
-                              Games with a broken path because they are
-                              not extracted to your staging folder yet.
-                              Nothing to do right now.
-                              Next: extract the game, then run again and answer Y to repair.
+                              Game files TPM did not find in the folder
+                              it searched. Check the folder. Copy or
+                              extract the games if needed and run repair
+                              again.
+
+    WRONG GAME VERSION FOUND
+                              A file was found in the wrong version's
+                              folder. Find the right version shown in
+                              Game Path Repair, then run repair again.
 
     CONTROLS NOT READY : <game code>
                               Registered games whose controls are Missing,
@@ -6012,26 +6013,24 @@
   of the old path with the new folders. It saves a game only when one file
   clearly fits. Then it updates the path.
 
-  Repair only points a game at the same game and the same version. It
-  does not point a game at a different game or a different version, even
-  when the game file has the same name (for example, Tekken 7: Fated
-  Retribution 1.06.00 and the Tekken 7 Round 2 4.20 folder). It also
-  does not point two games at one folder, unless they are a known twin
-  pair (a TeknoChi game and its older matching game). In those cases it
-  changes neither game and tells you to pick the file yourself. If your
-  version is not on the drive but a different version is, the reason
-  says "this version of the game is not on this drive (a different
-  version of the game is; TeknoParrot Manager will not point this game
-  at it)". A game whose old folder name only lacks a version or a [TP]
-  tag is still found.
+  Repair only points a game at the same game and version, even when
+  another game uses the same file name. It does not point two games at
+  one folder unless they are a known twin pair (a TeknoChi game and its
+  older matching game). In those cases it changes neither game and tells
+  you to pick the file yourself. A game whose old folder name only lacks
+  a version or a [TP] tag can still be found.
 
   Repair shows one of these results for each game:
 
     Fixed                The path was re-pointed to the correct executable.
 
-    Not yet extracted    The game is not extracted to the staging folder
-                         yet.
-                         Next: extract it first, then run again and answer Y to repair.
+    Game file not found  Check the folder TPM searched. If the game file
+                         is not there, copy or extract it and run repair
+                         again.
+
+    Wrong version found  A file was found, but its folder does not match
+                         the saved version. Find the right version and
+                         run repair again.
 
     Register manually    Several files fit, or the old folder names do not
                          point to one file. TeknoParrot Manager offers to
@@ -6047,23 +6046,19 @@
 
   GAMES THAT COULD NOT BE MATCHED
 
-  After the repair question, some games may still have no game file. When
-  you are at the keyboard (not in preview, not unattended), TeknoParrot
-  Manager lists them: "N games could not be matched to a game folder:".
-  Each game shows its full name (with version and year when known), the
-  reason, and a status line such as "Registered: yes. Game file found: no.
-  Right version: unknown. Ready: no." ("unknown" means the repair could
-  not tell.)
+  After repair, TeknoParrot Manager lists any games it could not match,
+  if you are at the keyboard and not in preview. It tells you if the game
+  file was not found or if a file was found in the wrong version's
+  folder. For a wrong version, TPM shows the expected version, the
+  version it found, and the folder where it found the file.
 
-  You then see: "Fix: pick the game folder yourself.  Remove: take the
-  game out of TeknoParrot (your game files are never deleted).  Skip:
-  leave it out of this run.  Ignore: leave it out until you turn it back
-  on.  Details: why it could not be matched."
-
-  Type F, R, S, I or D and press Enter. Plain Enter skips them all. Then
-  answer "Which games?": A for all, or numbers like 1,3 or 2-4. Skip
-  treats a plain Enter as all games. For the others, a plain Enter chooses
-  none and says "No game was chosen. Nothing was changed."
+  The menu lists [F] Fix, [R] Remove, [S] Skip, [I] Ignore, and
+  [D] Details on separate lines. Fix, Remove, Skip, and Ignore ask which
+  games: type A for all, or pick one or more with numbers like 1,3 or
+  2-4. Details shows the whole repair report without asking you to pick
+  games. Enter at the menu picks Skip. Press Enter again to skip all for
+  this run. For Fix, Remove, and Ignore, Enter at "Which games?" picks
+  none.
 
     F (Fix)      You pick the game file yourself. It shows "Saved by
                  hand: N games." and "Could not save:" for any that
@@ -6355,8 +6350,8 @@
   A game does not appear in TeknoParrotUI after running the script.
     Check the ACTION REQUIRED section at the end of the run.
     The game may need your choice in "REGISTER THESE GAMES IN
-    TEKNOPARROTUI", or the TeknoParrotUI fallback. Or it may not be
-    extracted yet ("EXTRACT THESE GAMES FIRST, THEN RE-RUN REPAIR").
+    TEKNOPARROTUI", or it may be listed under the missing files or wrong
+    version heading.
     If neither applies, look in TeknoParrot-Manager.log (in the Logs folder
     under TeknoParrotManager) for a registration error for that game.
 
