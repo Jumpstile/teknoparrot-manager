@@ -123,6 +123,36 @@ Describe 'Support package system facts (R94BP item 1)' {
         $manifest | Should -Match 'Video card: Fixture GPU 9000 \(driver 31\.0\.1\.2\)'
         $manifest | Should -Match 'Windows Defender real-time protection on: yes'
     }
+
+    It 'exports installation identity and selected setup facts without copying settings or catalog files' {
+        $f = New-SupportFixture
+        Mock Get-TpmInstalledTeknoParrotVersion { '1.0.0.2346' }
+        $exe = Join-Path $f.Tp 'TeknoParrotUi.exe'
+        Write-SupportText $exe 'fixture executable bytes'
+        Write-SupportText (Join-Path $f.Tp 'ParrotData.xml') '<ParrotData><Language>en-US</Language><UpdateChannel>Stable</UpdateChannel><FirstTimeSetupComplete>true</FirstTimeSetupComplete><DatXmlLocation>D:\PrivateFixture\list.xml</DatXmlLocation><GamesPath>\\private-fixture\games</GamesPath><Password>UNEXPORTED_SECRET</Password></ParrotData>'
+        Write-SupportText (Join-Path $f.Tp 'GameProfiles\brvblade.xml') '<GameProfile>UNEXPORTED_PROFILE</GameProfile>'
+        Write-SupportText (Join-Path $f.Tp 'Metadata\brvblade.json') '{"Name":"UNEXPORTED_METADATA"}'
+        Write-SupportText (Join-Path $f.Tp 'Metadata\License.txt') 'not game metadata'
+
+        $r = New-TpmSupportPackage -ScriptRoot $f.Script -TeknoParrotRoot $f.Tp -OutputRoot $f.Output
+        $r.Succeeded | Should -BeTrue
+        $fact = ((Get-SupportZipText $r.PackagePath 'metadata/system-facts.json') | ConvertFrom-Json).TeknoParrot
+        $sha = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+        $fact.Version | Should -Be '1.0.0.2346'
+        $fact.ExeSha256 | Should -Be $sha
+        $fact.Settings.Language | Should -Be 'en-US'
+        $fact.Settings.UpdateChannel | Should -Be 'stable'
+        $fact.Settings.FirstTimeSetupComplete | Should -BeTrue
+        $fact.Settings.DatXmlLocation | Should -Match 'redacted'
+        $fact.Settings.GamesPath | Should -Be 'network path (redacted)'
+        $fact.GameProfiles.Count | Should -Be 1
+        $fact.GameProfiles.Codes | Should -Contain 'brvblade'
+        $fact.Metadata.Count | Should -Be 1
+        $fact.Metadata.Codes | Should -Contain 'brvblade'
+        $manifest = Get-SupportZipText $r.PackagePath 'MANIFEST.txt'
+        $manifest | Should -Match "(?s)^TPM Support Package Manifest v1.{0,200}TeknoParrot:.+TeknoParrotUI\.exe SHA-256: $sha"
+        (Get-SupportAllZipText $r.PackagePath) | Should -Not -Match 'UNEXPORTED_|PrivateFixture|private-fixture|fixture executable bytes'
+    }
     It 'says "not available" with a short reason for a probe that throws, and the package still succeeds' {
         Mock Get-CimInstance { throw 'WMI is broken token=PROBESECRET99' }
         Mock Get-MpComputerStatus { throw 'Defender is not installed' }
@@ -189,6 +219,23 @@ Describe 'Support package Windows event summary (R94BP item 2)' {
         $result.Text | Should -Not -Match 'problem number 51'
         $result.Text.IndexOf('problem number 01') | Should -BeLessThan $result.Text.IndexOf('problem number 02')
     }
+
+    It 'includes the first TeknoParrot exception frames even after a long event header' {
+        $event = @(
+            'Application: TeknoParrotUi.exe'
+            ('Description: ' + ('x' * 650))
+            'Exception Info: System.Xml.XmlException: token=PRIVATE_FIXTURE_TOKEN'
+            '   at System.Xml.XmlReader.Read() in D:\PrivateFixture\Reader.cs:line 42'
+            '   at TeknoParrotUi.App.LoadSettings()'
+            '   at TeknoParrotUi.App.Start()'
+            '   at TeknoParrotUi.App.Main()'
+        ) -join "`r`n"
+        $result = Get-TpmSupportWindowsEventText -Events @((New-FakeEvent -Provider '.NET Runtime' -Message $event))
+        $result.Text | Should -Match 'Exception type: System\.Xml\.XmlException'
+        $result.Text | Should -Match 'at System\.Xml\.XmlReader\.Read\(\)'
+        $result.Text | Should -Match 'at TeknoParrotUi\.App\.Start\(\)'
+        $result.Text | Should -Not -Match 'PrivateFixture|PRIVATE_FIXTURE_TOKEN|App\.Main'
+    }
     It 'puts windows-events.txt in the package for the registered game programs and never adds dumps or report folders' {
         Mock Get-CimInstance { return @() }
         Mock Get-MpComputerStatus { throw 'off' }
@@ -230,6 +277,9 @@ Describe 'Support package log discovery (R94BP item 3)' {
         Write-SupportText (Join-Path $f.Tp 'Logs\Launcher.log') 'launcher line password=LOGSECRET1'
         Write-SupportText (Join-Path $f.Tp 'Logs\notes.txt') 'plain notes'
         Write-SupportText (Join-Path $f.Tp 'TeknoParrotUI\Logs\ui-session.log') 'ui session'
+        Write-SupportText (Join-Path $f.Tp 'TeknoParrotUI\Logs\Update\apply.log') 'nested update log token=UPDATE_FIXTURE_SECRET'
+        Write-SupportText (Join-Path $f.Tp 'TeknoParrotUI\TeknoParrotUpdateLog.txt') 'UI update log'
+        Write-SupportText (Join-Path $f.Tp 'Logs\Update\private.txt') 'PRIVATE_NESTED_TEXT'
         Write-SupportText (Join-Path $f.Tp 'ReShade.log') 'reshade at root'
         Write-SupportText (Join-Path $f.Tp 'License.txt') 'license text that is not a log'
         Write-SupportText (Join-Path $f.Tp 'Logs\crash.dmp') 'dump bytes'
@@ -241,9 +291,39 @@ Describe 'Support package log discovery (R94BP item 3)' {
         $text | Should -Match 'plain notes'
         $text | Should -Match 'ui session'
         $text | Should -Match 'reshade at root'
+        $text | Should -Match 'nested update log'
+        $text | Should -Match 'UI update log'
+        $text | Should -Not -Match 'UPDATE_FIXTURE_SECRET|PRIVATE_NESTED_TEXT'
+        $manifest = Get-SupportZipText $r.PackagePath 'MANIFEST.txt'
+        $manifest | Should -Match 'TeknoParrot logs collected: [^\r\n]*TeknoParrotUI\\Logs\\Update\\apply\.log'
+        $manifest | Should -Match 'Expected TeknoParrot logs not found: [^\r\n]*ParrotPatcher_Log\.txt'
         $text | Should -Not -Match 'license text that is not a log'
         $text | Should -Not -Match 'LOGSECRET1'
         @(Get-SupportZipEntries $r.PackagePath | Where-Object { $_ -match '\.dmp$' }) | Should -BeNullOrEmpty
+    }
+
+    It 'shows versions by run using both TPM log files and does not guess missing versions' {
+        $f = New-SupportFixture
+        $one = 'a' * 32
+        $two = 'b' * 32
+        $three = 'c' * 32
+        Write-SupportText (Join-Path $f.Script 'TeknoParrot-Manager.previous.log') (@(
+            "[2026-01-01 12:00:00] [RunId=$one] Script started (v1.0)."
+            "[2026-01-01 12:00:01] [RunId=$one] TeknoParrot update check: Updated, version 1.0.0.2342 -> 1.0.0.2343, 0 new, 0 changed, 0 problem(s)."
+        ) -join "`r`n")
+        Write-SupportText (Join-Path $f.Script 'TeknoParrot-Manager.log') (@(
+            "[2026-01-01 12:01:00] [RunId=$one] End of run."
+            "[2026-01-02 12:00:00] [RunId=$two] Script started (v1.0)."
+            "[2026-01-02 12:00:01] [RunId=$two] TeknoParrot version TPM found: 1.0.0.2346"
+            "[2026-01-03 12:00:00] [RunId=$three] Script started (v1.0)."
+        ) -join "`r`n")
+        $r = New-TpmSupportPackage -ScriptRoot $f.Script -OutputRoot $f.Output
+        $r.Succeeded | Should -BeTrue
+        $history = (Get-SupportZipText $r.PackagePath 'metadata/teknoparrot-runs.json') | ConvertFrom-Json
+        @($history.Runs).Count | Should -Be 3
+        ($history.Runs | Where-Object RunId -eq $one).Version | Should -Be '1.0.0.2343'
+        ($history.Runs | Where-Object RunId -eq $two).Version | Should -Be '1.0.0.2346'
+        ($history.Runs | Where-Object RunId -eq $three).Version | Should -Be 'not recorded'
     }
     It 'finds ReShade, dgVoodoo, BepInEx, Player, output_log, error and crash logs inside a game folder to depth 3, never dumps or configs' {
         $f = New-SupportFixture

@@ -112,10 +112,11 @@ Describe 'FIX143 Invoke-TpmAutoSyncLayoutStep' {
         $r.GamesWouldChange | Should -Be 1
     }
 
-    It 'interactive runs the same screen as the menu and reports only what the screen set up' {
-        # Mutation: report games as set up when the screen set up none -> the recap claims work that was not done.
-        Mock Invoke-TpmBaselineScreen { [pscustomobject]@{ TpmBaselineResult = $true; GamesChanged = 4 } }
-        (Invoke-TpmAutoSyncLayoutStep @script:F143Args).GamesChanged | Should -Be 4
+    It 'interactive runs the same screen as the menu and reports its changes and failures' {
+        Mock Invoke-TpmBaselineScreen { [pscustomobject]@{ TpmBaselineResult = $true; GamesChanged = 4; GamesFailed = 2 } }
+        $result = Invoke-TpmAutoSyncLayoutStep @script:F143Args
+        $result.GamesChanged | Should -Be 4
+        $result.GamesFailed | Should -Be 2
         Mock Invoke-TpmBaselineScreen { }
         (Invoke-TpmAutoSyncLayoutStep @script:F143Args).GamesChanged | Should -Be 0
         Should -Invoke Invoke-TpmBaselineBatch -Times 0 -Exactly

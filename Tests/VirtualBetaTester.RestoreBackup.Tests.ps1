@@ -363,6 +363,27 @@ Describe "Virtual Beta Tester: restore backup malformed-backup rejection (issue 
         Invoke-RestoreBackup -userProfilesDir $userProfilesDir
         (Test-Path -LiteralPath (Join-Path $userProfilesDir 'CURRENT.xml')) | Should -Be $true
     }
+
+    It "refuses an invalid profile in a <Kind> backup without replacing current content" -ForEach @(
+        @{ Kind = 'legacy'; ProfileXml = '<GameProfile>'; Completed = $false }
+        @{ Kind = 'completed'; ProfileXml = '<OtherRoot/>'; Completed = $true }
+    ) {
+        $fixture = New-IsolatedRestoreFixture -Name 'restore-bad-profile'
+        [IO.File]::WriteAllText($fixture.BackupFilePath, $ProfileXml)
+        $selected = $fixture.BackupDir
+        if ($Completed) {
+            $selected = Complete-TpmUserProfilesBackupFolder -StagingPath $selected -FinalPath ($selected + '_12345678') -Producer 'Fixture'
+        }
+        $before = Get-RestoreFixtureSnapshot -UserProfilesDir $fixture.UserProfilesDir
+        Mock Read-Host { 'UNVERIFIED' } -ParameterFilter { $Prompt -like '*Type UNVERIFIED*' }
+        Mock Wait-TpmForProcessClose { $true }
+
+        $result = Invoke-RestoreBackup -userProfilesDir $fixture.UserProfilesDir -SelectedBackupPath $selected -AlreadyConfirmed
+
+        $result.Outcome | Should -Be 'FAILED_BEFORE_MUTATION'
+        $result.ReasonCode | Should -Be 'BACKUP_PROFILE_INVALID'
+        Get-RestoreFixtureSnapshot -UserProfilesDir $fixture.UserProfilesDir | Should -BeExactly $before
+    }
 }
 
 Describe "Virtual Beta Tester: restore backup preserves unrelated state (issue #88 A2)" -Tag 'TVD-High' {
