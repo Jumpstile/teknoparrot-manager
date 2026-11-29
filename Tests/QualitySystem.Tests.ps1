@@ -64,18 +64,18 @@ Describe "Quality engineering system metadata" {
 
 Describe "Release Integrity source identity" -Tag 'ReleaseConsistency' {
     # The running source identity and the last published release are tracked
-    # separately. RC9.5 is the current build (not published yet); RC9.4 is the latest published release; RC9.3 is the previous published release; RC9.2 is the one before; RC9.1 and RC9 are earlier;
+    # separately. RC9.5 is both the current build and the latest published release; RC9.4 is the previous published release; RC9.3 and RC9.2 came before it.
     # RC8.4 and older are earlier published releases. RC8 was a tester-only build and was never published.
     BeforeAll {
         $script:RepoRoot = Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")
         $script:CurrentSourceVersion = 'v1.0 RC9.5'
         $script:CurrentSourceRcLabel = 'RC9.5'
-        $script:LastPublishedVersion = 'v1.0 RC9.4'
-        $script:LastPublishedRcLabel = 'RC9.4'
-        $script:LastPublishedTag     = 'v1.0-RC9.4'
-        $script:LastPublishedZipName = 'TeknoParrot.Manager.v1.0.RC9.4.zip'
-        $script:PreviousPublishedVersion = 'v1.0 RC9.3'
-        $script:PreviousPublishedVersionPattern = 'v1\.0[- ]RC9\.3(?!\d)'
+        $script:LastPublishedVersion = 'v1.0 RC9.5'
+        $script:LastPublishedRcLabel = 'RC9.5'
+        $script:LastPublishedTag     = 'v1.0-RC9.5'
+        $script:LastPublishedZipName = 'TeknoParrot.Manager.v1.0.RC9.5.zip'
+        $script:PreviousPublishedVersion = 'v1.0 RC9.4'
+        $script:PreviousPublishedVersionPattern = 'v1\.0[- ]RC9\.4(?!\d)'
     }
 
     It "keeps the production script header, runtime label, banner, and console preview on the RC9.5 candidate identity" {
@@ -91,7 +91,7 @@ Describe "Release Integrity source identity" -Tag 'ReleaseConsistency' {
         $preview = Get-Content -LiteralPath $previewPath -Raw
         $preview | Should -Match ([regex]::Escape($script:CurrentSourceVersion))
     }
-    It "keeps the README front page on RC9.5 with one short version line and RC9.4 as the latest published release with its release-page link, and drops the long version-status paragraph" {
+    It "keeps the README front page on RC9.5 with one short version line and its latest published release link, and drops the long version-status paragraph" {
         $readme = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'README.md') -Raw
         $topReadme = ($readme -split "`r?`n" | Select-Object -First 40) -join "`n"
 
@@ -100,9 +100,9 @@ Describe "Release Integrity source identity" -Tag 'ReleaseConsistency' {
         $topReadme | Should -Match ('(?i)latest(?:(?!RC\d)[\s\S]){0,60}(?:published|download)(?:(?!RC\d)[\s\S]){0,80}' + [regex]::Escape($script:LastPublishedVersion))
         $topReadme | Should -Match ([regex]::Escape($script:CurrentSourceVersion))
         $topReadme | Should -Not -Match '(?i)RC8[^.\n]{0,40}\b(?:is|was)\s+(?:now\s+)?(?:published|released)\b|RC8\s+(?:is|was)\s+(?:the\s+)?(?:latest|current)\s+published\b|releases/(?:tag|download)/v1\.0-RC8(?![.\d])'
-        $topReadme | Should -Not -Match '(?i)latest(?:(?!RC\d)[\s\S]){0,60}(?:published|download)(?:(?!RC\d)[\s\S]){0,80}v1\.0[- ]RC(?:8\.[34]|9\.[123](?!\d)|9(?!\.?\d))|RC(?:8\.[34]|9\.[123](?!\d)|9(?!\.?\d))\s+is\s+the\s+latest\s+published'
-        $topReadme | Should -Not -Match '(?i)RC9\.4[^.\n]{0,60}\bnot\s+(?:been\s+)?published|RC9\.4\s+is\s+the\s+next\s+release|next\s+release\s+after\s+RC9\.3(?!\d)'
-        $topReadme | Should -Match 'releases/(?:tag|download)/v1\.0-RC9\.4'
+        $topReadme | Should -Not -Match '(?i)latest(?:(?!RC\d)[\s\S]){0,60}(?:published|download)(?:(?!RC\d)[\s\S]){0,80}v1\.0[- ]RC(?:8\.[34]|9\.[1-4](?!\d)|9(?!\.?\d))|RC(?:8\.[34]|9\.[1-4](?!\d)|9(?!\.?\d))\s+is\s+the\s+latest\s+published'
+        $topReadme | Should -Not -Match '(?i)RC9\.[45][^.\n]{0,60}\bnot\s+(?:been\s+)?published|RC9\.[45]\s+is\s+the\s+next\s+release|next\s+release\s+after\s+RC9\.[34](?!\d)'
+        $topReadme | Should -Match 'releases/(?:tag|download)/v1\.0-RC9\.5'
         $topReadme | Should -Match '(?m)^This guide is for v1\.0 RC9\.5\.\r?$'
         $topReadme | Should -Not -Match '(?i)previous published release|older published releases|was a tester build|has not been published yet'
         $topReadme | Should -Not -Match '\[Download v1\.0 RC5\]'
@@ -117,23 +117,23 @@ Describe "Release Integrity source identity" -Tag 'ReleaseConsistency' {
 
         $releasePackage | Should -Match ([regex]::Escape($script:CurrentSourceVersion))
     }
-    It "keeps the wiki changelog staging doc aligned with RC9.5 as the guide version, RC9.4 as the latest published release, and RC9.3 as the previous one" {
+    It "keeps the wiki changelog staging doc aligned with RC9.5 as the guide version and latest published release, and RC9.4 as the previous one" {
         # wiki-updates\Changelog.md tracks the live GitHub wiki content.
         $wikiChangelog = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'docs\wiki-updates\Changelog.md') -Raw
         $wikiChangelog | Should -Not -Match 'Unreleased'
         $wikiChangelog | Should -Match ([regex]::Escape($script:CurrentSourceVersion))
         $wikiChangelog | Should -Match ('(?i)This guide set is for ' + [regex]::Escape($script:CurrentSourceVersion))
         $wikiChangelog | Should -Match ([regex]::Escape($script:LastPublishedVersion))
-        $wikiChangelog | Should -Match 'releases/tag/v1\.0-RC9\.4'
-        $wikiChangelog | Should -Match '(?i)RC9\.4 is the latest published'
+        $wikiChangelog | Should -Match 'releases/tag/v1\.0-RC9\.5'
+        $wikiChangelog | Should -Match '(?i)RC9\.5 is the latest published'
         $wikiChangelog | Should -Not -Match '(?i)RC8[^.\n]{0,40}\b(?:is|was)\s+(?:now\s+)?(?:published|released)\b|RC8\s+(?:is|was)\s+(?:the\s+)?(?:latest|current)\s+published\b|releases/(?:tag|download)/v1\.0-RC8(?![.\d])'
         $wikiChangelog | Should -Match ('(?i)(?:previous|historical) published release.{0,80}' + $script:PreviousPublishedVersionPattern)
     }
-    It "records the release gate for RC9.4 and later and the owner authorization prerequisite" {
+    It "records the release gate for RC9.5 and later and the owner authorization prerequisite" {
         $checklist = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'RELEASE-SAFETY-CHECKLIST.md') -Raw
 
         $checklist | Should -Match '(?m)^# TPM Release Gate\r?$'
-        $checklist | Should -Match '(?m)^STATUS: v1\.0 RC9\.4 is the latest published release .*Every later release \(Version 1\.0\) must pass this gate first\.\r?$'
+        $checklist | Should -Match '(?m)^STATUS: v1\.0 RC9\.5 is the latest published release .*Every later release \(Version 1\.0\) must pass this gate first\.\r?$'
         $checklist | Should -Match 'OWNER explicitly authorizes testing after source engineering and screenshot approval'
     }
 }
@@ -210,7 +210,7 @@ Describe "Active release-facing documentation" -Tag 'ReleaseConsistency' {
         )
     }
 
-    It "keeps active release-facing prefixes on RC9.5 with the RC9.4 latest-published release-page link and no false latest claim" {
+    It "keeps active release-facing prefixes on RC9.5 with its latest-published release-page link and no false latest claim" {
         foreach ($entry in $script:ActiveReleaseDocs) {
             $path = Join-Path $script:RepoRoot $entry.RelativePath
             $content = Get-Content -LiteralPath $path -Raw
@@ -223,18 +223,18 @@ Describe "Active release-facing documentation" -Tag 'ReleaseConsistency' {
                 $active | Should -Match 'v1\.0[- ]RC9\.2(?!\d)'
                 $active | Should -Match 'v1\.0[- ]RC9\.1(?!\d)'
                 $active | Should -Match 'v1\.0[- ]RC9(?!\.?\d)'
-                $active | Should -Match '(?i)latest(?:(?!RC\d)[\s\S]){0,60}(?:published|download)(?:(?!RC\d)[\s\S]){0,80}v1\.0[- ]RC9\.4'
-                $active | Should -Match ('(?i)(?:previous|historical) published[\s\S]{0,80}' + $script:PreviousPublishedVersionPattern)
+                $active | Should -Match '(?i)latest(?:(?!RC\d)[\s\S]){0,60}(?:published|download)(?:(?!RC\d)[\s\S]){0,80}v1\.0[- ]RC9\.5'
+                $active | Should -Match '(?i)(?:previous|historical) published[\s\S]{0,80}v1\.0[- ]RC9\.4(?!\d)'
             } else {
                 $active | Should -Match '(?i)This guide is for (?:\[)?v1\.0[- ]RC9\.5'
                 $active | Should -Not -Match '(?i)previous published release|older published releases|was a tester build|was never published|has not been published yet'
             }
             # RC8 was a tester-only build and may be mentioned as such, but never as published or as the latest release.
             $active | Should -Not -Match '(?i)latest(?:(?!RC\d)[\s\S]){0,60}(?:published|download)(?:(?!RC\d)[\s\S]){0,80}v1\.0[- ]RC8(?![.\d])|RC8[^.\n]{0,40}\b(?:is|was)\s+(?:now\s+)?(?:published|released)\b|RC8\s+(?:is|was)\s+(?:the\s+)?(?:latest|current)\s+published\b|releases/(?:tag|download)/v1\.0-RC8(?![.\d])'
-            # RC9.3, RC9.2, RC9.1, RC9, RC8.4 and RC8.3 are earlier releases now; no active text may call any of them the latest. RC9.4 is published, so no active text may call it unpublished or the next release.
-            $active | Should -Not -Match '(?i)latest(?:(?!RC\d)[\s\S]){0,60}(?:published|download)(?:(?!RC\d)[\s\S]){0,80}v1\.0[- ]RC(?:8\.[34]|9\.[123](?!\d)|9(?!\.?\d))|RC(?:8\.[34]|9\.[123](?!\d)|9(?!\.?\d))\s+is\s+the\s+latest\s+published'
-            $active | Should -Not -Match '(?i)RC9\.4[^.\n]{0,60}\bnot\s+(?:been\s+)?published|RC9\.4\s+is\s+the\s+next\s+release|next\s+release\s+after\s+RC9\.3(?!\d)'
-            $active | Should -Match 'releases/(?:tag|download)/v1\.0-RC9\.4'
+            # Earlier releases cannot be the latest, and published releases cannot be upcoming.
+            $active | Should -Not -Match '(?i)latest(?:(?!RC\d)[\s\S]){0,60}(?:published|download)(?:(?!RC\d)[\s\S]){0,80}v1\.0[- ]RC(?:8\.[34]|9\.[1-4](?!\d)|9(?!\.?\d))|RC(?:8\.[34]|9\.[1-4](?!\d)|9(?!\.?\d))\s+is\s+the\s+latest\s+published'
+            $active | Should -Not -Match '(?i)RC9\.[45][^.\n]{0,60}\bnot\s+(?:been\s+)?published|RC9\.[45]\s+is\s+the\s+next\s+release|next\s+release\s+after\s+RC9\.[34](?!\d)'
+            $active | Should -Match 'releases/(?:tag|download)/v1\.0-RC9\.5'
             $active | Should -Match 'github\.com/Jumpstile/teknoparrot-manager/releases(?![\w/-])'
             $active | Should -Not -Match '(?i)(download|use|install)\s+(?:the\s+)?(?:(?:current|latest)\s+)?(?:release\s+)?(?:v1\.0[- ]?)?RC[0-7]\b'
         }
@@ -275,13 +275,13 @@ Describe "Release-document consistency contract" -Tag 'ReleaseConsistency' {
             CurrentVersionLabel = 'v1.0 RC9.5'
             CurrentVersionPattern = 'v1\.0[- ]RC9\.5'
             Rc8PublishedClaimPattern = '(?i)latest(?:(?!RC\d)[\s\S]){0,60}(?:published|download)(?:(?!RC\d)[\s\S]){0,80}v1\.0[- ]RC8(?![.\d])|RC8[^.\n]{0,40}\b(?:is|was)\s+(?:now\s+)?(?:published|released)\b|RC8\s+(?:is|was)\s+(?:the\s+)?(?:latest|current)\s+published\b|releases/(?:tag|download)/v1\.0-RC8(?![.\d])'
-            OlderLatestClaimPattern = '(?i)latest(?:(?!RC\d)[\s\S]){0,60}(?:published|download)(?:(?!RC\d)[\s\S]){0,80}v1\.0[- ]RC(?:8\.[34]|9\.[123](?!\d)|9(?!\.?\d))|RC(?:8\.[34]|9\.[123](?!\d)|9(?!\.?\d))\s+is\s+the\s+latest\s+published'
-            Rc94UnpublishedClaimPattern = '(?i)RC9\.4[^.\n]{0,60}\bnot\s+(?:been\s+)?published|RC9\.4\s+is\s+the\s+next\s+release|next\s+release\s+after\s+RC9\.3(?!\d)'
-            LastPublishedVersionLabel = 'v1.0 RC9.4'
-            LastPublishedVersionPattern = 'v1\.0[- ]RC9\.4'
-            PreviousPublishedVersionLabel = 'v1.0 RC9.3'
-            PreviousPublishedVersionPattern = 'v1\.0[- ]RC9\.3(?!\d)'
-            LastPublishedUrlPattern = 'releases/(?:tag|download)/v1\.0-RC9\.4'
+            OlderLatestClaimPattern = '(?i)latest(?:(?!RC\d)[\s\S]){0,60}(?:published|download)(?:(?!RC\d)[\s\S]){0,80}v1\.0[- ]RC(?:8\.[34]|9\.[1-4](?!\d)|9(?!\.?\d))|RC(?:8\.[34]|9\.[1-4](?!\d)|9(?!\.?\d))\s+is\s+the\s+latest\s+published'
+            UnpublishedClaimPattern = '(?i)RC9\.[45][^.\n]{0,60}\bnot\s+(?:been\s+)?published|RC9\.[45]\s+is\s+the\s+next\s+release|next\s+release\s+after\s+RC9\.[34](?!\d)'
+            LastPublishedVersionLabel = 'v1.0 RC9.5'
+            LastPublishedVersionPattern = 'v1\.0[- ]RC9\.5'
+            PreviousPublishedVersionLabel = 'v1.0 RC9.4'
+            PreviousPublishedVersionPattern = 'v1\.0[- ]RC9\.4(?!\d)'
+            LastPublishedUrlPattern = 'releases/(?:tag|download)/v1\.0-RC9\.5'
             GeneralReleasesUrlPattern = 'github\.com/Jumpstile/teknoparrot-manager/releases(?![\w/-])'
         }
 
@@ -313,11 +313,11 @@ Describe "Release-document consistency contract" -Tag 'ReleaseConsistency' {
                     }
 
                     if ($text -match $Contract.OlderLatestClaimPattern) {
-                        [void]$findings.Add("$($document.Path): active text calls RC9.3, RC9.2, RC9.1, RC9, RC8.4 or RC8.3 the latest published release (RC9.4 is the latest published release).")
+                        [void]$findings.Add("$($document.Path): active text calls an older release the latest published release (RC9.5 is the latest published release).")
                     }
 
-                    if ($text -match $Contract.Rc94UnpublishedClaimPattern) {
-                        [void]$findings.Add("$($document.Path): active text says RC9.4 is not published or is the next release (RC9.4 is published).")
+                    if ($text -match $Contract.UnpublishedClaimPattern) {
+                        [void]$findings.Add("$($document.Path): active text calls an already published release unpublished or upcoming.")
                     }
 
                     if ($text -notmatch ('(?i)(?:guide|page)\s+(?:is for|describes|tests)\s+(?:\[)?' + $Contract.CurrentVersionPattern)) {
@@ -374,9 +374,9 @@ Describe "Release-document consistency contract" -Tag 'ReleaseConsistency' {
             return $findings.ToArray()
         }
 
-        # RC9.4 is the latest published release; RC9.3 is the previous published release; RC9.2 and RC9 are earlier published releases.
+        # RC9.5 is the latest published release; RC9.4 is the previous published release.
         # RC8 was a tester-only build and was never published.
-        $script:ReleaseIdentityGoodText = 'This guide is for v1.0 RC9.5. Release page: https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.4. All releases: https://github.com/Jumpstile/teknoparrot-manager/releases.'
+        $script:ReleaseIdentityGoodText = 'This guide is for v1.0 RC9.5. Release page: https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.5. All releases: https://github.com/Jumpstile/teknoparrot-manager/releases.'
 
         $script:ReleaseIdentityDocuments = @(
             [pscustomobject]@{ Path = 'README.md'; Scope = 'ActiveIdentity'; Text = $script:ReleaseIdentityGoodText }
@@ -418,15 +418,15 @@ Describe "Release-document consistency contract" -Tag 'ReleaseConsistency' {
         ($findings -join "`n") | Should -Match 'calls RC8 published'
     }
 
-    It "fails a fixture that says RC9.4 is not published yet" {
-        $rc94Unpublished = @(
-            [pscustomobject]@{ Path = 'README.md'; Scope = 'ActiveIdentity'; Text = ($script:ReleaseIdentityGoodText + ' RC9.4 is the next release and is not published yet.') }
+    It "fails a fixture that says <Version> is not published yet" -ForEach @(@{ Version = 'RC9.4' }, @{ Version = 'RC9.5' }) {
+        $unpublished = @(
+            [pscustomobject]@{ Path = 'README.md'; Scope = 'ActiveIdentity'; Text = ($script:ReleaseIdentityGoodText + " $Version is the next release and is not published yet.") }
             [pscustomobject]@{ Path = 'QUICKSTART.md'; Scope = 'ActiveIdentity'; Text = $script:ReleaseIdentityGoodText }
         )
 
-        $findings = @(& $script:ReleaseDocumentConsistencyFinder -Documents $rc94Unpublished -Contract $script:ReleaseDocumentContract)
+        $findings = @(& $script:ReleaseDocumentConsistencyFinder -Documents $unpublished -Contract $script:ReleaseDocumentContract)
         $findings.Count | Should -BeGreaterThan 0
-        ($findings -join "`n") | Should -Match 'says RC9\.4 is not published'
+        ($findings -join "`n") | Should -Match 'calls an already published release unpublished or upcoming'
     }
 
     It "allows a doc to say RC8 was a tester build that was not published" {
@@ -434,15 +434,15 @@ Describe "Release-document consistency contract" -Tag 'ReleaseConsistency' {
         $findings.Count | Should -Be 0
     }
 
-    It "fails a fixture that calls RC8.4 the latest published release" {
-        $rc84Latest = @(
-            [pscustomobject]@{ Path = 'README.md'; Scope = 'ActiveIdentity'; Text = ($script:ReleaseIdentityGoodText + ' v1.0 RC8.4 is the latest published release.') }
+    It "fails a fixture that calls <Version> the latest published release" -ForEach @(@{ Version = 'RC8.4' }, @{ Version = 'RC9.4' }) {
+        $olderLatest = @(
+            [pscustomobject]@{ Path = 'README.md'; Scope = 'ActiveIdentity'; Text = ($script:ReleaseIdentityGoodText + " v1.0 $Version is the latest published release.") }
             [pscustomobject]@{ Path = 'QUICKSTART.md'; Scope = 'ActiveIdentity'; Text = $script:ReleaseIdentityGoodText }
         )
 
-        $findings = @(& $script:ReleaseDocumentConsistencyFinder -Documents $rc84Latest -Contract $script:ReleaseDocumentContract)
+        $findings = @(& $script:ReleaseDocumentConsistencyFinder -Documents $olderLatest -Contract $script:ReleaseDocumentContract)
         $findings.Count | Should -BeGreaterThan 0
-        ($findings -join "`n") | Should -Match 'calls RC9\.3, RC9\.2, RC9\.1, RC9, RC8\.4 or RC8\.3 the latest published'
+        ($findings -join "`n") | Should -Match 'calls an older release the latest published'
     }
 
     It "fails a fixture that calls RC9 the latest published release" {
@@ -453,7 +453,7 @@ Describe "Release-document consistency contract" -Tag 'ReleaseConsistency' {
 
         $findings = @(& $script:ReleaseDocumentConsistencyFinder -Documents $rc9Latest -Contract $script:ReleaseDocumentContract)
         $findings.Count | Should -BeGreaterThan 0
-        ($findings -join "`n") | Should -Match 'calls RC9\.3, RC9\.2, RC9\.1, RC9, RC8\.4 or RC8\.3 the latest published'
+        ($findings -join "`n") | Should -Match 'calls an older release the latest published'
     }
 
     It "fails a fixture that calls RC9.1 the latest published release" {
@@ -464,7 +464,7 @@ Describe "Release-document consistency contract" -Tag 'ReleaseConsistency' {
 
         $findings = @(& $script:ReleaseDocumentConsistencyFinder -Documents $rc91Latest -Contract $script:ReleaseDocumentContract)
         $findings.Count | Should -BeGreaterThan 0
-        ($findings -join "`n") | Should -Match 'calls RC9\.3, RC9\.2, RC9\.1, RC9, RC8\.4 or RC8\.3 the latest published'
+        ($findings -join "`n") | Should -Match 'calls an older release the latest published'
     }
 
     It "fails a fixture whose guide line names an older release" {

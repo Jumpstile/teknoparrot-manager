@@ -2,9 +2,10 @@
   TeknoParrot Manager  --  CHANGELOG
   Author: Jumpstile
 ===============================================================================
-  Newest version first. RC9.5 is in progress. RC9.4 is the latest published version. RC9.3 is the
-  previous published version. RC9.2 came before it. RC8 was a tester build and
-  was never published. Final Version 1.0 comes later.
+  Newest version first. RC9.5 is the latest published version. RC9.4 is the
+  previous published version. RC9.3 came before RC9.4, and RC9.2 came before
+  RC9.3. RC8 was a tester build and was never published. Final Version 1.0
+  comes later.
 
   TeknoParrot Manager is for beginners and is also useful if you already know
   TeknoParrot. It hides complexity, not detail: repeatable bulk steps, previews,

@@ -2,6 +2,8 @@
 
 Updated Nov 28, 2026
 
+Latest published release: [v1.0 RC9.5](https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.5).
+
 Thank you for helping! You will try a program that sets up arcade games on a PC. We want to find out if every game starts and plays with no extra work.
 
 Follow the steps in order. Take your time. If you get stuck, stop and send a screenshot to the person who gave you this guide. If something goes wrong, your backup lets us fix it.
@@ -244,7 +246,7 @@ These tests try the fixes made in RC8.2.
 
 ### Test 29: Update from RC8.1, RC8.2, RC8.3, RC8.4 or RC9 (menu 16)
 
-1. Do this only if you use RC8.1, RC8.2, RC8.3, RC8.4, RC9, RC9.1, RC9.2, RC9.3 or RC9.4 and RC9.5 is on the release page. Do not delete anything first.
+1. Do this only if you use RC8.1, RC8.2, RC8.3, RC8.4, RC9, RC9.1, RC9.2, RC9.3 or RC9.4. Do not delete anything first.
 2. In your old version, at the main menu, type 16 and press Enter (Check for Updates).
 3. It should tell you a newer version is ready. It must ASK before it installs. Say yes.
 4. Wait until it says it is done. Close the program and start it again yourself.
