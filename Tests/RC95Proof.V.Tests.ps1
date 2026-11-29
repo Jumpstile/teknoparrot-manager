@@ -16,6 +16,8 @@ BeforeAll {
     [System.IO.File]::WriteAllText($file, $text, (New-Object System.Text.UTF8Encoding $false))
     . $file
     function Write-Log { param([string]$msg) }
+    # The product wraps this line with Write-TpmText; here it only needs to reach Write-Host so the tests can count it.
+    function Write-TpmText { param([string]$Text, [string]$Color, [int]$Indent, [int]$HangingIndent, [string]$Prefix, [switch]$BlankBefore, [switch]$BlankAfter, [int]$MaxWidth, [switch]$BreakLongWords) Write-Host $Text }
     function Write-TpmCompactExtractionProgress { param($Phase, $Label, $Current, $Total, $StartedAt, [switch]$Complete, $Outcome) }
 
     if (-not ('Rc95CountingStream' -as [type])) {
