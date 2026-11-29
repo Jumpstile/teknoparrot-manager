@@ -5231,6 +5231,166 @@
           "Target": "ddraw.dll"
         }
       ]
+    },
+    {
+      "Id": "after-dark-4gb-patch",
+      "ProfileId": "AfterDark",
+      "BuildName": "After Dark (2.3)(2013)[UNIS PC][TP]",
+      "Executable": "GamePlayer.exe",
+      "ExecutableSha256": "",
+      "SourceUrl": "",
+      "SourceRevision": "",
+      "ExclusiveGroup": "",
+      "Prerequisites": [],
+      "Operations": [
+        {
+          "Type": "PatchBytes",
+          "Target": "GamePlayer.exe",
+          "Size": 4814336,
+          "BeforeCrc32": "8D37E7FE",
+          "AfterCrc32": "A1738DB2",
+          "Patches": [
+            {
+              "Offset": "16E",
+              "Old": "03 01",
+              "New": "23 01"
+            },
+            {
+              "Offset": "1B0",
+              "Old": "A8 42 4A 00",
+              "New": "C8 42 4A 00"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "Id": "mkdx-usa-105-4gb-patch",
+      "ProfileId": "MKDXUSA",
+      "BuildName": "Mario Kart Arcade GP DX (1.05.21-OF)(2016-11-08)(USA)[Namco ES3A][TP]",
+      "Executable": "MK_AGP3_FINAL.exe",
+      "ExecutableSha256": "",
+      "SourceUrl": "",
+      "SourceRevision": "",
+      "ExclusiveGroup": "",
+      "Prerequisites": [],
+      "Operations": [
+        {
+          "Type": "PatchBytes",
+          "Target": "MK_AGP3_FINAL.exe",
+          "Size": 7033856,
+          "BeforeCrc32": "3CED423E",
+          "AfterCrc32": "C7BD1948",
+          "Patches": [
+            {
+              "Offset": "156",
+              "Old": "02 01",
+              "New": "22 01"
+            },
+            {
+              "Offset": "198",
+              "Old": "28 94 6B 00",
+              "New": "48 94 6B 00"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "Id": "mkdx-usa-106-4gb-patch",
+      "ProfileId": "MKDXUSA106",
+      "BuildName": "Mario Kart Arcade GP DX (1.06.35-OF)(2022-08-01)(USA)[Namco ES3A][TP]",
+      "Executable": "MK_AGP3_FINAL.exe",
+      "ExecutableSha256": "",
+      "SourceUrl": "",
+      "SourceRevision": "",
+      "ExclusiveGroup": "",
+      "Prerequisites": [],
+      "Operations": [
+        {
+          "Type": "PatchBytes",
+          "Target": "MK_AGP3_FINAL.exe",
+          "Size": 11595776,
+          "BeforeCrc32": "C274E011",
+          "AfterCrc32": "81D94584",
+          "Patches": [
+            {
+              "Offset": "146",
+              "Old": "02 01",
+              "New": "22 01"
+            },
+            {
+              "Offset": "188",
+              "Old": "78 9B B1 00",
+              "New": "98 9B B1 00"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "Id": "mkdx-jpn-110-4gb-patch",
+      "ProfileId": "MKDX",
+      "BuildName": "Mario Kart Arcade GP DX (1.10.22)(2017-06-06)(JPN)[Namco ES3][TP]",
+      "Executable": "MK_AGP3_FINAL.exe",
+      "ExecutableSha256": "",
+      "SourceUrl": "",
+      "SourceRevision": "",
+      "ExclusiveGroup": "",
+      "Prerequisites": [],
+      "Operations": [
+        {
+          "Type": "PatchBytes",
+          "Target": "MK_AGP3_FINAL.exe",
+          "Size": 6819840,
+          "BeforeCrc32": "0F82ABDB",
+          "AfterCrc32": "4D386327",
+          "Patches": [
+            {
+              "Offset": "14E",
+              "Old": "02 01",
+              "New": "22 01"
+            },
+            {
+              "Offset": "190",
+              "Old": "E8 D3 68 00",
+              "New": "08 D4 68 00"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "Id": "mkdx-jpn-118-4gb-patch",
+      "ProfileId": "MKDX118",
+      "BuildName": "Mario Kart Arcade GP DX (1.18.16)(2018-12-18)(JPN)[Namco ES3][TP]",
+      "Executable": "MK_AGP3_FINAL.exe",
+      "ExecutableSha256": "",
+      "SourceUrl": "",
+      "SourceRevision": "",
+      "ExclusiveGroup": "",
+      "Prerequisites": [],
+      "Operations": [
+        {
+          "Type": "PatchBytes",
+          "Target": "MK_AGP3_FINAL.exe",
+          "Size": 7432704,
+          "BeforeCrc32": "2C186D3F",
+          "AfterCrc32": "280295A6",
+          "Patches": [
+            {
+              "Offset": "136",
+              "Old": "02 01",
+              "New": "22 01"
+            },
+            {
+              "Offset": "178",
+              "Old": "06 63 72 00",
+              "New": "26 63 72 00"
+            }
+          ]
+        }
+      ]
     }
   ]
 }

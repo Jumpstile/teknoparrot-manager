@@ -107,10 +107,6 @@
       "Profiles": 2,
       "not-supported": 2
     },
-    "Standalone": {
-      "Profiles": 1,
-      "not-supported": 1
-    },
     "TeknoChi": {
       "Profiles": 19,
       "tpm-checks-files": 19
@@ -519,17 +515,11 @@
       "Profile": "batlgr37",
       "Game": "Battle Gear 3",
       "Loader": "Unspecified",
-      "Disposition": "not-supported",
-      "Also": [
-        "needs-own-archive",
-        "guided"
-      ],
+      "Disposition": "register-only",
+      "Also": [],
       "Signals": [
-        "unsupported",
         "supp_archives",
-        "linked_profile"
-      ],
-      "Reason": "TeknoParrot has no official profile for this game (the guide marks it unsupported). TPM cannot set it up as a TeknoParrot game."
+        "linked_profile"], "Reason": "Registered through TeknoParrot profile batlgr3. The player supplies the game files the guide names."
     },
     {
       "Profile": "batlgr3t",
@@ -1634,22 +1624,6 @@
       "Also": [],
       "Signals": [],
       "Reason": "Nothing beyond registration is listed in the guide."
-    },
-    {
-      "Profile": "EFMM",
-      "Game": "Escape from Monster Manor",
-      "Loader": "Standalone",
-      "Disposition": "not-supported",
-      "Also": [
-        "needs-own-archive",
-        "guided"
-      ],
-      "Signals": [
-        "unsupported",
-        "supp_archives",
-        "notes"
-      ],
-      "Reason": "TeknoParrot has no official profile for this game (the guide marks it unsupported). TPM cannot set it up as a TeknoParrot game."
     },
     {
       "Profile": "ElevatorAction",
@@ -7167,19 +7141,13 @@
       "Profile": "wg3dhfe",
       "Game": "Wayne Gretzky's 3D Hockey Fatality Edition",
       "Loader": "Unspecified",
-      "Disposition": "not-supported",
-      "Also": [
-        "needs-own-archive",
-        "guided"
-      ],
+      "Disposition": "register-only",
+      "Also": [],
       "Signals": [
-        "unsupported",
         "supp_archives",
         "notes",
         "setup_exe2",
-        "linked_profile"
-      ],
-      "Reason": "TeknoParrot has no official profile for this game (the guide marks it unsupported). TPM cannot set it up as a TeknoParrot game."
+        "linked_profile"], "Reason": "Registered through TeknoParrot profile wg3dh. The player supplies the game files the guide names."
     },
     {
       "Profile": "WheelOfFortune",

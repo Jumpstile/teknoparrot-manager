@@ -1,4 +1,4 @@
-$script:TpmRequiredPatchCatalogSha256 = 'E7E3F30FE17C5DF26C86CBFEF81B8C271D31324CF5514B8A489E0FC23C0C2DB9'
+$script:TpmRequiredPatchCatalogSha256 = 'C4385A1744E01ADCC0A7B3DEEBC523EAF3EDF343BE0538992A4412D561137E90'
 # Largest single patch file the engine will stage, back up or replace (512 MiB). Files are always streamed and hashed in 64 KiB blocks, never read whole into memory.
 $script:TpmPatchMaxBytes = 536870912
 # Largest receipt.json any reader accepts (256 KiB). One limit for every reader, so a long receipt is never skipped by one and read by another.
@@ -1940,7 +1940,7 @@ function Read-TpmRequiredPatchCatalog {
         throw 'The bundled required-patch recipe catalog is missing or unsafe.'
     }
     $item = Get-Item -LiteralPath $path -ErrorAction Stop
-    if ($item.Length -gt 262144) { throw 'The bundled required-patch recipe catalog exceeds its size limit.' }
+    if ($item.Length -gt 524288) { throw 'The bundled required-patch recipe catalog exceeds its size limit.' }
     $bytes = [IO.File]::ReadAllBytes($path)
     $sha256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256 -ErrorAction Stop).Hash
     if ($sha256 -ine $script:TpmRequiredPatchCatalogSha256) { throw 'The bundled required-patch recipe catalog hash does not match the pinned catalog.' }

@@ -2331,8 +2331,7 @@
                              the log says why.
 
     A game TeknoParrot has   Listed as "not in TeknoParrot" (for example the
-    no setup file for        Sega Rally 3 track mods and Escape from Monster
-                             Manor). That is not a failure.
+    no setup file for        Sega Rally 3 track mods). That is not a failure.
 
     Unusual file names       Game files that end in .exec or .chd, and names
                              with a hyphen (R-Tuned), are recognized.
