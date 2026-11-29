@@ -26,6 +26,6 @@ Status words:
 ## Still to finish before publishing
 
 - Rebuild the pinned catalog snapshot (last release step).
-- Confirm game titles that need the owner's decision (Quest of D variants, Mahjong Fight Club 2/3/3 Evolution, Ghost Squad, OutRun 2 Rev. B).
+- Game titles confirmed from the TeknoChi game profiles: Quest of D, Quest of D The Battle Kingdom, Quest of D Oukoku no Syugosya Ver. 3.02, Sega Network Taisen Mahjong MJ2, Sega Network Taisen Mahjong MJ3, Sega Network Taisen Mahjong MJ3 Evolution, Ghost Squad, OutRun 2 Rev. B.
 - Issues #506 (search of every drive and chooser) and #272 (suffixes `.teknoparrot`, `.parrot`, `.game`) have automated tests and documentation in the tree (`Tests/Fix506_509.TpmSearchAndReShadeCounts.Tests.ps1`, `Tests/TeknoParrot-Manager.Tests.ps1`).
 - CI must be green on the final push, and the zip must be built from the merged main branch.
