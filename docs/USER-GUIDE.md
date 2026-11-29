@@ -383,7 +383,7 @@ ReShade, BepInEx and download details:
 
 Required game patches details:
 
-- It installs 136 evidence-pinned recipes across 83 exact ProfileId/build/executable identities (66 game profiles). Most use files from your own local ZIPs; four change one setting in a game settings file instead.
+- It installs 141 evidence-pinned recipes across 88 exact ProfileId/build/executable identities (70 game profiles). Most use files from your own local ZIPs; four change one setting in a game settings file instead, and six change a few exact bytes inside the game program (the 4 GB memory flag for After Dark and four Mario Kart Arcade GP DX builds, and the Dragon Dance fix).
 
 - One hundred eight operations create only absent files. One hundred fifty-two require an exact known before-state.
 
