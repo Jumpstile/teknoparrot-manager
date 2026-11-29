@@ -348,9 +348,7 @@ Describe 'FIX70 reason codes for the PostgreSQL screens' {
             # PostgreSQL rebuild: the result carries its own plain summary sentence.
             'SEVERAL_DONE',
             # Game startup files copy (the review screen prints its own plain sentences; the code stays in the log).
-            'PREREQUISITE_FILE_TRANSACTION_FAILED',
-            # Undo of the firmware TeknoParrot Manager installed: the result carries its own plain summary sentence.
-            'RECEIPT_MISSING', 'ALREADY_GONE', 'PROGRAM_RUNNING', 'UNDO_INCOMPLETE', 'FIRMWARE_REMOVED', 'NOTHING_TO_UNDO'
+            'PREREQUISITE_FILE_TRANSACTION_FAILED'
         )
         $literals = @(Get-F70ProductReasonLiterals)
         $literals.Count | Should -BeGreaterThan 90

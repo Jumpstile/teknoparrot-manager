@@ -24337,7 +24337,7 @@ function New-TpmBezelPlanRows {
         $ranked = @($Candidates[$game.ProfileId])
         $chosen = $null; $confidence = 'None'
         $pickName = if ($State.Picks.ContainsKey($game.ProfileId)) { [string]$State.Picks[$game.ProfileId] } else { $null }
-        $picked = if ($pickName) { @($ranked | Where-Object { $_.Bezel.Name -ieq $pickName } | Select-Object -First 1) } else { @() }
+        $picked = @(if ($pickName) { $ranked | Where-Object { $_.Bezel.Name -ieq $pickName } | Select-Object -First 1 })
         if ($null -ne $pickName -and $pickName -eq '') { $confidence = 'Skipped' }
         elseif ($picked.Count -gt 0) { $chosen = $picked[0].Bezel; $confidence = 'Your choice' }
         elseif ($pickName) { $confidence = 'Low' }   # the remembered bezel is gone or no longer a top match: never swap in a guess, ask again
@@ -51755,6 +51755,12 @@ function Get-TpmPlainReasonTable {
     if ($null -ne $cached) { return $cached }
     $table = @{
         'ALREADY_APPLIED' = 'This was already set up, so nothing needed to change.'
+        'RECEIPT_MISSING' = 'The record of this install is missing, so nothing was removed.'
+        'ALREADY_GONE' = 'The firmware folder is already gone, so nothing needed to change.'
+        'PROGRAM_RUNNING' = 'The emulator is open. Close it and try again.'
+        'UNDO_INCOMPLETE' = 'Some of the firmware folder could not be removed. Close the emulator and try again.'
+        'FIRMWARE_REMOVED' = 'The firmware that TeknoParrot Manager installed was removed.'
+        'NOTHING_TO_UNDO' = 'TeknoParrot Manager has not installed any firmware, so there is nothing to undo.'
         'ALREADY_MATCHES' = 'This already matches the restore point, so nothing needed to change.'
         'UNKNOWN_ARCHITECTURE' = 'TeknoParrot Manager could not tell if this game is 32-bit or 64-bit.'
         'UNREADABLE_FILE' = 'TeknoParrot Manager could not read this game file.'
