@@ -150,3 +150,6 @@ changes):
    together, in the same change.
 5. Re-run the controlled experiments in `experiments.md` against the new
    build before raising `EvidenceConfidence` or `ContractStatus`.
+6. Also add the new short hash, with its full commit from step 2, to
+   `VersionDetector.MatchedCommitMap` in `contract.json`. Without that entry
+   the new build stays unrecognized.
