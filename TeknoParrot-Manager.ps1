@@ -15380,7 +15380,7 @@ function Set-TpmReShadeSetupWorkflowEnd {
     $reasonCode = [string](Get-TpmTransactionField -Object $Result -Name 'ReasonCode' -Default '')
     $nothingFailed = ($null -ne $Result -and $errorCount -eq 0 -and $unverifiedCount -eq 0 -and $reasonCode -eq 'SOME_GAMES_NOT_CHANGED')
     if (-not $nothingFailed) {
-        $dataSafety = if (@((Get-TpmTransactionField -Object $Result -Name 'UndoReceiptCheckItems' -Default @()) | Where-Object { $_ }).Count -gt 0) { 'TeknoParrot Manager did not claim success for every selected game. Skipped and failed games were left unchanged, except the games a failed rollback left half changed.' } else { 'TeknoParrot Manager did not claim success for every selected game; skipped and failed games were left unchanged.' }
+        $dataSafety = if (@((Get-TpmTransactionField -Object $Result -Name 'UndoReceiptCheckItems' -Default @()) | Where-Object { $_ }).Count -gt 0) { 'TeknoParrot Manager did not claim success for every selected game. Skipped and failed games were left unchanged, except the games a failed rollback left half changed.' } elseif ($unverifiedCount -gt 0) { 'TeknoParrot Manager did not claim success for every selected game. Skipped and failed games were left unchanged, except the games it could not confirm. Check those before you play.' } else { 'TeknoParrot Manager did not claim success for every selected game; skipped and failed games were left unchanged.' }
         [void](Set-TpmWorkflowFailure -Context $Context -FailureId 'reshade-incomplete' -Message $Summary -DataSafety $dataSafety -RecoveryActions @(@{ Id = 'Acknowledge'; Label = 'Return to menu' }))
         return $false
     }
@@ -15477,7 +15477,7 @@ function Show-TpmReShadeSetupResult {
     [void]$didLines.Add('Changed: verified ReShade deployments only.')
     [void]$didLines.Add('Not changed: protected games, games that could not be checked safely, games whose 32-bit or 64-bit type could not be read, and games that are not available.')
     if ($reShadeResult.ErrorCount -gt 0 -or $reShadeResult.UnverifiedCount -gt 0 -or $reShadeResult.NativeRestoreCount -gt 0) {
-        [void]$didLines.Add($(if (@((Get-TpmTransactionField -Object $Result -Name 'UndoReceiptCheckItems' -Default @()) | Where-Object { $_ }).Count -gt 0) { 'Data safety: TeknoParrot Manager did not claim success for every selected game. Skipped and failed games were left unchanged, except the games listed under Check before you play.' } else { 'Data safety: TeknoParrot Manager did not claim success for every selected game; skipped and failed games were left unchanged.' }))
+        [void]$didLines.Add($(if (@((Get-TpmTransactionField -Object $Result -Name 'UndoReceiptCheckItems' -Default @()) | Where-Object { $_ }).Count -gt 0) { 'Data safety: TeknoParrot Manager did not claim success for every selected game. Skipped and failed games were left unchanged, except the games listed under Check before you play.' } elseif ($reShadeResult.UnverifiedCount -gt 0 -or $reShadeResult.NativeRestoreCount -gt 0) { 'Data safety: TeknoParrot Manager did not claim success for every selected game. Skipped and failed games were left unchanged, except the games it could not confirm. Check those before you play.' } else { 'Data safety: TeknoParrot Manager did not claim success for every selected game; skipped and failed games were left unchanged.' }))
         [void]$didLines.Add('What to do next: review the games listed here, repair the listed issue, then run ReShade setup again.')
     }
     [void]$blocks.Add(@{ Heading = 'What TeknoParrot Manager did'; Lines = $didLines.ToArray() })
@@ -15533,7 +15533,7 @@ function Show-TpmReShadeSetupResult {
         Write-TpmText -Text ('Done: {0} applied to {1}.' -f $profileName, (Format-TpmGameCount -Count $reShadeResult.Deployed)) -Color Green -HangingIndent 6
         Write-TpmText -Text 'To open the ReShade effects menu, start a game and press the Home key.' -Color DarkGray
     } else {
-        Write-TpmText -Text $(if (@((Get-TpmTransactionField -Object $Result -Name 'UndoReceiptCheckItems' -Default @()) | Where-Object { $_ }).Count -gt 0) { 'No game was finished. Some games may be half changed: check them before you play (see Undo in Details).' } else { 'Nothing was changed.' }) -Color Yellow
+        Write-TpmText -Text $(if (@((Get-TpmTransactionField -Object $Result -Name 'UndoReceiptCheckItems' -Default @()) | Where-Object { $_ }).Count -gt 0) { 'No game was finished. Some games may be half changed: check them before you play (see Undo in Details).' } elseif ($reShadeResult.UnverifiedCount -gt 0) { 'No game was finished. Some games may have changed: check them before you play.' } else { 'Nothing was changed.' }) -Color Yellow
     }
     if ($reShadeResult.ErrorCount -gt 0) {
         Write-TpmText -Text ('Problem: {0} could not be changed. See the FAILED lines above, or the log.' -f (Format-TpmGameCount -Count $reShadeResult.ErrorCount)) -Color Red -HangingIndent 9 -BlankBefore
@@ -19417,6 +19417,8 @@ function Invoke-ReShadeSetupLegacy {
         $dllChecks = @(Get-TpmReShadeDllCheck -Path $SourceDll -Label '64-bit')
         if ($dllChecks[0].Version) { $bVer = $dllChecks[0].Version }
     }
+    # A newer ReShade that was just downloaded stays in TeknoParrot Manager's own folder, so a cancel after that must not say that no file was changed.
+    $noChangeText = if ($updateResult.Updated) { 'Your games were not changed. The newer ReShade stays saved in TeknoParrot Manager''s own folder.' } else { 'No files were changed.' }
 
     Enter-TpmReShadeInteractiveProgressHold
 
@@ -19440,7 +19442,7 @@ function Invoke-ReShadeSetupLegacy {
         Close-TpmReShadeProfileGallerySession -Session $gallerySession
     }
     if ($chooserResult.Cancelled -or -not $chooserResult.SelectedProfile) {
-        Write-TpmReShadeWrappedText -Text 'ReShade setup canceled. No files were changed.' -Color Yellow
+        Write-TpmReShadeWrappedText -Text ('ReShade setup canceled. ' + $noChangeText) -Color Yellow
         Write-Log 'ReShade setup: terminal profile chooser canceled before confirmation.'
         return [pscustomobject]@{ Succeeded = $false; Cancelled = $true; Deployed = 0; Errors = 0; Reason = 'PROFILE_SELECTION_CANCELLED' }
     }
@@ -19608,7 +19610,7 @@ function Invoke-ReShadeSetupLegacy {
                 if ($null -ne $nativeCrtPlan) { Show-TpmReShadeNativeDetails -Plan $nativeCrtPlan }
             }
         } while ($bulkChoice -eq 'D')
-        if ($bulkChoice -eq 'B') { Write-Host '  ReShade setup canceled. No files were changed.' -ForegroundColor Yellow; Write-Log 'ReShade setup: canceled at the apply-scope menu.'; return [pscustomobject]@{ Succeeded = $false; Cancelled = $true; Deployed = 0; Errors = 0; Reason = 'USER_CANCELLED' } }
+        if ($bulkChoice -eq 'B') { Write-Host ('  ReShade setup canceled. ' + $noChangeText) -ForegroundColor Yellow; Write-Log 'ReShade setup: canceled at the apply-scope menu.'; return [pscustomobject]@{ Succeeded = $false; Cancelled = $true; Deployed = 0; Errors = 0; Reason = 'USER_CANCELLED' } }
         $bulkApply = ($bulkChoice -eq 'Y')
     }
     $conflicts = @()
@@ -19648,7 +19650,7 @@ function Invoke-ReShadeSetupLegacy {
                 $conflictChoice = Read-TpmChoice -Prompt '  Choice, default A' -Choices @('A', 'K', 'S', 'B', 'D') -Default 'A'
                 if ($conflictChoice -eq 'D') { Write-Host '  A changes only TeknoParrot Manager-owned profiles; K leaves those game folders untouched.' -ForegroundColor DarkGray }
             } while ($conflictChoice -eq 'D')
-            if ($conflictChoice -eq 'B') { Write-Host '  ReShade setup canceled. No files were changed.' -ForegroundColor Yellow; Write-Log 'ReShade setup: canceled at the profile-conflict menu.'; return [pscustomobject]@{ Succeeded = $false; Cancelled = $true; Deployed = 0; Errors = 0; Reason = 'USER_CANCELLED' } }
+            if ($conflictChoice -eq 'B') { Write-Host ('  ReShade setup canceled. ' + $noChangeText) -ForegroundColor Yellow; Write-Log 'ReShade setup: canceled at the profile-conflict menu.'; return [pscustomobject]@{ Succeeded = $false; Cancelled = $true; Deployed = 0; Errors = 0; Reason = 'USER_CANCELLED' } }
             if ($conflictChoice -eq 'S') { $bulkApply = $false }
             if ($conflictChoice -eq 'K') { foreach ($conflict in $conflicts) { $keepSelections[$conflict.Game.BaseName] = $conflict.Previous } }
         }
@@ -19660,15 +19662,15 @@ function Invoke-ReShadeSetupLegacy {
         $askableNames = $split.Skip
         $askGames = $split.AskGames
         $notAskedGames = $split.NotAskedGames
-        # The one-by-one question is asked only when more than one game can be changed.
-        if ($askGames.Count -gt 1) {
+        # The player chose to pick games one by one (more than one game was selected), so every game that can be changed is asked about, even when only one can be.
+        if ($askGames.Count -gt 0 -and $selectedGames.Count -gt 1) {
             if ($notAskedGames.Count -gt 0) { Write-TpmText -Text ('Asking only about the {0} that can be changed. The other {1} will be left alone.' -f (Format-TpmGameCount -Count $askGames.Count), $notAskedGames.Count) -Color Yellow -BlankBefore }
             $oneByOne = Read-TpmReShadeOneByOneAnswers -Games $askGames
             $answers = $oneByOne.Answers
             $backedOut = $oneByOne.BackedOut
-            if ($backedOut) { Write-Host '  Back to the choices. No files were changed.' -ForegroundColor DarkGray; Write-Log 'ReShade setup: back to the apply-scope menu from the first one-by-one question.'; $scopeReopen = $true; continue }
+            if ($backedOut) { Write-Host ('  Back to the choices. ' + $noChangeText) -ForegroundColor DarkGray; Write-Log 'ReShade setup: back to the apply-scope menu from the first one-by-one question.'; $scopeReopen = $true; continue }
             $chosenGames = @($askGames | Where-Object { $answers[$_.BaseName] })
-            if ($chosenGames.Count -eq 0) { Write-Host '  ReShade setup canceled. No files were changed.' -ForegroundColor Yellow; Write-Log 'ReShade setup: canceled -- no game was chosen one by one.'; return [pscustomobject]@{ Succeeded = $false; Cancelled = $true; Deployed = 0; Errors = 0; Reason = 'USER_CANCELLED' } }
+            if ($chosenGames.Count -eq 0) { Write-Host ('  ReShade setup canceled. ' + $noChangeText) -ForegroundColor Yellow; Write-Log 'ReShade setup: canceled -- no game was chosen one by one.'; return [pscustomobject]@{ Succeeded = $false; Cancelled = $true; Deployed = 0; Errors = 0; Reason = 'USER_CANCELLED' } }
             $declinedGameIds = @($askGames | Where-Object { -not $answers[$_.BaseName] } | ForEach-Object { [string]$_.BaseName })
             $selectedGames = @($chosenGames) + @($notAskedGames)
         }
@@ -19697,7 +19699,7 @@ function Invoke-ReShadeSetupLegacy {
             $presetPath = $generatedPresetPath
         } catch {
             Write-Log "ReShade: failed to generate selected profile preset -- $_"
-            Write-Host "  Could not prepare the selected profile. No files were changed." -ForegroundColor Yellow
+            Write-Host ('  Could not prepare the selected profile. ' + $noChangeText) -ForegroundColor Yellow
             return [pscustomobject]@{ Succeeded = $false; Deployed = 0; Errors = 1; Reason = 'PRESET_GENERATION_FAILED' }
         }
     }
@@ -20408,6 +20410,14 @@ function Invoke-DgVoodoo2Setup {
                 DeploymentDetails = @()
             }
         }
+        if ($profiles.Count - $scanLeftOut -le 0) {
+            # Not one game could be checked, so nothing can be said about what the games need. That is not "no setup is needed".
+            Write-Host ""
+            Write-TpmText -Text 'No game could be checked, so TeknoParrot Manager cannot tell if any game needs dgVoodoo2.' -Color Yellow
+            Write-TpmText -Text 'Nothing was changed. Start each game once in TeknoParrot or register it again, then run dgVoodoo2 setup again.' -Color Yellow
+            Write-Log "dgVoodoo2 setup: no game could be checked (no game file is saved for any game); no changes made."
+            return [pscustomobject]@{ Succeeded = $false; Deployed = 0; Skipped = [int]$noSavedPath; MissingDevice = 0; MissingPath = 0; Errors = 0; Reason = 'NO_ELIGIBLE_GAMES'; PathReasonCounts = $scanPathReasons; SkipDetails = $skipDetails.ToArray(); DeploymentDetails = @() }
+        }
         Write-Host ""
         Write-Host "  No dgVoodoo2 setup is needed right now." -ForegroundColor Green
         if ($scanLeftOut -gt 0) {
@@ -20551,9 +20561,12 @@ function Invoke-DgVoodoo2Setup {
                 if ($apis -contains 'Glide3x') { $toDeploy += @($available | Where-Object { $_ -eq 'Glide3x.dll' }) }
                 $toDeploy = @($toDeploy | Select-Object -Unique)
                 if ($toDeploy.Count -eq 0) {
-                    Write-Host ("  WARN  {0}: detected [{1}] but none of those DLLs are in the source folder; deploying all available." -f (Get-TpmGameTitle $pf.BaseName),($apis -join ', ')) -ForegroundColor Yellow
-                    Write-Log "dgVoodoo2: $($pf.BaseName) -- detected [$($apis -join ', ')] but no matching DLLs found; deploying all available."
-                    $toDeploy = $available
+                    # Files for another kind of old graphics would not help this game, so none are added and the game is not called set up.
+                    $skipped++
+                    [void]$skipDetails.Add([pscustomobject]@{ Game=$pf.BaseName; ReasonCode='DLL_NOT_IN_SOURCE'; Reason='The dgVoodoo2 files this game needs are not in your dgVoodoo2 folder, so nothing was added.'; SavedPath=$gamePath; NextAction='Add the missing dgVoodoo2 files to your dgVoodoo2 folder, then run dgVoodoo2 setup again.'; Technical=('Detected [{0}] but none of those DLLs are in the source folder.' -f ($apis -join ', ')) })
+                    Write-Host ("  SKIP  {0} -- the dgVoodoo2 files it needs ({1}) are not in your dgVoodoo2 folder." -f (Get-TpmGameTitle $pf.BaseName),($apis -join ', ')) -ForegroundColor Yellow
+                    Write-Log "dgVoodoo2: skipped $($pf.BaseName) -- detected [$($apis -join ', ')] but no matching DLLs found in the source folder."
+                    continue
                 }
             }
             $boundaryCheck = Test-TpmGameMutationPath -GamePath $gamePath -RequireLeaf -ProtectedRoots $ProtectedRoots
@@ -20672,6 +20685,7 @@ function Invoke-DgVoodoo2Setup {
                 ConfigApplied=[bool]$confNote
                 Written=$wroteFiles
                 SharedWith=if (-not $wroteFiles -and $folderOwner -ne [string]$pf.BaseName) { $folderOwner } else { '' }
+                FolderKey=$folderKey
             })
         } catch {
             $failureCode = Get-TpmGameMutationFailureCode -ErrorRecord $_
@@ -20738,7 +20752,9 @@ function Invoke-DgVoodoo2Setup {
         }
     } else {
         $errors++
-        foreach ($plan in @($plannedProfiles | Where-Object { $_.Written })) {
+        # A game that only shares its folder with a game whose files were planned is not "already done" when those files did not go in.
+        $writtenFolders = @($plannedProfiles | Where-Object { $_.Written } | ForEach-Object { [string]$_.FolderKey })
+        foreach ($plan in @($plannedProfiles | Where-Object { $_.Written -or ([string]$_.SharedWith -and ($writtenFolders -contains [string]$_.FolderKey)) })) {
             [void]$failedDetails.Add([pscustomobject]@{ Game = [string]$plan.Game; Reason = 'The files could not be copied and checked. Details and the log say whether this game was changed.'; Technical = [string]$transactionResult.ReasonCode })
         }
         Write-Host ("  ERROR: dgVoodoo2 file transaction did not complete ({0}). Review Details before retrying." -f $transactionResult.Outcome) -ForegroundColor Red

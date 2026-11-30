@@ -176,7 +176,7 @@ Describe 'FIX72 workflow status: Set-TpmReShadeSetupWorkflowEnd' {
         $nothingFailed = Set-TpmReShadeSetupWorkflowEnd -Context $script:fix72Context -Result $Result -Summary 'The summary.'
         $nothingFailed | Should -BeFalse -Because $Case
         $script:fix72Context.Failure.FailureId | Should -BeExactly 'reshade-incomplete'
-        $script:fix72Context.Failure.DataSafety | Should -BeExactly 'TeknoParrot Manager did not claim success for every selected game; skipped and failed games were left unchanged.'
+        $script:fix72Context.Failure.DataSafety | Should -BeExactly $(if ($Case -eq 'an unverified game') { 'TeknoParrot Manager did not claim success for every selected game. Skipped and failed games were left unchanged, except the games it could not confirm. Check those before you play.' } else { 'TeknoParrot Manager did not claim success for every selected game; skipped and failed games were left unchanged.' })
         $script:fix72Context.Failure.DataSafety | Should -Not -Match '\bTPM\b'
     }
 }
@@ -397,7 +397,9 @@ Describe 'FIX72 result screen: a short plain summary, a plain choice, every fact
         $null = Show-TpmReShadeSetupResult -Result (New-Fix72Result -Deployed 0 -Protected 0 -ErrorCount 2 -Unverified @('Game9'))
         $rows = @($script:fix72Rows)
         $plain = Get-Fix72Text -Rows $rows
-        $plain | Should -Match ([regex]::Escape('Nothing was changed.'))
+        # A game it could not confirm may have changed, so the screen must not say that nothing was changed.
+        $plain | Should -Not -Match ([regex]::Escape('Nothing was changed'))
+        $plain | Should -Match ([regex]::Escape('No game was finished. Some games may have changed: check them before you play.'))
         $plain | Should -Match ([regex]::Escape('Problem: 2 games could not be changed. See the FAILED lines above, or the log.'))
         $plain | Should -Match ([regex]::Escape('Problem: TeknoParrot Manager could not confirm the files in 1 game. Check the log before you try again.'))
         @($rows | Where-Object { $_.Text -like '  Problem:*' }).Count | Should -BeGreaterOrEqual 2
