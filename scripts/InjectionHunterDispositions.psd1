@@ -725,5 +725,21 @@
             Disposition = 'FalsePositive'
             Reasoning   = 'The regex pattern and replacement string are both fixed literals (control characters are cut from a note read from the game notes file before it is shown). Only the left-hand operand is a variable, and no outside value can pick the pattern or the replacement.'
         }
+        @{
+            File        = 'TeknoParrot-Manager.ps1'
+            RuleName    = 'InjectionRisk.UnsafeEscaping'
+            Line        = 46720
+            Extent      = '$Key -replace '' '', '''''
+            Disposition = 'FalsePositive'
+            Reasoning   = 'The regex pattern and replacement string are both fixed literals (a space is cut from a learned key name so "Left Ctrl" can be compared with "LeftCtrl"). Only the left-hand operand is a variable, and no outside value can pick the pattern or the replacement.'
+        }
+        @{
+            File        = 'TeknoParrot-Manager.ps1'
+            RuleName    = 'InjectionRisk.UnsafeEscaping'
+            Line        = 46762
+            Extent      = '$id -replace ''\|None$'', '''''
+            Disposition = 'FalsePositive'
+            Reasoning   = 'The regex pattern and replacement string are both fixed literals (the "|None" ending is cut from a control id read from a game profile so it can be compared and shown). Only the left-hand operand is a variable, and no outside value can pick the pattern or the replacement.'
+        }
     )
 }
