@@ -40,7 +40,7 @@ Only missing games are added. Your own entries are kept. A game you add gets its
 
 ## Fill in details and make playlists (G)
 
-G fills missing release years and developers. It makes playlists for arcade hardware, light gun games, and driving games. LaunchBox shows them under TeknoParrot. Your own playlists and details are kept. Restore puts everything back.
+G fills missing release years and developers. It makes playlists for arcade hardware, light gun games, and driving games. LaunchBox shows them under TeknoParrot. Your own playlists and details are kept. Restore puts back the LaunchBox files TPM changed. If LaunchBox or you changed a playlist TPM made, TPM keeps that playlist and tells you.
 
 A game that cannot start yet (its game file, firmware or BepInEx is missing) gets a plain `Needs setup` note and goes into a `Needs setup` playlist. Both go away by themselves when the problem is fixed. Notes you wrote yourself stay.
 
