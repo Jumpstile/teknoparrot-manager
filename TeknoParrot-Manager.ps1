@@ -10151,13 +10151,14 @@ function Get-GameFiles {
     return $files.ToArray()
 }
 # Parses a number/range string (e.g. "1,3,5-7") into a sorted list of integers
-# bounded to [1, $max]. Handles reversed ranges (e.g. "7-3" is treated as "3-7").
+# bounded to [1, $max]. Handles reversed ranges (e.g. "7-3" is treated as "3-7"). A number named twice (e.g. "1-3,2-4") is listed once.
 # Warns and returns empty if the string contains characters outside the valid set
 # of digits, commas, hyphens, and whitespace -- this catches accidental letter
 # commands (e.g. typing "N" where a number was expected).
 function Expand-NumberList {
     param([string]$str, [int]$max)   # $str avoids shadowing the $input automatic variable
     $out = [System.Collections.Generic.List[int]]::new()
+    $seen = [System.Collections.Generic.HashSet[int]]::new()   # a number named twice is listed once
 
     # Short-circuit on empty or whitespace-only input -- nothing to parse.
     if ([string]::IsNullOrWhiteSpace($str)) { return ,@($out) }
@@ -10177,11 +10178,11 @@ function Expand-NumberList {
             $from = [int]$Matches[1]; $to = [int]$Matches[2]
             if ($from -gt $to) { $tmp = $from; $from = $to; $to = $tmp }   # handle "7-3"
             $to = [Math]::Min($to, $max)   # clamp upper bound before looping
-            for ($n = $from; $n -le $to; $n++) { if ($n -ge 1) { [void]$out.Add($n) } }
+            for ($n = $from; $n -le $to; $n++) { if ($n -ge 1 -and $seen.Add($n)) { [void]$out.Add($n) } }
         } elseif ($part -match '^\d+$') {
             if ($part.Length -gt 9) { continue }   # overflow guard
             $n = [int]$part
-            if ($n -ge 1 -and $n -le $max) { [void]$out.Add($n) }
+            if ($n -ge 1 -and $n -le $max -and $seen.Add($n)) { [void]$out.Add($n) }
         }
     }
     return ,@($out)
@@ -47032,14 +47033,14 @@ function Get-TpmBaselinePlanLines {
     return @($lines)
 }
 
-# Adds one Xbox binding to a button node, in the order TeknoParrot writes its children.
+# Adds one Xbox binding to a button node, in the order TeknoParrot writes its children. XInputIndex is the controller number (0 = first pad, 1 = second).
 function Add-TpmXInputBinding {
-    param([Parameter(Mandatory)]$Doc, [Parameter(Mandatory)]$ButtonNode, [Parameter(Mandatory)][int]$Code)
+    param([Parameter(Mandatory)]$Doc, [Parameter(Mandatory)]$ButtonNode, [Parameter(Mandatory)][int]$Code, [string]$XInputIndex = '0')
     $xi = $Doc.CreateElement('XInputButton')
     foreach ($pair in @(
         @('IsLeftThumbX','false'), @('IsRightThumbX','false'), @('IsLeftThumbY','false'), @('IsRightThumbY','false'),
         @('IsAxisMinus','false'), @('IsLeftTrigger','false'), @('IsRightTrigger','false'),
-        @('ButtonCode',[string]$Code), @('IsButton','true'), @('ButtonIndex','0'), @('XInputIndex','0'))) {
+        @('ButtonCode',[string]$Code), @('IsButton','true'), @('ButtonIndex','0'), @('XInputIndex',$XInputIndex))) {
         $e = $Doc.CreateElement($pair[0]); $e.InnerText = $pair[1]; [void]$xi.AppendChild($e)
     }
     $raw = $ButtonNode.SelectSingleNode('RawInputButton')
@@ -47624,7 +47625,13 @@ function Invoke-TpmBaselineScreen {
         $r = $preview.Results[0]
         Write-Log ('Baseline preview: {0}: status={1} add={2} keep={3} reason={4}' -f $title, $r.Status, $r.Added, $r.Kept, $r.ReasonCode)
         if ($r.Status -eq 'Unreadable' -or $r.Status -eq 'Unsupported' -or $r.Status -eq 'Refused') { Write-TpmText -Text ($r.Reason + ' Nothing was changed.') -Color Yellow; return }
-        if ($r.Status -eq 'NoChange') { Write-TpmText -Text 'This game is already set up with your layout.' -Color Green; return }
+        if ($r.Status -eq 'NoChange') {
+            if ([int]$r.Skipped -eq 0) { Write-TpmText -Text 'This game is already set up with your layout.' -Color Green; return }
+            # A control was left out because its pad button is already used: the game is not set up, so say what still needs the player.
+            Write-TpmText -Text 'Nothing could be set for this game, so nothing was changed.' -Color Yellow
+            foreach ($line in (Get-TpmBaselinePlanLines -Plan $r.Plan)) { Write-TpmText -Text $line -Indent 4 }
+            return
+        }
         Write-TpmText -Text ('Ready to set up {0} buttons.' -f $r.Added) -Color DarkCyan
         foreach ($line in (Get-TpmBaselinePlanLines -Plan $r.Plan)) { Write-TpmText -Text $line -Indent 4 }
         Write-TpmText -Text 'A saved copy of your game settings is made first.' -Color DarkCyan
@@ -47829,11 +47836,14 @@ function Set-TpmManualPadBinding {
     $node = $node[0]
     $index = [array]::IndexOf($nodes, $node)
     $xi = $node.SelectSingleNode('XInputButton')
-    $current = -1
+    $current = -1; $padIndex = '0'
     if ($null -ne $xi) {
         $isButton = $xi.SelectSingleNode('IsButton'); $buttonCode = $xi.SelectSingleNode('ButtonCode')
         if ($null -eq $isButton -or $null -eq $buttonCode -or $isButton.InnerText.Trim() -ine 'true') { $result.Reason = 'This control uses a controller trigger or stick. TPM does not change those. Use TeknoParrotUI.'; return $result }
         $current = [int]$buttonCode.InnerText.Trim()
+        # The new button stays on the controller the old one was on (a player 2 button stays on pad 2).
+        $oldPad = $xi.SelectSingleNode('XInputIndex')
+        if ($null -ne $oldPad -and -not [string]::IsNullOrWhiteSpace($oldPad.InnerText)) { $padIndex = $oldPad.InnerText.Trim() }
     }
     $api = [string](Get-ProfileInputApi $doc)
     $needApi = ($SwitchApi -and $Code -ge 0 -and $api -ne 'XInput' -and $api -ne 'MergedInput')
@@ -47847,7 +47857,7 @@ function Set-TpmManualPadBinding {
             $restXml = $node.CloneNode($true)
             if ($null -ne $restXml.SelectSingleNode('XInputButton')) { [void]$restXml.RemoveChild($restXml.SelectSingleNode('XInputButton')) }
             if ($null -ne $xi) { [void]$node.RemoveChild($xi) }
-            if ($Code -ge 0) { Add-TpmXInputBinding -Doc $doc -ButtonNode $node -Code $Code }
+            if ($Code -ge 0) { Add-TpmXInputBinding -Doc $doc -ButtonNode $node -Code $Code -XInputIndex $padIndex }
             if ($needApi -and -not (Set-ProfileInputApi $doc 'XInput')) { throw 'The input type could not be switched to XInput.' }
             Save-XmlMaybe $doc $ProfilePath $false
             $back = Read-Xml $ProfilePath
@@ -47858,7 +47868,7 @@ function Set-TpmManualPadBinding {
                 if ($i -ne $index) { if ($backNodes[$i].OuterXml -ne $beforeXml[$i]) { $problem = 'A control that should not change was changed.' }; continue }
                 $backXi = $backNodes[$i].SelectSingleNode('XInputButton')
                 $readCode = $(if ($null -eq $backXi) { -1 } else { [int]$backXi.SelectSingleNode('ButtonCode').InnerText.Trim() })
-                if ($readCode -ne $Code) { $problem = 'The control did not read back as saved.' }
+                if ($readCode -ne $Code -or ($Code -ge 0 -and $backXi.SelectSingleNode('XInputIndex').InnerText.Trim() -ne $padIndex)) { $problem = 'The control did not read back as saved.' }
                 $copy = $backNodes[$i].CloneNode($true)
                 if ($null -ne $copy.SelectSingleNode('XInputButton')) { [void]$copy.RemoveChild($copy.SelectSingleNode('XInputButton')) }
                 if (-not $problem -and $copy.OuterXml -ne $restXml.OuterXml) { $problem = 'The control changed more than its controller setting.' }
@@ -48114,11 +48124,12 @@ function Invoke-DeviceSurvey {
     # One-screen shortcut: when a controller is clearly connected (High confidence),
     # offer to use just that, so the user answers one question instead of seven.
     # The shortcut would treat every other device as not owned, so it is offered only when no other device is saved as owned.
+    # Those other answers are saved as No with it, so the next run asks to keep the answers instead of asking this question again.
     $otherOwned = @($questions | Where-Object { $_.Class -ne 'XboxStylePad' -and (Get-TpmCabinetDeviceAnswer -State $cabinet -Class $_.Class) -eq $true })
     if (-not $kept -and $sure -contains 'XboxStylePad' -and $otherOwned.Count -eq 0) {
         Write-Host " Found: a gamepad that Windows sees as a standard (XInput) controller." -ForegroundColor Green
         $quick = ((Read-TpmYesNo -Prompt "   Use this controller for all games? (Y = yes, N = answer the questions)" -Default 'Y') -eq 'Y')
-        if ($quick) { $answers['XboxStylePad'] = $true; $toSave = @('XboxStylePad') }
+        if ($quick) { $answers['XboxStylePad'] = $true }
     }
     if (-not $kept -and -not $quick) {
         # An arcade keyboard encoder looks like a keyboard to Windows, so say what we found and let the player confirm below.
@@ -49278,19 +49289,20 @@ function Get-TpmStandardArcadeKeys {
     return $keys
 }
 
-# Asks the player to press player 1 Start and player 1 button 1, and passes only when both send the key the standard layout says.
-# A guess about the layout is never kept on its own: a changed encoder fails this check. Reason: NoCheck, NothingPressed or Different.
+# Asks the player to press player 1 Start and player 1 button 1 (only the ones with no key yet), and passes only when every button it asked for sends
+# the key the standard layout says. Checked is how many buttons it asked for. A guess about the layout is never kept on its own: a changed encoder
+# fails this check. Reason: NoCheck, NothingPressed or Different.
 function Test-TpmStandardKeysSpotCheck {
     param([Parameter(Mandatory)]$Proposed, [Parameter(Mandatory)][object[]]$Controls, [Parameter(Mandatory)][scriptblock]$ReadKey)
     $checks = @($Controls | Where-Object { $_.Control -in @('P1ButtonStart', 'P1Button1') -and $Proposed.Contains([string]$_.Control) })
-    if ($checks.Count -eq 0) { return [pscustomobject]@{ Passed = $false; Reason = 'NoCheck'; Got = '' } }
+    if ($checks.Count -eq 0) { return [pscustomobject]@{ Passed = $false; Reason = 'NoCheck'; Got = ''; Checked = 0 } }
     foreach ($check in $checks) {
         Write-TpmText -Text ('To check, press {0}.' -f $check.Label) -Color Cyan
         $key = Get-TpmPressKey -Press (& $ReadKey)
-        if ($key -eq '' -or $key -eq 'Escape') { return [pscustomobject]@{ Passed = $false; Reason = 'NothingPressed'; Got = '' } }
-        if ($key -ne [string]$Proposed[[string]$check.Control]) { return [pscustomobject]@{ Passed = $false; Reason = 'Different'; Got = $key } }
+        if ($key -eq '' -or $key -eq 'Escape') { return [pscustomobject]@{ Passed = $false; Reason = 'NothingPressed'; Got = ''; Checked = $checks.Count } }
+        if ($key -ne [string]$Proposed[[string]$check.Control]) { return [pscustomobject]@{ Passed = $false; Reason = 'Different'; Got = $key; Checked = $checks.Count } }
     }
-    return [pscustomobject]@{ Passed = $true; Reason = ''; Got = '' }
+    return [pscustomobject]@{ Passed = $true; Reason = ''; Got = ''; Checked = $checks.Count }
 }
 
 # How many arcade encoders detection can see right now at Medium or High confidence; -1 when detection could not look.
@@ -49493,11 +49505,11 @@ function Invoke-TpmButtonLearning {
     if ($standardOffer.Count -gt 0) {
         Write-TpmText -Text ('Many arcade encoders ship with the standard arcade keys that MAME and Ultimarc I-PAC boards use. If yours was never changed, TPM can use them for {0} controls.' -f $standardOffer.Count) -Color DarkCyan -BlankBefore
         $showStandard = { foreach ($id in $standardOffer.Keys) { Write-TpmText -Text ('{0} = {1}' -f $labels[$id], $standardOffer[$id]) -Color DarkGray -Indent 4 } }
-        if ((Read-TpmYesNo -Prompt '  Try the standard keys? TPM checks two buttons first. (Y/N, D = show the keys)' -Default 'N' -DetailsAction $showStandard) -eq 'Y') {
+        if ((Read-TpmYesNo -Prompt '  Try the standard keys? TPM checks with a button press first. (Y/N, D = show the keys)' -Default 'N' -DetailsAction $showStandard) -eq 'Y') {
             $check = Test-TpmStandardKeysSpotCheck -Proposed $standardOffer -Controls $controls -ReadKey { Read-TpmLearnKey }
             if ($check.Passed) {
                 foreach ($id in $standardOffer.Keys) { $keys[$id] = @{ Key = $standardOffer[$id]; Source = 'StandardArcadeKeys' } }
-                Write-TpmText -Text 'Both buttons sent the standard keys, so TPM will use them.' -Color Green
+                Write-TpmText -Text $(if ($check.Checked -ge 2) { 'Both buttons sent the standard keys, so TPM will use them.' } else { 'The button you pressed sent the standard key, so TPM will use the standard keys.' }) -Color Green
             } elseif ($check.Reason -eq 'Different') {
                 Write-TpmText -Text ('That button sent {0}, not the standard key. Your encoder is not set to the standard keys, so you will press each control yourself.' -f $check.Got) -Color Yellow
             } else {
@@ -63747,7 +63759,7 @@ function Wait-TpmForFirstTeknoParrotProfile {
     }
     Write-Host '  No TeknoParrot profile appeared. Open TeknoParrot once so' -ForegroundColor Yellow
     Write-Host '  it makes its profiles, then run TeknoParrot Manager again.' -ForegroundColor Yellow
-    Write-Host '  Games cannot be registered until then.' -ForegroundColor Yellow
+    Write-Host '  TeknoParrot Manager will go on, but it cannot register games until then.' -ForegroundColor Yellow
     Write-Log 'No TeknoParrot profile appeared within the wait; registration continues with no profile list.'
     return $false
 }

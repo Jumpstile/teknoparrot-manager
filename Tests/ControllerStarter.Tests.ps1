@@ -766,6 +766,41 @@ Describe 'Controller layout apply' {
         $text | Should -Not -Match 'Already set up'
     }
 
+    It 'the one-game screen does not call a game already set up when a control was skipped, and still says so when nothing was skipped' {
+        # Mutation: print the green line for every NoChange result -> the first text says "already set up" and never names Gun Trigger.
+        $script:Said = New-Object System.Collections.Generic.List[string]
+        $script:Answers = New-Object System.Collections.Queue
+        $screen = {
+            param([string]$Path)
+            $script:Said.Clear(); $script:Answers.Clear(); $script:ScreenPath = $Path
+            foreach ($answer in @('1', 'X')) { $script:Answers.Enqueue($answer) }
+            [void](Invoke-TpmBaselineScreen -UserProfilesDir $script:Dir -GameProfilesDir $script:Game -StateDir (Join-Path $script:Root 'State'))
+            return ($script:Said -join ' ')
+        }
+        Mock Write-Host { }
+        Mock Write-Log { }
+        Mock Write-TpmText { [void]$script:Said.Add([string]$Text) }
+        Mock Read-TpmBaseline { New-TpmBaseline -Preset 'Xbox' }
+        Mock Read-TpmChoice { $script:Answers.Dequeue() }
+        Mock Read-HostSafe { 'Game' }
+        Mock Find-TpmBaselineProfiles { @(Get-Item -LiteralPath $script:ScreenPath) }
+        Mock Read-TpmNumberedListChoice { 0 }
+        Mock Read-TpmYesNo { throw 'A question was asked.' }
+        # Coin already uses the A button (4096) and the layout wants A for Button 1 (Gun Trigger), so Button 1 is skipped and nothing else is free.
+        [void](New-CtlTemplate -Dir $script:Game -Name 'GameSk' -Omit @('P1ButtonStart', 'P1Button2'))
+        $skipped = New-CtlProfile -Dir $script:Dir -Name 'GameSk' -Api XInput -CoinCode '4096' -Omit @('P1ButtonStart', 'P1Button2')
+        $before = [System.IO.File]::ReadAllBytes($skipped)
+        $text = & $screen $skipped
+        $text | Should -Not -Match 'already set up'
+        $text | Should -Match 'Nothing could be set for this game'
+        $text | Should -Match 'Still needs you in TeknoParrotUI.*Gun Trigger'
+        [System.IO.File]::ReadAllBytes($skipped) | Should -Be $before
+        # Nothing is skipped here: the only control the layout can fill already has its Xbox button.
+        [void](New-CtlTemplate -Dir $script:Game -Name 'GameOk' -Omit @('P1ButtonStart', 'P1Button1', 'P1Button2'))
+        $ok = New-CtlProfile -Dir $script:Dir -Name 'GameOk' -Api XInput -Omit @('P1ButtonStart', 'P1Button1', 'P1Button2')
+        (& $screen $ok) | Should -Match 'This game is already set up with your layout\.'
+    }
+
     It 'the learned arcade layout writes no volume button' {
         $path = New-CtlVolumeGame -Dir $script:Dir -GameDir $script:Game -Name 'GameVol4'
         $before = [System.IO.File]::ReadAllBytes($path)

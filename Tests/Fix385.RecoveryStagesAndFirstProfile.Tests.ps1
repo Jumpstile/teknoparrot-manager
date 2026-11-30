@@ -67,6 +67,14 @@ Describe 'Waiting for the first TeknoParrot profile' {
         ($script:Screen -join ' ') | Should -Match 'Open TeknoParrot once'
     }
 
+    It 'says TPM goes on and cannot register games yet, not that registration is blocked' {
+        # Mutation: bring back "Games cannot be registered until then." -> the run does go on after this message, so the text was untrue.
+        $dir = Join-Path $TestDrive 'goes-on'
+        (Wait-TpmForFirstTeknoParrotProfile -GameProfilesDir $dir -TimeoutSeconds 2 -PollSeconds 2 -Sleep { param($s) }) | Should -BeFalse
+        ($script:Screen -join ' ') | Should -Match 'TeknoParrot Manager will go on'
+        ($script:Screen -join ' ') | Should -Not -Match 'cannot be registered'
+    }
+
     It 'does not wait at all with a zero time limit (unattended runs)' {
         $dir = Join-Path $TestDrive 'unattended'
         (Wait-TpmForFirstTeknoParrotProfile -GameProfilesDir $dir -TimeoutSeconds 0 -Sleep { param($s) $script:Slept += $s }) | Should -BeFalse
