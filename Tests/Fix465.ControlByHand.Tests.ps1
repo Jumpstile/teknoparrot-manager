@@ -85,6 +85,16 @@ Describe 'Change a control by hand: pad buttons' {
         (Get-CbhNode (Read-Xml $script:Path) 'Coin1').XInputButton | Should -BeNullOrEmpty
     }
 
+    It 'a button changed by hand stays on the controller it was on, so a player 2 button stays on pad 2' {
+        # Mutation: write controller 0 for every new button -> Coin is read back on the first pad after the change.
+        [System.IO.File]::WriteAllText($script:Path, ([System.IO.File]::ReadAllText($script:Path)).Replace('<XInputIndex>0</XInputIndex>', '<XInputIndex>1</XInputIndex>'), (New-Object System.Text.UTF8Encoding $false))
+        $set = Set-TpmManualPadBinding -UserProfilesDir $script:Dir -ProfilePath $script:Path -Mapping 'Coin1' -Code 32768 -StateRoot $script:State
+        $set.Status | Should -Be 'Changed'
+        $binding = (Get-CbhNode (Read-Xml $script:Path) 'Coin1').XInputButton
+        $binding.ButtonCode | Should -Be '32768'
+        $binding.XInputIndex | Should -Be '1'
+    }
+
     It 'a game kept on its own input type is not switched and gets no pad buttons' {
         Set-TpmOwnControl -Game 'Game1' -Control 'InputType' -Kind InputType -Value 'Leave' -StateRoot $script:State
         $before = Get-CbhBytes $script:Path

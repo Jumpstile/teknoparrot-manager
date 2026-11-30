@@ -351,6 +351,43 @@ Describe 'Standard arcade keys' {
         $check.Got | Should -Be 'Z'
         (Test-TpmStandardKeysSpotCheck -Proposed $proposed -Controls $controls -ReadKey { '' }).Reason | Should -Be 'NothingPressed'
     }
+
+    It 'says one button sent the standard key when only one was pressed to check, and both buttons when two were' {
+        # Mutation: always print the two-button sentence -> the first text says "Both buttons" after a single press. Always print the one-button sentence -> the second text never says "Both buttons".
+        $controls = @(Get-TpmCabinetControlList -Players 1 -Buttons 2)
+        $script:said = New-Object System.Collections.Generic.List[string]
+        $script:pressed = New-Object System.Collections.Generic.Queue[string]
+        Mock Write-Log { }
+        Mock Write-TpmText { [void]$script:said.Add([string]$Text) }
+        Mock Test-TpmKeyPressAvailable { $true }
+        Mock Get-TpmKeysPressedOnTheirOwn { @() }
+        Mock Get-TpmLedBlinkyKeyMap { [pscustomobject]@{ Found = $false; Controls = @() } }
+        Mock Get-TpmControlConfigFiles { @() }
+        Mock Read-TpmChoice { if ($Prompt -match 'players') { '1' } elseif ($Prompt -match 'action buttons') { '2' } else { $Default } }
+        Mock Read-TpmYesNo { if ($Prompt -match 'Keep those|standard keys') { 'Y' } else { 'N' } }
+        Mock Read-TpmLearnKey { $script:pressed.Dequeue() }
+        # Every control not named in $Open has a saved key. The player presses $Presses to check, then answers N to saving.
+        $run = {
+            param([string[]]$Open, [string[]]$Presses)
+            $state = New-Folder
+            $saved = @{}
+            foreach ($control in @($controls | Where-Object { $Open -notcontains [string]$_.Control })) { $saved[[string]$control.Control] = @{ Key = ('Saved ' + [string]$control.Control); Source = 'PressedByPlayer' } }
+            $cabinet = Read-TpmCabinetState -StateRoot $state
+            Set-TpmCabinetKeys -State $cabinet -Keys $saved -Players 1 -ButtonsPerPlayer 2
+            Save-TpmCabinetState -State $cabinet -StateRoot $state
+            $script:said.Clear(); $script:pressed.Clear()
+            foreach ($key in $Presses) { $script:pressed.Enqueue($key) }
+            Invoke-TpmButtonLearning -StateRoot $state
+            return ($script:said -join ' ')
+        }
+        # Start has a saved key, so only Button 1 is pressed to check.
+        $one = & $run @('P1Button1', 'P1Button2') @('Left Ctrl')
+        $one | Should -Match 'The button you pressed sent the standard key'
+        $one | Should -Not -Match 'Both buttons'
+        # Start and Button 1 are both open, so both are pressed to check.
+        $two = & $run @('P1ButtonStart', 'P1Button1', 'P1Button2') @('1', 'Left Ctrl')
+        $two | Should -Match 'Both buttons sent the standard keys'
+    }
 }
 
 Describe 'A different encoder than when the buttons were learned' {
