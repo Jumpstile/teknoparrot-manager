@@ -14,7 +14,7 @@ The file can only do two things:
 ## What it cannot do
 
 - It never runs anything. The file is only text and numbers, checked against a strict list of allowed fields. One unknown or out-of-range value and the whole file is thrown away.
-- It never touches your games, your TeknoParrot folder, LaunchBox or any other program. The only files TeknoParrot Manager writes are two copies of the rules in its own data folder (`%LOCALAPPDATA%\TeknoParrotManager\GameRules`) and a one-time notice marker.
+- It never touches your games, your TeknoParrot folder, LaunchBox or any other program. The only files TeknoParrot Manager writes are two copies of the rules in its own data folder (`%LOCALAPPDATA%\TeknoParrotManager\GameRules`), a one-time notice marker in that folder, and its own log (`TeknoParrot-Manager.log`).
 - It never removes a protection that came with your release. The rules that shipped with your version always stay; the update only adds to them.
 - It cannot be faked. The file carries a digital signature (RSA, SHA-256) that is checked with a public key built into TeknoParrot Manager. A file that is changed, signed by someone else, older than the one in use, too big (over 1 MB), served from another host, or not https is ignored.
 - It only talks to one fixed address on this project's own GitHub raw host (https, no redirect to another host, 15-second limit).
@@ -41,7 +41,7 @@ $rsa.ToXmlString($false) | Set-Content -LiteralPath 'D:\private-keys\tpm-game-ru
 
 - Keep the private file (`...-private.xml`) off GitHub and off any shared drive: on an encrypted drive or a password manager, with an offline backup. Anyone who has it can publish rules that every TeknoParrot Manager will accept. Never put it in the repository, in a workflow or in a GitHub secret.
 - Paste the contents of the public file between the quotes of `$TpmGameRulesPublicKeyXml` in `TeknoParrot-Manager.ps1`, and ship that in a release. Until a release carries the public key, TeknoParrot Manager skips the update.
-- If the private key is ever lost or leaked, make a new pair and ship a new release with the new public key; older versions of TeknoParrot Manager keep the bundled rules.
+- If the private key is ever lost or leaked, make a new pair and ship a new release with the new public key. Older versions of TeknoParrot Manager keep using whatever rules they already have (the saved copy or the bundled rules), so tell users to update, or to set `GameRulesUpdate` to `false`.
 
 ### Each update
 
