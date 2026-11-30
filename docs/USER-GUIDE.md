@@ -791,7 +791,7 @@ More help is in [Start Here: Required patches](START-HERE.md#8-required-game-pat
 
 Press **D** at the last question to see the technical details: patch names, the exact reason, result codes, and the folder with your undo copy.
 
-The result screen says how many games you selected and how many were changed, already set up, skipped or failed (for example `You selected 4 games: 3 changed, 1 skipped.`). It also says where the backup is.
+The result screen says how many games you selected and how many were changed, already set up, skipped or failed (for example `You selected 4 games: 3 changed, 1 skipped.`). When it saved a copy of the original game files, it also names the folder that copy is in.
 
 After a fix, still register the game and set up its controls. Then test it.
 
@@ -2227,9 +2227,9 @@ If GPU setup skips missing or unavailable saved paths, its result offers `[H] Op
 3. Wait while it makes and checks a saved copy (backup) of the registered game setup files (profiles). It does this before it changes any compatibility field.
 4. Read the result. Each result belongs to the exact game setup file that was processed. A count does not stand in for a game name.
 
-The result also has a count line such as `You selected 4 games: 3 changed, 1 skipped.` It says how many games were changed, already set up, skipped or failed, and where the backup is.
+The result also has a count line such as `You selected 4 games: 3 changed, 1 skipped.` It says how many games were changed, already set up, skipped or failed. When it made a backup of your game settings, it also names the folder.
 
-The GPU fix offered at the end of first-time setup (`Apply now?`) shows this same result: how many games you selected, changed, skipped and failed. A game on a drive that is not connected is called skipped, not failed. The drive letter is named, and the result points to `14) Library Health Check` to repair the game paths.
+The GPU fix offered at the end of first-time setup (`Apply now?`) shows this same result when some games were skipped or failed: how many games you selected, changed, skipped and failed. If it finishes cleanly, it shows one short summary line and no counts. A game on a drive that is not connected is called skipped, not failed. The drive letter is named, and the result points to `14) Library Health Check` to repair the game paths.
 
 If a saved game drive is disconnected or a game file (executable) is missing, reconnect it. Or use `14) Library Health Check` to repair the saved path. Then try again.
 
