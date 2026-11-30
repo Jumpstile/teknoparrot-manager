@@ -17827,6 +17827,21 @@ Describe "Paged picker wrapping" {
         (@($rows | Where-Object { -not $_.Complete } | ForEach-Object { $_.Current }) -join ',') | Should -Be '0,1,2'
         @($rows | Where-Object { $_.Complete -and $_.Current -eq 2 -and $_.Total -eq 0 }).Count | Should -Be 1
     }
+    It 'counts a game once when the typed numbers overlap, so it is not switched back off' {
+        # Mutation: list overlapping numbers twice -> games 2 and 3 are toggled on and off again and only 1 and 4 are picked.
+        (Expand-NumberList -str '1-3,2-4,2' -max 5) | Should -Be @(1, 2, 3, 4)
+        $root=Join-Path $TestDrive 'overlap-picker'
+        New-Item -ItemType Directory -Path $root -Force | Out-Null
+        foreach ($name in 'A','B','C','D','E') { Set-Content -LiteralPath (Join-Path $root ($name + '.xml')) -Value '<GameProfile />' }
+        Mock Write-TpmCompactExtractionProgress { }
+        $script:overlapInputs=[System.Collections.Generic.Queue[string]]::new()
+        @('1-3,2-4','D') | ForEach-Object { [void]$script:overlapInputs.Enqueue($_) }
+        Mock Read-HostSafe { $script:overlapInputs.Dequeue() }
+        @(Select-DgVoodoo2GamesInteractive -UserProfilesDir $root | ForEach-Object BaseName) | Should -Be @('A','B','C','D')
+        @('1-3,2-4','D') | ForEach-Object { [void]$script:overlapInputs.Enqueue($_) }
+        Mock Read-TpmChoice { 'L' }
+        @(Select-RegisteredGamesInteractive -UserProfilesDir $root | ForEach-Object BaseName) | Should -Be @('A','B','C','D')
+    }
     It "wraps next and previous navigation without clearing queue state" {
         $source = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\TeknoParrot-Manager.ps1') -Raw
         $source | Should -Match '\$page = if \(\$page -lt \(\$totalPages - 1\)\) \{ \$page \+ 1 \} else \{ 0 \}'
