@@ -30519,8 +30519,11 @@ function Get-PostgresBackupSelection {
     # The long-path check comes first (Windows PowerShell 5.1 with long paths off cannot see a game path over 259 characters through a plain path); the plain check stays second so a relative path is still judged as before.
     $availability = if ([string]::IsNullOrWhiteSpace($GamePath)) { 'Missing' } else { Get-TpmGameExeAvailability -GamePath $GamePath }
     if ($availability -eq 'PathTooLong') { return [pscustomobject]@{ Newest = $null; NewestHasTime = $false; CandidateCount = 0; PathTooLong = $true } }
-    if ($availability -eq 'Missing' -and ([string]::IsNullOrWhiteSpace($GamePath) -or -not (Test-Path -LiteralPath $GamePath -PathType Leaf))) {
-        return [pscustomobject]@{ Newest = $null; NewestHasTime = $false; CandidateCount = 0; PathTooLong = $false }
+    if ($availability -eq 'Missing') {
+        # A path with characters Windows does not allow (a quote, for example) makes Test-Path report "Illegal characters in path" on Windows PowerShell 5.1; that is simply "not found", the same answer Get-TpmGameExeAvailability gives.
+        $plainFound = $false
+        if (-not [string]::IsNullOrWhiteSpace($GamePath)) { try { $plainFound = Test-Path -LiteralPath $GamePath -PathType Leaf -ErrorAction Stop } catch { $plainFound = $false } }
+        if (-not $plainFound) { return [pscustomobject]@{ Newest = $null; NewestHasTime = $false; CandidateCount = 0; PathTooLong = $false } }
     }
     $timePattern = '^([01]\d|2[0-3])[0-5]\d'
     # Only real backup files compete: a '.backup' file, or a file with no extension. A note such as readme.txt is never picked and never counted.
