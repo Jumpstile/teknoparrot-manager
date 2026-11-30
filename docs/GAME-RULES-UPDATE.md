@@ -41,7 +41,7 @@ $rsa.ToXmlString($false) | Set-Content -LiteralPath 'D:\private-keys\tpm-game-ru
 
 - Keep the private file (`...-private.xml`) off GitHub and off any shared drive: on an encrypted drive or a password manager, with an offline backup. Anyone who has it can publish rules that every TeknoParrot Manager will accept. Never put it in the repository, in a workflow or in a GitHub secret.
 - Paste the contents of the public file between the quotes of `$TpmGameRulesPublicKeyXml` in `TeknoParrot-Manager.ps1`, and ship that in a release. Until a release carries the public key, TeknoParrot Manager skips the update.
-- If the private key is ever lost or leaked, make a new pair and ship a new release with the new public key. Older versions of TeknoParrot Manager keep using whatever rules they already have (the saved copy or the bundled rules), so tell users to update, or to set `GameRulesUpdate` to `false`.
+- If the private key is ever lost or leaked, make a new pair, ship a new release with the new public key, and tell users to update, or to set `GameRulesUpdate` to `false` (that makes them use only the bundled rules). Until they do, older versions of TeknoParrot Manager still accept files signed with the old key, and keep the rules they already have (the saved copy or the bundled rules) when a file fails the check.
 
 ### Each update
 
