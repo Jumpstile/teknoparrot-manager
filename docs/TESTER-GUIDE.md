@@ -109,7 +109,7 @@ Tests 9 to 28 try the rest of the program. Do the ones that fit your games and y
 2. Type 1 (set up games with my controller layout) and press Enter. Pick your layout if it asks. If a pad or arcade stick is connected, that layout is already selected; press Enter to use it or pick another number. When it asks how many games, press Enter to take the default, all my games at once.
 3. It first shows a PREVIEW of what it would set up. Read it. Then answer the question. Type Y to say yes.
 4. Open a game that was set up in TeknoParrot and look at its controls.
-5. You passed if the game now has buttons from your layout. A control whose pad button was already used by another control is skipped and listed as still needing you; the others are set. Volume Up and Volume Down get the left and right stick clicks. AutoSync sets controls only after a layout is saved; an unattended run with no saved layout skips controls. (Tests 30 and 31 try the preview and the undo.)
+5. You passed if the game now has buttons from your layout. A control whose pad button was already used by another control is skipped and listed as still needing you; the others are set. Volume Up and Volume Down get the left and right stick clicks. AutoSync sets controls only after a layout is saved. (Tests 30 and 31 try the preview and the undo.)
 6. Then type 5 (change one control by hand), pick a game you just set up and one control, and press X to pick a different pad button. Say Y. Run choice 1 again. You passed if that control kept the button you picked and the screen said "Kept your own setting for 1 control." Press T on that control to put TPM's choice back.
 
 ### Test 11: Crosshairs (light gun games)
