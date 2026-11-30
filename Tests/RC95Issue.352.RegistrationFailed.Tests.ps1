@@ -30,7 +30,7 @@ Describe 'Issue 352: a registration failure is counted, named and given a next s
         # Mutation: drop RegistrationFailed from Get-TpmRegistrationRecap -> a run where profiles failed to save looks green.
         $recap = Get-TpmRegistrationRecap -AutoSyncRan $true -ZipsExtracted 3 -NewlyRegistered 1 -RegistrationFailed @('GameOne', 'GameTwo')
         $recap.Status | Should -Be 'Attention'
-        @($recap.Needs) | Should -Contain '2 games could not be registered: Game One and Game Two. Close TeknoParrotUI, then run Register Games again. The ACTION REQUIRED list and the log have the reason.'
+        @($recap.Needs) | Should -Contain '2 games could not be registered: Game One and Game Two. Close TeknoParrotUI, then choose Register only again. The ACTION REQUIRED list and the log have the reason.'
         $did = @(@($recap.DetailBlocks | Where-Object { $_.Heading -eq 'What TeknoParrot Manager did' })[0].Lines)
         $did | Should -Contain 'Failed: 2 games could not be registered.'
     }
@@ -48,7 +48,7 @@ Describe 'Issue 352: a registration failure is counted, named and given a next s
         $result = [pscustomobject]@{ Unmatched = @(); FailedItems = @('GameTwo'); UnknownItems = @('GameOne') }
         $text = New-TpmActionRequiredReportText -Result $result
         $text | Should -Match 'GAMES THAT COULD NOT BE REGISTERED'
-        $text | Should -Match 'run Register Games again'
+        $text | Should -Match 'choose Register only again'
         $text | Should -Match '(?m)^  GameOne\r?$'
         $text | Should -Match '(?m)^  GameTwo\r?$'
         (New-TpmActionRequiredReportText -Result ([pscustomobject]@{ Unmatched = @() })) | Should -Not -Match 'COULD NOT BE REGISTERED'
