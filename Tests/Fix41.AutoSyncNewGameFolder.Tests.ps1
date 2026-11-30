@@ -612,7 +612,7 @@ Describe 'Issue 441: a profile that points at another game folder does not make 
         $unchanged = [pscustomobject]@{ Code = 'A'; Game = 'Delta Bride - Additional Gain'; WriteAttempted = $false; Reason = 'PROFILE_REPOINT_NOT_VERIFIED' }
         $notVerified = Get-TpmRegistrationRecap -RepointFailed @($unchanged)
         $notVerified.Status | Should -BeExactly 'Attention'
-        $notVerified.Needs | Should -Contain 'Could not point Delta Bride - Additional Gain at its own folder. Nothing was changed for that game. Close TeknoParrotUI, then run Register Games again. The log has the reason.'
+        $notVerified.Needs | Should -Contain 'Could not point Delta Bride - Additional Gain at its own folder. Nothing was changed for that game. Close TeknoParrotUI, then choose Register only again. The log has the reason.'
         $unsure = [pscustomobject]@{ Code = 'A'; Game = 'Delta Bride - Additional Gain'; WriteAttempted = $true; Reason = 'PROFILE_REPOINT_NOT_VERIFIED' }
         (@((Get-TpmRegistrationRecap -RepointFailed @($unsure)).Needs) -join ' ') | Should -Not -Match 'Nothing was changed'
     }
