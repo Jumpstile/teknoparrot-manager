@@ -52285,7 +52285,8 @@ function Get-TpmResultCountsLine {
 }
 
 # Where the backup of a step is: the full path of the folder, in plain words. The backup folder of a transaction result is read from it;
-# folders a step knows about itself are added with -ExtraPaths. Returns '' when the step made no backup (nothing is claimed then).
+# folders a step knows about itself are added with -ExtraPaths. Only a folder that is there right now is named (a file batch that finished
+# has already removed its own rollback folder). Returns '' when the step made no backup or none of its folders is left (nothing is claimed then).
 function Get-TpmBackupFolderLine {
     param($Result = $null, [string[]]$ExtraPaths = @(), [string]$What = 'your files')
     $paths = New-Object System.Collections.Generic.List[string]
@@ -52293,6 +52294,9 @@ function Get-TpmBackupFolderLine {
     $nested = [string](Get-TpmTransactionField -Object (Get-TpmTransactionField -Object (Get-TpmTransactionField -Object $Result -Name 'TransactionResult') -Name 'Backup') -Name 'RootPath' -Default '')
     foreach ($candidate in (@($own, $nested) + @($ExtraPaths))) {
         if ([string]::IsNullOrWhiteSpace($candidate)) { continue }
+        $isThere = $false
+        try { $isThere = Test-Path -LiteralPath $candidate.Trim() -PathType Container -ErrorAction Stop } catch { $isThere = $false }
+        if (-not $isThere) { continue }
         if (-not $paths.Contains($candidate.Trim())) { [void]$paths.Add($candidate.Trim()) }
     }
     if ($paths.Count -eq 0) { return '' }
