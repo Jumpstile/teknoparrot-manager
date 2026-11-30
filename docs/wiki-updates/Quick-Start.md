@@ -12,7 +12,7 @@ Test one game after each run.
 
 TPM does not provide game files, firmware, or BIOS (startup files some game systems need). You bring your own.
 
-It plays safe: it makes a backup first, shows a preview first, asks before it changes things, and stops if a check fails.
+It plays safe: it makes a backup first, shows a preview first, asks before it changes things, and stops if a check fails. One exception to know about: a per-game dgVoodoo2 preset replaces that game's `dgVoodoo.conf`, and no copy of the old file is kept after a successful setup, so copy yours first if you changed it.
 
 Registered, launched, and controls-ready are three different things. A game that is registered still needs its controls mapped and tested in TeknoParrot.
 

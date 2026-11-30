@@ -669,7 +669,7 @@ Fix:
 
    Next: run **2) Register only** on the folder that works. Keep the old copy until you have checked that the games start from the replacement. Only then move or delete the old copy yourself.
 
-Expected result: the games are unpacked once, into the games folder you chose, and appear once in TeknoParrot.
+Expected result: each game appears once in TeknoParrot and has one working copy. In step 1, a missing game is unpacked into the games folder you chose. In step 2, nothing is unpacked: the copy that already works is registered.
 
 ## The health check names a game it cannot use yet
 
@@ -810,7 +810,7 @@ You do it yourself, on purpose, with the steps below, and you turn the safety ch
 7. Open Postgres setup again, choose **F** and type the new password.
 8. Check the safety check is back on. The `trust` line must be gone from `pg_hba.conf`. If it is still there, repeat step 6.
 
-Do step 6 straight away. While the `trust` line is there, any program on this PC can log in as `postgres`. If a step fails, still do step 6 first. The same steps, with more help, are in the User Guide under "Appendix: PostgreSQL password recovery".
+Do step 6 straight away. While the `trust` line is there, any program on this PC can log in as `postgres`. If a step fails after step 3, still do step 6 first. If you have no copy from step 2, delete the `trust` line you added in step 3 instead. The same steps, with more help, are in the User Guide under "Appendix: PostgreSQL password recovery".
 
 ## Still stuck, or the game will not launch?
 

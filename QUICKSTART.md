@@ -211,7 +211,7 @@ It compares the list with your installed game profiles and prints plain counts. 
 - TeknoParrot Manager's program folder
 - both ZIP source folders
 
-**What D shows at the saved-settings question.** It lists one row for each saved setting, such as the TeknoParrot root and the ZIP source folder. Then it asks the question again. By default the settings list is only written to the log, not printed.
+**What D shows at the saved-settings question.** It lists one row for each saved setting, such as the TeknoParrot root and the ZIP source folder. Then it asks the question again. Without D, the settings list is not printed; it is only written to the log.
 
 **When the question is not asked.** On the very first run there are no saved settings, so there is no question. An unattended run uses the saved settings without asking. If the saved settings file cannot be read, you get a warning and the normal questions.
 
@@ -350,7 +350,7 @@ Games already in your queue are marked with `*`.
 
 You can mix Browse and Search sessions. Press D when you are ready to confirm.
 
-**Game sets and TeknoS11 arcade games.** A game made of two ZIPs (a child game and the parent ZIP it needs) is registered only when both ZIPs are in the same folder. A folder with only the parent ZIP does not register the child game. The disc image (`*.chd`) of an arcade game that uses the TeknoS11 loader (System 10, System 11, System 12, Sony ZN, Konami 573, Taito G-NET and similar boards) is picked for you when there is exactly one, and never guessed when there are several. If you already have the saved-files set for these games, TeknoParrot Manager can copy the saved files for your games after registration. It only adds files and never replaces one. It asks first, and skips this in Preview and Unattended mode.
+**Game sets and TeknoS11 arcade games.** A game made of two ZIPs (a child game and the parent ZIP it needs) is registered only when both ZIPs are in the same folder. A folder with only the parent ZIP does not register the child game, unless the Eggman list names that parent ZIP for the game. The disc image (`*.chd`) of an arcade game that uses the TeknoS11 loader (System 10, System 11, System 12, Sony ZN, Konami 573, Taito G-NET and similar boards) is picked for you when there is exactly one, and never guessed when there are several. If you already have the saved-files set for these games, TeknoParrot Manager can copy the saved files for your games after registration. It only adds files and never replaces one. It asks first, and skips this in Preview and Unattended mode.
 
 When AutoSync or Register only is done, the screen ends with `Registration run finished.` That means the run is over, not that every game's controls are set up.
 
@@ -374,7 +374,7 @@ Choose **4) Controls** at the main menu. This sets up your games with your contr
 **Steps:**
 
 1. Choose **4) Controls**, then choice 2 to pick your controller layout. If a pad or arcade stick is connected and you have not saved a layout, TPM selects that layout for you. Press Enter to use it, or pick another number.
-2. Choose choice 1 to set up your games with that layout. AutoSync and Register only use the same layout in their last step, **Controller Layout**. In a Preview run it only shows what would change. If AutoSync is run without questions, it applies your saved layout after it makes a backup, or skips controls if you have not chosen one.
+2. Choose choice 1 to set up your games with that layout. AutoSync and Register only use the same layout in their last step, **Controller Layout**. In a Preview run it only shows what would change. An unattended run never reaches this step, because it only runs the Library Health Check.
 3. Launch ONE updated game and test it before you trust the rest.
 
 You can undo a save later with **15) Restore backup**.
@@ -568,15 +568,14 @@ TeknoParrot Manager keeps the game's own settings unless you turn the CRT look o
 
 1. Type **6** at the main menu. Type **S** (or press Enter).
 2. Select the new look from the list. Type **U** to use it.
-3. Press Enter or type **Y** to confirm it.
-4. Type **A** for all registered games. Press Enter or type **Y** to apply it.
+3. Type **A** for all registered games. Press Enter or type **Y** to apply it.
 
 Next: games last set up by TeknoParrot Manager with a different look are listed. You can press **A** to change them, **K** to keep their current look, **S** to choose games, **D** for details, or **B** to go back.
 
 **For one game:**
 
 1. Type **6** at the main menu. Type **S** (or press Enter).
-2. Select the look from the list. Type **U** to use it. Confirm it with **Y**.
+2. Select the look from the list. Type **U** to use it.
 3. Type **L** to browse and select specific games.
 4. Type the number of that game. Type **D** (done).
 
@@ -616,7 +615,7 @@ Choose `R` from mode 6 to take away the ReShade files that TeknoParrot Manager a
 
    Next: a verified backup is made first. Cancel or back removes nothing.
 
-TeknoParrot Manager does not remove ReShade files that it did not install, or that were changed since. For those files, use the advanced troubleshooting path.
+TeknoParrot Manager does not remove ReShade files that it did not install, or that were changed since. Review those yourself in the game's folder, or choose **A** where ReShade setup offers it to replace them (a saved copy is made first).
 
 ### Use your own bezels
 
@@ -1123,7 +1122,7 @@ What each key does:
 
 - `P` previews without changing LaunchBox. It reads your LaunchBox files, asks which platform, shows the plan, then returns to this offer.
 - `A` adds missing games to LaunchBox. Choose a platform. If LaunchBox's game list is on your PC, you can use official names for new games only, for new and existing games, or for neither. New games only is the default.
-- `G` fills in game details and makes playlists (backed up). It fills in the release year and developer where LaunchBox has nothing yet. It makes playlists for each arcade hardware family, plus "Light gun games" and "Driving games". A game that cannot start yet (game file missing, firmware missing, or BepInEx needed) gets a "Needs setup" note and goes into a "Needs setup" playlist; both go away by themselves once the problem is fixed. Your own playlists, details and notes are never touched. Restore puts everything back.
+- `G` fills in game details and makes playlists (backed up). It fills in the release year and developer where LaunchBox has nothing yet. It makes playlists for each arcade hardware family, plus "Light gun games" and "Driving games". A game that cannot start yet (game file missing, firmware missing, or BepInEx needed) gets a "Needs setup" note and goes into a "Needs setup" playlist; both go away by themselves once the problem is fixed. Your own playlists, details and notes are never touched. Restore puts the saved files back and checks them. If it leaves a file in place, or cannot put one back or check it, it says so.
 - `V` groups versions of the same game into one entry with a version picker. The default follows your Region setup choice. Restore puts the separate entries back.
 - `S` keeps LaunchBox in step with TeknoParrot. It removes games you removed from TeknoParrot, fixes moved paths, and cleans up old TPM names. It leaves alone games with missing files, names you typed, and names with a Games Database ID. If most games would be removed, none are removed.
 - `L` links games to LaunchBox's own game list for art and details. Names you typed yourself are never replaced. Nothing is downloaded.
@@ -1137,7 +1136,7 @@ For `A`, `G`, `V`, `S`, `L`, and `C`, press Enter to preview or `S` to skip the 
 
 Every LaunchBox choice uses the same game matching. Games you add get their real game name (for example "Too Spicy", not "2Spicy"). A game is linked by itself only when TeknoParrot Manager is sure: the Eggman list, TeknoParrot and LaunchBox's own game list must agree. A different year or number is a different game, and region, version and board tags are ignored. When it is not sure, you choose from the possible games.
 
-Firmware updaters, drive checkers and test boards are never added. New games get their release year and developer when they are added. The separate platform it makes is called `TeknoParrot`, and LaunchBox scrapes it as Arcade.
+Firmware updaters, drive checkers and test boards are never added. New games get their release year and developer when they are added, if LaunchBox's own game list or the Eggman list knows them. The separate platform it makes is called `TeknoParrot`, and LaunchBox scrapes it as Arcade.
 
 Each time you use direct integration, choose how games should appear:
 
@@ -1148,7 +1147,7 @@ Each time you use direct integration, choose how games should appear:
 
 You are asked each time you run it; your choice is not remembered.
 
-New games have no box art or details yet. Choose `L` (Link games for art and details) and `G` (Fill in game details and make playlists) in the LaunchBox step, or in LaunchBox right-click a game and use **Edit... -> Search**.
+New games have no box art or other details yet. Choose `L` (Link games for art and details) and `G` (Fill in game details and make playlists) in the LaunchBox step, or in LaunchBox right-click a game and use **Edit... -> Search**.
 
 **Logos and box art (optional).** After the LaunchBox choices you can add clear logos or box art from a folder you pick. You see `Optional: add logos or box art to LaunchBox from a folder you pick.` Choose `I` to add pictures (you see a preview first), `U` to undo the last picture import, or `S` to skip. Then you pick the picture type (`1 Clear logos, 2 Box front`) and the platform (`1 TeknoParrot, 2 Arcade, 3 Both`). When LaunchBox's own game list is on your PC, pictures are matched by the game itself: another name of the same game is a sure match, and a picture of a different game with the same name is never used. A close match is used only if you say yes. Nothing is downloaded.
 
@@ -1235,7 +1234,7 @@ Those are writes themselves, so they make no sense after a run that changed noth
 
 ## Unattended Mode
 
-Unattended mode (the `-Unattended` flag) runs without asking you any questions. By itself it does one job only: the read-only Library Health Check. It does not extract games, register them, set up controls or download thumbnails, so it cannot run AutoSync or Register only on a schedule. (An AutoSync that is run without questions does apply your saved controller layout, after it makes a backup. The `-Unattended` flag does not start AutoSync.)
+Unattended mode (the `-Unattended` flag) runs without asking you any questions. By itself it does one job only: the read-only Library Health Check. It does not extract games, register them, set up controls or download thumbnails, so it cannot run AutoSync or Register only on a schedule. (The `-Unattended` flag does not start AutoSync.)
 
 To use it:
 
