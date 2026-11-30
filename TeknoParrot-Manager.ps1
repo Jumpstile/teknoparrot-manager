@@ -31925,6 +31925,7 @@ function Invoke-PostgresGameSetupLocked {
             -RecoveryActions @(@{ Id='Review'; Label='Review the protected recovery evidence, then retry.' }))
     }
     $createdDatabases = New-Object System.Collections.Generic.List[object]
+    $emptyShellSummary = 'Setup stopped, and everything was put back and checked, except one game database that was empty before. It had to be removed, and setup makes it again next time. Open Details to see why.'
     $attemptedProfileItems = New-Object System.Collections.Generic.List[string]
     $attemptedProfileSources = New-Object System.Collections.Generic.List[string]
     $completedProfileItems = New-Object System.Collections.Generic.List[string]
@@ -32049,7 +32050,7 @@ function Invoke-PostgresGameSetupLocked {
         if ($creationAttemptedWithoutOwnership -and -not $creationAttemptedAbsenceVerified) { $preMutationUnknown = $true }
         $failedDatabase = @($createdDatabases | Where-Object { $_.DbName -eq $dbName })
         if ((($CreationResult -and $CreationResult.DatabaseMayExist) -or $journalInFlight) -and $failedDatabase.Count -eq 0) {
-            [void]$createdDatabases.Add([pscustomobject]@{ DbName = $dbName; Encoding = $Plan.Encoding; BackupFile = $Plan.BackupFile })
+            [void]$createdDatabases.Add([pscustomobject]@{ DbName = $dbName; Encoding = $Plan.Encoding; BackupFile = $Plan.BackupFile; ExistingEmpty = [bool](Get-TpmTransactionField -Object $Plan -Name 'ExistingEmpty' -Default $false) })
         }
         $rollbackCandidates = @($createdDatabases.ToArray())
         if ($rollbackCandidates.Count -eq 0 -and -not $preMutationUnknown -and -not $creationAttemptedAbsenceVerified) {
@@ -32142,7 +32143,8 @@ function Invoke-PostgresGameSetupLocked {
         }
         $outcome = if ($rollbackVerified) { 'ROLLED_BACK_VERIFIED' } else { 'ACTION_REQUIRED' }
         $product = if ($rollbackVerified) { 'UNCHANGED' } else { 'UNKNOWN' }
-        $summary = if ($rollbackVerified) { 'Setup stopped. Everything was put back the way it was, and checked.' } else { 'Setup stopped, and TeknoParrot Manager could not check that your data is back as it was. Ask for help before you try again.' }
+        $emptyShellRemoved = [bool]@($rollbackCandidates | Where-Object { $_.ExistingEmpty -and @($dbRollback.RestoredItems) -contains $_.DbName }).Count
+        $summary = if ($rollbackVerified -and $emptyShellRemoved) { $emptyShellSummary } elseif ($rollbackVerified) { 'Setup stopped. Everything was put back the way it was, and checked.' } else { 'Setup stopped, and TeknoParrot Manager could not check that your data is back as it was. Ask for help before you try again.' }
         $changedItems = @($rollbackCandidates | ForEach-Object { Get-PostgresSetupDatabaseItemId -DbName $_.DbName })
         foreach ($recoveredItem in @($journalRecoveryItems.ToArray())) { if ($changedItems -notcontains $recoveredItem) { $changedItems += $recoveredItem } }
         if ($CreationResult -and $CreationResult.MutationAttempted -and $dbItems.Count -gt 0 -and $changedItems -notcontains $dbItems[0]) { $changedItems += $dbItems }
@@ -32169,7 +32171,7 @@ function Invoke-PostgresGameSetupLocked {
             -PreState ([pscustomobject]@{ Captured=$true; CaptureMethod='Verified PostgreSQL recovery evidence and database preflight'; Items=$items; EvidenceRoot=$RecoveryBackup.Path; CaptureError=$null }) `
             -FinalAttempted:$true `
             -FinalPassed:$rollbackVerified `
-            -FinalChecks $(if ($rollbackVerified) { @('Every setup database that may have changed was restored to its verified absent pre-state.') } else { @() }) `
+            -FinalChecks $(if ($rollbackVerified -and $emptyShellRemoved) { @('Every setup database that may have changed was put back and checked. A database that was empty before could only be removed, so it is absent now and not empty.') } elseif ($rollbackVerified) { @('Every setup database that may have changed was restored to its verified absent pre-state.') } else { @() }) `
             -FinalFailedItems $rollbackUnknown `
             -Rollback $rollback `
             -ReasonCode $(if ($rollbackVerified) { 'POSTGRES_DATABASE_ROLLBACK_VERIFIED' } elseif ($preMutationUnknown) { 'POSTGRES_DATABASE_STATE_UNKNOWN' } else { 'POSTGRES_DATABASE_ROLLBACK_UNVERIFIED' }) `
@@ -32205,7 +32207,7 @@ function Invoke-PostgresGameSetupLocked {
                     if (-not $creationResult.Succeeded) {
                         throw [System.InvalidOperationException]::new('The PostgreSQL database creation and restore did not complete.')
                     }
-                    [void]$createdDatabases.Add([pscustomobject]@{ DbName = $plan.DbName; Encoding = $plan.Encoding; BackupFile = $plan.BackupFile; Mode = $plan.CreateMode })
+                    [void]$createdDatabases.Add([pscustomobject]@{ DbName = $plan.DbName; Encoding = $plan.Encoding; BackupFile = $plan.BackupFile; Mode = $plan.CreateMode; ExistingEmpty = [bool]$plan.ExistingEmpty })
                     # FIX130 (S11): the restore is verified finished; a crash after this point never makes a later run drop it.
                     [void](& $journalMark ([string]$plan.DbName) 'Created')
                     # FIX95 (S1): the known bundled-archive limitation is kept for the result screen's details.
@@ -32358,6 +32360,7 @@ function Invoke-PostgresGameSetupLocked {
         [void](& $journalClear @(@($dbRollback.RestoredItems) | ForEach-Object { [string]$_ }))
         $results.DatabaseRollbackVerified = [bool]$dbRollback.Verified
         $results.ProfileRollbackVerified = [bool]$profileRollbackVerified
+        $emptyShellRemoved = [bool]@($createdDatabases.ToArray() | Where-Object { $_.ExistingEmpty -and @($dbRollback.RestoredItems) -contains $_.DbName }).Count
         # FIX130 (S6): the database lists use the same 'database:<name>' ids as the other lists; the bare name (the old form) made a
         # failed drop show up as unknown under one id and completed under another.
         $dbRollbackRestoredIds = @(@($dbRollback.RestoredItems) | ForEach-Object { Get-PostgresSetupDatabaseItemId -DbName ([string]$_) })
@@ -32400,6 +32403,7 @@ function Invoke-PostgresGameSetupLocked {
         $outcome = if ($nothingChanged) { 'FAILED_BEFORE_MUTATION' } elseif ($combinedRollback.Verified) { 'ROLLED_BACK_VERIFIED' } else { 'ACTION_REQUIRED' }
         $product = if ($combinedRollback.Verified) { 'UNCHANGED' } else { 'UNKNOWN' }
         $summary = if ($nothingChanged) { 'Setup stopped before it changed anything. Run it again when the problem in Details is fixed.' } elseif ($combinedRollback.Verified -and $profileFailureError -like '* is not ready: *') { 'A game database is not ready, so setup put everything back the way it was, and checked. Open Details to see which game and why.' } elseif ($combinedRollback.Verified) { 'Setup stopped. Everything was put back the way it was, and checked.' } else { 'Setup stopped, and TeknoParrot Manager could not check that your data is back as it was. Ask for help before you try again.' }
+        if ($combinedRollback.Verified -and $emptyShellRemoved -and -not $nothingChanged) { $summary = $emptyShellSummary }
         $terminalResult = (& $finish `
             -Outcome $outcome `
             -ProductState $product `
@@ -33703,6 +33707,7 @@ function Invoke-FFBPluginSetup {
                 Write-FFBPluginOwnership -CacheDir $CacheDir -Entries (@(@(Read-FFBPluginOwnership -CacheDir $CacheDir) | Where-Object { $recognizedPaths -inotcontains [string]$_.Destination }) + $recognizedEntries)
                 Write-Log "FFBPlugin: recognized the old plugin file in $($pf.BaseName) by its fingerprint."
             }
+            $removedBefore = $nativeRemovedThisRun.Count
             if ($plan.NeedsRemoval) {
                 foreach ($ownerCode in @($plan.OwnerCodes)) {
                     [void](Remove-FFBPluginOwnedDeployment -CacheDir $CacheDir -ProfileCode $ownerCode -ProtectedRoots $ProtectedRoots -ReplaceChanged $plan.ReplaceChanged)
@@ -33714,9 +33719,15 @@ function Invoke-FFBPluginSetup {
             $toPlace = @($plan.Files | Where-Object { $_.Action -in @('Add', 'Replace') })
             $stillThere = @($toPlace | Where-Object { Test-Path -LiteralPath $_.Dest })
             if ($stillThere.Count -gt 0) {
-                Write-Host ("    SKIP  {0}: an existing file was found, so it was not overwritten." -f $gameLabel) -ForegroundColor Yellow
                 Write-Log "FFBPlugin: skipped $($pf.BaseName) -- $([System.IO.Path]::GetFileName([string]$stillThere[0].Dest)) still occupied at $($plan.ExeDir)"
-                if ($nativeLost) { $errors++ } else { $skippedCollision++ }
+                if ($nativeRemovedThisRun.Count -gt $removedBefore) {
+                    # This game's own plugin files were already taken out, so stopping here would leave it half removed: it is an error and the removed files are put back.
+                    Write-Host ("    ERROR {0}: one of its plugin files was changed after TeknoParrot Manager installed it, so it was not replaced. TeknoParrot Manager stops here and puts back the files it took out." -f $gameLabel) -ForegroundColor Red
+                    $errors++
+                } else {
+                    Write-Host ("    SKIP  {0}: an existing file was found, so it was not overwritten." -f $gameLabel) -ForegroundColor Yellow
+                    if ($nativeLost) { $errors++ } else { $skippedCollision++ }
+                }
                 continue
             }
             $newEntries = New-Object System.Collections.Generic.List[object]
@@ -33762,6 +33773,7 @@ function Invoke-FFBPluginSetup {
             -Deployments $deploymentPlans.ToArray() -CacheDir $CacheDir `
             -OwnershipEntries $ownershipEntries
     }
+    $nativeRestore = $null
     $deployed = 0
     $transactionOk = ($transactionResult.Outcome -in @('SUCCEEDED','NO_OP') -or ($transactionResult.Outcome -eq 'CLEANUP_RESIDUE' -and [string]$transactionResult.UnderlyingOutcome -eq 'SUCCEEDED'))
     if ($transactionOk) {
@@ -33778,9 +33790,10 @@ function Invoke-FFBPluginSetup {
         }
     } else {
         if ($transactionResult.Outcome -ne 'FAILED_BEFORE_MUTATION' -or $errors -eq 0) { $errors++ }
-        Write-Host $(if ($transactionResult.Outcome -eq 'FAILED_BEFORE_MUTATION') { '  The optional plugin was not installed because a safety check failed before any game file was changed. See the messages above and TeknoParrot-Manager.log.' } else { '  The optional plugin file changes did not complete and were rolled back where possible. See TeknoParrot-Manager.log.' }) -ForegroundColor Yellow
         Write-Log ("FFBPlugin: file transaction outcome={0} reason={1}" -f $transactionResult.Outcome,$transactionResult.ReasonCode)
-        if ($nativeSwitch -or $nativeRemovedThisRun.Count -gt 0 -or $transactionResult.Outcome -eq 'ACTION_REQUIRED') {
+        # A stop in the checks can come after owned files were taken out or the overlap switch was made, so "before any change" is only true when neither happened.
+        $earlierChange = [bool]($nativeSwitch -or $nativeRemovedThisRun.Count -gt 0)
+        if ($earlierChange -or $transactionResult.Outcome -eq 'ACTION_REQUIRED') {
             $nativeRestore = Restore-FFBPluginDeploymentTransaction `
                 -Entries $deploymentPlans.ToArray() -RemovedItems $nativeRemovedThisRun.ToArray() -CacheDir $CacheDir `
                 -OwnershipSnapshot $ownershipSnapshot -UserProfilesDir $UserProfilesDir `
@@ -33791,6 +33804,26 @@ function Invoke-FFBPluginSetup {
                 Write-Log ("FFBPlugin: native rollback after file transaction failure was incomplete -- {0}" -f ($nativeRestore.Errors -join ' ;; '))
             }
         }
+        if ($earlierChange -and $transactionResult.Outcome -eq 'FAILED_BEFORE_MUTATION') {
+            $restored = [bool]$nativeRestore.Succeeded
+            $changedNames = @(@($nativeRemovedThisRun | ForEach-Object { 'FFB:' + $_.ProfileCode }) + @(if ($nativeSwitch) { $overlaps | ForEach-Object { 'FFB:' + $_.Profile.BaseName } }) | Select-Object -Unique)
+            $transactionResult = New-TpmFileBatchResult `
+                -WorkflowKey 'FFBPlugin' -OperationKey 'FileDeployment' `
+                -Outcome $(if ($restored) { 'ROLLED_BACK_VERIFIED' } else { 'ACTION_REQUIRED' }) `
+                -ProductState $(if ($restored) { 'UNCHANGED' } else { 'UNKNOWN' }) `
+                -Summary $(if ($restored) { 'The optional plugin was not installed, and the files and settings that were already changed were put back.' } else { 'The optional plugin was not installed, and some files or settings could not be put back.' }) `
+                -Items $changedNames -ChangedItems $changedNames -MutationStarted $true `
+                -UnknownItems @(if (-not $restored) { $changedNames }) `
+                -RollbackAttempted $true -RollbackCompleted $restored -RollbackVerified $restored `
+                -RollbackItems @(if ($restored) { $changedNames }) -RollbackFailedItems @(if (-not $restored) { $changedNames }) -RollbackErrors @($nativeRestore.Errors) `
+                -ReasonCode 'PREFLIGHT_FAILED' `
+                -TechnicalDetails ([pscustomobject]@{ Stage='Preflight'; Error='A selected plugin deployment failed its checks after files or settings had already been changed.' })
+        }
+        $stopText = if ($transactionResult.Outcome -eq 'FAILED_BEFORE_MUTATION') { '  The optional plugin was not installed because a safety check failed before any game file was changed. See the messages above and TeknoParrot-Manager.log.' }
+            elseif ($earlierChange -and $transactionResult.ReasonCode -ceq 'PREFLIGHT_FAILED' -and $transactionResult.Outcome -eq 'ROLLED_BACK_VERIFIED') { '  The optional plugin was not installed because a check failed. Files and settings that were already changed were put back. See the messages above and TeknoParrot-Manager.log.' }
+            elseif ($earlierChange -and $transactionResult.ReasonCode -ceq 'PREFLIGHT_FAILED') { '  The optional plugin was not installed because a check failed, and some files or settings could not be put back. See the messages above and TeknoParrot-Manager.log.' }
+            else { '  The optional plugin file changes did not complete and were rolled back where possible. See TeknoParrot-Manager.log.' }
+        Write-Host $stopText -ForegroundColor Yellow
     }
 
     Write-Host ""
@@ -33817,7 +33850,7 @@ function Invoke-FFBPluginSetup {
     $blockingSkips = $skippedDllMissing + $skippedMissingPath + $skippedMissingDevice + $sourceFolderGames.Count
     $succeeded = ($transactionOk -and $errors -eq 0 -and $blockingSkips -eq 0 -and $accountingComplete)
     $reason = if (-not $transactionOk) { $transactionResult.ReasonCode } elseif (-not $accountingComplete) { 'ACCOUNTING_INCOMPLETE' } elseif ($errors -gt 0) { 'DEPLOYMENT_ERRORS' } elseif ($blockingSkips -gt 0) { 'BLOCKED_SKIPS' } elseif ($deployed -gt 0) { 'DEPLOYED' } elseif ($skippedNative -gt 0 -and $skippedNoMatch -eq 0) { 'NATIVE_PREFERRED' } elseif ($skippedNoMatch -gt 0 -and $skippedNative -eq 0) { 'NO_SUPPORTED_PLUGIN_TARGET' } else { 'NO_PLUGIN_CHANGES_NEEDED' }
-    $rollback = $null
+    $rollback = $nativeRestore
     if (-not [string]::IsNullOrWhiteSpace($EvidencePath)) {
         $evidence = [ordered]@{
             SchemaVersion = 1
@@ -33836,6 +33869,7 @@ function Invoke-FFBPluginSetup {
                 SkippedNoMatch = $skippedNoMatch; SkippedNoName = $skippedNoName; SkippedDllMissing = $skippedDllMissing
                 SkippedMissingPath = $skippedMissingPath; SkippedMissingDevice = $skippedMissingDevice; SkippedSourceFolder = $sourceFolderGames.Count
                 Errors = $errors; Accounted = $accounted; Selected = $profiles.Count
+                NativeRestoreAttempted = [bool]$nativeRestore; NativeRestoreSucceeded = $(if ($nativeRestore) { [bool]$nativeRestore.Succeeded } else { $null }); NativeRestoreErrors = $(if ($nativeRestore) { @($nativeRestore.Errors) } else { @() })
             }
         }
         try {
@@ -34462,12 +34496,18 @@ function Invoke-FFBBlasterSetup {
         $outcome='ACTION_REQUIRED'; $state='UNKNOWN'; $summary='FFB Blaster setup needs attention because the final profile state could not be verified.'; $passed=$false; $reason='PROFILE_FINAL_STATE_UNKNOWN'
     } elseif ($failed.Count -gt 0) {
         $outcome='PARTIAL_APPLIED'; $state='PARTIAL_KNOWN'; $summary='Some FFB Blaster profiles were updated, but the operation did not finish.'; $passed=$true; $reason='PROFILE_SAVE_PARTIAL'
+    } elseif ($unknown -gt 0) {
+        $outcome='PARTIAL_APPLIED'; $state='PARTIAL_KNOWN'; $summary='FFB Blaster was turned on for some games. Other games need a look first, so they were left as they were.'; $passed=$true; $reason='PROFILE_UPDATES_PARTIAL_REVIEW'
     } else {
         $outcome='SUCCEEDED'; $state='INTENDED'; $summary='FFB Blaster profiles were updated and verified.'; $passed=$true; $reason='PROFILE_UPDATES_VERIFIED'
     }
     Write-Log ("FFBBlaster: updated {0} profile(s); {1} could not be updated." -f $completed.Count, $failed.Count)
     if ($failed.Count -gt 0) { Write-Host ("  {0} updated, but {1} could not be updated. The log lists them." -f (Format-TpmGameCount -Count $completed.Count), (Format-TpmGameCount -Count $failed.Count)) -ForegroundColor Red }
-    return (New-TpmProfileTransactionResult -WorkflowKey 'FFBSetup' -OperationKey 'FFBBlaster' -Outcome $outcome -ProductState $state -Summary $summary -Items $supportedCodes.ToArray() -ChangedItems $allIds -CompletedItems $completed.ToArray() -FailedItems $failed.ToArray() -UnknownItems $unknownFinal.ToArray() -MutationStarted $true -Backup $backup -FinalPassed $passed -ReasonCode $reason -FinalChecks @('Every intended profile was read back after its write.'))
+    if ($unknown -gt 0 -and $plans.Count -gt 0) {
+        Write-Host ("  {0} could not be checked and were left as they were. The log names them." -f (Format-TpmGameCount -Count $unknown)) -ForegroundColor Yellow
+        Write-Log ("FFBBlaster: {0} profile(s) could not be checked and were left unchanged: {1}" -f $unknown, ($unknownNames -join ', '))
+    }
+    return (New-TpmProfileTransactionResult -WorkflowKey 'FFBSetup' -OperationKey 'FFBBlaster' -Outcome $outcome -ProductState $state -Summary $summary -Items $supportedCodes.ToArray() -ChangedItems $allIds -CompletedItems $completed.ToArray() -FailedItems $failed.ToArray() -UnattemptedItems $unknownNames.ToArray() -UnknownItems $unknownFinal.ToArray() -MutationStarted $true -Backup $backup -FinalPassed $passed -ReasonCode $reason -FinalChecks @('Every intended profile was read back after its write.'))
 }
 
 # FIX82: the Force feedback screens (menu 8). The intro is four short lines; the membership question (in Invoke-FFBBlasterSetup) is the
