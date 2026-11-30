@@ -389,11 +389,13 @@ Describe 'FIX82 GPU fix result: one plain sentence, the names and paths under De
 
     It 'says "Applied the Intel fix to 3 games.", shows where the backup is, and hides the internal names and the zero counts' {
         # Mutation: print the profile names (GpuBoolOn ...), drop the backup folder, or print the Updated/Skipped/Errors rows with zeros on the default screen again.
-        $null = Show-TpmGpuFixResult -Result (New-Fix82GpuResult)
+        # The folder must exist (the screen names only a folder that is there). The Windows folder has a short path that the screen does not cut, and no word the checks below look for.
+        $backup = $env:SystemRoot
+        $null = Show-TpmGpuFixResult -Result (New-Fix82GpuResult -BackupPath $backup)
         $texts = Get-Fix82RowTexts
         $texts | Should -Contain '  Applied the Intel fix to 3 games.'
         $texts | Should -Contain '  Next: Start a game to try it. Press B to go back.'
-        (Get-Fix82Text -Rows $script:fix82Rows) | Should -Match ([regex]::Escape('A backup of your game settings is saved in this folder: D:\TP\UserProfiles\FullBackup\GpuFix_1'))
+        (Get-Fix82Text -Rows $script:fix82Rows) | Should -Match ([regex]::Escape('A backup of your game settings is saved in this folder: ' + $backup))
         (Get-Fix82Text -Rows $script:fix82Rows) | Should -Not -Match 'GpuBoolOn|GpuDiscovered|GpuDropdown|Errors|Skipped|game\(s\)|\bTPM\b'
         @($script:fix82Rows | Where-Object { $_.Text -like '*Applied the Intel fix*' })[0].Color | Should -BeExactly 'Green'
         $script:fix82Prompts.Count | Should -Be 0
