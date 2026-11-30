@@ -305,6 +305,23 @@ Describe 'CPS3 supplementary install' {
         @($script:cps3Installable | ForEach-Object { $name = $_; (Get-Item -LiteralPath (Get-Cps3Dest $f ($script:cps3Entries | Where-Object { $_.Name -eq $name })[0])).LastWriteTimeUtc.Ticks }) | Should -Be $times
     }
 
+    It 'does not say nothing needed to be copied when an existing target could not be checked' {
+        # Who gets hurt: a player whose CPS3 target is a folder was told nothing needed copying, and that file was never checked.
+        $f = New-Cps3Fixture 'blocked-target'
+        Write-Cps3SourceFolder -Src $f.Src
+        [void](Invoke-TpmCps3SupplementaryInstall -SourcePath $f.Src -TpRoot $f.Tp -Manifest $script:cps3Entries)
+        $target = Get-Cps3Dest $f ($script:cps3Entries | Where-Object { $_.Name -eq 'aaaa.simms' })[0]
+        Remove-Item -LiteralPath $target -Force
+        New-Item -ItemType Directory -Path $target | Out-Null
+        $r = Invoke-TpmCps3SupplementaryInstall -SourcePath $f.Src -TpRoot $f.Tp -Manifest $script:cps3Entries
+        $r.Outcome | Should -Be 'NO_OP'
+        @($r.Blocked) | Should -Be @('aaaa.simms')
+        $r.Complete | Should -BeFalse
+        $r.Summary | Should -Not -Match 'Nothing needed to be copied'
+        $r.Summary | Should -Match 'could not be checked, so they were left alone'
+        $r.Summary | Should -Match 'Nothing was changed\.$'
+    }
+
     It 'never overwrites an existing different NVRAM file' {
         $f = New-Cps3Fixture 'nv-preserved'
         Write-Cps3SourceFolder -Src $f.Src

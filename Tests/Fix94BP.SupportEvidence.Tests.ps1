@@ -449,6 +449,37 @@ Describe 'Support package games outside the Games folder (R94BP item 5)' {
         (Get-SupportZipEntries $r.PackagePath) | Should -Not -Contain 'metadata/games-outside-games-folder.txt'
         (Get-SupportZipText $r.PackagePath 'MANIFEST.txt') | Should -Match '1 registered game; none have game folders outside the Games folder'
     }
+    It 'does not say none are outside when a game past the collection limit was never checked' {
+        # Who gets hurt: a support engineer reads "none outside" for a game that was never compared with the Games folder.
+        $f = New-SupportFixture
+        [void](Add-SupportGame $f 'INSIDE1')
+        Write-SupportText (Join-Path $f.Profiles 'OUT1.xml') ('<GameProfile><GamePath>' + (Join-Path $f.Root 'Elsewhere\OUT1\game.exe') + '</GamePath></GameProfile>')
+        $r = New-TpmSupportPackage -ScriptRoot $f.Script -UserProfilesDir $f.Profiles -ApprovedGamesRoot $f.Games -OutputRoot $f.Output -MaximumGameCollections 1
+        $r.Succeeded | Should -BeTrue
+        $manifest = Get-SupportZipText $r.PackagePath 'MANIFEST.txt'
+        $manifest | Should -Match '2 registered games; none of the games that could be checked have game folders outside the Games folder\. 1 could not be checked \(see metadata\\profile-inventory\.json\)\.'
+        $manifest | Should -Not -Match 'none have game folders outside the Games folder'
+    }
+    It 'does not call a game folder inside the Games folder outside it when the folder is a link, and still keeps its registration details' {
+        $f = New-SupportFixture
+        $real = Join-Path $f.Root 'LinkTarget'
+        [void][IO.Directory]::CreateDirectory($real)
+        $link = Join-Path $f.Games 'Linked'
+        New-Item -ItemType Junction -Path $link -Target $real | Out-Null
+        try {
+            Write-SupportText (Join-Path $f.Profiles 'LINK1.xml') ('<GameProfile><GamePath>' + (Join-Path $link 'game.exe') + '</GamePath></GameProfile>')
+            $r = New-TpmSupportPackage -ScriptRoot $f.Script -UserProfilesDir $f.Profiles -ApprovedGamesRoot $f.Games -OutputRoot $f.Output
+            $r.Succeeded | Should -BeTrue
+            $manifest = Get-SupportZipText $r.PackagePath 'MANIFEST.txt'
+            $manifest | Should -Match '1 registered game; none of the games that could be checked have game folders outside the Games folder\. 1 could not be checked'
+            $manifest | Should -Not -Match '1 has a game folder outside the Games folder'
+            $details = Get-SupportZipText $r.PackagePath 'metadata/games-outside-games-folder.txt'
+            $details | Should -Match 'Id: LINK1'
+            $details | Should -Match 'inside the Games folder, but TPM could not read it safely'
+        } finally {
+            [IO.Directory]::Delete($link)
+        }
+    }
 }
 
 Describe 'Support package redaction in every text channel (R94BP item 6)' {

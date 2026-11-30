@@ -90,4 +90,28 @@ Describe 'Support package with a previous log' {
         (Get-ZipText $r.PackagePath 'diagnostics/tpm-15-*') | Should -Match 'OLDER-RUN-LINE'
         (Get-ZipText $r.PackagePath 'README.txt') | Should -Match 'previous\.log'
     }
+    It 'does not say no previous log existed when the previous log was left out' {
+        # Who gets hurt: a tester is told there was no earlier run while an earlier log sat in the folder and was skipped.
+        $root = Join-Path $TestDrive ('pkg-' + [guid]::NewGuid().ToString('N'))
+        $s = Join-Path $root 'Scripts'; $out = Join-Path $s 'SupportPackages'
+        [void][IO.Directory]::CreateDirectory((Join-Path $s 'Logs')); [void][IO.Directory]::CreateDirectory($out)
+        [IO.File]::WriteAllText((Join-Path $s 'Logs\TeknoParrot-Manager.log'), 'NEWEST-RUN-LINE', $script:Utf8)
+        [IO.File]::WriteAllBytes((Join-Path $s 'Logs\TeknoParrot-Manager.previous.log'), [byte[]](65, 66, 0, 0, 67, 68))
+        $r = New-TpmSupportPackage -ScriptRoot $s -OutputRoot $out
+        $r.Succeeded | Should -BeTrue
+        $readme = Get-ZipText $r.PackagePath 'README.txt'
+        $readme | Should -Not -Match 'No previous log existed yet'
+        $readme | Should -Match 'The current log is included \(tpm-01\)\. The previous log is not included: it could not be read safely\.'
+    }
+    It 'does not say both logs are included when the current log is missing' {
+        $root = Join-Path $TestDrive ('pkg-' + [guid]::NewGuid().ToString('N'))
+        $s = Join-Path $root 'Scripts'; $out = Join-Path $s 'SupportPackages'
+        [void][IO.Directory]::CreateDirectory((Join-Path $s 'Logs')); [void][IO.Directory]::CreateDirectory($out)
+        [IO.File]::WriteAllText((Join-Path $s 'Logs\TeknoParrot-Manager.previous.log'), 'OLDER-RUN-LINE', $script:Utf8)
+        $r = New-TpmSupportPackage -ScriptRoot $s -OutputRoot $out
+        $r.Succeeded | Should -BeTrue
+        $readme = Get-ZipText $r.PackagePath 'README.txt'
+        $readme | Should -Not -Match 'includes both'
+        $readme | Should -Match 'The current log is not included: it was missing or could not be read safely\. The previous log is included'
+    }
 }
