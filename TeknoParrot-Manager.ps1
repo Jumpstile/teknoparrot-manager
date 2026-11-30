@@ -5408,7 +5408,7 @@ function Read-Xml {
 # completes. Uses BOM-less UTF-8 to match the project-wide convention.
 # Refuses a target whose parent chain or existing file is a reparse point, like Write-TpmAtomicTextFile.
 function Save-Xml {
-    param([System.Xml.XmlDocument]$doc, [string]$path, [scriptblock]$Validate = $null)
+    param([System.Xml.XmlDocument]$doc, [string]$path, [scriptblock]$Validate = $null, [switch]$RequireExisting)
     Assert-TpmNoReparseWriteTarget -Path $path -Operation 'XML save'
     $tmpPath = $path + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
     $xws = New-Object System.Xml.XmlWriterSettings
@@ -5432,7 +5432,8 @@ function Save-Xml {
             [void](& $Validate $tmpPath)
             Assert-TpmNoReparseWriteTarget -Path $path -Operation 'XML save'
         }
-        if (Test-Path -LiteralPath $path) {
+        if ($RequireExisting -or (Test-Path -LiteralPath $path)) {
+            if ($RequireExisting -and -not (Test-Path -LiteralPath $path -PathType Leaf)) { throw 'The game settings file is missing.' }
             $hadTarget = $true
             Invoke-TpmAtomicFileReplace -Source $tmpPath -Destination $path
         } else {
@@ -43946,12 +43947,14 @@ $GpuIncompatibleGames = @{
 $EmulatorBiosRequirements = @{
     'Pcsx2x6' = @{
         Label            = 'PCSX2x6 firmware'
+        StartupGameKind  = 'Pcsx2x6'
         RelativeDir      = 'TeknoParrot\bios'
         RequiredFiles    = @('r27v1602f.7d', 'r27v1602f.8g')
         SourceZipPattern = '^\[EMU\] PCSX2x6 Emulator BIOS Files'
     }
     'cxbxr' = @{
         Label            = 'Chihiro (CxbxR) firmware'
+        StartupGameKind  = 'Chihiro'
         EmulatorFolders  = @('cxbxr')
         Files            = @(
             @{ Name = 'ic10_g24lc64.bin';       RelativeDir = 'TeknoParrot\EmuMediaBoard\Chihiro' }
@@ -43963,6 +43966,7 @@ $EmulatorBiosRequirements = @{
     }
     'RPCS3' = @{
         Label            = 'PlayStation 3 style arcade firmware (RPCS3)'
+        StartupGameKind  = 'RPCS3'
         EmulatorFolders  = @('RPCS3')
         Files            = @(
             @{ Name = 'liblv2.sprx'; RelativeDir = 'dev_flash\sys\external' }
@@ -44155,7 +44159,8 @@ function Get-TpmPrerequisiteWarning {
         [Parameter(Mandatory)]$Requirement,
         [Parameter(Mandatory)][string]$TeknoParrotRoot,
         [string[]]$AffectedGames = @(),
-        [object[]]$Profiles = @()
+        [object[]]$Profiles = @(),
+        [hashtable]$StartupFileCheck = $null
     )
     $emulatorDir = Resolve-TpmPrerequisiteEmulatorDir -EmulatorType $EmulatorType -Requirement $Requirement -TeknoParrotRoot $TeknoParrotRoot
     if (-not $emulatorDir) { return $null }  # emulator folder itself not present -- nothing to check yet
@@ -44180,7 +44185,10 @@ function Get-TpmPrerequisiteWarning {
         $Requirement['Files'] = @($names | Sort-Object | ForEach-Object { @{ Name = $_; RelativeDir = [string]$from['RelativeDir'] } })
     }
     $missing = @(Get-TpmMissingPrerequisiteFiles -Requirement $Requirement -EmulatorDir $emulatorDir)
-    if ($missing.Count -eq 0) { return $null }
+    if ($missing.Count -eq 0) {
+        if ($null -ne $StartupFileCheck) { $StartupFileCheck.Present = $true }
+        return $null
+    }
     if ($null -ne $gameFiles) {
         # Only the games whose own file is missing are affected; the others start fine.
         $missingNames = @($missing | ForEach-Object { [string]$_.Name })
@@ -46185,6 +46193,7 @@ function Get-CompatibilityWarnings {
     $gpuIncompatible = @()
     $biosMissing  = @()
     $exeMissing   = @()
+    $startupFileStates = @{}
 
     # Best-effort, silent GPU detection -- never prompts. If undetected
     # (or vendor is NVIDIA, which has no known-broken titles here), the
@@ -46283,6 +46292,7 @@ function Get-CompatibilityWarnings {
 
         foreach ($emuType in $emulatorGames.Keys) {
             $hasBiosRequirement = $prerequisiteTable.ContainsKey($emuType)
+            $gameKind = if ($hasBiosRequirement) { [string]$prerequisiteTable[$emuType]['StartupGameKind'] } else { '' }
 
             # Issue #254/#268: inspect only a positively matched ECVF
             # contract. Missing or ambiguous contracts, unsupported detector
@@ -46294,21 +46304,38 @@ function Get-CompatibilityWarnings {
                 -AffectedProfiles @($emulatorGames[$emuType])
             if (@($componentState.Components).Count -gt 0) {
                 $exeMissing += @($componentState.Components)
+                if ($gameKind) { $startupFileStates[$gameKind] = -1 }
                 continue  # do not report secondary BIOS noise when a required component is absent
             }
 
             if (-not $hasBiosRequirement) { continue }  # no confirmed BIOS requirement for this emulator
 
-            $biosWarning = Get-TpmPrerequisiteWarning -EmulatorType $emuType -Requirement $prerequisiteTable[$emuType] -TeknoParrotRoot $TeknoParrotRoot -AffectedGames @($emulatorGames[$emuType]) -Profiles $profiles
+            $startupFileCheck = @{ Present = $false }
+            $biosWarning = Get-TpmPrerequisiteWarning -EmulatorType $emuType -Requirement $prerequisiteTable[$emuType] -TeknoParrotRoot $TeknoParrotRoot -AffectedGames @($emulatorGames[$emuType]) -Profiles $profiles -StartupFileCheck $startupFileCheck
+            if ($gameKind) {
+                if (-not $startupFileCheck.Present) {
+                    $startupFileStates[$gameKind] = -1
+                } elseif ($startupFileStates[$gameKind] -ne -1) {
+                    $startupFileStates[$gameKind] += $emulatorGames[$emuType].Count
+                }
+            }
             if ($biosWarning) { $biosMissing += $biosWarning }
         }
     }
+    $readyKinds = @($startupFileStates.Keys | Where-Object { $startupFileStates[$_] -gt 0 })
+    $startupFilesLine = if ($readyKinds.Count -eq 1 -and $readyKinds[0] -eq 'Chihiro') {
+        'Startup files for your Sega Chihiro games: all there.'
+    } elseif ($readyKinds.Count -gt 0) {
+        $readyGameCount = 0
+        foreach ($kind in $readyKinds) { $readyGameCount += $startupFileStates[$kind] }
+        'Startup files for your games that need them: all there ({0} ready).' -f $readyGameCount
+    } else { '' }
 
     # ExeMissing is retained as the compatibility-warning field name for the
     # #254 callers/tests; its entries now represent any contract-declared
     # required component, not only an executable. ComponentMissing is the
     # general semantic alias for new callers.
-    return [pscustomobject]@{ PathTooLong = $pathTooLong; DllMismatch = $dllMismatch; GpuIncompatible = $gpuIncompatible; BiosMissing = $biosMissing; ExeMissing = $exeMissing; ComponentMissing = $exeMissing }
+    return [pscustomobject]@{ PathTooLong = $pathTooLong; DllMismatch = $dllMismatch; GpuIncompatible = $gpuIncompatible; BiosMissing = $biosMissing; ExeMissing = $exeMissing; ComponentMissing = $exeMissing; StartupFilesLine = $startupFilesLine }
 }
 
 # =============================================================================
@@ -46677,24 +46704,136 @@ function Test-TpmDirectionName {
     return (Test-ButtonNameDirectional $plain)
 }
 
+# Only serialize key names with a known RawInput spelling. Never treat a numeric key as an enum value.
+function ConvertTo-TpmRawKeyboardKey {
+    param([string]$Key)
+    switch -Regex ($Key.Trim()) {
+        '^D?([0-9])$' { return ('D' + $Matches[1]) }
+        '^[A-Z]$|^F([1-9]|1[0-9]|2[0-4])$' { return $Key.Trim().ToUpperInvariant() }
+        '^(?:Numpad\s*)([0-9])$' { return ('NumPad' + $Matches[1]) }
+        '^(Up|Down|Left|Right)(?: ?arrow)?$' { return [Globalization.CultureInfo]::InvariantCulture.TextInfo.ToTitleCase($Matches[1].ToLowerInvariant()) }
+        default {
+            foreach ($name in @('Space','Tab','Enter','Escape','Back','Delete','Insert','Home','End','PageUp','PageDown','LeftCtrl','RightCtrl','LeftAlt','RightAlt','LeftShift','RightShift')) {
+                if ($Key -eq $name -or ($Key -replace ' ', '') -eq $name) { return $name }
+            }
+            if ($Key -eq 'Backspace') { return 'Back' }
+        }
+    }
+}
+
+function Get-TpmLearnedGameLines {
+    param($Plan, $Template, $Keys, [string]$Policy, $Own)
+    $doc = $Plan.Doc
+    $nodes = @(Get-ButtonNodes $doc)
+    $defined = @(Get-ButtonNodes $Template.Doc)
+    $api = Get-ProfileInputApi $doc
+    $active = switch ($api) {
+        'RawInput' { 'RawInputButton' }
+        'DirectInput' { 'DirectInputButton' }
+        'XInput' { 'XInputButton' }
+        'MergedInput' { 'RawInputButton|DirectInputButton|XInputButton' }
+    }
+    $keyboard = 'RawInputButton[not(@*) and count(*)=4 and not(*[* or @*]) and DeviceType="Keyboard" and MouseButton="None" and DevicePath[normalize-space()!="" and .!="Windows Mouse Cursor"] and KeyboardKey[normalize-space()!="" and .!="None"]]'
+    $paths = @($doc.SelectNodes("/GameProfile/JoystickButtons/JoystickButtons/$keyboard/DevicePath") | ForEach-Object { $_.InnerText } | Select-Object -Unique)
+    $apiField = 'ConfigValues/FieldInformation[CategoryName="General" and FieldName="Input API"]'
+    $reason = if ($Policy -eq 'Keep') { 'You chose to keep your game settings.' }
+        elseif ($api -cne 'RawInput' -or $doc.GameProfile.SelectNodes('ConfigValues/FieldInformation[FieldName="Input API"]').Count -ne 1 -or
+            $doc.GameProfile.SelectNodes("$apiField/FieldValue").Count -ne 1 -or
+            -not $Template.Doc.GameProfile.SelectSingleNode("$apiField/FieldOptions/string[.='RawInput']")) { 'This game does not use a confirmed RawInput setting.' }
+        elseif (Get-TpmOwnControl -Own $Own -Game $Plan.Code -Control 'InputType') { 'You chose to keep this game on its own controls.' }
+        elseif ($paths.Count -ne 1 -or [string]::IsNullOrWhiteSpace($paths[0])) { 'TPM could not tell which keyboard this game uses. Set a keyboard key in TeknoParrotUI, then try again.' }
+    $Plan.Reason = [string]$reason
+    $lines = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($control in $defined) {
+        $id = Get-ButtonKey $control
+        $label = Get-TpmNodeText -Node $control -Name 'ButtonName'
+        if (-not $label) { $label = if ($id) { $id } else { 'Unnamed control' } }
+        $slots = @($nodes | Where-Object { $id -and (Get-ButtonKey $_) -ceq $id })
+        if ($slots.Count -ne 1 -or @($defined | Where-Object { (Get-ButtonKey $_) -ceq $id }).Count -ne 1) {
+            $lines.Add("${label}: kept. TPM could not match one control.")
+            continue
+        }
+        $node = $slots[0]
+        $old = $node.SelectSingleNode("$keyboard/KeyboardKey")
+        $key = if ($id -cin $Keys.Keys) { ConvertTo-TpmRawKeyboardKey $Keys[$id] }
+        $mapping = $id -replace '\|None$', ''
+        $why = if ($reason) { $reason }
+            elseif ($id -cnotlike '*|None') { 'This control is an analog axis.' }
+            elseif (-not $key) { 'No supported learned key.' }
+            elseif ($node.SelectNodes('ButtonName').Count -ne 1 -or $node.SelectNodes('InputMapping').Count -ne 1 -or
+                $node.SelectNodes('AnalogType').Count -gt 1 -or $node.SelectNodes('BindNameRi').Count -gt 1 -or $node.SelectSingleNode('BindNameRi[* or @*]') -or
+                $node.SelectSingleNode('HideWithRawInput[.="true"]') -or $control.SelectSingleNode('HideWithRawInput[.="true"]')) { 'TPM does not recognize this control.' }
+            elseif ($mapping -cmatch 'Button(Up|Down|Left|Right)$' -and -not (Test-TpmDirectionName $label)) { 'This is not a plain joystick direction.' }
+            elseif (Get-TpmOwnControl -Own $Own -Game $Plan.Code -Control $mapping) { 'You set this control by hand.' }
+        $action = if (-not $why) {
+            if (-not $node.SelectSingleNode('*[not(self::ButtonName or self::InputMapping or self::AnalogType or self::HideWithDirectInput or self::HideWithXInput or self::HideWithRawInput or ((self::BindName or self::BindNameXi or self::BindNameRi) and normalize-space()=""))]')) { 'Add' }
+            elseif ($Policy -eq 'Replace' -and $old -and (ConvertTo-TpmRawKeyboardKey $old.InnerText) -ceq $old.InnerText -and $old.InnerText -cne $key -and
+                $node.SelectNodes('RawInputButton').Count -eq 1 -and
+                $node.SelectSingleNode('BindNameRi') -and $node.SelectSingleNode('BindNameRi').InnerText -ceq (' ' + $old.InnerText)) { 'Replace' }
+        }
+        if ($action) {
+            $Plan.Rows += [pscustomobject]@{ Mapping = $id; Node = $node; Code = $key; Action = $action; DevicePath = $paths[0] }
+            $lines.Add($(if ($action -eq 'Add') { "${label}: add $key." } else { "${label}: change $($old.InnerText) to $key." }))
+        } elseif ($active -and $node.SelectSingleNode($active)) {
+            $lines.Add("${label}: keep current setting.")
+        } else {
+            if (-not $why) { $why = 'TPM cannot safely change this control.' }
+            $lines.Add("${label}: not set. $why")
+        }
+    }
+    $ids = @($defined | ForEach-Object { Get-ButtonKey $_ })
+    foreach ($id in $Keys.Keys | Sort-Object) {
+        if ($id -cnotin $ids) { $lines.Add(('{0}: not in this game.' -f ($id -replace '\|None$', ''))) }
+    }
+    return $lines.ToArray()
+}
+
 # Read-only. Says what the layout would do to one game, bound to the game's own contract.
 # Status: Ready, NoChange, Unsupported (no Xbox setting), Refused (see ReasonCode), Unreadable.
 # Row actions: Add (the slot is free), Keep (an Xbox binding is already there), NotInGame (the contract does not list the control),
 # Skipped (the pad button is already used by another control, so that one control is left out and the rest are still written).
 function Get-TpmBaselineGamePlan {
-    param([Parameter(Mandatory)][string]$ProfilePath, [Parameter(Mandatory)][string]$GameProfilesDir, [Parameter(Mandatory)][AllowEmptyCollection()]$Layout, [string]$StateRoot = '')
+    param([Parameter(Mandatory)][string]$ProfilePath, [Parameter(Mandatory)][string]$GameProfilesDir, [Parameter(Mandatory)][AllowEmptyCollection()]$Layout, [string]$StateRoot = '', [hashtable]$LearnedKeys = $null, [string]$LearnedPolicy = 'Keep')
     $code = [System.IO.Path]::GetFileNameWithoutExtension($ProfilePath)
     $plan = [pscustomobject]@{
         Code = $code; Title = (Get-TpmGameTitle -Code $code); Status = 'Unreadable'; ReasonCode = 'Unreadable'; Reason = (Get-TpmBaselineReasonText 'Unreadable'); Rows = @(); AddCount = 0; KeepCount = 0; NotInGameCount = 0; OwnCount = 0; SkippedCount = 0
         StillNeeds = @(); CurrentApi = ''; NeedsApiChange = $false; Source = ''; Signature = ''; Doc = $null; TemplateSha256 = ''; TemplatePath = ''
     }
     $refuse = { param($Status, $ReasonCode) $plan.Status = $Status; $plan.ReasonCode = $ReasonCode; $plan.Reason = Get-TpmBaselineReasonText $ReasonCode; return $plan }
+    $userSha = ''
+    if ($null -ne $LearnedKeys) {
+        try {
+            if (-not (Test-TpmNoReparsePath -Path $ProfilePath)) { return $plan }
+            $userSha = (Get-FileHash -LiteralPath $ProfilePath -Algorithm SHA256 -ErrorAction Stop).Hash
+        } catch { return $plan }
+    }
     try { $doc = Read-Xml $ProfilePath; if ($null -eq $doc.GameProfile) { return $plan } } catch { return $plan }
+    if ($null -ne $LearnedKeys) {
+        try {
+            if ((Get-FileHash -LiteralPath $ProfilePath -ErrorAction Stop).Hash -ne $userSha) { return (& $refuse 'Refused' 'Changed') }
+        } catch { return $plan }
+    }
     $plan.Doc = $doc
     $plan.Title = Get-TpmGameTitle -Code $code
     $template = Read-TpmGameTemplate -Code $code -GameProfilesDir $GameProfilesDir
     if ($null -eq $template) { return (& $refuse 'Refused' 'NoTemplate') }
     $plan.TemplateSha256 = $template.Sha256; $plan.TemplatePath = $template.Path
+    if ($null -ne $LearnedKeys) {
+        if (@(Get-ButtonNodes $template.Doc).Count -eq 0) { return (& $refuse 'Refused' 'NoControlList') }
+        foreach ($name in @('EmulationProfile','GameProfileRevision','ExecutableName','EmulatorType')) {
+            $expected = Get-TpmNodeText -Node $template.Doc.GameProfile -Name $name
+            if (($name -in @('EmulationProfile','GameProfileRevision') -and -not $expected) -or
+                $expected -cne (Get-TpmNodeText -Node $doc.GameProfile -Name $name)) { return (& $refuse 'Refused' 'Stale') }
+        }
+        $own = Read-TpmOwnControls -StateRoot $StateRoot
+        if ($own.Status -eq 'Unreadable') { return (& $refuse 'Refused' 'OwnUnreadable') }
+        $plan.StillNeeds = @(Get-TpmLearnedGameLines -Plan $plan -Template $template -Keys $LearnedKeys -Policy $LearnedPolicy -Own $own)
+        $plan.AddCount = @($plan.Rows | Where-Object Action -eq 'Add').Count
+        $plan.Status = if ($plan.Rows.Count) { 'Ready' } elseif ($plan.Reason -and $LearnedPolicy -ne 'Keep') { 'Refused' } else { 'NoChange' }
+        $plan.ReasonCode = ''
+        $plan.Signature = '{0}|{1}|{2}|{3}' -f $userSha, $template.Sha256, $LearnedPolicy, (($plan.Rows | ForEach-Object { "$($_.Mapping)=$($_.Action)=$($_.Code)" }) -join ',')
+        return $plan
+    }
     $resolved = Get-TpmGameControlContract -Code $code -UserDoc $doc -Template $template
     if ($null -eq $resolved.Contract) { return (& $refuse 'Refused' $(if ($resolved.Why -in @('NoControls', 'NoControlList')) { $resolved.Why } else { 'NoTemplate' })) }
     $plan.Source = $resolved.Source
@@ -46844,21 +46983,70 @@ function Test-TpmBaselineWritten {
     return ''
 }
 
+function Set-TpmLearnedGameXml {
+    param($Doc, $Rows)
+    foreach ($row in $Rows) {
+        $node = $row.Node
+        if ($row.Action -eq 'Replace') {
+            $node.SelectSingleNode('RawInputButton/KeyboardKey').InnerText = [string]$row.Code
+            $node.SelectSingleNode('BindNameRi').InnerText = ' ' + $row.Code
+            continue
+        }
+        $raw = $Doc.CreateElement('RawInputButton')
+        foreach ($pair in @(@('DevicePath', $row.DevicePath), @('DeviceType', 'Keyboard'), @('MouseButton', 'None'), @('KeyboardKey', $row.Code))) {
+            $element = $Doc.CreateElement([string]$pair[0]); $element.InnerText = [string]$pair[1]; [void]$raw.AppendChild($element)
+        }
+        [void]$node.InsertBefore($raw, $node.SelectSingleNode('InputMapping'))
+        $anchor = $node.SelectSingleNode('AnalogType')
+        if (-not $anchor) { $anchor = $node.SelectSingleNode('InputMapping') }
+        foreach ($name in @('BindNameXi','BindNameRi','BindName')) {
+            $element = $node.SelectSingleNode($name)
+            if (-not $element) { $element = $Doc.CreateElement($name); [void]$node.InsertAfter($element, $anchor) }
+            if ($name -eq 'BindNameRi') { $element.InnerText = ' ' + $row.Code }
+            $anchor = $element
+        }
+    }
+}
+
+function Test-TpmLearnedGameReadBack {
+    param([string]$ProfilePath, $ExpectedDoc)
+    return ((Read-Xml $ProfilePath).DocumentElement.OuterXml -ceq $ExpectedDoc.DocumentElement.OuterXml)
+}
+
+# Restore only while the live file still contains the bytes TPM staged.
+function Restore-TpmLearnedGameBackup {
+    param([string]$Path, [string]$BackupFile, [string]$BeforeSha, [string]$WrittenSha)
+    $tmp = $Path + '.' + [guid]::NewGuid().ToString('N') + '.restore'
+    $created = $false
+    try {
+        if (-not (Test-TpmNoReparsePath -Path $Path) -or -not (Test-TpmNoReparsePath -Path $BackupFile)) { return $false }
+        [IO.File]::Copy($BackupFile, $tmp)
+        $created = $true
+        if ((Get-FileHash -LiteralPath $tmp -ErrorAction Stop).Hash -ne $BeforeSha -or
+            (Get-FileHash -LiteralPath $Path -ErrorAction Stop).Hash -ne $WrittenSha) { return $false }
+        Invoke-TpmAtomicFileReplace -Source $tmp -Destination $Path
+        $created = $false
+        return ((Get-FileHash -LiteralPath $Path -ErrorAction Stop).Hash -eq $BeforeSha)
+    } catch { return $false }
+    finally { if ($created) { Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue } }
+}
+
 # Applies the layout to one profile file. With -DryRun nothing is written. ExpectedSignature is the Signature of the preview
 # the user approved; when the game's files are not the same any more nothing is written.
 # Order: read, plan, verified backup, stage and check the new XML, then replace the live file.
 function Invoke-TpmBaselineApply {
     param(
         [Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string]$ProfilePath, [Parameter(Mandatory)][string]$GameProfilesDir,
-        [Parameter(Mandatory)][AllowEmptyCollection()]$Layout, [bool]$DryRun = $true, [hashtable]$BackupState = $null, [string]$ExpectedSignature = '', [string]$StateRoot = ''
+        [Parameter(Mandatory)][AllowEmptyCollection()]$Layout, [bool]$DryRun = $true, [hashtable]$BackupState = $null, [string]$ExpectedSignature = '', [string]$StateRoot = '',
+        [hashtable]$LearnedKeys = $null, [string]$LearnedPolicy = 'Keep'
     )
-    $plan = Get-TpmBaselineGamePlan -ProfilePath $ProfilePath -GameProfilesDir $GameProfilesDir -Layout $Layout -StateRoot $StateRoot
+    $plan = Get-TpmBaselineGamePlan -ProfilePath $ProfilePath -GameProfilesDir $GameProfilesDir -Layout $Layout -StateRoot $StateRoot -LearnedKeys $LearnedKeys -LearnedPolicy $LearnedPolicy
     $result = [pscustomobject]@{
         Path = $ProfilePath; Code = $plan.Code; Title = $plan.Title; Status = $plan.Status; Added = 0; Kept = $plan.KeepCount; NotInGame = $plan.NotInGameCount; ApiChanged = $false
         Backup = $null; Reason = $plan.Reason; ReasonCode = $plan.ReasonCode; Verified = $false; StillNeeds = @($plan.StillNeeds); Signature = $plan.Signature; Plan = $plan; Own = $plan.OwnCount; Skipped = $plan.SkippedCount
     }
     if ($plan.Status -ne 'Ready') { return $result }
-    if (-not $DryRun -and $ExpectedSignature -and $ExpectedSignature -ne $plan.Signature) {
+    if (-not $DryRun -and ($ExpectedSignature -or $null -ne $LearnedKeys) -and $ExpectedSignature -cne $plan.Signature) {
         $result.Status = 'Refused'; $result.ReasonCode = 'Changed'; $result.Reason = Get-TpmBaselineReasonText 'Changed'
         return $result
     }
@@ -46866,7 +47054,13 @@ function Invoke-TpmBaselineApply {
     $result.ApiChanged = $plan.NeedsApiChange
     if ($DryRun) { $result.Status = 'WouldChange'; return $result }
     $doc = $plan.Doc
+    $staged = @{ Sha = '' }
+    $backupFile = $null
+    $beforeSha = ($plan.Signature -split '\|', 2)[0]
     try {
+        if ($null -ne $LearnedKeys -and
+            ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($ProfilePath)) -ine [IO.Path]::GetFullPath($UserProfilesDir).TrimEnd('\','/') -or
+                -not (Test-TpmNoReparsePath -Path $ProfilePath))) { throw 'This game settings file is not safe to change.' }
         # One backup covers a whole batch: the first write makes it, later writes reuse it.
         if ($null -ne $BackupState -and $null -ne $BackupState.Backup) { $result.Backup = $BackupState.Backup }
         else {
@@ -46874,26 +47068,59 @@ function Invoke-TpmBaselineApply {
             if ($null -ne $BackupState) { $BackupState.Backup = $result.Backup }
         }
         if (-not $result.Backup.Verified) { throw 'The safety backup could not be verified.' }
-        $beforeXml = @(Get-ButtonNodes $doc | ForEach-Object { $_.OuterXml })
-        foreach ($row in @($plan.Rows | Where-Object Action -eq 'Add')) { Add-TpmXInputBinding -Doc $doc -ButtonNode $row.Node -Code $row.Code }
-        if ($plan.NeedsApiChange -and -not (Set-ProfileInputApi $doc 'XInput')) { throw 'The Input API could not be set.' }
-        Save-Xml -doc $doc -path $ProfilePath -Validate {
-            param([string]$StagedPath)
-            $problem = Test-TpmBaselineWritten -Doc (Read-Xml $StagedPath) -Plan $plan -BeforeXml $beforeXml
-            if ($problem) { throw ('The new game settings could not be checked. ' + $problem) }
-            if ((Get-FileHash -LiteralPath $plan.TemplatePath -Algorithm SHA256 -ErrorAction Stop).Hash -ine $plan.TemplateSha256) {
-                throw 'TeknoParrot''s game file changed while TPM was working.'
+        if ($null -ne $LearnedKeys) {
+            $backupFile = Join-Path $result.Backup.Path ([IO.Path]::GetFileName($ProfilePath))
+            if (-not (Test-TpmNoReparsePath -Path $backupFile) -or (Get-FileHash -LiteralPath $backupFile -ErrorAction Stop).Hash -ne $beforeSha) {
+                throw 'The saved copy does not match the game settings. Try again.'
             }
-            if ((Get-FileHash -LiteralPath $ProfilePath -Algorithm SHA256 -ErrorAction Stop).Hash -ine ($plan.Signature -split '\|', 2)[0]) {
-                throw 'Your game settings changed while TPM was working. Try again.'
+            Set-TpmLearnedGameXml -Doc $doc -Rows $plan.Rows
+            Save-Xml -doc $doc -path $ProfilePath -RequireExisting -Validate {
+                param([string]$StagedPath)
+                if ((Read-Xml $StagedPath).DocumentElement.OuterXml -cne $doc.DocumentElement.OuterXml) { throw 'TPM could not check the new keys.' }
+                if ((Get-FileHash -LiteralPath $plan.TemplatePath -ErrorAction Stop).Hash -ine $plan.TemplateSha256 -or
+                    (Get-FileHash -LiteralPath $ProfilePath -ErrorAction Stop).Hash -ine $beforeSha) { throw (Get-TpmBaselineReasonText 'Changed') }
+                if (Get-Process -Name 'TeknoParrotUi' -ErrorAction Ignore) { throw 'Close TeknoParrotUI before saving keys.' }
+                $staged.Sha = (Get-FileHash -LiteralPath $StagedPath -ErrorAction Stop).Hash
             }
-            if (Get-Process -Name 'TeknoParrotUi' -ErrorAction Ignore) {
-                throw 'Close TeknoParrotUI before setting up your controller layout.'
+            try {
+                if (-not (Test-TpmLearnedGameReadBack -ProfilePath $ProfilePath -ExpectedDoc $doc)) { throw 'Read-back mismatch.' }
+            } catch {
+                $restored = $staged.Sha -and (Restore-TpmLearnedGameBackup -Path $ProfilePath -BackupFile $backupFile -BeforeSha $beforeSha -WrittenSha $staged.Sha)
+                $result.Status = 'Failed'; $result.Added = 0
+                $result.Reason = if ($restored) { 'The new keys did not read back. TPM put the old settings back.' }
+                    else { 'The new keys did not read back. TPM could not safely put the old settings back. Your saved copy is still available.' }
+                return $result
+            }
+        } else {
+            $beforeXml = @(Get-ButtonNodes $doc | ForEach-Object { $_.OuterXml })
+            foreach ($row in @($plan.Rows | Where-Object Action -eq 'Add')) { Add-TpmXInputBinding -Doc $doc -ButtonNode $row.Node -Code $row.Code }
+            if ($plan.NeedsApiChange -and -not (Set-ProfileInputApi $doc 'XInput')) { throw 'The Input API could not be set.' }
+            Save-Xml -doc $doc -path $ProfilePath -Validate {
+                param([string]$StagedPath)
+                $problem = Test-TpmBaselineWritten -Doc (Read-Xml $StagedPath) -Plan $plan -BeforeXml $beforeXml
+                if ($problem) { throw ('The new game settings could not be checked. ' + $problem) }
+                if ((Get-FileHash -LiteralPath $plan.TemplatePath -Algorithm SHA256 -ErrorAction Stop).Hash -ine $plan.TemplateSha256) {
+                    throw 'TeknoParrot''s game file changed while TPM was working.'
+                }
+                if ((Get-FileHash -LiteralPath $ProfilePath -Algorithm SHA256 -ErrorAction Stop).Hash -ine $beforeSha) {
+                    throw 'Your game settings changed while TPM was working. Try again.'
+                }
+                if (Get-Process -Name 'TeknoParrotUi' -ErrorAction Ignore) {
+                    throw 'Close TeknoParrotUI before setting up your controller layout.'
+                }
             }
         }
         $result.Status = 'Changed'; $result.Verified = $true
     } catch {
-        $result.Status = 'Failed'; $result.Reason = $_.Exception.Message; $result.Added = 0; $result.ApiChanged = $false
+        $result.Status = 'Failed'; $result.Added = 0; $result.ApiChanged = $false
+        $message = $_.Exception.Message
+        $result.Reason = if ($null -eq $LearnedKeys -or $message -eq 'Close TeknoParrotUI before saving keys.') { $message }
+            elseif ($staged.Sha -and -not (Test-Path -LiteralPath $ProfilePath -PathType Leaf)) {
+                $backupName = [IO.Path]::GetFileName([string]$result.Backup.Path)
+                $label = (Get-TpmUserProfilesBackupInfo -Name $backupName).Text
+                "The game settings file is missing. In Restore backup, look for $label. Restoring it replaces all game settings."
+            }
+            else { 'TPM could not safely save this game. Close TeknoParrotUI and try again.' }
     }
     return $result
 }
@@ -46903,7 +47130,8 @@ function Invoke-TpmBaselineApply {
 function Invoke-TpmBaselineBatch {
     param(
         [Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string[]]$ProfilePaths, [Parameter(Mandatory)][string]$GameProfilesDir,
-        [Parameter(Mandatory)]$Layout, [bool]$DryRun = $true, [hashtable]$Signatures = @{}, [hashtable]$BackupState = $null, [string]$StateRoot = ''
+        [Parameter(Mandatory)][AllowEmptyCollection()]$Layout, [bool]$DryRun = $true, [hashtable]$Signatures = @{}, [hashtable]$BackupState = $null, [string]$StateRoot = '',
+        [hashtable]$LearnedKeys = $null, [string]$LearnedPolicy = 'Keep'
     )
     $state = if ($null -ne $BackupState) { $BackupState } else { @{ Backup = $null } }
     $results = New-Object System.Collections.ArrayList
@@ -46919,7 +47147,7 @@ function Invoke-TpmBaselineBatch {
             [void]$results.Add([pscustomobject]@{ Path = $p; Code = [System.IO.Path]::GetFileNameWithoutExtension($p); Title = [System.IO.Path]::GetFileNameWithoutExtension($p); Status = 'Failed'; Added = 0; Kept = 0; NotInGame = 0; ApiChanged = $false; Backup = $state.Backup; Reason = $reason; ReasonCode = ''; Verified = $false; StillNeeds = @(); Signature = ''; Plan = $null; Own = 0; Skipped = 0 })
             continue
         }
-        [void]$results.Add((Invoke-TpmBaselineApply -UserProfilesDir $UserProfilesDir -ProfilePath $p -GameProfilesDir $GameProfilesDir -Layout $Layout -DryRun $DryRun -BackupState $state -ExpectedSignature ([string]$Signatures[$p]) -StateRoot $StateRoot))
+        [void]$results.Add((Invoke-TpmBaselineApply -UserProfilesDir $UserProfilesDir -ProfilePath $p -GameProfilesDir $GameProfilesDir -Layout $Layout -DryRun $DryRun -BackupState $state -ExpectedSignature ([string]$Signatures[$p]) -StateRoot $StateRoot -LearnedKeys $LearnedKeys -LearnedPolicy $LearnedPolicy))
     }
     $all = @($results)
     return [pscustomobject]@{
@@ -47023,6 +47251,11 @@ function Invoke-TpmLearnedArcadeScreen {
         foreach ($line in (Get-TpmBaselineSummaryLines -Baseline $Baseline -Cabinet $cabinet)) { Write-TpmText -Text $line -Indent 4 }
         Write-TpmText -Text 'For DirectInput buttons that do not send keys, set them in TeknoParrotUI. TPM keeps those game settings.' -Color DarkCyan
         Write-TpmText -Text 'TPM saves each change when you say yes. Back does not undo saved changes.' -Color DarkCyan
+        foreach ($admin in @('Test', 'Service')) {
+            if (-not (Get-TpmCabinetKey -State $cabinet -Control $admin)) {
+                Write-TpmText -Text "Still need to learn $admin. Press L to learn all, or C to pick this button." -Color Yellow
+            }
+        }
         $choice = Read-TpmChoice -Prompt '  L = learn all controls, C = change one control, K = keep this layout, B = back' -Choices @('L', 'C', 'K', 'B') -Default 'K'
         if ($choice -in @('K', 'B')) { return ($choice -eq 'K') }
         if ($choice -eq 'L') {
@@ -47151,6 +47384,100 @@ function Get-TpmBaselineBatchDetailBlocks {
     return $blocks.ToArray()
 }
 
+function Read-TpmSharedCabinetKeys {
+    param($Cabinet, [switch]$Change)
+    $controls = @('Test','Service','Coin1','P1ButtonStart','Coin2','P2ButtonStart')
+    $labels = @('Test','Service','Coin 1','Start 1','Coin 2','Start 2')
+    $defaults = @('F12','F1','5','1','6','2')
+    $keys = @{}
+    $used = @{}
+    $ask = $Change -or -not $Cabinet.SharedKeysConfirmed
+    for ($i = 0; $i -lt $controls.Count; $i++) {
+        $saved = Get-TpmCabinetKey -State $Cabinet -Control $controls[$i]
+        $key = ConvertTo-TpmRawKeyboardKey $saved
+        if (-not $key -or $used.ContainsKey($key)) { $ask = $true }
+        if ($key) { $used[$key] = $true; $defaults[$i] = $saved }
+        $keys[$controls[$i]] = @{ Key = $saved; Source = 'Cabinet' }
+    }
+    if (-not $ask) { return @{ Keys = $keys; Changed = $false } }
+    Write-TpmText -Text 'Your cabinet keys' -Color Cyan
+    Write-TpmText -Text 'These keys are shared by your games. Press Enter to keep the key shown.'
+    $used.Clear()
+    for ($i = 0; $i -lt $controls.Count; $i++) {
+        while ($true) {
+            $answer = Read-HostSafe -Prompt ('  {0} [{1}]' -f $labels[$i], $defaults[$i]) -Default $defaults[$i]
+            $key = ConvertTo-TpmRawKeyboardKey $answer
+            if (-not $key) { Write-TpmText -Text 'TPM does not know that key. Type a key name such as F12 or 5.' -Color Yellow; continue }
+            if ($used.ContainsKey($key)) { Write-TpmText -Text 'That key is already used above. Choose a different key.' -Color Yellow; continue }
+            $used[$key] = $true
+            $keys[$controls[$i]] = @{ Key = $answer; Source = 'Cabinet' }
+            break
+        }
+    }
+    return @{ Keys = $keys; Changed = $true }
+}
+
+function Show-TpmLearnedGamePreview {
+    param([string]$UserProfilesDir, [string]$GameProfilesDir, [string]$StateDir)
+    Write-TpmText -Text '1 = Keep my game settings (Enter)' -Indent 4
+    Write-TpmText -Text '2 = Fill empty controls' -Indent 4
+    Write-TpmText -Text '3 = Replace keyboard keys and fill empty controls' -Indent 4
+    Write-TpmText -Text '4 = Change my cabinet keys' -Indent 4
+    $choice = Read-TpmChoice -Prompt '  Choose 1, 2, 3 or 4' -Choices @('1', '2', '3', '4') -Default '1'
+    if ($choice -notin @('2', '3', '4')) { Write-TpmText -Text 'No game settings changed.' -Color DarkGray; return }
+    $stateRoot = Join-Path $StateDir 'Controls'
+    $cabinet = Read-TpmCabinetState -StateRoot $stateRoot
+    if ($cabinet.FileStatus -eq 'Unreadable') { Write-TpmText -Text 'TPM could not read your cabinet settings. Nothing changed.' -Color Yellow; return }
+    $shared = Read-TpmSharedCabinetKeys -Cabinet $cabinet -Change:($choice -eq '4')
+    if ($shared.Changed) {
+        if ((Read-TpmYesNo -Prompt '  Save your cabinet keys in TPM? (Y/N)' -Default 'N') -ne 'Y') { return }
+        try {
+            Set-TpmCabinetKeys -State $cabinet -Keys $shared.Keys
+            $cabinet.SharedKeysConfirmed = $true
+            Save-TpmCabinetState -State $cabinet -StateRoot $stateRoot
+        } catch { Write-TpmText -Text 'TPM could not save your cabinet keys. No game settings changed.' -Color Yellow; return }
+    }
+    if ($choice -eq '4') { Write-TpmText -Text 'Cabinet keys saved. No game settings changed.' -Color Green; return }
+    $keys = @{}
+    foreach ($control in (Get-TpmCabinetControlList -Players 4 -Buttons 8)) {
+        $key = Get-TpmCabinetKey -State $cabinet -Control $control.Control
+        $mapping = if ($control.Control -eq 'Service') { 'Service1' } else { $control.Control }
+        if ($key) { $keys[$mapping + '|None'] = $key }
+    }
+    $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Controller layout game list' -EnumerationErrorAction SilentlyContinue -EligibleOnly | Sort-Object BaseName)
+    if ($files.Count -eq 0) { Write-TpmText -Text 'No registered games were found.' -Color Yellow; return }
+    $argsForGames = @{ UserProfilesDir = $UserProfilesDir; GameProfilesDir = $GameProfilesDir; StateRoot = $stateRoot
+        ProfilePaths = @($files | ForEach-Object FullName); Layout = @(); LearnedKeys = $keys
+        LearnedPolicy = $(if ($choice -eq '2') { 'Fill' } else { 'Replace' }) }
+    $preview = Invoke-TpmBaselineBatch @argsForGames
+    Write-TpmText -Text 'Preview. No game settings have changed.' -Color Cyan
+    $signatures = @{}
+    $blocks = @(foreach ($result in $preview.Results) {
+        if ($result.Status -eq 'WouldChange') { $signatures[$result.Path] = $result.Signature }
+        $changes = @($result.StillNeeds | Where-Object { $_ -match ': (add|change) ' })
+        Write-TpmText -Text ('{0}: {1}' -f $result.Title, $(if ($changes.Count) { $changes -join ' ' } elseif ($result.Reason) { $result.Reason } else { 'No keys to change.' })) -Indent 2
+        @{ Heading = $result.Title; Lines = @(if ($result.StillNeeds.Count) { $result.StillNeeds } else { $result.Reason }) }
+    })
+    if (-not $signatures.Count) {
+        if ((Read-TpmChoice -Prompt '  D = details, B = back' -Choices @('D', 'B') -Default 'B') -eq 'D') { Show-TpmDetailBlocks -Blocks $blocks }
+        return
+    }
+    if ((Read-TpmYesNo -Prompt '  Save these game changes? (Y/N, D = details)' -Default 'N' -DetailsAction { Show-TpmDetailBlocks -Blocks $blocks }) -ne 'Y') {
+        Write-TpmText -Text 'No game settings changed.' -Color DarkGray
+        return
+    }
+    $argsForGames.ProfilePaths = @($argsForGames.ProfilePaths | Where-Object { $signatures.ContainsKey($_) })
+    $done = Invoke-TpmBaselineBatch @argsForGames -DryRun $false -Signatures $signatures
+    foreach ($result in $done.Results) {
+        if ($result.Status -eq 'Changed') { Write-TpmText -Text "$($result.Title): keys saved and checked." -Color Green }
+        else {
+            $reason = if ($result.Reason) { $result.Reason } else { 'The game no longer matches the preview.' }
+            Write-TpmText -Text "$($result.Title): keys not confirmed. $reason" -Color Yellow
+        }
+    }
+    [pscustomobject]@{ TpmBaselineResult = $true; GamesChanged = $done.Changed; GamesFailed = $done.Results.Count - $done.Changed }
+}
+
 # The screen for "set up games with my layout": one game, all games with one approval, or game by game.
 # Returns a result with the number of games set up and the number that failed when the player applied the layout.
 function Invoke-TpmBaselineScreen {
@@ -47159,7 +47486,7 @@ function Invoke-TpmBaselineScreen {
     Write-TpmText -Text 'Set up games with my controller layout' -Color Cyan
     $baseline = Read-TpmBaseline -StateDir $StateDir
     if ($null -ne $baseline -and $baseline.Preset -eq 'LearnedArcade') {
-        [void](Invoke-TpmLearnedArcadeScreen -StateDir $StateDir -Baseline $baseline)
+        if (-not (Invoke-TpmLearnedArcadeScreen -StateDir $StateDir -Baseline $baseline)) { return }
     }
     if ($null -eq $baseline) {
         Write-TpmText -Text 'You have not chosen a controller layout yet.' -Color DarkCyan
@@ -47167,7 +47494,7 @@ function Invoke-TpmBaselineScreen {
         if ($null -eq $baseline) { return }
     }
     if ($baseline.Preset -eq 'LearnedArcade') {
-        Write-Log 'Baseline: learned arcade layout selected; no game was changed.'
+        Show-TpmLearnedGamePreview -UserProfilesDir $UserProfilesDir -GameProfilesDir $GameProfilesDir -StateDir $StateDir
         return
     }
     foreach ($line in (Get-TpmControllerPowerReminder -Preset ([string]$baseline.Preset))) { Write-TpmText -Text $line -Color DarkCyan }
@@ -47293,7 +47620,7 @@ function Invoke-TpmAutoSyncLayoutStep {
         return $result
     }
     if ([string]$baseline.Preset -eq 'LearnedArcade') {
-        Write-TpmText -Text 'Your layout is the arcade layout you taught TeknoParrot Manager. Nothing is changed.' -Color DarkGray
+        Write-TpmText -Text 'TPM keeps your game settings in this run. Saving learned keys needs your approval.' -Color DarkGray
         Write-Log 'AutoSync controls: learned arcade layout selected; no game was changed.'
         return $result
     }
@@ -47828,8 +48155,10 @@ function Get-TpmControlDeviceClass {
 function Read-TpmCabinetState {
     param([string]$StateRoot = '')
     $file = Read-TpmControlStateFile -Path (Get-TpmControlStatePath -StateRoot $StateRoot).Cabinet
-    $state = [pscustomobject]@{ Version = 1; Devices = [pscustomobject]@{}; Players = 0; ButtonsPerPlayer = 0; EncodersWhenLearned = -1; EncoderFingerprints = $null; Keys = [pscustomobject]@{}; Trackball = [pscustomobject]@{}; FileStatus = $file.Status }
+    $state = [pscustomobject]@{ Version = 1; Devices = [pscustomobject]@{}; Players = 0; ButtonsPerPlayer = 0; EncodersWhenLearned = -1; EncoderFingerprints = $null; Keys = [pscustomobject]@{}; Trackball = [pscustomobject]@{}; SharedKeysConfirmed = $false; FileStatus = $file.Status }
     if ($file.Status -eq 'Ok') {
+        $confirmed = $file.Data.PSObject.Properties['SharedKeysConfirmed']
+        $state.SharedKeysConfirmed = $null -ne $confirmed -and $confirmed.Value -is [bool] -and $confirmed.Value
         foreach ($name in @('Devices', 'Keys', 'Trackball')) {
             $property = $file.Data.PSObject.Properties[$name]
             if ($property -and $property.Value -is [System.Management.Automation.PSCustomObject]) { $state.$name = $property.Value }
@@ -47851,6 +48180,9 @@ function Read-TpmCabinetState {
 function Save-TpmCabinetState {
     param([Parameter(Mandatory)]$State, [string]$StateRoot = '')
     $data = [pscustomobject]@{ Version = 1; Devices = $State.Devices; Players = [int]$State.Players; ButtonsPerPlayer = [int]$State.ButtonsPerPlayer; EncodersWhenLearned = [int]$State.EncodersWhenLearned; EncoderFingerprints = $State.EncoderFingerprints; Keys = $State.Keys; Trackball = $(if ($null -ne $State.PSObject.Properties['Trackball']) { $State.Trackball } else { [pscustomobject]@{} }) }
+    if ($State.PSObject.Properties['SharedKeysConfirmed'] -and $State.SharedKeysConfirmed) {
+        Add-Member -InputObject $data -NotePropertyName SharedKeysConfirmed -NotePropertyValue $true
+    }
     Save-TpmControlStateFile -Path (Get-TpmControlStatePath -StateRoot $StateRoot).Cabinet -Data $data
 }
 
@@ -68823,6 +69155,10 @@ $hasAnyAction = [bool](& $testAnyAction)
 $notesPath = Join-Path $script:TpmOwnedLayout.Reports "TeknoParrot-Manager-game-notes.txt"
 $gameNotesWritten = $false
 if (-not $dryRunActive) { $gameNotesWritten = Write-TpmGameNotesReport -SetupNotes $setupNotes -NotesPath $notesPath -Quiet }
+if ($compatWarnings.StartupFilesLine) {
+    Write-TpmText -Text $compatWarnings.StartupFilesLine -Color Green -Indent 2 -BlankBefore
+    Write-Log $compatWarnings.StartupFilesLine
+}
 if ($hasAnyAction) {
     Write-Host ""
     Write-Host "============================================" -ForegroundColor Yellow

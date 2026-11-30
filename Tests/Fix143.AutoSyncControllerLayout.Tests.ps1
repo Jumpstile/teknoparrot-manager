@@ -134,7 +134,7 @@ Describe 'Learning arcade keys during registration' {
         Set-TpmCabinetKeys -State $cabinet -Keys @{ Coin1 = @{ Key = '5'; Source = 'Saved' } }
         Save-TpmCabinetState -StateRoot $root -State $cabinet
         $script:arcadeAnswers = [System.Collections.Queue]::new()
-        foreach ($answer in @('5', 'C', 'K', 'C', 'K')) { $script:arcadeAnswers.Enqueue($answer) }
+        foreach ($answer in @('5', 'C', 'K', '1', 'C', 'K', '1')) { $script:arcadeAnswers.Enqueue($answer) }
         Mock Read-TpmChoice { $script:arcadeAnswers.Dequeue() }
         Mock Read-TpmNumberedListChoice {
             $Rows -join "`n" | Should -Match '(?si)Player 2 Coin:.*Player 2 button 8:.*Menu or admin button:.*Trackball left and right.*Trackball up and down'
