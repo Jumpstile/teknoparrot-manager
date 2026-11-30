@@ -716,8 +716,9 @@ function Invoke-TpmOwnedMigration {
         ('Source root: `{0}`' -f $ScriptRoot)
         ('Destination root: `{0}`' -f $Layout.Root)
         ''
-        'Only TeknoParrot Manager-owned state is listed below.'
-        'Games, ROM ZIP source folders, TeknoParrot installation files, LaunchBox data, other frontend data, and unrelated user files are not moved.'
+        'Only TeknoParrot Manager files and folders are moved, with one exception.'
+        'Everything inside the old SupportPackages folder is moved with it, even a file you added yourself.'
+        'Games, ROM ZIP source folders, TeknoParrot installation files, LaunchBox data and other frontend data are not moved.'
         ''
         '## Planned moves by category'
     )
@@ -2314,6 +2315,7 @@ function New-TpmWorkflowStatusContext {
         UserAction       = 'Nothing needed from you'
         Completed        = @()
         Failure          = $null
+        AcknowledgedFailure = $null
         TransactionPresentation = $null
         TransactionPresentationRequired = $false
         FooterBounds     = $null
@@ -2429,9 +2431,12 @@ function Publish-TpmWorkflowStatusEvent {
     }
     Apply-TpmWorkflowStatusEvent -Context $Context -StatusEvent $statusEvent
     $statusEvent.StateAfter = $Context.State
-    if ($EventKind -in @('WorkflowCompleted','WorkflowAborted')) {
+    # A support package diagnoses the last product workflow, so a support workflow never replaces it here or in the saved record.
+    if ($EventKind -in @('WorkflowCompleted','WorkflowAborted') -and [string]$Context.WorkflowKey -ne 'SupportPackage') {
         $script:LatestTpmWorkflowResult = Get-TpmWorkflowStatusSnapshot -Context $Context
-        if ([string]$Context.WorkflowKey -ne 'SupportPackage') { Save-TpmLastWorkflowRecord -Snapshot $script:LatestTpmWorkflowResult }
+        # The player acknowledged the failure before the workflow stopped, so the live context no longer holds it; the kept result does.
+        if ($EventKind -eq 'WorkflowAborted' -and $null -eq $script:LatestTpmWorkflowResult.Failure) { $script:LatestTpmWorkflowResult.Failure = $Context.AcknowledgedFailure }
+        Save-TpmLastWorkflowRecord -Snapshot $script:LatestTpmWorkflowResult
     }
     if ($Context.EventSink) { [void](& $Context.EventSink $statusEvent) }
     Write-Log ("Workflow event: {0} workflow={1} step={2} state={3} summary={4}" -f $EventKind, $Context.WorkflowKey, $statusEvent.StepId, $statusEvent.StateAfter, $statusEvent.Summary)
@@ -2713,7 +2718,7 @@ function Apply-TpmWorkflowStatusEvent {
         }
         'StepStarted' {
             if ($Context.Lifecycle -notin @('Running','WaitingForUser') -or $Context.ActiveStepId) { throw 'Workflow cannot start a step from its current state.' }
-            $Context.Lifecycle = 'Running'; $Context.State = 'Working'; $Context.ActiveStepId = $StatusEvent.StepId; $Context.ActiveStepNumber = $StatusEvent.StepNumber; $Context.Attempt = $StatusEvent.Attempt; $Context.Activity = $StatusEvent.Activity; $Context.UserAction = 'Nothing needed from you'
+            $Context.Lifecycle = 'Running'; $Context.State = 'Working'; $Context.ActiveStepId = $StatusEvent.StepId; $Context.ActiveStepNumber = $StatusEvent.StepNumber; $Context.Attempt = $StatusEvent.Attempt; $Context.Activity = $StatusEvent.Activity; $Context.UserAction = 'Nothing needed from you'; $Context.AcknowledgedFailure = $null
         }
         'ActivityUpdated' { if ($Context.Lifecycle -notin @('Running','WaitingForUser')) { throw 'Workflow activity cannot update from its current state.' }; $Context.Activity = $StatusEvent.Activity }
         'WaitingStarted' { if ($Context.Failure) { throw 'Workflow cannot wait while a failure is awaiting acknowledgment.' }; if ($Context.Lifecycle -notin @('Running','Created')) { throw 'Workflow cannot enter waiting state from its current state.' }; $Context.Lifecycle = 'WaitingForUser'; $Context.State = 'Waiting for you'; $Context.UserAction = $StatusEvent.UserAction }
@@ -2727,8 +2732,8 @@ function Apply-TpmWorkflowStatusEvent {
             $Context.State = 'Skipped'; $Context.Completed = @(@($Context.Completed) + [pscustomobject]@{ Summary = $StatusEvent.Summary; Outcome = 'Skipped' } | Select-Object -Last 3); $Context.ActiveStepId = $null; $Context.ActiveStepNumber = $null; $Context.NextStep = $StatusEvent.NextStep
         }
         'FailureRaised' { $Context.Lifecycle = 'NeedsAttention'; $Context.State = 'Needs attention'; $Context.Failure = [pscustomobject]@{ FailureId = $StatusEvent.FailureId; Message = $StatusEvent.Summary; DataSafety = $StatusEvent.DataSafety; RecoveryActions = @($StatusEvent.RecoveryActions) } }
-        'FailureAcknowledged' { if (-not $Context.Failure -or $Context.Failure.FailureId -ne $StatusEvent.FailureId) { throw 'Workflow failure acknowledgment does not match the active failure.' }; $Context.Failure = $null; $Context.Lifecycle = 'Running'; $Context.State = 'Working' }
-        'RetryStarted' { $Context.Lifecycle = 'Running'; $Context.State = 'Working'; $Context.Attempt = $StatusEvent.Attempt; $Context.Activity = $StatusEvent.Activity }
+        'FailureAcknowledged' { if (-not $Context.Failure -or $Context.Failure.FailureId -ne $StatusEvent.FailureId) { throw 'Workflow failure acknowledgment does not match the active failure.' }; $Context.AcknowledgedFailure = $Context.Failure; $Context.Failure = $null; $Context.Lifecycle = 'Running'; $Context.State = 'Working' }
+        'RetryStarted' { $Context.Lifecycle = 'Running'; $Context.State = 'Working'; $Context.Attempt = $StatusEvent.Attempt; $Context.Activity = $StatusEvent.Activity; $Context.AcknowledgedFailure = $null }
         'WorkflowCompleted' { if ($Context.Failure) { throw 'Workflow cannot complete while a failure is awaiting acknowledgment.' }; $Context.Lifecycle = 'Finished'; $Context.State = 'Finished'; $Context.ActiveStepId = $null; $Context.ActiveStepNumber = $null; $Context.Activity = $null; $Context.NextStep = $null }
         'WorkflowAborted' { $Context.Lifecycle = 'Aborted'; $Context.State = 'Skipped'; $Context.ActiveStepId = $null; $Context.ActiveStepNumber = $null }
         'WorkflowClosed' { if ($Context.Failure) { throw 'Workflow cannot close while a failure is awaiting acknowledgment.' }; $Context.Lifecycle = 'Closed'; $Context.Closed = $true }
@@ -4341,7 +4346,7 @@ function Get-TpmSupportWindowsEventText {
 function Get-TpmSupportOutsideGamesText {
     param([object[]]$Games = @())
     $lines = New-Object System.Collections.Generic.List[string]
-    [void]$lines.Add('Games with folders outside the Games folder')
+    [void]$lines.Add('Games with folders TPM did not look inside')
     [void]$lines.Add('TPM did not collect log files for these games. Nothing was copied from inside their folders. User names and network names are removed from paths.')
     foreach ($game in @($Games | Select-Object -First 200)) {
         [void]$lines.Add('')
@@ -4360,6 +4365,7 @@ function Get-TpmSupportOutsideGamesText {
         [void]$lines.Add('  Registration: registered (a TeknoParrot profile for this game was found)')
         [void]$lines.Add('  Controls: ' + (Redact-TpmSupportText -Text ([string]$game.Controls)).Text)
         [void]$lines.Add('  Game folder: ' + $(if ($folder) { (Redact-TpmSupportText -Text $folder).Text } else { 'not available' }))
+        if ($game.NotSafe) { [void]$lines.Add('  Note: this folder is inside the Games folder, but TPM could not read it safely (it may be a link, or not reachable).') }
     }
     if (@($Games).Count -gt 200) { [void]$lines.Add(''); [void]$lines.Add(('{0} more games are not listed here.' -f (@($Games).Count - 200))) }
     return (($lines -join "`r`n") + "`r`n")
@@ -4742,7 +4748,8 @@ function New-TpmSupportPackage {
                         continue
                     }
                     $gameRoot = [System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath($gamePath))
-                    if ([string]::IsNullOrWhiteSpace($ApprovedGamesRoot) -or -not (Test-PathInside -child $gameRoot -parent $ApprovedGamesRoot) -or -not (Test-TpmNoReparsePath -Path $gameRoot)) {
+                    $insideGamesRoot = (-not [string]::IsNullOrWhiteSpace($ApprovedGamesRoot)) -and (Test-PathInside -child $gameRoot -parent $ApprovedGamesRoot)
+                    if (-not $insideGamesRoot -or -not (Test-TpmNoReparsePath -Path $gameRoot)) {
                         $rowDisposition = 'INTENTIONALLY_OMITTED'
                         $rowReason = 'Game folder was not inside the approved, non-reparse games root.'
                         $controlsText = 'not available'
@@ -4752,7 +4759,7 @@ function New-TpmSupportPackage {
                             $controlsText = '{0} of {1} controls have a button set' -f $bound, $buttons.Count
                             if ($ledgerProjection.CodeStates.ContainsKey($profileFile.BaseName)) { $controlsText += '; TPM controls record: ' + $ledgerProjection.CodeStates[$profileFile.BaseName] }
                         } catch { $controlsText = 'not available' }
-                        [void]$outsideGames.Add([pscustomobject]@{ Code = $code; Label = $game.Label; GamePath = $gamePath; Controls = $controlsText })
+                        [void]$outsideGames.Add([pscustomobject]@{ Code = $code; Label = $game.Label; GamePath = $gamePath; Controls = $controlsText; NotSafe = $insideGamesRoot })
                         Add-TpmSupportRecord -Records $records -Source $game.Source -Status IntentionallyExcluded -Detail 'Game folder was not inside the approved, non-reparse games root.'
                         continue
                     }
@@ -4894,7 +4901,13 @@ function New-TpmSupportPackage {
         $registeredGameCount = if ($inventoryNote -eq '') { [int]$inventoryDoc.Discovered } else { -1 }
         if ($registeredGameCount -ge 0) {
             $registeredText = if ($registeredGameCount -eq 1) { '1 registered game' } else { '{0} registered games' -f $registeredGameCount }
-            [void]$evidenceLines.Add($(if ($outsideGames.Count -eq 0) { '{0}; none have game folders outside the Games folder.' -f $registeredText } elseif ($outsideGames.Count -eq 1) { '{0}; 1 has a game folder outside the Games folder, so its log files were not collected, but its registration details are included.' -f $registeredText } else { '{0}; {1} have game folders outside the Games folder, so their log files were not collected, but their registration details are included.' -f $registeredText, $outsideGames.Count }))
+            # A game counts as checked only when its game folder was compared with the Games folder. The rest (past the collection limit, an unreadable profile, a folder TPM could not read safely) is said, not guessed.
+            $outsideCount = @($outsideGames | Where-Object { -not $_.NotSafe }).Count
+            $noGamePathCount = @($inventoryRows | Where-Object { $_.ProfileFile -and $_.Disposition -eq 'NOT_PRESENT' }).Count
+            $notCheckedCount = $registeredGameCount - $collectedGames - $outsideCount - $noGamePathCount
+            $outsideLine = if ($outsideCount -eq 0) { $(if ($notCheckedCount -gt 0) { '{0}; none of the games that could be checked have game folders outside the Games folder.' } else { '{0}; none have game folders outside the Games folder.' }) -f $registeredText } elseif ($outsideCount -eq 1) { '{0}; 1 has a game folder outside the Games folder, so its log files were not collected, but its registration details are included.' -f $registeredText } else { '{0}; {1} have game folders outside the Games folder, so their log files were not collected, but their registration details are included.' -f $registeredText, $outsideCount }
+            if ($notCheckedCount -gt 0) { $outsideLine += ' {0} could not be checked (see metadata\profile-inventory.json).' -f $notCheckedCount }
+            [void]$evidenceLines.Add($outsideLine)
         }
         [void]$evidenceLines.Add('Product and workflow outcomes are reported only by the registration ledger and workflow-result.json; support collection failures never change them.')
         if ($partialReasons.Count -gt 0 -or @($records | Where-Object Status -eq 'CollectionFailed').Count -gt 0) { [void]$evidenceLines.Add('PARTIAL PACKAGE: some evidence could not be collected. See the records above and the lines below.') }
@@ -4906,6 +4919,13 @@ function New-TpmSupportPackage {
         $teknoHash = if ($teknoFact -and $teknoFact['ExeSha256']) { $teknoFact['ExeSha256'] } else { 'not available' }
         $manifest = Get-TpmSupportManifestText -Records $records -Errors $errors -GameCodes @($gameCodes) -AffectedGameSummary $AffectedGameSummary -RunId $runId -LatestWorkflowResult $latestWorkflowResult -SupportWorkflowSnapshot $supportWorkflowSnapshot -ActionItemsPath $actionItemsPath -ManagerLogPath $managerLogPath -EvidenceLines $evidenceLines.ToArray() -SystemFactLines $systemFactLines -RegisteredGameCount $registeredGameCount -TeknoParrotVersion $teknoVersion -TeknoParrotExeSha256 $teknoHash
         [System.IO.File]::WriteAllText((Join-Path $stage 'MANIFEST.txt'), $manifest, (New-Object System.Text.UTF8Encoding($false)))
+        # What the README says about the TPM logs follows what was really collected, not the previous log alone.
+        $currentLogIncluded = @($records | Where-Object { $_.Source -eq 'TPM:TeknoParrot-Manager.log' -and $_.Status -eq 'Collected' }).Count -gt 0
+        $previousLogRecord = @($records | Where-Object { $_.Source -eq 'TPM:TeknoParrot-Manager.previous.log' } | Select-Object -First 1)
+        $previousLogStatus = if ($previousLogRecord.Count -gt 0) { [string]$previousLogRecord[0].Status } else { '' }
+        $logCoverage = if ($previousLogStatus -eq 'Collected' -and $currentLogIncluded) { 'This package includes both (tpm-01 is the current log and the previous log is the last tpm file), so the last runs are covered.' }
+            elseif ($previousLogStatus -eq 'NotPresent' -and $currentLogIncluded) { 'No previous log existed yet, so this package includes only the current log (tpm-01).' }
+            else { '{0} {1}' -f $(if ($currentLogIncluded) { 'The current log is included (tpm-01).' } else { 'The current log is not included: it was missing or could not be read safely.' }), $(if ($previousLogStatus -eq 'Collected') { 'The previous log is included (it is the last tpm file).' } elseif ($previousLogStatus -eq 'NotPresent') { 'No previous log existed yet.' } else { 'The previous log is not included: it could not be read safely.' }) }
         $readme = @(
             'TPM Support Package'
             ('TeknoParrot version TPM found: ' + $teknoVersion)
@@ -4913,7 +4933,7 @@ function New-TpmSupportPackage {
             ''
             'diagnostics\'
             'Contains the log files TPM, TeknoParrot and your games wrote, as text only, and the TeknoParrotUI intake file if you saved one. windows-events.txt is a short list of recent Windows error messages that name TeknoParrot, TPM or one of your games.'
-            $(if (@($records | Where-Object { $_.Source -eq 'TPM:TeknoParrot-Manager.previous.log' -and $_.Status -eq 'Collected' }).Count -gt 0) { 'The TPM log is kept under 5 MB. When it grows past that, TPM starts a new log and keeps the old one as TeknoParrot-Manager.previous.log. This package includes both (tpm-01 is the current log and the previous log is the last tpm file), so the last runs are covered. A very large log is cut to its newest 5 MB.' } else { 'The TPM log is kept under 5 MB. When it grows past that, TPM starts a new log and keeps the old one as TeknoParrot-Manager.previous.log. No previous log existed yet, so this package includes only the current log (tpm-01). A very large log is cut to its newest 5 MB.' })
+            ('The TPM log is kept under 5 MB. When it grows past that, TPM starts a new log and keeps the old one as TeknoParrot-Manager.previous.log. ' + $logCoverage + ' A very large log is cut to its newest 5 MB.')
             'Current evidence was captured or generated by this TPM run. Ambient evidence was supplied or discovered without current-run provenance.'
             'Each TPM report is labeled Current or Stale. A report is Stale only if it is older than the time TPM was started AND older than the latest TPM log. A report TPM wrote during this run stays Current. Rerun the affected workflow before sending the package if a report is Stale.'
             'The TeknoParrotUI intake file must be saved as TeknoParrot-Manager-TeknoParrotUI-Troubleshooting.txt in the Reports folder inside the TeknoParrotManager folder.'
@@ -5939,8 +5959,13 @@ function Update-TpmProfileToOwnGameFolder {
         $ledgerMapping = Start-TpmRegistrationMapping -Folder $FolderName -Code $code -Match 'profile-repoint' -IntendedPath $newExe -TemplatePath '' -DryRun $DryRun
         $gp.InnerText = $newExe
         $gp2 = $doc.GameProfile.SelectSingleNode('GamePath2')
-        if ($null -ne $gp2 -and -not [string]::IsNullOrWhiteSpace($gp2.InnerText) -and (Test-TpmPathInOtherGameFolder -Path $gp2.InnerText.Trim() -InstallFolder $InstallBase -DatEntry $entry -DatIndex $DatIndex)) { $gp2.InnerText = '' }
+        $oldPath2 = ''
+        if ($null -ne $gp2 -and -not [string]::IsNullOrWhiteSpace($gp2.InnerText) -and (Test-TpmPathInOtherGameFolder -Path $gp2.InnerText.Trim() -InstallFolder $InstallBase -DatEntry $entry -DatIndex $DatIndex)) { $oldPath2 = $gp2.InnerText.Trim(); $gp2.InnerText = '' }
         [void](Set-SecondaryExecutablePath $doc $newExe -ProfileCode $code)
+        # A second game file that was cleared and is still empty (no matching file in the new folder) must not pass silently: the game may not start.
+        $twoNode = $doc.GameProfile.SelectSingleNode('HasTwoExecutables')
+        $gp2After = $doc.GameProfile.SelectSingleNode('GamePath2')
+        $secondFileMissing = ($oldPath2 -ne '') -and ($null -ne $twoNode -and $twoNode.InnerText.Trim() -eq 'true') -and ($null -eq $gp2After -or [string]::IsNullOrWhiteSpace($gp2After.InnerText))
         if (-not $DryRun) { [void](Confirm-TpmRegistrationSafetyBackup -State $BackupState -UserProfilesDir $UserProfilesDir) }
         if (-not $DryRun) { $preWriteState = Get-TpmProfileWriteFingerprint -Path $profilePath }
         $writeAttempted = -not $DryRun
@@ -5954,8 +5979,9 @@ function Update-TpmProfileToOwnGameFolder {
         $GamePathIndex[$newExe] = $code
         # What the result screen says: the plain game name, and the old and new paths and the saved copy for Details.
         $backupRoot = if ($DryRun) { '' } else { [string](Get-TpmTransactionField -Object $BackupState['Backup'] -Name 'RootPath') }
-        [void]$RegistrationState.Repointed.Add([pscustomobject]@{ Code = $code; Game = $gameName; OldPath = $oldPath; NewPath = $newExe; BackupPath = $backupRoot })
+        [void]$RegistrationState.Repointed.Add([pscustomobject]@{ Code = $code; Game = $gameName; OldPath = $oldPath; NewPath = $newExe; BackupPath = $backupRoot; SecondFileMissing = $secondFileMissing })
         Write-Log ("Profile {0} pointed at {1} (another game's folder); now points at {2}." -f $code, $oldPath, $newExe)
+        if ($secondFileMissing) { Write-Log ("Profile {0}: its second game file ({1}) was in another game's folder and was cleared; no matching file was found in {2}." -f $code, $oldPath2, $folderFull) }
     } catch {
         $saveFailure = Resolve-TpmRegistrationSaveFailure -WriteAttempted $writeAttempted -PreState $preWriteState -Message $_.Exception.Message
         Complete-TpmRegistrationMapping -MappingId $ledgerMapping -Outcome FAILED -WriteAttempted $saveFailure.WriteAttempted -Reason $saveFailure.Reason
@@ -9371,7 +9397,8 @@ function Invoke-TpmCps3SupplementaryInstall {
         Write-TpmCompactExtractionProgress -Phase Checking -Label 'CPS3 file check' -Current $installable.Count -Total $installable.Count -StartedAt $started -Complete
         if ($needs.Count -eq 0) {
             $leftAsIs = ($lists.Conflicts.Count + $lists.PreservedExisting.Count) -gt 0
-            return (& $finish 'NO_OP' 'NO_CHANGES_NEEDED' $(if ($leftAsIs) { 'The CPS3 files that differ were left as they are. Nothing was changed.' } else { 'Nothing needed to be copied. Nothing was changed.' }))
+            if ($lists.Blocked.Count -gt 0) { try { Write-Log ('CPS3 supplementary: existing target(s) could not be checked: {0}' -f ($lists.Blocked -join ', ')) } catch { } }
+            return (& $finish 'NO_OP' 'NO_CHANGES_NEEDED' $(if ($lists.Blocked.Count -gt 0) { 'Some CPS3 files already in the TeknoCPS folder could not be checked, so they were left alone. Close TeknoParrot and any game, then try again. The log has the names. Nothing was changed.' } elseif ($leftAsIs) { 'The CPS3 files that differ were left as they are. Nothing was changed.' } else { 'Nothing needed to be copied. Nothing was changed.' }))
         }
 
         # 2. Inventory the WHOLE source before any destination write.
@@ -60958,6 +60985,10 @@ function Get-TpmRegistrationRecap {
     if ($repointUnsure.Count -eq 1) { [void]$needs.Add(('Could not confirm that {0} was pointed at its own folder. Open its settings in TeknoParrotUI and check its game path. A saved copy of your profiles was made first. The log has the reason.' -f (Get-TpmGameTitle $repointUnsure[0]))) }
     elseif ($repointUnsure.Count -gt 1) { [void]$needs.Add(('Could not confirm that {0} were pointed at their own folders: {1}. Open their settings in TeknoParrotUI and check their game paths. A saved copy of your profiles was made first. The log has the reason.' -f (Format-TpmGameCount -Count $repointUnsure.Count), (Format-TpmNameList -Names $repointUnsure -Limit 3))) }
     $listedBelow = $needs.Count
+    # A second game file that pointed into another game's folder and has no match in the new one: the game may not start, so say so. It is not in the ACTION REQUIRED list, so it comes after the count above.
+    $secondMissing = @(@($Repointed | Where-Object { $_.SecondFileMissing }) | ForEach-Object { [string]$_.Game })
+    if ($secondMissing.Count -eq 1) { [void]$needs.Add(('{0} needs a second game file, but none was found in its new folder, so that setting {1} cleared. Open its settings in TeknoParrotUI and choose the second game file. The log has the old one.' -f (Get-TpmGameTitle $secondMissing[0]), $(if ($Preview) { 'would be' } else { 'was' }))) }
+    elseif ($secondMissing.Count -gt 1) { [void]$needs.Add(('{0} need a second game file, but none was found in their new folders, so those settings {1} cleared: {2}. Open their settings in TeknoParrotUI and choose the second game file for each. The log has the old ones.' -f (Format-TpmGameCount -Count $secondMissing.Count), $(if ($Preview) { 'would be' } else { 'were' }), (Format-TpmNameList -Names $secondMissing -Limit 3))) }
     if ($ControlsLayoutFailed -gt 0) { [void]$needs.Add(('{0} could not be set up with your controller layout. They were left as they were. The log has the reason.' -f (Format-TpmGameCount -Count $ControlsLayoutFailed))) }
     if ($ControlsStatusFailed) { [void]$needs.Add('The controls status file could not be saved. The log has the reason.') }
 

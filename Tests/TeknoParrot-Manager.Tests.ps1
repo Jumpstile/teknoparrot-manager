@@ -19334,6 +19334,24 @@ Describe 'TPM-owned layout and legacy migration' {
         Test-Path -LiteralPath $report.FullName -PathType Leaf | Should -BeTrue
         Test-Path -LiteralPath (Join-Path $scriptRoot 'TeknoParrot-Manager.log') -PathType Leaf | Should -BeFalse
     }
+    It 'tells the player in the saved report that everything inside SupportPackages moves, even a file they added' {
+        # Who gets hurt: a player who keeps their own file in SupportPackages was told unrelated user files are not moved, and the file was moved.
+        $root = Join-Path $TestDrive 'migration-report-user-file'
+        $scriptRoot = Join-Path $root 'program'
+        $tpRoot = Join-Path $root 'TeknoParrot'
+        New-Item -ItemType Directory -Path (Join-Path $scriptRoot 'SupportPackages'),$tpRoot -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $scriptRoot 'SupportPackages\my-notes.txt') -Value 'mine' -Encoding utf8
+        $layout = Initialize-TpmOwnedLayout -Layout (Get-TpmOwnedLayout -TeknoParrotRoot $tpRoot)
+
+        Mock Read-TpmYesNo { 'Y' }
+        $result = Invoke-TpmOwnedMigration -ScriptRoot $scriptRoot -Layout $layout
+
+        $result.Outcome | Should -Be 'SUCCEEDED'
+        Test-Path -LiteralPath (Join-Path $layout.SupportPackages 'my-notes.txt') -PathType Leaf | Should -BeTrue
+        $report = [IO.File]::ReadAllText((Get-ChildItem -LiteralPath $layout.Reports -Filter 'TPM-migration-*.md' -File | Select-Object -First 1).FullName)
+        $report | Should -Match ([regex]::Escape('Everything inside the old SupportPackages folder is moved with it, even a file you added yourself.'))
+        $report | Should -Not -Match ([regex]::Escape('unrelated user files are not moved'))
+    }
     It 'reports compact progress for verified owned-state backup and migration' {
         $root = Join-Path $TestDrive 'migration-progress'
         $scriptRoot = Join-Path $root 'program'

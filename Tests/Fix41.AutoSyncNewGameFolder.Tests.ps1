@@ -596,6 +596,65 @@ Describe 'Issue 441: a profile that points at another game folder does not make 
         (@($recap.DetailBlocks | ForEach-Object { $_.Lines }) -join "`n") | Should -Match ([regex]::Escape($baseExe + ', now ' + $addOnExe))
     }
 
+    It 'Register Games says so when the pointed profile loses a second game file that is not in its own folder' {
+        # Mutation: drop SecondFileMissing from the Repointed record or its recap line -> a two-program game stops starting after the repoint and the result screen says all is well.
+        $fx = New-Fix41Fixture
+        $base = 'Delta Bride (2009)(JPN)[Board A][TP]'
+        $addOn = 'Delta Bride - Additional Gain (2011)(JPN)[Board B][TP]'
+        $dat = @{
+            (Get-NormalizedGameKey $base) = [pscustomobject]@{ ProfileCode = 'DELTABRIDE'; OriginalName = $base; Executable = 'game.exe' }
+            (Get-NormalizedGameKey $addOn) = [pscustomobject]@{ ProfileCode = 'DELTAADDON'; OriginalName = $addOn; Executable = 'game.exe' }
+        }
+        $templates = Join-Path $fx.Root 'GameProfiles'
+        [void][IO.Directory]::CreateDirectory($templates)
+        $utf8 = New-Object Text.UTF8Encoding($false)
+        foreach ($code in @('DELTABRIDE', 'DELTAADDON')) {
+            [IO.File]::WriteAllText((Join-Path $templates ($code + '.xml')), '<GameProfile><ExecutableName>game.exe</ExecutableName><GamePath /></GameProfile>', $utf8)
+        }
+        $profileIndex = @{ 'game.exe' = @(
+            [pscustomobject]@{ Code = 'DELTABRIDE'; TemplatePath = (Join-Path $templates 'DELTABRIDE.xml'); ExeName = 'game.exe' },
+            [pscustomobject]@{ Code = 'DELTAADDON'; TemplatePath = (Join-Path $templates 'DELTAADDON.xml'); ExeName = 'game.exe' }) }
+        [void](New-Fix41GameZip -Fixture $fx -Name $base)
+        (Invoke-Fix41AutoSync -Fixture $fx -DatIndex $dat).Synced | Should -Be 1
+        $baseFolder = Join-Path $fx.Games $base
+        $baseExe = Join-Path $baseFolder 'game.exe'
+        $baseCompanion = Join-Path $baseFolder 'amdaemon.exe'
+        [IO.File]::WriteAllText($baseCompanion, 'companion of the original game', $utf8)
+        # Both profiles need a second program and both point at the original game's two files (TeknoParrot's own UI did that for the add-on).
+        $twoFiles = '<HasTwoExecutables>true</HasTwoExecutables><ExecutableName>game.exe</ExecutableName><ExecutableName2>amdaemon.exe</ExecutableName2><GamePath>' + $baseExe + '</GamePath><GamePath2>' + $baseCompanion + '</GamePath2>'
+        foreach ($code in @('DELTABRIDE', 'DELTAADDON')) {
+            [IO.File]::WriteAllText((Join-Path $fx.Profiles ($code + '.xml')), ('<GameProfile>' + $twoFiles + '</GameProfile>'), $utf8)
+        }
+        [void](New-Fix41GameZip -Fixture $fx -Name $addOn)
+        (Invoke-Fix41AutoSync -Fixture $fx -DatIndex $dat).Synced | Should -Be 1
+        $addOnExe = Join-Path (Join-Path $fx.Games $addOn) 'game.exe'
+
+        $result = Register-Games -userProfilesDir $fx.Profiles -installFolder $fx.Games -profileIndex $profileIndex -gameProfilesDir $templates `
+            -datIndex $dat -profileSet $null -DryRun $false -tpRootDir '' -subFolderMap @{}
+
+        $saved = [xml][IO.File]::ReadAllText((Join-Path $fx.Profiles 'DELTAADDON.xml'))
+        $saved.GameProfile.GamePath | Should -BeExactly $addOnExe -Because ($result | Out-String)
+        [string]$saved.GameProfile.GamePath2 | Should -BeExactly ''
+        $repointed = @($result.TechnicalDetails.MutationRecords.Repointed)
+        $repointed.Count | Should -Be 1
+        $repointed[0].SecondFileMissing | Should -BeTrue
+        $recap = Get-TpmRegistrationRecap -NewlyRegistered 0 -Repointed $repointed
+        $recap.Status | Should -BeExactly 'Attention'
+        $recap.Needs | Should -Contain 'Delta Bride - Additional Gain needs a second game file, but none was found in its new folder, so that setting was cleared. Open its settings in TeknoParrotUI and choose the second game file. The log has the old one.'
+    }
+
+    It 'words the missing second game file for one game, a preview and several games, and says nothing when it was found' {
+        $missing = [pscustomobject]@{ Code = 'A'; Game = 'Delta Bride - Additional Gain'; OldPath = 'old'; NewPath = 'new'; BackupPath = ''; SecondFileMissing = $true }
+        $found = [pscustomobject]@{ Code = 'B'; Game = 'Other Game'; OldPath = 'old'; NewPath = 'new'; BackupPath = ''; SecondFileMissing = $false }
+        $one = Get-TpmRegistrationRecap -Repointed @($missing, $found)
+        $one.Needs | Should -HaveCount 1
+        $one.Needs[0] | Should -Match '^Delta Bride - Additional Gain needs a second game file, but none was found in its new folder, so that setting was cleared\. '
+        (Get-TpmRegistrationRecap -Preview $true -Repointed @($missing)).Needs[0] | Should -Match 'so that setting would be cleared\. '
+        $many = @(1..4 | ForEach-Object { [pscustomobject]@{ Code = "C$_"; Game = "Game $_"; OldPath = 'old'; NewPath = 'new'; BackupPath = ''; SecondFileMissing = $true } })
+        (Get-TpmRegistrationRecap -Repointed $many).Needs[0] | Should -Match '^4 games need a second game file, but none was found in their new folders, so those settings were cleared: '
+        (Get-TpmRegistrationRecap -Repointed @($found)).Status | Should -BeExactly 'Ok'
+    }
+
     It 'tells the user in one plain sentence which games were pointed at their own folder, and what to do when that was not verified' {
         # Mutation: drop the Repointed/RepointFailed text from Get-TpmRegistrationRecap, or say "nothing was changed" for a write that could not be proven undone.
         $moved = [pscustomobject]@{ Code = 'A'; Game = 'Delta Bride - Additional Gain'; OldPath = 'C:\G\Delta Bride\game.exe'; NewPath = 'C:\G\Delta Bride - Additional Gain\game.exe'; BackupPath = 'C:\Saved\Run1' }
