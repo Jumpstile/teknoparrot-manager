@@ -5976,6 +5976,68 @@ Describe "Resolve-ExtractedGameFolder (issue #66 extraction prompt correctness)"
     }
 }
 
+Describe "Resolve-ExtractedGameFolder saved-folder flag (AutoSync passes it, the pickers and the rebuild finder leave it out)" {
+    BeforeAll {
+        $script:OriginalSavedFolderFlagRawThrillsPathLimits = $script:RawThrillsPathLimits
+    }
+
+    BeforeEach {
+        $script:flagTestRoot = Join-Path $TestDrive "Games"
+        $script:flagTestProfiles = Join-Path $TestDrive "SavedFolderProfiles"
+        Remove-Item -LiteralPath $script:flagTestRoot, $script:flagTestProfiles -Recurse -Force -ErrorAction SilentlyContinue
+        New-Item -ItemType Directory -Path $script:flagTestRoot, $script:flagTestProfiles -Force | Out-Null
+        $script:RawThrillsPathLimits = @{}
+
+        # The folder named like the ZIP, and a different folder that the game's saved profile points into. Both hold a file.
+        $script:flagTestZipName = "Some Collection Name (2024)[Platform][TP]"
+        $script:flagTestZipFolder = Join-Path $script:flagTestRoot $script:flagTestZipName
+        New-Item -ItemType Directory -Path $script:flagTestZipFolder -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $script:flagTestZipFolder "other.exe") -Value "content"
+        $script:flagTestSavedFolder = Join-Path $script:flagTestRoot "My Hand Picked Folder"
+        New-Item -ItemType Directory -Path $script:flagTestSavedFolder -Force | Out-Null
+        $savedExe = Join-Path $script:flagTestSavedFolder "launcher.exe"
+        Set-Content -LiteralPath $savedExe -Value "content"
+        Set-Content -LiteralPath (Join-Path $script:flagTestProfiles "CustomCode.xml") -Value "<GameProfile><GamePath>$savedExe</GamePath></GameProfile>"
+        $script:flagTestDatIndex = @{
+            (Get-NormalizedGameKey $script:flagTestZipName) = [pscustomobject]@{
+                ProfileCode = "CustomCode"
+                Executable  = "launcher.exe"
+            }
+        }
+    }
+
+    AfterEach {
+        $script:RawThrillsPathLimits = $script:OriginalSavedFolderFlagRawThrillsPathLimits
+    }
+
+    It "flag passed (what AutoSync does) and the saved folder differs from the folder named like the ZIP: returns the saved folder and sets the flag to true" {
+        # Mutation: never set the flag, or let the flag lose its reference type -> AutoSync no longer gets the saved folder together with the "check it only" flag.
+        $flag = $false
+        $r = Resolve-ExtractedGameFolder -RawZipName $script:flagTestZipName -InstallFolder $script:flagTestRoot -DatIndex $script:flagTestDatIndex -UserProfilesDir $script:flagTestProfiles -VerifyRegisteredFolderOnly ([ref]$flag)
+        $r | Should -Be $script:flagTestSavedFolder
+        $flag | Should -BeTrue
+    }
+
+    It "flag left out (what the pickers and the rebuild finder do): returns nothing and does not throw" {
+        # Mutation: give the parameter a default of $null again -> every picker and rebuild call stops with "Reference type is expected in argument" before the function runs.
+        $script:flagTestLeftOutResult = "not set"
+        { $script:flagTestLeftOutResult = Resolve-ExtractedGameFolder -RawZipName $script:flagTestZipName -InstallFolder $script:flagTestRoot -DatIndex $script:flagTestDatIndex -UserProfilesDir $script:flagTestProfiles } | Should -Not -Throw
+        $script:flagTestLeftOutResult | Should -BeNullOrEmpty
+    }
+
+    It "folders do not differ and the flag is passed: the flag stays false" {
+        # The saved profile points into the folder named like the ZIP, so both lookups find the same folder.
+        # Mutation: set the flag whenever a saved folder is found -> AutoSync is told to only check a folder that it may update.
+        $sameFolderExe = Join-Path $script:flagTestZipFolder "launcher.exe"
+        Set-Content -LiteralPath $sameFolderExe -Value "content"
+        Set-Content -LiteralPath (Join-Path $script:flagTestProfiles "CustomCode.xml") -Value "<GameProfile><GamePath>$sameFolderExe</GamePath></GameProfile>"
+        $flag = $false
+        $r = Resolve-ExtractedGameFolder -RawZipName $script:flagTestZipName -InstallFolder $script:flagTestRoot -DatIndex $script:flagTestDatIndex -UserProfilesDir $script:flagTestProfiles -VerifyRegisteredFolderOnly ([ref]$flag)
+        $r | Should -Be $script:flagTestZipFolder
+        $flag | Should -BeFalse
+    }
+}
+
 Describe "AutoSync one-game registration behavior" {
     It "scans and registers only the newly extracted folder" {
         $root = Join-Path $TestDrive "one-game-registration"
