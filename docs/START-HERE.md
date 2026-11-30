@@ -485,6 +485,8 @@ Pick the route that matches your game. Use route A if the game is already extrac
 
    Next: wait for the real run. You are not asked to pick the game again.
 
+   ![The end of a TeknoParrot Manager preview run: next steps and the question about making the changes for real](images/11-tpm-action-required.png)
+
 9. Let the real run start.
 
    You will see: backup, extraction, and registration results. A failed backup stops extraction.
@@ -493,15 +495,17 @@ Pick the route that matches your game. Use route A if the game is already extrac
 
 10. If asked **New game only / Check all games / Back**, press **Enter** for **N**, new game only.
 
-    You will see: the registration result and a return to the menu, without whole-library maintenance.
+    You will see: the registration result, then the optional LaunchBox menu, then a return to the menu, without whole-library maintenance.
 
-    Next: go to "Finish either route" below.
+    Next: choose **B** at the LaunchBox menu, then go to step 7 of "Finish either route" below. Steps 2, 3, 4 and 6 there are not asked on this route.
 
 AutoSync does not extract `.rar` or `.7z` game archives. Extract those yourself first, then use Register only. AutoSync tells you when it skips one.
 
 Keep the original game files and ZIPs. Never delete leftover marker files just to clear an error.
 
 ### Finish either route
+
+Some of these questions are not asked on every route. After **New game only**, steps 2, 3, 4 and 6 are skipped. If a question does not appear, go on to the next step.
 
 1. If TeknoParrot Manager offers a choice for an uncertain game match, select only a candidate you can identify. Otherwise leave it unresolved.
 
@@ -525,15 +529,15 @@ Keep the original game files and ZIPs. Never delete leftover marker files just t
 
    Next: the Controller Layout step.
 
-4. At the Controller Layout step, press **B** to go back if you do not want to choose a layout now. If you have chosen one before, you can set up your games with it here.
+4. If you reach the Controller Layout step, press **B** to go back if you do not want to choose a layout now. If you have chosen one before, you can set up your games with it here.
 
    You will see: nothing changes until you approve it. It does not claim that all controls work.
 
    Next: leave LaunchBox for now.
 
-5. Choose **B** at the optional [LaunchBox](#launchbox) menu for now.
+5. If you see the optional [LaunchBox](#launchbox) menu, choose **B** for now.
 
-   You will see: TeknoParrot Manager continuing without changing LaunchBox. The AutoSync new-game-only route may return before this menu.
+   You will see: TeknoParrot Manager continuing without changing LaunchBox. The AutoSync new-game-only route also shows this menu, then returns to the main menu.
 
    Next: skip the other optional setups.
 
@@ -548,8 +552,6 @@ Keep the original game files and ZIPs. Never delete leftover marker files just t
    You will see: anything still needing setup, including unmatched games or controls to configure. A preview or a partial result is not a successful registration.
 
    Next: open TeknoParrotUi.exe to check.
-
-   ![The end of a TeknoParrot Manager preview run: next steps and the question about making the changes for real](images/11-tpm-action-required.png)
 
 8. Open **TeknoParrotUi.exe** yourself.
 

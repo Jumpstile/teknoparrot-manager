@@ -2,7 +2,7 @@
 
 ![TeknoParrot Manager](banner.png)
 
-TeknoParrot Manager sets up your extracted TeknoParrot games for you. It registers them, sets up their controls from your controller layout, and keeps your library tidy. It backs up your game settings before it changes them. Every game profile in your TeknoParrot is supported, including the ten extra emulator types (Tekno3DO, TeknoCoJag, TeknoEagle, TeknoFL, TeknoG3D, TeknoGRE, TeknoPNet, TeknoPsikyo, TeknoTZ and TeknoVP). Checked with TeknoParrot 1.0.0.2343 (2,594 profiles).
+TeknoParrot Manager sets up your extracted TeknoParrot games for you. It registers them, sets up their controls from your controller layout, and keeps your library tidy. It backs up your game settings before it changes them, with one exception (see Staying safe below). Every game profile in your TeknoParrot is supported, including the ten extra emulator types (Tekno3DO, TeknoCoJag, TeknoEagle, TeknoFL, TeknoG3D, TeknoGRE, TeknoPNet, TeknoPsikyo, TeknoTZ and TeknoVP). Checked with TeknoParrot 1.0.0.2343 (2,594 profiles).
 
 It is made for beginners and is also useful if you already know TeknoParrot. It hides complexity, not detail: repeatable bulk steps save manual work, and Details and the log show what was done.
 
@@ -33,7 +33,7 @@ Type a number and press Enter. After each task you come back to this menu.
 | 1 | AutoSync | Extracts your game ZIPs, then registers the games | [[AutoSync]] |
 | 2 | Register only | Registers games you already extracted | [[Register]] |
 | 3 | LaunchBox integration | Adds your registered games to LaunchBox, fills in details and playlists, links art, and keeps LaunchBox in step. Opens any time, without registering first | [[LaunchBox Integration]] |
-| 4 | Controls | Sets up your games' controls from your controller layout. Also checks controls, learns your arcade buttons, and lets you set any control by hand | [[Controls]] |
+| 4 | Controls | Sets up your games' controls from your controller layout. Also checks controls, learns your arcade buttons, and lets you change one button by hand | [[Controls]] |
 | 5 | Crosshair setup | Adds custom crosshairs to lightgun games | [[Crosshairs]] |
 | 6 | ReShade setup | Visual filters: sharper image, CRT-style scanlines, borders | [[ReShade]] |
 | 7 | dgVoodoo2 setup | Fixes some old DX8, DirectDraw, and Glide games | [[dgVoodoo2]] |
@@ -77,7 +77,7 @@ You may not need it if you only manage a few games by hand.
 
 ## Staying safe
 
-- Your game settings are backed up before they change. If a backup cannot be made, TeknoParrot Manager stops.
+- Your game settings are backed up before they change. If a backup cannot be made, TeknoParrot Manager stops. One exception to know about: a per-game dgVoodoo2 preset replaces that game's `dgVoodoo.conf`, and no copy of the old file is kept after a successful setup, so copy yours first if you changed it. See [[dgVoodoo2]].
 - Preview shows what would change without changing it.
 - It asks before it does anything big. If a check fails, it stops and says what to do next.
 - Restore backup can put things back. See [[Restore Backup]].
