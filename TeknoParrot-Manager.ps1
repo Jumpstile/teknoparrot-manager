@@ -43652,7 +43652,10 @@ function Resolve-ExtractedGameFolder {
         [hashtable]$FolderMap = $null,
         [hashtable]$DatIndex = $null,
         [string]$UserProfilesDir = '',
-        [ref]$VerifyRegisteredFolderOnly = $null
+        # No default on purpose. PowerShell cannot turn a default of $null into a [ref], so with a default every
+        # call that leaves this out fails with "Reference type is expected in argument". Left out, this is $null,
+        # and the code below checks for that.
+        [ref]$VerifyRegisteredFolderOnly
     )
 
     if ([string]::IsNullOrWhiteSpace($RawZipName) -or [string]::IsNullOrWhiteSpace($InstallFolder)) { return $null }
