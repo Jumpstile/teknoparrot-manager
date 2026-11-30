@@ -60703,7 +60703,7 @@ function New-TpmActionRequiredReportText {
     $registrationFailedCodes = @(@(Get-TpmTransactionField -Object $Result -Name 'FailedItems' -Default @()) + @(Get-TpmTransactionField -Object $Result -Name 'UnknownItems' -Default @()) | ForEach-Object { [string]$_ } | Where-Object { $_ } | Select-Object -Unique)
     if ($registrationFailedCodes.Count -gt 0) {
         [void]$builder.AppendLine(""); [void]$builder.AppendLine("GAMES THAT COULD NOT BE REGISTERED")
-        [void]$builder.AppendLine("Close TeknoParrotUI, then run Register Games again. If a game fails again, open View Log or make a support package.")
+        [void]$builder.AppendLine("Close TeknoParrotUI, then choose Register only again. If a game fails again, open View Log or make a support package.")
         [void]$builder.AppendLine("----------------------------------------------------------")
         foreach ($failedCode in ($registrationFailedCodes | Sort-Object)) { [void]$builder.AppendLine("  $failedCode") }
     }
@@ -60892,13 +60892,13 @@ function Get-TpmRegistrationRecap {
     foreach ($runProblem in $RunProblems) { [void]$needs.Add($runProblem) }
     if ($ManualNeeded -gt 0) { [void]$needs.Add(('{0} {1} to be added by hand in TeknoParrotUI.' -f (Format-TpmGameCount -Count $ManualNeeded), $(if ($ManualNeeded -eq 1) { 'needs' } else { 'need' }))) }
     if ($NotInTeknoParrot -gt 0) { [void]$needs.Add($(if ($NotInTeknoParrot -eq 1) { '1 game folder was not recognized by TeknoParrot.' } else { ('{0} game folders were not recognized by TeknoParrot.' -f $NotInTeknoParrot) })) }
-    if (@($RegistrationFailed).Count -gt 0) { [void]$needs.Add(('{0} could not be registered: {1}. Close TeknoParrotUI, then run Register Games again. The ACTION REQUIRED list and the log have the reason.' -f (Format-TpmGameCount -Count @($RegistrationFailed).Count), (Format-TpmNameList -Names @($RegistrationFailed) -Limit 3))) }
+    if (@($RegistrationFailed).Count -gt 0) { [void]$needs.Add(('{0} could not be registered: {1}. Close TeknoParrotUI, then choose Register only again. The ACTION REQUIRED list and the log have the reason.' -f (Format-TpmGameCount -Count @($RegistrationFailed).Count), (Format-TpmNameList -Names @($RegistrationFailed) -Limit 3))) }
     if ($ControlsNeedAttention -gt 0) { [void]$needs.Add(('{0} still {1} set up.' -f (Format-TpmGameCount -Count $ControlsNeedAttention), $(if ($ControlsNeedAttention -eq 1) { 'needs its controls' } else { 'need their controls' }))) }
     # A profile that could not be pointed at its own folder: plainly what to do next. A failed write that could not be proven undone is not called "unchanged".
     $repointUnchanged = @(@($RepointFailed | Where-Object { -not $_.WriteAttempted }) | ForEach-Object { [string]$_.Game })
     $repointUnsure = @(@($RepointFailed | Where-Object { $_.WriteAttempted }) | ForEach-Object { [string]$_.Game })
-    if ($repointUnchanged.Count -eq 1) { [void]$needs.Add(('Could not point {0} at its own folder. Nothing was changed for that game. Close TeknoParrotUI, then run Register Games again. The log has the reason.' -f (Get-TpmGameTitle $repointUnchanged[0]))) }
-    elseif ($repointUnchanged.Count -gt 1) { [void]$needs.Add(('Could not point {0} at their own folders: {1}. Nothing was changed for them. Close TeknoParrotUI, then run Register Games again. The log has the reason.' -f (Format-TpmGameCount -Count $repointUnchanged.Count), (Format-TpmNameList -Names $repointUnchanged -Limit 3))) }
+    if ($repointUnchanged.Count -eq 1) { [void]$needs.Add(('Could not point {0} at its own folder. Nothing was changed for that game. Close TeknoParrotUI, then choose Register only again. The log has the reason.' -f (Get-TpmGameTitle $repointUnchanged[0]))) }
+    elseif ($repointUnchanged.Count -gt 1) { [void]$needs.Add(('Could not point {0} at their own folders: {1}. Nothing was changed for them. Close TeknoParrotUI, then choose Register only again. The log has the reason.' -f (Format-TpmGameCount -Count $repointUnchanged.Count), (Format-TpmNameList -Names $repointUnchanged -Limit 3))) }
     if ($repointUnsure.Count -eq 1) { [void]$needs.Add(('Could not confirm that {0} was pointed at its own folder. Open its settings in TeknoParrotUI and check its game path. A saved copy of your profiles was made first. The log has the reason.' -f (Get-TpmGameTitle $repointUnsure[0]))) }
     elseif ($repointUnsure.Count -gt 1) { [void]$needs.Add(('Could not confirm that {0} were pointed at their own folders: {1}. Open their settings in TeknoParrotUI and check their game paths. A saved copy of your profiles was made first. The log has the reason.' -f (Format-TpmGameCount -Count $repointUnsure.Count), (Format-TpmNameList -Names $repointUnsure -Limit 3))) }
     $listedBelow = $needs.Count
