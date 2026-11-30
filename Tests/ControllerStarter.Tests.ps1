@@ -64,6 +64,24 @@ BeforeAll {
     function script:Get-CtlLayout { param([string]$Preset = 'Xbox') return @(Get-TpmBaselineLayout -Baseline (New-TpmBaseline -Preset $Preset)) }
     function script:Get-CtlNode { param($Doc, [string]$Mapping) return @(Get-ButtonNodes $Doc | Where-Object { $_.InputMapping -eq $Mapping })[0] }
 
+    function script:New-CtlKeyboardGame {
+        param([string]$Dir, [string]$GameDir, [string]$Name)
+        $options = '<string>RawInput</string><string>XInput</string>'
+        $template = New-CtlTemplate -Dir $GameDir -Name $Name -Options $options
+        $path = New-CtlProfile -Dir $Dir -Name $Name -Api RawInput -Options $options
+        foreach ($file in @($template, $path)) {
+            $xml = [IO.File]::ReadAllText($file).Replace('<InputMapping>Test</InputMapping></JoystickButtons>', '<InputMapping>Test</InputMapping></JoystickButtons><JoystickButtons><ButtonName>Service</ButtonName><InputMapping>Service1</InputMapping></JoystickButtons>')
+            if ($file -eq $path) {
+                $xml = $xml.Replace('<DeviceType>Keyboard</DeviceType>', '<DeviceType>Keyboard</DeviceType><MouseButton>None</MouseButton>')
+                $xml = $xml.Replace('<InputMapping>Coin1</InputMapping>', '<InputMapping>Coin1</InputMapping><AnalogType>None</AnalogType><BindNameXi>Back</BindNameXi><BindNameRi> D5</BindNameRi><BindName>Back</BindName>')
+                $xml = $xml.Replace('<ButtonName>Missile</ButtonName>', '<ButtonName>Missile</ButtonName><RawInputButton><DevicePath>mouse</DevicePath><DeviceType>Mouse</DeviceType><MouseButton>LeftButton</MouseButton><KeyboardKey>None</KeyboardKey></RawInputButton>')
+                $xml = $xml.Replace('</DirectInputButton>', '</DirectInputButton><RawInputButton><DevicePath>Windows Mouse Cursor</DevicePath><DeviceType>Mouse</DeviceType><MouseButton>None</MouseButton><KeyboardKey>None</KeyboardKey></RawInputButton>')
+            }
+            [IO.File]::WriteAllText($file, $xml, [Text.UTF8Encoding]::new($false))
+        }
+        return $path
+    }
+
     # A game with real-shaped volume controls: the template and the player's saved settings list the same buttons. Coin can carry an Xbox binding.
     function script:New-CtlVolumeGame {
         param([string]$Dir, [string]$GameDir, [string]$Name, [string]$UpMap = 'P1Button5', [string]$DownMap = 'P1Button6', [string]$CoinCode = '', [object[]]$Extra = @(), [string]$UpName = 'Volume Up')
@@ -240,6 +258,162 @@ Describe 'Controller layout apply' {
         $r.Status | Should -Be 'NoChange'
         [System.Convert]::ToBase64String([System.IO.File]::ReadAllBytes($path)) | Should -Be ([System.Convert]::ToBase64String($before))
         (Get-ProfileInputApi (Read-Xml $path)) | Should -Be 'DirectInput'
+    }
+
+    It 'reports missing shared controls and leaves an unverified RawInput game alone' {
+        [void](New-CtlTemplate -Dir $script:Game -Name 'GameUnverified')
+        $path = New-CtlProfile -Dir $script:Dir -Name 'GameUnverified' -Api RawInput
+        $before = [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
+        $argsForGame = @{ UserProfilesDir = $script:Dir; ProfilePath = $path; GameProfilesDir = $script:Game; StateRoot = $script:Root
+            Layout = @(); LearnedKeys = @{ 'Test|None' = 'F12'; 'Service1|None' = 'F1' } }
+        foreach ($policy in @('Keep', 'Fill', 'Replace')) {
+            $preview = Invoke-TpmBaselineApply @argsForGame -LearnedPolicy $policy
+            $result = Invoke-TpmBaselineApply @argsForGame -LearnedPolicy $policy -ExpectedSignature $preview.Signature -DryRun $false
+            $result.Status | Should -Be $(if ($policy -eq 'Keep') { 'NoChange' } else { 'Refused' })
+            $result.StillNeeds | Should -Contain 'Service1: not in this game.'
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($path)) | Should -BeExactly $before
+        }
+    }
+
+    It 'skips Fill and explains what to do when the keyboard path is <PathCase>' -ForEach @(
+        @{ PathCase = 'missing'; EmptyPath = $null }
+        @{ PathCase = 'empty'; EmptyPath = '' }
+        @{ PathCase = 'only whitespace'; EmptyPath = [string][char]0x00A0 }
+    ) {
+        $path = New-CtlKeyboardGame $script:Dir $script:Game 'GameNoKeyboard'
+        $xml = [IO.File]::ReadAllText($path)
+        if ($null -eq $EmptyPath) { $xml = $xml -replace '<RawInputButton><DevicePath>kbd</DevicePath>.*?</RawInputButton>', '' }
+        else { $xml = $xml.Replace('<DevicePath>kbd</DevicePath>', "<DevicePath>$EmptyPath</DevicePath>") }
+        [IO.File]::WriteAllText($path, $xml)
+        $before = [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
+        $argsForGame = @{ UserProfilesDir = $script:Dir; ProfilePath = $path; GameProfilesDir = $script:Game; StateRoot = $script:Root
+            Layout = @(); LearnedPolicy = 'Fill'; LearnedKeys = @{ 'Test|None' = 'F12' } }
+        $preview = Invoke-TpmBaselineApply @argsForGame
+        $preview.Status | Should -Be 'Refused'
+        $preview.Reason | Should -Match 'Set a keyboard key in TeknoParrotUI'
+        $result = Invoke-TpmBaselineApply @argsForGame -ExpectedSignature $preview.Signature -DryRun $false
+        $result.Status | Should -Be 'Refused'
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($path)) | Should -BeExactly $before
+    }
+
+    It 'the learned-key preview shows pending changes and leaves the profile byte for byte' {
+        $path = New-CtlKeyboardGame $script:Dir $script:Game 'GamePreview'
+        $before = [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
+        $result = Invoke-TpmBaselineApply -UserProfilesDir $script:Dir -ProfilePath $path -GameProfilesDir $script:Game -StateRoot $script:Root -Layout @() -LearnedPolicy Fill -LearnedKeys @{ 'Test|None' = 'F12' }
+        $result.Status | Should -Be 'WouldChange'
+        $result.StillNeeds | Should -Contain 'Test: add F12.'
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($path)) | Should -BeExactly $before
+    }
+
+    It 'registration leaves learned-key game files byte for byte in <Mode>' -ForEach @(
+        @{ Mode = 'preview'; DryRun = $true; Unattended = $false }
+        @{ Mode = 'unattended mode'; DryRun = $false; Unattended = $true }
+    ) {
+        $path = New-CtlKeyboardGame $script:Dir $script:Game 'GameRegistration'
+        $before = [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
+        Save-TpmBaseline -StateDir $script:Root -Baseline (New-TpmBaseline -Preset 'LearnedArcade')
+        Mock Get-TpmRegisteredProfileFilesWithDiscoveryProgress { Get-Item -LiteralPath $path }
+        Mock Read-TpmChoice { throw 'Registration asked a question.' }
+        Mock Write-Log {}
+        $result = Invoke-TpmAutoSyncLayoutStep -UserProfilesDir $script:Dir -GameProfilesDir $script:Game -StateDir $script:Root -DryRun $DryRun -Unattended $Unattended
+        $result.GamesChanged | Should -Be 0
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($path)) | Should -BeExactly $before
+    }
+
+    It 'profiles stay unchanged when approval is declined; later approval fills Test and Service using saved keys' {
+        $paths = @(New-CtlKeyboardGame $script:Dir $script:Game 'GameKeys'; New-CtlKeyboardGame $script:Dir $script:Game 'GameMoreKeys')
+        $before = @{}
+        foreach ($path in $paths) { $before[$path] = [Convert]::ToBase64String([IO.File]::ReadAllBytes($path)) }
+        Mock Get-TpmRegisteredProfileFilesWithDiscoveryProgress { Get-Item -LiteralPath $paths }
+        Mock Get-Process {} -ParameterFilter { $Name -eq 'TeknoParrotUi' }
+        Mock Read-TpmChoice { '2' }
+        Mock Read-HostSafe { $Default }
+        Mock Read-TpmYesNo { 'Y' } -ParameterFilter { $Prompt -like '*cabinet keys*' }
+        Mock Read-TpmYesNo { 'N' } -ParameterFilter { $Prompt -like '*game changes*' }
+        Show-TpmLearnedGamePreview -UserProfilesDir $script:Dir -GameProfilesDir $script:Game -StateDir $script:Root
+        Should -Invoke Read-TpmYesNo -Times 1 -Exactly -ParameterFilter { $Prompt -like '*game changes*' }
+        foreach ($path in $paths) { [Convert]::ToBase64String([IO.File]::ReadAllBytes($path)) | Should -BeExactly $before[$path] }
+        Mock Read-TpmYesNo { 'Y' } -ParameterFilter { $Prompt -like '*game changes*' }
+        $result = Show-TpmLearnedGamePreview -UserProfilesDir $script:Dir -GameProfilesDir $script:Game -StateDir $script:Root
+        $result.GamesChanged | Should -Be 2
+        Should -Invoke Read-HostSafe -Exactly -Times 6
+        foreach ($path in $paths) {
+            $doc = Read-Xml $path
+            (Get-CtlNode $doc 'Test').SelectSingleNode('RawInputButton/KeyboardKey').InnerText | Should -BeExactly 'F12'
+            (Get-CtlNode $doc 'Service1').SelectSingleNode('BindNameRi').InnerText | Should -BeExactly ' F1'
+            (Get-CtlNode $doc 'P2ButtonStart').SelectSingleNode('RawInputButton/KeyboardKey').InnerText | Should -BeExactly 'D2'
+            (Get-CtlNode $doc 'Coin1').SelectSingleNode('RawInputButton/KeyboardKey').InnerText | Should -BeExactly 'D5'
+        }
+    }
+
+    It 'replaces a keyboard key without touching mouse, cursor, controller bindings or input type' {
+        $path = New-CtlKeyboardGame $script:Dir $script:Game 'GameReplace'
+        $before = Read-Xml $path
+        $argsForGame = @{ UserProfilesDir = $script:Dir; ProfilePath = $path; GameProfilesDir = $script:Game; StateRoot = $script:Root
+            Layout = @(); LearnedPolicy = 'Replace'; LearnedKeys = @{ 'Coin1|None' = '7'; 'P1Button1|None' = 'A'; 'P1Button2|None' = 'B' } }
+        Mock Get-Process {} -ParameterFilter { $Name -eq 'TeknoParrotUi' }
+        $preview = Invoke-TpmBaselineApply @argsForGame
+        $result = Invoke-TpmBaselineApply @argsForGame -ExpectedSignature $preview.Signature -DryRun $false
+        $result.Status | Should -Be 'Changed'
+        $doc = Read-Xml $path
+        $coin = Get-CtlNode $doc 'Coin1'
+        $coin.SelectSingleNode('RawInputButton/KeyboardKey').InnerText | Should -BeExactly 'D7'
+        $coin.SelectSingleNode('BindNameRi').InnerText | Should -BeExactly ' D7'
+        foreach ($field in @('XInputButton','BindNameXi','BindName')) { $coin.SelectSingleNode($field).OuterXml | Should -BeExactly (Get-CtlNode $before 'Coin1').SelectSingleNode($field).OuterXml }
+        foreach ($mapping in @('P1Button1','P1Button2')) { (Get-CtlNode $doc $mapping).OuterXml | Should -BeExactly (Get-CtlNode $before $mapping).OuterXml }
+        $doc.SelectSingleNode('/GameProfile/ConfigValues').OuterXml | Should -BeExactly $before.SelectSingleNode('/GameProfile/ConfigValues').OuterXml
+    }
+
+    It 'puts back the verified backup exactly when the new keys cannot be read' {
+        $path = New-CtlKeyboardGame $script:Dir $script:Game 'GameRestore'
+        $before = (Get-FileHash -LiteralPath $path).Hash
+        Mock Get-Process {} -ParameterFilter { $Name -eq 'TeknoParrotUi' }
+        Mock Test-TpmLearnedGameReadBack { $false }
+        $argsForGame = @{ UserProfilesDir = $script:Dir; ProfilePath = $path; GameProfilesDir = $script:Game; StateRoot = $script:Root
+            Layout = @(); LearnedPolicy = 'Fill'; LearnedKeys = @{ 'Test|None' = 'F12' } }
+        $preview = Invoke-TpmBaselineApply @argsForGame
+        $result = Invoke-TpmBaselineApply @argsForGame -ExpectedSignature $preview.Signature -DryRun $false
+        $result.Status | Should -Be 'Failed'
+        $result.Reason | Should -Match 'put the old settings back'
+        (Get-FileHash -LiteralPath (Join-Path $result.Backup.Path 'GameRestore.xml')).Hash | Should -Be $before
+        (Get-FileHash -LiteralPath $path).Hash | Should -Be $before
+    }
+
+    It 'points to the verified backup when a failed save leaves the game settings file missing' {
+        $path = New-CtlKeyboardGame $script:Dir $script:Game 'GameSaveFailed'
+        $before = [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
+        Mock Get-Process {} -ParameterFilter { $Name -eq 'TeknoParrotUi' }
+        Mock Invoke-TpmAtomicFileReplace {
+            [IO.File]::Move($Destination, ($Destination + '.original'))
+            throw 'simulated failure after the previous file was removed'
+        } -ParameterFilter { $Destination -eq $path }
+        $argsForGame = @{ UserProfilesDir = $script:Dir; ProfilePath = $path; GameProfilesDir = $script:Game; StateRoot = $script:Root
+            Layout = @(); LearnedPolicy = 'Fill'; LearnedKeys = @{ 'Test|None' = 'F12' } }
+        $preview = Invoke-TpmBaselineApply @argsForGame
+        $result = Invoke-TpmBaselineApply @argsForGame -ExpectedSignature $preview.Signature -DryRun $false
+        $result.Status | Should -Be 'Failed'
+        Test-Path -LiteralPath $path | Should -BeFalse
+        $backupName = [IO.Path]::GetFileName([string]$result.Backup.Path)
+        $backupInfo = Get-TpmUserProfilesBackupInfo -Name $backupName
+        $clock = $backupInfo.WhenUtc.ToLocalTime().ToString('HH:mm', [Globalization.CultureInfo]::InvariantCulture)
+        $result.Reason | Should -Match "^The game settings file is missing\. In Restore backup, look for Saved copy, .+ $clock\. Restoring it replaces all game settings\.$"
+        $backupFile = Join-Path $result.Backup.Path 'GameSaveFailed.xml'
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($backupFile)) | Should -BeExactly $before
+        $kept = Get-ChildItem -LiteralPath $script:Dir -Filter 'GameSaveFailed.xml.*.tmp' -File
+        (Get-CtlNode (Read-Xml $kept.FullName) 'Test').SelectSingleNode('RawInputButton/KeyboardKey').InnerText | Should -BeExactly 'F12'
+    }
+
+    It 'asks again when two cabinet controls use the same key' {
+        $cabinet = Read-TpmCabinetState -StateRoot $script:Root
+        $script:serviceAnswers = [System.Collections.Queue]::new()
+        $script:serviceAnswers.Enqueue('F12')
+        $script:serviceAnswers.Enqueue('F2')
+        Mock Read-HostSafe { $Default }
+        Mock Read-HostSafe { $script:serviceAnswers.Dequeue() } -ParameterFilter { $Prompt -like '*Service*' }
+        Mock Write-TpmText {}
+        $answer = Read-TpmSharedCabinetKeys -Cabinet $cabinet
+        $answer.Keys.Service.Key | Should -BeExactly 'F2'
+        Should -Invoke Write-TpmText -Exactly -Times 1 -ParameterFilter { $Text -like '*already used*' }
     }
 
     It 'plans Add for free slots, Keep for an existing Xbox binding and NotInGame for controls the game does not list' {
