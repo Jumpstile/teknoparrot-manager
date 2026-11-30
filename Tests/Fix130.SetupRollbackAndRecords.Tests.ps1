@@ -729,3 +729,60 @@ Describe 'FIX130 S11 recovery accounting' {
         @(Get-F130Calls -Tool 'createdb.exe' | ForEach-Object { $_.Database }) | Should -Be @('GameDBA')
     }
 }
+
+Describe 'SWEEP16 A the result tells the truth about a database that was empty before setup' {
+    BeforeEach {
+        # The database exists with no tables until the bundled backup has been restored into it, then it has 24.
+        Mock Get-PostgresUserTableCount {
+            $restored = @($script:F130State.Calls | Where-Object { $_.Tool -eq 'pg_restore.exe' -and $_.Arguments -notcontains '--list' }).Count -gt 0
+            [pscustomobject]@{ Count = $(if ($restored) { 24 } else { 0 }); Error = $null }
+        }
+    }
+
+    It 'does not say an empty database was put back as absent when a profile write fails and the database is removed' {
+        # Mutation: drop the ExistingEmpty flag from the rollback list -> the old "put back the way it was" text returns for a database that was there before.
+        $fx = New-F130Fixture -Name 'a1'
+        $null = New-F130Profile -Fixture $fx -Name 'AGame' -DbName 'GameDBA'
+        $fx.State.Exists['GameDBA'] = $true
+        Install-F130Mocks -Fixture $fx
+        Mock Save-Xml { throw 'disk full' }
+
+        $result = Invoke-F130Setup -Fixture $fx
+
+        $result.Outcome | Should -BeExactly 'ROLLED_BACK_VERIFIED'
+        $fx.State.Exists['GameDBA'] | Should -BeFalse
+        $result.Summary | Should -Match 'empty before'
+        $result.Summary | Should -Not -Match 'the way it was'
+    }
+
+    It 'does not call the empty database a verified absent pre-state when the restore itself fails' {
+        # Mutation: restore the old FinalChecks sentence for every verified rollback -> "verified absent pre-state" is claimed for a database that existed.
+        $fx = New-F130Fixture -Name 'a2'
+        $null = New-F130Profile -Fixture $fx -Name 'AGame' -DbName 'GameDBA'
+        $fx.State.Exists['GameDBA'] = $true
+        Install-F130Mocks -Fixture $fx
+        Mock New-PostgresDatabaseFromBackup {
+            param($DbName, $Encoding, $BackupFile, $SuperPasswordPlain, [scriptblock]$BeforeCreate, [switch]$ExistingEmpty)
+            [pscustomobject]@{ Succeeded = $false; ExistingEmpty = [bool]$ExistingEmpty; MutationAttempted = $true; DatabaseMayExist = $true; Error = 'the restore did not finish'; PreMutationState = [pscustomobject]@{ Verified = $true; Exists = $true }; PostMutationState = $null; FinalVerification = [pscustomobject]@{ Attempted = $false; Passed = $false; Exists = $null }; Commands = @(); Database = $DbName }
+        }
+
+        $result = Invoke-F130Setup -Fixture $fx
+
+        $result.Outcome | Should -BeExactly 'ROLLED_BACK_VERIFIED'
+        $fx.State.Exists['GameDBA'] | Should -BeFalse
+        (@($result.FinalVerification.Checks) -join ' ') | Should -Not -Match 'absent pre-state'
+        $result.Summary | Should -Match 'empty before'
+    }
+
+    It 'keeps the old wording for a database that did not exist before setup' {
+        $fx = New-F130Fixture -Name 'a3'
+        $null = New-F130Profile -Fixture $fx -Name 'AGame' -DbName 'GameDBA'
+        Install-F130Mocks -Fixture $fx
+        Mock Save-Xml { throw 'disk full' }
+
+        $result = Invoke-F130Setup -Fixture $fx
+
+        $result.Outcome | Should -BeExactly 'ROLLED_BACK_VERIFIED'
+        $result.Summary | Should -Be 'Setup stopped. Everything was put back the way it was, and checked.'
+    }
+}
