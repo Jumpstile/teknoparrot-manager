@@ -48,7 +48,7 @@ Owner decision: Chihiro `backup_ram.bin` is NOT a required file. The emulator cr
 
 ## TeknoChi decisions
 
-The 19 TeknoChi profiles (SEGA Chihiro games, marked development only in TeknoParrot 1.0.0.2343) use the Chihiro (CxbxR) startup files, by owner decision. Each has a row in `scripts\TpmGameSupportDecisions.json` with `Loader` TeknoChi. `Game` is the profile code: the guide's game names for these profiles are not in this repository. `Tests\Fix412.GameSupportDecisions.Tests.ps1` checks that this table and the JSON rows match.
+The 19 TeknoChi profiles (SEGA Chihiro games, marked development only in TeknoParrot 1.0.0.2343) use the Chihiro (CxbxR) startup files, by owner decision. Each has a row in `scripts\TpmGameSupportDecisions.json` with `Loader` TeknoChi. `Profile` is the profile code and `Game` is the game's title. The guide's game names for these profiles are not in this repository. `Tests\Fix412.GameSupportDecisions.Tests.ps1` checks that this table and the JSON rows match.
 
 | Profile | Game | Loader | Disposition | Reason |
 |---|---|---|---|---|
