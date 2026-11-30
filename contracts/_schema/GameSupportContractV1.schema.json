@@ -67,7 +67,9 @@
         "Requirement": { "type": "string" },
         "AllowedLocations": { "type": "array", "items": { "type": "string" } },
         "MultipleAllowed": { "type": "boolean" }
-      }
+      },
+      "if": { "anyOf": [ { "properties": { "Status": { "const": "NOT_DECLARED" } }, "required": ["Status"] }, { "properties": { "DeclarationState": { "const": "NOT_DECLARED" } }, "required": ["DeclarationState"] } ] },
+      "then": { "properties": { "AutomationAllowed": { "const": false } } }
     },
     "RequiredFixes": { "$ref": "#/definitions/Domain" },
     "RecommendedFixes": { "$ref": "#/definitions/Domain" },
@@ -149,7 +151,9 @@
         "Ownership": { "type": "string" },
         "VerificationRule": { "type": "string" },
         "Risk": { "type": "string" }
-      }
+      },
+      "if": { "anyOf": [ { "properties": { "Status": { "const": "NOT_DECLARED" } }, "required": ["Status"] }, { "properties": { "DeclarationState": { "const": "NOT_DECLARED" } }, "required": ["DeclarationState"] } ] },
+      "then": { "properties": { "AutomationAllowed": { "const": false } } }
     }
   }
 }
