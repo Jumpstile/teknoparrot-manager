@@ -54,7 +54,7 @@ V turns the regions and versions of one game into a single LaunchBox game with a
 
 ## Keep LaunchBox in step (S)
 
-S keeps LaunchBox in step with TeknoParrot. It removes games you removed from TeknoParrot, fixes moved paths, and cleans up old TPM names. A game whose file is missing, for example on an unplugged drive, is never removed. Names you typed and games with a Games Database ID are not renamed. If most games have no profile, nothing changes. Restore puts everything back.
+S keeps LaunchBox in step with TeknoParrot. It removes games you removed from TeknoParrot, fixes moved paths, and cleans up old TPM names. A game whose file is missing, for example on an unplugged drive, is never removed. Names you typed and games with a Games Database ID are not renamed. If most or all games of a platform file have no profile in this TeknoParrot folder, that file is left alone (it might be the wrong folder). If you removed those games on purpose, delete their old entries in LaunchBox yourself. Restore puts everything back.
 
 ---
 
