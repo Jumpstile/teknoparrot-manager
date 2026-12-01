@@ -134,11 +134,11 @@
       "register-only": 25
     },
     "TeknoParrot": {
-      "Profiles": 324,
+      "Profiles": 325,
       "guided": 126,
       "needs-own-archive": 32,
       "not-supported": 3,
-      "register-only": 79,
+      "register-only": 80,
       "tpm-applies-patch": 57,
       "tpm-warns": 27
     },
@@ -3159,6 +3159,15 @@
         "notes"
       ],
       "Reason": "Needs your own account or card. TPM does not store personal values."
+    },
+    {
+      "Profile": "KemonoFriends3",
+      "Game": "Kemono Friends 3: Planet Tours",
+      "Loader": "TeknoParrot",
+      "Disposition": "register-only",
+      "Also": [],
+      "Signals": [],
+      "Reason": "Nothing beyond registration is needed. The profile names no startup file, patch, third-party item or first-run step. Owner decision."
     },
     {
       "Profile": "KeyOfAvalon",
