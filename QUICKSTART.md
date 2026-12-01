@@ -344,7 +344,7 @@ What each choice does:
 
 In Browse or Search, type numbers or ranges to add games to your queue. For example, type `1,3,5-7`.
 
-**If a game folder already exists:** when its ZIP did not change, AutoSync leaves the folder alone, so your saves and settings stay. When a changed ZIP replaces a folder, files in it that are extra or different (saves, settings, ReShade files) are first copied to `Backups\AutoSyncReplaced`. If they cannot be saved, or no Backups folder is set up, that game is not updated, nothing is changed for it, and the screen says so.
+**If a game folder already exists:** the game list does not show that game, even if its ZIP changed, so your saves and settings stay. To replace one game from its ZIP, open Restore backup and choose 5 (Rebuild one game from its ZIP); the old folder is kept. Health Check repair can also replace a folder from a changed ZIP. When it does, files in it that are extra or different (saves, settings, ReShade files) are first copied to `Backups\AutoSyncReplaced`. If they cannot be saved, or no Backups folder is set up, that game is not updated, nothing is changed for it, and the screen says so.
 
 Games already in your queue are marked with `*`.
 

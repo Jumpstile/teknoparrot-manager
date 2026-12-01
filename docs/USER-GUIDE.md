@@ -315,7 +315,7 @@ A "profile" is a small setup file for one game. TeknoParrot ships one for every 
 
 - **Controller layout** -- choose a layout once (Xbox, PlayStation, Nintendo or arcade stick). TeknoParrot Manager then sets up your games' buttons from that layout. It does not set triggers or analog sticks.
 
-- **AutoSync extraction** -- copies and unpacks game ZIPs from a NAS (a network drive) or a local folder. It leaves a game folder alone when its ZIP did not change. When a changed ZIP replaces a folder, the old folder's extra files (saves, settings, ReShade files) are saved first. If they cannot be saved, the game is skipped.
+- **AutoSync extraction** -- copies and unpacks game ZIPs from a NAS (a network drive) or a local folder. It leaves a game folder alone when its ZIP did not change. The game list does not show a game that already has a folder, even if its ZIP changed. To replace one game from its ZIP, use Restore backup, choice 5 (Rebuild one game from its ZIP). Health Check repair can also replace a folder from a changed ZIP, and it saves the old folder's extra files (saves, settings, ReShade files) first. If they cannot be saved, the game is skipped.
 
 - **Game repair** -- finds broken or empty game paths and points them to the right place again.
 
@@ -1006,7 +1006,7 @@ You can mix Browse and Search to build a queue before pressing D. Games already 
 
 AutoSync is careful about what counts as already extracted. It only hides a game when a matching folder exists and is not empty.
 
-It never deletes or renames folders, and never moves one, when it decides what counts as already extracted. The one change to a game folder is described under "When a game folder already exists" below: when a game's ZIP changed, the old folder is replaced, and its extra or different files are copied to a backup first. An empty matching folder counts as an unfinished extraction, so you can try again.
+It never deletes or renames folders, and never moves one, when it decides what counts as already extracted. The one change to a game folder is described under "When a game folder already exists" below: a game folder is replaced only from a changed ZIP, and its extra or different files are copied to a backup first. An empty matching folder counts as an unfinished extraction, so you can try again.
 
 If AutoSync extracts nothing new (for example, all your games were already extracted), it ends the registration part with one short note: `Nothing new was extracted, so registration was skipped. To register games already extracted, choose Register only.` This is only a note. It is not under ACTION REQUIRED and does not send you to a saved list.
 
@@ -1016,8 +1016,9 @@ If a game could not be registered, the result screen counts it ("1 game could no
 
 **When a game folder already exists:**
 
-- If the ZIP did not change, AutoSync leaves the folder alone. Your saves and settings stay.
-- If a changed ZIP replaces a folder, every file in the old folder that is extra or different from the ZIP (saves, settings, ReShade files) is copied first to `Backups\AutoSyncReplaced` inside the `TeknoParrotManager` folder in your TeknoParrot folder.
+- AutoSync leaves a folder alone when its ZIP did not change. Your saves and settings stay.
+- The normal game list does not show a game that already has a folder, even if its ZIP changed on your NAS. To replace one game from its ZIP, open Restore backup in the main menu and choose 5 (Rebuild one game from its ZIP). The old folder is kept.
+- Health Check repair, or a game named in an `onlySync` list in the overrides file, can still replace a folder from a changed ZIP. When that happens, every file in the old folder that is extra or different from the ZIP (saves, settings, ReShade files) is copied first to `Backups\AutoSyncReplaced` inside the `TeknoParrotManager` folder in your TeknoParrot folder.
 - If those files cannot be saved, or no Backups folder is set up, AutoSync changes nothing for that game. The old folder stays as it is, and the screen says the game was not updated.
 
 ### More detail: Game Selection
