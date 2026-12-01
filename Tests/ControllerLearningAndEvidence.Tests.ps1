@@ -366,24 +366,28 @@ Describe 'Standard arcade keys' {
         Mock Read-TpmChoice { if ($Prompt -match 'players') { '1' } elseif ($Prompt -match 'action buttons') { '2' } else { $Default } }
         Mock Read-TpmYesNo { if ($Prompt -match 'Keep those|standard keys') { 'Y' } else { 'N' } }
         Mock Read-TpmLearnKey { $script:pressed.Dequeue() }
-        # Every control not named in $Open has a saved key. The player presses $Presses to check, then answers N to saving.
+        # Every control not named in $Open has a saved key. A control in $Cleared was cleared by hand, so TPM does not ask for it. The player presses $Presses to check, then answers N to saving.
         $run = {
-            param([string[]]$Open, [string[]]$Presses)
+            param([string[]]$Open, [string[]]$Presses, [string[]]$Cleared = @())
             $state = New-Folder
             $saved = @{}
             foreach ($control in @($controls | Where-Object { $Open -notcontains [string]$_.Control })) { $saved[[string]$control.Control] = @{ Key = ('Saved ' + [string]$control.Control); Source = 'PressedByPlayer' } }
             $cabinet = Read-TpmCabinetState -StateRoot $state
             Set-TpmCabinetKeys -State $cabinet -Keys $saved -Players 1 -ButtonsPerPlayer 2
             Save-TpmCabinetState -State $cabinet -StateRoot $state
+            foreach ($control in $Cleared) { Set-TpmOwnControl -Game '*' -Control $control -Kind Key -Value '' -StateRoot $state }
             $script:said.Clear(); $script:pressed.Clear()
             foreach ($key in $Presses) { $script:pressed.Enqueue($key) }
             Invoke-TpmButtonLearning -StateRoot $state
             return ($script:said -join ' ')
         }
-        # Start has a saved key, so only Button 1 is pressed to check.
-        $one = & $run @('P1Button1', 'P1Button2') @('Left Ctrl')
+        # Start was cleared by hand, so only Button 1 is pressed to check.
+        $one = & $run @('P1Button1', 'P1Button2') @('Left Ctrl') @('P1ButtonStart')
         $one | Should -Match 'The button you pressed sent the standard key'
         $one | Should -Not -Match 'Both buttons'
+        # Start has a saved key, but it is still pressed to check, as Button 1 is, so both are pressed.
+        $two = & $run @('P1Button1', 'P1Button2') @('1', 'Left Ctrl')
+        $two | Should -Match 'Both buttons sent the standard keys'
         # Start and Button 1 are both open, so both are pressed to check.
         $two = & $run @('P1ButtonStart', 'P1Button1', 'P1Button2') @('1', 'Left Ctrl')
         $two | Should -Match 'Both buttons sent the standard keys'
