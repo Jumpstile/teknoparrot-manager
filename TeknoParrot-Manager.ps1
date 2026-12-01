@@ -4431,7 +4431,7 @@ $lines.Add('OS: Windows ' + [Environment]::OSVersion.Version.ToString()) | Out-N
 $lines.Add('64-bit operating system: ' + [Environment]::Is64BitOperatingSystem) | Out-Null
 $safeAffectedGameSummary = (Redact-TpmSupportText -Text $AffectedGameSummary).Text
 $lines.Add('Affected game scope: ' + $safeAffectedGameSummary) | Out-Null
-$lines.Add($(if ($RegisteredGameCount -ge 0) { 'Games considered: {0} of {1} registered {2} (their log files and plugin lists were collected)' -f $GameCodes.Count, $RegisteredGameCount, $(if ($RegisteredGameCount -eq 1) { 'game' } else { 'games' }) } else { 'Games considered: ' + $GameCodes.Count })) | Out-Null
+$lines.Add($(if ($RegisteredGameCount -ge 0) { 'Games considered: {0} of {1} registered {2}' -f $GameCodes.Count, $RegisteredGameCount, $(if ($RegisteredGameCount -eq 1) { 'game' } else { 'games' }) } else { 'Games considered: ' + $GameCodes.Count })) | Out-Null
 if ($EvidenceLines.Count -gt 0) {
     $lines.Add('') | Out-Null
     $lines.Add('Registration, identity and inventory evidence:') | Out-Null
@@ -40072,7 +40072,7 @@ function Invoke-TpmProfileSettingFixes {
     $title = if ($written.Changed.Count -gt 0) { 'Guide setting applied for {0}.' -f (Format-TpmGameCount -Count $written.Changed.Count) } else { 'The guide setting was not applied for any game.' }
     $needs = if ($written.Failed.Count -gt 0) { @('{0} could not be changed. See Details.' -f (Format-TpmGameCount -Count $written.Failed.Count)) } else { @() }
     $status = if ($written.Failed.Count -eq 0) { 'Ok' } elseif ($written.Changed.Count -eq 0) { 'Problem' } else { 'Attention' }
-    $next = if ($written.Changed.Count -gt 0) { 'To undo this, use Restore backup and pick the newest ProfileSettingFixes backup.' } else { '' }
+    $next = if ($written.Changed.Count -gt 0) { ('To undo this, use Restore backup and pick the newest copy named "{0}".' -f (Get-TpmSavedCopyKindText -Kind 'ProfileSettingFixes')) } else { '' }
     Write-TpmOutcome -Title $title -Status $status -Done $written.Changed -Needs $needs -Next $next -DetailBlocks $blocks.ToArray() -DetailsNote 'Guide settings.' -Unattended:$Unattended -DeferDetails
 }
 
@@ -42590,6 +42590,7 @@ function Invoke-LibraryHealthCheck {
     $postgresDatabaseProblems = New-Object System.Collections.Generic.List[string]
     $postgresDatabaseSkipped = New-Object System.Collections.Generic.List[string]
     $postgresAwaitingFirstStart = New-Object System.Collections.Generic.List[string]
+    $postgresDatabaseNoStartFile = New-Object System.Collections.Generic.List[string]
     if ($postgresConfiguredChecks.Count -gt 0) {
         if ($postgresServiceExists -eq $false) { $postgresDatabaseCheck = 'SkippedNotInstalled' }
         elseif ($postgresStatus -ne 'Running') { $postgresDatabaseCheck = 'SkippedNotRunning' }
@@ -42613,11 +42614,15 @@ function Invoke-LibraryHealthCheck {
                     Write-Log ('HealthCheck: database of {0} is not made yet; TeknoParrot creates it the first time the game starts.' -f $databaseCheck.Label)
                     continue
                 }
+                $setupCannotMake = $false
                 $why = if ([string]$readiness.Error -match 'does not exist') {
                     $missingGamePathNode = $databaseCheck.Doc.GameProfile.SelectSingleNode('GamePath')
-                    if (-not (Get-PostgresBackupSelection -GamePath $(if ($missingGamePathNode) { ([string]$missingGamePathNode.InnerText).Trim() } else { '' })).Newest) { 'its database is missing and no starting database file came with the game, so Postgres setup cannot make it' } else { 'its database is missing' }
+                    $missingGamePath = if ($missingGamePathNode) { ([string]$missingGamePathNode.InnerText).Trim() } else { '' }
+                    # The test Postgres setup makes before it leaves a game out: the game file is there and, counting the alternate backups folder too, no starting database file is.
+                    if ((Get-TpmGameExeAvailability -GamePath $missingGamePath) -eq 'Available' -and -not (Get-PostgresBackupSelection -GamePath $missingGamePath -IncludeAlternate).Newest) { $setupCannotMake = $true; 'its database is missing and no starting database file came with the game, so Postgres setup cannot make it' } else { 'its database is missing' }
                 } elseif ([string]$readiness.Error -match '^Found 0 tables') { 'its database has no tables' } else { 'the game cannot connect to its database with its own settings' }
                 [void]$postgresDatabaseProblems.Add(('{0}: {1}' -f $databaseCheck.Label, $why))
+                if ($setupCannotMake) { [void]$postgresDatabaseNoStartFile.Add([string]$databaseCheck.Label) }
                 Write-Log ('HealthCheck: database problem for {0}: {1}' -f $databaseCheck.Label, $readiness.Error)
             }
         }
@@ -42663,6 +42668,7 @@ function Invoke-LibraryHealthCheck {
     $postgresConfiguredLabelsResult = @()
     $postgresAutoCreateResult = @()
     $postgresAwaitingFirstStartResult = @()
+    $postgresDatabaseNoStartFileResult = @()
     if ($postgresInventoryComplete) {
         $postgresNeededResult = @($postgresNeeded.ToArray())
         $postgresNeededLabelsResult = @($postgresNeededLabels.ToArray())
@@ -42671,6 +42677,7 @@ function Invoke-LibraryHealthCheck {
         $postgresAutoCreateResult = @($postgresAutoCreateLabels.ToArray())
         $postgresAwaitingFirstStartResult = @($postgresAwaitingFirstStart.ToArray())
         $postgresDatabaseProblemsResult = @($postgresDatabaseProblems.ToArray())
+        $postgresDatabaseNoStartFileResult = @($postgresDatabaseNoStartFile.ToArray())
     }
     Write-Log ("HealthCheck: inventory={0} total={1} valid={2} broken={3} empty={4} gpuFixNeeded={5} ffbBlasterNeeded={6} dgVoodoo2Needed={7} reShadeCount={8} bepInExCount={9}" -f `
         $postgresInventoryStatus, $profiles.Count, $valid.Count, $broken.Count, $empty.Count, $gpuFixNeeded.Count, $ffbBlasterNeeded.Count, $dgVoodoo2Needed.Count, $reShadeCount, $bepInExCount)
@@ -42707,6 +42714,7 @@ function Invoke-LibraryHealthCheck {
         PostgresCapabilityUnknown = @(if ($postgresInventoryComplete) { $postgresCapabilityUnknownLabels.ToArray() })
         PostgresGoldenTee2020 = @(if ($postgresInventoryComplete) { $postgresGoldenTee2020Lines.ToArray() })
         PostgresDatabaseProblems = $postgresDatabaseProblemsResult
+        PostgresDatabaseNoStartFile = $postgresDatabaseNoStartFileResult
         PostgresDatabaseCheck = $postgresDatabaseCheck
         PostgresDatabaseNotChecked = @($postgresDatabaseSkipped.ToArray())
         PostgresServiceExists = $postgresServiceExists
@@ -42861,6 +42869,12 @@ function Get-TpmLibraryHealthPrerequisiteRow {
     return (New-TpmLibraryHealthRow -Area 'Game startup files' -Text 'OK' -Color 'Green')
 }
 
+# How many game database problems Postgres setup can act on. Setup leaves out a game whose database is missing and that has no starting database file, so such a game is not counted.
+function Get-TpmLibraryHealthSetupFixableCount {
+    param([Parameter(Mandatory)]$Result)
+    return [Math]::Max(0, @(Get-TpmTransactionField -Object $Result -Name 'PostgresDatabaseProblems' -Default @()).Count - @(Get-TpmTransactionField -Object $Result -Name 'PostgresDatabaseNoStartFile' -Default @()).Count)
+}
+
 # The PostgreSQL row, or $null when no game uses a database and nothing about PostgreSQL is wrong.
 function Get-TpmLibraryHealthPostgresRow {
     param([Parameter(Mandatory)]$Result)
@@ -42872,7 +42886,8 @@ function Get-TpmLibraryHealthPostgresRow {
     }
     if (@(Get-TpmTransactionField -Object $Result -Name 'PostgresDatabaseProblems' -Default @()).Count -gt 0) {
         $problemCount = @($Result.PostgresDatabaseProblems).Count
-        return (New-TpmLibraryHealthRow -Area 'PostgreSQL' -Text ('Problem - {0} {1} database that is not ready. Run Postgres setup (menu 12)' -f (Format-TpmGameCount -Count $problemCount), $(if ($problemCount -eq 1) { 'has a' } else { 'have a' })) -Color 'Yellow')
+        $problemNext = if ((Get-TpmLibraryHealthSetupFixableCount -Result $Result) -gt 0) { 'Run Postgres setup (menu 12)' } else { 'Postgres setup cannot make {0}. Choose D to see what to do' -f $(if ($problemCount -eq 1) { 'it' } else { 'them' }) }
+        return (New-TpmLibraryHealthRow -Area 'PostgreSQL' -Text ('Problem - {0} {1} database that is not ready. {2}' -f (Format-TpmGameCount -Count $problemCount), $(if ($problemCount -eq 1) { 'has a' } else { 'have a' }), $problemNext) -Color 'Yellow')
     }
     if (@(Get-TpmTransactionField -Object $Result -Name 'PostgresSharedDatabases' -Default @()).Count -gt 0) {
         return (New-TpmLibraryHealthRow -Area 'PostgreSQL' -Text 'Needs attention - some games use the same database. Run Postgres setup (menu 12)' -Color 'Yellow')
@@ -43025,7 +43040,8 @@ function Get-TpmLibraryHealthDetailBlocks {
             elseif ($databaseCheck -eq 'Done' -and $databaseProblems.Count -eq 0) { [void]$lines.Add('Database check: the databases that could be checked are there, open with the game''s own settings and have tables.') }
             elseif ($databaseCheck -eq 'Done') {
                 foreach ($databaseProblem in $databaseProblems) { [void]$lines.Add(('Problem - {0}' -f $databaseProblem)) }
-                [void]$lines.Add('Postgres setup (menu 12) creates and checks these databases. This scan only looked and changed nothing.')
+                if ((Get-TpmLibraryHealthSetupFixableCount -Result $Result) -gt 0) { [void]$lines.Add('Postgres setup (menu 12) creates and checks these databases. This scan only looked and changed nothing.') }
+                if (@(Get-TpmTransactionField -Object $Result -Name 'PostgresDatabaseNoStartFile' -Default @()).Count -gt 0) { [void]$lines.Add('Postgres setup cannot make a database when no starting database file came with the game. Put the game''s pg_backup folder back, then run Postgres setup (menu 12).') }
             }
             elseif ($databaseCheck -eq 'SkippedNotInstalled') { [void]$lines.Add('Database check: skipped, because PostgreSQL is not installed. Run Postgres setup (menu 12).') }
             elseif ($databaseCheck -eq 'SkippedNotRunning') { [void]$lines.Add('Database check: skipped, because PostgreSQL is not running.') }
@@ -43188,7 +43204,7 @@ function Write-TpmLibraryHealthActionMenu {
     } else {
         $emptyCount = @($Result.Empty).Count
         if ($emptyCount -gt 0) {
-            Write-TpmText -Text ('{0} {1} no saved path yet. Use Register to choose one.' -f (Format-TpmGameCount -Count $emptyCount), $(if ($emptyCount -eq 1) { 'has' } else { 'have' })) -Color Yellow
+            Write-TpmText -Text ('{0} {1} no saved path yet. Use Register only to choose one.' -f (Format-TpmGameCount -Count $emptyCount), $(if ($emptyCount -eq 1) { 'has' } else { 'have' })) -Color Yellow
         } elseif (@(Get-TpmTransactionField -Object $Result -Name 'DriveUnavailable' -Default @()).Count -gt 0) {
             Write-TpmLibraryHealthDriveNotice -Result $Result -OfferChoices
         } else {
@@ -43202,8 +43218,13 @@ function Write-TpmLibraryHealthActionMenu {
         if ($databaseProblemNames.Count -gt 0 -and @($Result.PostgresNeeded).Count -eq 0) {
             Write-Host ''
             Write-TpmText -Text ('{0} {1} a database that is not ready: {2}.' -f (Format-TpmGameCount -Count $databaseProblemNames.Count), $(if ($databaseProblemNames.Count -eq 1) { 'has' } else { 'have' }), (Format-TpmNameList -Names $databaseProblemNames -Max 5)) -Color Yellow
-            Write-TpmText -Text 'Postgres setup (menu 12) creates and checks it.' -Color DarkGray
-            Write-TpmText -Text '[P] Set up PostgreSQL for these games' -Color White -HangingIndent 4
+            if ((Get-TpmLibraryHealthSetupFixableCount -Result $Result) -gt 0) {
+                Write-TpmText -Text 'Postgres setup (menu 12) creates and checks it.' -Color DarkGray
+                Write-TpmText -Text '[P] Set up PostgreSQL for these games' -Color White -HangingIndent 4
+            }
+            if (@(Get-TpmTransactionField -Object $Result -Name 'PostgresDatabaseNoStartFile' -Default @()).Count -gt 0) {
+                Write-TpmText -Text 'If no starting database file came with a game, put its pg_backup folder back, then run Postgres setup (menu 12).' -Color DarkGray
+            }
         }
         $postgresCount = @($Result.PostgresNeeded).Count
         if ($postgresCount -gt 0) {
@@ -43249,7 +43270,7 @@ function Show-LibraryHealthNextActions {
     # Games on a drive that is not connected can be pointed at a new folder with R or S (when no game needs a path first).
     $offerDriveRepair = ($Result.DiscoveryComplete -and -not $hasBroken -and $driveGames.Count -gt 0 -and @($Result.Empty).Count -eq 0)
     $allowedChoices = if ($Result.DiscoveryComplete) { @('6', '7', '8', '9', '10', 'D', 'B') } else { @('D', 'B') }
-    if ($Result.PostgresInventoryStatus -eq 'Complete' -and (@($Result.PostgresNeeded).Count -gt 0 -or @(Get-TpmTransactionField -Object $Result -Name 'PostgresDatabaseProblems' -Default @()).Count -gt 0)) { $allowedChoices += 'P' }
+    if ($Result.PostgresInventoryStatus -eq 'Complete' -and (@($Result.PostgresNeeded).Count -gt 0 -or (Get-TpmLibraryHealthSetupFixableCount -Result $Result) -gt 0)) { $allowedChoices += 'P' }
     if ($Result.DiscoveryComplete -and -not $hasBroken -and @(Get-TpmTransactionField -Object $Result -Name 'PrerequisiteMissing' -Default @()).Count -gt 0) { $allowedChoices += 'F' }
     if ($offerDriveRepair) { $allowedChoices += @('R', 'S') }
 
@@ -50577,6 +50598,7 @@ function Get-TpmSavedCopyKindText {
         AutoSync = 'Before syncing games'
         FFBOverlapSwitch = 'Before the force feedback switch'
         ControlByHand = 'Before you changed a control by hand'
+        ProfileSettingFixes = 'Before applying the guide setting'
     }
     if (-not [string]::IsNullOrWhiteSpace($Kind) -and $words.ContainsKey($Kind)) { return [string]$words[$Kind] }
     return 'Saved copy'
@@ -65343,7 +65365,7 @@ $mode = $null
             [void](Read-HostSafe '  Press Enter to return to the main menu')
             continue
         }
-        if ($healthChoice -eq 'P' -and $healthResult.PostgresInventoryStatus -eq 'Complete' -and (@($healthResult.PostgresNeeded).Count -gt 0 -or @(Get-TpmTransactionField -Object $healthResult -Name 'PostgresDatabaseProblems' -Default @()).Count -gt 0)) {
+        if ($healthChoice -eq 'P' -and $healthResult.PostgresInventoryStatus -eq 'Complete' -and (@($healthResult.PostgresNeeded).Count -gt 0 -or (Get-TpmLibraryHealthSetupFixableCount -Result $healthResult) -gt 0)) {
             $pendingApplyMode = 'PostgresSetup'
             $pendingApplyForce = $false
             continue

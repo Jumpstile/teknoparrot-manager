@@ -440,4 +440,13 @@ Describe 'FIXM2 finding 19: Health Check when the optional areas were not scanne
         Write-TpmLibraryHealthActionMenu -Result $result
         (Get-M2Text) | Should -Match '0 of 12 games have it'
     }
+
+    It 'names the real main menu item for a game with no saved path' {
+        # Mutation: say "Use Register" again -> the player looks for a menu item that does not exist.
+        $result = New-M2HealthResult -Unavailable $false
+        $result.Empty = @('G1')
+        Write-TpmLibraryHealthActionMenu -Result $result
+        (Get-M2Text) | Should -Match 'has no saved path yet\. Use Register only to choose one\.'
+        @(Get-MainMenuSections | ForEach-Object { $_.Items } | ForEach-Object { [string]$_.Label }) | Should -Contain 'Register only'
+    }
 }

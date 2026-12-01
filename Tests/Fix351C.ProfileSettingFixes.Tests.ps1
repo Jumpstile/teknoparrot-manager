@@ -31,7 +31,7 @@ BeforeAll {
 
     Mock Write-Log {}
     Mock Write-TpmCompactExtractionProgress {}
-    Mock Write-TpmOutcome { $script:Sf351Outcome = [pscustomobject]@{ Title = $Title; Status = $Status } }
+    Mock Write-TpmOutcome { $script:Sf351Outcome = [pscustomobject]@{ Title = $Title; Status = $Status; Next = $Next } }
     Mock New-TpmVerifiedUserProfilesBackup { $script:Sf351Backups++; [pscustomobject]@{ Verified = $script:Sf351BackupOk } }
 }
 
@@ -51,6 +51,17 @@ Describe 'Guide setting fixes for registered games' {
         Get-Sf351Value -Dir $script:dir -Code 'D1GP' -Field 'UseD3DWrapper' | Should -BeExactly '1'
         $script:Sf351Backups | Should -Be 1
         $script:Sf351Outcome.Title | Should -BeExactly 'Guide setting applied for 1 game.'
+    }
+
+    It 'tells the player to undo it with the saved copy name that Restore backup shows' {
+        # Mutation: say "ProfileSettingFixes backup" again, or drop its name from the saved copy list -> the player looks for a backup Restore backup never shows by that name.
+        New-Sf351Profile -Dir $script:dir -Code 'D1GP' -Field 'UseD3DWrapper' -Value '0'
+        Invoke-TpmProfileSettingFixes -UserProfilesDir $script:dir -DefinitionPath $script:Sf351Definition
+        $script:Sf351Outcome.Next | Should -Not -Match 'ProfileSettingFixes'
+        $named = [regex]::Match([string]$script:Sf351Outcome.Next, '^To undo this, use Restore backup and pick the newest copy named "([^"]+)"\.$')
+        $named.Success | Should -BeTrue
+        $named.Groups[1].Value | Should -Not -BeExactly 'Saved copy'
+        (Get-TpmUserProfilesBackupInfo -Name 'ProfileSettingFixes_2026-11-03_10-00-49_240_212bcaae').Text | Should -BeLike ($named.Groups[1].Value + ', *')
     }
 
     It 'leaves a game alone when the setting already has the guide value' {

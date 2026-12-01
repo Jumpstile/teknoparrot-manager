@@ -437,10 +437,23 @@ Describe 'Support package games outside the Games folder (R94BP item 5)' {
         $r = New-TpmSupportPackage -ScriptRoot $f.Script -UserProfilesDir $f.Profiles -ApprovedGamesRoot $f.Games -OutputRoot $f.Output
         $r.Succeeded | Should -BeTrue
         $manifest = Get-SupportZipText $r.PackagePath 'MANIFEST.txt'
-        $manifest | Should -Match 'Games considered: 0 of 1 registered game \('
+        $manifest | Should -Match '(?m)^Games considered: 0 of 1 registered game\r?$'
         $manifest | Should -Not -Match 'of 1 registered games'
         $manifest | Should -Match '1 registered game; 1 has a game folder outside the Games folder'
         (Get-SupportZipText $r.PackagePath 'metadata/games-outside-games-folder.txt') | Should -Match 'Outside Racer \(OUT1\)'
+    }
+    It 'does not say log files and plugin lists were collected for a game that has none, and keeps the TeknoParrot lines' {
+        # Mutation: put "(their log files and plugin lists were collected)" back after the count -> the manifest claims files for a game with no log and no plugin folder.
+        $f = New-SupportFixture
+        [void](Add-SupportGame $f 'QUIET')
+        $r = New-TpmSupportPackage -ScriptRoot $f.Script -TeknoParrotRoot $f.Tp -UserProfilesDir $f.Profiles -ApprovedGamesRoot $f.Games -OutputRoot $f.Output
+        $r.Succeeded | Should -BeTrue
+        $manifest = Get-SupportZipText $r.PackagePath 'MANIFEST.txt'
+        $manifest | Should -Match '(?m)^Games considered: 1 of 1 registered game\r?$'
+        $manifest | Should -Not -Match 'were collected'
+        $manifest | Should -Match '(?m)^Plugin inventory files: 0\r?$'
+        $manifest | Should -Match 'TeknoParrot version TPM found:'
+        $manifest | Should -Match 'TeknoParrot logs collected:'
     }
     It 'adds no snapshot when no game is outside the Games folder' {
         $f = New-SupportFixture
