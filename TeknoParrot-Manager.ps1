@@ -600,6 +600,7 @@ function Write-TpmOwnedMigrationOffer {
     Write-Host ''
     Write-TpmText -Text 'TeknoParrot Manager can tidy its own files into one folder.' -Color Yellow
     Write-TpmText -Text 'Your games and TeknoParrot files are not touched.'
+    Write-TpmText -Text 'Files you put in the old SupportPackages folder will be moved too.' -BlankBefore
     Write-TpmText -Text 'If you say N, nothing changes. It will ask again next time.' -Color DarkCyan -BlankBefore
     Write-Host ''
 }
@@ -20943,6 +20944,7 @@ function Get-TpmDgVoodoo2ResultView {
     if ($nothingInstalled) { $next = 'Nothing else to do. Press B to go back.' }
     if ($driveSkips.Count -gt 0) { $next = Get-TpmDriveSkipNext }
     elseif (($failedRows.Count + $notFinishedRows.Count) -gt 0) { $next = 'Press D to see why, then run dgVoodoo2 setup again.' }
+    elseif ($nothingInstalled -and @($skippedGames | Where-Object { [string](Get-TpmTransactionField -Object $_ -Name 'ReasonCode' -Default '') -eq 'DLL_NOT_IN_SOURCE' }).Count -gt 0) { $next = 'Add the missing dgVoodoo2 files to your dgVoodoo2 folder, then run dgVoodoo2 setup again.' }
     # FIX110 (S-9): the DLLs are added only when missing, but a per-game dgVoodoo.conf preset replaces the one in the game folder.
     $notChanged = 'Existing dgVoodoo2 files were not replaced or removed.'
     $presetOverrides = [int](Get-TpmTransactionField -Object $Result -Name 'PresetOverrides' -Default 0)
