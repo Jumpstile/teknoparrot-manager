@@ -747,15 +747,16 @@ Describe 'FIX80 migration question (audit item 17)' {
         )
     }
 
-    It 'asks in three plain sentences and shows no path' {
+    It 'asks in four plain sentences and shows no path' {
         # Mutation: print the category list, the destination root or the report path again.
         Install-F80Mocks
         Write-TpmOwnedMigrationOffer -Layout $script:F80Layout -Destinations $script:F80Destinations -ReportPath 'C:\Tpm\Reports\TPM-migration-1.md'
         $lines = @(Get-F80Lines)
         $lines | Should -Contain '  TeknoParrot Manager can tidy its own files into one folder.'
         $lines | Should -Contain '  Your games and TeknoParrot files are not touched.'
+        $lines | Should -Contain '  Files you put in the old SupportPackages folder will be moved too.'
         $lines | Should -Contain '  If you say N, nothing changes. It will ask again next time.'
-        @($lines | Where-Object { $_.Trim() }).Count | Should -Be 3
+        @($lines | Where-Object { $_.Trim() }).Count | Should -Be 4
         (Get-F80Flat) | Should -Not -Match 'C:\\|->|Destination root|Not moved|State:|Logs:'
     }
 
