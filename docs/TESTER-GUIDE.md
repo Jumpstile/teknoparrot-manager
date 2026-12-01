@@ -258,7 +258,7 @@ These tests try the fixes made in RC8.2.
 2. You should see a list of what it would set up. Read it.
 3. When it asks if you want to set up these games, type N and press Enter.
 4. Open TeknoParrot and look at your games.
-5. You passed if NOTHING changed after you said N. Then run menu 4, choice 1 again and type Y. You passed that part if it saved the controls and showed you where it put a backup of your settings.
+5. You passed if NOTHING changed after you said N. Then run menu 4, choice 1 again and type Y. You passed that part if it saved the controls and then asked if you want to undo. The screen does not show where the backup is.
 
 ### Test 31: Undo the control setup
 
@@ -398,7 +398,7 @@ These tests try the new parts of RC8.4. Do them first if you are short on time.
 ### Test 48: Result screens add up
 
 1. Run dgVoodoo2 setup (menu 7), BepInEx setup (menu 10) or GPU fix (menu 8) on 3 or more games.
-2. Read the result screen. You passed if it says how many games you selected and how many were changed, already set up, skipped or failed (for example "You selected 4 games: 3 changed, 1 skipped."), and the numbers add up. It should also say where the backup is saved.
+2. Read the result screen. You passed if it says how many games you selected and how many were changed, already set up, skipped or failed (for example "You selected 4 games: 3 changed, 1 skipped."), and the numbers add up. If a backup was made and is still there, the screen also names its folder.
 3. For dgVoodoo2, press D. You passed if the block "Every game you selected" names every game with its result, and gives a reason for each game that was skipped or failed.
 
 ### Test 49: Action Required is grouped

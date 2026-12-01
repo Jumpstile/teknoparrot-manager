@@ -1012,7 +1012,7 @@ If AutoSync extracts nothing new (for example, all your games were already extra
 
 If nothing was extracted because ZIP files could not be unpacked, AutoSync says so instead: `No game was unpacked, so nothing was registered. 2 ZIP files could not be unpacked.` followed by `Next: open View Log to see why, then run AutoSync again.`
 
-If a game could not be registered, the result screen counts it ("1 game could not be registered: ..."), says to close TeknoParrotUI and run Register Games again, and lists the game under GAMES THAT COULD NOT BE REGISTERED in the saved ACTION REQUIRED file. The log's "Completed" line ends with `Failed=<number>`.
+If a game could not be registered, the result screen counts it ("1 game could not be registered: ..."), says to close TeknoParrotUI and choose Register only again, and lists the game under GAMES THAT COULD NOT BE REGISTERED in the saved ACTION REQUIRED file. The log's "Completed" line ends with `Failed=<number>`.
 
 **When a game folder already exists:**
 

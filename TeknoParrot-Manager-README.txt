@@ -1537,10 +1537,12 @@
   when new games are added.
 
   The GPU fix offered at the end of first-time setup ("Apply now?") shows
-  the same result as mode 8: how many games you selected, changed, skipped
-  and failed. A game on a drive that is not connected is called skipped,
-  not failed. The drive letter is named, and the result points to Library
-  health check (menu 14) to repair the game paths.
+  the same result as mode 8 when some games were skipped or failed: how
+  many games you selected, changed, skipped and failed. If it finishes
+  cleanly, it shows one short summary line and no counts. A game on a
+  drive that is not connected is called skipped, not failed. The drive
+  letter is named, and the result points to Library health check (menu 14)
+  to repair the game paths.
 
   Mode 9, FFB. The two independent mechanisms are described under FORCE
   FEEDBACK (FFB) SETUP below.
@@ -2726,7 +2728,9 @@
         "Needs setup" note and goes into a "Needs setup" playlist. Both
         go away by themselves when the problem is fixed. Your own
         playlists, notes and details are never touched. Restore puts
-        everything back.
+        the saved files back and checks them. If it leaves a file in
+        place, or cannot put one back or check it, the result says
+        PARTIAL.
 
     V   Groups the regions and versions of one game into one entry, after
         a backup. You pick the version. Only games that are certainly
@@ -4090,11 +4094,11 @@
     The result, also when nothing needed changing, says how many games were
     checked and how many need dgVoodoo2, then how many games you selected,
     for example "You selected 5 games: 3 set up now, 1 already set up
-    (nothing to change), 1 skipped." It says where the backup is. Press D
-    to see "Every game you selected": every game with its old graphics
-    system, its result and the reason. The same list is in the log. When
-    dgVoodoo2 runs as the optional step after a normal run, the same
-    summary and D Details come before the next optional step.
+    (nothing to change), 1 skipped." If a backup was kept, it says which
+    folder it is in. Press D to see "Every game you selected": every game
+    with its old graphics system, its result and the reason. The same list
+    is in the log. When dgVoodoo2 runs as the optional step after a normal
+    run, the same summary and D Details come before the next optional step.
 
   MORE DETAIL: DGVOODOO2 SETUP
   ----------------------------
