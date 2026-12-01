@@ -20874,7 +20874,7 @@ function Get-TpmDgVoodoo2ResultView {
     $notFinishedRows = @($outcomes | Where-Object { $_.Outcome -eq 'notfinished' })
     $nothingInstalled = ([bool](Get-TpmTransactionField -Object $Result -Name 'NoOp' -Default $false) -or $installed.Count -eq 0)
     $noneAdded = 'No game needed a new dgVoodoo2 file. Nothing was changed.'
-    if ($nothingInstalled -and ($failedRows.Count + $notFinishedRows.Count) -gt 0) { $noneAdded = 'dgVoodoo2 could not finish for every game you selected.' }
+    if ($nothingInstalled -and ($failedRows.Count + $notFinishedRows.Count) -gt 0) { $noneAdded = 'dgVoodoo2 could not finish for every game you selected.' } elseif ($nothingInstalled -and $skippedRows.Count -gt 0) { $noneAdded = 'No dgVoodoo2 file was added. Nothing was changed.' }
     $title = $noneAdded
     if (-not $nothingInstalled) { $title = ('dgVoodoo2 was added to {0}.' -f (Format-TpmGameCount -Count $installed.Count)) }
     $alreadyHad = @($alreadyRows | ForEach-Object { [string]$_.Game })

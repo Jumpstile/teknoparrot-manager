@@ -272,7 +272,7 @@ Describe 'dgVoodoo2 setup: results that say only what is true' {
     }
 
     It 'skips a game whose old graphics files are not in the dgVoodoo2 folder, and adds nothing to its folder' {
-        # Mutation: deploy all available DLLs when none match the detected ones (the old fallback) -> an unrelated D3D8.dll goes into a Glide game and the title calls it set up.
+        # Mutation: deploy all available DLLs when none match the detected ones (the old fallback) -> an unrelated D3D8.dll goes into a Glide game and the title calls it set up. Mutation: keep the title "No game needed a new dgVoodoo2 file." for a run that skipped a game that did need files.
         $exe = Add-Sf15DgGame -Code 'GLIDEGAME' -Text 'inert fixture: glide2x.dll'
         $result = Invoke-DgVoodoo2Setup -UserProfilesDir $script:sf15DgProfiles -SourceDir $script:sf15DgSource
         $result.Succeeded | Should -BeFalse
@@ -283,7 +283,8 @@ Describe 'dgVoodoo2 setup: results that say only what is true' {
         $result.SkipDetails[0].Reason | Should -BeExactly 'The dgVoodoo2 files this game needs are not in your dgVoodoo2 folder, so nothing was added.'
         Test-Path -LiteralPath (Join-Path (Split-Path -Parent $exe) 'D3D8.dll') | Should -BeFalse
         $view = Get-TpmDgVoodoo2ResultView -Result $result
-        $view.Title | Should -Not -Match 'was added to'
+        $view.Title | Should -BeExactly 'No dgVoodoo2 file was added. Nothing was changed.'
+        $view.Title | Should -Not -Match 'No game needed'
         (@($view.Needs) -join ' ') | Should -Match ([regex]::Escape('1 game skipped (GLIDEGAME). The dgVoodoo2 files this game needs are not in your dgVoodoo2 folder, so nothing was added.'))
         ($script:sf15Host -join ' ') | Should -Not -Match ([regex]::Escape('deploying all available'))
     }
