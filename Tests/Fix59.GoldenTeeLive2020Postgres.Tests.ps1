@@ -592,6 +592,66 @@ Describe 'FIX59 Library Health separates TeknoParrot-created databases from the 
         Should -Invoke New-PostgresDatabaseFromBackup -Times 0 -Exactly
     }
 
+    # Mutation: offer [P] and say "creates and checks it" for a game whose database is missing and that has no starting database file
+    # (Postgres setup always leaves it out) -> the player goes round and round between Health Check and setup.
+    It 'does not send a game with no starting database file to Postgres setup, and says what to do instead (auto-create "<AutoCreate>")' -ForEach @(
+        @{ AutoCreate = '0' }, @{ AutoCreate = '' }
+    ) {
+        $fx = [pscustomobject]@{ Root = $script:healthRoot; Profiles = $script:profiles }
+        $null = New-F59Profile -Fixture $fx -ProfileName 'GoldenTeeLive2019' -GameName 'Golden Tee Live 2019' -DbName 'GameDB19' -Pass 'synthetic-pass' -AutoCreate $AutoCreate -Complete
+        [System.IO.File]::WriteAllText((Join-Path $script:PostgresBinDir 'psql.exe'), 'x')
+        Mock Get-Service { [pscustomobject]@{ Status = 'Running' } }
+        Mock Get-PostgresGameDatabaseReadiness { [pscustomobject]@{ Ready = $false; TableCount = 0; Error = 'Could not connect with the settings saved in the game profile: FATAL: database "GameDB19" does not exist' } }
+        Mock Get-ConsoleContentWidth { 110 }
+        $script:f59Choices = @()
+        Mock Read-TpmChoice { $script:f59Choices = @($Choices); 'B' }
+
+        $result = Invoke-LibraryHealthCheck -UserProfilesDir $script:profiles -TpRoot $script:healthRoot
+
+        @($result.PostgresDatabaseProblems).Count | Should -Be 1
+        @($result.PostgresDatabaseNoStartFile) | Should -Be @('Golden Tee Live 2019')
+        (Get-TpmLibraryHealthPostgresRow -Result $result).Text | Should -BeExactly 'Problem - 1 game has a database that is not ready. Postgres setup cannot make it. Choose D to see what to do'
+        $details = Get-F59HealthPostgresDetail -Result $result
+        $details | Should -Match 'pg_backup folder back'
+        $details | Should -Not -Match 'creates and checks'
+        $script:hostLines.Clear()
+        [void](Show-LibraryHealthNextActions -Result $result)
+        $screen = (@($script:hostLines | ForEach-Object { $_.Trim() }) -join ' ') -replace '\s+', ' '
+        $screen | Should -Match 'put its pg_backup folder back, then run Postgres setup \(menu 12\)'
+        $screen | Should -Not -Match 'creates and checks it'
+        $screen | Should -Not -Match '\[P\] Set up PostgreSQL'
+        $script:f59Choices | Should -Not -Contain 'P'
+    }
+
+    # Mutation: hide [P] for every missing database instead of only the ones setup leaves out -> a game setup CAN make is never offered setup.
+    It 'still offers Postgres setup for a missing database when the game came with a starting database file (<Where>)' -ForEach @(
+        @{ Where = 'pg_backup folder'; Alternate = $false }, @{ Where = 'alternate backups folder'; Alternate = $true }
+    ) {
+        $fx = [pscustomobject]@{ Root = $script:healthRoot; Profiles = $script:profiles }
+        $null = New-F59Profile -Fixture $fx -ProfileName 'GoldenTeeLive2019' -GameName 'Golden Tee Live 2019' -DbName 'GameDB19' -Pass 'synthetic-pass' -AutoCreate '0' -Complete -Backup:(-not $Alternate)
+        if ($Alternate) {
+            $alternateDir = Join-Path (Join-Path (Join-Path $fx.Root 'Game-GoldenTeeLive2019') 'pg_backup') 'alternate backups'
+            [void][System.IO.Directory]::CreateDirectory($alternateDir)
+            [System.IO.File]::WriteAllText((Join-Path $alternateDir '0001.backup'), 'synthetic bundled backup', (New-Object System.Text.UTF8Encoding $false))
+        }
+        [System.IO.File]::WriteAllText((Join-Path $script:PostgresBinDir 'psql.exe'), 'x')
+        Mock Get-Service { [pscustomobject]@{ Status = 'Running' } }
+        Mock Get-PostgresGameDatabaseReadiness { [pscustomobject]@{ Ready = $false; TableCount = 0; Error = 'Could not connect with the settings saved in the game profile: FATAL: database "GameDB19" does not exist' } }
+        Mock Get-ConsoleContentWidth { 110 }
+        $script:f59Choices = @()
+        Mock Read-TpmChoice { $script:f59Choices = @($Choices); 'B' }
+
+        $result = Invoke-LibraryHealthCheck -UserProfilesDir $script:profiles -TpRoot $script:healthRoot
+
+        @($result.PostgresDatabaseNoStartFile).Count | Should -Be 0
+        @($result.PostgresDatabaseProblems) | Should -Be @('Golden Tee Live 2019: its database is missing')
+        (Get-TpmLibraryHealthPostgresRow -Result $result).Text | Should -Match 'Run Postgres setup \(menu 12\)'
+        $script:hostLines.Clear()
+        [void](Show-LibraryHealthNextActions -Result $result)
+        (@($script:hostLines | ForEach-Object { $_.Trim() }) -join ' ') | Should -Match '\[P\] Set up PostgreSQL for these games'
+        $script:f59Choices | Should -Contain 'P'
+    }
+
     # Mutation: report OK without checking, or skip the problem list when the check passes.
     It 'says every game database is ready when the check passes' {
         $fx = [pscustomobject]@{ Root = $script:healthRoot; Profiles = $script:profiles }
