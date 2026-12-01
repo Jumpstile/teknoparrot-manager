@@ -10262,6 +10262,13 @@ function Get-TpmImmediateZipSubdirectorySummary {
     return $hits.ToArray()
 }
 
+# A ZIP in the game ZIP folder that is not a game: the collection's own information files ("!TeknoParrot Collection ...") and the
+# Eggman DAT list that TeknoParrot Manager can save in that folder ("TeknoParrot Collection ... RomVault.zip"). Takes the name without ".zip".
+function Test-TpmCollectionArchiveName {
+    param([string]$Name)
+    return ($Name -like '!TeknoParrot Collection*' -or $Name -like 'TeknoParrot*Collection*RomVault*')
+}
+
 function Get-TpmTopLevelZipSourceFiles {
     param(
         [Parameter(Mandatory)][string]$ZipSource,
@@ -10277,7 +10284,7 @@ function Get-TpmTopLevelZipSourceFiles {
     try {
         Get-ChildItem -LiteralPath $ZipSource -Filter *.zip -ErrorAction SilentlyContinue | ForEach-Object {
             $current++
-            if (-not $ExcludeCollectionArchives -or $_.BaseName -notlike '!TeknoParrot Collection*') {
+            if (-not $ExcludeCollectionArchives -or -not (Test-TpmCollectionArchiveName $_.BaseName)) {
                 [void]$fileCandidates.Add($_)
             }
             Write-TpmCompactExtractionProgress -Phase Scanning -Label $ProgressLabel -Current $current -Total 0 -StartedAt $started
@@ -24795,7 +24802,13 @@ function Invoke-TpmBezelSetup {
     $found = Find-TpmBezelFiles -Folder $folder
     if ($found.Files.Count -eq 0) { Write-TpmText -Text 'No .png bezel images were found in that folder. Nothing was changed.' -Color Yellow; return }
     $gameList = Get-TpmBezelGames -UserProfilesDir $UserProfilesDir -ProtectedRoots $ProtectedRoots
-    if ($gameList.Games.Count -eq 0) { Write-TpmText -Text 'No registered games were found. Nothing was changed.' -Color Yellow; return }
+    if ($gameList.Games.Count -eq 0) {
+        if ($gameList.Refused -gt 0) {
+            Write-Log ('Bezels: no game could be used; {0} refused' -f $gameList.Refused)
+            Write-TpmText -Text ('None of your registered games could be used ({0} skipped), so nothing was changed. Check that the drive with your games is connected and the game folders have not moved, then try again. The log says why each one was skipped.' -f (Format-TpmGameCount -Count $gameList.Refused)) -Color Yellow
+        } else { Write-TpmText -Text 'No registered games were found. Nothing was changed.' -Color Yellow }
+        return
+    }
     Write-TpmText -Text 'Matching your bezels to your games...' -Color DarkGray
     $candidates = Get-TpmBezelCandidates -Games $gameList.Games -Bezels $found.Files
     if ($state.Folder -ne [System.IO.Path]::GetFullPath($folder)) {
@@ -27080,9 +27093,9 @@ function Invoke-AutoSync {
             Write-Log "AutoSync: skipped '$rawName' -- it is on your skip list."
             $skipped++; continue
         }
-        # Skip collection metadata files (changelog, game notes, readme).
-        # These start with "!TeknoParrot Collection" regardless of date suffix.
-        if ($rawName -like '!TeknoParrot Collection*') {
+        # Skip collection metadata files (changelog, game notes, readme) and the Eggman DAT list ZIP.
+        # The metadata names start with "!TeknoParrot Collection" regardless of date suffix.
+        if (Test-TpmCollectionArchiveName $rawName) {
             Write-Host "  Skipped (metadata)  : $rawName" -ForegroundColor DarkGray
             Write-Log "AutoSync: skipped '$rawName' -- collection information file, not a game."
             $skipped++; continue
@@ -39093,7 +39106,7 @@ function Test-TpmAutoSyncZipSelected {
     # covers exactly the ZIPs that loop can act on.
     param([string]$RawName, $NoSync = @(), $OnlySync = @(), [string[]]$OnlyProfileCodes = @(), $DatIndex = $null)
     if (@($NoSync) -contains $RawName) { return $false }
-    if ($RawName -like '!TeknoParrot Collection*') { return $false }
+    if (Test-TpmCollectionArchiveName $RawName) { return $false }
     if (@($OnlySync).Count -gt 0 -and @($OnlySync) -notcontains $RawName) { return $false }
     if ($OnlyProfileCodes.Count -gt 0) {
         $entry = Get-DatEntryForZipName -RawZipName $RawName -DatIndex $DatIndex
@@ -40348,7 +40361,8 @@ function Register-GamesLegacy {
     $seenCodes      = @{}
 
     $codeClaimedBy  = @{}   # profile code -> folder name that already claimed it this run
-    # Snapshot of codes that already had a UserProfile BEFORE this run started.
+    # Snapshot of codes that already had a UserProfile with a game file saved BEFORE this run started. A profile with no game file yet
+    # is not in it: the first folder to claim it fills it, so a second folder that resolves to the same code is a real duplicate.
     # Needed to tell apart two genuinely different situations that both make
     # $seenCodes.ContainsKey($code) true: (1) the code was already registered
     # (by TeknoParrotUI or an earlier run) before this run touched anything --
@@ -40377,7 +40391,7 @@ function Register-GamesLegacy {
         foreach ($existingProfile in $preExistingFiles) {
             $profileScanCurrent++
             Write-TpmCompactExtractionProgress -Phase Checking -Label 'Existing profile index' -Current $profileScanCurrent -Total $preExistingFiles.Count -StartedAt $profileScanStarted
-            [void]$preExistingCodes.Add($existingProfile.BaseName)
+            if (-not (& $profileGamePathBlank $existingProfile.FullName)) { [void]$preExistingCodes.Add($existingProfile.BaseName) }
         }
         $profileScanCurrentDone = $true
     } finally {
@@ -41141,7 +41155,7 @@ function Register-GamesLegacy {
                 Write-Log "Register-Games: subFolderMap key '$sfCode' contains invalid characters -- skipped."
                 continue
             }
-            if ($preExistingCodes.Contains($sfCode) -or $seenCodes.ContainsKey($sfCode)) { continue }
+            if ((Test-Path -LiteralPath (Join-Path $userProfilesDir "$sfCode.xml")) -or $seenCodes.ContainsKey($sfCode)) { continue }
             $sfSubPath = [string]$subFolderMap[$sfCode]
             $sfScanDir = Join-Path $tpRootDir $sfSubPath
             if (-not (Test-Path -LiteralPath $sfScanDir)) { continue }
@@ -41269,10 +41283,16 @@ function Invoke-ManualRegistrationChoices {
             $templatePath = Join-Path $GameProfilesDir ($code + ".xml")
             $userProfilePath = Join-Path $UserProfilesDir ($code + ".xml")
             if (-not (Test-Path -LiteralPath $templatePath -PathType Leaf)) { $decision.Reason='TEMPLATE_MISSING'; continue }
+            # A profile with no game file saved yet (TeknoParrot keeps one for a game that was added but not set up) is filled in, like the automatic
+            # passes do. A profile that cannot be read, or that already has a game file, is left alone.
+            $fillBlankProfile = $false
             if (Test-Path -LiteralPath $userProfilePath -PathType Leaf) {
-                $decision.Reason='EXISTING_PROFILE_PRESERVED'
-                Write-Host ("  UserProfile {0}.xml already exists -- it was not overwritten." -f $code) -ForegroundColor Yellow
-                continue
+                try { $existingGamePath = (Read-Xml $userProfilePath).GameProfile.SelectSingleNode('GamePath'); $fillBlankProfile = ($null -eq $existingGamePath -or [string]::IsNullOrWhiteSpace($existingGamePath.InnerText)) } catch { }
+                if (-not $fillBlankProfile) {
+                    $decision.Reason='EXISTING_PROFILE_PRESERVED'
+                    Write-Host ("  UserProfile {0}.xml already exists -- it was not overwritten." -f $code) -ForegroundColor Yellow
+                    continue
+                }
             }
             if (-not $DryRun) {
                 # Same lazily created registration safety backup as Register-Games.
@@ -41285,7 +41305,7 @@ function Invoke-ManualRegistrationChoices {
             if (-not $exeFullPath.StartsWith($installRoot + '\', [System.StringComparison]::OrdinalIgnoreCase) -or
                 -not (Test-Path -LiteralPath $exeFullPath -PathType Leaf) -or
                 -not (Test-BepInExNoReparsePath -Root $installRoot -Path $exeFullPath)) { throw 'The selected executable could not be safely verified inside the game folder.' }
-            $template = Read-Xml $templatePath
+            $template = Read-Xml $(if ($fillBlankProfile) { $userProfilePath } else { $templatePath })
             $gamePath = $template.GameProfile.SelectSingleNode("GamePath")
             if ($null -eq $gamePath) { $gamePath = $template.CreateElement("GamePath"); [void]$template.GameProfile.PrependChild($gamePath) }
             $gamePath.InnerText = $exeFullPath
@@ -48048,6 +48068,8 @@ function Invoke-TpmChangeControlScreen {
     $preset = 'Xbox'; $layout = @()
     if ($BaselineStateDir) { $baseline = Read-TpmBaseline -StateDir $BaselineStateDir; if ($null -ne $baseline) { $preset = [string]$baseline.Preset; $layout = @(Get-TpmBaselineLayout -Baseline $baseline) } }
     $padButtons = Get-TpmPadButtons
+    # The pad a control is on (0 = first pad). A new pad button is saved on the pad the control is already on, so only another control on that pad can be using the same button.
+    $padOf = { param($buttonNode) $padNode = $buttonNode.SelectSingleNode('XInputButton/XInputIndex'); if ($null -eq $padNode -or [string]::IsNullOrWhiteSpace($padNode.InnerText)) { '0' } else { $padNode.InnerText.Trim() } }
     $keyIds = @(Get-TpmCabinetControlList -Players 4 -Buttons 8 | ForEach-Object { [string]$_.Control })
     while ($true) {
         try { $doc = Read-Xml $path } catch { Write-TpmText -Text (Get-TpmBaselineReasonText 'Unreadable') -Color Yellow; return }
@@ -48118,7 +48140,8 @@ function Invoke-TpmChangeControlScreen {
                     $padIndex = Read-TpmNumberedListChoice -Rows $padRows -Prompt ('  Which pad button for {0}? (number, or B to go back)' -f $name) -Heading 'Pad buttons:' -Visible $padRows.Count
                     if ($padIndex -lt 0) { Write-TpmText -Text 'Nothing changed.' -Color DarkGray; continue }
                     $code = [int]@($padButtons.Values)[$padIndex]
-                    $other = @($nodes | Where-Object { $_ -ne $node -and $null -ne $_.SelectSingleNode('XInputButton/ButtonCode') -and $null -ne $_.SelectSingleNode('XInputButton/IsButton') -and ([string]$_.SelectSingleNode('XInputButton/IsButton').InnerText).Trim() -ieq 'true' -and (([string]$_.SelectSingleNode('XInputButton/ButtonCode').InnerText).Trim() -as [int]) -eq $code } | Select-Object -First 1)
+                    $thisPad = & $padOf $node
+                    $other = @($nodes | Where-Object { $_ -ne $node -and $null -ne $_.SelectSingleNode('XInputButton/ButtonCode') -and $null -ne $_.SelectSingleNode('XInputButton/IsButton') -and ([string]$_.SelectSingleNode('XInputButton/IsButton').InnerText).Trim() -ieq 'true' -and (([string]$_.SelectSingleNode('XInputButton/ButtonCode').InnerText).Trim() -as [int]) -eq $code -and (& $padOf $_) -eq $thisPad } | Select-Object -First 1)
                     if ($other.Count -gt 0) {
                         $otherNameNode = $other[0].SelectSingleNode('ButtonName')
                         $otherName = if ($null -ne $otherNameNode -and -not [string]::IsNullOrWhiteSpace($otherNameNode.InnerText)) { $otherNameNode.InnerText.Trim() } else { 'another control' }
@@ -49379,9 +49402,10 @@ function Get-TpmStandardArcadeKeys {
     return $keys
 }
 
-# Asks the player to press player 1 Start and player 1 button 1 (only the ones with no key yet), and passes only when every button it asked for sends
-# the key the standard layout says. Checked is how many buttons it asked for. A guess about the layout is never kept on its own: a changed encoder
-# fails this check. Reason: NoCheck, NothingPressed or Different.
+# Asks the player to press player 1 Start and player 1 button 1 (the ones the proposed layout names; the caller passes the whole standard layout, so both
+# are asked even when their own keys are already saved), and passes only when every button it asked for sends the key the standard layout says.
+# Checked is how many buttons it asked for. A guess about the layout is never kept on its own: a changed encoder fails this check.
+# Reason: NoCheck, NothingPressed or Different.
 function Test-TpmStandardKeysSpotCheck {
     param([Parameter(Mandatory)]$Proposed, [Parameter(Mandatory)][object[]]$Controls, [Parameter(Mandatory)][scriptblock]$ReadKey)
     $checks = @($Controls | Where-Object { $_.Control -in @('P1ButtonStart', 'P1Button1') -and $Proposed.Contains([string]$_.Control) })
@@ -49596,7 +49620,8 @@ function Invoke-TpmButtonLearning {
         Write-TpmText -Text ('Many arcade encoders ship with the standard arcade keys that MAME and Ultimarc I-PAC boards use. If yours was never changed, TPM can use them for {0} controls.' -f $standardOffer.Count) -Color DarkCyan -BlankBefore
         $showStandard = { foreach ($id in $standardOffer.Keys) { Write-TpmText -Text ('{0} = {1}' -f $labels[$id], $standardOffer[$id]) -Color DarkGray -Indent 4 } }
         if ((Read-TpmYesNo -Prompt '  Try the standard keys? TPM checks with a button press first. (Y/N, D = show the keys)' -Default 'N' -DetailsAction $showStandard) -eq 'Y') {
-            $check = Test-TpmStandardKeysSpotCheck -Proposed $standardOffer -Controls $controls -ReadKey { Read-TpmLearnKey }
+            # The two check buttons are pressed against the whole standard layout, even when their own keys are already saved, so the check always asks.
+            $check = Test-TpmStandardKeysSpotCheck -Proposed $standard -Controls $controls -ReadKey { Read-TpmLearnKey }
             if ($check.Passed) {
                 foreach ($id in $standardOffer.Keys) { $keys[$id] = @{ Key = $standardOffer[$id]; Source = 'StandardArcadeKeys' } }
                 Write-TpmText -Text $(if ($check.Checked -ge 2) { 'Both buttons sent the standard keys, so TPM will use them.' } else { 'The button you pressed sent the standard key, so TPM will use the standard keys.' }) -Color Green
@@ -49611,11 +49636,14 @@ function Invoke-TpmButtonLearning {
     foreach ($id in $keys.Keys) { $known[$id] = $keys[$id].Key }
     $remaining = @($controls | Where-Object { -not $keys.Contains([string]$_.Control) })
     $skipped = @()
+    $notAsked = @()
     if ($remaining.Count -gt 0) {
         Write-TpmText -Text 'Turn your cabinet on. When TPM names a control, press it once. Press Esc to skip one that your cabinet does not have.' -Color DarkCyan -BlankBefore
         $result = Invoke-TpmLearnKeys -Controls $remaining -ReadKey { Read-TpmLearnKey } -Known $known
         foreach ($id in $result.Keys.Keys) { $keys[$id] = @{ Key = $result.Keys[$id]; Source = 'PressedByPlayer' } }
         $skipped = @($result.Skipped)
+        # The player stopped partway: the controls after that point were never asked, so their saved keys stay.
+        if ($result.Stopped) { $notAsked = @($remaining | Where-Object { -not $result.Keys.Contains([string]$_.Control) -and $skipped -notcontains [string]$_.Label } | ForEach-Object { [string]$_.Control }) }
     }
     Write-Host ''
     if ($keys.Count -eq 0) { Write-TpmText -Text 'No key was learned, so nothing was saved.' -Color Yellow; return }
@@ -49640,7 +49668,7 @@ function Invoke-TpmButtonLearning {
         foreach ($id in $keys.Keys) { if (-not $keptIds.ContainsKey($id)) { $newKeys[$id] = $keys[$id] } }
         Set-TpmCabinetKeys -State $cabinet -Keys $newKeys -Players $players -ButtonsPerPlayer $buttons
         # A control the player was asked to press again and skipped is one the cabinet does not have: its old saved key goes too.
-        foreach ($id in $savedKeys.Keys) { if (-not $keptIds.ContainsKey($id) -and -not $keys.Contains($id)) { Remove-TpmCabinetKey -State $cabinet -Control $id } }
+        foreach ($id in $savedKeys.Keys) { if (-not $keptIds.ContainsKey($id) -and -not $keys.Contains($id) -and $notAsked -notcontains $id) { Remove-TpmCabinetKey -State $cabinet -Control $id } }
         $seen = Get-TpmControllerEvidence -Salt (Get-TpmControllerSalt -StateRoot $StateRoot -Create)
         $cabinet.EncodersWhenLearned = (Get-TpmEncoderCount -Evidence $seen)
         $cabinet.EncoderFingerprints = (Get-TpmEncoderFingerprints -Evidence $seen)
