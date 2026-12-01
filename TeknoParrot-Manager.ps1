@@ -27031,6 +27031,8 @@ function Invoke-AutoSync {
     $synced = 0; $upToDate = 0; $failed = 0; $skipped = 0; $unsafePathSkipped = 0; $wouldSync = 0
     $failureNotes = New-Object System.Collections.Generic.List[string]
     $failedNames = New-Object System.Collections.Generic.List[string]
+    # RefusedNames: ZIPs TeknoParrot Manager left alone on purpose (counted in UnsafePathSkipped). FailedNames: only ZIPs whose unpack really failed (counted in Failed).
+    $refusedNames = New-Object System.Collections.Generic.List[string]
 
     if ($onlySync.Count -gt 0) {
         Write-Host "  Whitelist active: only extracting $($onlySync.Count) game(s) listed in onlySync." -ForegroundColor Cyan
@@ -27110,7 +27112,7 @@ function Invoke-AutoSync {
             Write-Host "  TeknoParrot Manager skipped '$rawName': the archive name is unsafe." -ForegroundColor Red
             Write-Log "AutoSync: skipped '$rawName' -- archive-derived path '$archiveNamePath' is outside install folder '$installFolder'"
             [void](Update-TpmRegistrationLedgerUnit -OperationId $ledgerOperationId -SourceName $rawName -State SKIPPED -Reason 'UNSAFE_ARCHIVE_NAME' -Extraction 'REFUSED')
-            $unsafePathSkipped++; $skipped++; continue
+            [void]$refusedNames.Add([string]$rawName); $unsafePathSkipped++; $skipped++; continue
         }
         # Preserve the ZIP-name marker for recovery; the transaction also checks
         # its marker beside the resolver-confirmed target.
@@ -27181,6 +27183,9 @@ function Invoke-AutoSync {
             } elseif ($storedPathFull -and
                       $storedPathFull.TrimEnd([char[]]"\/") -ine $matchedFolderFull.TrimEnd([char[]]"\/")) {
                 $rootRefusalReason = 'stored LocalPath conflicts with the resolved game root'
+            } elseif (-not (Test-TpmNoReparsePath -Path $matchedFolderFull)) {
+                # The transaction never writes through a link either. Refuse here, as the new-folder planner does, so the player is told it was refused on purpose.
+                $rootRefusalReason = 'the install folder or the game folder failed the path safety check'
             } else {
                 $targetDir = $matchedFolderFull
             }
@@ -27233,7 +27238,7 @@ function Invoke-AutoSync {
         if ($rootRefusalReason) {
             Write-Host "  TeknoParrot Manager skipped '$rawName': it could not confirm the game folder. No files or sync state for this ZIP were changed." -ForegroundColor Yellow
             Write-Log ("AutoSync: refused unproven extraction root for '{0}': {1}" -f $rawName, $rootRefusalReason)
-            [void]$failedNames.Add([string]$rawName)
+            [void]$refusedNames.Add([string]$rawName)
             [void]$failureNotes.Add(("'{0}': TeknoParrot Manager could not tell which game folder this ZIP belongs in, so nothing was changed. Check the game path in TeknoParrotUI and which ZIP you selected. Open View Log for the exact reason." -f $rawName))
             [void](Update-TpmRegistrationLedgerUnit -OperationId $ledgerOperationId -SourceName $rawName -State SKIPPED -Reason 'UNPROVEN_EXTRACTION_ROOT' -Extraction 'REFUSED')
             $unsafePathSkipped++; $skipped++; continue
@@ -27242,7 +27247,7 @@ function Invoke-AutoSync {
             Write-Host "  TeknoParrot Manager skipped '$rawName': the resolved folder is not an install-root child. No files or sync state for this ZIP were changed." -ForegroundColor Yellow
             Write-Log ("AutoSync: refused a nested target for '{0}': {1}" -f $rawName, $targetDir)
             [void](Update-TpmRegistrationLedgerUnit -OperationId $ledgerOperationId -SourceName $rawName -State SKIPPED -Reason 'NESTED_TARGET_REFUSED' -Extraction 'REFUSED')
-            $unsafePathSkipped++; $skipped++; continue
+            [void]$refusedNames.Add([string]$rawName); $unsafePathSkipped++; $skipped++; continue
         }
 
         if ($null -eq $stored) {
@@ -27317,7 +27322,6 @@ function Invoke-AutoSync {
             if (-not $archiveCheck.Matches) {
                 Write-Host "  TeknoParrot Manager skipped '$rawName': this ZIP is not the exact version the supplementary list describes ($($archiveCheck.Reason)). No files were extracted or changed." -ForegroundColor Yellow
                 Write-Log ("AutoSync: refused '{0}' -- the ZIP does not match the supplementary list: {1}" -f $rawName, $archiveCheck.Reason)
-                [void]$failedNames.Add([string]$rawName)
                 [void]$failureNotes.Add(("'{0}': the ZIP is not the exact version the supplementary list describes ({1}), so nothing was changed. Get the matching ZIP and run AutoSync again." -f $rawName, $archiveCheck.Reason))
                 [void](Update-TpmRegistrationLedgerUnit -OperationId $ledgerOperationId -SourceName $rawName -State SKIPPED -Reason 'ARCHIVE_DAT_MISMATCH' -Extraction 'REFUSED')
                 $skipped++; continue
@@ -27375,9 +27379,8 @@ function Invoke-AutoSync {
                 $failReasonText = if ($verifyRegisteredFolderOnly -and $txResult.ReasonCode -eq 'AMBIGUOUS_EXTRACTION_ROOT') {
                     [string]$txResult.Summary
                 } else { (Get-TpmPlainReason -Code ([string]$txResult.ReasonCode)).Text }
-                [void]$failedNames.Add([string]$rawName)
                 [void]$failureNotes.Add($(if ([string]$txResult.ReasonCode -eq 'STAGING_FAILED' -and [string](Get-TpmTransactionField -Object $failTechnical -Name 'Error') -match 'virus or potentially unwanted') { "'{0}' was blocked by Windows security while it was being unpacked, so it was not added. Your files are not damaged. To fix it: 1) Open Windows Security, then Virus & threat protection, then Protection history, and allow the item it blocked. 2) Run AutoSync again. The log has the details." -f $rawName } elseif ([string]$txResult.ReasonCode -eq 'STAGING_FAILED') { "'{0}' could not be unpacked. {1} Check that the ZIP opens, the drive has room and a virus scanner is not removing files, then run AutoSync again." -f $rawName, $failReasonText } else { "'{0}': {1}" -f $rawName, $failReasonText }))
-                if ($txResult.ReasonCode -eq 'AMBIGUOUS_EXTRACTION_ROOT') { $unsafePathSkipped++ } else { $failed++ }
+                if ($txResult.ReasonCode -eq 'AMBIGUOUS_EXTRACTION_ROOT') { [void]$refusedNames.Add([string]$rawName); $unsafePathSkipped++ } else { [void]$failedNames.Add([string]$rawName); $failed++ }
             }
         }
         if ($ledgerActive) {
@@ -27409,6 +27412,7 @@ function Invoke-AutoSync {
         TransactionResults = $transactionResults.ToArray()
         FailureNotes = $failureNotes.ToArray()
         FailedNames = $failedNames.ToArray()
+        RefusedNames = $refusedNames.ToArray()
         EvidenceStopped = (Test-TpmRegistrationLedgerStopped)
     }
 }
@@ -61048,6 +61052,23 @@ function Write-TpmActionRequiredReport {
 # (Write-TpmOutcome, D) and are always in the log. Nothing here decides what the run does: every input
 # is a value the run already had.
 
+# Plain words for ZIPs that AutoSync left alone on purpose, because it could not be sure which game folder they belong in.
+# Nothing was unpacked for them and running AutoSync again will not change that, so this is never worded like a failed unpack
+# (a real failed unpack keeps its own wording). The caller adds its own lead-in ("AutoSync: "). Names are optional.
+# A preview says "would", because it changes nothing.
+function Get-TpmUnpackRefusedText {
+    param([int]$Count, [string[]]$Names = @(), [switch]$Preview)
+    $one = ($Count -eq 1)
+    $nameList = Format-TpmNameList -Names $Names -Limit 3
+    $namePart = if ($nameList) { ' (' + $nameList + ')' } else { '' }
+    $changed = if ($Preview) { 'would not be changed' } elseif ($one) { 'was not changed' } else { 'were not changed' }
+    $sure = if ($Preview) { if ($one) { 'it is' } else { 'they are' } } elseif ($one) { 'it was' } else { 'they were' }
+    $unpacked = if ($Preview) { 'Nothing would be unpacked' } else { 'Nothing was unpacked' }
+    $folder = if ($one) { 'folder' } else { 'folders' }
+    $them = if ($one) { 'it' } else { 'them' }
+    return ('{0} {1} on purpose, because TeknoParrot Manager could not be sure {2} the right {3}{4}. {5} for {6}. Use Register only from the main menu or pick the {3} by hand, then try again.' -f (Format-TpmCountNoun -Count $Count -Singular 'game folder'), $changed, $sure, $folder, $namePart, $unpacked, $them)
+}
+
 # The recap after registration: a title, up to three short facts, the items that need attention (only when there
 # are some) and the Details blocks. Returns @{ Title; Status; Done; Needs; DetailBlocks }.
 function Get-TpmRegistrationRecap {
@@ -61076,7 +61097,9 @@ function Get-TpmRegistrationRecap {
         [string]$ControlsStatusPath = '',
         [object[]]$Repointed = @(),
         [object[]]$RepointFailed = @(),
-        [string[]]$RegistrationFailed = @()
+        [string[]]$RegistrationFailed = @(),
+        [int]$ExtractionRefused = 0,
+        [string[]]$RefusedNames = @()
     )
     $title = if ($Preview) {
         if ($NewlyRegistered -gt 0) { ('Preview: {0} would be registered.' -f (Format-TpmGameCount -Count $NewlyRegistered)) } else { 'Preview: no new games would be registered.' }
@@ -61096,6 +61119,7 @@ function Get-TpmRegistrationRecap {
     if ($Preview -and $ControlsLayoutWouldSetUp -gt 0) { [void]$done.Add(('{0} would be set up with your controller layout.' -f (Format-TpmGameCount -Count $ControlsLayoutWouldSetUp))) }
     $needs = New-Object System.Collections.Generic.List[string]
     if ($ExtractionProblems -gt 0) { [void]$needs.Add(('{0} could not be unpacked, so those games are not set up. The log has the reason.' -f (Format-TpmCountNoun -Count $ExtractionProblems -Singular 'ZIP file'))) }
+    if ($ExtractionRefused -gt 0) { [void]$needs.Add((Get-TpmUnpackRefusedText -Count $ExtractionRefused -Names $RefusedNames -Preview:$Preview)) }
     foreach ($runProblem in $RunProblems) { [void]$needs.Add($runProblem) }
     if ($ManualNeeded -gt 0) { [void]$needs.Add(('{0} {1} to be added by hand in TeknoParrotUI.' -f (Format-TpmGameCount -Count $ManualNeeded), $(if ($ManualNeeded -eq 1) { 'needs' } else { 'need' }))) }
     if ($NotInTeknoParrot -gt 0) { [void]$needs.Add($(if ($NotInTeknoParrot -eq 1) { '1 game folder was not recognized by TeknoParrot.' } else { ('{0} game folders were not recognized by TeknoParrot.' -f $NotInTeknoParrot) })) }
@@ -67219,10 +67243,16 @@ if ($registrationFolders.Count -gt 0) {
     Write-Log 'Registration scan skipped in preview: AutoSync preview extracts nothing, so there are no verified registration targets.'
 } elseif ($skipAutoSyncRegistration) {
     $zipsNotUnpacked = 0
-    foreach ($skipRun in @($sync, $syncSupp)) { if ($skipRun) { $zipsNotUnpacked += [int]$skipRun.Failed + [int]$skipRun.UnsafePathSkipped } }
-    if ($zipsNotUnpacked -gt 0) {
-        Write-Host ('No game was unpacked, so nothing was registered. {0} could not be unpacked.' -f (Format-TpmCountNoun -Count $zipsNotUnpacked -Singular 'ZIP file')) -ForegroundColor Yellow
-        Write-Host 'Next: open View Log to see why, then run AutoSync again.' -ForegroundColor Yellow
+    $zipsRefused = 0
+    # A refused sync-state file returns Failed=1 for the whole run: it is not a ZIP that failed to unpack (the message at the end of the run says what to do).
+    foreach ($skipRun in @($sync, $syncSupp)) { if ($skipRun) { $zipsNotUnpacked += [int]$skipRun.Failed - [int][bool]$skipRun.StateRefused; $zipsRefused += [int]$skipRun.UnsafePathSkipped } }
+    if ($zipsNotUnpacked -gt 0 -or $zipsRefused -gt 0) {
+        # A ZIP refused on purpose is not a failed unpack: it gets its own plain sentence and no "run AutoSync again".
+        $noGameText = 'No game was unpacked, so nothing was registered.'
+        if ($zipsNotUnpacked -gt 0) { $noGameText += (' {0} could not be unpacked.' -f (Format-TpmCountNoun -Count $zipsNotUnpacked -Singular 'ZIP file')) }
+        Write-Host $noGameText -ForegroundColor Yellow
+        if ($zipsNotUnpacked -gt 0) { Write-Host 'Next: open View Log to see why, then run AutoSync again.' -ForegroundColor Yellow }
+        if ($zipsRefused -gt 0) { Write-Host (Get-TpmUnpackRefusedText -Count $zipsRefused) -ForegroundColor Yellow }
     } else {
         Write-Host 'Nothing new was extracted, so registration was skipped.' -ForegroundColor DarkCyan
         Write-Host 'To register games already extracted, choose Register only.' -ForegroundColor DarkCyan
@@ -67460,8 +67490,11 @@ if (@($result.PSTypeNames) -contains 'TPM.TransactionResult.v1' -and $result.Out
 }
 $registrationFailedGames = @(@(Get-TpmTransactionField -Object $result -Name 'FailedItems' -Default @()) + @(Get-TpmTransactionField -Object $result -Name 'UnknownItems' -Default @()) | ForEach-Object { [string]$_ } | Where-Object { $_ } | Select-Object -Unique)
 # A ZIP that failed or was refused is never a green run: it goes into the same ACTION REQUIRED list and the recap.
+# A ZIP refused on purpose is counted apart from a failed unpack: running AutoSync again does not help it.
 $extractionProblems = 0
+$extractionRefused = 0
 $failedGameNames = New-Object System.Collections.Generic.List[string]
+$refusedGameNames = New-Object System.Collections.Generic.List[string]
 $syncStateStopped = $false
 $evidenceRefused = $false
 $evidenceStopped = $false
@@ -67472,8 +67505,10 @@ foreach ($autoSyncRun in @($sync, $syncSupp)) {
         if ($runStateStopped) { $syncStateStopped = $true }
         if ([bool]$autoSyncRun.EvidenceRefused) { $evidenceRefused = $true }
         if ([bool]$autoSyncRun.EvidenceStopped) { $evidenceStopped = $true }
-        $extractionProblems += [int]$autoSyncRun.Failed - [int]$runStateStopped + [int]$autoSyncRun.UnsafePathSkipped
+        $extractionProblems += [int]$autoSyncRun.Failed - [int]$runStateStopped
+        $extractionRefused += [int]$autoSyncRun.UnsafePathSkipped
         foreach ($failedGameName in @($autoSyncRun.FailedNames)) { if ($failedGameName) { [void]$failedGameNames.Add([string]$failedGameName) } }
+        foreach ($refusedGameName in @($autoSyncRun.RefusedNames)) { if ($refusedGameName) { [void]$refusedGameNames.Add([string]$refusedGameName) } }
     }
 }
 if ($mode -eq 'AutoSync') {
@@ -67493,6 +67528,10 @@ if ($extractionProblems -gt 0) {
     $unpackMessage = if ($dryRunActive) { 'AutoSync preview: {0} could not be checked{1}, so the preview is incomplete. Open the log to see why, then run the preview again.' } else { 'AutoSync: {0} could not be unpacked{1}, so those games are not set up. Run AutoSync again; if it happens again, open the log for the full reason.' }
     $failedListText = Format-TpmNameList -Names $failedGameNames.ToArray() -Limit 3
     [void]$runLevelMessages.Add(($unpackMessage -f (Format-TpmCountNoun -Count $extractionProblems -Singular 'ZIP file'), $(if ($failedListText) { ' (' + $failedListText + ')' } else { '' })))
+}
+if ($extractionRefused -gt 0) {
+    $refusedLead = if ($dryRunActive) { 'AutoSync preview: ' } else { 'AutoSync: ' }
+    [void]$runLevelMessages.Add($refusedLead + (Get-TpmUnpackRefusedText -Count $extractionRefused -Names $refusedGameNames.ToArray() -Preview:([bool]$dryRunActive)))
 }
 foreach ($registrationMessage in $runLevelMessages) {
     [void]$registrationFollowUp.Add($registrationMessage)
@@ -67709,7 +67748,7 @@ $registrationRepointed = @(Get-TpmTransactionField -Object $registrationMutation
 $registrationRepointFailed = @(@(Get-TpmTransactionField -Object $registrationMutations -Name 'Failures' -Default @()) | Where-Object { $_.Reason -eq 'PROFILE_REPOINT_NOT_VERIFIED' -and -not (Get-TpmTransactionField -Object $_ -Name 'ResolvedByVerifiedMapping' -Default $false) })
 $registrationRecap = Get-TpmRegistrationRecap -AutoSyncRan ($mode -eq "AutoSync") -ZipsExtracted ([int]$(if ($sync) { $sync.Synced } else { 0 }) + [int]$(if ($syncSupp) { $syncSupp.Synced } else { 0 })) `
     -NewlyRegistered $result.Registered.Count -AlreadyPresent $result.Already.Count -DatAction $eggmanDatActionThisRun `
-    -ThumbnailsRequested ($doThumb -eq "Y") -ThumbnailsFailed $thumbnailsFailed -ThumbnailsDownloaded $thumbnailsDownloaded -ManualNeeded $manualRegData.Count -ExtractionProblems $extractionProblems -NotInTeknoParrot $result.Unmatched.Count `
+    -ThumbnailsRequested ($doThumb -eq "Y") -ThumbnailsFailed $thumbnailsFailed -ThumbnailsDownloaded $thumbnailsDownloaded -ManualNeeded $manualRegData.Count -ExtractionProblems $extractionProblems -ExtractionRefused $extractionRefused -RefusedNames $refusedGameNames.ToArray() -NotInTeknoParrot $result.Unmatched.Count `
     -ControlsLayoutSetUp $layoutStep.GamesChanged -ControlsLayoutWouldSetUp $layoutStep.GamesWouldChange -ControlsLayoutFailed $layoutStep.GamesFailed `
     -ControlsNeedAttention $controlReadinessItems.Count -Preview $dryRunActive -ControlsStatusFailed $csFailed -RunProblems $runStopMessages.ToArray() `
     -BackupPath $(if ($dryRunActive) { '' } else { [string]$backupPath }) -LogPath ([string]$logPath) `

@@ -710,11 +710,62 @@ Describe 'Issue 441: two games that share a name start are both unpacked, and a 
         $run = Invoke-Fix41AutoSync -Fixture $fx
 
         $run.Failed | Should -Be 1 -Because (Get-Fix41Diagnostic $run)
+        @($run.FailedNames) | Should -Contain $name
+        @($run.RefusedNames).Count | Should -Be 0
         $note = @($run.FailureNotes)[0]
         $note | Should -Match ([regex]::Escape($name))
         $note | Should -Match 'could not be unpacked'
         $note | Should -Match 'run AutoSync again'
         [IO.File]::ReadAllText($script:logPath) | Should -Match ('could not finish .*Additional Gain.*STAGING_FAILED.*injected unpack failure')
+    }
+
+    It 'does not name a supplementary ZIP that was refused for not matching the list as a ZIP that could not be unpacked' {
+        # Mutation: add the refused ZIP to FailedNames again -> the end screen names it under "could not be unpacked" next to the ZIP that really failed.
+        $fx = New-Fix41Fixture
+        $refused = 'Supplement Game (1.00)[TP]'
+        $broken = 'Daemon Bride - Additional Gain (2011)(JPN)[Taito NESiCAxLive][TP]'
+        [void](New-Fix41GameZip -Fixture $fx -Name $refused)
+        [void](New-Fix41GameZip -Fixture $fx -Name $broken)
+        # The list describes a game file this ZIP does not hold; the other ZIP is not on the list, so it is unpacked (and that unpack fails).
+        $script:TpmSuppLaunchFiles = @{ $refused = [pscustomobject]@{ Name = 'listed.exe'; Size = '3'; Crc = ''; Md5 = ''; Sha1 = 'aa'; Sha256 = '' } }
+        Mock Expand-ZipFileSafe { throw 'injected unpack failure' }
+
+        try { $run = Invoke-Fix41AutoSync -Fixture $fx } finally { $script:TpmSuppLaunchFiles = $null }
+
+        $run.Failed | Should -Be 1 -Because (Get-Fix41Diagnostic $run)
+        @($run.FailedNames) | Should -Be @($broken)
+        $refusedNotes = @($run.FailureNotes | Where-Object { $_.Contains($refused) })
+        $refusedNotes.Count | Should -Be 1
+        $refusedNotes[0] | Should -Match 'is not the exact version the supplementary list describes'
+        Test-Path -LiteralPath (Join-Path $fx.Games $refused) | Should -BeFalse
+    }
+
+    It 'refuses an existing game folder that is a link on purpose instead of counting a failed unpack' {
+        # Mutation: remove the path-safety check for an existing game folder in Invoke-AutoSync -> the transaction refuses it later and the run counts a failed unpack ("Check that the ZIP opens ...").
+        $fx = New-Fix41Fixture
+        $name = 'Linked Game (1.00)[TP]'
+        $real = Join-Path $fx.Root 'RealGameFolder'
+        [void][IO.Directory]::CreateDirectory($real)
+        [IO.File]::WriteAllText((Join-Path $real 'game.exe'), 'old exe')
+        $link = Join-Path $fx.Games $name
+        $made = & cmd.exe /d /c ('mklink /J "{0}" "{1}"' -f $link, $real) 2>&1
+        if ($LASTEXITCODE -ne 0 -or -not [IO.Directory]::Exists($link)) { Set-ItResult -Skipped -Because ('a junction could not be created here: ' + ($made -join ' ')); return }
+        try {
+            [void](New-Fix41GameZip -Fixture $fx -Name $name)
+
+            $run = Invoke-Fix41AutoSync -Fixture $fx
+
+            $run.Failed | Should -Be 0 -Because (Get-Fix41Diagnostic $run)
+            $run.UnsafePathSkipped | Should -Be 1
+            @($run.RefusedNames) | Should -Be @($name)
+            @($run.FailedNames).Count | Should -Be 0
+            [IO.File]::ReadAllText((Join-Path $real 'game.exe')) | Should -BeExactly 'old exe'
+            @(Get-ChildItem -LiteralPath $real -Force).Count | Should -Be 1
+            @(Get-Fix41Residue $fx).Count | Should -Be 0
+            $refusal = @(([IO.File]::ReadAllText($script:logPath) -split "`r?`n") | Where-Object { $_.Contains('AutoSync: refused unproven extraction root for ') -and $_.Contains($name) })
+            $refusal.Count | Should -Be 1
+            $refusal[0].EndsWith('the install folder or the game folder failed the path safety check') | Should -BeTrue
+        } finally { [IO.Directory]::Delete($link) }
     }
 }
 
@@ -826,7 +877,12 @@ Describe 'R94Z: a different edition of a game gets its own folder, and a failed 
 
         $result.Synced | Should -Be 1 -Because (Get-Fix41Diagnostic $result)
         $result.UnsafePathSkipped | Should -Be 1
-        @($result.FailedNames) | Should -Contain $b
+        @($result.RefusedNames) | Should -Contain $b
+        @($result.FailedNames) | Should -Not -Contain $b
+        # The log keeps the full technical reason for the refusal (the screen says it in plain words).
+        $refusalLines = @(([IO.File]::ReadAllText($script:logPath) -split "`r?`n") | Where-Object { $_.Contains('AutoSync: refused unproven extraction root for ') -and $_.Contains($b) })
+        $refusalLines.Count | Should -BeGreaterThan 0
+        $refusalLines[-1].EndsWith('no existing folder or profile identity confirms the extraction root and no new folder can be created: another ZIP in this run already created a new folder for the same game') | Should -BeTrue
         @(Get-ChildItem -LiteralPath $fx.Games -Directory).Count | Should -Be 1
     }
 
