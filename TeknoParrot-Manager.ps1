@@ -24458,7 +24458,8 @@ function Write-TpmBezelState {
 # bytes are not the PNG signature, or that is a .jpg (the bezel is saved as bezel.png), is counted in NotPng and not used.
 function Find-TpmBezelFiles {
     param([Parameter(Mandatory)][string]$Folder)
-    $root = [System.IO.Path]::GetFullPath($Folder).TrimEnd('\')
+    # A whole drive keeps its backslash ("D:\"): "D:" would mean that drive's current folder, not its top.
+    $root = Get-TpmFullFolderPath $Folder
     $files = New-Object System.Collections.Generic.List[object]
     $notPng = 0
     $pending = New-Object System.Collections.Generic.Stack[object]
@@ -24608,7 +24609,8 @@ function Invoke-TpmBezelApply {
         $sourceHash = (Get-TpmFileState -Path $row.Chosen.Path).Sha256
         $existing = Get-TpmFileState -Path $row.Game.Dest
         $backupPath = ''; $backupHash = ''
-        if ($state.Applied.ContainsKey($id)) { $backupPath = [string]$state.Applied[$id].BackupPath; $backupHash = [string]$state.Applied[$id].BackupSha256 }
+        # The saved original belongs to the folder it came from. A game that moved to another folder has none there.
+        if ($state.Applied.ContainsKey($id) -and [string]$state.Applied[$id].Destination -ieq [string]$row.Game.Dest) { $backupPath = [string]$state.Applied[$id].BackupPath; $backupHash = [string]$state.Applied[$id].BackupSha256 }
         if ($row.Status -eq 'UserBezel') {
             # The user's own file: a verified copy is made before anything is replaced; without it this game is left alone.
             $backupPath = Join-Path $paths.BackupRoot ('{0}-{1}.png' -f ($id -replace '[^\w\.-]', '_'), $stamp)
@@ -24733,6 +24735,7 @@ function Show-TpmBezelDetails {
 }
 
 # Lets the user pick one of the best bezels for a game (or none). Remembered, so the game is not asked about again.
+# Returns $null when the user kept things as they were, otherwise $true when the pick was saved and $false when it could not be.
 function Read-TpmBezelPick {
     param([Parameter(Mandatory)]$Row, [Parameter(Mandatory)]$State, [string]$StateRoot = '')
     Write-TpmText -Text ('Bezel for {0}:' -f $Row.Game.Name) -Color Cyan -BlankBefore
@@ -24740,10 +24743,10 @@ function Read-TpmBezelPick {
     foreach ($candidate in $Row.Ranked) { $i++; Write-TpmText -Text ('{0}) {1}' -f $i, $candidate.Bezel.Name) -Indent 4 }
     Write-TpmText -Text '0) No bezel for this game' -Indent 4
     $choice = Read-TpmChoice -Prompt '  Choice (K to keep as is, default K)' -Choices @(@('K', '0') + @(1..$Row.Ranked.Count | ForEach-Object { [string]$_ })) -Default 'K'
-    if ($choice -eq 'K') { return $false }
+    if ($choice -eq 'K') { return $null }
 
     $State.Picks[$Row.Game.ProfileId] = $(if ($choice -eq '0') { '' } else { [string]$Row.Ranked[[int]$choice - 1].Bezel.Name })
-    try { Write-TpmBezelState -State $State -StateRoot $StateRoot } catch { Write-Log ('Bezels: the pick could not be saved: {0}' -f $_.Exception.Message) }
+    try { Write-TpmBezelState -State $State -StateRoot $StateRoot } catch { Write-Log ('Bezels: the pick could not be saved: {0}' -f $_.Exception.Message); return $false }
     return $true
 }
 
@@ -24774,7 +24777,7 @@ function Invoke-TpmBezelSetup {
     if ($action -eq 'U') { Invoke-TpmBezelUndoMenu -StateRoot $StateRoot; return }
 
     $state = Read-TpmBezelState -StateRoot $StateRoot
-    $remembered = $false
+    $remembered = $null   # $true: the last save worked; $false: it failed; $null: nothing was saved
     $folder = (Read-PathWithBrowse -Prompt $(if ($state.Folder) { "  Bezel folder (Enter for $($state.Folder))" } else { '  Bezel folder' }) -Mode Folder).Trim().Trim('"')
     if (-not $folder) { $folder = $state.Folder }
     if (-not $folder -or -not (Test-Path -LiteralPath $folder -PathType Container) -or -not (Test-TpmNoReparsePath -Path $folder)) {
@@ -24788,7 +24791,7 @@ function Invoke-TpmBezelSetup {
     $candidates = Get-TpmBezelCandidates -Games $gameList.Games -Bezels $found.Files
     if ($state.Folder -ne [System.IO.Path]::GetFullPath($folder)) {
         $state.Folder = [System.IO.Path]::GetFullPath($folder)
-        try { Write-TpmBezelState -State $state -StateRoot $StateRoot; $remembered = $true } catch { Write-Log ('Bezels: the folder could not be saved: {0}' -f $_.Exception.Message) }
+        try { Write-TpmBezelState -State $state -StateRoot $StateRoot; $remembered = $true } catch { $remembered = $false; Write-Log ('Bezels: the folder could not be saved: {0}' -f $_.Exception.Message) }
     }
     Write-Log ('Bezels: folder has {0} bezels ({1} not real PNG files); {2} games checked; {3} refused' -f $found.Files.Count, $found.NotPng, $gameList.Games.Count, $gameList.Refused)
     while ($true) {
@@ -24797,11 +24800,14 @@ function Invoke-TpmBezelSetup {
         Write-TpmBezelPreview -Rows $rows -BezelCount $found.Files.Count -NotPng $found.NotPng
         Write-TpmText -Text 'A) Apply   a number) pick a different bezel for that game   D) Details   C) Cancel' -Color White -BlankBefore
         $choice = Read-TpmChoice -Prompt '  Choice (default C)' -Choices @(@('A', 'D', 'C') + @(1..[Math]::Max(1, $shown.Count) | ForEach-Object { [string]$_ })) -Default 'C'
-        if ($choice -eq 'C') { Write-TpmText -Text $(if ($remembered) { 'Canceled. No files were changed. Your bezel folder and picks stay remembered for next time.' } else { 'Canceled. No files were changed.' }) -Color DarkGray; return }
+        if ($choice -eq 'C') {
+            if ($remembered -eq $false) { Write-TpmText -Text 'Canceled. No files were changed. Your bezel folder or picks could not be saved. TeknoParrot Manager will ask for them again next time. The log says why.' -Color Yellow; return }
+            Write-TpmText -Text $(if ($remembered) { 'Canceled. No files were changed. Your bezel folder and picks stay remembered for next time.' } else { 'Canceled. No files were changed.' }) -Color DarkGray; return
+        }
         if ($choice -eq 'D') { Show-TpmBezelDetails -Rows $rows -NotPng $found.NotPng; continue }
         if ($choice -ne 'A') {
             $row = if ($shown.Count -ge [int]$choice) { $shown[[int]$choice - 1] } else { $null }
-            if ($row -and $row.Ranked.Count -gt 0) { if (Read-TpmBezelPick -Row $row -State $state -StateRoot $StateRoot) { $remembered = $true } }
+            if ($row -and $row.Ranked.Count -gt 0) { $saved = Read-TpmBezelPick -Row $row -State $state -StateRoot $StateRoot; if ($null -ne $saved) { $remembered = $saved } }
             continue
         }
         $replace = $false
