@@ -455,6 +455,46 @@ Describe 'FIX132 the fix step copies from the player''s own archive after checki
         [System.IO.File]::ReadAllBytes($backup[0].FullName) | Should -Be $mine
     }
 
+    It 'tells the player how to get the replace question back after a kept file, and that way works (sweep fix 12, item C)' {
+        # Mutation: promise "answer Y to replace it" on a rerun, although every file now exists and no question is asked -> this fails.
+        $fixture = New-F132Root
+        $collection = New-F132Collection
+        New-Item -ItemType Directory -Path $fixture.Bios -Force | Out-Null
+        $mine = [System.Text.Encoding]::ASCII.GetBytes('a different dump of the second file')
+        $mineFile = Join-Path $fixture.Bios 'r27v1602f.8g'
+        [System.IO.File]::WriteAllBytes($mineFile, $mine)
+        $hostLines = New-Object System.Collections.ArrayList
+        Mock Write-Host { [void]$hostLines.Add([string]$Object) }
+        Mock Read-TpmChoice { 'Y' }
+        Mock Read-TpmYesNo { 'N' }
+        [void](Invoke-TpmPrerequisiteReview -Warnings @(Get-F132Warning -Fixture $fixture) -TpRoot $fixture.Root -SearchFolders @($collection.Folder) -SupplementaryDatPath $collection.Dat -Interactive)
+        @(Get-F132Warning -Fixture $fixture).Count | Should -Be 0
+        ($hostLines -join "`n") | Should -Not -Match 'answer Y to replace it'
+        ($hostLines -join "`n") | Should -Match 'move your own file out of that folder'
+        # Doing what the screen says brings the question back.
+        Move-Item -LiteralPath $mineFile -Destination (Join-Path $TestDrive ('mine-' + [guid]::NewGuid().ToString('N') + '.bin'))
+        $warnings = @(Get-F132Warning -Fixture $fixture)
+        $warnings.Count | Should -Be 1
+        Mock Read-TpmYesNo { 'Y' }
+        [void](Invoke-TpmPrerequisiteReview -Warnings $warnings -TpRoot $fixture.Root -SearchFolders @($collection.Folder) -SupplementaryDatPath $collection.Dat -Interactive)
+        [System.IO.File]::ReadAllBytes($mineFile) | Should -Be $script:F132Bytes8g
+    }
+
+    It 'does not say "not all copied" and "copied and checked" in one breath (sweep fix 12, item E)' {
+        # Mutation: print the install summary after "not all copied" even when the transaction itself succeeded -> this fails.
+        $fixture = New-F132Root
+        $collection = New-F132Collection
+        New-Item -ItemType Directory -Path (Join-Path $fixture.Bios 'r27v1602f.8g') -Force | Out-Null
+        $hostLines = New-Object System.Collections.ArrayList
+        Mock Write-Host { [void]$hostLines.Add([string]$Object) }
+        Mock Read-TpmChoice { 'Y' }
+        Mock Read-TpmYesNo { 'N' }
+        [void](Invoke-TpmPrerequisiteReview -Warnings @(Get-F132Warning -Fixture $fixture) -TpRoot $fixture.Root -SearchFolders @($collection.Folder) -SupplementaryDatPath $collection.Dat -Interactive)
+        [System.IO.File]::ReadAllBytes((Join-Path $fixture.Bios 'r27v1602f.7d')) | Should -Be $script:F132Bytes7d
+        ($hostLines -join "`n") | Should -Match 'not all copied'
+        ($hostLines -join "`n") | Should -Not -Match 'not all copied[^\n]*copied and checked'
+    }
+
     It 'counts the file copied first and the file replaced after the question in one Done line' {
         $fixture = New-F132Root
         $collection = New-F132Collection

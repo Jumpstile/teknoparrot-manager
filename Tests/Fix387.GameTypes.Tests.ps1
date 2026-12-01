@@ -96,6 +96,17 @@ Describe 'Game types in the Library health check (issues 387 and 389)' {
         @($rows | Where-Object { $_.Area -eq 'Game types' })[0].Text | Should -Be 'OK'
     }
 
+    It 'does not say every emulator was checked for a game type that has no emulator folder to look for (sweep fix 12, item H)' {
+        $fixture = New-F387GRoot
+        Add-F387GProfile -Fixture $fixture -Code 'Old' -Type 'Lindbergh'
+        $details = (@(Get-TpmGameTypeDetailBlocks -Report (Get-F387GReport -Fixture $fixture))[0].Lines -join ' ')
+        $details | Should -Not -Match 'emulator is in your TeknoParrot folder'
+        $details | Should -Match 'Emulator folders were not checked'
+        Add-F387GProfile -Fixture $fixture -Code 'Fine' -Type 'TeknoNaomi'
+        New-Item -ItemType Directory -Path (Join-Path $fixture.Root 'TeknoNaomi') -Force | Out-Null
+        (@(Get-TpmGameTypeDetailBlocks -Report (Get-F387GReport -Fixture $fixture))[0].Lines -join ' ') | Should -Match 'for the game types TeknoParrot Manager can check'
+    }
+
     It 'knows the TeknoZR107 game type: no complaint with its folder, a plain "update TeknoParrot" first line without it, the technical text under Details' {
         $fixture = New-F387GRoot
         Add-F387GProfile -Fixture $fixture -Code 'zr107_jetwave' -Type 'TeknoZR107' -Exe 'jetwave.zip'
@@ -433,6 +444,21 @@ Describe 'System 11 saved files offer (issue 387)' {
         $result = Invoke-TpmS11PreinstallOffer -TpRoot $s11o.Root -UserProfilesDir $s11o.Profiles -SearchFolders @((Join-Path $s11o.Root 'empty'))
         $result | Should -BeNullOrEmpty
         (Test-Path -LiteralPath (Join-Path $s11o.Root 'TeknoS11\state')) | Should -BeFalse
+    }
+
+    It 'still asks for another set when the first set in the collection cannot be read (sweep fix 12, item D)' {
+        # Mutation: an unreadable first ZIP skips the "Do you have the saved-files set?" question and every run ends on the same error -> this fails.
+        [System.IO.File]::WriteAllText((Join-Path $s11oCollection '[NVRAM] TeknoS11 preinstalled game files for System 11.zip'), 'this is not a zip archive')
+        $other = Join-Path $s11o.Root 'otherset'
+        New-Item -ItemType Directory -Path (Join-Path $other 'TeknoS11\state\gameA\cabinet-1') -Force | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $other 'TeknoS11\state\gameA\cabinet-1\at28c16.bin'), 'flash from my other set')
+        Mock Read-TpmYesNo { [void]$script:offerAsked.Add([string]$Prompt); 'Y' }
+        Mock Read-TpmChoice { 'F' }
+        Mock Read-PathWithBrowse { $other }
+        $result = Invoke-TpmS11PreinstallOffer -TpRoot $s11o.Root -UserProfilesDir $s11o.Profiles -SearchFolders @($s11oCollection)
+        @($offerAsked | Where-Object { $_ -match 'Do you have the saved-files set' }).Count | Should -Be 1
+        $result.Outcome | Should -Be 'SUCCEEDED'
+        [System.IO.File]::ReadAllText((Join-Path $s11o.Root 'TeknoS11\state\gameA\cabinet-1\at28c16.bin')) | Should -Be 'flash from my other set'
     }
 }
 
