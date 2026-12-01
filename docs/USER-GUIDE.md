@@ -1430,7 +1430,7 @@ Its short text is "Visual filters: sharper image, CRT-style scanlines, borders."
 
     Next: read the topic "After you choose: the result screen" below.
 
-At the first menu, `B` opens your bezel folder; it does not cancel. After you choose `S`, choose `B` at the look list or at the question about which games to change to stop. You see `ReShade setup canceled. No files were changed.` At the one-by-one question, `B` goes back one step instead.
+At the first menu, `B` opens your bezel folder; it does not cancel. After you choose `S`, choose `B` at the look list, or at the `Apply {FriendlyName} to {M games}?` question, to stop. You see `ReShade setup canceled. No files were changed.` The question `Which games should get ReShade?` takes only `A` or `L`. At the one-by-one question, `B` goes back one step instead.
 To skip ReShade at the look list, choose `N`. You see `ReShade setup skipped. No ReShade files were installed or changed.`
 
 ### Choose a look
@@ -2147,8 +2147,8 @@ dgVoodoo2 is a free helper. It translates those old graphics calls into DirectX 
 
 ### Running dgVoodoo2 setup (automatic, recommended)
 
-1. At the main menu, choose dgVoodoo2 setup. You will see: a list of the games that need it, with auto-detected games first. Next: pick the games.
-2. If asked where the dgVoodoo2 files come from, press `D`. You will see: TeknoParrot Manager downloading the latest release from the official GitHub page. Next: wait for it to finish.
+1. At the main menu, choose dgVoodoo2 setup. If TeknoParrot Manager has no dgVoodoo2 files yet, it asks where they come from first. Press `D`. You will see: TeknoParrot Manager downloading the latest release from the official GitHub page. Next: wait for it to finish.
+2. You will see: `Auto-detected {N} game(s) using legacy APIs:` and the names of those games. Next: pick the games.
 3. Install to all the listed games at once, or pick them one by one.
 4. Read the result screen. Next: follow its advice, then start the game once to check it.
 
@@ -3193,7 +3193,7 @@ It does not ask `Use these settings? (Y/N, D = show them)`.
 Without `UnattendedMode` set to `HealthCheck`, you will see `[Unattended] Mode must be set before starting.` and the run ends with exit code 1.
 Any other value is ignored in the same way.
 
-**Exit codes:** 0 means the check finished, even if it found problems in your library. 2 means some checks could not finish. 1 means no mode was set.
+**Exit codes:** 0 means the check finished, even if it found problems in your library. 2 means some checks could not finish. 1 means TeknoParrot Manager could not start the check or had to stop. For example, no mode was set, there are no saved settings, the games folder is not saved, or it could not find your TeknoParrot folder or `TeknoParrotUi.exe`. The log says why.
 
 **Scheduling the Health Check with Windows Task Scheduler:**
 

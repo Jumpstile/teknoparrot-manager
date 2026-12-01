@@ -2370,7 +2370,7 @@ Every cabinet is different, so TPM never guesses which controls have a light. It
 
 ### Restoring LaunchBox files
 
-1. Choose menu option 15 (**Restore backup**), then **3 LaunchBox library backup**. The restore menu lists 1 UserProfiles, 2 Postgres, 3 LaunchBox.
+1. Choose menu option 15 (**Restore backup**). You will see the `Restore from Backup` menu with six choices, 1 to 6, plus B to go back. Next: choose **3 LaunchBox library backup**.
 2. You will see: the saved copies (snapshots), newest first. Each is labeled with the LaunchBox folder it came from. The label says whether it was `taken before a write` or is a `safety snapshot taken before a restore`.
 3. At `Choose a LaunchBox backup, or press Enter (or B) to cancel`, type the number of the one you want. Enter or `B` cancels.
 4. Read what TeknoParrot Manager shows: the target folder, the folder the snapshot came from, each file and what will happen to it. It also warns that any LaunchBox edits made to those files since the snapshot will be replaced.
