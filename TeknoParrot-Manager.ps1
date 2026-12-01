@@ -691,7 +691,15 @@ function Invoke-TpmOwnedMigration {
         elseif (-not $item.IsDirectory) { $bucket = 'Reports' }
         elseif ($item.Name -eq 'PostgresRecoveryBackups') { $bucket = 'Backups' }
         elseif ($item.Name -in @('ReShadePreviewCache','FFBPlugin')) { $bucket = 'Cache' }
-        $destinations += [pscustomobject]@{ Item=$item; Bucket=$bucket; Destination=(Join-Path ([string]$Layout.$bucket) $item.Name) }
+        $destination = Join-Path ([string]$Layout.$bucket) $item.Name
+        # Force feedback plugin setup always works in the managed Cache\FFBPlugin folder and creates it, so after a declined "Tidy up now?"
+        # both folders can exist. Like the ReShade entries above, the older script-folder copy then stays where it is and startup
+        # continues with the managed copy; nothing is overwritten or merged.
+        if ($item.Name -eq 'FFBPlugin' -and (Test-Path -LiteralPath $destination -ErrorAction Stop)) {
+            Write-Log ('Owned-state migration: the script-folder FFBPlugin folder was kept in place because its managed copy already exists. Script-folder copy: {0}; managed path: {1}' -f $item.Path,$destination)
+            continue
+        }
+        $destinations += [pscustomobject]@{ Item=$item; Bucket=$bucket; Destination=$destination }
     }
     foreach ($kept in $keptReShadeEntries) {
         Write-Log ("Owned-state migration: a script-folder ReShade entry was kept in place because its managed copy already exists. Script-folder copy: {0}; managed path: {1}" -f $kept.Source,$kept.Destination)
@@ -700,7 +708,7 @@ function Invoke-TpmOwnedMigration {
         }
     }
     if ($destinations.Count -eq 0) {
-        # Only empty legacy folders (or kept ReShade state) remain: there is nothing to move.
+        # Only empty legacy folders (or kept ReShade and force feedback plugin copies) remain: there is nothing to move.
         return (New-TpmProfileTransactionResult -WorkflowKey 'OwnedStateMigration' -OperationKey 'RelocateOwnedState' -Outcome 'NO_OP' -ProductState 'UNCHANGED' -Summary 'No legacy manager-owned state needed migration.' -ReasonCode 'NO_LEGACY_STATE' -FinalChecks @('The legacy owned-state inventory had no entries to move.'))
     }
     $itemIds=@($destinations | ForEach-Object { [string]$_.Item.Name })
@@ -5342,13 +5350,14 @@ function Write-TpmFolderChoices {
 
 # First-run question: asks until the answer is a real TeknoParrot folder. A closed browse window or an
 # empty answer asks again; Q ends the program on purpose (nothing has been changed yet).
+# A path pasted with quotes (Explorer's "Copy as path") works like one typed without them.
 function Read-TpmTeknoParrotRoot {
     Write-Host ''
     Write-Host '  TeknoParrot folder' -ForegroundColor Cyan
     Write-Host '  The folder where TeknoParrot is installed. It has TeknoParrotUi.exe in it.' -ForegroundColor DarkCyan
     Write-TpmFolderChoices -Extra 'Type Q to quit'
     while ($true) {
-        $answer = ([string](Read-PathWithBrowse "  TeknoParrot folder")).Trim()
+        $answer = ([string](Read-PathWithBrowse "  TeknoParrot folder")).Trim().Trim('"').Trim()
         if ($answer.ToUpperInvariant() -eq 'Q') {
             Write-Host '  Nothing was changed. Run TeknoParrot Manager again when you are ready.' -ForegroundColor Yellow
             Write-Log 'First-run TeknoParrot folder question: the user chose to quit.'
@@ -29788,7 +29797,10 @@ function Start-PostgresRecoveryAsAdministrator {
                         Write-Host '  PostgreSQL setup finished. One small temporary file could not be deleted. It is not needed any more, so you can delete it yourself:' -ForegroundColor Yellow
                         foreach ($leftoverFile in @($statePath, ($statePath + '.claim'))) { if (Test-Path -LiteralPath $leftoverFile -PathType Leaf) { Write-Host ('    ' + $leftoverFile) -ForegroundColor Yellow } }
                         Write-Log 'Postgres recovery: setup finished and was verified; the consumed one-time recovery file could not be deleted.'
+                    } else {
+                        Write-Host '  PostgreSQL setup finished in the administrator window.' -ForegroundColor Green
                     }
+                    Write-Host '  If a game does not work, open View Log to see the steps that ran.' -ForegroundColor DarkGray
                     return $true
                 }
                 if ($handoff.Valid -and $handoff.Result.Outcome -ne 'Completed') {
@@ -65530,10 +65542,14 @@ $mode = $null
             # The elevated child may have saved a credential; never write an older one back later.
             [void](Sync-PostgresSavedCredentialFromConfig)
             if ($elevated) {
+                # The administrator window finished the whole setup and its result was shown above. No step is active while TeknoParrot Manager
+                # waits for Windows, and only an active step can be completed, so the last step is started first. Then back to the main menu.
+                [void](Start-TpmWorkflowStep -Context $postgresStatus -StepId 'profiles' -Activity 'Finishing PostgreSQL setup in the administrator window')
                 [void](Complete-TpmWorkflowStep -Context $postgresStatus -Outcome Fixed -Summary 'PostgreSQL installation continued automatically')
                 [void](Complete-TpmWorkflowStatus -Context $postgresStatus -Summary 'PostgreSQL installation finished')
                 [void](Close-TpmWorkflowStatus -Context $postgresStatus)
-                exit 0
+                [void](Read-HostSafe "  Press Enter to return to menu")
+                continue
             }
             Write-Log 'Postgres setup: automatic installation handoff did not complete.'
             # FIX39: a reported result was already shown; keep one prompt before the main menu.
@@ -65670,6 +65686,7 @@ $mode = $null
             }
             $returnToMainMenu = $false
             $postgresHandoffReported = $false
+            $postgresElevatedFinished = $false
             while (-not $pgBackup.Succeeded) {
                 [void](Set-TpmWorkflowWaiting -Context $postgresStatus -Message 'PostgreSQL needs attention before TeknoParrot Manager can make a safety backup.' -UserAction 'Choose a PostgreSQL recovery option')
                 $authFailure = @($pgBackup.FailureDiagnoses | Where-Object { $_.Category -eq 'PasswordAuthenticationFailed' }).Count -gt 0
@@ -65707,7 +65724,12 @@ $mode = $null
                         -ScriptPath (Join-Path $PSScriptRoot 'TeknoParrot-Manager.ps1') -TpRoot $tpRoot `
                         -SuperPasswordPlain $superPwPlain -RecoveryBackup $recoveryBackup
                     if ($choiceResult.Outcome -in @('Completed', 'Stopped') -or [bool](Get-TpmTransactionField -Object $choiceResult -Name 'DatabaseMayHaveChanged' -Default $false)) { $postgresChangedThisRun = $true }
-                    if ($choiceResult.Outcome -eq 'Elevated') { exit 0 }
+                    if ($choiceResult.Outcome -eq 'Elevated') {
+                        # The administrator window rebuilt the databases and finished the rest of the setup; its result was shown above.
+                        $postgresElevatedFinished = $true
+                        $returnToMainMenu = $true
+                        break
+                    }
                     if ($choiceResult.Outcome -eq 'Stopped') {
                         # FIX39: the administrator window's result was shown; return to the main menu.
                         $postgresHandoffReported = $true
@@ -65827,14 +65849,17 @@ $mode = $null
                 }
             }
             if ($returnToMainMenu) {
-                if ($postgresHandoffReported) {
+                if ($postgresElevatedFinished) {
+                    [void](Complete-TpmWorkflowStep -Context $postgresStatus -Outcome Fixed -Summary 'PostgreSQL rebuild continued automatically')
+                    [void](Complete-TpmWorkflowStatus -Context $postgresStatus -Summary 'PostgreSQL rebuild finished')
+                } elseif ($postgresHandoffReported) {
                     [void](Stop-TpmWorkflowStatus -Context $postgresStatus -Reason 'PostgreSQL repair stopped in the administrator window')
                 } else {
                     Write-Log 'Postgres setup: user selected Back; no backup retry or profile mutation was attempted.'
                     [void](Stop-TpmWorkflowStatus -Context $postgresStatus -Reason 'PostgreSQL setup left by user')
                 }
                 [void](Close-TpmWorkflowStatus -Context $postgresStatus)
-                if ($postgresHandoffReported -and -not $isPostgresRecoveryResume) {
+                if (($postgresHandoffReported -or $postgresElevatedFinished) -and -not $isPostgresRecoveryResume) {
                     [void](Read-HostSafe '  Press Enter to return to menu')
                 }
                 continue
