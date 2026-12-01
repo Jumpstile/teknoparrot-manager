@@ -19146,10 +19146,15 @@ function Get-TpmReShadeLastCheckRows {
     $rows = New-Object 'System.Collections.Generic.List[string]'
     $readyAtCheck = [int](Get-TpmTransactionField -Object $Result -Name 'ReadyAtCheck' -Default 0)
     if ($readyAtCheck -gt 0) {
-        $dropped = @((Get-TpmTransactionField -Object $Result -Name 'DroppedAfterCheck' -Default @()) | Where-Object { $_ })
-        $failedReady = [Math]::Max(0, $readyAtCheck - $facts.Installed - $dropped.Count)
+        # A game the player chose to keep (Kind 'Kept') was not skipped at the last check: it is counted apart.
+        $droppedAll = @((Get-TpmTransactionField -Object $Result -Name 'DroppedAfterCheck' -Default @()) | Where-Object { $_ })
+        $keptNow = @($droppedAll | Where-Object { [string]$_.Kind -eq 'Kept' })
+        $dropped = @($droppedAll | Where-Object { [string]$_.Kind -ne 'Kept' })
+        $failedReady = [Math]::Max(0, $readyAtCheck - $facts.Installed - $droppedAll.Count)
         [void]$rows.Add(('First check, before you confirmed: {0} ready, {1} left out.' -f $readyAtCheck, [Math]::Max(0, $facts.Selected - $readyAtCheck)))
-        $lastCheckText = ('Of the {0} ready, {1} were set up and {2} were skipped at the last check, right before installing' -f $readyAtCheck, $facts.Installed, $dropped.Count)
+        $lastCheckText = ('Of the {0} ready, {1} were set up' -f $readyAtCheck, $facts.Installed)
+        if ($dropped.Count -gt 0 -or $keptNow.Count -eq 0) { $lastCheckText += (' and {0} were skipped at the last check, right before installing' -f $dropped.Count) }
+        if ($keptNow.Count -gt 0) { $lastCheckText += (', {0} kept the look you chose before' -f $keptNow.Count) }
         if ($failedReady -gt 0) { $lastCheckText += (', and {0} did not finish' -f $failedReady) }
         [void]$rows.Add($lastCheckText + '.')
         if ($dropped.Count -gt 0) {
@@ -19221,7 +19226,8 @@ function Get-TpmReShadeBulkDetailBlocks {
         $names = @((Get-TpmTransactionField -Object $Result -Name $set[1] -Default @()) | Where-Object { $_ } | ForEach-Object { [string]$_ })
         if ($names.Count -gt 0) { [void]$blocks.Add(@{ Heading = ('{0} ({1})' -f $set[0], $names.Count); Lines = @($names -join ', ') }) }
     }
-    $droppedAll = @((Get-TpmTransactionField -Object $Result -Name 'DroppedAfterCheck' -Default @()) | Where-Object { $_ })
+    # A game the player chose to keep is not listed as skipped at the last check; its own note is under "Notes for each game".
+    $droppedAll = @((Get-TpmTransactionField -Object $Result -Name 'DroppedAfterCheck' -Default @()) | Where-Object { $_ -and [string]$_.Kind -ne 'Kept' })
     if ($droppedAll.Count -gt 0) { [void]$blocks.Add(@{ Heading = ('Skipped at the last check ({0})' -f $droppedAll.Count); Lines = @($droppedAll | ForEach-Object { '{0}: {1}' -f [string]$_.Game, [string]$_.Reason }) }) }
     $declinedAll = @((Get-TpmTransactionField -Object $Result -Name 'DeclinedItems' -Default @()) | Where-Object { $_ })
     if ($declinedAll.Count -gt 0) { [void]$blocks.Add(@{ Heading = ('You chose No ({0})' -f $declinedAll.Count); Lines = @(($declinedAll | ForEach-Object { Get-TpmGameTitle -Code ([string]$_) }) -join ', ') }) }
@@ -19831,7 +19837,7 @@ function Invoke-ReShadeSetupLegacy {
         }
         # FIX85: the undo receipt of this game (from the deployment or the reapply), whether a failed rollback left the game half changed, and
         # the CRT setting turned off; the finally block below finishes the receipt whatever happens after the deployment.
-        $iterNoteStart = $detailNotes.Count; $iterProtectedStart = $protectedDetails.Count
+        $iterNoteStart = $detailNotes.Count; $iterProtectedStart = $protectedDetails.Count; $iterKeptStart = $keptProfile
         $gameUndo = $null; $undoMixed = $false; $undoNative = $null; $nativeCrtPlanned = $false
         try {
             $doc = Read-Xml $pf.FullName
@@ -20078,7 +20084,11 @@ function Invoke-ReShadeSetupLegacy {
             # A game the first check called ready that was not set up and did not fail is named here with its reason (the last note or protected note this game added).
             if ($changeableIds.ContainsKey(([string]$pf.BaseName).ToLowerInvariant()) -and -not $changedGameIds.Contains([string]$pf.BaseName) -and -not $failedGameIds.Contains([string]$pf.BaseName) -and -not $unverifiedGameIds.Contains([string]$pf.BaseName)) {
                 $dropKind = 'Skipped'
-                if ($protectedDetails.Count -gt $iterProtectedStart) {
+                if ($keptProfile -gt $iterKeptStart) {
+                    # The player chose [K] to keep the look this game already had (the keep branch above ran for it). That is not a skip at the last check; the result names it apart.
+                    $dropKind = 'Kept'
+                    $dropReason = 'You chose to keep the look this game already had.'
+                } elseif ($protectedDetails.Count -gt $iterProtectedStart) {
                     $dropKind = 'Protected'
                     $dropReason = 'ReShade files that TeknoParrot Manager did not install were found in the game folder, so nothing was changed.'
                 } elseif ($detailNotes.Count -gt $iterNoteStart) {
@@ -20113,9 +20123,10 @@ function Invoke-ReShadeSetupLegacy {
     if ($accounting.AdoptedReplaced -gt 0) { [void]$summaryDetails.Add(('Adopted/replaced existing ReShade: {0}' -f (Format-TpmGameCount -Count $accounting.AdoptedReplaced))) }
     if (-not $accounting.Complete) { throw 'ReShade accounting invariant failed: terminal outcomes did not equal selected games.' }
     Write-Log ("ReShade accounting: Selected={0} ChangedTpmManaged={1} AdoptedReplaced={2} ProtectedUnchanged={3} KeptPrevious={4} MissingPath={5} UnsafeOwnershipPath={6} Failed={7} SkippedCancelled={8}" -f $accounting.Selected, $accounting.ChangedTpmManaged, $accounting.AdoptedReplaced, $accounting.ProtectedUnchanged, $accounting.KeptPrevious, $accounting.MissingPath, $accounting.UnsafeOwnershipPath, $accounting.Failed, $accounting.SkippedCancelled)
-    [void]$summaryDetails.Add(('First check: {0} ready, {1} left out. Last check: {2} of the {0} ready games were skipped before installing.' -f $readyNow, ($selectedGames.Count - $readyNow), $droppedAfterCheck.Count))
+    $skippedAfterCheck = @($droppedAfterCheck | Where-Object { [string]$_.Kind -ne 'Kept' })
+    [void]$summaryDetails.Add(('First check: {0} ready, {1} left out. Last check: {2} of the {0} ready games were skipped before installing.' -f $readyNow, ($selectedGames.Count - $readyNow), $skippedAfterCheck.Count))
     if ($declinedGameIds.Count -gt 0) { [void]$summaryDetails.Add(('You chose No for: {0}' -f (Format-TpmNameList -Names @($declinedGameIds) -Limit 1000))) }
-    foreach ($drop in $droppedAfterCheck) { [void]$summaryDetails.Add(('Skipped at the last check: {0}: {1}' -f $drop.Game, $drop.Reason)) }
+    foreach ($drop in $skippedAfterCheck) { [void]$summaryDetails.Add(('Skipped at the last check: {0}: {1}' -f $drop.Game, $drop.Reason)) }
 
 
     # FIX72: these counters used to be printed one per line, zeros included. The screen now shows a short summary (Show-TpmReShadeSetupResult).
@@ -20817,6 +20828,9 @@ function Invoke-DgVoodoo2Setup {
             }
             $deployed = $writtenPlans.Count
         }
+    } elseif ([string]$transactionResult.ReasonCode -eq 'PREFLIGHT_INCOMPLETE' -and ($skipped + $missingDevice + $missingPath) -gt 0) {
+        # The preflight only skipped games and no write was tried, so nothing failed: no red error and no error count. The skips are on the result screen.
+        Write-Log 'dgVoodoo2: nothing was written. Every selected game was skipped or already had every file.'
     } else {
         $errors++
         # A game that only shares its folder with a game whose files were planned is not "already done" when those files did not go in.
@@ -36618,6 +36632,11 @@ function Invoke-BepInExUpdateCheckLegacy {
             $installedEvidence = Get-BepInExPeArchitectureEvidence -Path (Join-Path $candidate.ExeDir 'winhttp.dll')
             $installedArch = [string]$installedEvidence.Architecture
             $exeArch = [string]$exeEvidence.Architecture
+            if ($exeArch -notin @('x64','x86') -and -not ((Test-Path -LiteralPath (Join-Path $candidate.ExeDir 'BepInEx') -ErrorAction SilentlyContinue) -or (Test-Path -LiteralPath (Join-Path $candidate.ExeDir 'winhttp.dll') -PathType Leaf -ErrorAction SilentlyContinue))) {
+                # No BepInEx files here (no BepInEx folder, no winhttp.dll) and the game file is not a program BepInEx could be set up for: the game is left alone, not counted as skipped.
+                Write-Log ("BepInEx update check: {0} has no BepInEx files and its game file is not a readable x64 or x86 program ({1}); left alone." -f $candidate.Code, $exeEvidence.State)
+                continue
+            }
             if ($exeEvidence.State -eq 'UNSUPPORTED') {
                 $classification = Get-BepInExInspectionFailure -ErrorRecord ([System.Exception]::new($exeEvidence.Reason)) -ArchitectureState 'UNSUPPORTED'
                 $unsupportedArchitecture++
@@ -69701,7 +69720,7 @@ if ($hasAnyAction) {
                     foreach ($componentDetailLine in $componentDetailLines) { Write-Host ("    " + $componentDetailLine) -ForegroundColor DarkGray }
                 }
             } else {
-                Write-Host "  Technical details are in the log and the saved action report." -ForegroundColor DarkGray
+                Write-Host $(if ($dryRunActive) { "  Technical details are in the log." } else { "  Technical details are in the log and the saved action report." }) -ForegroundColor DarkGray
             }
             Write-Host ""
         }
