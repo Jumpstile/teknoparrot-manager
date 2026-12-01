@@ -144,7 +144,7 @@ function Get-TpmOptionalStepOutcome {
     }
     $followUp = $null
     if (-not $done -and -not $benign) {
-        $changedText = if ($Step -eq 'ReShade' -and $outcome -eq 'FAILED_BEFORE_MUTATION') { 'Nothing was changed.' } else { 'Some game files may already have changed.' }
+        $changedText = if (($Step -eq 'ReShade' -and $outcome -eq 'FAILED_BEFORE_MUTATION') -or ($Step -eq 'DgVoodoo2' -and [string](Get-TpmTransactionField -Object $Result -Name 'Reason' -Default '') -ceq 'NO_ELIGIBLE_GAMES')) { 'Nothing was changed.' } else { 'Some game files may already have changed.' }
         $followUp = ('{0}: did not finish as a verified success. {2} Run {1} from the menu to see what happened, then try again.' -f $label, $setup, $changedText)
     }
     return [pscustomobject]@{ Done = [bool]$done; FollowUp = $followUp }
@@ -15273,6 +15273,11 @@ function Get-TpmReShadeOwnershipClassification {
     }
     $liveRuntimeHash = (Get-FileHash -LiteralPath $HookPath -Algorithm SHA256 -ErrorAction SilentlyContinue).Hash
     if (-not $liveRuntimeHash -or $liveRuntimeHash -ine [string]$runtimeEntry.ExpectedSHA256) {
+        # A hook that is there but is not the file TeknoParrot Manager recorded (the player put their own ReShade there) is the player's: protected, never ours to replace unasked.
+        # A hook that cannot be read cannot be told from the player's, so it is never treated as ours: it is left alone and reported as not checked safely.
+        # Only the hook counts (ReShade rewrites ReShade.ini itself). A hook that is gone is not in the way of anything, so that game stays TeknoParrot Manager's own.
+        if ($hookExists -and -not $liveRuntimeHash) { return [pscustomobject]@{ Status = 'MalformedNeedsReview'; Detail = 'The ReShade file in the game folder could not be read, so TeknoParrot Manager cannot tell whose it is.' } }
+        if ($hookExists) { return [pscustomobject]@{ Status = 'UnknownUserOwnedConflict'; Detail = 'The ReShade file in the game folder is not the one TeknoParrot Manager recorded.' } }
         return [pscustomobject]@{ Status = 'TPMOwnedStaleOutdated'; Detail = 'TeknoParrot Manager-owned ReShade runtime hash differs from its recorded identity.' }
     }
     if ($CurrentRuntimeSHA256 -and [string]$runtimeEntry.ExpectedSHA256 -ine $CurrentRuntimeSHA256) {
@@ -20866,6 +20871,8 @@ function Get-DgVoodoo2FailureGuidance {
         DeviceMessage = if ($missingDevice) { 'The saved game drive or device is unavailable. Reconnect the game drive or device containing the affected games, then retry dgVoodoo2 setup.' } else { $null }
         MissingPathMessage = if ($missingPath) { 'Windows cannot find one or more saved game paths. Use 14) Library Health Check to repair them.' } else { $null }
         OfferHealthCheck = $missingPath
+        # A run that could not check any game wrote nothing, so its failure screen must not tell the player to doubt a rollback.
+        DataSafety = if ([string](Get-TpmTransactionField -Object $Result -Name 'Reason' -Default '') -ceq 'NO_ELIGIBLE_GAMES') { 'Nothing was changed.' } else { 'TPM did not claim a complete dgVoodoo2 deployment. Review the transaction result and log before retrying; do not assume failed operations were rolled back.' }
     }
 }
 
@@ -66436,8 +66443,8 @@ $mode = $null
             } else {
                 'dgVoodoo2 setup did not return a verified result.'
             }
-            [void](Set-TpmWorkflowFailure -Context $dgStatus -FailureId 'dgv-deployment-failed' -Message $dgSummary -DataSafety 'TPM did not claim a complete dgVoodoo2 deployment. Review the transaction result and log before retrying; do not assume failed operations were rolled back.' -RecoveryActions @(@{ Id = 'Acknowledge'; Label = 'Return to menu' }))
             $dgGuidance = Get-DgVoodoo2FailureGuidance -Result $dgResult
+            [void](Set-TpmWorkflowFailure -Context $dgStatus -FailureId 'dgv-deployment-failed' -Message $dgSummary -DataSafety $dgGuidance.DataSafety -RecoveryActions @(@{ Id = 'Acknowledge'; Label = 'Return to menu' }))
             if ($dgResult -and $dgResult.PSObject.Properties['PickedGames']) {
                 # The result screen names every game that was selected and how it came out; the technical lines go to the log.
                 Write-Log ('dgVoodoo2 result: {0} Reason: {1}' -f $dgSummary, $dgResult.Reason)
