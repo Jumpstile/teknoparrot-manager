@@ -46843,6 +46843,7 @@ function Get-TpmLearnedGameLines {
     $paths = @($doc.SelectNodes("/GameProfile/JoystickButtons/JoystickButtons/$keyboard/DevicePath") | ForEach-Object { $_.InnerText } | Select-Object -Unique)
     $apiField = 'ConfigValues/FieldInformation[CategoryName="General" and FieldName="Input API"]'
     $reason = if ($Policy -eq 'Keep') { 'You chose to keep your game settings.' }
+        elseif ($api -cin @('DirectInput', 'XInput', 'MergedInput') -and $Template.Doc.GameProfile.SelectSingleNode("$apiField/FieldOptions/string[.='RawInput']")) { "This game uses $api, so TPM cannot add your learned keys. To use them, set Input API to RawInput in TeknoParrotUI, then run Controls 1 again." }
         elseif ($api -cne 'RawInput' -or $doc.GameProfile.SelectNodes('ConfigValues/FieldInformation[FieldName="Input API"]').Count -ne 1 -or
             $doc.GameProfile.SelectNodes("$apiField/FieldValue").Count -ne 1 -or
             -not $Template.Doc.GameProfile.SelectSingleNode("$apiField/FieldOptions/string[.='RawInput']")) { 'This game does not use a confirmed RawInput setting.' }
@@ -47536,7 +47537,7 @@ function Show-TpmLearnedGamePreview {
     if ($cabinet.FileStatus -eq 'Unreadable') { Write-TpmText -Text 'TPM could not read your cabinet settings. Nothing changed.' -Color Yellow; return }
     $shared = Read-TpmSharedCabinetKeys -Cabinet $cabinet -Change:($choice -eq '4')
     if ($shared.Changed) {
-        if ((Read-TpmYesNo -Prompt '  Save your cabinet keys in TPM? (Y/N)' -Default 'N') -ne 'Y') { return }
+        if ((Read-TpmYesNo -Prompt '  Save your cabinet keys in TPM? (Y/N)' -Default 'N') -ne 'Y') { Write-TpmText -Text 'Your keys were not saved. No game was changed.' -Color DarkGray; return }
         try {
             Set-TpmCabinetKeys -State $cabinet -Keys $shared.Keys
             $cabinet.SharedKeysConfirmed = $true
@@ -47561,7 +47562,10 @@ function Show-TpmLearnedGamePreview {
     $blocks = @(foreach ($result in $preview.Results) {
         if ($result.Status -eq 'WouldChange') { $signatures[$result.Path] = $result.Signature }
         $changes = @($result.StillNeeds | Where-Object { $_ -match ': (add|change) ' })
-        Write-TpmText -Text ('{0}: {1}' -f $result.Title, $(if ($changes.Count) { $changes -join ' ' } elseif ($result.Reason) { $result.Reason } else { 'No keys to change.' })) -Indent 2
+        $unset = @($result.StillNeeds | Where-Object { $_ -match ': not set\. TPM cannot safely change this control\.$' } | ForEach-Object { $_ -replace ': not set\..*$', '' })
+        $said = $(if ($changes.Count) { $changes -join ' ' } elseif ($result.Reason) { $result.Reason } else { 'No keys to change.' })
+        if ($unset.Count -and -not $result.Reason) { $said += (' Not set: {0}. Open Details to see why.' -f ($unset -join ', ')) }
+        Write-TpmText -Text ('{0}: {1}' -f $result.Title, $said) -Indent 2
         @{ Heading = $result.Title; Lines = @(if ($result.StillNeeds.Count) { $result.StillNeeds } else { $result.Reason }) }
     })
     if (-not $signatures.Count) {
@@ -47614,10 +47618,14 @@ function Invoke-TpmBaselineScreen {
     $mode = Read-TpmChoice -Prompt '  Choose 1, 2 or 3 (Enter = 2, all my games)' -Choices @('1', '2', '3') -Default '2'
     $backupState = @{ Backup = $null }
     if ($mode -eq '1') {
-        $typed = [string](Read-HostSafe '  Type part of the game name (or press Enter to go back)')
-        if ([string]::IsNullOrWhiteSpace($typed)) { return }
-        $found = @(Find-TpmBaselineProfiles -UserProfilesDir $UserProfilesDir -Text $typed)
-        if ($found.Count -eq 0) { Write-TpmText -Text 'No game matched that. Try fewer letters.' -Color Yellow; return }
+        $found = @()
+        while ($true) {
+            $typed = [string](Read-HostSafe '  Type part of the game name (or press Enter to go back)')
+            if ([string]::IsNullOrWhiteSpace($typed)) { return }
+            $found = @(Find-TpmBaselineProfiles -UserProfilesDir $UserProfilesDir -Text $typed)
+            if ($found.Count -gt 0) { break }
+            Write-TpmText -Text 'No game matched that. Try fewer letters.' -Color Yellow
+        }
         $titles = @($found | ForEach-Object { Get-TpmGameTitle -Code $_.BaseName })
         $index = Read-TpmNumberedListChoice -Rows $titles -Prompt '  Which game? (number, or B to go back)' -Heading 'These games matched:'
         if ($index -lt 0) { return }
@@ -49573,6 +49581,7 @@ function Invoke-TpmButtonLearning {
         Save-TpmCabinetState -State $cabinet -StateRoot $StateRoot
         Write-Log ('Controls: learned {0} of {1} arcade controls ({2} players, {3} buttons each).' -f $keys.Count, $controls.Count, $players, $buttons)
         Write-TpmText -Text 'Saved. TPM will not ask you to press these again.' -Color Green
+        Write-TpmText -Text 'No game uses these keys yet. To use them: choose Controls 2, pick My learned arcade controls, then choose Controls 1.' -Color DarkCyan
     } catch {
         Write-Log ('Controls: the learned keys could not be saved: {0}' -f $_.Exception.Message)
         Write-TpmText -Text 'The keys could not be saved, so TPM will ask again next time.' -Color Yellow
@@ -50229,14 +50238,15 @@ function ConvertTo-TpmGuideHtml {
 
 # The cabinet keys plus one sheet for every game: each game on its own page, with the picture of the controls it uses.
 function Get-TpmCabinetGamesGuide {
-    param([Parameter(Mandatory)]$Cabinet, [Parameter(Mandatory)][object[]]$Games, $Baseline = $null, [string]$LedRoot = '')
+    param([Parameter(Mandatory)]$Cabinet, [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Games, $Baseline = $null, [string]$LedRoot = '')
     $guide = Get-TpmCabinetGuide -Cabinet $Cabinet
     $sections = New-Object System.Collections.Generic.List[object]
     foreach ($game in @($Games)) {
         $colors = Get-TpmLedControlColors -Root $LedRoot -Code $game.Code
         [void]$sections.Add((Get-TpmGameControlGuide -Doc $game.Doc -Title $game.Title -Cabinet $Cabinet -LedColors $colors -Baseline $Baseline))
     }
-    return [pscustomobject]@{ Title = 'My cabinet: controls for every game'; Lines = @(@($guide.Lines) + ('This page has one sheet for each of your {0} games. Each game starts on its own page when you print it.' -f $sections.Count)); Columns = $guide.Columns; Rows = $guide.Rows; Sections = @($sections.ToArray()) }
+    $sheetLine = $(if ($sections.Count -eq 0) { 'You have no registered games yet, so there are no game sheets to print.' } else { 'This page has one sheet for each of your {0} games. Each game starts on its own page when you print it.' -f $sections.Count })
+    return [pscustomobject]@{ Title = 'My cabinet: controls for every game'; Lines = @(@($guide.Lines) + $sheetLine); Columns = $guide.Columns; Rows = $guide.Rows; Sections = @($sections.ToArray()) }
 }
 
 function Write-TpmGuideOnScreen {
@@ -50303,11 +50313,15 @@ function Invoke-TpmGuideOffer {
 # Asks for part of a game name and returns the chosen registered game ({ Code; Title; Doc }), or $null to go back.
 function Read-TpmControlsGamePick {
     param([Parameter(Mandatory)][string]$UserProfilesDir)
-    $typed = [string](Read-HostSafe '  Type part of the game name (or press Enter to go back)')
-    $needle = ([regex]::Replace($typed, '\s+', '')).ToLowerInvariant()
-    if ($needle.Length -lt 2) { return $null }
-    $found = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Game search' -EnumerationErrorAction SilentlyContinue | Where-Object { Test-TpmGameNameContains -Code $_.BaseName -Needle $needle } | Sort-Object BaseName | Select-Object -First 8)
-    if ($found.Count -eq 0) { Write-TpmText -Text 'No game matched that. Try fewer letters.' -Color Yellow; return $null }
+    $found = @()
+    while ($true) {
+        $typed = [string](Read-HostSafe '  Type part of the game name (or press Enter to go back)')
+        $needle = ([regex]::Replace($typed, '\s+', '')).ToLowerInvariant()
+        if ($needle.Length -lt 2) { return $null }
+        $found = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Game search' -EnumerationErrorAction SilentlyContinue | Where-Object { Test-TpmGameNameContains -Code $_.BaseName -Needle $needle } | Sort-Object BaseName | Select-Object -First 8)
+        if ($found.Count -gt 0) { break }
+        Write-TpmText -Text 'No game matched that. Try fewer letters.' -Color Yellow
+    }
     $games = @($found | ForEach-Object {
         try { $doc = Read-Xml $_.FullName; [pscustomobject]@{ Code = $_.BaseName; Doc = $doc; Title = (Get-TpmGameTitle -Code $_.BaseName) } } catch { $null }
     } | Where-Object { $_ })
