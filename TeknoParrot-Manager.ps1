@@ -5285,7 +5285,8 @@ function Read-PathWithBrowse {
     )
     $script:TpmPathBrowseCancelled = $false   # true only when the picker dialog was canceled (an empty typed answer is not a cancel)
     $raw = (Read-HostSafe "$Prompt (or type B to browse)")
-    if ($raw.Trim().ToUpperInvariant() -ne 'B') { return $raw }
+    # A pasted path often has quotes around it (Explorer's "Copy as path"). A path never has them, so every caller gets it without.
+    if ($raw.Trim().ToUpperInvariant() -ne 'B') { return $raw.Trim().Trim('"').Trim() }
     try {
         Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
         $initialDir = if ($InitialDirectory -and (Test-Path -LiteralPath $InitialDirectory)) { $InitialDirectory } else { '' }
@@ -5316,7 +5317,7 @@ function Read-PathWithBrowse {
     } catch {
         Write-Log "Read-PathWithBrowse: dialog failed -- $_"
         Write-Host "  Could not open the file browser -- type the path instead." -ForegroundColor Yellow
-        return (Read-HostSafe "  Path")
+        return (Read-HostSafe "  Path").Trim().Trim('"').Trim()
     }
 }
 
@@ -6757,6 +6758,8 @@ function Read-TpmStagingFolder {
     while ($true) {
         $prompt = if ($RecommendedPath) {
             '  Press Enter to use this location, or B to choose another'
+        } elseif ($AllowBack) {
+            '  Staging folder path (type B to browse, or Q to go back)'
         } else {
             '  Staging folder path (or type B to browse)'
         }
@@ -6782,7 +6785,7 @@ function Read-TpmStagingFolder {
         }
         if ($stagingCommand -eq 'Recovery' -or $stagingCommand -eq 'Reserved') {
             Write-Host '  That command is not available at this staging-folder prompt.' -ForegroundColor Yellow
-            Write-Host ('  Valid commands: Enter to accept the recommendation, B to browse{0}.' -f $(if ($AllowBack) { ', or Q to go back' } else { '' })) -ForegroundColor Yellow
+            Write-Host ('  Valid commands: {0}B to browse{1}.' -f $(if ($RecommendedPath) { 'Enter to accept the recommendation, ' } else { '' }), $(if ($AllowBack) { ', or Q to go back' } else { '' })) -ForegroundColor Yellow
             Write-Log ("Staging folder command rejected before path parsing: '{0}'" -f $raw.Trim())
             continue
         }
@@ -6795,12 +6798,15 @@ function Read-TpmStagingFolder {
             $raw = Read-PathWithBrowse '  Choose a staging folder' -InitialDirectory $initialDirectory
             # Canceling the picker is not the same as pressing Enter: ask again instead of taking the recommended folder.
             if ([string]::IsNullOrWhiteSpace($raw)) {
-                Write-Host ('  No folder was chosen. Press Enter to use the recommendation, type a path, B to browse again{0}.' -f $(if ($AllowBack) { ', or Q to go back' } else { '' })) -ForegroundColor Yellow
+                Write-Host ('  No folder was chosen. {0}, B to browse again{1}.' -f $(if ($RecommendedPath) { 'Press Enter to use the recommendation, type a path' } else { 'Type a path' }), $(if ($AllowBack) { ', or Q to go back' } else { '' })) -ForegroundColor Yellow
                 continue
             }
         }
         if ([string]::IsNullOrWhiteSpace($raw)) {
-            if ($RecommendedPath) { $raw = $RecommendedPath } else { continue }
+            if ($RecommendedPath) { $raw = $RecommendedPath } else {
+                Write-Host ('  No folder was typed. ' + $(if ($AllowBack) { 'Type a path, B to browse, or Q to go back.' } else { 'Type a path, or B to browse.' })) -ForegroundColor Yellow
+                continue
+            }
         }
 
         $check = Test-TpmStagingFolderCandidate -Candidate $raw `
@@ -10293,6 +10299,7 @@ function Select-GamesInteractive {
             foreach ($sd in $subdirHits) {
                 Write-Host "    $($sd.Path)  ($($sd.Count) ZIPs)" -ForegroundColor DarkCyan
             }
+            Write-TpmText -Text 'To use one of them, close TeknoParrot Manager and start it again. Answer N to "Use these settings?", then give that folder when asked.' -Color Cyan
         }
         return ,@()   # comma forces real array semantics -- a bare "return @()" is
                       # unwrapped to $null by the pipeline, which the caller cannot
@@ -26989,6 +26996,7 @@ function Invoke-AutoSync {
             foreach ($sd in $subdirHits) {
                 Write-Host "    $($sd.Path)  ($($sd.Count) ZIPs)" -ForegroundColor DarkCyan
             }
+            Write-TpmText -Text 'To use one of them, close TeknoParrot Manager and start it again. Answer N to "Use these settings?", then give that folder when asked.' -Color Cyan
         }
         return @{ Synced = 0; SyncedNames = @(); UpToDate = 0; Failed = 0; Skipped = 0; UnsafePathSkipped = 0; WouldSync = 0; TransactionResults = @() }
     }
@@ -58537,7 +58545,7 @@ function Invoke-TpmLaunchBoxMediaStep {
         return
     }
     Write-TpmText -Text 'Nothing is downloaded. Pictures are only copied from the folder you pick.' -Color DarkCyan
-    $folder = Read-HostSafe '  Folder with your pictures (Enter to go back)'
+    $folder = ([string](Read-HostSafe '  Folder with your pictures (Enter to go back)')).Trim('"').Trim()
     if (-not $folder) { return }
     $kindChoice = Read-TpmChoice -Prompt '  Picture type: 1 Clear logos, 2 Box front, B back' -Choices @('1', '2', 'B') -Default '1'
     if ($kindChoice -eq 'B') { return }
@@ -63294,7 +63302,8 @@ if (-not $eggmanDatZip -and -not $datFilePath -and -not $Unattended -and -not $i
     # Instead of a blocking Y/N here, TPM watches this run's actual match
     # results and, if any game had an uncertain match, prints a targeted
     # recommendation to set this up afterward -- see the post-run summary.
-    if ($eggmanDatZip -or $datFilePath) {
+    # Only a loose .dat gets the later recommendation (same condition as the post-run offer); a saved Eggman ZIP already holds both lists.
+    if ($datFilePath -and -not $eggmanDatZip) {
         Write-Host "  An extra version-info file (supplementary dat) can be added later if" -ForegroundColor DarkCyan
         Write-Host "  any games end up with an uncertain match -- TeknoParrot Manager will recommend it then." -ForegroundColor DarkCyan
     }
@@ -66808,8 +66817,9 @@ $mode = $null
         # Register only never creates the staging folder (an empty new folder
         # has nothing to register). Explain and offer to choose an existing one.
         $registerFolderReady = $true
+        $registerFolderTyped = $false
         while (-not (Test-Path -LiteralPath $gamesInstallFolder -PathType Container)) {
-            Write-Host ""; Write-Host "The games folder TeknoParrot Manager recommended does not exist yet."
+            Write-Host ""; Write-Host $(if ($registerFolderTyped) { 'The folder you typed does not exist.' } else { 'The games folder TeknoParrot Manager recommended does not exist yet.' })
             Write-Host "  Register only registers games that are already in this folder; it does not create it." -ForegroundColor Yellow
             Write-Host "  AutoSync creates the folder the first time it extracts a game." -ForegroundColor DarkCyan
             Write-Log "ERROR: install folder not found."
@@ -66823,6 +66833,7 @@ $mode = $null
                 -ZipSourceSupplementary $zipSourceSupplementary -ProgramDirectory $PSScriptRoot
             if ($null -eq $pickedFolder) { $registerFolderReady = $false; break }
             $gamesInstallFolder = $pickedFolder
+            $registerFolderTyped = $true
             if (Test-Path -LiteralPath $gamesInstallFolder -PathType Container) {
                 if (Save-Config) { Write-Log "Config: staging folder updated to $gamesInstallFolder for Register only" }
             }
@@ -66906,7 +66917,7 @@ if ($mode -eq "AutoSync") {
     Write-Host "--------------------------------------------" -ForegroundColor Cyan
     Write-Host " AutoSync: Extracting Games" -ForegroundColor Cyan
     Write-Host "--------------------------------------------" -ForegroundColor Cyan
-    Write-Host " New and changed games are extracted; unchanged games skipped." -ForegroundColor DarkCyan
+    Write-TpmText -Text 'New games are extracted. A game that already has a folder is not shown in the list, even if its ZIP changed. To replace a game with its changed ZIP, open Restore backup in the main menu and choose 5 (Rebuild one game from its ZIP).' -Color DarkCyan -Indent 1
     Write-Host " Local games are never deleted automatically." -ForegroundColor DarkCyan
     if ($retroBat) { Write-Host " RetroBat mode: folders extracted as GameName.teknoparrot" -ForegroundColor Cyan }
     Write-Host ""
