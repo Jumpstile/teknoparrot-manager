@@ -66,12 +66,46 @@ Describe 'Issue 352: nothing registered because ZIP files failed is said plainly
         # Mutation: restore the single "Nothing new was extracted" message -> a failed unpack reads like a quiet no-op.
         Invoke-R352SkipBlock -Variables @{
             registrationFolders = @(); skipAutoSyncRegistration = $true; dryRunActive = $false
-            sync = @{ Synced = 0; Failed = 1; UnsafePathSkipped = 0 }; syncSupp = @{ Synced = 0; Failed = 0; UnsafePathSkipped = 1 }
+            sync = @{ Synced = 0; Failed = 2; UnsafePathSkipped = 0 }; syncSupp = $null
         }
         $text = $script:R352Lines -join "`n"
         $text | Should -Match 'No game was unpacked, so nothing was registered\. 2 ZIP files could not be unpacked\.'
         $text | Should -Match 'Next: open View Log to see why, then run AutoSync again\.'
-        $text | Should -Not -Match 'Nothing new was extracted'
+        $text | Should -Not -Match 'Nothing new was extracted|on purpose'
+    }
+
+    It 'says a ZIP that was refused on purpose was not changed on purpose, not that it could not be unpacked' {
+        # Mutation: add UnsafePathSkipped to the failed count again -> a ZIP that was never broken "could not be unpacked" and the player is told to run AutoSync again.
+        Invoke-R352SkipBlock -Variables @{
+            registrationFolders = @(); skipAutoSyncRegistration = $true; dryRunActive = $false
+            sync = @{ Synced = 0; Failed = 0; UnsafePathSkipped = 1 }; syncSupp = $null
+        }
+        $text = $script:R352Lines -join "`n"
+        $text | Should -Match 'No game was unpacked, so nothing was registered\.'
+        $text | Should -Match '1 game folder was not changed on purpose, because TeknoParrot Manager could not be sure it was the right folder\. Nothing was unpacked for it\. Use Register only from the main menu or pick the folder by hand, then try again\.'
+        $text | Should -Not -Match 'could not be unpacked|run AutoSync again|Nothing new was extracted'
+    }
+
+    It 'keeps both messages when one ZIP failed and another was refused on purpose' {
+        Invoke-R352SkipBlock -Variables @{
+            registrationFolders = @(); skipAutoSyncRegistration = $true; dryRunActive = $false
+            sync = @{ Synced = 0; Failed = 1; UnsafePathSkipped = 0 }; syncSupp = @{ Synced = 0; Failed = 0; UnsafePathSkipped = 1 }
+        }
+        $text = $script:R352Lines -join "`n"
+        $text | Should -Match 'No game was unpacked, so nothing was registered\. 1 ZIP file could not be unpacked\.'
+        $text | Should -Match 'Next: open View Log to see why, then run AutoSync again\.'
+        $text | Should -Match '1 game folder was not changed on purpose, because'
+    }
+
+    It 'does not call a refused sync-state file a ZIP that could not be unpacked' {
+        # Mutation: count Failed without taking StateRefused out -> "1 ZIP file could not be unpacked" for a run that never tried a ZIP.
+        Invoke-R352SkipBlock -Variables @{
+            registrationFolders = @(); skipAutoSyncRegistration = $true; dryRunActive = $false
+            sync = @{ Synced = 0; Failed = 1; UnsafePathSkipped = 0; StateRefused = $true }; syncSupp = $null
+        }
+        $text = $script:R352Lines -join "`n"
+        $text | Should -Match 'Nothing new was extracted, so registration was skipped\.'
+        $text | Should -Not -Match 'could not be unpacked|run AutoSync again|on purpose'
     }
 
     It 'keeps the plain "nothing new" message when no ZIP file failed' {
