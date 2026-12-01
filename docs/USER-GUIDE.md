@@ -2224,7 +2224,7 @@ If GPU setup skips missing or unavailable saved paths, its result offers `[H] Op
 
 1. At the main menu, choose `8) GPU fix setup`. You will see: TeknoParrot Manager detects AMD, NVIDIA, or Intel.
 2. If it cannot identify your graphics card maker, enter one of those names, or press Enter to cancel.
-3. Wait while it makes and checks a saved copy (backup) of the registered game setup files (profiles). It does this before it changes any compatibility field.
+3. Wait while it works. Before it changes any compatibility field, it makes and checks a saved copy (backup) of the registered game setup files (profiles). If no game needs a change, it makes no copy.
 4. Read the result. Each result belongs to the exact game setup file that was processed. A count does not stand in for a game name.
 
 The result also has a count line such as `You selected 4 games: 3 changed, 1 skipped.` It says how many games were changed, already set up, skipped or failed. When it made a backup of your game settings, it also names the folder.
