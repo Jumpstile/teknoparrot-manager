@@ -41161,7 +41161,7 @@ function Register-GamesLegacy {
 
     # The second profile the list names for a folder (GameProfile2), after the first one is registered or found.
     if ($datIndex.Count -gt 0 -and $gameProfilesDir -and -not (Test-TpmRegistrationLedgerStopped)) {
-        Register-TpmDatSecondProfiles -Registered $registered -Already $already -SeenCodes $seenCodes -ClaimedBy $codeClaimedBy -ExeFiles $exeFiles -InstallBase $installBase -DatIndex $datIndex -GameProfilesDir $gameProfilesDir -ProfileSet $profileSet -UserProfilesDir $userProfilesDir -DryRun $DryRun -MutationRecords $mutationRecords -BackupState $BackupState
+        Register-TpmDatSecondProfiles -Registered $registered -Already $already -SeenCodes $seenCodes -ClaimedBy $codeClaimedBy -ExeFiles $exeFiles -InstallBase $installBase -DatIndex $datIndex -GameProfilesDir $gameProfilesDir -ProfileSet $profileSet -UserProfilesDir $userProfilesDir -DryRun $DryRun -MutationRecords $mutationRecords -BackupState $BackupState -ProfileGamePathBlank $profileGamePathBlank
         Register-TpmTeknoChiTwins -Registered $registered -Already $already -SeenCodes $seenCodes -ClaimedBy $codeClaimedBy -GameProfilesDir $gameProfilesDir -UserProfilesDir $userProfilesDir -DryRun $DryRun -MutationRecords $mutationRecords -BackupState $BackupState
     }
     $unmatched = @($allExeFolders.Keys | Where-Object { -not $matchedFolders.ContainsKey($_) } | Sort-Object)
@@ -41398,7 +41398,7 @@ function Get-TpmRepairDetailBlocks {
             [void]$lines.Add(('{0}{1}' -f (Get-TpmGameExactLabel -Code ([string]$report.Code) -Path ([string](Get-TpmTransactionField -Object $report -Name 'PreviousPath' -Default ''))), $why))
             [void]$lines.Add(('  Old saved path: {0}' -f (ConvertTo-TpmDisplayPath ([string]$report.PreviousPath))))
             $newPath = [string](Get-TpmTransactionField -Object $report -Name 'NewPath' -Default '')
-            if ($newPath) { [void]$lines.Add(('  New saved path: {0}' -f (ConvertTo-TpmDisplayPath $newPath))) }
+            if ($newPath) { [void]$lines.Add(('  {0}: {1}' -f $(if ([string]$report.Status -eq 'fixed') { 'New saved path' } else { 'Path found, not saved' }), (ConvertTo-TpmDisplayPath $newPath))) }
             if (Get-TpmTransactionField -Object $report -Name 'WrongVersion' -Default $false) {
                 foreach ($line in (Get-TpmRepairVersionLines -Report $report -InstallFolder $InstallFolder)) { [void]$lines.Add($line) }
             } else {
@@ -41434,7 +41434,10 @@ function Get-TpmFolderEditionMarks {
     $dir = ''
     try { if (-not [string]::IsNullOrWhiteSpace($Path)) { $dir = [System.IO.Path]::GetDirectoryName($Path.Trim()) } } catch { $dir = '' }
     $rootText = ([string]$Root).TrimEnd('\', '/')
-    if ($rootText -and $dir -and $dir.StartsWith($rootText + '\', [System.StringComparison]::OrdinalIgnoreCase)) { $dir = $dir.Substring($rootText.Length + 1) }
+    if ($rootText -and $dir) {
+        if ($dir.Equals($rootText, [System.StringComparison]::OrdinalIgnoreCase)) { $dir = '' }
+        elseif ($dir.StartsWith($rootText + '\', [System.StringComparison]::OrdinalIgnoreCase)) { $dir = $dir.Substring($rootText.Length + 1) }
+    }
     $parts = @(([string]$dir -split '[\\/]') | Where-Object { $_ -and $_ -notmatch ':$' })
     [array]::Reverse($parts)
     foreach ($part in $parts) {
@@ -41481,7 +41484,7 @@ function Get-TpmRepairVersionLines {
 # only when the registered side names nothing either.
 function Test-TpmSameEdition {
     [CmdletBinding()] [OutputType([bool])] param([string]$OldPath, [string]$NewPath, [string]$InstallFolder = '', [string]$Title = '')
-    $old = Get-TpmFolderEditionMarks -Path $OldPath
+    $old = Get-TpmFolderEditionMarks -Path $OldPath -Root $InstallFolder
     $new = Get-TpmFolderEditionMarks -Path $NewPath -Root $InstallFolder
     $fromTitle = Get-TpmEditionMarks -Text $Title
     foreach ($kind in @('Version', 'Year', 'Round')) {
@@ -42046,9 +42049,11 @@ function Repair-GamePathsLegacy {
                 if (-not $pick -or $claimedPaths.ContainsKey(([string]$pick).ToLowerInvariant()) -or ($reviewed -and [string]$pick -ine [string]$reviewed.NewPath)) {
                     $ambiguousReason = if ($hits.Count -eq 1) { 'a file with this name was found, but its folder names do not match the old saved path' }
                         else { 'several game files fit and the old folder names do not show which one is right' }
+                    # A file another game already took is remembered, so the repair conflict check can block that game too.
+                    $takenPath = if ($pick -and $claimedPaths.ContainsKey(([string]$pick).ToLowerInvariant())) { [string]$pick } else { '' }
                     [void]$reports.Add([pscustomobject]@{
                         Code = $f.BaseName; Status = "ambiguous"; Outcome = 'STILL BROKEN'
-                        Exe = $exeName; PreviousPath = $curPath; Reason = $ambiguousReason; CandidatePaths = @($hits)
+                        Exe = $exeName; PreviousPath = $curPath; Reason = $ambiguousReason; CandidatePaths = @($hits); PickedPath = $takenPath
                     })
                     continue
                 }
@@ -43509,7 +43514,7 @@ function Register-TpmDatSecondProfiles {
         [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$ExeFiles, [Parameter(Mandatory)][string]$InstallBase,
         [Parameter(Mandatory)][hashtable]$DatIndex, [Parameter(Mandatory)][string]$GameProfilesDir,
         [System.Collections.Generic.HashSet[string]]$ProfileSet = $null, [Parameter(Mandatory)][string]$UserProfilesDir,
-        [bool]$DryRun = $false, [Parameter(Mandatory)]$MutationRecords, $BackupState = $null
+        [bool]$DryRun = $false, [Parameter(Mandatory)]$MutationRecords, $BackupState = $null, [scriptblock]$ProfileGamePathBlank = $null
     )
     $folderNames = New-Object System.Collections.Generic.List[string]
     foreach ($exeFile in $ExeFiles) {
@@ -43553,7 +43558,9 @@ function Register-TpmDatSecondProfiles {
         $SeenCodes[$second] = $true
         $ClaimedBy[$second] = $folderName
         $userProfile = Join-Path $UserProfilesDir ($second + '.xml')
-        if (Test-Path -LiteralPath $userProfile) {
+        # A second profile whose GamePath is blank is not registered yet: its game file is filled in like the first profile's.
+        $fillBlank = ($null -ne $ProfileGamePathBlank -and (Test-Path -LiteralPath $userProfile) -and [bool](& $ProfileGamePathBlank $userProfile))
+        if ((Test-Path -LiteralPath $userProfile) -and -not $fillBlank) {
             if ($Already -notcontains $second) { [void]$Already.Add($second) }
             Backfill-SecondaryExecutablePath $userProfile $DryRun -RegistrationState $MutationRecords -BackupState $BackupState -UserProfilesDir $UserProfilesDir -Folder $folderName
             continue
@@ -43561,7 +43568,7 @@ function Register-TpmDatSecondProfiles {
         $writeAttempted = $false; $ledgerMapping = $null; $preWriteState = $null
         try {
             $ledgerMapping = Start-TpmRegistrationMapping -Folder $folderName -Code $second -Match 'dat-second-profile' -IntendedPath $gameFile -TemplatePath $templatePath -DryRun $DryRun
-            Set-TpmRegistrationGamePath -TemplatePath $templatePath -ExePath $gameFile -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $UserProfilesDir -MutationRecords $MutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$writeAttempted)
+            Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlank) { $userProfile } else { $templatePath }) -ExePath $gameFile -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $UserProfilesDir -MutationRecords $MutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$writeAttempted)
             Complete-TpmRegistrationMapping -MappingId $ledgerMapping -Outcome VERIFIED
             [void]$Registered.Add([pscustomobject]@{ Code = $second; GamePath = $gameFile; DatMatch = $true; SecondProfile = $true })
             Write-Log "Registered (dat/second profile) $second -> $gameFile"
@@ -43609,7 +43616,11 @@ function Test-TpmKnownTwinPair {
 function Get-TpmRepairFolderConflicts {
     param([object[]]$Reports = @())
     $groups = @{}
-    foreach ($report in @($Reports | Where-Object { $_.Status -eq 'candidate' -and [string]$_.NewPath })) {
+    foreach ($report in @($Reports | ForEach-Object {
+        # A candidate claims its new path; an ambiguous report claims the file another game already took.
+        $claimed = if ($_.Status -eq 'candidate') { [string]$_.NewPath } elseif ($_.Status -eq 'ambiguous' -and $_.PSObject.Properties['PickedPath']) { [string]$_.PickedPath } else { '' }
+        if ($claimed) { [pscustomobject]@{ Code = [string]$_.Code; NewPath = $claimed } }
+    })) {
         $folder = [string](Get-TpmGameFolderName -GamePath ([string]$report.NewPath))
         if (-not $folder) { $folder = [System.IO.Path]::GetDirectoryName([string]$report.NewPath) }
         $key = $folder.ToLowerInvariant()
@@ -45430,9 +45441,9 @@ function Invoke-TpmPrerequisiteReview {
                     } else {
                         Write-Host '  Your own file with the same name was kept, as you chose. Nothing was changed.' -ForegroundColor Green
                     }
-                    Write-Host '  The game may not start until that file is the right one. Run this step again and answer Y to replace it.' -ForegroundColor DarkCyan
+                    Write-Host '  The game may not start until that file is the right one. To use the right file, move your own file out of that folder, then run this step again and answer Y.' -ForegroundColor DarkCyan
                 } else {
-                    Write-Host ('  The files were not all copied. {0}' -f [string]$install.Summary) -ForegroundColor Yellow
+                    Write-Host ('  The files were not all copied.{0}' -f $(if ([string]$install.Outcome -in @('SUCCEEDED', 'NO_OP')) { '' } else { ' ' + [string]$install.Summary })) -ForegroundColor Yellow
                     Write-Host '  Next step: open View Log from the main menu to see what stopped it.' -ForegroundColor DarkCyan
                 }
                 foreach ($line in @(Get-TpmPrerequisiteReportLines -Warning $warning -Plan $outcome.Plan -SearchFolders $SearchFolders -Install $install)) {
@@ -45596,6 +45607,7 @@ function Get-TpmGameTypeReport {
     }
     return [pscustomobject]@{
         Checked         = ($table.Count -gt 0)
+        EmulatorTypesChecked = $folderChecked.Count
         Failed          = $failed
         Unknown         = @($unknown.Keys | Sort-Object | ForEach-Object { [pscustomobject]@{ Type = [string]$_; Games = @($unknown[$_].ToArray()) } })
         NotAvailable    = @($notAvailable.ToArray())
@@ -45665,7 +45677,7 @@ function Get-TpmGameTypeDetailBlocks {
         [void]$lines.Add(('TeknoS11 arcade games with no saved setup files: {0}' -f (Format-TpmNameList -Names @($Report.S11NoSavedFiles) -Max 1000)))
         [void]$lines.Add('The saved-files set holds files for about two thirds of these games. A game it has no files for starts without them.')
     }
-    if ($lines.Count -eq 0) { [void]$lines.Add('Every registered game has a known game type, and its emulator is in your TeknoParrot folder.') }
+    if ($lines.Count -eq 0) { [void]$lines.Add($(if ([int](Get-TpmTransactionField -Object $Report -Name 'EmulatorTypesChecked' -Default 0) -gt 0) { 'Every registered game has a known game type. No missing emulator folder was found for the game types TeknoParrot Manager can check.' } else { 'Every registered game has a known game type. Emulator folders were not checked.' })) }
     return @(@{ Heading = 'Game types'; Lines = $lines.ToArray() })
 }
 
@@ -45932,7 +45944,11 @@ function Invoke-TpmS11PreinstallOffer {
             Write-Log 'System 11 saved files: offer declined.'
             return $null
         }
-    } elseif ($null -eq $plan) {
+    } else {
+        if ($null -ne $plan) {
+            Write-Log ('System 11 saved files: the set in the collection could not be used: {0}' -f $plan.Error)
+            Write-Host '  The saved-files set in your collection could not be used.' -ForegroundColor Yellow
+        }
         $chosen = ''
         if ((Read-TpmYesNo -Prompt '  Do you have the saved-files set? (Y/N, default N)' -Default 'N') -ne 'Y') {
             Write-Host "  Skipped. Nothing was changed." -ForegroundColor DarkGray
@@ -46415,7 +46431,7 @@ function Get-CompatibilityWarnings {
     $readyKinds = @($startupFileStates.Keys | Where-Object { $startupFileStates[$_] -gt 0 })
     $startupFilesLine = if ($readyKinds.Count -eq 1 -and $readyKinds[0] -eq 'Chihiro') {
         'Startup files for your Sega Chihiro games: all there.'
-    } elseif ($readyKinds.Count -gt 0) {
+    } elseif ($readyKinds.Count -gt 0 -and @($startupFileStates.Keys | Where-Object { $startupFileStates[$_] -lt 0 }).Count -eq 0) {
         $readyGameCount = 0
         foreach ($kind in $readyKinds) { $readyGameCount += $startupFileStates[$kind] }
         'Startup files for your games that need them: all there ({0} ready).' -f $readyGameCount
