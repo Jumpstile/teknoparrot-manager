@@ -31,7 +31,7 @@ What to do:
 
 **Limits**
 
-- The file is capped at 1 MiB. When it is full, the oldest finished runs are dropped first, then the oldest interrupted ones. A run that is still going is never dropped. Each drop is counted in `TrimmedOperations` inside the file and written to the log. If there is still no room, the run is refused and nothing changes.
+- The file is capped at 1 MiB. When it is full, the oldest finished runs are dropped first, then the oldest interrupted ones. A run that is still going is never dropped. Each drop is counted in `TrimmedOperations` inside the file and written to the log. If there is still no room, the run is refused. Before the first write, nothing changes. In the middle of a run it stops, and what it already did is not undone.
 - It records AutoSync extraction and registration writes. Other jobs that edit profiles, like path repair in the health check, are not recorded.
 - If the record cannot be updated after a profile was already written, the screen can still list the games it registered. The warning, the log, and the last saved record show the doubt.
 

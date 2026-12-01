@@ -3346,8 +3346,8 @@
        You will see: a result for each game.
        Next: read it. Each game is shown as changed, no change needed,
        skipped, or failed. It starts with a count line such as "You
-       selected 4 games: 3 changed, 1 skipped." and says where the backup
-       is.
+       selected 4 games: 3 changed, 1 skipped." If it made a backup of
+       your game settings, it also names the folder.
 
     3. Use the keys on the result screen.
        You will see: [D] Details, [O] Open support/log guidance,
@@ -3706,7 +3706,9 @@
        plus "Light gun games" and "Driving games". A game that cannot
        start yet gets a "Needs setup" note and goes into a "Needs setup"
        playlist. Both go away when it is fixed. Your own playlists,
-       notes and details are never touched. Restore puts everything back.
+       notes and details are never touched. Restore puts the saved files
+       back and checks them. If it leaves a file in place, or cannot put
+       one back or check it, the result says PARTIAL.
     V  Groups the regions and versions of one game into one entry, after
        a backup. You pick the version. Only games that are certainly the
        same game are grouped. Restore puts them back.

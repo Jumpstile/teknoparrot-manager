@@ -111,9 +111,9 @@
     with a plain reason and left unchanged. A game file one folder deeper
     (for example game.bin) is now found.
   - When a game could not be registered, the result now counts it, names it
-    and says what to do next (close TeknoParrotUI, run Register Games
-    again). The saved ACTION REQUIRED list names these games too, and the
-    log's "Completed" line ends with Failed=<number>.
+    and says what to do next (close TeknoParrotUI, then choose Register
+    only again). The saved ACTION REQUIRED list names these games too, and
+    the log's "Completed" line ends with Failed=<number>.
   - If AutoSync unpacked nothing because ZIP files failed, it says so and
     points to View Log, instead of saying nothing new was extracted.
   - The outside controller list check holds a game back when a label in the
@@ -435,7 +435,7 @@
   - AutoSync gives each game its own folder and profile, even when its
     profile points at another game's folder or two games start with the
     same name (Daemon Bride, Daemon Bride - Additional Gain). Register
-    Games repairs that profile after a saved copy. A failed unpack says why.
+    only repairs that profile after a saved copy. A failed unpack says why.
 
   Incredible Technologies games and PostgreSQL
   - Golden Tee Live and PGA Tour, PowerPutt Live, Silver Strike Bowling
@@ -541,8 +541,10 @@
   - AutoSync no longer says "ACTION REQUIRED" when all your games were
     already extracted; skipping registration then is a short note.
   - The GPU fix at the end of first-time setup shows the same result as
-    the menu. A game on a drive that is not connected is "skipped" and the
-    drive letter is named; Library health check (menu 13) repairs paths.
+    the menu when some games were skipped or failed (a clean run shows one
+    short summary line). A game on a drive that is not connected is
+    "skipped" and the drive letter is named; Library health check (menu
+    13) repairs paths.
   - TeknoParrot Manager reads game profiles only from your own TeknoParrot
     GameProfiles folder.
   - All screens and guides use American spelling.
@@ -578,7 +580,8 @@
     1,3,6 and 1-8 still work.
   - The result screens of patches, dgVoodoo2, BepInEx and the GPU fix say how
     many games you selected and how many were changed, already set up, skipped
-    or failed, so the numbers add up. They also say where the backup is.
+    or failed, so the numbers add up. When a backup is kept, they also name
+    its folder.
   - dgVoodoo2 names the result of every game you selected, with the
     reason for each skipped or failed game.
   - The Action Required list is grouped by feature, with a short heading
@@ -609,7 +612,8 @@
     release year and developer where LaunchBox has nothing yet, and makes
     playlists for each arcade hardware family, plus "Light gun games" and
     "Driving games". Your own playlists and details are never touched.
-    Restore puts everything back.
+    Restore puts the saved files back and checks them. If it leaves a file
+    in place, the result says PARTIAL.
   - LaunchBox: a new optional step adds clear logos or box art from a
     folder you pick. You see a preview first, close matches are used only
     if you say yes, and Undo removes the pictures that were added.

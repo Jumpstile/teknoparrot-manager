@@ -23,8 +23,8 @@ The previous published release was v1.0 RC9.4: https://github.com/Jumpstile/tekn
 - New games: Jet Wave, Midnight Run Road Fighter 2 and Winding Heat
   (TeknoParrot 1.0.0.2343).
 - When a game could not be registered, the result now counts it, names it
-  and says what to do next (close TeknoParrotUI, run Register Games
-  again).
+  and says what to do next (close TeknoParrotUI, then choose Register
+  only again).
 - If AutoSync unpacked nothing because ZIP files failed, it says so and
   points to View Log.
 - Required patches: when a game has several patch versions and nothing on
@@ -391,9 +391,10 @@ The previous published release was v1.0 RC9.4: https://github.com/Jumpstile/tekn
   already extracted. Skipping registration because nothing new was
   extracted is a short note.
 - The GPU fix at the end of first-time setup shows the same result as
-  the menu. A game on a drive that is not connected is "skipped", the
-  drive letter is named, and Library health check (menu 13 at that time; now menu 14) repairs the
-  paths.
+  the menu when some games were skipped or failed (a clean run shows one
+  short summary line). A game on a drive that is not connected is
+  "skipped", the drive letter is named, and Library health check (menu 13
+  at that time; now menu 14) repairs the paths.
 - TeknoParrot Manager reads game profiles only from your own TeknoParrot
   GameProfiles folder.
 - All screens and guides use American spelling.
@@ -425,8 +426,8 @@ The previous published release was v1.0 RC9.4: https://github.com/Jumpstile/tekn
   1,3,6 and 1-8 still work.
 - The result screens of patches, dgVoodoo2, BepInEx and the GPU fix say
   how many games you selected and how many were changed, already set
-  up, skipped or failed, so the numbers add up. They also say where the
-  backup is.
+  up, skipped or failed, so the numbers add up. When a backup is kept,
+  they also name its folder.
 - dgVoodoo2 names the result of every game you selected, with the
   reason for each skipped or failed game.
 - The Action Required list is grouped by feature, with a short heading
@@ -455,7 +456,8 @@ The previous published release was v1.0 RC9.4: https://github.com/Jumpstile/tekn
   release year and developer where LaunchBox has nothing yet, and makes
   playlists for each arcade hardware family, plus "Light gun games" and
   "Driving games". Your own playlists and details are never touched.
-  Restore puts everything back.
+  Restore puts the saved files back and checks them. If it leaves a file
+  in place, the result says PARTIAL.
 - LaunchBox: a new optional step adds clear logos or box art from a
   folder you pick. You see a preview first, close matches are used only
   if you say yes, and Undo removes the pictures that were added.
