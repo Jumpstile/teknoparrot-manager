@@ -1883,13 +1883,17 @@ function Resolve-TpmOlderListReason {
     if ($Message -cnotmatch 'target conflict|Mixed/partially|target is unknown' -or $null -eq $Operations) { return $Message }
     $recipe = { param($Items) (@($Items | ForEach-Object { '{0}|{1}|{2}' -f $_.Target, ([string]$(if ($_.PSObject.Properties['Type'] -and $_.Type -ceq 'ReplaceAside') { '' } else { $_.BeforeSha256 })).ToLowerInvariant(), ([string]$_.AfterSha256).ToLowerInvariant() }) -join ';') }
     $current = & $recipe $Operations
+    $older = $false
     foreach ($directory in $RecoveryDirectory) {
         try {
             $saved = [IO.File]::ReadAllText((Join-Path $directory 'receipt.json')) | ConvertFrom-Json -ErrorAction Stop
             $savedOperations = if ($saved.PSObject.Properties['Operations']) { $saved.Operations } else { $saved }
-            if ((& $recipe $savedOperations) -cne $current) { return 'This saved copy was made by an older patch list.' }
+            # A saved copy that matches the current list means the list is not the cause.
+            if ((& $recipe $savedOperations) -ceq $current) { return $Message }
+            $older = $true
         } catch { }
     }
+    if ($older) { return 'This saved copy was made by an older patch list.' }
     return $Message
 }
 
@@ -2770,7 +2774,7 @@ function Invoke-TpmAutoReleaseFonts {
 # The installed executable is checked before any ZIP is asked for or staged, so a build the user does not have never asks for its ZIP.
 # Returns $true when the installed build is the one this recipe is for; otherwise it records the result and returns $false.
 function Test-TpmRequiredPatchBuild {
-    param([Parameter(Mandatory)]$Entry, [Parameter(Mandatory)][string]$GamePath, [Parameter(Mandatory)][object[]]$Entries, [Parameter(Mandatory)]$Results)
+    param([Parameter(Mandatory)]$Entry, [Parameter(Mandatory)][AllowEmptyString()][string]$GamePath, [Parameter(Mandatory)][object[]]$Entries, [Parameter(Mandatory)]$Results)
     if ((Test-TpmRequiredPatchProgramHashOptional -Entry $Entry) -and [string]::IsNullOrWhiteSpace([string]$Entry.ExecutableSha256)) { return $true }
     $installed = (Get-FileHash -LiteralPath $GamePath -Algorithm SHA256 -ErrorAction Stop).Hash
     $isInstalledBuild = {
