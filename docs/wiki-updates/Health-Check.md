@@ -4,7 +4,7 @@ The health check looks over your registered games and tells you what needs atten
 
 When it ends, it offers follow-up actions (repair a path, set up PostgreSQL, and so on). Those are separate steps. Each one tells you what it will do and asks before it changes anything.
 
-After a game path repair, the result says how many games were repaired and how many still need you, and what to do next. If some are repaired and some are not, it says `Partly done`. When a check could not run, the result says so. It never says everything is fine then.
+After a game path repair, the result says how many games were repaired and how many still need you, and what to do next. For example: `Repair result: 2 repaired, 1 still need you.` When a check could not run, the result says so. It never says everything is fine then.
 
 Path repair only points a game at the same game and version, even when another game uses the same file name. It does not point two games at one folder unless they are a known twin pair (a TeknoChi game and its older matching game). TPM leaves the game unchanged if the file is missing or a file is found in the wrong version's folder.
 
