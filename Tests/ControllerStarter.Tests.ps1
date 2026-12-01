@@ -346,6 +346,24 @@ Describe 'Controller layout apply' {
         }
     }
 
+    It 'after the save, says which controls were not set and leaves the note off a game that was fully set (issue 612)' {
+        $held = New-CtlKeyboardGame $script:Dir $script:Game 'GameTestHeld'
+        $free = New-CtlKeyboardGame $script:Dir $script:Game 'GameAllFree'
+        # Test already holds a DirectInput button, so TPM cannot safely change it. Service and Start 2 are free and get keys.
+        [IO.File]::WriteAllText($held, [IO.File]::ReadAllText($held).Replace('<ButtonName>Test</ButtonName>', '<ButtonName>Test</ButtonName><DirectInputButton><Button>3</Button></DirectInputButton>'))
+        $script:said = New-Object System.Collections.Generic.List[string]
+        Mock Write-TpmText { [void]$script:said.Add([string]$Text) }
+        Mock Get-TpmRegisteredProfileFilesWithDiscoveryProgress { Get-Item -LiteralPath @($held, $free) }
+        Mock Get-Process {} -ParameterFilter { $Name -eq 'TeknoParrotUi' }
+        Mock Read-TpmChoice { '2' }
+        Mock Read-HostSafe { $Default }
+        Mock Read-TpmYesNo { 'Y' }
+        $result = Show-TpmLearnedGamePreview -UserProfilesDir $script:Dir -GameProfilesDir $script:Game -StateDir $script:Root
+        $result.GamesChanged | Should -Be 2
+        $script:said | Should -Contain 'GameTestHeld: keys saved and checked. Not set: Test.'
+        $script:said | Should -Contain 'GameAllFree: keys saved and checked.'
+    }
+
     It 'replaces a keyboard key without touching mouse, cursor, controller bindings or input type' {
         $path = New-CtlKeyboardGame $script:Dir $script:Game 'GameReplace'
         $before = Read-Xml $path

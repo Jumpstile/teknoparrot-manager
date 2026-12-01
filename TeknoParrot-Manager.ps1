@@ -46556,9 +46556,11 @@ function Get-CompatibilityWarnings {
         }
     }
     $readyKinds = @($startupFileStates.Keys | Where-Object { $startupFileStates[$_] -gt 0 })
-    $startupFilesLine = if ($readyKinds.Count -eq 1 -and $readyKinds[0] -eq 'Chihiro') {
+    # "All there" is true only when no kind of startup file is missing, also in the line that names only Chihiro (issue #616).
+    $noKindMissing = @($startupFileStates.Keys | Where-Object { $startupFileStates[$_] -lt 0 }).Count -eq 0
+    $startupFilesLine = if ($readyKinds.Count -eq 1 -and $readyKinds[0] -eq 'Chihiro' -and $noKindMissing) {
         'Startup files for your Sega Chihiro games: all there.'
-    } elseif ($readyKinds.Count -gt 0 -and @($startupFileStates.Keys | Where-Object { $startupFileStates[$_] -lt 0 }).Count -eq 0) {
+    } elseif ($readyKinds.Count -gt 0 -and $noKindMissing) {
         $readyGameCount = 0
         foreach ($kind in $readyKinds) { $readyGameCount += $startupFileStates[$kind] }
         'Startup files for your games that need them: all there ({0} ready).' -f $readyGameCount
@@ -47686,12 +47688,13 @@ function Show-TpmLearnedGamePreview {
     $preview = Invoke-TpmBaselineBatch @argsForGames
     Write-TpmText -Text 'Preview. No game settings have changed.' -Color Cyan
     $signatures = @{}
+    $unsetByPath = @{}
     $blocks = @(foreach ($result in $preview.Results) {
         if ($result.Status -eq 'WouldChange') { $signatures[$result.Path] = $result.Signature }
         $changes = @($result.StillNeeds | Where-Object { $_ -match ': (add|change) ' })
         $unset = @($result.StillNeeds | Where-Object { $_ -match ': not set\. TPM cannot safely change this control\.$' } | ForEach-Object { $_ -replace ': not set\..*$', '' })
         $said = $(if ($changes.Count) { $changes -join ' ' } elseif ($result.Reason) { $result.Reason } else { 'No keys to change.' })
-        if ($unset.Count -and -not $result.Reason) { $said += (' Not set: {0}. Open Details to see why.' -f ($unset -join ', ')) }
+        if ($unset.Count -and -not $result.Reason) { $said += (' Not set: {0}. Open Details to see why.' -f ($unset -join ', ')); $unsetByPath[$result.Path] = $unset -join ', ' }
         Write-TpmText -Text ('{0}: {1}' -f $result.Title, $said) -Indent 2
         @{ Heading = $result.Title; Lines = @(if ($result.StillNeeds.Count) { $result.StillNeeds } else { $result.Reason }) }
     })
@@ -47706,7 +47709,10 @@ function Show-TpmLearnedGamePreview {
     $argsForGames.ProfilePaths = @($argsForGames.ProfilePaths | Where-Object { $signatures.ContainsKey($_) })
     $done = Invoke-TpmBaselineBatch @argsForGames -DryRun $false -Signatures $signatures
     foreach ($result in $done.Results) {
-        if ($result.Status -eq 'Changed') { Write-TpmText -Text "$($result.Title): keys saved and checked." -Color Green }
+        if ($result.Status -eq 'Changed') {
+            $note = if ($unsetByPath.ContainsKey($result.Path)) { ' Not set: {0}.' -f $unsetByPath[$result.Path] }
+            Write-TpmText -Text "$($result.Title): keys saved and checked.$note" -Color Green
+        }
         else {
             $reason = if ($result.Reason) { $result.Reason } else { 'The game no longer matches the preview.' }
             Write-TpmText -Text "$($result.Title): keys not confirmed. $reason" -Color Yellow
