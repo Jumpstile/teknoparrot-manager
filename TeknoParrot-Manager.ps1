@@ -45680,6 +45680,7 @@ function Get-TpmGameTypeReport {
     $unknown = @{}
     $emulatorMissing = @{}
     $folderChecked = @{}
+    $folderNotChecked = @{}
     $notAvailable = New-Object System.Collections.Generic.List[string]
     $manualExe = New-Object System.Collections.Generic.List[string]
     $s11NoSaved = New-Object System.Collections.Generic.List[string]
@@ -45712,6 +45713,8 @@ function Get-TpmGameTypeReport {
                         if (-not $emulatorMissing.ContainsKey($type)) { $emulatorMissing[$type] = New-Object System.Collections.Generic.List[string] }
                         [void]$emulatorMissing[$type].Add($label)
                     }
+                } else {
+                    $folderNotChecked[$type] = $true
                 }
             }
             if ($devOnly) { continue }
@@ -45734,7 +45737,9 @@ function Get-TpmGameTypeReport {
     }
     return [pscustomobject]@{
         Checked         = ($table.Count -gt 0)
-        EmulatorTypesChecked = $folderChecked.Count
+        TeknoParrotFolderSet = [bool]$TeknoParrotRoot
+        EmulatorTypesChecked = @($folderChecked.Keys | Sort-Object)
+        EmulatorTypesNotChecked = @($folderNotChecked.Keys | Sort-Object)
         Failed          = $failed
         Unknown         = @($unknown.Keys | Sort-Object | ForEach-Object { [pscustomobject]@{ Type = [string]$_; Games = @($unknown[$_].ToArray()) } })
         NotAvailable    = @($notAvailable.ToArray())
@@ -45804,7 +45809,17 @@ function Get-TpmGameTypeDetailBlocks {
         [void]$lines.Add(('TeknoS11 arcade games with no saved setup files: {0}' -f (Format-TpmNameList -Names @($Report.S11NoSavedFiles) -Max 1000)))
         [void]$lines.Add('The saved-files set holds files for about two thirds of these games. A game it has no files for starts without them.')
     }
-    if ($lines.Count -eq 0) { [void]$lines.Add($(if ([int](Get-TpmTransactionField -Object $Report -Name 'EmulatorTypesChecked' -Default 0) -gt 0) { 'Every registered game has a known game type. No missing emulator folder was found for the game types TeknoParrot Manager can check.' } else { 'Every registered game has a known game type. Emulator folders were not checked.' })) }
+    if ($lines.Count -eq 0) { [void]$lines.Add('Every registered game has a known game type.') }
+    # Which game types had their emulator folder looked for, and which did not, and why. These two lines are shown whatever else the block says.
+    $checkedTypes = @(Get-TpmTransactionField -Object $Report -Name 'EmulatorTypesChecked' -Default @())
+    $notCheckedTypes = @(Get-TpmTransactionField -Object $Report -Name 'EmulatorTypesNotChecked' -Default @())
+    if ($checkedTypes.Count -gt 0) {
+        [void]$lines.Add(('Emulator folder checked for game types: {0}.{1}' -f (Join-TpmPostgresSetupNames -Names $checkedTypes), $(if (@($Report.EmulatorMissing).Count -eq 0) { ' No emulator folder is missing.' } else { '' })))
+    }
+    if ($notCheckedTypes.Count -gt 0) {
+        $notCheckedWhy = if ([bool](Get-TpmTransactionField -Object $Report -Name 'TeknoParrotFolderSet' -Default $true)) { 'TeknoParrot Manager knows no emulator folder for {0}.' -f $(if ($notCheckedTypes.Count -eq 1) { 'it' } else { 'them' }) } else { 'No TeknoParrot folder is set.' }
+        [void]$lines.Add(('Emulator folder not checked for game types: {0}. {1}' -f (Join-TpmPostgresSetupNames -Names $notCheckedTypes), $notCheckedWhy))
+    }
     return @(@{ Heading = 'Game types'; Lines = $lines.ToArray() })
 }
 

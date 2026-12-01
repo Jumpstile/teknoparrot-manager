@@ -101,10 +101,33 @@ Describe 'Game types in the Library health check (issues 387 and 389)' {
         Add-F387GProfile -Fixture $fixture -Code 'Old' -Type 'Lindbergh'
         $details = (@(Get-TpmGameTypeDetailBlocks -Report (Get-F387GReport -Fixture $fixture))[0].Lines -join ' ')
         $details | Should -Not -Match 'emulator is in your TeknoParrot folder'
-        $details | Should -Match 'Emulator folders were not checked'
+        $details | Should -Not -Match 'Emulator folder checked'
+        $details | Should -Match 'Emulator folder not checked for game types: Lindbergh\. TeknoParrot Manager knows no emulator folder for it\.'
         Add-F387GProfile -Fixture $fixture -Code 'Fine' -Type 'TeknoNaomi'
         New-Item -ItemType Directory -Path (Join-Path $fixture.Root 'TeknoNaomi') -Force | Out-Null
-        (@(Get-TpmGameTypeDetailBlocks -Report (Get-F387GReport -Fixture $fixture))[0].Lines -join ' ') | Should -Match 'for the game types TeknoParrot Manager can check'
+        $details = (@(Get-TpmGameTypeDetailBlocks -Report (Get-F387GReport -Fixture $fixture))[0].Lines -join ' ')
+        $details | Should -Match 'Emulator folder checked for game types: TeknoNaomi\. No emulator folder is missing\.'
+        $details | Should -Match 'Emulator folder not checked for game types: Lindbergh\.'
+    }
+
+    It 'names the game types that were checked and the ones that were not, also when the block lists a problem, and says when no TeknoParrot folder is set (issue 588)' {
+        $fixture = New-F387GRoot
+        Add-F387GProfile -Fixture $fixture -Code 'Fine' -Type 'TeknoNaomi'
+        Add-F387GProfile -Fixture $fixture -Code 'Ghost' -Type 'TeknoZeus'
+        Add-F387GProfile -Fixture $fixture -Code 'Old' -Type 'Lindbergh'
+        Add-F387GProfile -Fixture $fixture -Code 'Dos' -Type 'TeknoDOS'
+        Add-F387GProfile -Fixture $fixture -Code 'Strange' -Type 'TeknoBrandNew'
+        New-Item -ItemType Directory -Path (Join-Path $fixture.Root 'TeknoNaomi') -Force | Out-Null
+        $details = (@(Get-TpmGameTypeDetailBlocks -Report (Get-F387GReport -Fixture $fixture))[0].Lines -join ' ')
+        $details | Should -Match 'Unknown game type TeknoBrandNew: Strange'
+        $details | Should -Match 'Emulator for type TeknoZeus is not in your TeknoParrot folder: Ghost'
+        $details | Should -Match 'Emulator folder checked for game types: TeknoNaomi and TeknoZeus\.'
+        $details | Should -Not -Match 'No emulator folder is missing'
+        $details | Should -Match 'Emulator folder not checked for game types: Lindbergh and TeknoDOS\. TeknoParrot Manager knows no emulator folder for them\.'
+        $noFolder = Get-TpmGameTypeReport -Profiles @(Get-ChildItem -LiteralPath $fixture.Profiles -Filter '*.xml') -TeknoParrotRoot ''
+        $none = (@(Get-TpmGameTypeDetailBlocks -Report $noFolder)[0].Lines -join ' ')
+        $none | Should -Not -Match 'Emulator folder checked'
+        $none | Should -Match 'Emulator folder not checked for game types: Lindbergh, TeknoDOS, TeknoNaomi and TeknoZeus\. No TeknoParrot folder is set\.'
     }
 
     It 'knows the TeknoZR107 game type: no complaint with its folder, a plain "update TeknoParrot" first line without it, the technical text under Details' {
