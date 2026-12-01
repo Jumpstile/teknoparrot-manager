@@ -52757,6 +52757,7 @@ function Get-TpmPlainReasonTable {
         'BACKUP_EMPTY' = 'The chosen backup is empty, so nothing was restored.'
         'BACKUP_UNREADABLE' = 'The chosen backup could not be read, so nothing was restored.'
         'BACKUP_VERIFICATION_FAILED' = 'The chosen backup did not pass its check, so nothing was restored.'
+        'BACKUP_PROFILE_INVALID' = 'A saved game settings file did not pass its check, so nothing was restored. Choose another backup or restore point.'
         'BACKUP_FAILED' = 'A safety backup could not be made, so nothing was changed.'
         'USER_CANCELLED' = 'You canceled, so nothing was changed.'
         'USER_DECLINED' = 'You chose not to continue, so nothing was changed.'
