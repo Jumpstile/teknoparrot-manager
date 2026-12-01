@@ -27,9 +27,10 @@ TeknoParrot Manager saves copies for you:
 6) Undo a firmware install: remove the firmware folder that TeknoParrot
    Manager installed for an emulator. You see how many files and about how
    many MB will be removed, and type YES.
+B) Back to the main menu
 ```
 
-3. At `Enter 1-6`, type a number and press Enter.
+3. At `Enter 1-6, or B to go back`, type a number and press Enter. Type `B`, or just press Enter, to go back to the main menu.
 
 Every list of backups is shown newest first. You pick every backup yourself, so restore cannot run in an unattended run.
 

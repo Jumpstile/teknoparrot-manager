@@ -138,7 +138,7 @@ Each step below says what you will see. Do the steps in order.
 
     You will see: `Looking for TeknoParrot on your drives...`, one `Searching ...` line per drive, then a numbered list. Each row shows the drive letter, the full path and the version.
 
-    Next: type the number of the install you want, **R** to search again, **B** to type or browse for the folder, or **Q** to quit. Nothing is changed until you choose. If nothing is found you see `Type the path of your TeknoParrot folder, the one with TeknoParrotUi.exe in it, or Q to quit (or type B to browse)` after you choose B.
+    Next: type the number of the install you want, **R** to search again, **B** to type or browse for the folder, or **Q** to quit. Nothing is changed until you choose. After you choose B, you see `TeknoParrot folder (or type B to browse)`.
 
 19. If you chose **B**, you are asked for the folder. Type the folder path, type **B** to browse for it, or type **Q** to quit. Nothing is changed if you quit.
 
@@ -146,7 +146,7 @@ Each step below says what you will see. Do the steps in order.
 
     You will see: the games-folder question, unless you kept your saved settings.
 
-20. At the `Games folder (also called the staging folder)` question, choose the separate [staging folder](START-HERE.md#staging-folder).
+20. At the `Staging folder for game files` question, choose the separate [staging folder](START-HERE.md#staging-folder).
 
     Register only: use the parent folder of your extracted games. AutoSync: use the folder the ZIPs will be extracted into.
 
@@ -534,7 +534,7 @@ What happens at start-up:
 
    Next: type a number to use that install, `R` to search again, `B` to type or browse for the folder, or `Q` to quit. Nothing is changed if you quit.
 
-   If it finds none, you see `No TeknoParrot folder was found (a folder needs TeknoParrotUi.exe in it).` and the same choices. Type `B` and it asks `Type the path of your TeknoParrot folder, the one with TeknoParrotUi.exe in it, or Q to quit (or type B to browse)`. Type the folder, type `B` to browse, or type `Q` to quit.
+   If it finds none, you see `No TeknoParrot folder was found (a folder needs TeknoParrotUi.exe in it).` and the same choices. Type `B` and it asks `TeknoParrot folder (or type B to browse)`. Type the folder, type `B` to browse, or type `Q` to quit.
 
    If you close the browse window without choosing a folder, you see `No folder was chosen. Type the path again, or type B to browse again.` and the question comes back.
 
@@ -3012,7 +3012,7 @@ The suffix is stripped before any profile comparison.
 
 - **TeknoParrot folder:** the folder with `TeknoParrotUi.exe`. TeknoParrot Manager never installs TeknoParrot.
 - **ZIP source folder (AutoSync only):** where your game ZIPs are. TeknoParrot Manager only reads from it.
-- **Games folder (also called the staging folder):** AutoSync unpacks games here. For Register only, it is the parent folder of games you already unpacked. It must not overlap either program or any ZIP source folder.
+- **Staging folder for game files:** AutoSync unpacks games here. For Register only, it is the parent folder of games you already unpacked. It must not overlap either program or any ZIP source folder.
 - **Eggman DAT (optional):** a list of game names that helps match folders to games. It is not a game download.
 - **TeknoParrotUI's own first-time window:** it belongs to TeknoParrot. TeknoParrot Manager does not open or finish it. Open TeknoParrotUI once yourself before you register.
 
@@ -3418,6 +3418,11 @@ This puts one game folder back to exactly what is in its original ZIP. Use it wh
 You will see a small menu: 1) Rebuild one game from its ZIP, 2) Put an old folder back (undo a rebuild), 3) Delete an old folder I no longer need, 4) Rebuild several games from their ZIPs, and B to go back.
 It needs a games folder and a ZIP folder from an earlier AutoSync or Register only run.
 
+**Choice 6: Undo a firmware install.**
+This removes the firmware folder (`dev_flash`) that TeknoParrot Manager installed for an emulator. It never removes a folder that TeknoParrot Manager did not make, or one that has changed since.
+You will see `Firmware installs you can undo:`. Type the number of the one you want. You see the folder, how many files and about how many MB will be removed, and `Type YES to remove it`. Any other answer cancels and nothing is changed. You can install the firmware again later.
+If TeknoParrot Manager has not installed any firmware, you see that there is nothing to undo.
+
 **Manual restore:** if you restore files by hand, be careful.
 First save a checked copy of your current files somewhere outside the folders that will be replaced.
 Think about which later settings you would lose.
@@ -3459,13 +3464,13 @@ TeknoParrot Manager never deletes retained recovery evidence to clear an error.
 Backups, database moves and saved recovery files also work on PCs with older-style folder permissions. If one of these steps fails, the log names the cause.
 
 **Startup migration of owned state:** at startup, TeknoParrot Manager can move manager-owned state it finds beside the script into `<TeknoParrotRoot>\TeknoParrotManager\`.
-It first asks `Tidy up now? (Y/N, D = show the list)` (default N; nothing is moved unless you answer Y). Unattended mode does not ask and does not move your folders; the only thing it may move is the start-up log file alone, into the `Logs` folder.
+If the old start-up log file is the only thing to move, TeknoParrot Manager moves it into the `Logs` folder by itself. It does not ask. Otherwise it asks `Tidy up now? (Y/N, D = show the list)` (default N). Nothing is moved unless you answer Y. Unattended mode does not ask and does not move your folders; the only thing it may move is the start-up log file alone, into the `Logs` folder.
 `PostgresRecoveryBackups\` is one of the moved items and goes to `Backups\PostgresRecoveryBackups\`.
 `LaunchBoxBackups\` and `PostgresBackups\` stay where they are.
 
 For recovery evidence the move works like this:
 
-1. A private copy goes to `Backups\LegacyMigration_<id>\`.
+1. A private copy goes to `Backups\LegacyMig_<id>\`.
 2. The folder is then copied into its new place.
 3. TeknoParrot Manager checks the copy matches byte for byte and is private.
 4. It re-checks that the original did not change.
@@ -3785,7 +3790,7 @@ It is one ZIP file with safe diagnostics inside.
 
 2. Save that file in the Reports folder: `<TeknoParrotRoot>\TeknoParrotManager\Reports\`. Name it `TeknoParrot-Manager-TeknoParrotUI-Troubleshooting.txt`. At the Create Support Package menu, **D** shows the exact folder. TeknoParrot Manager uses that exact allowlisted filename. It does not read an arbitrary troubleshooting path.
 
-3. In TeknoParrot Manager, choose **Create Support Package** from the main menu.
+3. In TeknoParrot Manager, choose **17) Create Support Package** from the main menu. You will see three choices. Next: type `1` and press Enter.
 
 4. Wait while it gathers the diagnostics. Next: it creates one ZIP in the `<TeknoParrotRoot>\TeknoParrotManager\SupportPackages\` folder under your TeknoParrot folder.
 

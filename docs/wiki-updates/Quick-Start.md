@@ -111,15 +111,13 @@ Many result screens say `Press D for details`. Press `D` for the full technical 
   1) AutoSync        -- Extract your game ZIPs into your games
                         folder, then register the games.
   2) Register only   -- Register games already in the games folder.
-  3) LaunchBox integration -- Add your registered games to LaunchBox,
-                        fill in details and playlists, link art, keep
-                        LaunchBox in step. Opens the LaunchBox choices
-                        any time, without registering or extracting
-                        anything first.
-  4) Controls        -- Set up your games' controls from your
-                        controller layout, without going through
-                        AutoSync/Register first. Also checks which
-                        games have all their controls.
+  3) LaunchBox integration -- Open the LaunchBox choices any time: add
+                        games, fill in details, link art, keep LaunchBox
+                        in step. Nothing is registered or extracted
+                        first.
+  4) Controls        -- Set up games with your controller layout, check
+                        which games have all their controls, and learn
+                        your buttons.
 
   GAME ENHANCEMENTS (OPTIONAL -- NOT EVERY GAME NEEDS THEM)
   ---------------------------------------------------------

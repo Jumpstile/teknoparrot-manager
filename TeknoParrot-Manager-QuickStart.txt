@@ -2599,8 +2599,8 @@
   transaction. Review its result and backup.
 
   TeknoParrot Manager does not automatically remove ReShade files that it
-  did not install, or that have changed. Use the advanced troubleshooting
-  path for those files.
+  did not install, or that have changed. If you want them gone, remove
+  them by hand.
 
   Where to start:
 
@@ -3321,8 +3321,9 @@
   supplies an asset digest, TeknoParrot Manager validates it and fails
   closed on mismatch.
 
-  TeknoParrot Manager does not automatically remove unowned or changed
-  dgVoodoo2 hooks; use the advanced troubleshooting path for those files.
+  TeknoParrot Manager does not remove dgVoodoo2 hook files it did not
+  install, or files that were changed. If you want them gone, remove them
+  by hand.
 
 
   GPU COMPATIBILITY FIXES (OPTIONAL)

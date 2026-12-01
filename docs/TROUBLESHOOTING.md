@@ -645,7 +645,7 @@ Fix:
 
 2. Choose all the games, or pick some, then type **Y** to confirm.
 
-   You will see: `Region set to <country> for <number> games.` A restore point of your game settings is saved first.
+   You will see: `Region set to <country> for <number> games.` A backup of your game settings is saved first. To undo it, choose **15) Restore backup**, then **1**, and pick the newest saved copy.
 
    Next: start the game to check.
 

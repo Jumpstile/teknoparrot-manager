@@ -1042,7 +1042,7 @@ Its short text is "Visual filters: sharper image, CRT-style scanlines, borders."
 
     Next: read the topic "After you choose: the result screen" below.
 
-At the first menu, `B` opens your bezel folder; it does not cancel. After you choose `S`, choose `B` at the look list or at the question about which games to change to stop. You see `ReShade setup canceled. No files were changed.` At the one-by-one question, `B` goes back one step instead.
+At the first menu, `B` opens your bezel folder; it does not cancel. After you choose `S`, choose `B` at the look list, or at the `Apply {FriendlyName} to {M games}?` question, to stop. You see `ReShade setup canceled. No files were changed.` The question `Which games should get ReShade?` takes only `A` or `L`. At the one-by-one question, `B` goes back one step instead.
 To skip ReShade at the look list, choose `N`. You see `ReShade setup skipped. No ReShade files were installed or changed.`
 
 ### Choose a look
@@ -1759,8 +1759,8 @@ dgVoodoo2 is a free helper. It translates those old graphics calls into DirectX 
 
 ### Running dgVoodoo2 setup (automatic, recommended)
 
-1. At the main menu, choose dgVoodoo2 setup. You will see: a list of the games that need it, with auto-detected games first. Next: pick the games.
-2. If asked where the dgVoodoo2 files come from, press `D`. You will see: TeknoParrot Manager downloading the latest release from the official GitHub page. Next: wait for it to finish.
+1. At the main menu, choose dgVoodoo2 setup. If TeknoParrot Manager has no dgVoodoo2 files yet, it asks where they come from first. Press `D`. You will see: TeknoParrot Manager downloading the latest release from the official GitHub page. Next: wait for it to finish.
+2. You will see: `Auto-detected {N} game(s) using legacy APIs:` and the names of those games. Next: pick the games.
 3. Install to all the listed games at once, or pick them one by one.
 4. Read the result screen. Next: follow its advice, then start the game once to check it.
 
@@ -2784,7 +2784,7 @@ It does not ask `Use these settings? (Y/N, D = show them)`.
 Without `UnattendedMode` set to `HealthCheck`, you will see `[Unattended] Mode must be set before starting.` and the run ends with exit code 1.
 Any other value is ignored in the same way.
 
-**Exit codes:** 0 means the check finished, even if it found problems in your library. 2 means some checks could not finish. 1 means no mode was set.
+**Exit codes:** 0 means the check finished, even if it found problems in your library. 2 means some checks could not finish. 1 means TeknoParrot Manager could not start the check or had to stop. For example, no mode was set, there are no saved settings, the games folder is not saved, or it could not find your TeknoParrot folder or `TeknoParrotUi.exe`. The log says why.
 
 **Scheduling the Health Check with Windows Task Scheduler:**
 
@@ -3024,6 +3024,11 @@ It says so and changes nothing when the ZIP is not found, when there is not enou
 Choice 2 puts the old folder back and keeps the rebuilt folder instead. Choice 3 deletes an old folder for good after you type `YES`. Old folders use disk space until you delete them.
 For choice 4 you pick several games at once. Type numbers like `1,3,6`, a range like `1-8`, `A` for all, or `B` for none. TeknoParrot Manager then checks each game first and skips a game that is running, has no ZIP, or has more than one ZIP that fits (use choice 1 to pick the ZIP for that one). You see the list of games that will be rebuilt and the list that will be skipped, each with a plain reason. Type `YES`, then type the word `REBUILD`, to start. Any other answer cancels and nothing is changed.
 Each game is then rebuilt on its own, the same way as choice 1, so one game that fails does not stop the others. Every old folder is kept in `TPM-old-game-folders`, so choice 2 can still put any of them back. If you press Ctrl+C, TeknoParrot Manager tells you which games were done so far, and the games not listed were not touched. At the end you see one line per game and a total.
+
+**Choice 6: Undo a firmware install.**
+This removes the firmware folder (`dev_flash`) that TeknoParrot Manager installed for an emulator. It never removes a folder that TeknoParrot Manager did not make, or one that has changed since.
+You will see `Firmware installs you can undo:`. Type the number of the one you want. You see the folder, how many files and about how many MB will be removed, and `Type YES to remove it`. Any other answer cancels and nothing is changed. You can install the firmware again later.
+If TeknoParrot Manager has not installed any firmware, you see that there is nothing to undo.
 
 **Manual restore:** if you restore files by hand, be careful.
 First save a checked copy of your current files somewhere outside the folders that will be replaced.
@@ -3388,7 +3393,7 @@ It is one ZIP file with safe diagnostics inside.
 
 2. Save that file in the Reports folder: `<TeknoParrotRoot>\TeknoParrotManager\Reports\`. Name it `TeknoParrot-Manager-TeknoParrotUI-Troubleshooting.txt`. At the Create Support Package menu, **D** shows the exact folder. TeknoParrot Manager uses that exact allowlisted filename. It does not read an arbitrary troubleshooting path.
 
-3. In TeknoParrot Manager, choose **Create Support Package** from the main menu.
+3. In TeknoParrot Manager, choose **17) Create Support Package** from the main menu. You will see three choices. Next: type `1` and press Enter.
 
 4. Wait while it gathers the diagnostics. Next: it creates one ZIP in the `<TeknoParrotRoot>\TeknoParrotManager\SupportPackages\` folder under your TeknoParrot folder.
 
