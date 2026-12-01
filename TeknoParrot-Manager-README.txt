@@ -286,8 +286,8 @@
   - AutoSync extraction. Copies and extracts game ZIPs from a NAS or local
     source into a staging folder you choose, skipping unchanged games.
 
-    It tracks what has been extracted, so future runs only touch new or
-    changed ZIPs.
+    It tracks what has been extracted, so future runs only offer games
+    that do not have a folder yet.
 
     A supplementary source (a separate optional library) can be configured.
     It is scanned alongside the main collection in the same pick session.
@@ -401,6 +401,10 @@
 
     The supplementary dat can be indexed to show alternate versions of your
     games (different regions, revisions, bonus content).
+
+    After a run, TPM offers to add a supplementary dat only when a dat file
+    is set, no Eggman ZIP is used, and some games had an uncertain match.
+    If you use an Eggman ZIP, you are not offered it.
 
     After registration completes, a "Game Info" block shows alternate
     versions and game notes (from the notes text file in the ZIP) for each
@@ -2202,8 +2206,12 @@
   and game notes. These are always skipped automatically, whatever their
   date.
 
-  When a ZIP did change. AutoSync replaces that game's folder with the new
-  files. First it copies every file in the old folder that is extra or
+  When a ZIP did change. The game list does not show a game that already
+  has a folder, even if its ZIP changed. To replace one game from its ZIP,
+  open Restore backup in the main menu and choose 5 (Rebuild one game from
+  its ZIP); the old folder is kept. Health Check repair, or a game named in
+  an onlySync list in the overrides file, can still replace that game's
+  folder with the new files. When that happens, AutoSync first copies every file in the old folder that is extra or
   different from the ZIP (saves, settings, ReShade files) to
   <TeknoParrotRoot>\TeknoParrotManager\Backups\AutoSyncReplaced\. If those
   files cannot be saved, that game is skipped and its old folder stays as
