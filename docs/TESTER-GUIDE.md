@@ -263,7 +263,7 @@ These tests try the fixes made in RC8.2.
 ### Test 31: Undo the control setup
 
 1. Do this right after Test 30, when you typed Y.
-2. If the program asks "Undo these changes and put your game settings back as they were? (Y/N)", type Y and press Enter. Otherwise choose 15 (Restore backup) in the main menu and pick the backup it made.
+2. If the program asks "Undo this and put your game settings back as they were? (Y/N)", type Y and press Enter. Otherwise choose 15 (Restore backup) in the main menu and pick the backup it made.
 3. Open TeknoParrot and look at the games that were changed.
 4. You passed if they are back the way they were before. If you type N (or just press Enter) nothing is undone. You can also undo later with menu 15 (Restore backup).
 
@@ -292,9 +292,9 @@ These tests try the fixes made in RC8.2.
 ### Test 35: Your controller is found
 
 1. Plug in a gamepad (wired or wireless) BEFORE you start the program. Then start it.
-2. When it asks about your controls, look for the line "Found: a gamepad that Windows sees as a standard (XInput) controller."
+2. When it asks about your controls, look for the line "Found: a gamepad that Windows sees as a standard (XInput) controller." If you ran this test before, the program first shows "You answered these before:" and asks "Keep these answers? (Y = yes, N = answer again)". Type N so it asks again.
 3. You should get ONE question: "Use this controller for all games?" Type Y. It changes no game file (it only saves your answer in its own settings folder).
-4. Now close the program, unplug the controller, and start it again. Answer the control questions.
+4. Now close the program, unplug the controller, and start it again. The program shows "You answered these before:" and asks "Keep these answers? (Y = yes, N = answer again)". Type N, then answer the control questions.
 5. You passed if step 3 asked one question, and step 4 asked the full list of questions like before. Tell us what controller you have.
 6. Stuck buttons, the standard arcade keys, key suggestions, light colors and "TPM noticed I changed my arcade encoder" need a real arcade encoder. They are in `docs/RC9-OWNER-TEST-PLAN.md`, Part 3 (steps 112 to 128).
 
@@ -315,7 +315,7 @@ These tests try the fixes in RC8.3. Do them first if you are short on time.
 2. Choose to pick games one by one (not all at once).
 3. Look at each question. It should say something like "game 1 of 4". It should NOT ask about a game that cannot be changed.
 4. At the second game, type B and press Enter. You should go back to the first game. At the first game, type B and press Enter.
-5. You passed if B went back one game each time, and B on the first game canceled and nothing was changed. Write down anything that was hard to understand.
+5. You passed if B went back one game each time. On the first game, the program should say "Back to the choices. No files were changed." and show the choices again. Type B again to cancel. Write down anything that was hard to understand.
 
 ### Test 38: dgVoodoo2 result lists every game
 

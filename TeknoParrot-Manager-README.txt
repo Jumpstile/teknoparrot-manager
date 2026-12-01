@@ -257,7 +257,7 @@
     games or profiles. It still reads your files and writes the log.
     Good for your first run.
 
-  - Restore from backup (menu option 15). Puts back a saved copy. The
+  - Restore backup (menu option 15). Puts back a saved copy. The
     lists show the newest saved copy first.
 
   - Unattended mode. Runs the read-only Library Health Check by itself,
@@ -1653,7 +1653,7 @@
   and never guesses. A complete HealthCheck backup is made before confirmed
   saves.
 
-  Mode 15, Restore from backup. Option 1 lists all timestamped backup
+  Mode 15, Restore backup. Option 1 lists all timestamped backup
   folders with file counts, newest first, and you type YES to confirm.
   Option 2 restores each database from its pg_dump backup. If it does not
   simply succeed, you see a plain line such as "The restore did not
@@ -1665,7 +1665,7 @@
   state before the script last wrote to them. Its labels read [taken
   before a write] or [safety snapshot taken before a restore].
 
-  Option 4 is Reset and Restore. See 15) Restore from backup below.
+  Option 4 is Reset and Restore. See 15) Restore backup below.
 
   Mode 12, Postgres setup. Pressing D shows "Details". It starts
   with the note that TeknoParrot Manager checked each database by
@@ -1891,11 +1891,11 @@
            names no game file and there is no setup file)
          - TeknoS11 arcade games with no saved files yet
 
-  15) Restore from backup
-       Puts back a saved copy. The menu calls this "Restore backup". You
-       will see "Restore from Backup" and six choices (1 to 6, plus B to
-       go back). Type 1, 2, 3, 4, 5 or 6 and press Enter. Pressing only
-       Enter goes back to the main menu:
+  15) Restore backup
+       Puts back a saved copy. It opens the "Restore from Backup" screen
+       with six choices (1 to 6, plus B to go back). Type 1, 2, 3, 4, 5
+       or 6 and press Enter. Pressing only Enter goes back to the main
+       menu:
 
          1) TeknoParrot UserProfiles backup
             Goes back to an earlier saved copy of your game settings
@@ -4015,8 +4015,8 @@
     It may also add or replace dgVoodoo.conf. It does not modify the game
     executable.
 
-    TeknoParrot Manager does not automatically remove unowned or changed
-    hook files; use the advanced troubleshooting path for those files.
+    TeknoParrot Manager does not remove hook files it did not install, or
+    files that were changed. If you want them gone, remove them by hand.
 
   What it fixes
 
@@ -4413,7 +4413,7 @@
   Removing FFB: TeknoParrot Manager records its own third-party hook
   deployments. When you choose native FFB for an overlap, it backs up and
   removes only a matching unchanged file. Unowned or changed files remain
-  untouched and are reported for advanced troubleshooting.
+  untouched.
 
 
   BEPINEX SETUP
@@ -4496,9 +4496,7 @@
       https://docs.bepinex.dev/articles/user_guide/troubleshooting.html
 
     TeknoParrot Manager does not delete a BepInEx or plugin file that it did
-    not put there. Files can be removed by an advanced troubleshooting path,
-    but only after checks show they belong to the approved TeknoParrot
-    Manager change.
+    not put there. If you want such a file gone, remove it by hand.
 
   MORE DETAIL: BEPINEX SETUP
   --------------------------
@@ -4526,9 +4524,7 @@
   information so the affected game can be reviewed safely.
 
   Ownership: TeknoParrot Manager does not delete an unowned BepInEx or hook
-  file. An advanced troubleshooting path may remove files only after
-  ownership and backup checks identify them as part of the approved
-  TeknoParrot Manager transaction.
+  file. If you want such a file gone, remove it by hand.
 
   Download audit: a BepInEx download audit entry records the GitHub release
   source, asset filename/version, computed SHA-256, and transfer metrics.
@@ -5223,8 +5219,9 @@
        folders may be kept as they are. If you need to rename a library that
        already has games, get a reviewed migration plan first.
 
-  Note: the old folders are never deleted automatically. You can remove them
-  by hand once you have confirmed that the new .teknoparrot folders work.
+  Note: switching to RetroBat naming does not rename your existing game
+  folders. Do not delete a game folder: it may be the only copy of that
+  game.
 
   MORE DETAIL: RETROBAT / BATOCERA
   --------------------------------
@@ -5663,7 +5660,7 @@
   At the end of every run, the script prints an ACTION REQUIRED section. It
   lists everything that needs your attention.
 
-  It has up to eleven parts. A part with nothing in it is left out.
+  It can have several parts. A part with nothing in it is left out.
 
   Here is what each part means, in plain words:
 
