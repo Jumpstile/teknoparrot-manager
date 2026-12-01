@@ -16254,7 +16254,8 @@ function Invoke-TpmReShadeRemoval {
     $missing = @($scan.Records | Where-Object Status -eq 'MissingPath').Count
     $bundled = @($scan.Records | Where-Object Status -eq 'ProtectedBundled').Count
     $ambiguous = @($scan.Records | Where-Object Status -eq 'ProtectedAmbiguous').Count
-    $changed = @($scan.Records | Where-Object Status -eq 'Changed').Count
+    # Every game where a changed file was kept counts here, also when other files of that game were removed.
+    $changed = @($scan.Records | Where-Object { [int]$_.ChangedCount -gt 0 }).Count
     $malformed = @($scan.Records | Where-Object Status -eq 'MalformedMetadata').Count
     Write-Host ''
     Write-Host ('  Removed effects from             : {0} game(s)' -f $removed) -ForegroundColor Green
@@ -19794,8 +19795,10 @@ function Invoke-ReShadeSetupLegacy {
     # The progress counts the games that are being changed (the ones the check above found ready), not the whole library. The
     # checking passes above count every game; they have their own plainly named stage.
     $changeableIds = @{}
+    # The games the first check left alone (the ones the player was told would not be changed). They stay untouched for the whole run, even when one is ready by the time its turn comes.
+    $leftAloneIds = @{}
     foreach ($changeableRecord in @($preflightSummary.Records)) {
-        if ($changeableRecord.Status -eq 'Ready' -or ($Action -eq 'Adopt' -and $changeableRecord.Status -eq 'Protected')) { $changeableIds[([string]$changeableRecord.Id).ToLowerInvariant()] = $true }
+        if ($changeableRecord.Status -eq 'Ready' -or ($Action -eq 'Adopt' -and $changeableRecord.Status -eq 'Protected')) { $changeableIds[([string]$changeableRecord.Id).ToLowerInvariant()] = $true } else { $leftAloneIds[([string]$changeableRecord.Id).ToLowerInvariant()] = $true }
     }
     $deploymentTotal = @($selectedGames | Where-Object { $changeableIds.ContainsKey(([string]$_.BaseName).ToLowerInvariant()) }).Count
     $droppedAfterCheck = New-Object System.Collections.Generic.List[object]
@@ -19912,6 +19915,13 @@ function Invoke-ReShadeSetupLegacy {
                 $protectedReasonCode = Get-TpmReShadeProtectedReasonCode -Status ([string]$ownershipClassification.Status) -TargetDir ([string]$profileTargetInfo.TargetDir)
                 [void]$protectedRecords.Add([pscustomobject]@{ Game = [string]$pf.BaseName; Label = [string]$gameLabel; Code = $protectedReasonCode; Detail = [string]$ownershipClassification.Detail })
                 Write-Log ('ReShade: protected {0} ({1}) -- {2} -- unchanged' -f $pf.BaseName, $protectedReasonCode, $ownershipClassification.Detail)
+                continue
+            }
+            # A game the first check left alone is not written to, even when it is ready now (for example its drive is connected again): the player was told it would be left alone.
+            if ($leftAloneIds.ContainsKey(([string]$pf.BaseName).ToLowerInvariant())) {
+                $skipped++; [void]$skippedGameIds.Add($pf.BaseName)
+                [void]$detailNotes.Add(('{0}: left alone at the first check, so nothing was changed. It looks ready now. Run ReShade setup again to include it.' -f $gameLabel))
+                Write-Log ('ReShade: skipped {0}; the first check left it alone, so it was not changed even though it is ready now' -f $pf.BaseName)
                 continue
             }
             if ($keepSelections.ContainsKey($pf.BaseName)) {
@@ -29673,6 +29683,8 @@ function Start-PostgresRecoveryAsAdministrator {
     )
     $statePath = $null
     $attemptId = 1
+    # True once the administrator window was started (or may have been), so the caller can tell "it never ran" from "it ran but was not verified".
+    $script:PostgresAdminSetupMayHaveRun = $false
     $makeArguments = {
         param([string]$Token)
         $items = @('-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $ScriptPath, '-PostgresRecoveryResumeToken', $Token)
@@ -29745,6 +29757,7 @@ function Start-PostgresRecoveryAsAdministrator {
                 $lastRoundCancelled = $true
                 Write-Log 'Postgres recovery: user canceled the Windows elevation request.'
             } else {
+                $script:PostgresAdminSetupMayHaveRun = $true
                 $child = $childRun.Result
                 $exitCodeProperty = if ($null -ne $child) { $child.PSObject.Properties['ExitCode'] } else { $null }
                 if ($null -eq $exitCodeProperty) {
@@ -29798,6 +29811,7 @@ function Start-PostgresRecoveryAsAdministrator {
                 }
             }
         } catch {
+            $script:PostgresAdminSetupMayHaveRun = $true
             Write-Host '  Windows did not give TeknoParrot Manager permission to continue, or the result of the administrator window could not be checked.' -ForegroundColor Yellow
             Write-Log 'Postgres recovery: UAC approval was unavailable/declined or the child process result was unverifiable.'
         }
@@ -33899,7 +33913,8 @@ function Invoke-FFBPluginSetup {
 
     $accounted = $skippedNative + $skippedCollision + $skippedCurrent + $skippedNoName + $skippedNoMatch + $skippedDllMissing + $skippedMissingPath + $skippedMissingDevice + $sourceFolderGames.Count + $errors + $deployed
     $accountingComplete = ($accounted -eq $profiles.Count)
-    $blockingSkips = $skippedDllMissing + $skippedMissingPath + $skippedMissingDevice + $sourceFolderGames.Count
+    # A game whose saved folder is missing, or whose drive is not connected, is listed on its own with the Library health check offer. When the plugin went into other games, that does not turn the run into a failure. When nothing was installed, it still does.
+    $blockingSkips = $skippedDllMissing + $sourceFolderGames.Count + $(if ($deployed -eq 0) { $skippedMissingPath + $skippedMissingDevice } else { 0 })
     $succeeded = ($transactionOk -and $errors -eq 0 -and $blockingSkips -eq 0 -and $accountingComplete)
     $reason = if (-not $transactionOk) { $transactionResult.ReasonCode } elseif (-not $accountingComplete) { 'ACCOUNTING_INCOMPLETE' } elseif ($errors -gt 0) { 'DEPLOYMENT_ERRORS' } elseif ($blockingSkips -gt 0) { 'BLOCKED_SKIPS' } elseif ($deployed -gt 0) { 'DEPLOYED' } elseif ($skippedNative -gt 0 -and $skippedNoMatch -eq 0) { 'NATIVE_PREFERRED' } elseif ($skippedNoMatch -gt 0 -and $skippedNative -eq 0) { 'NO_SUPPORTED_PLUGIN_TARGET' } else { 'NO_PLUGIN_CHANGES_NEEDED' }
     $rollback = $nativeRestore
@@ -65498,7 +65513,8 @@ $mode = $null
             }
             Write-Log 'Postgres setup: automatic installation handoff did not complete.'
             # FIX39: a reported result was already shown; keep one prompt before the main menu.
-            if (-not $handoffReport) {
+            # When every Windows permission box was canceled, the administrator setup never ran: the lines above already said so, and nothing may have changed.
+            if (-not $handoffReport -and $script:PostgresAdminSetupMayHaveRun) {
                 [void](Set-TpmWorkflowFailure -Context $postgresStatus -FailureId 'postgres-install-handoff' -Message 'Install not verified; see View Log.' -DataSafety 'Install not verified; changes may exist. View Log before retry.' -RecoveryActions (Get-PostgresRecoveryActions -FailureId 'postgres-install-handoff'))
                 [void](Read-HostSafe '  Press Enter to acknowledge this message')
                 [void](Acknowledge-TpmWorkflowFailure -Context $postgresStatus -FailureId 'postgres-install-handoff')

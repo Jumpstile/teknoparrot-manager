@@ -287,6 +287,27 @@ Describe 'FIX39 elevated PostgreSQL hand-off' {
             @($script:Fix39Lines | Where-Object { $_ -match 'used this repair request and cannot retry it' }).Count | Should -Be 1
         }
 
+        # Mutation: set the "may have run" flag before the cancel check, or leave it set from an earlier call -> a cancel at the Windows box is shown as an install that may have changed things.
+        It 'tells the caller the administrator setup never ran when the Windows permission box was canceled' {
+            [System.IO.File]::WriteAllText($script:Fix39StatePath, '{}')
+            $script:PostgresAdminSetupMayHaveRun = $true
+            Mock Start-Process { throw ([System.ComponentModel.Win32Exception]::new(1223)) }
+
+            Invoke-Fix39Handoff -Report ([ref]$null) | Should -BeFalse
+
+            $script:PostgresAdminSetupMayHaveRun | Should -BeFalse
+            @($script:Fix39Lines | Where-Object { $_ -match 'administrator setup did not run' }).Count | Should -Be 1 -Because ($script:Fix39Lines -join ' | ')
+        }
+
+        # Mutation: never set the flag -> an administrator window that ran and left no readable result looks like "nothing ran", so the unverified install is called harmless.
+        It 'tells the caller the administrator setup may have run when its window ran and left no readable result' {
+            $script:PostgresAdminSetupMayHaveRun = $false
+
+            Invoke-Fix39Handoff -Report ([ref]$null) | Should -BeFalse
+
+            $script:PostgresAdminSetupMayHaveRun | Should -BeTrue
+        }
+
         # Mutation: drop the unexpected-error check, so a retry found after an unknown
         # outcome is offered (a second run becomes possible).
         It 'removes and never offers a protected retry found after an unexpected error' {

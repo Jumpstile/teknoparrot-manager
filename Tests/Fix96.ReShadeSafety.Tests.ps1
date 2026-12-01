@@ -410,6 +410,27 @@ Describe 'FIX96 B2: the setup flow skips games inside a source folder and says s
         Should -Invoke Install-TpmReShadeProfileDeployment -Times 0 -Exactly -ParameterFilter { $GamePath -like '*GameB*' }
         (Get-F96Text @($result.DetailNotes)) | Should -Match ([regex]::Escape('32-bit game -- the 32-bit ReShade file (ReShade32.dll) was not found -- skipped'))
     }
+
+    It 'never installs into a game the first check left alone, even when it is ready by the time its turn comes: <Action>' -ForEach @(
+        @{ Action = 'Select' }
+        @{ Action = 'Adopt' }
+    ) {
+        # Mutation: take the left-alone check out of the deployment loop in Invoke-ReShadeSetupLegacy -> GameB is installed (or its own ReShade files are replaced) although the player was told it would be left alone.
+        # GameB is left alone at the first check (as if its drive were not connected). Its files are fine by the time its turn comes.
+        Mock Get-TpmReShadeApplyPreflight {
+            param($SelectedGames)
+            $records = @($SelectedGames | ForEach-Object { [pscustomobject]@{ Game = $_.BaseName; Id = $_.BaseName; Status = $(if ($_.BaseName -ceq 'GameB') { 'Unsafe' } else { 'Ready' }); Detail = 'its drive was not connected' } })
+            [pscustomobject]@{ Total = $records.Count; Ready = 2; Protected = 0; MissingPath = 0; Unsafe = 1; Failed = 0; Records = $records }
+        }
+        $result = Invoke-ReShadeSetupLegacy -Action $Action -UserProfilesDir $script:f96Profiles -SourceDll $script:f96SourceDll -ZipSource '' -ZipSourceSupplementary ''
+        @($result.ChangedItems) | Should -Be @('GameA', 'GameC')
+        @($result.SkippedItems) | Should -Be @('GameB')
+        $result.Deployed | Should -Be 2
+        $result.Accounting.Complete | Should -BeTrue
+        Should -Invoke Install-TpmReShadeProfileDeployment -Times 2 -Exactly
+        Should -Invoke Install-TpmReShadeProfileDeployment -Times 0 -Exactly -ParameterFilter { $GamePath -like '*GameB*' }
+        (Get-F96Text @($result.DetailNotes)) | Should -Match 'left alone at the first check'
+    }
 }
 
 Describe 'FIX96 B2: the result screen tells a beginner what to do' {

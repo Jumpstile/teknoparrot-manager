@@ -151,6 +151,41 @@ Describe 'Force feedback plugin release install' {
         $shown | Should -Not -Match 'does not know which file name'
     }
 
+    It 'does not end the run as a failure when the plugin went into a game and another game is missing: <Case>' -ForEach @(
+        @{ Case = 'its folder is gone'; Unplugged = $false }
+        @{ Case = 'its drive is not connected'; Unplugged = $true }
+    ) {
+        # Mutation: count a saved folder or drive that cannot be used as a blocking skip even when the plugin was installed -> the run ends in the red "could not complete safely" box after "Installed : 1 game(s)".
+        $lib = New-R92Library -Name ('missing-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        $gone = Join-Path $lib.Root 'GoneGame\GoneGame.exe'
+        if ($Unplugged) {
+            $letter = @('Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z') | Where-Object { -not (Test-Path -LiteralPath ($_ + ':\') -ErrorAction SilentlyContinue) } | Select-Object -First 1
+            if (-not $letter) { Set-ItResult -Skipped -Because 'every test drive letter is in use'; return }
+            $gone = '{0}:\Games\GoneGame\GoneGame.exe' -f $letter
+        }
+        [IO.File]::WriteAllText((Join-Path $lib.Up 'GoneGame.xml'), ('<GameProfile><EmulationProfile>GoneGame</EmulationProfile><GamePath>{0}</GamePath></GameProfile>' -f $gone), (New-Object System.Text.UTF8Encoding $false))
+        $result = Invoke-FFBPluginSetup -UserProfilesDir $lib.Up -CacheDir $lib.Cache
+        $result.Deployed | Should -Be 1
+        Test-Path -LiteralPath (Join-Path $lib.Dir 'd3d9.dll') -PathType Leaf | Should -BeTrue
+        $result.Succeeded | Should -BeTrue
+        $result.Reason | Should -BeExactly 'DEPLOYED'
+        $result.AccountingComplete | Should -BeTrue
+        $listed = @($result.MissingPathGames) + @($result.MissingDeviceGames)
+        $listed | Should -Be @('GoneGame')
+        ([int]$result.MissingPath + [int]$result.MissingDevice) | Should -Be 1
+    }
+
+    It 'still ends the run as not complete when nothing was installed and a saved folder is missing' {
+        # Mutation: forget the missing folder when nothing was installed -> a run that did nothing for an unreachable game ends as done.
+        $lib = New-R92Library -Name 'nothing-installed'
+        Remove-Item -LiteralPath $lib.Exe -Force
+        $result = Invoke-FFBPluginSetup -UserProfilesDir $lib.Up -CacheDir $lib.Cache
+        $result.Deployed | Should -Be 0
+        $result.MissingPath | Should -Be 1
+        $result.Succeeded | Should -BeFalse
+        $result.Reason | Should -BeExactly 'BLOCKED_SKIPS'
+    }
+
     It 'does not say nothing was changed after a decline when the plugin release is saved' {
         # Mutation: keep "Nothing was changed." -> the saved plugin copy was replaced and the text denies it.
         $lib = New-R92Library -Name 'declinedsaved'
