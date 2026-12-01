@@ -56328,7 +56328,7 @@ function Get-TpmProfileGameKind {
 
 # What stops each game from starting, in plain words with the next step: a game file that is not found, startup files (firmware) that
 # are missing, BepInEx that the profile needs and the game folder does not have. Profile code (lower case) -> list of lines. Reads files
-# only: nothing is run and no database is contacted. A game whose profile cannot be read is left out, not called broken.
+# only: nothing is run and no database is contacted. A game whose profile cannot be read (damaged, locked, or not a game profile at all) is not called ready: it gets a line that says so.
 function Get-TpmSetupProblems {
     [CmdletBinding()] param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$ProfileFiles, [string]$TpRoot = '')
     $problems = @{}
@@ -56341,14 +56341,17 @@ function Get-TpmSetupProblems {
     foreach ($file in $ProfileFiles) {
         try {
             $doc = Read-Xml $file.FullName
-            if ($null -eq $doc.GameProfile) { continue }
+            if ($null -eq $doc.GameProfile) { throw 'The file is not a game profile.' }
             $gamePath = (Get-XmlChildText $doc.GameProfile 'GamePath').Trim()
             if (-not $gamePath -or -not [System.IO.File]::Exists((ConvertTo-TpmAutoSyncLongPath -Path $gamePath))) {
                 & $add $file.BaseName 'The game file was not found. Run Library health check (menu 14) to repair its path.'
             } elseif ((Get-XmlChildText $doc.GameProfile 'RequiresBepInEx').Trim() -ieq 'true' -and -not (Get-BepInExInstalledVersion -ExeDir ([System.IO.Path]::GetDirectoryName($gamePath)))) {
                 & $add $file.BaseName 'Needs BepInEx in the game folder. Use the BepInEx step in TeknoParrot Manager.'
             }
-        } catch { Write-Log ('LaunchBox setup check: could not read the profile {0}: {1}' -f $file.Name, $_.Exception.Message) }
+        } catch {
+            Write-Log ('LaunchBox setup check: could not read the profile {0}: {1}' -f $file.Name, $_.Exception.Message)
+            & $add $file.BaseName 'The TeknoParrot profile for this game could not be read. Close TeknoParrot and try again. Library health check (menu 14) shows which profile files cannot be read.'
+        }
     }
     if ($TpRoot -and @($ProfileFiles).Count -gt 0) {
         try {
@@ -56645,6 +56648,7 @@ function New-TpmLaunchBoxIdLinkPlan {
     )
     $plans = New-Object System.Collections.Generic.List[object]
     $items = New-Object System.Collections.Generic.List[object]
+    $checked = 0
     $datByCode = Get-TpmDatEntriesByCode -DatIndex $DatIndex
     foreach ($name in $PlatformNames) {
         $safe = Get-SafeLaunchBoxPlatformFileName $name
@@ -56658,6 +56662,7 @@ function New-TpmLaunchBoxIdLinkPlan {
         $filePlan = [pscustomobject]@{ RelativePath = $rel; Before = $state; Document = $doc; OriginalXml = $doc.OuterXml; BaseChildCount = $doc.DocumentElement.ChildNodes.Count; Source = $null; SourceHash = $null; Changed = $false; Delete = $false; AfterHash = $null; FullRewrite = $true }
         foreach ($game in @($doc.SelectNodes('/LaunchBox/Game'))) {
             if ((Get-XmlChildText $game 'Emulator') -ne $EmulatorId) { continue }
+            $checked++
             $currentId = (Get-XmlChildText $game 'DatabaseID').Trim()
             if ($currentId -and $currentId -ne '0') { continue }
             $gameId = Get-XmlChildText $game 'ID'
@@ -56692,7 +56697,7 @@ function New-TpmLaunchBoxIdLinkPlan {
         $filePlan.Changed = $filePlan.OriginalXml -cne $filePlan.Document.OuterXml
         [void]$plans.Add($filePlan)
     }
-    return [pscustomobject]@{ Plans = $plans.ToArray(); Items = $items.ToArray() }
+    return [pscustomobject]@{ Plans = $plans.ToArray(); Items = $items.ToArray(); GamesChecked = $checked }
 }
 
 # Plain preview lines. Pure: plan in, strings out.
@@ -56722,7 +56727,11 @@ function Format-TpmLaunchBoxIdLinkTitle {
     if ($Summary) { return ('Link {0} for art and details.' -f (Format-TpmGameCount -Count ($certain + $chosen))) }
     $none = @($items | Where-Object { $_.Status -eq 'NoMatch' }).Count
     $notGame = @($items | Where-Object { $_.Status -eq 'NotGame' }).Count
-    if ($items.Count -eq 0) { return 'Every TeknoParrot game in LaunchBox already has a Games Database ID. Nothing to do.' }
+    if ($items.Count -eq 0) {
+        # No TeknoParrot game was looked at (no platform file, or none of its games is TeknoParrot's): that is not "every game has an ID".
+        if ([int]$Plan.GamesChecked -eq 0) { return 'Nothing could be checked. No TeknoParrot games were found in LaunchBox. Add them first, then try again.' }
+        return 'Every TeknoParrot game in LaunchBox already has a Games Database ID. Nothing to do.'
+    }
     $parts = New-Object System.Collections.Generic.List[string]
     if ($certain -gt 0) { [void]$parts.Add(('{0} sure {1}' -f $certain, $(if ($certain -eq 1) { 'match' } else { 'matches' }))) }
     if ($unsure -gt 0) { [void]$parts.Add(('{0} not sure, for you to choose' -f $unsure)) }
@@ -57251,12 +57260,15 @@ function New-TpmLaunchBoxSyncPlan {
         $filePlan = [pscustomobject]@{ RelativePath = $rel; Before = $state; Document = $doc; OriginalXml = $doc.OuterXml; BaseChildCount = $doc.DocumentElement.ChildNodes.Count; Source = $null; SourceHash = $null; Changed = $false; Delete = $false; AfterHash = $null; FullRewrite = $true }
         $managed = @($doc.SelectNodes('/LaunchBox/Game') | Where-Object { (Get-XmlChildText $_ 'Emulator') -eq $EmulatorId })
         $goneGames = New-Object System.Collections.Generic.List[object]
-        # Most games with no profile at all looks like a wrong or half-restored folder. Then nothing in this file is touched (no removal,
-        # no moved path, no rename), because every comparison would be against the wrong folder.
-        $missingProfile = @($managed | Where-Object { $f = [System.IO.Path]::GetFileName((Get-XmlChildText $_ 'ApplicationPath')); $f -and $f -like '*.xml' -and -not $profileFiles.ContainsKey($f.ToLowerInvariant()) })
-        if ($missingProfile.Count -gt 0 -and $managed.Count -ge 6 -and ($missingProfile.Count * 2) -gt $managed.Count) {
+        # Most games with no profile (6 or more games, more than half) looks like a wrong or half-restored folder, and so does a small
+        # file where no game has a profile (every entry would be removed). Then nothing in this file is touched (no removal, no moved
+        # path, no rename), because every comparison would be against the wrong folder. Only games that point at a profile file are
+        # counted: an entry that starts from a program path is never removed, so it cannot hide that every other game lost its profile.
+        $profileBased = @($managed | Where-Object { $f = [System.IO.Path]::GetFileName((Get-XmlChildText $_ 'ApplicationPath')); $f -and $f -like '*.xml' })
+        $missingProfile = @($profileBased | Where-Object { -not $profileFiles.ContainsKey([System.IO.Path]::GetFileName((Get-XmlChildText $_ 'ApplicationPath')).ToLowerInvariant()) })
+        if ($missingProfile.Count -gt 0 -and ($missingProfile.Count -eq $profileBased.Count -or ($managed.Count -ge 6 -and ($missingProfile.Count * 2) -gt $profileBased.Count))) {
             [void]$blockedNames.Add($name)
-            $blocked = ('Most of the games in the {0} platform file have no profile in this TeknoParrot folder. That looks like the wrong folder, so that file was not checked and was not changed.' -f ($blockedNames -join ' and '))
+            $blocked = ('Most or all of the games in the {0} platform file have no profile in this TeknoParrot folder. That looks like the wrong folder, so that file was not checked and was not changed.' -f ($blockedNames -join ' and '))
             [void]$plans.Add($filePlan)
             continue
         }
@@ -57331,7 +57343,13 @@ function Format-TpmLaunchBoxSyncLine {
 function Format-TpmLaunchBoxSyncTitle {
     param([Parameter(Mandatory)]$Plan, [switch]$Preview, [switch]$Summary)
     $removed = @($Plan.Removed).Count; $moved = @($Plan.Moved).Count; $renamed = @($Plan.Renamed).Count
-    if ($Summary) { return ('Remove {0}, fix the location for {1}, and rename {2}.' -f (Format-TpmGameCount -Count $removed), (Format-TpmGameCount -Count $moved), (Format-TpmGameCount -Count $renamed)) }
+    if ($Summary) {
+        # The question names what would be removed (up to five), so it is not a bare count.
+        $titles = @($Plan.Removed | ForEach-Object { [string]$_.Title } | Where-Object { $_ })
+        $named = ''
+        if ($titles.Count -gt 0) { $named = ' (' + (@($titles | Select-Object -First 5) -join ', ') + $(if ($titles.Count -gt 5) { ' and {0} more' -f ($titles.Count - 5) } else { '' }) + ')' }
+        return ('Remove {0}{1}, fix the location for {2}, and rename {3}.' -f (Format-TpmGameCount -Count $removed), $named, (Format-TpmGameCount -Count $moved), (Format-TpmGameCount -Count $renamed))
+    }
     # The held-back sentence is printed once, with the detail lines, so it is not repeated here.
     $held = [bool]$Plan.Blocked
     if (($removed + $moved + $renamed) -eq 0) {
