@@ -217,6 +217,13 @@ Describe 'FIX81 required patches: plain reasons and grouped results (item 5)' {
         (Get-TpmRequiredPatchPlainReason -Status $Status -Reason $Reason) | Should -Match $Expect
     }
 
+    It 'names the menu number that really opens the Library health check' {
+        # Mutation: write another number into the "drive is not connected" advice -> the player is sent to the screen they are already on.
+        $menu = [regex]::Match([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\TeknoParrot-Manager.ps1')), '"(\d+)"\s*\{\s*\$mode\s*=\s*"HealthCheck"')
+        $menu.Success | Should -BeTrue
+        (Get-TpmRequiredPatchPlainReason -Status 'BLOCKED' -Reason 'The drive L: is not connected.') | Should -Match ('{0}\) Library health check' -f $menu.Groups[1].Value)
+    }
+
     It 'says nothing about a reason for a result that is not a problem' {
         # Mutation: give every status a reason sentence -> the installed and already-installed lines get a stray sentence.
         (Get-TpmRequiredPatchPlainReason -Status 'ALREADY_APPLIED' -Reason 'The exact pinned target bytes are already present; no write was made.') | Should -BeExactly ''
@@ -322,6 +329,23 @@ Describe 'FIX81 required patches: plain reasons and grouped results (item 5)' {
         } finally { Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue }
     }
 
+    It 'does not remember a skipped ZIP folder question, so the next patch asks again' {
+        # Mutation: keep the empty answer in the cache -> the next patch with the same ZIP is skipped without a question.
+        $folder = Join-Path $TestDrive ('zips-' + [guid]::NewGuid().ToString('N'))
+        [void][IO.Directory]::CreateDirectory($folder)
+        [IO.File]::WriteAllText((Join-Path $folder 'one.zip'), 'x')
+        $script:F81Picks = New-Object 'System.Collections.Generic.Queue[string]'
+        [void]$script:F81Picks.Enqueue('')
+        [void]$script:F81Picks.Enqueue($folder)
+        Mock Read-PathWithBrowse { return $script:F81Picks.Dequeue() }
+        Install-F81Mocks -Width 100
+        $cache = @{}
+        $entry = [pscustomobject]@{ SourceRole = 'UserSelected'; SourceSet = 'one.zip' }
+        (Get-TpmRequiredPatchSourceRootOnce -Cache $cache -Entry $entry) | Should -BeNullOrEmpty
+        (Get-TpmRequiredPatchSourceRootOnce -Cache $cache -Entry $entry) | Should -BeExactly ([IO.Path]::GetFullPath($folder))
+        Should -Invoke Read-PathWithBrowse -Times 2 -Exactly
+    }
+
     It 'lists at most five games and counts the rest' {
         # Mutation: remove the limit -> a long list of games fills the screen.
         (Format-TpmNameList -Names @('A', 'B', 'C', 'D', 'E', 'F', 'G')) | Should -BeExactly 'A, B, C, D, E and 2 more'
@@ -350,6 +374,18 @@ Describe 'FIX81 required patches: plain reasons and grouped results (item 5)' {
         $cancelled = @(New-F81Results -Specs @(@{ Entry = $script:F81Alpha; Status = 'CANCELLED'; Reason = 'No game folder was selected.' }))
         Write-TpmRequiredPatchNothingInstalled -Results $cancelled -Choice 'M'
         ((Get-F81Lines) -join "`n") | Should -Not -Match 'Fix the problem'
+    }
+
+    It 'does not say that no game has a patch when only an optional patch applies' {
+        # Mutation: ignore the optional patch that A skipped -> "Optional, not installed: ..." is followed by "None of your registered games has a patch in this list."
+        Install-F81Mocks -Width 120
+        Write-TpmRequiredPatchNothingInstalled -Results @() -Choice 'A' -OptionalSkipped 1
+        $text = (Get-F81Lines) -join "`n"
+        $text | Should -Match 'Only optional patches apply to your games\. Nothing was changed\.'
+        $text | Should -Not -Match 'None of your registered games has a patch'
+        Install-F81Mocks -Width 120
+        Write-TpmRequiredPatchNothingInstalled -Results @() -Choice 'A'
+        ((Get-F81Lines) -join "`n") | Should -Match 'None of your registered games has a patch in this list\.'
     }
 
     It 'keeps the undo-copy folder out of the install result and in the details and the log' {
@@ -543,6 +579,31 @@ Describe 'FIX81 required patch menu end to end (mocked, one folder question per 
         $lines | Should -Contain '  Skipped: Alpha Game. You did not choose a game folder, so nothing was changed.'
         $lines | Should -Contain '  Nothing was changed.'
         Should -Invoke New-TpmRequiredPatchPayloadStage -Times 0 -Exactly
+    }
+
+    It 'records an empty ZIP folder answer as a skip, not as a failure' {
+        # Mutation: throw "No safe local source folder was selected." for nothing typed -> "Could not install", "Fix the problem above" and a failed count for the skip the screen offers.
+        Mock Resolve-TpmRequiredPatchSourceRoot { return '' }
+        Install-F81Mocks -Width 100 -Answers @('M', '1', '')
+        Invoke-TpmRequiredPatchMenu -TpRoot $script:F81Root -UserProfilesDir $script:F81Root -ManagerRoot $script:F81Root -ProgramRoot $script:F81Root
+        $lines = @(Get-F81Lines)
+        $lines | Should -Contain '  Skipped: Alpha Game. You chose to skip this patch, so nothing was changed.'
+        $lines | Should -Contain '  Nothing was changed.'
+        ($lines -join ' ') | Should -Not -Match 'Could not install|Nothing was installed|Fix the problem|\d failed'
+        Should -Invoke New-TpmRequiredPatchPayloadStage -Times 0 -Exactly
+        Should -Invoke Get-TpmPatchPlan -Times 0 -Exactly
+    }
+
+    It 'does not say that no game has a patch when the only patch for the registered games is optional' {
+        # Mutation: pass no optional count to the nothing-installed text -> "Optional, not installed: ..." is followed by "None of your registered games has a patch in this list."
+        $script:F81Entries = @(New-F81Entry -Id 'lost-land-adventure-shader-reload-off' -Build 'Lost Land Adventure (1.0)[TP]')
+        [IO.File]::WriteAllText((Join-Path $script:F81Root 'Lost.xml'), '<GameProfile />')
+        Install-F81Mocks -Width 120 -Answers @('A', '')
+        Invoke-TpmRequiredPatchMenu -TpRoot $script:F81Root -UserProfilesDir $script:F81Root -ManagerRoot $script:F81Root -ProgramRoot $script:F81Root
+        $text = Get-F81Flat
+        $text | Should -Match 'Optional, not installed: Lost Land Adventure\.'
+        $text | Should -Match 'Only optional patches apply to your games\. Nothing was changed\.'
+        $text | Should -Not -Match 'None of your registered games has a patch'
     }
 
     It 'says plainly that nothing can be undone, and shows no game list, when no patch has a saved undo copy' {
