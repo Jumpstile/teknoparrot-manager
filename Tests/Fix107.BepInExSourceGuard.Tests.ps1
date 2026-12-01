@@ -122,6 +122,9 @@ Describe 'FIX107 BepInEx never updates a game inside the source collection' {
     It 'still looks at a game outside the source folders while it refuses the one inside' {
         # Mutation: refuse every game once one game is inside a source folder (or none) -> the outside game is never inspected, or the inside one is.
         $library = New-F107Library -Spec @(@{ Code = 'InsideGame'; Where = 'Main' }, @{ Code = 'OutsideGame'; Where = 'Games' })
+        # The outside game has BepInEx: a game with no BepInEx is left alone, so only a game with BepInEx can show the inspection.
+        [void][System.IO.Directory]::CreateDirectory((Join-Path $library.Dirs['OutsideGame'] 'BepInEx\core'))
+        [System.IO.File]::WriteAllText((Join-Path $library.Dirs['OutsideGame'] 'BepInEx\core\BepInEx.dll'), 'bep')
         $before = Get-F107Guarded -Library $library
         $result = Invoke-BepInExUpdateCheck -UserProfilesDir $library.Profiles -CacheDir $library.Cache -ApprovedGamesRoot $library.Root -ProtectedRoots @($library.Main, $library.Supp)
         Get-F107Guarded -Library $library | Should -BeExactly $before

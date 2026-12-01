@@ -8350,6 +8350,8 @@ Describe "BepInEx authorized-root and transaction guards" {
         $unknownRoot = Join-Path $approved 'UnreadableGame'
         $unsupportedRoot = Join-Path $approved 'UnsupportedGame'
         New-Item -ItemType Directory -Path $unknownRoot,$unsupportedRoot,$profiles -Force | Out-Null
+        # A game with no BepInEx at all is left alone, so these two games already have BepInEx: only then is an unreadable or unsupported game file reported.
+        foreach ($bepRoot in @($unknownRoot,$unsupportedRoot)) { New-Item -ItemType Directory -Path (Join-Path $bepRoot 'BepInEx\core') -Force | Out-Null; Set-Content -LiteralPath (Join-Path $bepRoot 'BepInEx\core\BepInEx.dll') -Value 'fixture' }
         $unknownExe = Join-Path $unknownRoot 'game.exe'
         $unsupportedExe = Join-Path $unsupportedRoot 'game.exe'
         [IO.File]::WriteAllBytes($unknownExe,(New-Object byte[] 0))
