@@ -22,6 +22,8 @@ BeforeAll {
 
     function ConvertTo-PbHex { param([byte[]]$Bytes) return (($Bytes | ForEach-Object { $_.ToString('X2') }) -join ' ') }
     function Get-PbDisk { param([string]$Path) return ,[IO.File]::ReadAllBytes($Path) }
+    # Exact byte-for-byte compare (same length, every byte equal). Not "Should -Be": Pester compares a byte[] one element at a time, about 0.1 to 0.4 ms each, which took many minutes for the 4 MB look-alike program in the last test.
+    function Test-PbBytesEqual { param([byte[]]$Actual, [byte[]]$Expected) return ($Actual.Length -eq $Expected.Length -and [System.Linq.Enumerable]::SequenceEqual($Actual, $Expected)) }
     function Get-PbRuns { param($Case) return @(Get-ChildItem -LiteralPath $Case.Inputs.RecoveryRoot -Directory -ErrorAction SilentlyContinue | Where-Object Name -Match '^[a-f0-9]{32}$') }
 
     # A game folder with a 4096-byte synthetic program, the recipe for three spots in it (20, 1 and 21 bytes, like the real one),
@@ -72,18 +74,18 @@ Describe 'PatchBytes fixes the exact original and nothing else' {
         $checked = { param($state) Assert-TpmRequiredPatchStagedPayloadUnchanged -Stage $stage }
         $applied = Invoke-TpmCatalogPatch @inputs -ValidationAction $checked -Confirm:$false
         $applied.Status | Should -BeExactly 'Applied'
-        (Get-PbDisk $case.Exe) | Should -Be $case.Patched
+        (Test-PbBytesEqual (Get-PbDisk $case.Exe) $case.Patched) | Should -BeTrue
         (Get-TpmPatchCrc32 (Get-PbDisk $case.Exe)) | Should -BeExactly $case.Entry.Operations[0].AfterCrc32
         $receipt = [IO.File]::ReadAllText((Join-Path $applied.RecoveryDirectory 'receipt.json')) | ConvertFrom-Json
         $receipt.State | Should -BeExactly 'Applied'
-        (Get-PbDisk $receipt.Operations[0].Backup) | Should -Be $case.Original
+        (Test-PbBytesEqual (Get-PbDisk $receipt.Operations[0].Backup) $case.Original) | Should -BeTrue
     }
 
     It 'says already done, writes nothing and keeps no receipt when the program is already patched' {
         $case = New-PbCase 'already' -Start Patched
         $inputs = $case.Inputs
         (Invoke-TpmCatalogPatch @inputs -Confirm:$false).Status | Should -BeExactly 'AlreadyApplied'
-        (Get-PbDisk $case.Exe) | Should -Be $case.Patched
+        (Test-PbBytesEqual (Get-PbDisk $case.Exe) $case.Patched) | Should -BeTrue
         (Get-PbRuns $case).Count | Should -Be 0
     }
 
@@ -98,7 +100,7 @@ Describe 'PatchBytes fixes the exact original and nothing else' {
         [IO.File]::WriteAllBytes($case.Exe, $bytes)
         $inputs = $case.Inputs
         { Invoke-TpmCatalogPatch @inputs -Confirm:$false } | Should -Throw '*exact version*'
-        (Get-PbDisk $case.Exe) | Should -Be $bytes
+        (Test-PbBytesEqual (Get-PbDisk $case.Exe) $bytes) | Should -BeTrue
         (Get-PbDisk (Join-Path $case.Game 'ddraw.dll')) | Should -Be $case.Ddraw
         Test-Path -LiteralPath (Join-Path $case.Game 'ddraw.dll.tpm-off') | Should -BeFalse
         (Get-PbRuns $case).Count | Should -Be 0
@@ -111,7 +113,7 @@ Describe 'PatchBytes fixes the exact original and nothing else' {
         [IO.File]::WriteAllBytes($case.Exe, $bytes)
         $inputs = $case.Inputs
         { Invoke-TpmCatalogPatch @inputs -Confirm:$false } | Should -Throw '*exact version*'
-        (Get-PbDisk $case.Exe) | Should -Be $bytes
+        (Test-PbBytesEqual (Get-PbDisk $case.Exe) $bytes) | Should -BeTrue
     }
 
     It 'refuses a program of a different size, and writes nothing' {
@@ -120,7 +122,7 @@ Describe 'PatchBytes fixes the exact original and nothing else' {
         [IO.File]::WriteAllBytes($case.Exe, $bytes)
         $inputs = $case.Inputs
         { Invoke-TpmCatalogPatch @inputs -Confirm:$false } | Should -Throw '*size*'
-        (Get-PbDisk $case.Exe) | Should -Be $bytes
+        (Test-PbBytesEqual (Get-PbDisk $case.Exe) $bytes) | Should -BeTrue
         (Get-PbRuns $case).Count | Should -Be 0
     }
 }
@@ -131,18 +133,18 @@ Describe 'PatchBytes undo and ddraw.dll' {
         $inputs = $case.Inputs
         $applied = Invoke-TpmCatalogPatch @inputs -Confirm:$false
         (Undo-TpmCatalogPatch @inputs -RecoveryDirectory $applied.RecoveryDirectory -Confirm:$false).Status | Should -BeExactly 'Restored'
-        (Get-PbDisk $case.Exe) | Should -Be $case.Original
+        (Test-PbBytesEqual (Get-PbDisk $case.Exe) $case.Original) | Should -BeTrue
     }
 
     It 'renames ddraw.dll aside (not deleted) with the patch, and undo renames it back' {
         $case = New-PbCase 'ddraw' -WithDdraw
         $inputs = $case.Inputs
         $applied = Invoke-TpmCatalogPatch @inputs -Confirm:$false
-        (Get-PbDisk $case.Exe) | Should -Be $case.Patched
+        (Test-PbBytesEqual (Get-PbDisk $case.Exe) $case.Patched) | Should -BeTrue
         Test-Path -LiteralPath (Join-Path $case.Game 'ddraw.dll') | Should -BeFalse
         (Get-PbDisk (Join-Path $case.Game 'ddraw.dll.tpm-off')) | Should -Be $case.Ddraw
         (Undo-TpmCatalogPatch @inputs -RecoveryDirectory $applied.RecoveryDirectory -Confirm:$false).Status | Should -BeExactly 'Restored'
-        (Get-PbDisk $case.Exe) | Should -Be $case.Original
+        (Test-PbBytesEqual (Get-PbDisk $case.Exe) $case.Original) | Should -BeTrue
         (Get-PbDisk (Join-Path $case.Game 'ddraw.dll')) | Should -Be $case.Ddraw
         Test-Path -LiteralPath (Join-Path $case.Game 'ddraw.dll.tpm-off') | Should -BeFalse
     }
@@ -156,7 +158,7 @@ Describe 'PatchBytes undo and ddraw.dll' {
         @($receipt.Operations).Count | Should -Be 1
         Test-Path -LiteralPath (Join-Path $case.Game 'ddraw.dll.tpm-off') | Should -BeFalse
         (Undo-TpmCatalogPatch @inputs -RecoveryDirectory $applied.RecoveryDirectory -Confirm:$false).Status | Should -BeExactly 'Restored'
-        (Get-PbDisk $case.Exe) | Should -Be $case.Original
+        (Test-PbBytesEqual (Get-PbDisk $case.Exe) $case.Original) | Should -BeTrue
     }
 
     It 'a program already patched by hand still gets its ddraw.dll renamed, and undo leaves the program alone' {
@@ -164,10 +166,10 @@ Describe 'PatchBytes undo and ddraw.dll' {
         $inputs = $case.Inputs
         $applied = Invoke-TpmCatalogPatch @inputs -Confirm:$false
         $applied.Status | Should -BeExactly 'Applied'
-        (Get-PbDisk $case.Exe) | Should -Be $case.Patched
+        (Test-PbBytesEqual (Get-PbDisk $case.Exe) $case.Patched) | Should -BeTrue
         (Get-PbDisk (Join-Path $case.Game 'ddraw.dll.tpm-off')) | Should -Be $case.Ddraw
         (Undo-TpmCatalogPatch @inputs -RecoveryDirectory $applied.RecoveryDirectory -Confirm:$false).Status | Should -BeExactly 'Restored'
-        (Get-PbDisk $case.Exe) | Should -Be $case.Patched
+        (Test-PbBytesEqual (Get-PbDisk $case.Exe) $case.Patched) | Should -BeTrue
         (Get-PbDisk (Join-Path $case.Game 'ddraw.dll')) | Should -Be $case.Ddraw
     }
 
@@ -176,7 +178,7 @@ Describe 'PatchBytes undo and ddraw.dll' {
         [IO.File]::WriteAllBytes((Join-Path $case.Game 'ddraw.dll.tpm-off'), [byte[]](1, 2, 3))
         $inputs = $case.Inputs
         { Invoke-TpmCatalogPatch @inputs -Confirm:$false } | Should -Throw '*already exists*'
-        (Get-PbDisk $case.Exe) | Should -Be $case.Original
+        (Test-PbBytesEqual (Get-PbDisk $case.Exe) $case.Original) | Should -BeTrue
         (Get-PbDisk (Join-Path $case.Game 'ddraw.dll')) | Should -Be $case.Ddraw
     }
 }
@@ -374,6 +376,6 @@ Describe 'The Dragon Dance recipe in the bundled catalog' {
         $plan = Get-TpmPatchPlan -CatalogContent $script:recipeContent -CatalogSha256 (Get-TpmPatchTextSha256 $script:recipeContent) -PatchId 'dragon-dance-nesica-exe-patch' -ProfileId 'DragonDanceNesica' -GameRoot $game -PayloadRoot (Join-Path $base 'p') -RecoveryRoot (Join-Path $base 'r') -ProtectedRoots @((Join-Path $base 'x'))
         $plan.Status | Should -BeExactly 'Unavailable'
         $plan.Reason | Should -BeLike '*exact version*'
-        (Get-PbDisk (Join-Path $game 'game_liong.exe')) | Should -Be $lookAlike
+        (Test-PbBytesEqual (Get-PbDisk (Join-Path $game 'game_liong.exe')) $lookAlike) | Should -BeTrue
     }
 }
