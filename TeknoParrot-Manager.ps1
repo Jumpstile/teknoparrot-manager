@@ -57338,7 +57338,7 @@ function New-TpmLaunchBoxSyncPlan {
         $missingProfile = @($profileBased | Where-Object { -not $profileFiles.ContainsKey([System.IO.Path]::GetFileName((Get-XmlChildText $_ 'ApplicationPath')).ToLowerInvariant()) })
         if ($missingProfile.Count -gt 0 -and ($missingProfile.Count -eq $profileBased.Count -or ($managed.Count -ge 6 -and ($missingProfile.Count * 2) -gt $profileBased.Count))) {
             [void]$blockedNames.Add($name)
-            $blocked = ('Most or all of the games in the {0} platform file have no profile in this TeknoParrot folder. That looks like the wrong folder, so that file was not checked and was not changed.' -f ($blockedNames -join ' and '))
+            $blocked = ('Most or all of the games in the {0} platform file have no profile in this TeknoParrot folder. This might be the wrong folder, so TPM did not check that file and did not change it. If you removed those games on purpose, delete their old entries in LaunchBox yourself.' -f ($blockedNames -join ' and '))
             [void]$plans.Add($filePlan)
             continue
         }
@@ -64038,7 +64038,7 @@ function Get-MainMenuSections {
         Header = 'Game Requirements (only for some games)'
         Column = 'Right'
         Items  = @(
-            [pscustomobject]@{ Number = 12; Mode = 'PostgresSetup'; Label = 'Postgres setup'; ShortDesc = 'PostgreSQL for games set to Existing PostgreSQL.'; FullDesc = @('For games set to Existing PostgreSQL.', 'Installs/configures local PostgreSQL 8.3 for', 'every Golden Tee Live game (also 2020),', 'every PGA Tour game, Power Putt Live,', 'Silver Strike Bowling Live, Target Toss Pro', 'and Orange County Choppers.', 'Games on Internal storage (the new default)', 'need no database install and are skipped.', 'A missing game database is made from the', 'game''s own backup. A game that ships none is', 'left to TeknoParrot to make on first start.', "Administrator is required if PostgreSQL isn't", 'installed yet.') }
+            [pscustomobject]@{ Number = 12; Mode = 'PostgresSetup'; Label = 'Postgres setup'; ShortDesc = 'PostgreSQL for games set to Existing PostgreSQL.'; FullDesc = @('For games set to Existing PostgreSQL.', 'Installs/configures local PostgreSQL 8.3 for', 'every Golden Tee Live game (also 2020),', 'every PGA Tour game, Power Putt Live,', 'Silver Strike Bowling Live, Target Toss Pro', 'and Orange County Choppers.', 'Games on Internal storage (the new default)', 'need no database install and are skipped.', 'A missing game database is made from the', 'game''s own backup. With no backup, a game', 'whose profile has "Automatically create', 'Database" set to 1 is left to TeknoParrot to', 'make on first start. Any other game is left', 'out and shown as not ready.', "Administrator is required if PostgreSQL isn't", 'installed yet.') }
             [pscustomobject]@{ Number = 13; Mode = 'RequiredPatch'; Label = 'Required game patches'; ShortDesc = 'Find and safely install supported required fixes from your local ZIPs.'; FullDesc = @('Find required patches for supported exact', 'game builds using your local Main or', 'Supplementary ZIP files. TPM validates the', 'game, backs up, applies, and verifies files.', 'A verified patch is not gameplay proof.') }
         )
     }
@@ -65514,8 +65514,7 @@ $mode = $null
         Write-Host "  own settings before setup says it is ready." -ForegroundColor DarkGray
         Write-Host "  Every Golden Tee Live game (Golden Tee Live 2020 too) and every PGA Tour" -ForegroundColor DarkGray
         Write-Host "  game is covered, as are the other IT games with a database." -ForegroundColor DarkGray
-        Write-Host "  A game with no backup makes its own database the first time it starts" -ForegroundColor DarkGray
-        Write-Host "  (TeknoParrot does this)." -ForegroundColor DarkGray
+        Write-TpmText -Text 'A game with no backup depends on its profile. If the profile has "Automatically create Database" set to 1, TeknoParrot makes the database the first time the game starts. Any other game with no backup is left out and shown as not ready.' -Color DarkGray -Indent 2
         foreach ($choiceLine in (Get-TpmDatabaseChoiceLines)) { Write-Host ('  ' + $choiceLine) -ForegroundColor DarkGray }
         $postgresStatus = New-TpmWorkflowStatusContext -WorkflowKey 'PostgresSetup' -Title 'PostgreSQL setup' -Steps @(
             @{ Id = 'scan'; Label = 'Check which games need PostgreSQL' }

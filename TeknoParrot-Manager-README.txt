@@ -2751,8 +2751,10 @@
         location. Old TeknoParrot Manager names become the clean title. A
         missing game file, such as an unplugged drive, never removes a game.
         Names you typed and games with a Games Database ID are never
-        renamed. If most games have no profile, nothing changes. Restore
-        undoes it.
+        renamed. If most or all games of a platform file have no profile
+        in this TeknoParrot folder, that file is left alone (it might be
+        the wrong folder). If you removed those games on purpose, delete
+        their old entries in LaunchBox yourself. Restore undoes it.
 
     L   Links games for art and details, after a backup. It looks each
         game up in LaunchBox's own game list on your PC. A game is linked

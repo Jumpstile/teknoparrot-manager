@@ -155,8 +155,11 @@ Many result screens say `Press D for details`. Press `D` for the full technical 
                         Games on Internal storage (the new default)
                         need no database install and are skipped.
                         A missing game database is made from the
-                        game's own backup. A game that ships none is
-                        left to TeknoParrot to make on first start.
+                        game's own backup. With no backup, a game
+                        whose profile has "Automatically create
+                        Database" set to 1 is left to TeknoParrot to
+                        make on first start. Any other game is left
+                        out and shown as not ready.
                         Administrator is required if PostgreSQL isn't
                         installed yet.
   13) Required game patches -- Find required patches for supported exact
