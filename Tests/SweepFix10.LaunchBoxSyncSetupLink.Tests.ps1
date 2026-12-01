@@ -89,6 +89,7 @@ Describe 'Sweep fix 10, item A: keeping LaunchBox in step never empties a small 
         $plan = New-TpmLaunchBoxSyncPlan -UserProfilesDir $lib.Profiles -LbRoot $lib.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $lib.Tp
         @($plan.Removed).Count | Should -Be 0
         $plan.Blocked | Should -Match 'wrong folder'
+        $plan.Blocked | Should -Match 'delete their old entries in LaunchBox'
         # The real write the menu makes changes nothing either.
         $written = Invoke-TpmLaunchBoxLibraryChange -Kind Sync -UserProfilesDir $lib.Profiles -LbRoot $lib.Root -PlatformNames @('TeknoParrot') -BackupRoot $lib.Backups -TpRoot $lib.Tp
         $written.Outcome | Should -BeExactly 'NO_CHANGES'
