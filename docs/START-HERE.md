@@ -565,7 +565,7 @@ Stuck? See [Game not matched](TROUBLESHOOTING.md#2-a-game-is-not-matched).
 
 - Preview mode writes no game changes, but logging still occurs.
 - Before its first real write, Register makes a safety backup of your game settings (UserProfiles). AutoSync backs up before extraction on a real run. Preview skips these backups.
-- When a game folder already exists, AutoSync leaves it alone if its ZIP did not change, so your saves and settings stay. If a changed ZIP replaces a folder, extra or different files in it (saves, settings, ReShade files) are first copied to `Backups\AutoSyncReplaced`. If they cannot be saved, or no Backups folder is set up, that game is not updated and nothing is changed for it.
+- When a game folder already exists, the AutoSync game list does not show that game, even if its ZIP changed, so your saves and settings stay. To replace one game from its ZIP, open Restore backup and choose 5 (Rebuild one game from its ZIP); the old folder is kept. Health Check repair can also replace a folder from a changed ZIP. When it does, extra or different files in it (saves, settings, ReShade files) are first copied to `Backups\AutoSyncReplaced`. If they cannot be saved, or no Backups folder is set up, that game is not updated and nothing is changed for it.
 - A matching game means TeknoParrot Manager found a ready-made setup file in `GameProfiles` for it.
 - "Whole-library maintenance" means the **Check all games** choice. It is not needed for one new game.
 

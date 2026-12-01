@@ -26,7 +26,7 @@ Every run starts with this choice:
   [B] Back
 ```
 
-A preview shows which games would be unzipped and why (new, changed ZIP, and so on). It makes no backup and changes no folders or profiles. It still reads your files and writes the log.
+A preview shows which games would be unzipped and why (for example, new games). It makes no backup and changes no folders or profiles. It still reads your files and writes the log.
 
 When the preview ends, you are asked if you want to make the changes for real. Answer `Y` and TeknoParrot Manager scans again first, so nothing is out of date. Answer `N` and nothing changes.
 
@@ -35,14 +35,14 @@ When the preview ends, you are asked if you want to make the changes for real. A
 ## What AutoSync does to games you already unzipped
 
 - **ZIP did not change:** the game folder is left alone. Your saves and settings stay as they are. You see `Already extracted (ZIP unchanged)`.
-- **ZIP changed:** the game folder is replaced with the new one. Before that, every file in the old folder that is extra or different from the ZIP (saves, settings, ReShade files) is copied to a backup folder. You find it here: `<your TeknoParrot folder>\TeknoParrotManager\Backups\AutoSyncReplaced\<game>_<date and time>\`.
+- **ZIP changed:** the game list still does not show a game that already has a folder. To replace one game from its ZIP, open Restore backup in the main menu and choose 5 (Rebuild one game from its ZIP); the old folder is kept. Health Check repair, or a game named in `onlySync`, can still replace the folder with the new one. Before that, every file in the old folder that is extra or different from the ZIP (saves, settings, ReShade files) is copied to a backup folder. You find it here: `<your TeknoParrot folder>\TeknoParrotManager\Backups\AutoSyncReplaced\<game>_<date and time>\`.
 - **Those files cannot be saved, or no Backups folder is set up:** that game is not updated, and nothing is changed for it. You see `This game was not updated`. Other games continue. Fix the Backups folder or free some space, then run AutoSync again.
 
 If AutoSync extracts nothing new, registration is skipped and you see one short note: `Nothing new was extracted, so registration was skipped. To register games already extracted, choose Register only.` It is only a note. It is not under ACTION REQUIRED and does not send you to a saved list.
 
 <details><summary>Details</summary>
 
-- A game is unzipped again if its ZIP changed, the folder is missing, or an earlier unzip was cut short (a `.extracting` marker file stays next to the folder until the unzip is finished).
+- A game is unzipped again if the folder is missing or an earlier unzip was cut short (a `.extracting` marker file stays next to the folder until the unzip is finished).
 - Files whose names start with `!TeknoParrot Collection` (notes, changelog) are never unzipped.
 - A ZIP with unsafe file paths is refused before anything is written.
 - If two ZIPs in one run would write to the same game folder, only the first one is used.

@@ -690,8 +690,11 @@
   Keep the original game files and ZIPs. Never delete leftover marker files
   just to clear an error.
 
-  If a game's ZIP did not change, AutoSync leaves its folder alone, so your
-  saves and settings stay. If a changed ZIP replaces a folder, the extra or
+  The AutoSync game list does not show a game that already has a folder,
+  even if its ZIP changed, so your saves and settings stay. To replace one
+  game from its ZIP, open Restore backup and choose 5 (Rebuild one game
+  from its ZIP); the old folder is kept. Health Check repair can also
+  replace a folder from a changed ZIP. When it does, the extra or
   different files in the old folder (saves, settings, ReShade files) are
   first copied to TeknoParrotManager\Backups\AutoSyncReplaced. If they
   cannot be saved, or no Backups folder is set up, that game is not updated
