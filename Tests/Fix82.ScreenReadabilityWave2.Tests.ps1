@@ -613,6 +613,14 @@ Describe 'FIX82 dgVoodoo2 result: one result line, one not-changed line, one nex
         (Get-Fix82Text -Rows $script:fix82Rows) | Should -Not -Match '(?<!\d)0 games?\b'
     }
 
+    It 'tells the player to add the missing dgVoodoo2 files and names no key when a game needs a file that is not there' {
+        # Mutation: show "Nothing else to do. Press B to go back." for a game that was skipped because its dgVoodoo2 file is missing.
+        $skip = @([pscustomobject]@{ Game = 'GameM'; ReasonCode = 'DLL_NOT_IN_SOURCE'; Reason = 'The dgVoodoo2 files this game needs are not in your dgVoodoo2 folder, so nothing was added.'; SavedPath = 'Z:\m.exe'; NextAction = 'Add the missing dgVoodoo2 files to your dgVoodoo2 folder, then run dgVoodoo2 setup again.'; Technical = 'Missing' })
+        $view = Get-TpmDgVoodoo2ResultView -Result (New-Fix82DgResult -Installed @() -Skipped $skip -NoOp $true)
+        $view.Next | Should -BeExactly 'Add the missing dgVoodoo2 files to your dgVoodoo2 folder, then run dgVoodoo2 setup again.'
+        $view.Next | Should -Not -Match 'Press|Nothing else'
+    }
+
     It 'uses the singular for one game and groups skipped games by reason' {
         # Mutation: always append "s" or list skipped games one per line.
         $skip = @(
