@@ -3342,7 +3342,8 @@
        Enter cancels.
 
     2. Wait while it works. It backs up and checks the game setup files
-       before it changes any settings.
+       before it changes any settings. If no game needs a change, it makes
+       no backup.
        You will see: a result for each game.
        Next: read it. Each game is shown as changed, no change needed,
        skipped, or failed. It starts with a count line such as "You
