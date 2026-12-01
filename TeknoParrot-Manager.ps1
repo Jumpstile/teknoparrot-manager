@@ -21858,12 +21858,12 @@ function Write-PostgresBackupFailureAffectedGames {
 }
 function Get-TpmPostgresBackupFailureChoices {
     param([bool]$AuthFailure, [bool]$PasswordRejected, [bool]$EvidenceUnavailable)
-    # While the safety copy of the profiles is unverified, only choices that do not change anything (or that rebuild from scratch) are allowed.
+    # While the safety copy of the profiles is unverified, only choices that do not change anything are shown. The retry, the password test and the rebuild all need that copy, so offering them could only end in a refusal.
     $entries = @(
         @{ Key = 'P'; Show = ($AuthFailure -and -not $EvidenceUnavailable); Text = '[P] Enter and test a postgres password' }
         @{ Key = 'X'; Show = ($AuthFailure -and $PasswordRejected); Text = '[X] I do not know the password' }
         @{ Key = 'R'; Show = (-not $EvidenceUnavailable); Text = '[R] Check the problem and try the safety backup again' }
-        @{ Key = 'I'; Show = $true; Text = '[I] Reinitialize PostgreSQL data for these games' }
+        @{ Key = 'I'; Show = (-not $EvidenceUnavailable); Text = '[I] Reinitialize PostgreSQL data for these games' }
         @{ Key = 'D'; Show = $true; Text = '[D] Show details' }
         @{ Key = 'O'; Show = $true; Text = '[O] Open logs/support guidance' }
         @{ Key = 'B'; Show = $true; Text = '[B] Back to main menu' }
@@ -21875,7 +21875,7 @@ function Get-TpmPostgresBackupFailureChoices {
         Lines = @($shown | ForEach-Object { [string]$_.Text })
         Default = $default
         Prompt = ('  Choice, default {0}' -f $default)
-        Notice = $(if ($EvidenceUnavailable) { 'TeknoParrot Manager could not make a checked safety copy of your game profiles, so it cannot try the backup again or test a password now. Close any program that may be using the profile files, then start this setup again.' } else { '' })
+        Notice = $(if ($EvidenceUnavailable) { 'TeknoParrot Manager could not make a checked safety copy of your game profiles, so it cannot try the backup again, test a password or rebuild the game data now. Close any program that may be using the profile files, then start this setup again.' } else { '' })
     }
 }
 function Get-PostgresDiagnosisAffectedPairs {
@@ -31068,6 +31068,10 @@ function Get-TpmPostgresSetupOutcomeLine {
         if ($many) { return ('Ready: {0}. The databases were created from the games'' own backups and checked.' -f $list) }
         return ('Ready: {0}. The database was created from the game''s own backup and checked.' -f $list)
     }
+    if ($Outcome -eq 'RestoredIntoEmpty') {
+        if ($many) { return ('Ready: {0}. The databases were there but empty, so the games'' own backups were restored into them and checked.' -f $list) }
+        return ('Ready: {0}. The database was there but empty, so the game''s own backup was restored into it and checked.' -f $list)
+    }
     if ($Outcome -eq 'WaitingForFirstStart') {
         if ($many) { return ('Profile ready: {0}. TeknoParrot makes their databases itself the first time each game starts.' -f $list) }
         return ('Profile ready: {0}. TeknoParrot makes its database itself the first time the game starts.' -f $list)
@@ -31083,11 +31087,8 @@ function Get-TpmPostgresSetupOutcomeLine {
 function Get-TpmPostgresSetupGameDetail {
     param([Parameter(Mandatory)]$Game)
     $happened = 'The database was already there. TeknoParrot Manager left it untouched.'
-    if ($Game.Outcome -eq 'CreatedFromBackup') {
-        $happened = 'The database did not exist. TeknoParrot Manager created it and restored the backup that comes with the game.'
-        $emptyProperty = $Game.PSObject.Properties['ExistingEmpty']
-        if ($null -ne $emptyProperty -and [bool]$emptyProperty.Value) { $happened = 'The database was there but empty. TeknoParrot Manager restored the backup that comes with the game into it.' }
-    }
+    if ($Game.Outcome -eq 'CreatedFromBackup') { $happened = 'The database did not exist. TeknoParrot Manager created it and restored the backup that comes with the game.' }
+    if ($Game.Outcome -eq 'RestoredIntoEmpty') { $happened = 'The database was there but empty. TeknoParrot Manager restored the backup that comes with the game into it.' }
     if ($Game.Outcome -eq 'WaitingForFirstStart') {
         return [pscustomobject]@{
             Happened = 'The database does not exist yet and no starting database file came with the game. TeknoParrot Manager saved the connection settings in the profile and left the database to TeknoParrot (its "Automatically create Database" option).'
@@ -31156,11 +31157,11 @@ function Write-TpmPostgresSetupResult {
     # FIXDB27: when some games could not be made ready, first say how many are ready, then name the others (below the ready lines).
     $notReadyGames = @(Get-TpmTransactionField -Object $Result -Name 'NotReadyGames' -Default @() | Where-Object { $null -ne $_ })
     if ($notReadyGames.Count -gt 0) {
-        $readyCount = @($games | Where-Object { $_.Outcome -in @('CreatedFromBackup', 'AlreadyExisted') }).Count   # games waiting for their first start are not "checked and ready"
+        $readyCount = @($games | Where-Object { $_.Outcome -in @('CreatedFromBackup', 'RestoredIntoEmpty', 'AlreadyExisted') }).Count   # games waiting for their first start are not "checked and ready"
         $readyText = if ($readyCount -gt 0) { '{0} set up and checked, and ready.' -f (Format-TpmGameCount -Count $readyCount) } else { 'No game database was set up. Nothing was created.' }
         [void]$entries.Add(@{ Text = $readyText; Color = 'Green'; Indent = 4; Hanging = 2 })
     }
-    foreach ($kind in @('CreatedFromBackup', 'AlreadyExisted', 'WaitingForFirstStart')) {
+    foreach ($kind in @('CreatedFromBackup', 'RestoredIntoEmpty', 'AlreadyExisted', 'WaitingForFirstStart')) {
         $names = @($games | Where-Object { $_.Outcome -eq $kind } | ForEach-Object { Get-TpmPostgresSetupGameName -Game $_ })
         if ($names.Count -gt 0) { [void]$entries.Add(@{ Text = (Get-TpmPostgresSetupOutcomeLine -Outcome $kind -Names $names); Color = ''; Indent = 4; Hanging = 2 }) }
     }
@@ -31409,11 +31410,10 @@ function Invoke-PostgresGameSetupLocked {
         if ($Outcome -in @('SUCCEEDED','NO_OP')) {
             foreach ($plan in $preflightPlans) {
                 $label = Get-TpmGameDisplayLabel -ProfilePath $plan.Profile.FullName -Fallback $plan.Profile.BaseName
-                $gameOutcome = if ($plan.CreateMode -eq 'RestoreBundledBackup') { 'CreatedFromBackup' } elseif ($plan.PSObject.Properties['AwaitingFirstStart'] -and [bool]$plan.AwaitingFirstStart) { 'WaitingForFirstStart' } else { 'AlreadyExisted' }
+                $gameOutcome = if ($plan.CreateMode -eq 'RestoreBundledBackup') { if ($plan.PSObject.Properties['ExistingEmpty'] -and [bool]$plan.ExistingEmpty) { 'RestoredIntoEmpty' } else { 'CreatedFromBackup' } } elseif ($plan.PSObject.Properties['AwaitingFirstStart'] -and [bool]$plan.AwaitingFirstStart) { 'WaitingForFirstStart' } else { 'AlreadyExisted' }
                 $tableCount = if ($plan.PSObject.Properties['VerifiedTableCount']) { [int]$plan.VerifiedTableCount } else { 0 }
                 $constraintNames = if ($plan.PSObject.Properties['KnownRestoreConstraintNames']) { @($plan.KnownRestoreConstraintNames) } else { @() }
                 [void]$gameOutcomes.Add([pscustomobject]@{ Key = [string]$plan.Profile.BaseName; Name = [string]$label; DbName = [string]$plan.DbName; Outcome = $gameOutcome; AutoCreateUnknown = ($null -eq $plan.AutoCreate); TableCount = $tableCount; KnownConstraintNames = $constraintNames; KnownWarningCount = $(if ($plan.PSObject.Properties['KnownRestoreWarningCount']) { [int]$plan.KnownRestoreWarningCount } else { 0 }); RenamedFrom = $(if ($plan.PSObject.Properties['SharesWithLabel'] -and $plan.SharesWithLabel) { [string]$plan.OriginalDbName } else { '' }); SharesWith = $(if ($plan.PSObject.Properties['SharesWithLabel'] -and $plan.SharesWithLabel) { [string]$plan.SharesWithLabel } else { '' }) })
-                if ($plan.PSObject.Properties['ExistingEmpty'] -and [bool]$plan.ExistingEmpty) { $gameOutcomes[$gameOutcomes.Count - 1] | Add-Member -NotePropertyName ExistingEmpty -NotePropertyValue $true }
                 if ($plan.PSObject.Properties['SharesWithLabel'] -and $plan.SharesWithLabel) {
                     $Warnings += ('Own database for {0}: it and {1} both used the database name {2}. The two games keep their saved progress in the same tables, so one database cannot hold both. {0} now has its own database, {3}. {2} was not changed and nothing was deleted or overwritten.' -f $label, $plan.SharesWithLabel, $plan.OriginalDbName, $plan.DbName)
                 }
@@ -32330,7 +32330,8 @@ function Invoke-PostgresGameSetupLocked {
                     foreach ($sibling in $preflightPlans) { if ([string]::Equals([string]$sibling.DbName, [string]$plan.DbName, [System.StringComparison]::OrdinalIgnoreCase)) { $sibling.DbExists = $true } }
                     $dbState[$plan.DbName] = [pscustomobject]@{ Exists = $true; Verified = $true }
                     [void]$completedDatabaseItems.Add($dbItem)
-                    $results.DbCreated++
+                    # A restore into a database that was already there (empty) is not a database this run created.
+                    if (-not [bool]$plan.ExistingEmpty) { $results.DbCreated++ }
                 } catch {
                     $stoppedHere = Test-TpmErrorIsPipelineStop -ErrorRecord $_
                     $afterCreationText = if ($creationResult -and $creationResult.Succeeded) { ConvertTo-PostgresRedactedText -Text ([string]$_.Exception.Message) -Secrets @($SuperPasswordPlain) } else { '' }
@@ -33585,6 +33586,7 @@ function Invoke-FFBPluginSetup {
 
     $skippedNative = 0; $skippedCollision = 0; $skippedCurrent = 0; $skippedNoName = 0
     $skippedDllMissing = 0
+    $nativeCleaned = 0
     $skippedMissingPath = $missingPathGames.Count
     $skippedMissingDevice = $missingDeviceGames.Count
     $sourceFolderGames = New-Object System.Collections.Generic.List[string]
@@ -33798,7 +33800,7 @@ function Invoke-FFBPluginSetup {
         $nativeLost = [bool]($nativeSwitch -and $nativeEnabledSet.Contains($pf.BaseName))
         try {
             if ($plan.Mode -eq 'Native') {
-                [void](Remove-FFBPluginOwnedDeployment -CacheDir $CacheDir -ProfileCode $pf.BaseName -ProtectedRoots $ProtectedRoots)
+                if (Remove-FFBPluginOwnedDeployment -CacheDir $CacheDir -ProfileCode $pf.BaseName -ProtectedRoots $ProtectedRoots) { $nativeCleaned++ }
                 foreach ($removedItem in @($script:FFBOwnedRemovalRecords)) { [void]$nativeRemovedThisRun.Add($removedItem) }
                 # The removal rewrote the manifest on disk; keep the entries already planned earlier in this run.
                 $plannedDestinations = @($deploymentPlans | ForEach-Object { [string]$_.Destination })
@@ -34020,6 +34022,8 @@ function Invoke-FFBPluginSetup {
         SkippedNoName = $skippedNoName
         SkippedDllMissing = $skippedDllMissing
         SkippedNative = $skippedNative
+        NativeCleaned = $nativeCleaned
+        NativeSwitched = if ($nativeSwitch) { @($overlaps | ForEach-Object { [string]$_.Profile.BaseName }) } else { @() }
         SkippedCollision = $skippedCollision
         SkippedCurrent = $skippedCurrent
         Accounted = $accounted
@@ -34631,8 +34635,8 @@ function Write-TpmFfbIntro {
 }
 
 function Get-TpmFfbNativeResultView {
-    param([Parameter(Mandatory)]$Result)
-    $done = @(Get-TpmTransactionField -Object (Get-TpmTransactionField -Object $Result -Name 'Mutation') -Name 'CompletedItems' -Default @() | Where-Object { $_ })
+    param([Parameter(Mandatory)]$Result, [string[]]$Without = @())
+    $done = @(Get-TpmTransactionField -Object (Get-TpmTransactionField -Object $Result -Name 'Mutation') -Name 'CompletedItems' -Default @() | Where-Object { $_ -and $Without -inotcontains [string]$_ })
     $folder = [string](Get-TpmTransactionField -Object (Get-TpmTransactionField -Object $Result -Name 'Backup') -Name 'RootPath' -Default '')
     $title = 'FFB Blaster setup is finished.'
     if ($done.Count -gt 0) { $title = ('FFB Blaster is now on for {0}.' -f (Format-TpmGameCount -Count $done.Count)) }
@@ -34655,14 +34659,18 @@ function Get-TpmFfbSetupEndingView {
     $done = New-Object System.Collections.Generic.List[string]
     $blocks = New-Object System.Collections.Generic.List[object]
     $anySet = $false
+    # A game the plugin step switched over from FFB Blaster to the plugin is not "on" any more.
+    $switchedOff = @(Get-TpmTransactionField -Object $Plugin -Name 'NativeSwitched' -Default @())
     if ($null -ne $NativeResult -and $null -ne $NativeResult.PSObject.Properties['Outcome']) {
-        $nativeGames = @(Get-TpmTransactionField -Object (Get-TpmTransactionField -Object $NativeResult -Name 'Mutation') -Name 'CompletedItems' -Default @() | Where-Object { $_ })
+        $nativeGames = @(Get-TpmTransactionField -Object (Get-TpmTransactionField -Object $NativeResult -Name 'Mutation') -Name 'CompletedItems' -Default @() | Where-Object { $_ -and $switchedOff -inotcontains [string]$_ })
         if ([string]$NativeResult.Outcome -eq 'SUCCEEDED' -and $nativeGames.Count -gt 0) {
             $anySet = $true
             [void]$done.Add(('FFB Blaster is on for {0}.' -f (Format-TpmGameCount -Count $nativeGames.Count)))
-            foreach ($block in @((Get-TpmFfbNativeResultView -Result $NativeResult).DetailBlocks)) { [void]$blocks.Add($block) }
+            foreach ($block in @((Get-TpmFfbNativeResultView -Result $NativeResult -Without $switchedOff).DetailBlocks)) { [void]$blocks.Add($block) }
         } elseif ([string](Get-TpmTransactionField -Object $NativeResult -Name 'ReasonCode' -Default '') -eq 'NO_MEMBERSHIP') {
             [void]$done.Add('FFB Blaster was skipped because you do not have the paid membership.')
+        } elseif ($switchedOff.Count -gt 0) {
+            [void]$done.Add(('FFB Blaster was switched off for {0}. You chose the free plugin instead.' -f (Format-TpmGameCount -Count $switchedOff.Count)))
         } else {
             [void]$done.Add('FFB Blaster: no game needed a change.')
         }
@@ -34683,6 +34691,8 @@ function Get-TpmFfbSetupEndingView {
         [void]$blocks.Add(@{ Heading = 'Free FFB plugin'; Lines = $pluginLines })
     } elseif ($null -ne $Plugin -and [int](Get-TpmTransactionField -Object $Plugin -Name 'SkippedCollision' -Default 0) -gt 0) {
         [void]$done.Add('The free FFB plugin was skipped for games that already have one of its files. Those files were left alone.')
+    } elseif ($null -ne $Plugin -and [int](Get-TpmTransactionField -Object $Plugin -Name 'NativeCleaned' -Default 0) -gt 0) {
+        [void]$done.Add(('The old free FFB plugin files were removed from {0}. FFB Blaster stays on.' -f (Format-TpmGameCount -Count ([int]$Plugin.NativeCleaned))))
     } else {
         [void]$done.Add('The free FFB plugin: no game needed a change.')
     }
@@ -42823,7 +42833,7 @@ function New-TpmLibraryHealthRow {
     return [pscustomobject]@{ Area = $Area; Text = $Text; Color = $Color }
 }
 
-# The status rows of the default view. Text starts with OK, Needs attention, Not checked or Could not check. Only a problem
+# The status rows of the default view. Text starts with OK, Needs attention, Note, Not checked or Could not check. Only a problem
 # says how many games. An area that does not apply (PostgreSQL when no game uses a database) has no row.
 function Get-TpmLibraryHealthRows {
     param([Parameter(Mandatory)]$Result)
@@ -42861,6 +42871,9 @@ function Get-TpmLibraryHealthRows {
             $row = New-TpmLibraryHealthRow -Area $area.Area -Text 'Could not check' -Color 'Yellow'
         } elseif ($area.NeedsVendor -and [string]::IsNullOrWhiteSpace($vendor)) {
             $row = New-TpmLibraryHealthRow -Area $area.Area -Text 'Not checked - GPU not detected' -Color 'DarkGray'
+        } elseif ($area.Needed.Count -gt 0 -and $area.Area -eq 'Force feedback') {
+            # FFB Blaster only works with a paid membership, which cannot be checked here, and a game that uses the free plugin has it off on purpose. So this is a note, never a warning.
+            $row = New-TpmLibraryHealthRow -Area $area.Area -Text ('Note - FFB Blaster is off for {0}. Paid members: use menu 9' -f (Format-TpmGameCount -Count $area.Needed.Count)) -Color 'DarkGray'
         } elseif ($area.Needed.Count -gt 0) {
             $row = New-TpmLibraryHealthRow -Area $area.Area -Text ('Needs attention - {0}' -f (Format-TpmGameCount -Count $area.Needed.Count)) -Color 'Yellow'
         } elseif ($checkFailed -gt 0) {
@@ -43062,7 +43075,7 @@ function Get-TpmLibraryHealthDetailBlocks {
     } elseif ($unavailable) {
         [void]$lines.Add('Status: Unavailable - the FFB field definitions could not be read. This is NOT a clean result.')
     } else {
-        [void]$lines.Add(('Profile support still needed: {0}' -f (Format-TpmNameList -Names @($Result.FfbBlasterNeeded) -Max 1000 -WhenEmpty 'none')))
+        [void]$lines.Add(('Games with FFB Blaster off: {0}' -f (Format-TpmNameList -Names @($Result.FfbBlasterNeeded) -Max 1000 -WhenEmpty 'none')))
     }
     [void]$lines.Add('Force feedback plugin was not checked because network access is needed.')
     [void]$blocks.Add(@{ Heading = 'Force feedback'; Lines = $lines.ToArray() })

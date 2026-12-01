@@ -509,4 +509,26 @@ Describe 'FIX63 sweep: a database made from the bundled backup is counted and de
         $flat | Should -Match ([regex]::Escape('The database was there but empty. TeknoParrot Manager restored the backup that comes with the game into it.'))
         (@($result.Warnings) -join ' ') | Should -Not -Match 'did not exist'
     }
+
+    # Mutation: map an existing empty database to CreatedFromBackup again, or count it as created -> the main screen says "created" and the count line says 1.
+    It 'does not say the database was created when it was there but empty and the backup was restored into it' {
+        $fx = New-F63Fixture -Name 'emptydb-main'
+        $fx.State.Exists['GameDB19'] = $true
+        [void](New-F63Profile -Fixture $fx -ProfileName 'GoldenTeeLive2019' -GameName 'Golden Tee Live 2019' -DbName 'GameDB19' -AutoCreate '1' -Backup)
+        Install-F63SetupMocks -Fixture $fx
+        Mock Get-PostgresUserTableCount {
+            $restored = @($script:F63State.Events | Where-Object { $_ -eq 'pg_restore:GameDB19' }).Count -gt 0
+            [pscustomobject]@{ Count = $(if ($restored) { 24 } else { 0 }); Error = $null }
+        }
+
+        $result = Invoke-F63Setup -Fixture $fx
+
+        $result.Outcome | Should -BeExactly 'SUCCEEDED'
+        $result.DbCreated | Should -Be 0
+        $lines = Get-F63Screen -Fixture $fx -Result $result -Width 120 -OfferDetails
+        $lines | Should -Contain ('  Games set up: {0}. Databases created: 0. Already set up: {1}.' -f $result.Configured, $result.AlreadyConfigured)
+        $flat = Join-F63Screen -Lines $lines
+        $flat | Should -Match ([regex]::Escape('Ready: Golden Tee Live 2019. The database was there but empty, so the game''s own backup was restored into it and checked.'))
+        $flat | Should -Not -Match 'was created|were created'
+    }
 }
