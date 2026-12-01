@@ -190,6 +190,14 @@ Describe 'Issue 368 AutoSync root for a registered game whose program is in a su
         Get-Fix402TreeDigest $g.Root | Should -Be $before
         [IO.File]::ReadAllText($g.Exe) | Should -BeExactly 'old exe'
         foreach ($tx in @($result.TransactionResults)) { [string]$tx.ReasonCode | Should -Be 'AMBIGUOUS_EXTRACTION_ROOT' }
+        # Refused on purpose: counted and named as a refusal, never as a failed unpack, and the log keeps the technical reason.
+        $result.UnsafePathSkipped | Should -Be 1
+        $result.Failed | Should -Be 0
+        @($result.RefusedNames) | Should -Contain 'Quebec Game (1.0)[TP]'
+        @($result.FailedNames).Count | Should -Be 0
+        $reasonLines = @(([IO.File]::ReadAllText($script:logPath) -split "`r?`n") | Where-Object { $_.Contains("could not finish 'Quebec Game (1.0)[TP]' (AMBIGUOUS_EXTRACTION_ROOT, step Preflight)") })
+        $reasonLines.Count | Should -BeGreaterThan 0
+        $reasonLines[-1].EndsWith('ZIP does not contain the registered executable at its candidate-root-relative path.') | Should -BeTrue
         @(Get-Fix402Residue $fx).Count | Should -Be 0
     }
 
