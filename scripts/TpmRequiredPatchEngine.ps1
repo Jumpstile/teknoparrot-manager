@@ -923,6 +923,8 @@ function Resolve-TpmCopyFolderOperations {
     if ($ForUndo) {
         $saved = Read-TpmSavedPatchReceipt -ReceiptDirectory $ReceiptDirectory -Description 'folder copy'
         $records = @($saved.Operations | Where-Object { $_.Type -cne 'MoveAside' })
+        # A run that only renamed DLLs (the files were already there) saved no copied file: undoing it is the renames alone.
+        if ($records.Count -eq 0 -and @($saved.Operations | Where-Object { $_.Type -ceq 'MoveAside' }).Count -gt 0) { return @() }
         if ($records.Count -lt 1 -or $records.Count -gt 256) { throw 'The saved copy of this folder copy could not be read.' }
         foreach ($record in $records) {
             $row = @($rows | Where-Object { $_.Relative -ceq [string]$record.Target })
@@ -1230,8 +1232,13 @@ function Get-TpmMultiPatchPlan {
     }
     if(@($Entry.Operations|Where-Object {$_.Type -ceq 'CopyFolder'}).Count){
         if($Entry.Operations.Count -ne 1 -or $Entry.ExclusiveGroup){throw 'A folder-copy recipe needs exactly one CopyFolder operation and no exclusive group.'}
-        $declaredOperations=@(Resolve-TpmCopyFolderOperations -Operation $Entry.Operations[0] -GameRoot $GameRoot -ForUndo:$ForUndo -ReceiptDirectory $ReceiptDirectory)
-        $declaredOperations+=@(Resolve-TpmMoveAsideOperations -Operation $Entry.Operations[0] -GameRoot $GameRoot -CopyCount $declaredOperations.Count -ForUndo:$ForUndo -ReceiptDirectory $ReceiptDirectory)
+        $copyItems=@(Resolve-TpmCopyFolderOperations -Operation $Entry.Operations[0] -GameRoot $GameRoot -ForUndo:$ForUndo -ReceiptDirectory $ReceiptDirectory)
+        $moveItems=@(Resolve-TpmMoveAsideOperations -Operation $Entry.Operations[0] -GameRoot $GameRoot -CopyCount $copyItems.Count -ForUndo:$ForUndo -ReceiptDirectory $ReceiptDirectory)
+        # Same rule as a program patch (PatchBytes): files that already match are left alone when a DLL still has to be renamed, so the plan is the renames alone.
+        # A copied file that is itself among the DLLs to rename is a recipe that contradicts itself: its rows stay, so the duplicate-target check below still refuses it.
+        $renamed=@($moveItems|ForEach-Object {$_.Operation.Target})
+        if(-not $ForUndo -and $renamed.Count -and @($copyItems|Where-Object {-not $_.NoOp -or $_.Operation.Target -in $renamed}).Count -eq 0){$copyItems=@()}
+        $declaredOperations=@($copyItems)+@($moveItems)
         if($ForUndo){$undoFolders=@(Get-TpmSavedCreatedFolders -GameRoot $GameRoot -ReceiptDirectory $ReceiptDirectory)}
     }
     $targets=@{};$payloads=@{};$operations=@();$ready=0;$applied=0;$total=0L;$opIndex=-1
@@ -1974,16 +1981,21 @@ function Get-TpmRequiredPatchSourceChoices {
     return $choices.ToArray()
 }
 
-# The first choice whose ZIP is a safe file in the folder, or $null.
+# The first choice whose ZIP is a safe file in the folder, or $null. With -All: every such choice, in recipe order (the main ZIP first), or nothing.
 function Find-TpmRequiredPatchSourceChoice {
-    param([Parameter(Mandatory)]$Entry, [string]$Folder = '')
+    param([Parameter(Mandatory)]$Entry, [string]$Folder = '', [switch]$All)
     if ([string]::IsNullOrWhiteSpace($Folder) -or
         -not (Test-Path -LiteralPath $Folder -PathType Container -ErrorAction SilentlyContinue) -or
-        -not (Test-TpmNoReparsePath $Folder)) { return $null }
+        -not (Test-TpmNoReparsePath $Folder)) { if ($All) { return @() }; return $null }
+    $found = @()
     foreach ($choice in @(Get-TpmRequiredPatchSourceChoices -Entry $Entry)) {
         $archivePath = Join-Path $Folder $choice.SourceSet
-        if ((Test-Path -LiteralPath $archivePath -PathType Leaf -ErrorAction SilentlyContinue) -and (Test-TpmNoReparsePath $archivePath)) { return $choice }
+        if ((Test-Path -LiteralPath $archivePath -PathType Leaf -ErrorAction SilentlyContinue) -and (Test-TpmNoReparsePath $archivePath)) {
+            if (-not $All) { return $choice }
+            $found += @($choice)
+        }
     }
+    if ($All) { return $found }
     return $null
 }
 
@@ -2138,8 +2150,9 @@ function Assert-TpmRequiredPatchStagedPayloadUnchanged {
     }
 }
 
-function New-TpmRequiredPatchPayloadStage {
-    param([Parameter(Mandatory)]$Entry,[Parameter(Mandatory)][string]$SourceRoot)
+# Stages the payload from ONE chosen ZIP. New-TpmRequiredPatchPayloadStage below tries each allowed ZIP with it.
+function New-TpmRequiredPatchPayloadStageFromChoice {
+    param([Parameter(Mandatory)]$Entry,[Parameter(Mandatory)][string]$SourceRoot,[Parameter(Mandatory)]$Choice)
     $stage = $null
     $archive = $null
     $memberStream = $null
@@ -2149,8 +2162,6 @@ function New-TpmRequiredPatchPayloadStage {
         if (-not $script:TpmOwnedLayout -or -not $script:TpmOwnedLayout.Temp -or
             -not (Test-PathInside $script:TpmOwnedLayout.Temp $script:TpmOwnedLayout.Root) -or
             -not (Test-TpmNoReparsePath $script:TpmOwnedLayout.Temp)) { throw 'The TeknoParrot Manager temporary staging root is unavailable.' }
-        $choice = Find-TpmRequiredPatchSourceChoice -Entry $Entry -Folder $SourceRoot
-        if (-not $choice) { throw ('The exact local source ZIP is unavailable or unsafe. ' + (Get-TpmRequiredPatchMissingZipText -Entry $Entry)) }
         $archivePath = [IO.Path]::GetFullPath((Join-Path $SourceRoot $choice.SourceSet))
         if (-not (Test-PathInside $archivePath $SourceRoot) -or -not (Test-TpmNoReparsePath $archivePath) -or
             -not (Test-Path -LiteralPath $archivePath -PathType Leaf)) { throw 'The exact local source ZIP is unavailable or unsafe.' }
@@ -2258,6 +2269,30 @@ function New-TpmRequiredPatchPayloadStage {
         if ($archive) { $archive.Dispose() }
         if ($process) { if (-not $process.HasExited) { $process.Kill() }; $process.Dispose() }
     }
+}
+
+# Tries each allowed ZIP that is in the folder, the main one first, until one gives the exact file. A ZIP that fails (a wrong or damaged file, a missing member) is
+# skipped and logged, and its staging folder is already removed. A problem that is not about the ZIP (staging folder, temp folder, free space) stops at once.
+function New-TpmRequiredPatchPayloadStage {
+    param([Parameter(Mandatory)]$Entry,[Parameter(Mandatory)][string]$SourceRoot)
+    $choices = @(Find-TpmRequiredPatchSourceChoice -Entry $Entry -Folder $SourceRoot -All)
+    if ($choices.Count -eq 0) { throw ('The exact local source ZIP is unavailable or unsafe. ' + (Get-TpmRequiredPatchMissingZipText -Entry $Entry)) }
+    $canLog = ($choices.Count -gt 1 -and [bool](Get-Command Write-Log -ErrorAction SilentlyContinue))
+    $failures = @()
+    foreach ($choice in $choices) {
+        try { $stage = New-TpmRequiredPatchPayloadStageFromChoice -Entry $Entry -SourceRoot $SourceRoot -Choice $choice }
+        catch {
+            if ([string]$_.Exception.Message -match '^(Patch payload staging|Unsafe staging residue)|staging root is unavailable|staging directory failed its containment check|^Not enough free space') { throw }
+            $failures += @([pscustomobject]@{ SourceSet = [string]$choice.SourceSet; Error = $_ })
+            if ($canLog) { Write-Log ('Required patch {0}: ZIP "{1}" was not used: {2}' -f [string]$Entry.Id, [string]$choice.SourceSet, $_.Exception.Message) }
+            continue
+        }
+        $stage | Add-Member -NotePropertyName SkippedSources -NotePropertyValue @($failures | ForEach-Object { $_.SourceSet })
+        if ($canLog -and $failures.Count) { Write-Log ('Required patch {0}: used ZIP "{1}".' -f [string]$Entry.Id, [string]$choice.SourceSet) }
+        return $stage
+    }
+    if ($failures.Count -eq 1) { throw $failures[0].Error }
+    throw ($failures[0].Error.Exception.Message + ' ZIP files checked: ' + (@($failures | ForEach-Object { '"' + $_.SourceSet + '"' }) -join ', ') + '.')
 }
 
 function Test-TpmRequiredPatchPrerequisites {
@@ -3036,7 +3071,13 @@ function Write-TpmRequiredPatchPlan {
         Write-TpmText -Text ($byteText + ' Nothing is deleted, and undo puts everything back.') -BlankBefore -HangingIndent 2
     }
     foreach ($move in @($Candidates | Where-Object { Test-TpmRequiredPatchMoveAside -Entry $_.Entry })) {
-        Write-TpmText -Text ('{0}: TeknoParrot Manager will also rename the other DLL files in the game folder by adding .tpm-off to their names, so the game does not use them. Nothing is deleted, and undo renames them back.' -f (Get-TpmRequiredPatchShortName -BuildName (Get-TpmRequiredPatchBuildName -Entry $move.Entry))) -BlankBefore -HangingIndent 2
+        $moveName = Get-TpmRequiredPatchShortName -BuildName (Get-TpmRequiredPatchBuildName -Entry $move.Entry)
+        # When the plan holds only the renames, the patch files are already in the game folder, so there is no copy to hint at.
+        if ($move.Plan -and @($move.Plan.Operations | Where-Object { $_.Operation -cne 'MoveAside' }).Count -eq 0) {
+            Write-TpmText -Text ('{0}: The patch files are already in the game folder. TeknoParrot Manager will only add .tpm-off to the names of the other DLL files, so the game does not use them. Nothing is deleted, and undo renames them back.' -f $moveName) -BlankBefore -HangingIndent 2
+        } else {
+            Write-TpmText -Text ('{0}: TeknoParrot Manager will also rename the other DLL files in the game folder by adding .tpm-off to their names, so the game does not use them. Nothing is deleted, and undo renames them back.' -f $moveName) -BlankBefore -HangingIndent 2
+        }
     }
     Write-TpmText -Text 'TeknoParrot Manager keeps a saved copy of the original files, so you can undo this later.' -BlankBefore -BlankAfter
 }
@@ -3053,8 +3094,16 @@ function Get-TpmRequiredPatchPlanBlocks {
             $byteCandidates = @($Candidates | Where-Object { (Test-TpmRequiredPatchPatchBytes -Entry $_.Entry) -and [string]$_.Entry.Id -in @($game.Entries | ForEach-Object { [string]$_.Id }) })
             [void]$lines.Add($(if ($byteCandidates.Count -gt 0 -and @($byteCandidates | Where-Object { -not (Test-TpmRequiredPatchBytesAlreadyDone -Candidate $_) }).Count -eq 0) { 'Checked: the game program already has the fix, so it is left alone.' } elseif (@($game.Entries | Where-Object { Test-TpmRequiredPatchPatchBytes -Entry $_ }).Count -gt 0) { 'Checked: the game program is the exact original version, byte for byte. Nothing else in it is touched.' } else { 'Checked: the settings file has exactly one line that TeknoParrot Manager can change. Nothing else in the file is touched.' }))
         } else {
-            foreach ($zip in @($game.Entries | ForEach-Object { [string]$_.SourceSet } | Where-Object { $_ } | Select-Object -Unique)) { [void]$lines.Add('ZIP file: ' + $zip) }
-            foreach ($zip in @($game.Entries | ForEach-Object { @(Get-TpmRequiredPatchSourceChoices -Entry $_ | Select-Object -Skip 1) | ForEach-Object { [string]$_.SourceSet } } | Where-Object { $_ } | Select-Object -Unique)) { [void]$lines.Add('Or this ZIP file: ' + $zip) }
+            # The ZIP each patch was really read from, and any ZIP that was tried and skipped, once the patches are staged; before that, the ZIP files the recipes allow.
+            $gameIds = @($game.Entries | ForEach-Object { [string]$_.Id })
+            $staged = @($Candidates | Where-Object { [string]$_.Entry.Id -in $gameIds -and $_.Stage -and $_.Stage.PSObject.Properties['SourceArchive'] } | ForEach-Object { $_.Stage })
+            if ($staged.Count -gt 0) {
+                foreach ($zip in @($staged | ForEach-Object { [IO.Path]::GetFileName([string]$_.SourceArchive) } | Select-Object -Unique)) { [void]$lines.Add('ZIP file used: ' + $zip) }
+                foreach ($zip in @($staged | ForEach-Object { if ($_.PSObject.Properties['SkippedSources']) { @($_.SkippedSources) } } | Where-Object { $_ } | Select-Object -Unique)) { [void]$lines.Add('Not used: ' + $zip + '. It is not the right version, or it could not be read. The log says why.') }
+            } else {
+                foreach ($zip in @($game.Entries | ForEach-Object { [string]$_.SourceSet } | Where-Object { $_ } | Select-Object -Unique)) { [void]$lines.Add('ZIP file: ' + $zip) }
+                foreach ($zip in @($game.Entries | ForEach-Object { @(Get-TpmRequiredPatchSourceChoices -Entry $_ | Select-Object -Skip 1) | ForEach-Object { [string]$_.SourceSet } } | Where-Object { $_ } | Select-Object -Unique)) { [void]$lines.Add('Or this ZIP file: ' + $zip) }
+            }
             $queuedIds = @($Candidates | Where-Object { -not $_.Plan } | ForEach-Object { [string]$_.Entry.Id })
             if (@($game.Entries | Where-Object { [string]$_.Id -in $queuedIds }).Count -gt 0) {
                 [void]$lines.Add('Checked: the file inside the ZIP matches what the patch expects. A patch that builds on an earlier patch in this list will match the game file only after the earlier patch is installed.')
