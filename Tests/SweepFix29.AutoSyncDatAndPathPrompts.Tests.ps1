@@ -121,7 +121,7 @@ Describe 'B: a game that already has a folder when its ZIP changed' {
         $last | Should -BeGreaterThan 0
         . ([scriptblock]::Create((@($statements[0..$last] | ForEach-Object { $_.Extent.Text }) -join "`r`n")))
         $screen = Get-S29Screen
-        $screen | Should -Match 'A game that already has a folder is not shown in the list, even if its ZIP changed'
+        $screen | Should -Match 'A game that already has a folder is not shown in the game list, even if its ZIP changed'
         $screen | Should -Match 'open Restore backup in the main menu and choose 5 \(Rebuild one game from its ZIP\)'
         $screen | Should -Not -Match 'changed games are extracted'
     }
