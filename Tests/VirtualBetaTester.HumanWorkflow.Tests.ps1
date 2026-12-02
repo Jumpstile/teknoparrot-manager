@@ -251,7 +251,7 @@ Describe "Virtual Beta Tester: human workflow simulation (issue #88 phase 1)" {
         Should -Invoke Read-Host -Times 0 -Exactly
     }
 
-    It "read-only-update-failure-actionable: read-only failure tells the user how to recover" {
+    It "read-only-update-failure-actionable: a failed update of a read-only script shows the one plain result line, changes nothing and keeps the protection" {
         # The ZIP holds only the script, so it passes the package check (that now comes first); the SHA-256 check passes too.
         # The script inside is not a real manager script, so the update fails after the read-only flag was cleared and
         # the backup was made, and it is the read-only handling and the failure cleanup that are exercised.
@@ -279,9 +279,13 @@ Describe "Virtual Beta Tester: human workflow simulation (issue #88 phase 1)" {
         $initialIsReadOnly | Should -Be $true -Because "the scenario must begin with a protected fixture"
 
         try {
-            Assert-ScenarioOutput -ScenarioId 'read-only-update-failure-actionable' -Action {
-                Invoke-CheckForUpdates -ScriptPath $fixturePath | Out-Null
+            # Invoke-CheckForUpdates prints no result line; Complete-TpmManagerUpdate does, so the real result goes through it as menu 16 sends it.
+            $text = Assert-ScenarioOutput -ScenarioId 'read-only-update-failure-actionable' -Action {
+                $updateResult = Invoke-CheckForUpdates -ScriptPath $fixturePath
+                Complete-TpmManagerUpdate -Result $updateResult -Caller Menu -ScriptPath $fixturePath -TargetDisplay (Get-TpmTransactionField -Object $updateResult -Name 'TargetDisplay' -Default '') | Out-Null
             }
+            # Mutation: print nothing (or the long Summary) after the failed update -> the player gets no word, or reads implementation terms.
+            $text | Should -Match 'TeknoParrot Manager could not update this time\. Your current version is unchanged\.'
             $postFailureIsReadOnly = (Get-Item -LiteralPath $fixturePath -Force).IsReadOnly
             $postFailureIsReadOnly | Should -Be $initialIsReadOnly -Because "failed update cleanup must restore the original protection state"
             $postFailureIsReadOnly | Should -Be $true -Because "the read-only fixture must remain protected after the failed update"

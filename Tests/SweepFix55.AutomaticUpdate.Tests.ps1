@@ -41,6 +41,22 @@ BeforeAll {
     $script:AuHookText = (Get-AuTopLevelIf -ConditionText '$checkForUpdatesOnStartup -and -not $Unattended -and -not $isPostgresRecoveryResume').Replace('$PSScriptRoot', '$auScriptRoot').Replace('exit $startupUpdateExitCode', '$script:AuExitCode = $startupUpdateExitCode; continue')
     $script:AuMenuText = (Get-AuTopLevelIf -ConditionText '$mode -eq "CheckForUpdates"').Replace('$PSScriptRoot', '$auScriptRoot').Replace('exit $updateExitCode', '$script:AuExitCode = $updateExitCode; continue')
 
+    # The temporary-folder decision is one assignment above the hook's if-block (it is not inside the block the tests run). It runs here as
+    # written, with only the script folder replaced, so a wrong or inverted computation fails a test.
+    function Get-AuTopLevelAssignment {
+        param([string]$VariableText)
+        $found = @($script:AuAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq $VariableText }, $true))
+        if ($found.Count -ne 1) { throw ('Expected one assignment to {0}, found {1}.' -f $VariableText, $found.Count) }
+        return $found[0].Extent.Text
+    }
+    $script:AuTempGuardText = (Get-AuTopLevelAssignment -VariableText '$runningFromTemp').Replace('$PSScriptRoot', '$auScriptRoot')
+    function Get-AuRunningFromTemp {
+        param([string]$Root)
+        $auScriptRoot = $Root
+        . ([scriptblock]::Create($script:AuTempGuardText))
+        return $runningFromTemp
+    }
+
     # Runs one extracted block with the given variables. A "continue" in the block (as in the menu loop) ends the foreach.
     function Invoke-AuBlock {
         param([string]$Text, [hashtable]$Variables)
@@ -64,15 +80,20 @@ BeforeAll {
         return [pscustomobject]@{ TagName = $Tag; Name = $Tag; Body = 'Notes.'; AssetName = 'x.zip'; DownloadUrl = "https://github.com/Jumpstile/teknoparrot-manager/releases/download/$Tag/x.zip"; SizeBytes = 1; Digest = $Digest }
     }
 
-    # A ZIP that holds only TeknoParrot-Manager.ps1, as a single-script release does.
+    # A ZIP that holds TeknoParrot-Manager.ps1 and, when ExtraFiles is given (relative path -> text), those files too: a multi-file release.
     function New-AuZipBytes {
-        param([string]$ScriptText)
+        param([string]$ScriptText, [hashtable]$ExtraFiles = @{})
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         $folder = Join-Path ([System.IO.Path]::GetTempPath()) ('au-zip-' + [guid]::NewGuid().ToString('N'))
         $zipPath = $folder + '.zip'
         [void][System.IO.Directory]::CreateDirectory($folder)
         try {
             [System.IO.File]::WriteAllText((Join-Path $folder 'TeknoParrot-Manager.ps1'), $ScriptText, (New-Object System.Text.UTF8Encoding $false))
+            foreach ($extraName in $ExtraFiles.Keys) {
+                $extraPath = Join-Path $folder $extraName
+                [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($extraPath))
+                [System.IO.File]::WriteAllText($extraPath, [string]$ExtraFiles[$extraName], (New-Object System.Text.UTF8Encoding $false))
+            }
             [System.IO.Compression.ZipFile]::CreateFromDirectory($folder, $zipPath)
             return , ([System.IO.File]::ReadAllBytes($zipPath))
         } finally {
@@ -107,7 +128,7 @@ BeforeAll {
             }
             'Unknown' {
                 $rollbackFailed = [pscustomobject]@{ Attempted = $true; Completed = $false; Verified = $false; Items = @('manager-script'); EvidenceRoot = $null; FailedItems = @('manager-script'); Errors = @('not proven') }
-                New-TpmManagerUpdateTransactionResult -Outcome 'ACTION_REQUIRED' -ProductState 'UNKNOWN' -Summary 'The update needs attention because TeknoParrot Manager could not confirm that every file was put back.' -Backup $backup -Cleanup $cleanupDone -Rollback $rollbackFailed `
+                New-TpmManagerUpdateTransactionResult -Outcome 'ACTION_REQUIRED' -ProductState 'UNKNOWN' -Summary 'The update needs attention. TeknoParrot Manager could not confirm which of its files are active.' -Backup $backup -Cleanup $cleanupDone -Rollback $rollbackFailed `
                     -MutationStarted:$true -FinalAttempted:$false -FinalPassed:$false -ReasonCode 'UPDATE_ROLLBACK_UNVERIFIED' -TechnicalDetails $details
             }
         }
@@ -313,12 +334,19 @@ Describe 'Automatic self-update' {
             ($script:AuScreen -join "`n") | Should -Not -Match 'Restart TeknoParrot Manager'
         }
 
-        It 'stops with exit code 1 and the Summary, and never starts the new copy, when the files could not be proven' {
-            # Mutation: continue (or restart) when ProductState is UNKNOWN -> old code would run over files that may be mixed.
+        It 'stops with exit code 1, shows where the backup is and how to copy it back, and never starts the new copy, when the files could not be proven' {
+            # Mutation: continue (or restart) when ProductState is UNKNOWN -> old code would run over files that may be mixed; print only the Summary again -> a dead end with no folder and no next step.
             $code = Complete-TpmManagerUpdate -Result (New-AuInstallResult -Kind Unknown) -Caller Startup -ScriptPath $script:AuScript -TargetDisplay 'v1.0 RC9.6'
             $code | Should -Be 1
             Should -Invoke Start-TpmChildAndWait -Times 0 -Exactly
-            $script:AuScreen[0] | Should -Match 'could not confirm that every file was put back'
+            @($script:AuScreen) | Should -BeExactly @(
+                '  The update needs attention. TeknoParrot Manager could not confirm which of its files are active.'
+                '  Your backup is in the UpdateBackups folder:'
+                ('  ' + (Join-Path $script:AuRoot 'UpdateBackups'))
+                '  If TeknoParrot Manager does not start, copy the files from the newest'
+                '  UpdateBackups folder back over the program folder (same folder names),'
+                '  then start it again.'
+            )
         }
 
         It 'prints one plain line and carries on when nothing was installed (<Kind>, <Caller>)' -TestCases @(
@@ -428,6 +456,78 @@ Describe 'Automatic self-update' {
             $result.ReasonCode | Should -BeExactly 'UPDATE_DOWNLOAD_FAILED'
             Should -Invoke Invoke-TpmDownload -Times 1 -Exactly -ParameterFilter { $Quiet }
             @($script:AuScreen).Count | Should -Be 0
+        }
+    }
+
+    Context 'An update that was cut off earlier gives no warning after a later update finished and was checked' {
+        It 'keeps the old folder, and the restarted TeknoParrot Manager shows no "did not finish" notice' {
+            # Mutation: leave the superseded marker out of the install -> after "Restarting." the new TeknoParrot Manager says "Some files may be a mix of old and new versions"
+            # and points at the backup the update has just made; copying that backup back puts old files over the verified update.
+            Mock Write-TpmCompactExtractionProgress {}
+            $script:Unattended = $false
+            $oldMain = "# TeknoParrot Manager`n`$ScriptVersion = '1.0'`n`$ReleaseCandidateLabel = 'RC9.5'`n"
+            $newMain = "# TeknoParrot Manager`n`$ScriptVersion = '1.0'`n`$ReleaseCandidateLabel = 'RC9.6'`n"
+            [System.IO.File]::WriteAllText($script:AuScript, $oldMain, (New-Object System.Text.UTF8Encoding $false))
+            # What an update that was cut off leaves: its folder with a marker nobody holds open and a file it had moved aside.
+            $cutOff = Join-Path $script:AuRoot ('tpm-update-staging-' + [guid]::NewGuid().ToString('N'))
+            [void][System.IO.Directory]::CreateDirectory($cutOff)
+            [System.IO.File]::WriteAllText((Join-Path $cutOff '.tpm-update-running'), '')
+            [System.IO.File]::WriteAllText((Join-Path $cutOff 'moved-aside.txt'), 'the only copy')
+            [System.IO.Directory]::SetCreationTimeUtc($cutOff, [datetime]::UtcNow.AddMinutes(-10))
+
+            # With no update in between, the notice is shown (this keeps the check below honest).
+            Write-TpmInterruptedUpdateNotice -ProgramDir $script:AuRoot
+            ($script:AuScreen -join "`n") | Should -Match 'An earlier update of TeknoParrot Manager did not finish\.'
+            $script:AuScreen.Clear()
+
+            $script:AuZip = New-AuZipBytes -ScriptText $newMain -ExtraFiles @{ 'scripts/Module.psm1' = 'new module' }
+            $digest = 'sha256:' + (Get-FileHash -InputStream ([System.IO.MemoryStream]::new($script:AuZip)) -Algorithm SHA256).Hash
+            $release = New-AuRelease -Digest $digest
+            Mock Get-ManagerUpdateRelease { $release }.GetNewClosure()
+            Mock Invoke-TpmDownload { [System.IO.File]::WriteAllBytes($DestinationPath, $script:AuZip); return $true }
+            $code = Invoke-AuStartup -Root $script:AuRoot
+            $code | Should -Be 0
+            Should -Invoke Start-TpmChildAndWait -Times 1 -Exactly
+            [System.IO.File]::ReadAllText((Join-Path $script:AuRoot 'scripts\Module.psm1')) | Should -BeExactly 'new module'
+
+            # What the restarted TeknoParrot Manager does next: nothing to say. Nothing was deleted: the old folder keeps its file.
+            $script:AuScreen.Clear()
+            Write-TpmInterruptedUpdateNotice -ProgramDir $script:AuRoot
+            @($script:AuScreen).Count | Should -Be 0
+            [System.IO.File]::ReadAllText((Join-Path $cutOff 'moved-aside.txt')) | Should -BeExactly 'the only copy'
+            @(Get-ChildItem -LiteralPath $cutOff -Force | ForEach-Object { $_.Name } | Sort-Object) | Should -BeExactly @('.tpm-update-running', '.tpm-update-superseded', 'moved-aside.txt')
+        }
+    }
+
+    Context 'The startup check skips a copy that runs from the temporary folder (opened from inside a ZIP)' {
+        BeforeEach {
+            $script:AuOldTmp = $env:TMP
+            $script:AuOldTemp = $env:TEMP
+            $script:AuTempBase = Join-Path $TestDrive ('tmpguard-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+            $script:AuTempDir = Join-Path $script:AuTempBase 'A Long Temp Folder'
+            [void][System.IO.Directory]::CreateDirectory((Join-Path $script:AuTempDir 'Temp1_TeknoParrot-Manager.zip\TeknoParrot-Manager'))
+        }
+        AfterEach {
+            $env:TMP = $script:AuOldTmp
+            $env:TEMP = $script:AuOldTemp
+        }
+
+        It 'skips a copy inside the temporary folder, and not one in a folder that only starts with the same letters' {
+            # Mutation: invert the test, or compare without the trailing separator that GetTempPath() adds -> a ZIP-opened copy updates a throwaway folder on every start, or a real install in a look-alike folder never updates.
+            $env:TMP = $script:AuTempDir
+            $env:TEMP = $script:AuTempDir
+            (Get-AuRunningFromTemp -Root (Join-Path $script:AuTempDir 'Temp1_TeknoParrot-Manager.zip\TeknoParrot-Manager')) | Should -BeTrue
+            (Get-AuRunningFromTemp -Root (Join-Path $script:AuTempBase 'A Long Temp Folder 2\TeknoParrot Manager')) | Should -BeFalse
+            (Get-AuRunningFromTemp -Root (Join-Path $script:AuTempBase 'Programs\TeknoParrot Manager')) | Should -BeFalse
+        }
+
+        It 'still finds the copy when Windows spells the temporary folder in its short (8.3) form' {
+            # Mutation: compare with $env:TEMP as set (the short spelling) instead of GetTempPath() -> a ZIP-opened copy of a player with a long user name is taken for a real install.
+            $short = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($script:AuTempDir).ShortPath
+            if ($short -ieq $script:AuTempDir) { Set-ItResult -Skipped -Because 'this drive does not make short (8.3) names'; return }
+            $env:TMP = $short
+            $env:TEMP = $short
+            (Get-AuRunningFromTemp -Root (Join-Path $script:AuTempDir 'Temp1_TeknoParrot-Manager.zip\TeknoParrot-Manager')) | Should -BeTrue
         }
     }
 

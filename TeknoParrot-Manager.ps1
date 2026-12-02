@@ -37676,7 +37676,9 @@ function Get-ManagerUpdateLeftInPlace {
 }
 
 # Staging folders of updates that did not finish. A running update holds a marker file open inside its folder, so a folder whose
-# marker can be opened (or that has no marker and is more than a minute old) belongs to an update that was cut off.
+# marker can be opened (or that has no marker and is more than a minute old) belongs to an update that was cut off. A folder that
+# also holds .tpm-update-superseded was passed over by a later update that installed the whole release and checked it: no mix of
+# old and new files is left, so it gets no notice. Neither kind of folder is ever deleted.
 function Get-TpmInterruptedUpdateFolders {
     param([Parameter(Mandatory)][string]$ProgramDir)
     foreach ($folder in @(Get-ChildItem -LiteralPath $ProgramDir -Directory -Filter 'tpm-update-staging-*' -Force -ErrorAction SilentlyContinue)) {
@@ -37691,7 +37693,7 @@ function Get-TpmInterruptedUpdateFolders {
         } elseif ($folder.CreationTimeUtc -gt (Get-Date).ToUniversalTime().AddMinutes(-1)) {
             $running = $true
         }
-        if (-not $running) { $folder.FullName }
+        if (-not $running -and -not (Test-Path -LiteralPath (Join-Path $folder.FullName '.tpm-update-superseded') -PathType Leaf)) { $folder.FullName }
     }
 }
 
@@ -38135,7 +38137,7 @@ function Invoke-ManagerUpdateInstall {
                 $outcome = 'ACTION_REQUIRED'
                 $productState = 'UNKNOWN'
                 $reasonCode = 'UPDATE_ROLLBACK_UNVERIFIED'
-                $summary = 'The update needs attention because TeknoParrot Manager could not confirm that every file was put back. Your backup is in the UpdateBackups folder next to TeknoParrot Manager. Details shows the exact folder.'
+                $summary = 'The update needs attention. TeknoParrot Manager could not confirm which of its files are active.'
             }
         } elseif ($mutationStarted -and $backupInfo.Verified) {
             try {
@@ -38178,13 +38180,13 @@ function Invoke-ManagerUpdateInstall {
                 $outcome = 'ACTION_REQUIRED'
                 $productState = 'UNKNOWN'
                 $reasonCode = 'UPDATE_ROLLBACK_UNVERIFIED'
-                $summary = 'The update needs attention because TeknoParrot Manager could not verify which manager file is active.'
+                $summary = 'The update needs attention. TeknoParrot Manager could not confirm which of its files are active.'
             }
         } elseif ($mutationStarted) {
             $outcome = 'ACTION_REQUIRED'
             $productState = 'UNKNOWN'
             $reasonCode = 'UPDATE_POST_MUTATION_UNVERIFIED'
-            $summary = 'The update needs attention because TeknoParrot Manager could not verify which manager file is active.'
+            $summary = 'The update needs attention. TeknoParrot Manager could not confirm which of its files are active.'
         } else {
             $outcome = 'FAILED_BEFORE_MUTATION'
             $productState = 'UNCHANGED'
@@ -38227,6 +38229,20 @@ function Invoke-ManagerUpdateInstall {
             } else {
                 try { Remove-Item -LiteralPath $stagingDir -Recurse -Force -ErrorAction Stop } catch {
                     [void]$cleanupResidue.Add($stagingDir)
+                    [void]$cleanupErrors.Add([string]$_.Exception.Message)
+                }
+            }
+        }
+        # A verified install of the whole release leaves no mix of old and new files, so an update that was cut off earlier has nothing left to
+        # warn about. Its folder is kept (it can hold files that were moved aside); the marker only ends the "did not finish" notice. A
+        # rolled-back or single-script update proves nothing about what an earlier update left behind, so it marks nothing.
+        if ($outcome -eq 'SUCCEEDED' -and $multiFile) {
+            foreach ($cutOffFolder in @(Get-TpmInterruptedUpdateFolders -ProgramDir $programDir)) {
+                try {
+                    $supersededMarker = Join-Path $cutOffFolder '.tpm-update-superseded'
+                    Assert-TpmNoReparseWriteTarget -Path $supersededMarker -Operation 'manager update superseded marker'
+                    [System.IO.File]::WriteAllBytes($supersededMarker, [byte[]]@())
+                } catch {
                     [void]$cleanupErrors.Add([string]$_.Exception.Message)
                 }
             }
@@ -38426,7 +38442,13 @@ function Complete-TpmManagerUpdate {
         return (Restart-TpmAfterUpdate -ScriptPath $ScriptPath -FromVersion (Get-ManagerDisplayVersion))
     }
     if ($productState -eq 'UNKNOWN') {
+        # Stops here, so the player gets the way back: the backup of every replaced file sits in UpdateBackups next to the script.
         Write-Host ("  {0}" -f $Result.Summary) -ForegroundColor Yellow
+        Write-Host '  Your backup is in the UpdateBackups folder:' -ForegroundColor Cyan
+        Write-Host ("  {0}" -f (Join-Path (Split-Path -Parent $ScriptPath) 'UpdateBackups')) -ForegroundColor Cyan
+        Write-Host '  If TeknoParrot Manager does not start, copy the files from the newest' -ForegroundColor Cyan
+        Write-Host '  UpdateBackups folder back over the program folder (same folder names),' -ForegroundColor Cyan
+        Write-Host '  then start it again.' -ForegroundColor Cyan
         Write-Log "${label}: transaction outcome=$($Result.Outcome); reason=$reason"
         return 1
     }
