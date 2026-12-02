@@ -4699,7 +4699,7 @@
     again.
 
     TeknoParrot Manager never changes the postgres user's password. The
-    password choices (F, P and X) never delete, recreate or restore over a
+    password choices (F, X and C) never delete, recreate or restore over a
     database. Restoring a saved backup (mode 15) and Reinitialize ([I])
     do replace database content, but only after you confirm by typing YES.
     One more case needs no choice: if its own note says an earlier setup
@@ -4883,7 +4883,7 @@
 
   TeknoParrot Manager does not change the postgres password, edit
   pg_hba.conf or wipe existing PostgreSQL data on its own. The password
-  choices (F, P and X) never drop, recreate or restore over a database.
+  choices (F, X and C) never drop, recreate or restore over a database.
   Two choices that you confirm yourself do replace database content:
   restoring a saved backup (mode 15) drops and recreates the selected
   databases from that backup, and Reinitialize ([I]) replaces the data

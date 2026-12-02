@@ -69433,8 +69433,8 @@ if ($doGpuFix -eq "Y") {
         # The same result screen the menu uses: the counts (selected, changed, skipped, failed), the drive letter, and D for details.
         $autoGpuView = Get-TpmGpuFixResultView -Result $autoGpuResult
         $autoGpuView.Next = if ([int](Get-TpmTransactionField -Object $autoGpuResult -Name 'MissingDevice' -Default 0) -gt 0 -or [int](Get-TpmTransactionField -Object $autoGpuResult -Name 'MissingPath' -Default 0) -gt 0) {
-            (Get-TpmDriveSkipNext) + ' Then run GPU Compatibility Fix again from the main menu.'
-        } else { 'Run GPU Compatibility Fix again from the main menu if you want to retry.' }
+            (Get-TpmDriveSkipNext) + ' Then run 8) GPU fix setup again from the main menu.'
+        } else { 'Run 8) GPU fix setup again from the main menu if you want to retry.' }
         Write-TpmOutcome @autoGpuView
         if ([int](Get-TpmTransactionField -Object $autoGpuResult -Name 'MissingDevice' -Default 0) -gt 0) {
             [void]$onboardingFollowUp.Add('Drive not connected: the GPU fix skipped games on a drive that is not connected. ' + (Get-TpmDriveSkipNext))
