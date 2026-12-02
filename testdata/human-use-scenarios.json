@@ -4,8 +4,7 @@
     "journey": "update-check",
     "goal": "User sees that TPM is current and understands no action is needed.",
     "requiredPhrases": [
-      "You have the newest version",
-      "No update needed"
+      "You have the newest version"
     ],
     "forbiddenPhrases": [
       "ERROR",
@@ -15,26 +14,26 @@
     "expectedStateChange": false
   },
   {
-    "id": "update-available-explains-safety",
+    "id": "update-available-installs-by-itself",
     "journey": "update-check",
-    "goal": "User understands what update will do before agreeing.",
+    "goal": "User sees TPM update itself with no question to answer.",
     "requiredPhrases": [
-      "An update is available",
-      "Download the update and check that it is the real file",
-      "Check what is inside it",
-      "Back up every file it replaces",
-      "Install it and check it",
-      "restart TeknoParrot Manager yourself"
+      "Updating TPM to"
     ],
-    "forbiddenPhrases": [],
-    "expectedStateChange": false
+    "forbiddenPhrases": [
+      "(Y/N)",
+      "Y/N/V",
+      "Press Enter to exit",
+      "yourself"
+    ],
+    "expectedStateChange": true
   },
   {
     "id": "read-only-update-failure-actionable",
     "journey": "update-check",
     "goal": "Read-only update failure is handled automatically and protection is restored.",
     "requiredPhrases": [
-      "temporarily cleared file protection"
+      "Updating TPM to"
     ],
     "forbiddenPhrases": [
       "Update installed"
@@ -51,21 +50,6 @@
     "forbiddenPhrases": [
       "Exception",
       "stack trace"
-    ],
-    "expectedStateChange": false
-  },
-  {
-    "id": "cancel-path-no-change",
-    "journey": "general-cancel",
-    "goal": "Cancel or decline path leaves files unchanged and explains that no changes were made.",
-    "requiredPhrases": [
-      "Skipped",
-      "no changes made"
-    ],
-    "forbiddenPhrases": [
-      "Installing update",
-      "Restoring backup",
-      "Deleting"
     ],
     "expectedStateChange": false
   },

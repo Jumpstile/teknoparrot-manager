@@ -11337,7 +11337,7 @@ Describe "Invoke-CheckForUpdates" {
         }
     }
 
-    It "offers RC8 to an installation running RC7" {
+    It "starts the update of an installation running RC7 to RC8 without asking" {
         $originalVersion = $ScriptVersion
         $originalLabel = $ReleaseCandidateLabel
         $originalDisplay = $DisplayVersion
@@ -11348,15 +11348,15 @@ Describe "Invoke-CheckForUpdates" {
             Mock Get-ManagerUpdateRelease {
                 [pscustomobject]@{ TagName = 'v1.0-RC8'; Name = 'v1.0 RC8'; Body = 'Test notes.'; AssetName = 'x.zip'; DownloadUrl = 'https://github.com/Jumpstile/teknoparrot-manager/releases/download/v1.0-RC8/x.zip'; SizeBytes = 1; Digest = ('sha256:' + (Get-F35FixtureHash -Bytes ([Text.Encoding]::ASCII.GetBytes('download-not-reached')))) }
             }
-            Mock Read-Host { 'N' }
+            Mock Install-TpmManagerRelease { [pscustomobject]@{ Marker = 'install started' } }
 
             $path = Join-Path $TestDrive 'rc7-current.ps1'
             Set-Content -LiteralPath $path -Value ('$ScriptVersion = "1.0"' + "`n" + '$ReleaseCandidateLabel = "RC7"') -Encoding ascii
             Get-ManagerDisplayVersion | Should -Be 'v1.0 RC7'
             $result = Invoke-CheckForUpdates -ScriptPath $path
 
-            $result.ReasonCode | Should -Be 'UPDATE_DECLINED'
-            Should -Invoke Read-Host -Times 1
+            $result.Marker | Should -Be 'install started'
+            Should -Invoke Install-TpmManagerRelease -Times 1 -Exactly -ParameterFilter { $TargetDisplay -eq 'v1.0 RC8' }
         } finally {
             $ScriptVersion = $originalVersion
             $ReleaseCandidateLabel = $originalLabel
@@ -11376,20 +11376,6 @@ Describe "Invoke-CheckForUpdates" {
         (Test-TpmTransactionResult -Result $result) | Should -BeTrue
         $result.Outcome | Should -Be 'NO_OP'
         $result.Succeeded | Should -BeTrue
-    }
-
-    It "returns a verified NO_OP and makes no changes when the user declines the update" {
-        Mock Invoke-WebRequest { [pscustomobject]@{ Content = (New-CheckForUpdatesReleaseJson) } }
-        Mock Read-Host { "N" }
-
-        $path = Join-Path $TestDrive 'decline.ps1'
-        Set-Content -LiteralPath $path -Value '$ScriptVersion = "0.0.1"' -Encoding ascii
-        $originalContent = Get-Content -LiteralPath $path -Raw
-
-        $result = Invoke-CheckForUpdates -ScriptPath $path
-        (Test-TpmTransactionResult -Result $result) | Should -BeTrue
-        $result.Outcome | Should -Be 'NO_OP'
-        (Get-Content -LiteralPath $path -Raw) | Should -Be $originalContent
     }
 
     It "clears the target attribute only for the approved update transaction and restores it on failure" {
@@ -11430,26 +11416,6 @@ Describe "Invoke-CheckForUpdates" {
         } finally {
             Set-ItemProperty -LiteralPath $path -Name IsReadOnly -Value $false -ErrorAction SilentlyContinue
         }
-    }
-}
-
-Describe "Get-ManagerUpdateReleaseSummary" {
-    It "returns the first non-blank line, trimmed of heading/bullet markdown" {
-        Get-ManagerUpdateReleaseSummary -Body "## What's new`n`nFixes a startup crash." | Should -Be "What's new"
-    }
-    It "strips a leading bullet marker" {
-        Get-ManagerUpdateReleaseSummary -Body "- Fixes a startup crash." | Should -Be "Fixes a startup crash."
-    }
-    It "truncates a long first line to 150 chars plus an ellipsis" {
-        $long = "X" * 200
-        $summary = Get-ManagerUpdateReleaseSummary -Body $long
-        $summary.Length | Should -Be 153
-        $summary | Should -Match '\.\.\.$'
-    }
-    It "returns null for an empty or whitespace-only body" {
-        Get-ManagerUpdateReleaseSummary -Body "" | Should -BeNullOrEmpty
-        Get-ManagerUpdateReleaseSummary -Body "   " | Should -BeNullOrEmpty
-        Get-ManagerUpdateReleaseSummary -Body $null | Should -BeNullOrEmpty
     }
 }
 
@@ -11999,7 +11965,7 @@ $ReleaseCandidateLabel = "RC7"
 }
 
 Describe "Invoke-StartupUpdateCheck" {
-    It "offers final v1.0 to an installation running RC8" {
+    It "starts the update of final v1.0 for an installation running RC8 without asking" {
         $originalVersion = $ScriptVersion
         $originalLabel = $ReleaseCandidateLabel
         $originalDisplay = $DisplayVersion
@@ -12010,15 +11976,15 @@ Describe "Invoke-StartupUpdateCheck" {
             Mock Get-ManagerUpdateRelease {
                 [pscustomobject]@{ TagName = 'v1.0'; Name = 'v1.0'; Body = 'Final release.'; AssetName = 'x.zip'; DownloadUrl = 'https://github.com/Jumpstile/teknoparrot-manager/releases/download/v1.0/x.zip'; Digest = ('sha256:' + (Get-F35FixtureHash -Bytes ([Text.Encoding]::ASCII.GetBytes('download-not-reached')))) }
             }
-            Mock Read-Host { 'N' }
+            Mock Install-TpmManagerRelease { [pscustomobject]@{ Marker = 'install started' } }
 
             $path = Join-Path $TestDrive 'rc8-startup.ps1'
             Set-Content -LiteralPath $path -Value ('$ScriptVersion = "1.0"' + "`n" + '$ReleaseCandidateLabel = "RC8"') -Encoding ascii
             Get-ManagerDisplayVersion | Should -Be 'v1.0 RC8'
             $result = Invoke-StartupUpdateCheck -ScriptPath $path
 
-            $result.ReasonCode | Should -Be 'UPDATE_REMIND_LATER'
-            Should -Invoke Read-Host -Times 1
+            $result.Marker | Should -Be 'install started'
+            Should -Invoke Install-TpmManagerRelease -Times 1 -Exactly -ParameterFilter { $TargetDisplay -eq 'v1.0' }
         } finally {
             $ScriptVersion = $originalVersion
             $ReleaseCandidateLabel = $originalLabel
@@ -12050,47 +12016,10 @@ Describe "Invoke-StartupUpdateCheck" {
         $result.Outcome | Should -Be 'FAILED_BEFORE_MUTATION'
     }
 
-    It "returns a verified NO_OP and makes no changes when the user chooses N (remind me later)" {
-        Mock Get-ManagerUpdateRelease {
-            [pscustomobject]@{ TagName = 'v0.99.99'; Name = 'v0.99.99'; Body = 'Notes.'; AssetName = 'x.zip'; DownloadUrl = 'https://github.com/Jumpstile/teknoparrot-manager/releases/download/v0.99.99/x.zip'; Digest = ('sha256:' + (Get-F35FixtureHash -Bytes ([Text.Encoding]::ASCII.GetBytes('download-not-reached')))) }
-        }
-        Mock Read-Host { "N" }
-
-        $path = Join-Path $TestDrive 'startup-decline.ps1'
-        Set-Content -LiteralPath $path -Value '$ScriptVersion = "0.0.1"' -Encoding ascii
-        $originalContent = Get-Content -LiteralPath $path -Raw
-
-        $result = Invoke-StartupUpdateCheck -ScriptPath $path
-        (Test-TpmTransactionResult -Result $result) | Should -BeTrue
-        $result.Outcome | Should -Be 'NO_OP'
-        (Get-Content -LiteralPath $path -Raw) | Should -Be $originalContent
-    }
-
-    It "shows release notes on V and then still lets the user decline with N" {
-        Mock Get-ManagerUpdateRelease {
-            [pscustomobject]@{ TagName = 'v0.99.99'; Name = 'v0.99.99'; Body = 'Detailed notes here.'; AssetName = 'x.zip'; DownloadUrl = 'https://github.com/Jumpstile/teknoparrot-manager/releases/download/v0.99.99/x.zip'; Digest = ('sha256:' + (Get-F35FixtureHash -Bytes ([Text.Encoding]::ASCII.GetBytes('download-not-reached')))) }
-        }
-        $script:readHostCallCount = 0
-        Mock Read-Host {
-            $script:readHostCallCount++
-            if ($script:readHostCallCount -eq 1) { return "V" }
-            return "N"
-        }
-
-        $path = Join-Path $TestDrive 'startup-view-notes.ps1'
-        Set-Content -LiteralPath $path -Value '$ScriptVersion = "0.0.1"' -Encoding ascii
-
-        $result = Invoke-StartupUpdateCheck -ScriptPath $path
-        (Test-TpmTransactionResult -Result $result) | Should -BeTrue
-        $result.Outcome | Should -Be 'NO_OP'
-        Should -Invoke Read-Host -Times 2
-    }
-
     It "automatically clears and restores the target read-only attribute on startup failure" {
         Mock Get-ManagerUpdateRelease {
             [pscustomobject]@{ TagName = 'v0.99.99'; Name = 'v0.99.99'; Body = 'Notes.'; AssetName = 'x.zip'; DownloadUrl = 'https://github.com/Jumpstile/teknoparrot-manager/releases/download/v0.99.99/x.zip'; Digest = ('sha256:' + (Get-F35FixtureHash -Bytes ([Text.Encoding]::ASCII.GetBytes('download-not-reached')))) }
         }
-        Mock Read-Host { "Y" }
         Mock Invoke-TpmDownload { $false }
 
         $root = Join-Path $TestDrive ("startup-readonly-" + [guid]::NewGuid().ToString('N'))
