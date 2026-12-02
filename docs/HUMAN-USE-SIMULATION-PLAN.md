@@ -76,8 +76,8 @@ Human-use simulation should catch issues like:
 ### Update check
 
 - Already-current state is calm and clear.
-- Update-available state explains backup, download, validation, install, and restart.
-- Decline/remind-later path is clear.
+- Update-available state says it is updating, then restarts TPM by itself (nothing is asked).
+- A failed update says plainly that the current version is unchanged.
 - Read-only failure explains exact recovery steps.
 
 ### Crosshair setup

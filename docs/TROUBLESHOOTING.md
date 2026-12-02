@@ -823,6 +823,10 @@ Check these things first:
 - Startup files are present. Some games need them from your own collection: firmware for the arcade games that run on PlayStation 3 style hardware (RPCS3), four files for Chihiro games, or firmware for PCSX2x6 games. If one is missing, the Action Required list names the games that will not start and the next step. Put the matching file in your game collection and run TeknoParrot Manager again. It never downloads these files.
 - AutoSync said a game was not updated. It could not save the extra files in the old folder (saves, settings, ReShade files), or no Backups folder is set up. Nothing was changed for that game. Fix the Backups folder or free some space, then run AutoSync again.
 - Check for Updates cannot install in place (you run a build before RC8.1, such as RC8 or RC7). Install the newest release by hand once: download its ZIP from the Releases page and extract all of its files over your TeknoParrot Manager folder. RC8.1 and later can update themselves.
+- TeknoParrot Manager said `TPM cannot update itself here because its folder is read-only`. TeknoParrot Manager is in a folder you cannot write to (for example under Program Files). Move the whole TeknoParrot Manager folder to a folder you can write to, then start it from there.
+- TeknoParrot Manager said `Another TPM window is updating right now`. Wait a minute and try again, or close the other TeknoParrot Manager window.
+- TeknoParrot Manager said `TPM could not update this time. Your current version is unchanged.` Nothing was replaced. Try again later. The log says why.
+- TeknoParrot Manager updated itself but the new version will not start. Your old files are in the `UpdateBackups` folder next to TeknoParrot Manager. Copy the files from the newest folder there back over the program folder (same folder names), then start TeknoParrot Manager again.
 
 Then read that game's official compatibility information and TeknoParrot Manager's Game Notes documentation. Do this before you try any game-specific fix.
 

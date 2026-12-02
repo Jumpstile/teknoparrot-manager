@@ -421,7 +421,7 @@ Describe 'A failed migration safety backup does not stop every later start' {
 }
 
 Describe 'A startup update that was rolled back says so' {
-    It 'tells the user the update did not install and the old version is still in place' {
+    It 'tells the user the update did not install and the current version is unchanged' {
         # Mutation: leave ROLLED_BACK_VERIFIED out of the message branch -> nothing is printed and the update looks pending.
         $text = (Get-DsTopLevelIf -ConditionText '$checkForUpdatesOnStartup -and -not $Unattended -and -not $isPostgresRecoveryResume').Replace('$PSScriptRoot', '$dsScriptRoot')
         $script:DsShown = New-Object System.Collections.Generic.List[string]
@@ -430,12 +430,12 @@ Describe 'A startup update that was rolled back says so' {
         Mock Invoke-StartupUpdateCheck { [pscustomobject]@{ Outcome = 'ROLLED_BACK_VERIFIED'; Summary = 'The update was not installed.'; ReasonCode = 'UPDATE_ROLLED_BACK' } }
         Mock Test-TpmTransactionResult { $true }
         $null = Invoke-DsBlock -Text $text -Variables @{ checkForUpdatesOnStartup = $true; Unattended = $false; isPostgresRecoveryResume = $false; tpmPrintedAfterSavedSettings = $false; dsScriptRoot = $TestDrive } -Outputs @()
-        ($script:DsShown -join "`n") | Should -Match 'The update did not install'
-        ($script:DsShown -join "`n") | Should -Match 'old version of TeknoParrot Manager is still in place'
+        ($script:DsShown -join "`n") | Should -Match 'TPM could not update this time'
+        ($script:DsShown -join "`n") | Should -Match 'Your current version is unchanged'
     }
 }
 
-Describe 'The startup update check comes first and its choices are labeled one by one' {
+Describe 'The startup update check comes first' {
     It 'runs before the saved-settings question, so the update screen is not hidden behind it' {
         # Mutation: move the startup update check back below the saved-settings question -> the user answers "use saved settings?" before ever hearing about an update.
         $updateIf = @($script:DsAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -ceq '$checkForUpdatesOnStartup -and -not $Unattended -and -not $isPostgresRecoveryResume' }, $true))
@@ -443,25 +443,6 @@ Describe 'The startup update check comes first and its choices are labeled one b
         $updateIf.Count | Should -Be 1
         $savedAsk.Count | Should -BeGreaterThan 0
         $updateIf[0].Extent.StartOffset | Should -BeLessThan $savedAsk[0].Extent.StartOffset
-    }
-
-    It 'says what Y, N and V each do, and does not tell the user to open Check for Updates' {
-        # Mutation: restore the single "Update now, remind me later, or view release notes?" line -> the choices are not explained and the screen conflicts with itself.
-        $script:DsShown = New-Object System.Collections.Generic.List[string]
-        Mock Write-Host { param($Object) [void]$script:DsShown.Add([string]$Object) }
-        Mock Write-Log {}
-        Mock Get-ManagerUpdateRelease { [pscustomobject]@{ TagName = 'v99.0'; Name = 'v99.0'; Body = 'Notes.'; AssetName = 'x.zip'; DownloadUrl = 'https://example.invalid/x.zip'; Digest = '' } }
-        Mock Read-Host { 'N' }
-        $ScriptVersion = '0.0.1'
-        $ReleaseCandidateLabel = ''
-        $path = Join-Path $TestDrive 'startup-labels.ps1'
-        Write-DsText -Path $path -Text '$ScriptVersion = "0.0.1"'
-        $null = Invoke-StartupUpdateCheck -ScriptPath $path
-        $shown = $script:DsShown -join "`n"
-        $shown | Should -Match 'Y = Update now'
-        $shown | Should -Match 'N = Remind me later'
-        $shown | Should -Match 'V = View release notes'
-        $shown | Should -Not -Match 'Check for Updates'
     }
 }
 

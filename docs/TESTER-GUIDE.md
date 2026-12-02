@@ -176,7 +176,7 @@ Tests 9 to 28 try the rest of the program. Do the ones that fit your games and y
 
 1. At the main menu, type 16 and press Enter (Check for Updates).
 2. Wait for the answer.
-3. You passed if it tells you in plain words that you have the newest version (or that a newer one is ready), and it never installs anything without asking you first. There may be no newer version yet. That is fine. (Test 29 tries a real update.)
+3. You passed if it tells you in plain words that you have the newest version, or that it is updating to a newer one. It never asks you a question. If it updates, it shows a progress bar and then starts the new version by itself in the same window. There may be no newer version yet. That is fine. (Test 29 tries a real update.)
 
 ### Test 20: Run AutoSync a second time
 
@@ -248,8 +248,8 @@ These tests try the fixes made in RC8.2.
 
 1. Do this only if you use RC8.1, RC8.2, RC8.3, RC8.4, RC9, RC9.1, RC9.2, RC9.3 or RC9.4. Do not delete anything first.
 2. In your old version, at the main menu, type 16 and press Enter (Check for Updates).
-3. It should tell you a newer version is ready. It must ASK before it installs. Say yes.
-4. Wait until it says it is done. Close the program and start it again yourself.
+3. Your old version tells you a newer version is ready. It must ASK before it installs. Say yes. (Only a version that already updates by itself does not ask.)
+4. Wait until it says it is done. Your old version asks you to close the program and start it again yourself. A version that updates by itself starts the new version in the same window instead.
 5. You passed if the title at the top now says v1.0 RC9.5, and your games and settings are all still there. Write down any message that did not make sense.
 
 ### Test 30: Preview before setting up controls
@@ -518,11 +518,11 @@ These tests try the new parts of RC9. Do them first if you are short on time.
 4. Read the list. It should say what it found, what is already in place, what is missing (by file name) and the folders it searched. Press Y once.
 5. You passed if one Y installed everything it found, and the result names what was installed, already matching, missing or invalid. It failed if it asked you to approve each game or each file one by one.
 
-### Test 65: Update screen at start (one Y)
+### Test 65: Update at start (nothing to answer)
 
-1. Do this only on a PC that still runs an older version while RC9.5 is on the release page. Skip this test if not.
-2. Start TPM. You passed if the Update Available screen shows before the "use saved settings?" question, with the choices Y = Update now, N = Remind me later and V = View release notes.
-3. Press V, read the notes, then choose again. Press Y. You passed if the update starts right away and it does not ask a second Y/N question.
+1. Do this only on a PC that runs a version that updates by itself, while a newer release is on the release page. Skip this test if not.
+2. Start TPM. You passed if it says `Updating TPM to` and the new version before the "use saved settings?" question, shows a progress bar, says `TPM updated to` and the new version, and starts the new version in the same window.
+3. You also passed if it never asked a Y/N question and you did not start TPM again yourself.
 
 ### Test 66: A game with two versions, or two profiles
 
