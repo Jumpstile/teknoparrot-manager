@@ -35319,6 +35319,7 @@ function Get-TpmBepInExSkipWords {
         'ROLLBACK_FAILED' = @('A failed update could not be undone safely', 'Failed updates could not be undone safely')
         'MUTATION_BOUNDARY_FAILED' = @('The game folder changed while BepInEx was being added', 'The game folders changed while BepInEx was being added')
         'SOURCE_COLLECTION' = @('This game is inside your source folder, so TeknoParrot Manager left it alone', 'These games are inside your source folder, so TeknoParrot Manager left them alone')
+        'PATH_TOO_LONG' = @('This game is in a folder path longer than 259 characters, so TeknoParrot Manager left it alone', 'These games are in folder paths longer than 259 characters, so TeknoParrot Manager left them alone')
     }
     if ($words.ContainsKey($Code)) { return $words[$Code] }
     return @('This game could not be finished', 'These games could not be finished')
@@ -35497,6 +35498,7 @@ function Get-TpmBepInExFailureView {
     elseif ($pathIssue) { $next = 'Press H to fix the saved game paths, then press R to try again.' }
     elseif ($driveIssue) { $next = 'Plug in the drive for the game, then press R to try again. Or choose 14 (Library health check) in the main menu to repair these games.' }
     elseif ($counts.ContainsKey('SOURCE_COLLECTION')) { $next = 'Move the game out of your source folder, or fix the game folder in its profile. Then run BepInEx setup again.' }
+    elseif ($counts.ContainsKey('PATH_TOO_LONG')) { $next = 'Move the game to a shorter folder, then run BepInEx setup again.' }
     $view = @{
         Title = 'BepInEx could not finish for every game.'
         Status = $(if ($rollbackIssue -or $failed -gt 0 -or $errors -gt 0) { 'Problem' } else { 'Attention' })
@@ -36807,6 +36809,8 @@ function Invoke-BepInExUpdateCheckLegacy {
             $stagingDir = New-TpmStagingDirectory -Label 'BepInEx'
             Expand-ZipFileSafe -ZipPath $zipPathForGame -DestDir $stagingDir -GameName $o.Label
             $relativeFiles = @(Get-BepInExStagedFiles -StagingDir $stagingDir -DestDir $o.ExeDir)
+            # A path over 259 characters is refused in plain words before the safety copy or any game file is written (Windows PowerShell 5.1 with long paths off cannot undo a half-finished install there). The safety copy sits 56 characters deeper than the game files: BepInEx_Backup_<32 hex>\payload\.
+            Assert-TpmWritePathsShortEnough -Paths @($relativeFiles | ForEach-Object { Join-Path $o.ExeDir $_; Join-Path $o.ExeDir ('BepInEx_Backup_' + ('0' * 32) + '\payload\' + $_) })
             $boundaryCheck = Test-TpmGameMutationPath -GamePath $o.GamePath -RequireLeaf -ProtectedRoots $ProtectedRoots
             if (-not $boundaryCheck.Valid -or [string]$boundaryCheck.ResolvedPath -ine [string]$o.GamePath -or [string]$boundaryCheck.GameDirectory -ine [string]$o.ExeDir) { throw 'BepInEx mutation-boundary path identity changed before backup.' }
             if (-not (Test-BepInExGameRootSafe -GameRoot $o.ExeDir -ApprovedRoot $ApprovedGamesRoot) -or -not (Test-BepInExExistingTreeSafe -GameRoot $o.ExeDir)) { throw 'BepInEx root changed before backup.' }
@@ -36933,6 +36937,24 @@ function Invoke-BepInExUpdateCheckLegacy {
                     })
                     Write-Host ("    Unchanged {0} -- the game path changed or became unavailable; nothing was changed" -f $o.Label) -ForegroundColor Yellow
                     Write-Log "BepInEx: mutation-boundary verification failed for $($o.Code); detail=$failureMessage"
+                } elseif ([string]$_.Exception.Data['TpmNoChange'] -ceq 'PATH_TOO_LONG') {
+                    [void]$skippedItems.Add($o.Code)
+                    if (-not $pathReasonCounts.ContainsKey('PATH_TOO_LONG')) { $pathReasonCounts['PATH_TOO_LONG'] = 0 }
+                    $pathReasonCounts['PATH_TOO_LONG']++
+                    [void]$failureRecords.Add([pscustomobject]@{
+                        Game = $o.Code
+                        GameLabel = $o.Label
+                        GameRoot = $o.ExeDir
+                        StagingPath = $null
+                        BackupPath = $null
+                        Operation = 'path length check'
+                        ReasonKey = 'PATH_TOO_LONG'
+                        Exception = $failureMessage
+                        EvidencePreserved = $false
+                        NextAction = 'Move the game to a shorter folder, then run BepInEx setup again.'
+                    })
+                    Write-Host ("    Unchanged {0} -- the game folder path is longer than 259 characters; nothing was changed" -f $o.Label) -ForegroundColor Yellow
+                    Write-Log "BepInEx: refused $($o.Code) before any change; the game folder path is too long; detail=$failureMessage"
                 } else {
                     [void]$failedItems.Add($o.Code)
                     [void]$failureRecords.Add([pscustomobject]@{
