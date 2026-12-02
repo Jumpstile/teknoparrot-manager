@@ -39,6 +39,8 @@ Describe 'Every TeknoParrot profile resolves to a decision' {
         $elf = @($newFacts.Profiles | Where-Object { $_.EmulatorType -eq 'ElfLdr2' })
         $elf.Count | Should -Be 15
         foreach ($profile in $elf) { (Get-TpmCatalogDecision -Code $profile.Code -EmulatorType $profile.EmulatorType -Index $script:driftIndex).Source | Should -Not -Be 'GenericDefault' }
+        # Dr. Micro (TeknoParrot 1.0.0.2348) has its own emulator type and is a recorded exclusion, not the generic default.
+        (Get-TpmCatalogDecision -Code 'drmicro' -EmulatorType 'TeknoDrMicro' -Index $script:driftIndex).Source | Should -Not -Be 'GenericDefault'
     }
 }
 

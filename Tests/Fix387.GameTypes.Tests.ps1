@@ -167,6 +167,21 @@ Describe 'Game types in the Library health check (issues 387 and 389)' {
         @(Get-TpmGameTypeRows -Report $report | Where-Object { $_.Area -eq 'Game types' })[0].Text | Should -Be 'OK'
     }
 
+    It 'knows the TeknoDrMicro game type: no complaint with its folder, a plain "update TeknoParrot" first line without it' {
+        $fixture = New-F387GRoot
+        Add-F387GProfile -Fixture $fixture -Code 'drmicro' -Type 'TeknoDrMicro' -Exe 'drmicro.zip'
+        $report = Get-F387GReport -Fixture $fixture
+        @($report.Unknown).Count | Should -Be 0
+        @($report.EmulatorMissing).Count | Should -Be 1
+        $report.EmulatorMissing[0].Type | Should -Be 'TeknoDrMicro'
+        $text = (@(Get-TpmGameTypeRows -Report $report | Where-Object { $_.Area -eq 'Game types' })[0].Text)
+        $text | Should -Match 'TeknoParrot needs an update for 1 game: update TeknoParrot, then run the health check again'
+        New-Item -ItemType Directory -Path (Join-Path $fixture.Root 'TeknoDrMicro') -Force | Out-Null
+        $report = Get-F387GReport -Fixture $fixture
+        @($report.EmulatorMissing).Count | Should -Be 0
+        @(Get-TpmGameTypeRows -Report $report | Where-Object { $_.Area -eq 'Game types' })[0].Text | Should -Be 'OK'
+    }
+
     It 'gives TeknoChi the same Chihiro prerequisite as the older Chihiro games: a real install has a cxbxr folder, no TeknoChi folder and no Chihiro BIOS files' {
         $fixture = New-F387GRoot
         New-Item -ItemType Directory -Path (Join-Path $fixture.Root 'cxbxr') -Force | Out-Null

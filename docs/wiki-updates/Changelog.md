@@ -11,6 +11,12 @@ The previous published release was v1.0 RC9.4: https://github.com/Jumpstile/tekn
 
 ## v1.0 RC9.5 (changes since RC9.4)
 
+- Dr. Micro (new in TeknoParrot 1.0.0.2348) is recognized. If your
+  TeknoParrot has the game but not its emulator, Library health check now
+  tells you to update TeknoParrot instead of saying it does not know the
+  game type.
+- The controller layout text no longer says the emulator's own volume keys
+  use the stick clicks.
 - Guides corrected: a ReShade file you supply yourself only gives a
   warning if its signature is missing, the subFolderMap override is
   listed, and unattended mode is described as the Health Check only.

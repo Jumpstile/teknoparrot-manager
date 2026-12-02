@@ -44514,6 +44514,7 @@ $EmulatorBiosRequirements = @{
     'TeknoZeus'    = @{ EmulatorFolders = @('TeknoZeus') }
     # NewEmulator: a newer TeknoParrot module with its own folder. Game profiles for it but no folder means the player's TeknoParrot is out of date.
     'TeknoZR107'   = @{ EmulatorFolders = @('TeknoZR107'); NewEmulator = $true }
+    'TeknoDrMicro' = @{ EmulatorFolders = @('TeknoDrMicro'); NewEmulator = $true }
 }
 
 # The table above, or an empty table when a caller (a test) has not defined it. A row with SameAs is replaced by a copy of the row it names.
@@ -47152,7 +47153,7 @@ function Get-TpmBaselineSummaryLines {
     $empty = @((Get-TpmBaselineSlots).Keys | Where-Object { $Baseline.Slots.Contains($_) -and [string]::IsNullOrEmpty([string]$Baseline.Slots[$_]) } | ForEach-Object { (Get-TpmBaselineSlots)[$_] })
     if ($empty.Count -gt 0) { [void]$lines.Add('Left empty on purpose: ' + ($empty -join ', ') + '. A stick click should not open a test menu.') }
     if ([string]$Baseline.Slots['P1Button7'] -eq 'L3') { [void]$lines.Add('Button 7 and Button 8 use the left and right stick clicks (L3 and R3). In a game that has Button 7 or 8, TPM leaves its Volume Up and Volume Down for you to set.') }
-    else { [void]$lines.Add('Volume up and down use the left and right stick clicks, unless a game already uses them.') }
+    else { [void]$lines.Add('Volume up and down use the left and right stick clicks when the game lists them as its own buttons. Emulator volume keys stay as they are.') }
     return @($lines)
 }
 
