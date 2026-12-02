@@ -2746,7 +2746,10 @@
   installed or changed."
 
   B cancels. You will see "ReShade setup canceled. No files were
-  changed."
+  changed." If setup downloaded a newer ReShade first (you chose Y at
+  "ReShade update available"), you will see "ReShade setup canceled.
+  Your games were not changed. The newer ReShade stays saved in
+  TeknoParrot Manager's own folder." instead.
 
   L shows the full list again. R reopens the preview window. D shows
   details about the list, the DLL signature, and each look.
