@@ -67118,7 +67118,7 @@ if ($mode -eq "AutoSync") {
     Write-Host "--------------------------------------------" -ForegroundColor Cyan
     Write-Host " AutoSync: Extracting Games" -ForegroundColor Cyan
     Write-Host "--------------------------------------------" -ForegroundColor Cyan
-    Write-TpmText -Text 'New games are extracted. A game that already has a folder is not shown in the list, even if its ZIP changed. To replace a game with its changed ZIP, open Restore backup in the main menu and choose 5 (Rebuild one game from its ZIP).' -Color DarkCyan -Indent 1
+    Write-TpmText -Text 'New games are extracted. A game that already has a folder is not shown in the game list, even if its ZIP changed. To replace a game with its changed ZIP, open Restore backup in the main menu and choose 5 (Rebuild one game from its ZIP).' -Color DarkCyan -Indent 1
     Write-Host " Local games are never deleted automatically." -ForegroundColor DarkCyan
     if ($retroBat) { Write-Host " RetroBat mode: folders extracted as GameName.teknoparrot" -ForegroundColor Cyan }
     Write-Host ""
