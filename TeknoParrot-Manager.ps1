@@ -19483,7 +19483,7 @@ function Invoke-ReShadeSetupLegacy {
         if ($dllChecks[0].Version) { $bVer = $dllChecks[0].Version }
     }
     # A newer ReShade that was just downloaded stays in TeknoParrot Manager's own folder, so a cancel after that must not say that no file was changed.
-    $noChangeText = if ($updateResult.Updated) { 'Your games were not changed. The newer ReShade stays saved in TeknoParrot Manager''s own folder.' } else { 'No files were changed.' }
+    $noChangeText = if ($updateResult.Updated) { 'Your games were not changed. The newer ReShade stays saved in TeknoParrot Manager''s own folder.' } else { 'No game files were changed.' }
 
     Enter-TpmReShadeInteractiveProgressHold
 
