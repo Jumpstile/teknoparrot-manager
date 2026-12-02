@@ -18,7 +18,7 @@
     "journey": "update-check",
     "goal": "User sees TPM update itself with no question to answer.",
     "requiredPhrases": [
-      "Updating TPM to"
+      "Updating TeknoParrot Manager to"
     ],
     "forbiddenPhrases": [
       "(Y/N)",
@@ -33,7 +33,7 @@
     "journey": "update-check",
     "goal": "Read-only update failure is handled automatically and protection is restored.",
     "requiredPhrases": [
-      "Updating TPM to"
+      "Updating TeknoParrot Manager to"
     ],
     "forbiddenPhrases": [
       "Update installed"

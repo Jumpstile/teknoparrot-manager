@@ -430,7 +430,7 @@ Describe 'A startup update that was rolled back says so' {
         Mock Invoke-StartupUpdateCheck { [pscustomobject]@{ Outcome = 'ROLLED_BACK_VERIFIED'; Summary = 'The update was not installed.'; ReasonCode = 'UPDATE_ROLLED_BACK' } }
         Mock Test-TpmTransactionResult { $true }
         $null = Invoke-DsBlock -Text $text -Variables @{ checkForUpdatesOnStartup = $true; Unattended = $false; isPostgresRecoveryResume = $false; tpmPrintedAfterSavedSettings = $false; dsScriptRoot = $TestDrive } -Outputs @()
-        ($script:DsShown -join "`n") | Should -Match 'TPM could not update this time'
+        ($script:DsShown -join "`n") | Should -Match 'TeknoParrot Manager could not update this time'
         ($script:DsShown -join "`n") | Should -Match 'Your current version is unchanged'
     }
 }

@@ -170,7 +170,7 @@ Describe 'Automatic self-update' {
     }
 
     Context 'The startup update check installs a newer release by itself' {
-        It 'asks no question, runs the install once and shows "Updating TPM to"' {
+        It 'asks no question, runs the install once and shows "Updating TeknoParrot Manager to"' {
             # Mutation: put the Y/N/V loop (Read-TpmChoice) or the Y/N question (Read-TpmYesNo) back before the install -> the startup waits for an answer.
             Mock Get-ManagerUpdateRelease { New-AuRelease }
             Mock Invoke-ManagerUpdateInstall { New-AuInstallResult -Kind Installed }
@@ -178,8 +178,8 @@ Describe 'Automatic self-update' {
             Should -Invoke Read-TpmChoice -Times 0 -Exactly
             Should -Invoke Read-TpmYesNo -Times 0 -Exactly
             Should -Invoke Invoke-ManagerUpdateInstall -Times 1 -Exactly
-            $script:AuScreen | Should -Contain '  Updating TPM to v1.0 RC9.6...'
-            $script:AuScreen | Should -Contain '  TPM updated to v1.0 RC9.6. Restarting.'
+            $script:AuScreen | Should -Contain '  Updating TeknoParrot Manager to v1.0 RC9.6...'
+            $script:AuScreen | Should -Contain '  TeknoParrot Manager updated to v1.0 RC9.6. Restarting.'
         }
 
         It 'shows nothing when GitHub cannot be reached and logs the reason' {
@@ -264,7 +264,7 @@ Describe 'Automatic self-update' {
             # Mutation: bring back the long yellow "Could not check for updates (GitHub was unreachable ...)" line, or print the Summary as well.
             Mock Get-ManagerUpdateRelease { $null }
             $null = Invoke-AuMenu -Root $script:AuRoot
-            @(Get-AuMenuResultLines) | Should -BeExactly @('  TPM could not check for updates right now. Your current version is unchanged.')
+            @(Get-AuMenuResultLines) | Should -BeExactly @('  TeknoParrot Manager could not check for updates right now. Your current version is unchanged.')
         }
     }
 
@@ -280,7 +280,7 @@ Describe 'Automatic self-update' {
             $script:AuChild.Arguments | Should -BeExactly ('-NoProfile -ExecutionPolicy Bypass -File "{0}"' -f $script:AuScript)
             # Nothing is asked and nothing waits for Enter on the way to the restart.
             Should -Invoke Read-HostSafe -Times 0 -Exactly
-            $script:AuScreen | Should -Contain '  TPM updated to v1.0 RC9.6. Restarting.'
+            $script:AuScreen | Should -Contain '  TeknoParrot Manager updated to v1.0 RC9.6. Restarting.'
         }
 
         It 'passes -DryRun on, and only that' {
@@ -295,7 +295,7 @@ Describe 'Automatic self-update' {
             Mock Start-TpmChildAndWait { throw 'cannot start' }
             $code = Complete-TpmManagerUpdate -Result (New-AuInstallResult -Kind Installed) -Caller Startup -ScriptPath $script:AuScript -TargetDisplay 'v1.0 RC9.6'
             $code | Should -Be 0
-            $script:AuScreen | Should -Contain '  TPM updated. Please start TPM again.'
+            $script:AuScreen | Should -Contain '  TeknoParrot Manager updated. Please start it again.'
             $env:TPM_UPDATED_FROM | Should -BeNullOrEmpty
         }
 
@@ -309,7 +309,7 @@ Describe 'Automatic self-update' {
             $code | Should -Be 3
             Should -Invoke Start-TpmChildAndWait -Times 1 -Exactly
             $script:AuScreen[0] | Should -Match 'could not complete all cleanup checks'
-            $script:AuScreen | Should -Contain '  TPM updated to v1.0 RC9.6. Restarting.'
+            $script:AuScreen | Should -Contain '  TeknoParrot Manager updated to v1.0 RC9.6. Restarting.'
             ($script:AuScreen -join "`n") | Should -Not -Match 'Restart TeknoParrot Manager'
         }
 
@@ -328,7 +328,7 @@ Describe 'Automatic self-update' {
             # Mutation: print the long Summary, print nothing, or exit/restart after a failed update.
             $code = Complete-TpmManagerUpdate -Result (New-AuInstallResult -Kind $Kind) -Caller $Caller -ScriptPath $script:AuScript -TargetDisplay 'v1.0 RC9.6'
             $code | Should -BeNullOrEmpty
-            @($script:AuScreen) | Should -BeExactly @('  TPM could not update this time. Your current version is unchanged.')
+            @($script:AuScreen) | Should -BeExactly @('  TeknoParrot Manager could not update this time. Your current version is unchanged.')
             Should -Invoke Start-TpmChildAndWait -Times 0 -Exactly
         }
     }
@@ -370,7 +370,7 @@ Describe 'Automatic self-update' {
             $null = Invoke-AuMenu -Root $script:AuLockedRoot
             Should -Invoke Invoke-ManagerUpdateInstall -Times 0 -Exactly
             Should -Invoke Invoke-TpmDownload -Times 0 -Exactly
-            @(Get-AuMenuResultLines) | Should -BeExactly @('  TPM cannot update itself here because its folder is read-only. Move TPM to a folder you can write to.')
+            @(Get-AuMenuResultLines) | Should -BeExactly @('  TeknoParrot Manager cannot update itself here because its folder is read-only. Move it to a folder you can write to.')
         }
     }
 
@@ -395,7 +395,7 @@ Describe 'Automatic self-update' {
             # Mutation: print the generic "could not update this time" line, or stay silent in the menu.
             $null = Invoke-AuMenu -Root $script:AuRoot
             Should -Invoke Invoke-ManagerUpdateInstall -Times 0 -Exactly
-            @(Get-AuMenuResultLines) | Should -BeExactly @('  Another TPM window is updating right now. Try again in a minute.')
+            @(Get-AuMenuResultLines) | Should -BeExactly @('  Another TeknoParrot Manager window is updating right now. Try again in a minute.')
         }
 
         It 'uses the one shared lock name' {
@@ -416,7 +416,7 @@ Describe 'Automatic self-update' {
             Mock Invoke-TpmDownload { [System.IO.File]::WriteAllBytes($DestinationPath, $script:AuZip); return $true }
             $code = Invoke-AuStartup -Root $script:AuRoot
             [System.IO.File]::ReadAllText($script:AuScript) | Should -BeExactly $newScript
-            @($script:AuScreen) | Should -BeExactly @('  Updating TPM to v1.0 RC9.6...', '  TPM updated to v1.0 RC9.6. Restarting.')
+            @($script:AuScreen) | Should -BeExactly @('  Updating TeknoParrot Manager to v1.0 RC9.6...', '  TeknoParrot Manager updated to v1.0 RC9.6. Restarting.')
             Should -Invoke Start-TpmChildAndWait -Times 1 -Exactly
             $code | Should -Be 0
         }
