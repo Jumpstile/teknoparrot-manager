@@ -219,6 +219,10 @@ Describe 'dgVoodoo2 setup: a run that only skipped games' {
         $view = Get-TpmDgVoodoo2ResultView -Result $result
         $view.Status | Should -BeExactly 'Attention'
         (@($view.Needs) -join ' ') | Should -Match ([regex]::Escape('1 game skipped (GLIDEGAME).'))
+        # Mutation: treat a skipped-only run as a failure again -> menu 6 says "partial or blocked" and tells the player to doubt a rollback.
+        $guidance = Get-DgVoodoo2FailureGuidance -Result $result
+        $guidance.SkippedOnly | Should -BeTrue
+        $guidance.DataSafety | Should -BeExactly 'Nothing was changed.'
     }
 
     It 'still shows the red error and counts it when the files could not be copied' {
@@ -229,6 +233,20 @@ Describe 'dgVoodoo2 setup: a run that only skipped games' {
         $result.Succeeded | Should -BeFalse
         $result.Errors | Should -BeGreaterThan 0
         @($script:sf39Host | Where-Object { $_.Color -eq 'Red' -and $_.Text -match 'dgVoodoo2 file transaction did not complete' }).Count | Should -Be 1
+        (Get-DgVoodoo2FailureGuidance -Result $result).SkippedOnly | Should -BeFalse
+        (Get-DgVoodoo2FailureGuidance -Result $result).DataSafety | Should -Match 'do not assume failed operations were rolled back'
+    }
+
+    # Mutation: call any PREFLIGHT_INCOMPLETE run "nothing changed" -> a run that already copied files is called harmless, and an unfinished file step is not doubted.
+    It 'keeps the careful failure for a run that copied a file, and for the run that could not check any game' {
+        $copied = [pscustomobject]@{ Reason = 'PREFLIGHT_INCOMPLETE'; Errors = 0; Deployed = 1; MissingDevice = 0; MissingPath = 0; FailedDetails = @(); TransactionResult = [pscustomobject]@{ ProductState = 'INTENDED' } }
+        (Get-DgVoodoo2FailureGuidance -Result $copied).SkippedOnly | Should -BeFalse
+        (Get-DgVoodoo2FailureGuidance -Result $copied).DataSafety | Should -Match 'do not assume failed operations were rolled back'
+        $unfinished = [pscustomobject]@{ Reason = 'PREFLIGHT_INCOMPLETE'; Errors = 0; Deployed = 0; MissingDevice = 0; MissingPath = 0; FailedDetails = @(); TransactionResult = [pscustomobject]@{ ProductState = 'UNKNOWN' } }
+        (Get-DgVoodoo2FailureGuidance -Result $unfinished).SkippedOnly | Should -BeFalse
+        $noGames = [pscustomobject]@{ Reason = 'NO_ELIGIBLE_GAMES'; Errors = 0; Deployed = 0; MissingDevice = 0; MissingPath = 0 }
+        (Get-DgVoodoo2FailureGuidance -Result $noGames).SkippedOnly | Should -BeFalse
+        (Get-DgVoodoo2FailureGuidance -Result $noGames).DataSafety | Should -BeExactly 'Nothing was changed.'
     }
 }
 

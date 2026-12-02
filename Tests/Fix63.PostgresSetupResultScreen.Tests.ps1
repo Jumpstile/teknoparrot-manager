@@ -270,6 +270,25 @@ Describe 'FIX63 setup records what happened to each game' {
         $flat | Should -Match ([regex]::Escape('Could NOT be made ready: No Backup Game. No starting database file came with this game, so its database cannot be built.'))
         $flat | Should -Not -Match '(?i)start (it|the game|each game) once|TeknoParrot will ask|Every game database was checked and is ready'
     }
+
+    # Mutation: show the "no starting database file" sentence for a game that was left out because it keeps its own settings -> the player
+    # is told to look for a folder that is not the problem, and gets no next step.
+    It 'names a game that keeps its own settings and shares a database name, with the reason and the next step' {
+        $fx = New-F63Fixture -Name 'keptshare'
+        [void](New-F63Profile -Fixture $fx -ProfileName 'GoldenTeeLive2006' -GameName 'Golden Tee Live 2006' -DbName 'GameDB06' -AutoCreate '' -Backup)
+        [void](New-F63Profile -Fixture $fx -ProfileName 'OCCPinball' -GameName 'Orange County Choppers Pinball' -DbName 'GameDB06' -Pass 'owner-own-password' -AutoCreate '' -Backup -Complete)
+        Install-F63SetupMocks -Fixture $fx
+
+        $result = Invoke-F63Setup -Fixture $fx
+
+        $result.Outcome | Should -BeExactly 'ACTION_REQUIRED'
+        @($fx.State.Events | Where-Object { $_ -like 'createdb:*' -or $_ -like 'pg_restore:*' }).Count | Should -Be 0
+        $flat = Join-F63Screen -Lines (Get-F63Screen -Fixture $fx -Result $result -Width 120 -OfferDetails)
+        $flat | Should -Match ([regex]::Escape('Could NOT be made ready: Orange County Choppers Pinball. It uses the same database name as Golden Tee Live 2006, and you chose to keep its own PostgreSQL settings, so TeknoParrot Manager cannot give it its own database.'))
+        $flat | Should -Match ([regex]::Escape('Could NOT be made ready: Golden Tee Live 2006. It uses the same database name as Orange County Choppers Pinball, which could not be set up, so it was left out too.'))
+        $flat | Should -Match ([regex]::Escape('Next: Run PostgreSQL setup again and choose R to replace the saved settings, or give Orange County Choppers Pinball its own database name in TeknoParrot.'))
+        $flat | Should -Not -Match '(?i)starting database file|pg_backup'
+    }
 }
 
 Describe 'FIX63 the default result screen is short and plain' {

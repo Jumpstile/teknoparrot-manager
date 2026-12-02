@@ -950,20 +950,28 @@ Describe 'FIX59 two games that name the same database each get their own, and no
         @($result.GameOutcomes | ForEach-Object { $_.Outcome } | Select-Object -Unique) | Should -Be @('WaitingForFirstStart')
     }
 
-    # Mutation: rename a profile whose own settings the owner chose to keep -> the owner's own settings are rewritten without being asked.
-    It 'stops before changing anything when the second game keeps its own PostgreSQL settings and cannot be given its own database' {
+    # Mutation: stop the whole run again when one game keeps its own settings -> the unrelated game is not set up; or leave only the kept game out -> the owner
+    # game gets the shared database and the kept game still writes into it; or rewrite the kept profile -> the owner's own settings change without being asked.
+    It 'leaves out only the two games that share a name when one keeps its own settings, and sets up the rest' {
         $fx = New-F59Fixture -Name 'shared-kept'
         $gt = New-F59Profile -Fixture $fx -ProfileName 'GoldenTeeLive2006' -GameName 'Golden Tee Live 2006' -DbName 'GameDB06' -AutoCreate '' -Backup
         $occ = New-F59Profile -Fixture $fx -ProfileName 'OCCPinball' -GameName 'Orange County Choppers Pinball' -DbName 'GameDB06' -Pass 'owner-own-password' -AutoCreate '' -Backup -Complete
-        $before = [System.IO.File]::ReadAllBytes($occ)
+        [void](New-F59Profile -Fixture $fx -ProfileName 'OtherGame' -GameName 'Other Game' -DbName 'GameDB99' -AutoCreate '' -Backup)
+        $gtBefore = [System.IO.File]::ReadAllBytes($gt)
+        $occBefore = [System.IO.File]::ReadAllBytes($occ)
         Install-F59SetupMocks -Fixture $fx
 
         $result = Invoke-F59Setup -Fixture $fx
 
-        $result.Outcome | Should -BeExactly 'FAILED_BEFORE_MUTATION'
-        @(Get-F59Calls -Tool 'createdb.exe').Count | Should -Be 0
-        [System.IO.File]::ReadAllBytes($occ) | Should -Be $before
-        (@(Get-PostgresSetupFailureReasonLines -TransactionResult $result) -join ' | ') | Should -Match 'OCCPinball.*GameDB06 is also used by the profile GoldenTeeLive2006.*cannot be given its own database'
+        $result.Outcome | Should -BeExactly 'PARTIAL_APPLIED'
+        @(Get-F59Calls -Tool 'createdb.exe' | ForEach-Object { $_.Database }) | Should -Be @('GameDB99')
+        @(Get-F59RestoreCalls | ForEach-Object { $_.Database }) | Should -Be @('GameDB99')
+        [System.IO.File]::ReadAllBytes($occ) | Should -Be $occBefore
+        [System.IO.File]::ReadAllBytes($gt) | Should -Be $gtBefore
+        @($result.NotReadyGames | ForEach-Object { $_.Key } | Sort-Object) | Should -Be @('GoldenTeeLive2006', 'OCCPinball')
+        (@($result.Warnings) -join ' | ') | Should -Match 'Orange County Choppers Pinball \[OCCPinball\].*you chose to keep its own PostgreSQL settings'
+        @($result.RecoveryActions | ForEach-Object { $_.Id }) | Should -Contain 'SharedDatabaseName'
+        @($result.RecoveryActions | ForEach-Object { $_.Id }) | Should -Not -Contain 'NoStartingFile'
     }
 
     # Mutation: pick UTF8 by name alone -> a backup whose data is not valid UTF-8 loses a whole table (the real Golden Tee Live 2006 backup does).

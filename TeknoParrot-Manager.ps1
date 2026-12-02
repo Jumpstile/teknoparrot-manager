@@ -628,6 +628,37 @@ function Get-TpmOwnedMigrationDetailBlocks {
     return $blocks.ToArray()
 }
 
+# Same drive or not (#543). Windows PowerShell 5.1 can move a folder only inside one drive.
+function Test-TpmOwnedMigrationSameDrive {
+    param([Parameter(Mandatory)][string]$Source,[Parameter(Mandatory)][string]$Destination)
+    return ([System.IO.Path]::GetPathRoot([System.IO.Path]::GetFullPath($Source)) -ieq [System.IO.Path]::GetPathRoot([System.IO.Path]::GetFullPath($Destination)))
+}
+# Windows PowerShell 5.1 cannot move a folder to another drive (#543): copy it, check the copy against the verified
+# manifest, check the old folder again, and only then remove the old folder. A failed copy removes only the copy this step made
+# and never touches the old folder. No Write-Log in here: the start-up log may be one of the items being moved, so the details
+# travel in the thrown message.
+function Move-TpmOwnedMigrationItem {
+    param([Parameter(Mandatory)][string]$Source,[Parameter(Mandatory)][string]$Destination,[Parameter(Mandatory)][string]$ExpectedManifestHash)
+    if (-not (Test-Path -LiteralPath $Source -PathType Container) -or (Test-TpmOwnedMigrationSameDrive -Source $Source -Destination $Destination)) {
+        Move-Item -LiteralPath $Source -Destination $Destination -ErrorAction Stop; return
+    }
+    try {
+        Copy-Item -LiteralPath $Source -Destination $Destination -Recurse -Force -ErrorAction Stop
+        $copied = Get-TpmDirectoryManifest -Path $Destination -ProgressLabel 'Owned-state copy check'
+        if (-not $copied.Readable -or -not $copied.Exists -or [string]$copied.ManifestHash -ine $ExpectedManifestHash) { throw 'The copy on the other drive did not match the original folder.' }
+        $sourceNow = Get-TpmDirectoryManifest -Path $Source -ProgressLabel 'Owned-state source re-check'
+        if (-not $sourceNow.Readable -or -not $sourceNow.Exists -or [string]$sourceNow.ManifestHash -ine $ExpectedManifestHash) { throw 'The original folder changed while it was copied.' }
+    } catch {
+        $copyError = $_
+        # The original folder was not touched. Remove only the copy this step made (its path was checked empty before the move).
+        try { if (Test-Path -LiteralPath $Destination) { Remove-Item -LiteralPath $Destination -Recurse -Force -ErrorAction Stop } }
+        catch { throw ("{0} The unfinished copy could not be removed: {1}" -f $copyError.Exception.Message, $_.Exception.Message) }
+        throw $copyError
+    }
+    Remove-Item -LiteralPath $Source -Recurse -Force -ErrorAction Stop
+    if (Test-Path -LiteralPath $Source) { throw 'The original folder is still there after its copy was checked.' }
+}
+
 function Invoke-TpmOwnedMigration {
     param(
         [Parameter(Mandatory)][string]$ScriptRoot,
@@ -850,7 +881,19 @@ function Invoke-TpmOwnedMigration {
             }
             $inFlightMove=$entry
             if (Test-TpmRecoveryEvidenceEntry -Entry $entry) { Move-TpmProtectedRecoveryTree -Source $entry.Item.Path -Destination $entry.Destination -ExpectedManifestHash ([string]$entry.VerifiedManifestHash) -StartedAt $progressStarted }
-            else { Move-Item -LiteralPath $entry.Item.Path -Destination $entry.Destination -ErrorAction Stop }
+            else {
+                try { Move-TpmOwnedMigrationItem -Source $entry.Item.Path -Destination $entry.Destination -ExpectedManifestHash ([string]$entry.VerifiedManifestHash) }
+                catch {
+                    # Only a folder copied to another drive can fail cleanly: its helper removes its own unfinished copy. Nothing moved for it when
+                    # the destination is absent and the source still matches its verified manifest. Every other failed move stays an unverified move.
+                    if ($entry.Item.IsDirectory -and -not (Test-TpmOwnedMigrationSameDrive -Source $entry.Item.Path -Destination $entry.Destination)) {
+                        $sourceStill = Get-TpmDirectoryManifest -Path $entry.Item.Path -ProgressLabel 'Owned-state source check after a failed move'
+                        if (-not (Test-Path -LiteralPath $entry.Destination) -and $sourceStill.Readable -and $sourceStill.Exists -and
+                            [string]$sourceStill.ManifestHash -ieq [string]$entry.VerifiedManifestHash) { $inFlightMove = $null }
+                    }
+                    throw
+                }
+            }
             [void]$moved.Add($entry)
             $inFlightMove=$null
             if (-not (Test-TpmNoReparsePath -Path $entry.Destination)) { throw 'Migration destination failed the safety check after move.' }
@@ -912,7 +955,7 @@ function Invoke-TpmOwnedMigration {
                 if (Test-Path -LiteralPath $entry.Item.Path -ErrorAction Stop) { throw 'Rollback source path became occupied; preserving the destination for manual recovery.' }
                 Assert-TpmNoReparseWriteTarget -Path $entry.Item.Path -Operation 'owned-state rollback'
                 if (Test-TpmRecoveryEvidenceEntry -Entry $entry) { Move-TpmProtectedRecoveryTree -Source $entry.Destination -Destination $entry.Item.Path -ExpectedManifestHash ([string]$entry.VerifiedManifestHash) -StartedAt $progressStarted }
-                else { Move-Item -LiteralPath $entry.Destination -Destination $entry.Item.Path -ErrorAction Stop }
+                else { Move-TpmOwnedMigrationItem -Source $entry.Destination -Destination $entry.Item.Path -ExpectedManifestHash ([string]$entry.VerifiedManifestHash) }
                 if (-not (Test-TpmNoReparsePath -Path $entry.Item.Path)) { throw 'Rollback source failed the safety check.' }
                 $rollbackManifest=Get-TpmDirectoryManifest -Path $entry.Item.Path -ProgressLabel 'Owned-state rollback verification'
                 if (-not $rollbackManifest.Readable -or -not $rollbackManifest.Exists -or
@@ -20888,12 +20931,20 @@ function Get-DgVoodoo2FailureGuidance {
         $missingDevice = [int]$Result.MissingDevice -gt 0
         $missingPath = [int]$Result.MissingPath -gt 0
     }
+    # Issue #547: every selected game was skipped before any copy, nothing failed, and the file step itself says nothing changed.
+    $transaction = Get-TpmTransactionField -Object $Result -Name 'TransactionResult' -Default $null
+    $skippedOnly = ($null -ne $Result -and [string](Get-TpmTransactionField -Object $Result -Name 'Reason' -Default '') -ceq 'PREFLIGHT_INCOMPLETE' -and
+        [int](Get-TpmTransactionField -Object $Result -Name 'Errors' -Default 1) -eq 0 -and [int](Get-TpmTransactionField -Object $Result -Name 'Deployed' -Default 1) -eq 0 -and
+        @(Get-TpmTransactionField -Object $Result -Name 'FailedDetails' -Default @() | Where-Object { $null -ne $_ }).Count -eq 0 -and
+        [string](Get-TpmTransactionField -Object $transaction -Name 'ProductState' -Default '') -ceq 'UNCHANGED')
+    $nothingChanged = ($skippedOnly -or [string](Get-TpmTransactionField -Object $Result -Name 'Reason' -Default '') -ceq 'NO_ELIGIBLE_GAMES')
     return [pscustomobject]@{
         DeviceMessage = if ($missingDevice) { 'The saved game drive or device is unavailable. Reconnect the game drive or device containing the affected games, then retry dgVoodoo2 setup.' } else { $null }
         MissingPathMessage = if ($missingPath) { 'Windows cannot find one or more saved game paths. Use 14) Library Health Check to repair them.' } else { $null }
         OfferHealthCheck = $missingPath
-        # A run that could not check any game wrote nothing, so its failure screen must not tell the player to doubt a rollback.
-        DataSafety = if ([string](Get-TpmTransactionField -Object $Result -Name 'Reason' -Default '') -ceq 'NO_ELIGIBLE_GAMES') { 'Nothing was changed.' } else { 'TPM did not claim a complete dgVoodoo2 deployment. Review the transaction result and log before retrying; do not assume failed operations were rolled back.' }
+        SkippedOnly = $skippedOnly
+        # A run that wrote nothing must not tell the player to doubt a rollback.
+        DataSafety = if ($nothingChanged) { 'Nothing was changed.' } else { 'TPM did not claim a complete dgVoodoo2 deployment. Review the transaction result and log before retrying; do not assume failed operations were rolled back.' }
     }
 }
 
@@ -31191,9 +31242,16 @@ function Write-TpmPostgresSetupResult {
         [void]$entries.Add(@{ Text = ('Own database: {0} and {1} both used the database name {2}. They keep their saved progress in the same tables, so {0} now has its own database, {3}. Nothing was deleted or overwritten.' -f (Get-TpmPostgresSetupGameName -Game $sharedGame), $sharedGame.SharesWith, $sharedGame.RenamedFrom, $sharedGame.DbName); Color = 'Cyan'; Indent = 4; Hanging = 2 })
     }
     if ($notReadyGames.Count -gt 0) {
-        $notReadyList = Join-TpmPostgresSetupNames -Names @($notReadyGames | ForEach-Object { Get-TpmPostgresSetupGameName -Game $_ })
-        $notReadyReason = if ($notReadyGames.Count -gt 1) { 'No starting database file came with these games, so their databases cannot be built.' } else { 'No starting database file came with this game, so its database cannot be built.' }
-        [void]$entries.Add(@{ Text = ('Could NOT be made ready: {0}. {1}' -f $notReadyList, $notReadyReason); Color = 'Yellow'; Indent = 4; Hanging = 2 })
+        # A game left out with no starting database file keeps the older wording; a game left out for another reason carries its own plain reason.
+        $noStartFileGames = @($notReadyGames | Where-Object { -not $_.Why })
+        if ($noStartFileGames.Count -gt 0) {
+            $notReadyList = Join-TpmPostgresSetupNames -Names @($noStartFileGames | ForEach-Object { Get-TpmPostgresSetupGameName -Game $_ })
+            $notReadyReason = if ($noStartFileGames.Count -gt 1) { 'No starting database file came with these games, so their databases cannot be built.' } else { 'No starting database file came with this game, so its database cannot be built.' }
+            [void]$entries.Add(@{ Text = ('Could NOT be made ready: {0}. {1}' -f $notReadyList, $notReadyReason); Color = 'Yellow'; Indent = 4; Hanging = 2 })
+        }
+        foreach ($leftOutGame in @($notReadyGames | Where-Object { $_.Why })) {
+            [void]$entries.Add(@{ Text = ('Could NOT be made ready: {0}. {1}' -f (Get-TpmPostgresSetupGameName -Game $leftOutGame), $leftOutGame.Why); Color = 'Yellow'; Indent = 4; Hanging = 2 })
+        }
     }
     $keptCount = @($Result.PassKeptProfiles).Count
     if ($keptCount -gt 0) {
@@ -31221,7 +31279,12 @@ function Write-TpmPostgresSetupResult {
     }
     Write-Host ''
     if ($notReadyGames.Count -gt 0) {
-        Write-TpmText -Text 'Next: put the pg_backup folder back for the games that are not ready, then run PostgreSQL setup again.' -Color DarkGray -Indent 2 -MaxWidth 0
+        if (@($notReadyGames | Where-Object { -not $_.Why }).Count -gt 0) {
+            Write-TpmText -Text 'Next: put the pg_backup folder back for the games that are not ready, then run PostgreSQL setup again.' -Color DarkGray -Indent 2 -MaxWidth 0
+        }
+        foreach ($nextStep in @($notReadyGames | Where-Object { $_.Next } | ForEach-Object { [string]$_.Next } | Select-Object -Unique)) {
+            Write-TpmText -Text ('Next: {0}' -f $nextStep) -Color DarkGray -Indent 2 -MaxWidth 0
+        }
     } elseif (@($games | Where-Object { $_.Outcome -eq 'WaitingForFirstStart' }).Count -gt 0) {
         Write-TpmText -Text 'Next: open TeknoParrot and start the game once. TeknoParrot makes the database of each profile-ready game itself.' -Color DarkGray -Indent 2 -MaxWidth 0
     } else {
@@ -31471,10 +31534,12 @@ function Invoke-PostgresGameSetupLocked {
             $wasSucceeded = ($Outcome -eq 'SUCCEEDED')
             $Items += $excludedIds
             $SkippedItems += $excludedIds
+            $someHaveReason = (@($notReadyGames | Where-Object { $_.Why }).Count -gt 0)
+            $someHaveNoStartFile = (@($notReadyGames | Where-Object { -not $_.Why }).Count -gt 0)
             if ($preflightPlans.Count -gt 0) {
-                $Summary = 'Some games are ready, but some could not be made ready because no starting database file came with them. Open Details to see which.'
+                $Summary = if ($someHaveReason) { 'Some games are ready, but some could not be made ready. Open Details to see which and why.' } else { 'Some games are ready, but some could not be made ready because no starting database file came with them. Open Details to see which.' }
             } else {
-                $Summary = 'No game database was set up. No starting database file came with the games that need one, so nothing was created or changed. Open Details to see which.'
+                $Summary = if ($someHaveReason) { 'No game database was set up. Nothing was created or changed. Open Details to see which games and why.' } else { 'No game database was set up. No starting database file came with the games that need one, so nothing was created or changed. Open Details to see which.' }
             }
             if ($wasSucceeded) {
                 $Outcome = 'PARTIAL_APPLIED'
@@ -31486,9 +31551,15 @@ function Invoke-PostgresGameSetupLocked {
             $ReasonCode = 'POSTGRES_SOME_GAMES_NOT_READY'
             $MutationCompleted = $false
             foreach ($notReady in $notReadyGames) {
-                $Warnings += ('{0} [{1}] ({2}): not made ready. No starting database file came with this game, so its database cannot be built. Nothing was created or changed for it.' -f $notReady.Name, $notReady.Key, $notReady.DbName)
+                $notReadyWhy = if ($notReady.Why) { [string]$notReady.Why } else { 'No starting database file came with this game, so its database cannot be built.' }
+                $Warnings += ('{0} [{1}] ({2}): not made ready. {3} Nothing was created or changed for it.' -f $notReady.Name, $notReady.Key, $notReady.DbName, $notReadyWhy)
             }
-            $RecoveryActions += @{ Id = 'NoStartingFile'; Label = 'For each game that was not made ready, put the game''s pg_backup folder back, then run PostgreSQL setup again.' }
+            if ($someHaveNoStartFile) {
+                $RecoveryActions += @{ Id = 'NoStartingFile'; Label = 'For each game that was not made ready, put the game''s pg_backup folder back, then run PostgreSQL setup again.' }
+            }
+            foreach ($nextStep in @($notReadyGames | Where-Object { $_.Next } | ForEach-Object { [string]$_.Next } | Select-Object -Unique)) {
+                $RecoveryActions += @{ Id = 'SharedDatabaseName'; Label = $nextStep }
+            }
         }
         if (@($results.PassKeptProfiles).Count -gt 0) {
             $Warnings += ('Kept the existing PostgreSQL password or connection settings in {0} profile(s) because replacing them was not approved: {1}.' -f @($results.PassKeptProfiles).Count, (@($results.PassKeptProfiles | ForEach-Object { Get-TpmGameTitle -Code ([string]$_) }) -join ', '))
@@ -31672,7 +31743,17 @@ function Invoke-PostgresGameSetupLocked {
                 $sharesWithLabel = $null
                 if ($dbNameOwners.ContainsKey($dbName) -and $dbNameOwners[$dbName] -cne [string]$pf.BaseName) {
                     $otherProfileName = $dbNameOwners[$dbName]
-                    if ($keepAsIs) { throw ('The database name {0} is also used by the profile {1}, and this profile keeps its own PostgreSQL settings, so it cannot be given its own database. Change its database name in TeknoParrot, or let setup replace its settings.' -f $dbName, $otherProfileName) }
+                    if ($keepAsIs) {
+                        # Issue #576: this game keeps its own settings, so it cannot be given its own database. Leave only this game out (and, below,
+                        # the game that owns the shared name); the other games are set up as usual. Nothing is written for it.
+                        $excludedLabel = Get-TpmGameDisplayLabel -ProfilePath $pf.FullName -Fallback $pf.BaseName
+                        $otherLabel = Get-TpmGameDisplayLabel -ProfilePath (Join-Path $UserProfilesDir ($otherProfileName + '.xml')) -Fallback $otherProfileName
+                        [void]$excludedGames.Add([pscustomobject]@{ Key = [string]$pf.BaseName; Name = [string]$excludedLabel; DbName = [string]$dbName; OriginalDbName = [string]$dbName
+                            Why = ('It uses the same database name as {0}, and you chose to keep its own PostgreSQL settings, so TeknoParrot Manager cannot give it its own database.' -f $otherLabel)
+                            Next = ('Run PostgreSQL setup again and choose R to replace the saved settings, or give {0} its own database name in TeknoParrot.' -f $excludedLabel) })
+                        Write-Log ('Postgres setup: {0} [{1}] was left out: it keeps its own PostgreSQL settings and shares the database name {2} with {3}. Nothing was changed for it.' -f $excludedLabel, $pf.BaseName, $dbName, $otherProfileName)
+                        continue
+                    }
                     $ownDbName = $dbName + ($pf.BaseName -replace '[^A-Za-z0-9]', '')
                     if ($ownDbName.Length -gt 63) { $ownDbName = $ownDbName.Substring(0, 63) }
                     if (-not (Test-SafePostgresDbName $ownDbName) -or $usedDbNames.Contains($ownDbName)) { throw ('The database name {0} is also used by the profile {1}, and no free name could be made for this game.' -f $dbName, $otherProfileName) }
@@ -31857,8 +31938,20 @@ function Invoke-PostgresGameSetupLocked {
             }
         }
         # A left-out game keeps the database name in its profile. When another game in this run uses that name, the left-out game would open (and write
-        # into) the other game's database. It cannot be given its own database (it has no starting file), so setup stops here and changes nothing.
+        # into) the other game's database. A game left out with no starting file cannot be given its own database, so setup stops here and changes nothing.
+        # A game left out because it keeps its own settings (it carries a Why) leaves the other game out too, so one database is never shared by two games.
         foreach ($excludedGame in @($excludedGames.ToArray())) {
+            if ($excludedGame.Why) {
+                foreach ($sharingPlan in @($preflightPlans | Where-Object { [string]$_.DbName -ceq [string]$excludedGame.OriginalDbName })) {
+                    [void]$preflightPlans.Remove($sharingPlan)
+                    $sharingLabel = Get-TpmGameDisplayLabel -ProfilePath $sharingPlan.Profile.FullName -Fallback $sharingPlan.Profile.BaseName
+                    [void]$excludedGames.Add([pscustomobject]@{ Key = [string]$sharingPlan.Profile.BaseName; Name = [string]$sharingLabel; DbName = [string]$sharingPlan.DbName; OriginalDbName = [string]$sharingPlan.OriginalDbName
+                        Why = ('It uses the same database name as {0}, which could not be set up, so it was left out too. This keeps the two games'' saved progress apart.' -f $excludedGame.Name)
+                        Next = ('Fix {0} first, then run PostgreSQL setup again.' -f $excludedGame.Name) })
+                    Write-Log ('Postgres setup: {0} [{1}] was left out because {2} uses the same database name {3} and was left out.' -f $sharingLabel, $sharingPlan.Profile.BaseName, $excludedGame.Key, $sharingPlan.DbName)
+                }
+                continue
+            }
             $sharingPlans = @($preflightPlans | Where-Object { [string]$_.DbName -ceq [string]$excludedGame.OriginalDbName })
             if ($sharingPlans.Count -gt 0) {
                 $preflightBlocked = $true
@@ -53030,7 +53123,7 @@ function Get-TpmPlainReasonTable {
         'REBUILD_BACKUP_MISSING' = 'The backup needed to rebuild the database was not found, so nothing was changed.'
         'POSTGRES_PREFLIGHT_FAILED' = 'PostgreSQL was not ready for this change, so nothing was changed.'
         'POSTGRES_GAME_DATABASE_NOT_READY' = 'A game database could not be opened with the game''s own settings, so nothing was changed.'
-        'POSTGRES_SOME_GAMES_NOT_READY' = 'Some games could not be made ready because no starting database file came with them.'
+        'POSTGRES_SOME_GAMES_NOT_READY' = 'Some games could not be made ready. Open Details to see why.'
         'POSTGRES_DATABASE_ROLLBACK_VERIFIED' = 'A database step failed, but everything was put back and checked.'
         'POSTGRES_DATABASE_ROLLBACK_UNVERIFIED' = 'A database step failed and TeknoParrot Manager could not confirm that everything was put back.'
         'POSTGRES_DATABASE_STATE_UNKNOWN' = 'A database step failed and the state of the database could not be confirmed.'
@@ -66606,13 +66699,16 @@ $mode = $null
             continue
         }
         if (-not ($dgResult -and $dgResult.Succeeded)) {
-            $dgSummary = if ($dgResult) {
+            $dgGuidance = Get-DgVoodoo2FailureGuidance -Result $dgResult
+            $dgSummary = if ($dgGuidance.SkippedOnly) {
+                'No dgVoodoo2 file was added. Nothing was changed.'
+            } elseif ($dgResult) {
                 "dgVoodoo2 setup was partial or blocked: {0} deployed, {1} skipped, {2} unavailable-device skip(s), {3} missing-path skip(s), {4} error(s)." -f $dgResult.Deployed, $dgResult.Skipped, $dgResult.MissingDevice, $dgResult.MissingPath, $dgResult.Errors
             } else {
                 'dgVoodoo2 setup did not return a verified result.'
             }
-            $dgGuidance = Get-DgVoodoo2FailureGuidance -Result $dgResult
-            [void](Set-TpmWorkflowFailure -Context $dgStatus -FailureId 'dgv-deployment-failed' -Message $dgSummary -DataSafety $dgGuidance.DataSafety -RecoveryActions @(@{ Id = 'Acknowledge'; Label = 'Return to menu' }))
+            # Issue #547: a run that only skipped games and changed nothing is not a failure.
+            if (-not $dgGuidance.SkippedOnly) { [void](Set-TpmWorkflowFailure -Context $dgStatus -FailureId 'dgv-deployment-failed' -Message $dgSummary -DataSafety $dgGuidance.DataSafety -RecoveryActions @(@{ Id = 'Acknowledge'; Label = 'Return to menu' })) }
             if ($dgResult -and $dgResult.PSObject.Properties['PickedGames']) {
                 # The result screen names every game that was selected and how it came out; the technical lines go to the log.
                 Write-Log ('dgVoodoo2 result: {0} Reason: {1}' -f $dgSummary, $dgResult.Reason)
@@ -66642,8 +66738,12 @@ $mode = $null
             } else {
                 [void](Read-HostSafe '  Press Enter to acknowledge the dgVoodoo2 result')
             }
-            [void](Acknowledge-TpmWorkflowFailure -Context $dgStatus -FailureId 'dgv-deployment-failed')
-            [void](Stop-TpmWorkflowStatus -Context $dgStatus -Reason 'dgVoodoo2 setup completed with skips or errors')
+            if ($dgGuidance.SkippedOnly) {
+                [void](Stop-TpmWorkflowStatus -Context $dgStatus -Reason $dgSummary)
+            } else {
+                [void](Acknowledge-TpmWorkflowFailure -Context $dgStatus -FailureId 'dgv-deployment-failed')
+                [void](Stop-TpmWorkflowStatus -Context $dgStatus -Reason 'dgVoodoo2 setup completed with skips or errors')
+            }
             [void](Close-TpmWorkflowStatus -Context $dgStatus)
             continue
         }
