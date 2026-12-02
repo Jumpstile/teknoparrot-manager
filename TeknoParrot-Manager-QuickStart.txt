@@ -2130,11 +2130,11 @@
      16) Check for Updates -- look for a newer release on GitHub and
                              install it (RC8.1 and later). It checks the
                              download, looks inside the ZIP, backs up
-                             every file it replaces and installs it. You
-                             start the program again yourself. Nothing
-                             changes without your Y. Builds before RC8.1
-                             (RC8, RC7): install the newest release by
-                             hand once from the Releases page.
+                             every file it replaces and installs it by
+                             itself, with nothing to answer. Then the new
+                             version starts in the same window. Builds
+                             before RC8.1 (RC8, RC7): install the newest
+                             release by hand once from the Releases page.
 
       17) Create Support Package
                           -- collect safe logs/reports into one ZIP to

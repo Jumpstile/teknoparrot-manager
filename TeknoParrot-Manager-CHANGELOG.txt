@@ -13,6 +13,10 @@
 
   v1.0 RC9.5 (changes since RC9.4)
   ----------------------------------------------------------------
+  - From this version on, updates install by themselves and TPM restarts
+    itself. Check for Updates (menu 16) and the check at startup no longer
+    ask a question, and you no longer start TPM again by hand. The update
+    that first brings you this change still shows the old screens.
   - Restore from Backup can now undo a firmware install made by TeknoParrot
     Manager.
   - Your TeknoParrot game profiles are better protected. The controller

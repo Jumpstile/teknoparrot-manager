@@ -278,7 +278,7 @@ This is the full menu. Type a number at `Enter 1-18:`.
 | 13 | **Required game patches** | Find, validate, back up, install, verify, or undo a required fix for a supported exact game build, using your local ZIP |
 | 14 | **Library health check** | Reports registered/broken/unregistered games, plus GPU fix / FFB Blaster / dgVoodoo2 / Postgres coverage, ReShade and BepInEx counts, and the games that need BepInEx but do not have it. It also names game types it does not know, games TeknoParrot has not released yet, emulators missing from the TeknoParrot folder, and games where you must pick the game file by hand. It changes nothing. Any repair it suggests is a separate choice that you confirm first |
 | 15 | **Restore backup** | Put TeknoParrot game setup files (profiles), LaunchBox's library files, or Postgres databases back from an earlier saved copy. Saved copies are listed newest first |
-| 16 | **Check for Updates** | Check GitHub for a newer TeknoParrot Manager release and install it (RC8.1 and later) |
+| 16 | **Check for Updates** | Check GitHub for a newer TeknoParrot Manager release and install it by itself (RC8.1 and later) |
 | 17 | **Create Support Package** | Gather safe logs and reports into one ZIP to send when asking for help |
 | 18 | **Exit** | Quit |
 
@@ -1060,22 +1060,25 @@ That line ends with `Press D to see which.` Press D at the prompt to see which g
 
 Mode 16 checks GitHub for the latest release and compares it with the version you are running.
 
-Nothing is downloaded or changed unless you say Y.
+If a newer one exists, TPM installs it by itself. You are not asked anything.
 
 **To update:**
 
 1. Choose mode 16 to check for updates.
-   You will see: the result of the check and a Y/N question.
+   You will see: the result of the check. If a newer version exists, you see `Updating TPM to` and the new version.
 
-2. Type Y. TeknoParrot Manager does four things:
+2. TPM does five things:
    1) Downloads the update and checks that it is the real file.
    2) Checks what is inside it.
    3) Backs up every file it replaces, in the `UpdateBackups` folder.
    4) Installs it and checks it.
+   5) Starts the new version in the same window.
 
-3. You see `Update installed and verified. Restart TeknoParrot Manager to use it.` Start `TeknoParrot-Manager.bat` again yourself.
+3. You see `TPM updated to` and the new version, and `Restarting.` You do not start TPM again yourself.
 
-Your own files, `UserProfiles` and backups are never touched or deleted. If any file cannot be replaced, every file is put back and nothing changes. If the drive is too full, it says `There is not enough free space for the update` and installs nothing.
+If the update does not work, you see `TPM could not update this time. Your current version is unchanged.` If TPM's folder is read-only, you see `TPM cannot update itself here because its folder is read-only. Move TPM to a folder you can write to.`
+
+Your own files, `UserProfiles` and backups are never touched or deleted. If any file cannot be replaced, every file is put back and nothing changes. If the drive is too full, it says `There is not enough free space for the update` and installs nothing. If the new version installs but will not start, your old files are in the `UpdateBackups` folder: copy them back over the program folder.
 
 **Using a build before RC8.1 (for example RC8 or RC7)?** Those builds cannot update in place. Install the newest release by hand once: download the complete ZIP from [GitHub Releases](https://github.com/Jumpstile/teknoparrot-manager/releases) and extract all of its files over your TeknoParrot Manager folder. Do the same if the check is unavailable.
 

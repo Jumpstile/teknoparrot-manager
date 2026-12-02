@@ -270,8 +270,8 @@
     needs your attention.
 
   - Check for Updates (menu option 16). Looks on GitHub for a newer release.
-    It checks the download and looks inside the ZIP first. Nothing is
-    changed unless you say Y.
+    It checks the download and looks inside the ZIP first. If a newer one
+    exists, TPM installs it by itself and starts the new version.
 
   - Safe by design. It backs up first, never deletes your games, and logs
     everything.
@@ -1042,10 +1042,10 @@
     up.
 
   - Check for Updates. Manually checks the latest GitHub release against
-    the version you're running. Nothing is downloaded or changed without
-    your explicit Y/N confirmation.
+    the version you're running. If a newer one exists, it installs it by
+    itself (nothing to answer) and starts the new version.
 
-    An approved update may temporarily clear only the target read-only
+    An update may temporarily clear only the target read-only
     attribute and restores it after the attempt.
 
     See CHECK FOR UPDATES below. Available as menu option 16.
@@ -2004,8 +2004,8 @@
 
   16) Check for Updates
        Checks by hand for the newest GitHub release and compares it with
-       the version you are running. Nothing is downloaded or changed
-       without your explicit Y/N confirmation.
+       the version you are running. If a newer one exists, it installs it
+       by itself and starts the new version.
 
        See CHECK FOR UPDATES below for full details.
 
@@ -4995,14 +4995,12 @@
     Mode 16 checks GitHub for the newest TeknoParrot Manager release. It
     compares it with the version you are running.
 
-    It never downloads or changes anything without your OK. A quiet check
-    can also run at startup (it changes nothing). See "Automatic check at
-    startup" below.
+    If a newer version exists, TPM installs it by itself and starts the new
+    version for you. You are not asked anything. A quiet check at startup
+    does the same. See "Automatic check at startup" below.
 
-    If you are already up to date, it says so. Then you are back at the menu.
-
-    If a newer version exists, it first explains what updating will do. Then
-    it asks one Y/N question.
+    If you are already up to date, it says "You have the newest version"
+    and waits for Enter. Then you are back at the menu.
 
   Installing the update (RC8.1 and later)
 
@@ -5011,7 +5009,7 @@
     install the newest release by hand once (see "To update by hand"
     below). After that, mode 16 does the work.
 
-    When you say Y, TeknoParrot Manager does these things:
+    TeknoParrot Manager does these things:
 
       1. Downloads the update and checks that it is the real file
          (SHA-256).
@@ -5023,9 +5021,9 @@
 
       4. Installs the files and checks them.
 
-    Then you start TeknoParrot Manager again yourself. It does not restart
-    on its own. You see: "Update installed and verified. Restart
-    TeknoParrot Manager to use it."
+      5. Starts the new version in the same window. You see "TPM updated
+         to" and the new version, and "Restarting." You do not start it
+         again yourself.
 
     It replaces only the program files that are different. It adds new
     files. It never deletes anything: your own files, UserProfiles and your
@@ -5035,6 +5033,26 @@
     If any file cannot be replaced, every file is put back and nothing
     changes. If the drive is too full, you see "There is not enough free
     space for the update" and nothing is installed.
+
+    Instead you may see one of these lines. Your current version is
+    unchanged each time:
+
+      "TPM could not check for updates right now." GitHub could not be
+      reached.
+
+      "TPM could not update this time." The update failed and every file
+      was put back.
+
+      "TPM cannot update itself here because its folder is read-only. Move
+      TPM to a folder you can write to." Nothing was downloaded.
+
+      "Another TPM window is updating right now. Try again in a minute."
+
+    If TPM cannot prove that every file was put back, it stops with an error
+    message and shows where your backup is. If the new version installs but
+    will not start, your old files are there too: the UpdateBackups folder
+    next to TPM. Copy the files from the newest folder there back over the
+    program folder (same folder names), then start TPM again.
 
     tools\Invoke-TpmAutoUpdate.ps1 -Apply refuses any release package that
     has files besides TeknoParrot-Manager.ps1 and changes nothing.
@@ -5066,14 +5084,14 @@
 
       4. Replace TeknoParrot-Manager.ps1 with the new version
 
-      5. Require you to restart TeknoParrot Manager afterward
+      5. Start the new version in the same window
 
-    You will see: the script closes when it is done.
-    Next: start TeknoParrot Manager again.
+    You will see: the new version starts in the same window.
+    Next: nothing. You do not start it again yourself.
 
   Read-only targets
 
-    A script file can be marked "read-only". After you approve an update,
+    A script file can be marked "read-only". When it installs an update,
     TeknoParrot Manager may clear that mark on the target file for a moment.
     It puts the mark back after the attempt.
 
@@ -5082,13 +5100,13 @@
 
   After a successful update
 
-    The script exits so you can start it fresh. It never keeps running the
-    old, replaced code in the same session.
+    TPM starts the new version in the same window. This old copy only waits
+    until it ends. It never keeps running the old, replaced code.
 
   If anything fails
 
-    You see the exact error and whether a backup was made. The script goes
-    back to the main menu. It does not exit.
+    You see one plain line (see the lines above) and go back to the main
+    menu. The details are in TeknoParrot-Manager.log.
 
   Standalone use outside the menu
 
@@ -5107,17 +5125,17 @@
     This is controlled by CheckForUpdatesOnStartup in
     TeknoParrot-Manager.config.json. The default is true.
 
-    If you are up to date, nothing is shown.
+    If you are up to date, or GitHub cannot be reached, nothing is shown.
 
-    If a newer version exists, you will see the "Update Available" screen:
-    the current and latest version, a short release summary and the
-    "Updating will:" list of steps. Under the list are the choices:
-
-      Y = Update now. It starts right away; there is no second question.
-          It uses the same steps as mode 16.
-      N = Remind me later. You go to the menu and are asked again next
-          time.
-      V = View release notes. You read them, then choose again.
+    If a newer version exists, TPM installs it by itself, the same way as
+    mode 16, and starts the new version in the same window. You are not
+    asked anything. You see "Updating TPM to" and the new version, a progress
+    bar, and then "TPM updated to" and the new version. If the update does
+    not work, you see "TPM could not update this time. Your current version
+    is unchanged." and TPM starts as usual. If TPM's folder is read-only, or
+    another TPM window is already updating, TPM skips the update without a
+    message and starts as usual. It also skips the update when TPM was
+    opened from inside a ZIP, because that is only a temporary copy.
 
     To turn this off, set CheckForUpdatesOnStartup to false in the config
     file. Then check by hand with mode 16.
@@ -5146,7 +5164,7 @@
   imports/dot-sourcing, aliases/splatting, or invoked scriptblocks. The main
   updater also reads the installed script identity back after replacement.
 
-  Read-only targets: after you approve an update, TeknoParrot Manager may
+  Read-only targets: when it installs an update, TeknoParrot Manager may
   temporarily clear only the target file's read-only attribute, then
   restores it after the attempt. Backup creation still comes first and any
   failure is reported clearly.

@@ -69,6 +69,11 @@ param(
     [string]$MappingEvidenceCommit = ''
 )
 
+# Set only by the TPM that just installed an update and started this one. Read and cleared right here, before anything can start
+# a process, so nothing this run starts inherits it. While it is set, this run does not check for updates again.
+$script:TpmUpdatedFrom = [string]$env:TPM_UPDATED_FROM
+if ($script:TpmUpdatedFrom) { Remove-Item -LiteralPath 'Env:\TPM_UPDATED_FROM' -ErrorAction SilentlyContinue }
+
 # TPM draws every progress bar itself (scripts\TpmProgress.psm1). Silence the PowerShell native progress display for the
 # whole script scope: PowerShell 7.4+ shows one for Copy-Item and similar cmdlets, which would draw beside TPM's own line.
 # Windows PowerShell 5.1 already shows none for these, so behavior there is unchanged.
@@ -37033,8 +37038,8 @@ function Invoke-BepInExUpdateCheckLegacy {
 # See docs/AUTO_UPDATE.md for the full design. This mirrors the standalone
 # tools/Invoke-TpmAutoUpdate.ps1 helper's logic (same release asset pattern,
 # same content-validation checks, same read-only pre-check) but inlined here
-# as plain functions driven by the interactive Y/N confirmation flow the menu
-# requires instead of -CheckOnly/-Apply switches. TPM is NOT a single-file
+# as plain functions that install without a question (the player chose menu 16
+# or left the startup check on) instead of -CheckOnly/-Apply switches. TPM is NOT a single-file
 # runtime: it ships required modules under scripts\ plus tools and data, so
 # a multi-file release package (see Test-ManagerUpdatePackageIsSingleScript)
 # is installed whole, with a verified backup and a rollback, while a ZIP that
@@ -37403,24 +37408,6 @@ function Get-ManagerUpdateRelease {
         }
     }
     return $null
-}
-
-# First non-blank line of a release's markdown body, trimmed of the most
-# common markdown decoration and clamped to a short length -- a "brief
-# summary" for the startup notice, not a full changelog rendering.
-function Get-ManagerUpdateReleaseSummary {
-    param([string]$Body)
-
-    if ([string]::IsNullOrWhiteSpace($Body)) { return $null }
-
-    $firstLine = ($Body -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -First 1)
-    if (-not $firstLine) { return $null }
-
-    $firstLine = $firstLine.Trim() -replace '^#+\s*', '' -replace '^[-*]\s*', ''
-    if ($firstLine.Length -gt 150) {
-        $firstLine = $firstLine.Substring(0, 150).TrimEnd() + "..."
-    }
-    return $firstLine
 }
 
 function Assert-ManagerUpdateTargetWritable {
@@ -37851,11 +37838,11 @@ function New-TpmManagerUpdateTransactionResult {
 
 # Performs the shared backup/download/extract/validate/replace transaction for
 # an already approved release. Returns TPM.TransactionResult.v1 for every
-# outcome; callers must restart only after validating Outcome SUCCEEDED because
-# the in-memory code is stale after a verified replacement.
+# outcome. ProductState says what is on disk: INTENDED means the new files are
+# installed and the running code is stale (Complete-TpmManagerUpdate restarts TPM),
+# UNKNOWN means the files could not be proven.
 #
-# This function never prompts. Invoke-CheckForUpdates and
-# Invoke-StartupUpdateCheck own their distinct confirmation flows.
+# This function never prompts and prints no result lines of its own; Complete-TpmManagerUpdate shows the one result line.
 function Invoke-ManagerUpdateInstall {
     param(
         [Parameter(Mandatory)][string]$ScriptPath,
@@ -37914,7 +37901,7 @@ function Invoke-ManagerUpdateInstall {
         }
 
         $downloadedZipPath = Join-Path ([System.IO.Path]::GetTempPath()) ("tpm-update-" + [guid]::NewGuid().ToString('N') + '.zip')
-        if (-not (Invoke-TpmDownload -DownloadUrl $Release.DownloadUrl -DestinationPath $downloadedZipPath -ExpectedBytes $Release.SizeBytes -Label 'CheckForUpdates' -Version $Release.TagName)) {
+        if (-not (Invoke-TpmDownload -DownloadUrl $Release.DownloadUrl -DestinationPath $downloadedZipPath -ExpectedBytes $Release.SizeBytes -Label 'CheckForUpdates' -Version $Release.TagName -Quiet)) {
             $reasonCode = 'UPDATE_DOWNLOAD_FAILED'
             throw 'The approved update package could not be downloaded and verified.'
         }
@@ -37930,11 +37917,6 @@ function Invoke-ManagerUpdateInstall {
         if (-not $packageComposition.ScriptEntrySeen) {
             $reasonCode = 'UPDATE_PACKAGE_HAS_NO_SCRIPT'
             Write-Log ("CheckForUpdates: release {0} has no TeknoParrot-Manager.ps1 in its ZIP ({1} other file(s)); update refused before extraction." -f $Release.TagName, $packageComposition.ExtraEntryCount)
-            Write-Host ''
-            Write-Host '  There is no script in this release, so nothing was installed and your' -ForegroundColor Yellow
-            Write-Host '  current copy is unchanged. Try again later, or download the latest' -ForegroundColor Yellow
-            Write-Host '  release ZIP from' -ForegroundColor Yellow
-            Write-Host '    https://github.com/Jumpstile/teknoparrot-manager/releases' -ForegroundColor Cyan
             throw 'The release ZIP does not contain TeknoParrot-Manager.ps1; nothing was installed.'
         }
         $multiFile = -not $packageComposition.SingleScript
@@ -38010,7 +37992,6 @@ function Invoke-ManagerUpdateInstall {
             }
             if ($leftInPlace.Count -gt 0) {
                 Write-Log ("CheckForUpdates: {0} older file(s) are not in the new package and were left in place: {1}" -f $leftInPlace.Count, ($leftInPlace -join ', '))
-                Write-Host ("  {0} older file(s) are not part of this release. They are left where they are." -f $leftInPlace.Count) -ForegroundColor DarkGray
             }
         }
         try {
@@ -38020,7 +38001,7 @@ function Invoke-ManagerUpdateInstall {
             throw 'the TPM script could not be prepared safely for the approved update.'
         }
         if ($readOnlyCleared) {
-            Write-Host '  TeknoParrot Manager temporarily cleared file protection for this approved update.' -ForegroundColor DarkGray
+            Write-Log 'CheckForUpdates: temporarily cleared file protection on the script for this approved update.'
         }
         $backupPath = New-ManagerUpdateBackup -Path $ScriptPath
         $backupInfo = [pscustomobject]@{
@@ -38056,7 +38037,6 @@ function Invoke-ManagerUpdateInstall {
                 if ([bool](Assert-ManagerUpdateTargetWritable -Path $installedFile)) { [void]$readOnlyPaths.Add($installedFile) }
             }
             Write-Log ("CheckForUpdates: verified backup of {0} replaced file(s) at {1}" -f @($plan.Install | Where-Object { $_.Kind -eq 'Changed' }).Count, $backupDir)
-            Write-Host ("  Backed up {0} file(s) to {1}" -f @($plan.Install | Where-Object { $_.Kind -eq 'Changed' }).Count, $backupDir) -ForegroundColor DarkGray
             $installNames = @($plan.Install | ForEach-Object { $_.Path })
             # Runs inside the promotion: a thrown error here rolls every file back.
             $commitCheck = {
@@ -38118,8 +38098,7 @@ function Invoke-ManagerUpdateInstall {
         $outcome = 'SUCCEEDED'
         $productState = 'INTENDED'
         $reasonCode = 'UPDATE_INSTALLED_VERIFIED'
-        $summary = 'The update was installed and verified. Restart TeknoParrot Manager to use it.'
-        Write-Host '  Update installed and verified. Restart TeknoParrot Manager to use it.' -ForegroundColor Green
+        $summary = 'The update was installed and verified.'
         Write-Log "CheckForUpdates: verified update installation for $($Release.TagName)."
     } catch {
         $redactedError = [string]$_.Exception.Message
@@ -38278,7 +38257,7 @@ function Invoke-ManagerUpdateInstall {
     } elseif ($cleanupErrors.Count -gt 0 -and $outcome -eq 'SUCCEEDED') {
         # Cleanup could not be completed, so the result cannot be SUCCEEDED; ProductState stays INTENDED because the new file is installed, and callers restart on that.
         $outcome = 'ACTION_REQUIRED'
-        $summary = 'The update was installed and verified, but TeknoParrot Manager could not complete all cleanup checks. Restart TeknoParrot Manager to run the new version.'
+        $summary = 'The update was installed and verified, but TeknoParrot Manager could not complete all cleanup checks.'
         [void]$warnings.Add('TeknoParrot Manager update cleanup or file-protection restoration requires attention.')
     }
     $technical = [pscustomobject]@{
@@ -38309,13 +38288,135 @@ function Invoke-ManagerUpdateInstall {
         -Warnings $warnings.ToArray()
 }
 
-# The "Updating will:" list shown before the user confirms an update (menu and startup check).
-function Write-ManagerUpdatePlan {
-    Write-Host "  Updating will:" -ForegroundColor Cyan
-    Write-Host "    1) Download the update and check that it is the real file"
-    Write-Host "    2) Check what is inside it"
-    Write-Host "    3) Back up every file it replaces"
-    Write-Host "    4) Install it and check it. Then you restart TeknoParrot Manager yourself"
+# Starts a program in this same console window and waits for it. A function of its own so tests can replace it.
+function Start-TpmChildAndWait {
+    param([Parameter(Mandatory)][string]$FilePath, [Parameter(Mandatory)][string]$Arguments)
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $FilePath
+    $psi.Arguments = $Arguments
+    $psi.UseShellExecute = $false   # same console window, nothing redirected
+    $p = [System.Diagnostics.Process]::Start($psi)
+    try { $p.WaitForExit(); return [int]$p.ExitCode } finally { $p.Dispose() }
+}
+
+# After an installed update: starts the new TPM in this window with the same PowerShell, waits, and returns its exit code. Only
+# -DryRun can reach this point, so the arguments are fixed text, not rebuilt from what was passed. TPM_UPDATED_FROM tells the new
+# copy to skip its own update check on this one run; the new copy clears it at once.
+function Restart-TpmAfterUpdate {
+    param([Parameter(Mandatory)][string]$ScriptPath, [Parameter(Mandatory)][string]$FromVersion)
+    $hostExe = (Get-Process -Id $PID).Path
+    if (-not $hostExe) { $hostExe = Join-Path $PSHOME 'powershell.exe' }
+    $arguments = '-NoProfile -ExecutionPolicy Bypass -File "{0}"' -f $ScriptPath
+    if ($DryRun) { $arguments += ' -DryRun' }
+    $env:TPM_UPDATED_FROM = $FromVersion
+    Write-Log "Restart: starting the updated TPM after updating from $FromVersion."
+    try { $code = Start-TpmChildAndWait -FilePath $hostExe -Arguments $arguments }
+    catch {
+        Remove-Item -LiteralPath 'Env:\TPM_UPDATED_FROM' -ErrorAction SilentlyContinue
+        Write-Log "Restart: the updated TPM could not be started -- $($_.Exception.Message)"
+        Write-Host '  TPM updated. Please start TPM again.' -ForegroundColor Yellow
+        return 0
+    }
+    Write-Log "Restart: the updated TPM finished with exit code $code."
+    return $code
+}
+
+# Installs an approved release after two cheap checks, so a start that cannot succeed does nothing and says nothing: TPM's own folder
+# must accept a new file (a read-only folder would fail after a full download, on every start), and no other TPM window may be updating.
+function Install-TpmManagerRelease {
+    param([Parameter(Mandatory)][string]$ScriptPath, [Parameter(Mandatory)][pscustomobject]$Release, [Parameter(Mandatory)][string]$TargetDisplay)
+    $probe = Join-Path ([System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath($ScriptPath))) ('.tpm-write-test-{0}.tmp' -f [guid]::NewGuid().ToString('N'))
+    try { [System.IO.File]::WriteAllBytes($probe, [byte[]]@()); [System.IO.File]::Delete($probe) }
+    catch {
+        $why = $_.Exception.Message
+        try { [System.IO.File]::Delete($probe) } catch { }
+        Write-Log "CheckForUpdates: TPM's own folder does not accept new files ($why); the update was skipped before downloading."
+        return New-TpmManagerUpdateTransactionResult `
+            -Outcome 'FAILED_BEFORE_MUTATION' -ProductState 'UNCHANGED' `
+            -Summary 'The update was not started because the TeknoParrot Manager folder is read-only. Your current TeknoParrot Manager was not changed.' `
+            -ReasonCode 'UPDATE_FOLDER_NOT_WRITABLE' -TechnicalDetails ([pscustomobject]@{ Stage = 'FolderWriteTest' })
+    }
+    $lock = $null
+    $gotLock = $false
+    try {
+        $lock = New-Object System.Threading.Mutex($false, 'Local\TeknoParrotManager-SelfUpdate')
+        $gotLock = $lock.WaitOne(0)
+    } catch [System.Threading.AbandonedMutexException] {
+        $gotLock = $true   # a TPM that was killed mid-update left it taken; it is ours now
+    } catch { }   # the lock cannot be opened (for example an elevated TPM window holds it): treated as taken
+    if (-not $gotLock) {
+        if ($lock) { $lock.Dispose() }
+        Write-Log 'CheckForUpdates: another TPM window is updating; this window did not start an update.'
+        return New-TpmManagerUpdateTransactionResult `
+            -Outcome 'FAILED_BEFORE_MUTATION' -ProductState 'UNCHANGED' `
+            -Summary 'The update was not started because another TeknoParrot Manager window is updating. Your current TeknoParrot Manager was not changed.' `
+            -ReasonCode 'UPDATE_ANOTHER_WINDOW_UPDATING' -TechnicalDetails ([pscustomobject]@{ Stage = 'UpdateLock' })
+    }
+    try {
+        Write-Host "  Updating TPM to $TargetDisplay..."
+        $result = Invoke-TpmProgressGroup -Title 'Manager update install' -Action { Invoke-ManagerUpdateInstall -ScriptPath $ScriptPath -Release $Release }
+    } finally {
+        $lock.ReleaseMutex()
+        $lock.Dispose()
+    }
+    if (Test-TpmTransactionResult -Result $result) { $result | Add-Member -NotePropertyName TargetDisplay -NotePropertyValue $TargetDisplay -Force }
+    return $result
+}
+
+# Acts on the result of an update attempt for the startup check and menu 16. Returns $null when TPM carries on, or the exit code to
+# exit with. Decided by ProductState, not Outcome: INTENDED (the new files are installed, even if cleanup left something behind)
+# restarts; only UNKNOWN (files not proven) stops, so old code never keeps running over files that may be mixed. Nothing is asked.
+function Complete-TpmManagerUpdate {
+    param(
+        [Parameter(Mandatory)]$Result,
+        [Parameter(Mandatory)][ValidateSet('Startup', 'Menu')][string]$Caller,
+        [Parameter(Mandatory)][string]$ScriptPath,
+        [string]$TargetDisplay = ''
+    )
+    $label = if ($Caller -eq 'Menu') { 'CheckForUpdates' } else { 'StartupUpdateCheck' }
+    $couldNotUpdate = 'TPM could not update this time. Your current version is unchanged.'
+    if (-not (Test-TpmTransactionResult -Result $Result)) {
+        if ($Caller -eq 'Menu') {
+            Write-Log 'CheckForUpdates: invalid transaction result; no restart.'
+            Write-Host "  $couldNotUpdate" -ForegroundColor Yellow
+        } else {
+            Write-Log 'StartupUpdateCheck: update flow did not return a valid transaction result; continuing without restart.'
+        }
+        return $null
+    }
+    $reason = [string](Get-TpmTransactionField -Object $Result -Name 'ReasonCode' -Default '')
+    $productState = [string](Get-TpmTransactionField -Object $Result -Name 'ProductState' -Default '')
+    if ($productState -eq 'INTENDED') {
+        if ($Result.Outcome -ne 'SUCCEEDED') { Write-Host ("  {0}" -f $Result.Summary) -ForegroundColor Yellow }
+        Write-Host ("  TPM updated to {0}. Restarting." -f $TargetDisplay) -ForegroundColor Green
+        Write-Log "${label}: exiting after verified update -- not continuing in this session."
+        return (Restart-TpmAfterUpdate -ScriptPath $ScriptPath -FromVersion (Get-ManagerDisplayVersion))
+    }
+    if ($productState -eq 'UNKNOWN') {
+        Write-Host ("  {0}" -f $Result.Summary) -ForegroundColor Yellow
+        Write-Log "${label}: transaction outcome=$($Result.Outcome); reason=$reason"
+        return 1
+    }
+    if ($Result.Outcome -eq 'NO_OP') {
+        if ($Caller -eq 'Menu') { Write-Log 'CheckForUpdates: complete, no restart needed.' }
+        return $null
+    }
+    # Nothing was installed and nothing changed. At startup nobody asked for the check, so these reasons are only logged; menu 16 says what happened.
+    $couldNotCheck = 'TPM could not check for updates right now. Your current version is unchanged.'
+    $logOnlyAtStartup = @{
+        UPDATE_RELEASE_UNAVAILABLE = $couldNotCheck
+        UPDATE_RELEASE_VERSION_INVALID = $couldNotCheck
+        UPDATE_CURRENT_VERSION_INVALID = $couldNotCheck
+        UPDATE_FOLDER_NOT_WRITABLE = 'TPM cannot update itself here because its folder is read-only. Move TPM to a folder you can write to.'
+        UPDATE_ANOTHER_WINDOW_UPDATING = 'Another TPM window is updating right now. Try again in a minute.'
+    }
+    $quiet = $logOnlyAtStartup.ContainsKey($reason)
+    $line = if ($quiet) { $logOnlyAtStartup[$reason] } else { $couldNotUpdate }
+    if ($Caller -eq 'Menu' -or -not $quiet) { Write-Host "  $line" -ForegroundColor Yellow }
+    if ($Caller -eq 'Menu') { Write-Log 'CheckForUpdates: complete, no restart needed.' }
+    elseif ($Result.Outcome -eq 'ROLLED_BACK_VERIFIED') { Write-Log "StartupUpdateCheck: update was not installed and the old manager file was restored and verified; reason=$reason" }
+    else { Write-Log "StartupUpdateCheck: transaction outcome=$($Result.Outcome); reason=$reason" }
+    return $null
 }
 
 # The "no update" answer of Check for Updates in plain words. Equal versions: one sentence. A version newer than the
@@ -38323,14 +38424,13 @@ function Write-ManagerUpdatePlan {
 function Write-TpmUpToDateNotice {
     param([Parameter(Mandatory)][string]$CurrentDisplay, [Parameter(Mandatory)][string]$LatestDisplay, [Parameter(Mandatory)][int]$Comparison)
     Write-TpmText -Text ('You have the newest version ({0}).' -f $CurrentDisplay) -Color Green
-    Write-TpmText -Text 'No update needed.' -Color Green
     if ($Comparison -gt 0) { Write-TpmText -Text ('The latest public release is {0}, which is older.' -f $LatestDisplay) -Color DarkGray }
 }
 
 # Compares $ScriptVersion against the latest GitHub release and, if a newer
-# one exists, prints it and explains what updating will do before asking for
-# explicit Y/N confirmation. Returns TPM.TransactionResult.v1 for every
-# outcome; callers decide whether a restart is safe from the validated Outcome.
+# one exists, installs it: the player chose Check for Updates, so nothing more
+# is asked. Returns TPM.TransactionResult.v1 for every outcome;
+# Complete-TpmManagerUpdate decides what happens next.
 function Invoke-CheckForUpdates {
     param([Parameter(Mandatory)][string]$ScriptPath)
     $preState = Get-ManagerUpdatePreState -Path $ScriptPath
@@ -38348,7 +38448,6 @@ function Invoke-CheckForUpdates {
     }
     $release = Get-ManagerUpdateRelease
     if (-not $release) {
-        Write-Host "  Could not check for updates (GitHub was unreachable or returned no usable release). Whether a newer version exists is unknown; your current copy is unchanged." -ForegroundColor Yellow
         return New-TpmManagerUpdateTransactionResult `
             -Outcome 'FAILED_BEFORE_MUTATION' -ProductState 'UNCHANGED' `
             -Summary 'TeknoParrot Manager could not check for updates, so it is unknown whether a newer version exists. Your current TeknoParrot Manager is unchanged.' `
@@ -38377,22 +38476,7 @@ function Invoke-CheckForUpdates {
             -ReasonCode 'UPDATE_ALREADY_CURRENT' `
             -TechnicalDetails ([pscustomobject]@{ Stage='ReleaseComparison'; CurrentVersion=$localVersion; LatestVersion=$release.TagName })
     }
-    Write-Host ("  An update is available: $(Get-ManagerDisplayVersion) -> $latestDisplay") -ForegroundColor Yellow
-    Write-Host ""
-    Write-ManagerUpdatePlan
-    Write-Host ""
-    $ans = Read-TpmYesNo -Prompt "  Update to $latestDisplay now? (Y/N)"
-    if ($ans -ne "Y") {
-        Write-Host "  Skipped -- no changes made." -ForegroundColor DarkGray
-        return New-TpmManagerUpdateTransactionResult `
-            -Outcome 'NO_OP' -ProductState 'UNCHANGED' `
-            -Summary 'No update was installed. Your current TeknoParrot Manager is unchanged.' `
-            -PreState $preState -FinalAttempted:$true -FinalPassed:$true `
-            -FinalChecks @('The current manager script remained unchanged after the declined update.') `
-            -ReasonCode 'UPDATE_DECLINED' `
-            -TechnicalDetails ([pscustomobject]@{ Stage='Confirmation'; ReleaseTag=$release.TagName })
-    }
-    return Invoke-TpmProgressGroup -Title 'Manager update install' -Action { Invoke-ManagerUpdateInstall -ScriptPath $ScriptPath -Release $release }
+    return Install-TpmManagerRelease -ScriptPath $ScriptPath -Release $release -TargetDisplay $latestDisplay
 }
 
 # =============================================================================
@@ -38749,18 +38833,16 @@ function Invoke-TpmGameRulesStartup {
     }
 }
 
-# Quiet, opt-in (CheckForUpdatesOnStartup, default true) startup update
+# Quiet, opt-out (CheckForUpdatesOnStartup, default true) startup update
 # check. Uses a single short-timeout attempt (Get-ManagerUpdateRelease
 # -MaxAttempts 1 -TimeoutSec 5) so an unreachable GitHub cannot noticeably
 # delay launching the script -- unlike the menu option, nobody explicitly
-# asked for this check, so it must not be allowed to hang. Never prompts,
-# logs, or writes anything when already current. When a newer release
-# exists, shows current/latest/a one-line release summary and offers
-# Y (update now) / N (remind me later) / V (view full release notes, then
-# re-prompt). Shares Invoke-ManagerUpdateInstall with the menu option for
-# the actual backup-first install; never calls exit itself for the same
-# testability reason documented there -- the caller (top-level script code)
-# decides whether to exit after a successful install.
+# asked for this check, so it must not be allowed to hang. Never prompts and
+# prints nothing when already current or offline. When a newer release exists
+# it installs it by itself (Install-TpmManagerRelease, the same backup-first
+# install as the menu option); never calls exit itself -- the caller
+# (top-level script code) passes the result to Complete-TpmManagerUpdate,
+# which restarts TPM into the new version.
 function Invoke-StartupUpdateCheck {
     param([Parameter(Mandatory)][string]$ScriptPath)
     $preState = Get-ManagerUpdatePreState -Path $ScriptPath
@@ -38801,48 +38883,8 @@ function Invoke-StartupUpdateCheck {
             -TechnicalDetails ([pscustomobject]@{ Stage='StartupReleaseComparison'; CurrentVersion=$localVersion; LatestVersion=$release.TagName })
     }
     $latestDisplay = ConvertTo-ManagerDisplayVersionFromTag -VersionText $release.TagName
-    Write-Host ""
-    Write-Host "--------------------------------------------" -ForegroundColor Cyan
-    Write-Host " Update Available" -ForegroundColor Cyan
-    Write-Host "--------------------------------------------" -ForegroundColor Cyan
-    Write-Host ("  Current version : {0}" -f (Get-ManagerDisplayVersion)) -ForegroundColor Cyan
-    Write-Host ("  Latest version  : {0}" -f $latestDisplay) -ForegroundColor Cyan
-    if ($release.Name) { Write-Host ("  Release         : {0}" -f $release.Name) -ForegroundColor Cyan }
-    $releaseSummary = Get-ManagerUpdateReleaseSummary -Body $release.Body
-    if ($releaseSummary) {
-        Write-Host ""
-        Write-Host "  $releaseSummary" -ForegroundColor DarkGray
-    }
     Write-Log "StartupUpdateCheck: update available (v$ScriptVersion -> $($release.TagName))."
-    Write-Host ""
-    Write-ManagerUpdatePlan
-    Write-Host ""
-    Write-Host "  Y = Update now (starts right away)" -ForegroundColor Cyan
-    Write-Host "  N = Remind me later (keep this version for now)" -ForegroundColor Cyan
-    Write-Host "  V = View release notes (see what changed, then choose again)" -ForegroundColor Cyan
-    while ($true) {
-        $ans = Read-TpmChoice -Prompt "  Your choice (Y/N/V)" -Choices @('Y', 'N', 'V') -Default 'N'
-        if ($ans -eq 'V') {
-            Write-Host ""
-            if ($release.Body) { Write-Host $release.Body -ForegroundColor DarkGray } else { Write-Host '  No release notes were provided for this release.' -ForegroundColor DarkGray }
-            Write-Host ""
-            continue
-        }
-        if ($ans -eq 'Y') {
-            return Invoke-TpmProgressGroup -Title 'Manager update install' -Action { Invoke-ManagerUpdateInstall -ScriptPath $ScriptPath -Release $release }
-        }
-        if ($ans -eq 'N') {
-            Write-Host '  Continuing -- you can check again any time from the menu.' -ForegroundColor DarkGray
-            return New-TpmManagerUpdateTransactionResult `
-                -Outcome 'NO_OP' -ProductState 'UNCHANGED' `
-                -Summary 'No update was installed. Your current TeknoParrot Manager is unchanged.' `
-                -PreState $preState -FinalAttempted:$true -FinalPassed:$true `
-                -FinalChecks @('The current manager script remained unchanged after the startup reminder choice.') `
-                -ReasonCode 'UPDATE_REMIND_LATER' `
-                -TechnicalDetails ([pscustomobject]@{ Stage='StartupChoice'; ReleaseTag=$release.TagName })
-        }
-        Write-Host '  Invalid choice. Enter Y, N, or V.' -ForegroundColor Yellow
-    }
+    return Install-TpmManagerRelease -ScriptPath $ScriptPath -Release $release -TargetDisplay $latestDisplay
 }
 
 # =============================================================================
@@ -63087,31 +63129,22 @@ if (Test-Path -LiteralPath $configPath) {
     } catch { Write-Log "Config: could not read the update-check preference -- $_" }
 }
 
-# Quiet, opt-out startup update check (CheckForUpdatesOnStartup, default
-# true). Never runs in -Unattended mode -- there is no way to show an
-# interactive Y/N/V prompt there, and Unattended is meant to be fast and
-# non-interactive. See Invoke-StartupUpdateCheck's own comment for how it
-# stays from meaningfully delaying startup when GitHub is unreachable.
+# Startup update check (CheckForUpdatesOnStartup, default true). Never runs in -Unattended mode or in the elevated PostgreSQL resume.
+# It installs a newer release by itself (nothing is asked) and restarts TPM into it. Skipped on the one run an update just started,
+# and when TPM runs from a temporary folder (opened from inside a ZIP): an update there would only change a throwaway copy and
+# repeat on every start.
+$runningFromTemp = $PSScriptRoot.StartsWith([System.IO.Path]::GetTempPath(), [System.StringComparison]::OrdinalIgnoreCase)
 if ($checkForUpdatesOnStartup -and -not $Unattended -and -not $isPostgresRecoveryResume) {
-    $scriptSelfPathForStartupCheck = Join-Path $PSScriptRoot "TeknoParrot-Manager.ps1"
-    $startupUpdateResult = Invoke-StartupUpdateCheck -ScriptPath $scriptSelfPathForStartupCheck
-    if (-not (Test-TpmTransactionResult -Result $startupUpdateResult)) {
-        Write-Log 'StartupUpdateCheck: update flow did not return a valid transaction result; continuing without restart.'
-    } elseif ($startupUpdateResult.Outcome -eq 'SUCCEEDED' -or [bool](Get-TpmTransactionField -Object $startupUpdateResult -Name 'UpdateInstalled' -Default $false)) {
-        Write-Host ""
-        if ($startupUpdateResult.Outcome -ne 'SUCCEEDED') { Write-Host ("  {0}" -f $startupUpdateResult.Summary) -ForegroundColor Yellow }
-        Write-Host "  Restart TeknoParrot Manager now to run the verified update." -ForegroundColor Yellow
-        [void](Read-HostSafe "  Press Enter to exit")
-        Write-Log "StartupUpdateCheck: exiting after verified update -- not continuing in this session."
-        exit 0
-    } elseif ($startupUpdateResult.Outcome -eq 'ROLLED_BACK_VERIFIED') {
-        Write-Host "  The update did not install. Your old version of TeknoParrot Manager is still in place and is starting now. You can try again later with 'Check for Updates' in the menu." -ForegroundColor Yellow
-        Write-Log "StartupUpdateCheck: update was not installed and the old manager file was restored and verified; reason=$($startupUpdateResult.ReasonCode)"
-    } elseif ($startupUpdateResult.Outcome -ne 'NO_OP') {
-        Write-Host ("  {0}" -f $startupUpdateResult.Summary) -ForegroundColor Yellow
-        Write-Log "StartupUpdateCheck: transaction outcome=$($startupUpdateResult.Outcome); reason=$($startupUpdateResult.ReasonCode)"
+    if ($script:TpmUpdatedFrom) {
+        Write-Log "StartupUpdateCheck: skipped -- this run started right after an update from $($script:TpmUpdatedFrom)."
+    } elseif ($runningFromTemp) {
+        Write-Log 'StartupUpdateCheck: skipped -- TPM is running from a temporary folder.'
+    } else {
+        $scriptSelfPathForStartupCheck = Join-Path $PSScriptRoot "TeknoParrot-Manager.ps1"
+        $startupUpdateResult = Invoke-StartupUpdateCheck -ScriptPath $scriptSelfPathForStartupCheck
+        $startupUpdateExitCode = Complete-TpmManagerUpdate -Result $startupUpdateResult -Caller Startup -ScriptPath $scriptSelfPathForStartupCheck -TargetDisplay (Get-TpmTransactionField -Object $startupUpdateResult -Name 'TargetDisplay' -Default '')
+        if ($null -ne $startupUpdateExitCode) { exit $startupUpdateExitCode }
     }
-    if ([string](Get-TpmTransactionField -Object $startupUpdateResult -Name 'ReasonCode' -Default '') -ne 'UPDATE_ALREADY_CURRENT') { Write-Host "" }
 }
 
 # Game rules update (data only, signed, opt-out with GameRulesUpdate=false). Never changes anything in game folders; any failure keeps the shipped rules.
@@ -64136,7 +64169,7 @@ function Get-MainMenuSections {
         Header = 'Application'
         Column = 'Right'
         Items  = @(
-            [pscustomobject]@{ Number = 16; Mode = 'CheckForUpdates'; Label = 'Check for Updates'; ShortDesc = 'Manual check against the latest GitHub release.'; FullDesc = @('Manual check against the latest', 'GitHub release. Nothing is downloaded or changed', 'without your explicit confirmation.') }
+            [pscustomobject]@{ Number = 16; Mode = 'CheckForUpdates'; Label = 'Check for Updates'; ShortDesc = 'Check the latest GitHub release and install it.'; FullDesc = @('Check the latest GitHub release and install', 'a newer version by itself. TPM backs up its own', 'files first and restarts itself when done.') }
             [pscustomobject]@{ Number = 17; Mode = 'Support'; Label = 'Create Support Package'; ShortDesc = 'Gather safe logs and reports into one ZIP.'; FullDesc = @('Gather safe TPM, TeknoParrot, and game diagnostics', 'into one ZIP you can send when asking for help.') }
             [pscustomobject]@{ Number = 18; Mode = 'Exit'; Label = 'Exit'; ShortDesc = ''; FullDesc = @() }
         )
@@ -66179,45 +66212,11 @@ $mode = $null
         Write-Host "--------------------------------------------" -ForegroundColor Cyan
         Write-Host " Check for Updates" -ForegroundColor Cyan
         Write-Host "--------------------------------------------" -ForegroundColor Cyan
-        $updateStatus = New-TpmWorkflowStatusContext -WorkflowKey 'CheckForUpdates' -Title 'Update check' -Steps @(
-            @{ Id = 'query'; Label = 'Check for a newer TPM release' }
-            @{ Id = 'apply'; Label = 'Back up, download, and validate the update' }
-            @{ Id = 'verify'; Label = 'Verify the installed update' }
-        )
-        [void](Start-TpmWorkflowStatus -Context $updateStatus)
-        [void](Start-TpmWorkflowStep -Context $updateStatus -StepId 'query' -Activity 'Checking for a newer release')
-        [void](Complete-TpmWorkflowStep -Context $updateStatus -Summary 'Release check finished' -NextStep 'Apply only after approval')
         $scriptSelfPath = Join-Path $PSScriptRoot "TeknoParrot-Manager.ps1"
         $updateResult = Invoke-CheckForUpdates -ScriptPath $scriptSelfPath
-        if (-not (Test-TpmTransactionResult -Result $updateResult)) {
-            [void](Start-TpmWorkflowStep -Context $updateStatus -StepId 'apply' -Activity 'Handling the update result')
-            [void](Complete-TpmWorkflowStep -Context $updateStatus -Outcome Skipped -Summary 'The update check did not return a valid verified result')
-            [void](Complete-TpmWorkflowStatus -Context $updateStatus -Summary 'The update was not installed because its result could not be verified')
-            [void](Close-TpmWorkflowStatus -Context $updateStatus)
-            Write-Log 'CheckForUpdates: invalid transaction result; no restart.'
-        } elseif ($updateResult.Outcome -eq 'SUCCEEDED' -or [bool](Get-TpmTransactionField -Object $updateResult -Name 'UpdateInstalled' -Default $false)) {
-            [void](Start-TpmWorkflowStep -Context $updateStatus -StepId 'apply' -Activity 'Applying the approved update')
-            [void](Complete-TpmWorkflowStep -Context $updateStatus -Outcome Fixed -Summary 'Update installed and verified' -NextStep 'Restart TPM')
-            [void](Start-TpmWorkflowStep -Context $updateStatus -StepId 'verify' -Activity 'Verifying the installed update')
-            [void](Complete-TpmWorkflowStep -Context $updateStatus -Summary 'Update verified')
-            [void](Complete-TpmWorkflowStatus -Context $updateStatus -Summary 'Update installed and verified')
-            [void](Close-TpmWorkflowStatus -Context $updateStatus)
-        } else {
-            [void](Start-TpmWorkflowStep -Context $updateStatus -StepId 'apply' -Activity 'Handling the update result')
-            $updateSummary = if ($updateResult.Summary) { [string]$updateResult.Summary } else { 'No update was installed.' }
-            [void](Complete-TpmWorkflowStep -Context $updateStatus -Outcome Skipped -Summary $updateSummary)
-            [void](Complete-TpmWorkflowStatus -Context $updateStatus -Summary $updateSummary)
-            [void](Close-TpmWorkflowStatus -Context $updateStatus)
-        }
-        if ($updateResult -and ($updateResult.Outcome -eq 'SUCCEEDED' -or [bool](Get-TpmTransactionField -Object $updateResult -Name 'UpdateInstalled' -Default $false))) {
-            Write-Host ""
-            if ($updateResult.Outcome -ne 'SUCCEEDED') { Write-Host ("  {0}" -f $updateResult.Summary) -ForegroundColor Yellow }
-            Write-Host "  Restart TeknoParrot Manager now to run the verified update." -ForegroundColor Yellow
-            [void](Read-HostSafe "  Press Enter to exit")
-            Write-Log "CheckForUpdates: exiting after verified update -- not continuing in this session."
-            exit 0
-        }
-        Write-Log "CheckForUpdates: complete, no restart needed."
+        $updateExitCode = Complete-TpmManagerUpdate -Result $updateResult -Caller Menu -ScriptPath $scriptSelfPath -TargetDisplay (Get-TpmTransactionField -Object $updateResult -Name 'TargetDisplay' -Default '')
+        if ($null -ne $updateExitCode) { exit $updateExitCode }
+        # The main menu clears the screen when it redraws, so one pause keeps the result line readable.
         [void](Read-HostSafe "  Press Enter to return to menu")
         continue
     }
