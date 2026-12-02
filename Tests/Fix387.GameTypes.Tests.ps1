@@ -110,6 +110,20 @@ Describe 'Game types in the Library health check (issues 387 and 389)' {
         $details | Should -Match 'Emulator folder not checked for game types: Lindbergh\.'
     }
 
+    It 'does not say no emulator folder is missing when a game profile could not be read, because the check did not finish' {
+        # Mutation: print "No emulator folder is missing." whatever the Failed count is -> a check that could not finish tells the player the folders are fine.
+        $fixture = New-F387GRoot
+        Add-F387GProfile -Fixture $fixture -Code 'Fine' -Type 'TeknoNaomi'
+        New-Item -ItemType Directory -Path (Join-Path $fixture.Root 'TeknoNaomi') -Force | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $fixture.Profiles 'Unreadable.xml'), 'this is not xml')
+        $report = Get-F387GReport -Fixture $fixture
+        $report.Failed | Should -Be 1
+        $details = (@(Get-TpmGameTypeDetailBlocks -Report $report)[0].Lines -join ' ')
+        $details | Should -Match '1 game profile\(s\) could not be read, so this check is not complete'
+        $details | Should -Match 'Emulator folder checked for game types: TeknoNaomi\.'
+        $details | Should -Not -Match 'No emulator folder is missing'
+    }
+
     It 'names the game types that were checked and the ones that were not, also when the block lists a problem, and says when no TeknoParrot folder is set (issue 588)' {
         $fixture = New-F387GRoot
         Add-F387GProfile -Fixture $fixture -Code 'Fine' -Type 'TeknoNaomi'
