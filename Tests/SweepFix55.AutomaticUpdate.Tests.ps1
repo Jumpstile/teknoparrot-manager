@@ -343,9 +343,9 @@ Describe 'Automatic self-update' {
                 '  The update needs attention. TeknoParrot Manager could not confirm which of its files are active.'
                 '  Your backup is in the UpdateBackups folder:'
                 ('  ' + (Join-Path $script:AuRoot 'UpdateBackups'))
-                '  If TeknoParrot Manager does not start, copy the files from the newest'
-                '  UpdateBackups folder back over the program folder (same folder names),'
-                '  then start it again.'
+                '  If TeknoParrot Manager does not start, open the newest TeknoParrotManager_'
+                '  folder inside UpdateBackups and copy its files back over the program folder'
+                '  (same folder names), then start it again.'
             )
         }
 

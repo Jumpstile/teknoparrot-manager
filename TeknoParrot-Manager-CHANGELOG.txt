@@ -18,8 +18,8 @@
     ask a question, and you no longer start TPM again by hand. The update
     that first brings you this change still shows the old screens.
   - If an update fails and TeknoParrot Manager cannot confirm which of its
-    files are active, it now stops and shows the UpdateBackups folder and how
-    to copy the old files back. After a later update has installed every file
+    files are active, it now shows the UpdateBackups folder and how to copy
+    the old files back. After a later update has installed every file
     and checked it, the notice about an earlier update that did not finish no
     longer shows.
   - Restore from Backup can now undo a firmware install made by TeknoParrot

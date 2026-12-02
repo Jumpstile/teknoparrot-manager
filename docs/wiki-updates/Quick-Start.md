@@ -181,9 +181,10 @@ Many result screens say `Press D for details`. Press `D` for the full technical 
 
   APPLICATION
   -----------
-  16) Check for Updates -- Manual check against the latest
-                        GitHub release. Nothing is downloaded or changed
-                        without your explicit confirmation.
+  16) Check for Updates -- Check the latest GitHub release and install
+                        a newer version by itself. TeknoParrot Manager
+                        backs up its own files first and restarts itself
+                        when done.
   17) Create Support Package -- Gather safe TPM, TeknoParrot, and game diagnostics
                         into one ZIP you can send when asking for help.
   18) Exit

@@ -118,9 +118,9 @@ BeforeAll {
             '  The update needs attention. TeknoParrot Manager could not confirm which of its files are active.'
             '  Your backup is in the UpdateBackups folder:'
             ('  ' + (Join-Path $App 'UpdateBackups'))
-            '  If TeknoParrot Manager does not start, copy the files from the newest'
-            '  UpdateBackups folder back over the program folder (same folder names),'
-            '  then start it again.'
+            '  If TeknoParrot Manager does not start, open the newest TeknoParrotManager_'
+            '  folder inside UpdateBackups and copy its files back over the program folder'
+            '  (same folder names), then start it again.'
         )
     }
 }
@@ -392,6 +392,10 @@ Describe 'Check for Updates installs a multi-file release (FIX403)' {
         [void][System.IO.Directory]::CreateDirectory($cutOff)
         [System.IO.File]::WriteAllText((Join-Path $cutOff '.tpm-update-running'), '')
         [System.IO.Directory]::SetCreationTimeUtc($cutOff, [datetime]::UtcNow.AddMinutes(-10))
+        # The cut-off update made its own backup after its staging folder; the rolled-back run below makes a newer one that holds the files as they are now.
+        $cutOffBackup = Join-Path $program.App 'UpdateBackups\TeknoParrotManager_2026-01-01_10-00-00'
+        [void][System.IO.Directory]::CreateDirectory($cutOffBackup)
+        [System.IO.Directory]::SetCreationTimeUtc($cutOffBackup, [datetime]::UtcNow.AddMinutes(-5))
         Mock Move-Item {
             $target = [string]$Destination
             if ($target -like '*\data\new.json' -and (@($LiteralPath) -join ';') -notlike '*.tpm-rollback-backup*') { throw 'Simulated: the third file could not be put in place.' }
@@ -406,6 +410,11 @@ Describe 'Check for Updates installs a multi-file release (FIX403)' {
         Write-TpmInterruptedUpdateNotice -ProgramDir $program.App
 
         ($script:f403Notice -join "`n") | Should -Match 'An earlier update of TeknoParrot Manager did not finish\.'
+        # Mutation: name the newest backup -> the rolled-back run's folder, which holds the current files, so "go back" would change nothing.
+        $rolledBackRunFolders = @(Get-ChildItem -LiteralPath (Join-Path $program.App 'UpdateBackups') -Directory | Where-Object { $_.FullName -ne $cutOffBackup })
+        $rolledBackRunFolders.Count | Should -BeGreaterThan 0
+        ($script:f403Notice -join "`n") | Should -Match ([regex]::Escape('Newest backup: ' + $cutOffBackup))
+        foreach ($other in $rolledBackRunFolders) { ($script:f403Notice -join "`n") | Should -Not -Match ([regex]::Escape($other.Name)) }
         Test-Path -LiteralPath (Join-Path $cutOff '.tpm-update-superseded') | Should -BeFalse
     }
 

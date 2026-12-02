@@ -37703,13 +37703,16 @@ function Write-TpmInterruptedUpdateNotice {
     param([Parameter(Mandatory)][string]$ProgramDir)
     $folders = @(Get-TpmInterruptedUpdateFolders -ProgramDir $ProgramDir)
     if ($folders.Count -eq 0) { return }
-    $newest = @(Get-ChildItem -LiteralPath (Join-Path $ProgramDir 'UpdateBackups') -Directory -Filter 'TeknoParrotManager_*' -ErrorAction SilentlyContinue | Sort-Object -Property Name -Descending | Select-Object -First 1)
+    $allBackups = @(Get-ChildItem -LiteralPath (Join-Path $ProgramDir 'UpdateBackups') -Directory -Filter 'TeknoParrotManager_*' -ErrorAction SilentlyContinue)
     # Only a backup made by the cut-off update itself counts. Its folder is made after the staging folder (and before any installed file is replaced),
     # so an older backup (from an earlier, finished update) must not be offered as the way back: copying it would put an older version over this one.
     # With several leftover folders, the newest one is the update that was cut off last; use its start time and name that folder.
+    # Several backups can be newer than that start (a later update that was rolled back or failed makes its own). The OLDEST of them is the one
+    # made by the cut-off update: a newer one holds the files as they are now, so copying it back would change nothing.
     $newestFolder = @($folders | ForEach-Object { Get-Item -LiteralPath $_ -Force } | Sort-Object -Property CreationTimeUtc -Descending | Select-Object -First 1)[0]
     $cutOffStartUtc = $newestFolder.CreationTimeUtc
-    $newestPath = if ($newest.Count -gt 0 -and $newest[0].CreationTimeUtc -ge $cutOffStartUtc) { [string]$newest[0].FullName } else { '' }
+    $cutOffBackup = @($allBackups | Where-Object { $_.CreationTimeUtc -ge $cutOffStartUtc } | Sort-Object -Property CreationTimeUtc, Name | Select-Object -First 1)
+    $newestPath = if ($cutOffBackup.Count -gt 0) { [string]$cutOffBackup[0].FullName } else { '' }
     Write-Log ("Interrupted update: found {0} unfinished update folder(s): {1}. Newest backup: {2}" -f $folders.Count, ($folders -join '; '), $(if ($newestPath) { $newestPath } else { 'none' }))
     if ($Unattended) { return }
     Write-Host ''
@@ -38446,9 +38449,9 @@ function Complete-TpmManagerUpdate {
         Write-Host ("  {0}" -f $Result.Summary) -ForegroundColor Yellow
         Write-Host '  Your backup is in the UpdateBackups folder:' -ForegroundColor Cyan
         Write-Host ("  {0}" -f (Join-Path (Split-Path -Parent $ScriptPath) 'UpdateBackups')) -ForegroundColor Cyan
-        Write-Host '  If TeknoParrot Manager does not start, copy the files from the newest' -ForegroundColor Cyan
-        Write-Host '  UpdateBackups folder back over the program folder (same folder names),' -ForegroundColor Cyan
-        Write-Host '  then start it again.' -ForegroundColor Cyan
+        Write-Host '  If TeknoParrot Manager does not start, open the newest TeknoParrotManager_' -ForegroundColor Cyan
+        Write-Host '  folder inside UpdateBackups and copy its files back over the program folder' -ForegroundColor Cyan
+        Write-Host '  (same folder names), then start it again.' -ForegroundColor Cyan
         Write-Log "${label}: transaction outcome=$($Result.Outcome); reason=$reason"
         return 1
     }

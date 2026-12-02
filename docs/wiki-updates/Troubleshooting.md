@@ -86,7 +86,7 @@ TPM does not promise working controls, full-screen mode, firmware, or a game tha
 
 See [[Check for Updates]].
 
-**"Could not check for updates (GitHub was unreachable or returned no usable release)."**
+**"TeknoParrot Manager could not check for updates right now. Your current version is unchanged."**
 Your copy is unchanged. Try again later.
 
 **I run a build before RC8.1 (such as RC8 or RC7) and the update does not install.**
