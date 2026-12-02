@@ -97,4 +97,23 @@ Describe 'Controller screens and cabinet sheets' {
         Invoke-TpmButtonLearning -StateRoot $script:Root
         ($script:said -join ' ') | Should -Match 'No game uses these keys yet'
     }
+
+    It 'does not ask for the cabinet keys again on the first game preview after the buttons were learned' {
+        # Mutation: learning does not store that the shared keys are confirmed -> the preview asks for the same six keys the player just pressed.
+        Mock Test-TpmKeyPressAvailable { $true }
+        Mock Get-TpmKeysPressedOnTheirOwn { @() }
+        Mock Get-TpmLedBlinkyKeyMap { [pscustomobject]@{ Found = $false; Controls = @() } }
+        Mock Get-TpmControlConfigFiles { @() }
+        Mock Read-TpmChoice { if ($Prompt -match 'players') { '2' } elseif ($Prompt -match 'action buttons') { '1' } else { $Default } }
+        Mock Read-TpmYesNo { if ($Prompt -match 'standard keys') { 'N' } else { 'Y' } }
+        $script:n = 0
+        Mock Read-TpmLearnKey { $script:n++; [string][char](64 + $script:n) }
+        Invoke-TpmButtonLearning -StateRoot $script:Root
+        $script:said.Clear()
+        Mock Read-HostSafe { $Default }
+        $shared = Read-TpmSharedCabinetKeys -Cabinet (Read-TpmCabinetState -StateRoot $script:Root)
+        $shared.Changed | Should -BeFalse
+        ($script:said -join "`n") | Should -Not -Match 'Your cabinet keys'
+        Should -Invoke Read-HostSafe -Times 0 -Exactly
+    }
 }

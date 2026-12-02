@@ -382,6 +382,32 @@ Describe 'Controller layout apply' {
         $doc.SelectSingleNode('/GameProfile/ConfigValues').OuterXml | Should -BeExactly $before.SelectSingleNode('/GameProfile/ConfigValues').OuterXml
     }
 
+    It 'gives the learned Service key to a second Service control only when it is a Service button (<Label>)' -ForEach @(
+        @{ Label = 'Service 2'; Filled = $true }
+        @{ Label = 'P2 Service'; Filled = $true }
+        @{ Label = 'Coin 4'; Filled = $false }
+    ) {
+        # Mutation: look up only the Service1 id again -> a Service 2 control stays empty and the screen says "Not set".
+        # Mutation: fill every Service2 id whatever its name -> a Coin 4 or Bill Acceptor control gets the cabinet's Service key.
+        $path = New-CtlKeyboardGame $script:Dir $script:Game 'GameService2'
+        $one = '<InputMapping>Service1</InputMapping></JoystickButtons>'
+        foreach ($file in @($path, (Join-Path $script:Game 'GameService2.xml'))) {
+            [IO.File]::WriteAllText($file, [IO.File]::ReadAllText($file).Replace($one, $one + '<JoystickButtons><ButtonName>' + $Label + '</ButtonName><InputMapping>Service2</InputMapping></JoystickButtons>'), [Text.UTF8Encoding]::new($false))
+        }
+        $argsForGame = @{ UserProfilesDir = $script:Dir; ProfilePath = $path; GameProfilesDir = $script:Game; StateRoot = $script:Root
+            Layout = @(); LearnedPolicy = 'Fill'; LearnedKeys = @{ 'Service1|None' = 'F1' } }
+        Mock Get-Process {} -ParameterFilter { $Name -eq 'TeknoParrotUi' }
+        $preview = Invoke-TpmBaselineApply @argsForGame
+        $preview.StillNeeds | Should -Not -Contain 'Service1: not in this game.'
+        if ($Filled) { $preview.StillNeeds | Should -Contain ($Label + ': add F1.') }
+        else { $preview.StillNeeds | Should -Contain ($Label + ': not set. This is not a Service button, so the Service key was not used.') }
+        (Invoke-TpmBaselineApply @argsForGame -ExpectedSignature $preview.Signature -DryRun $false).Status | Should -Be 'Changed'
+        $doc = Read-Xml $path
+        (Get-CtlNode $doc 'Service1').SelectSingleNode('RawInputButton/KeyboardKey').InnerText | Should -BeExactly 'F1'
+        $second = (Get-CtlNode $doc 'Service2').SelectSingleNode('RawInputButton/KeyboardKey')
+        if ($Filled) { $second.InnerText | Should -BeExactly 'F1' } else { $second | Should -BeNullOrEmpty }
+    }
+
     It 'puts back the verified backup exactly when the new keys cannot be read' {
         $path = New-CtlKeyboardGame $script:Dir $script:Game 'GameRestore'
         $before = (Get-FileHash -LiteralPath $path).Hash

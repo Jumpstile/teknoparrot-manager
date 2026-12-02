@@ -47131,6 +47131,8 @@ function Get-TpmLearnedGameLines {
         elseif ($paths.Count -ne 1 -or [string]::IsNullOrWhiteSpace($paths[0])) { 'TPM could not tell which keyboard this game uses. Set a keyboard key in TeknoParrotUI, then try again.' }
     $Plan.Reason = [string]$reason
     $lines = New-Object 'System.Collections.Generic.List[string]'
+    # The cabinet has one Service button, so its key goes to every Service control of the game (Service1, Service2, ...) that is a service button.
+    $sourceOf = { param([string]$Id) if ($Id -cmatch '^Service\d*\|None$') { 'Service1|None' } else { $Id } }
     foreach ($control in $defined) {
         $id = Get-ButtonKey $control
         $label = Get-TpmNodeText -Node $control -Name 'ButtonName'
@@ -47142,10 +47144,12 @@ function Get-TpmLearnedGameLines {
         }
         $node = $slots[0]
         $old = $node.SelectSingleNode("$keyboard/KeyboardKey")
-        $key = if ($id -cin $Keys.Keys) { ConvertTo-TpmRawKeyboardKey $Keys[$id] }
+        $source = & $sourceOf $id
+        $key = if ($source -cin $Keys.Keys) { ConvertTo-TpmRawKeyboardKey $Keys[$source] }
         $mapping = $id -replace '\|None$', ''
         $why = if ($reason) { $reason }
             elseif ($id -cnotlike '*|None') { 'This control is an analog axis.' }
+            elseif ($source -cne $id -and $label -notmatch 'service') { 'This is not a Service button, so the Service key was not used.' }
             elseif (-not $key) { 'No supported learned key.' }
             elseif ($node.SelectNodes('ButtonName').Count -ne 1 -or $node.SelectNodes('InputMapping').Count -ne 1 -or
                 $node.SelectNodes('AnalogType').Count -gt 1 -or $node.SelectNodes('BindNameRi').Count -gt 1 -or $node.SelectSingleNode('BindNameRi[* or @*]') -or
@@ -47168,7 +47172,7 @@ function Get-TpmLearnedGameLines {
             $lines.Add("${label}: not set. $why")
         }
     }
-    $ids = @($defined | ForEach-Object { Get-ButtonKey $_ })
+    $ids = @($defined | ForEach-Object { & $sourceOf (Get-ButtonKey $_) })
     foreach ($id in $Keys.Keys | Sort-Object) {
         if ($id -cnotin $ids) { $lines.Add(('{0}: not in this game.' -f ($id -replace '\|None$', ''))) }
     }
@@ -47771,6 +47775,19 @@ function Get-TpmBaselineBatchDetailBlocks {
     return $blocks.ToArray()
 }
 
+# True when the six keys every game shares (Test, Service, Coin 1, Start 1, Coin 2, Start 2) are saved, are key names TPM can write,
+# and no two are the same. Then the game preview does not need to ask about them.
+function Test-TpmSharedCabinetKeysReady {
+    param([Parameter(Mandatory)]$State, [string[]]$Controls = @('Test','Service','Coin1','P1ButtonStart','Coin2','P2ButtonStart'))
+    $seen = @{}
+    foreach ($control in $Controls) {
+        $key = ConvertTo-TpmRawKeyboardKey (Get-TpmCabinetKey -State $State -Control $control)
+        if (-not $key -or $seen.ContainsKey($key)) { return $false }
+        $seen[$key] = $true
+    }
+    return $true
+}
+
 function Read-TpmSharedCabinetKeys {
     param($Cabinet, [switch]$Change)
     $controls = @('Test','Service','Coin1','P1ButtonStart','Coin2','P2ButtonStart')
@@ -47778,12 +47795,10 @@ function Read-TpmSharedCabinetKeys {
     $defaults = @('F12','F1','5','1','6','2')
     $keys = @{}
     $used = @{}
-    $ask = $Change -or -not $Cabinet.SharedKeysConfirmed
+    $ask = $Change -or -not $Cabinet.SharedKeysConfirmed -or -not (Test-TpmSharedCabinetKeysReady -State $Cabinet -Controls $controls)
     for ($i = 0; $i -lt $controls.Count; $i++) {
         $saved = Get-TpmCabinetKey -State $Cabinet -Control $controls[$i]
-        $key = ConvertTo-TpmRawKeyboardKey $saved
-        if (-not $key -or $used.ContainsKey($key)) { $ask = $true }
-        if ($key) { $used[$key] = $true; $defaults[$i] = $saved }
+        if (ConvertTo-TpmRawKeyboardKey $saved) { $defaults[$i] = $saved }
         $keys[$controls[$i]] = @{ Key = $saved; Source = 'Cabinet' }
     }
     if (-not $ask) { return @{ Keys = $keys; Changed = $false } }
@@ -49867,6 +49882,8 @@ function Invoke-TpmButtonLearning {
         Set-TpmCabinetKeys -State $cabinet -Keys $newKeys -Players $players -ButtonsPerPlayer $buttons
         # A control the player was asked to press again and skipped is one the cabinet does not have: its old saved key goes too.
         foreach ($id in $savedKeys.Keys) { if (-not $keptIds.ContainsKey($id) -and -not $keys.Contains($id) -and $notAsked -notcontains $id) { Remove-TpmCabinetKey -State $cabinet -Control $id } }
+        # The six shared keys are now saved, known and all different, so the game preview does not ask for them again.
+        if (Test-TpmSharedCabinetKeysReady -State $cabinet) { $cabinet.SharedKeysConfirmed = $true }
         $seen = Get-TpmControllerEvidence -Salt (Get-TpmControllerSalt -StateRoot $StateRoot -Create)
         $cabinet.EncodersWhenLearned = (Get-TpmEncoderCount -Evidence $seen)
         $cabinet.EncoderFingerprints = (Get-TpmEncoderFingerprints -Evidence $seen)
@@ -57508,13 +57525,13 @@ function New-TpmLaunchBoxSyncPlan {
         $filePlan = [pscustomobject]@{ RelativePath = $rel; Before = $state; Document = $doc; OriginalXml = $doc.OuterXml; BaseChildCount = $doc.DocumentElement.ChildNodes.Count; Source = $null; SourceHash = $null; Changed = $false; Delete = $false; AfterHash = $null; FullRewrite = $true }
         $managed = @($doc.SelectNodes('/LaunchBox/Game') | Where-Object { (Get-XmlChildText $_ 'Emulator') -eq $EmulatorId })
         $goneGames = New-Object System.Collections.Generic.List[object]
-        # Most games with no profile (6 or more games, more than half) looks like a wrong or half-restored folder, and so does a small
-        # file where no game has a profile (every entry would be removed). Then nothing in this file is touched (no removal, no moved
-        # path, no rename), because every comparison would be against the wrong folder. Only games that point at a profile file are
-        # counted: an entry that starts from a program path is never removed, so it cannot hide that every other game lost its profile.
+        # More than half of the games that point at a profile have no profile in this folder: that looks like a wrong or half-restored
+        # folder, whatever the size of the file. Then nothing in this file is touched (no removal, no moved path, no rename), because
+        # every comparison would be against the wrong folder. Only games that point at a profile file are counted: an entry that starts
+        # from a program path is never removed, so it cannot hide that most other games lost their profile.
         $profileBased = @($managed | Where-Object { $f = [System.IO.Path]::GetFileName((Get-XmlChildText $_ 'ApplicationPath')); $f -and $f -like '*.xml' })
         $missingProfile = @($profileBased | Where-Object { -not $profileFiles.ContainsKey([System.IO.Path]::GetFileName((Get-XmlChildText $_ 'ApplicationPath')).ToLowerInvariant()) })
-        if ($missingProfile.Count -gt 0 -and ($missingProfile.Count -eq $profileBased.Count -or ($managed.Count -ge 6 -and ($missingProfile.Count * 2) -gt $profileBased.Count))) {
+        if (($missingProfile.Count * 2) -gt $profileBased.Count) {
             [void]$blockedNames.Add($name)
             $blocked = ('Most or all of the games in the {0} platform file have no profile in this TeknoParrot folder. This might be the wrong folder, so TPM did not check that file and did not change it. If you removed those games on purpose, delete their old entries in LaunchBox yourself.' -f ($blockedNames -join ' and '))
             [void]$plans.Add($filePlan)
