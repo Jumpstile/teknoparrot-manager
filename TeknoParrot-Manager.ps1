@@ -45836,7 +45836,7 @@ function Get-TpmGameTypeDetailBlocks {
     $checkedTypes = @(Get-TpmTransactionField -Object $Report -Name 'EmulatorTypesChecked' -Default @())
     $notCheckedTypes = @(Get-TpmTransactionField -Object $Report -Name 'EmulatorTypesNotChecked' -Default @())
     if ($checkedTypes.Count -gt 0) {
-        [void]$lines.Add(('Emulator folder checked for game types: {0}.{1}' -f (Join-TpmPostgresSetupNames -Names $checkedTypes), $(if (@($Report.EmulatorMissing).Count -eq 0) { ' No emulator folder is missing.' } else { '' })))
+        [void]$lines.Add(('Emulator folder checked for game types: {0}.{1}' -f (Join-TpmPostgresSetupNames -Names $checkedTypes), $(if (@($Report.EmulatorMissing).Count -eq 0 -and [int]$Report.Failed -eq 0) { ' No emulator folder is missing.' } else { '' })))
     }
     if ($notCheckedTypes.Count -gt 0) {
         $notCheckedWhy = if ([bool](Get-TpmTransactionField -Object $Report -Name 'TeknoParrotFolderSet' -Default $true)) { 'TeknoParrot Manager knows no emulator folder for {0}.' -f $(if ($notCheckedTypes.Count -eq 1) { 'it' } else { 'them' }) } else { 'No TeknoParrot folder is set.' }
@@ -63624,6 +63624,7 @@ try {
 }
 if (-not (Test-TpmOwnedMigrationStartupAllowed -MigrationResult $migration)) {
     Write-Host '  Startup stopped because owned-state migration needs review before normal workflows can continue.' -ForegroundColor Red
+    Write-Log ('ERROR: Startup stopped because owned-state migration needs review -- {0}: {1}' -f [string](Get-TpmTransactionField -Object $migration -Name 'ReasonCode' -Default 'unknown'), [string](Get-TpmTransactionField -Object $migration -Name 'Summary' -Default 'no summary was recorded'))
     $migrationPreState = Get-TpmTransactionField -Object $migration -Name 'PreState' -Default $null
     $migrationBackup = Get-TpmTransactionField -Object $migration -Name 'Backup' -Default $null
     $migrationRollback = Get-TpmTransactionField -Object $migration -Name 'Rollback' -Default $null
@@ -65152,7 +65153,7 @@ $mode = $null
     $menuTier = Get-ConsoleLayoutTier -Width $consoleWidth -Height $consoleHeight
     if ($Unattended) {
         Write-Host "  [Unattended] Mode must be set before starting." -ForegroundColor Red
-        Write-Log "ERROR: Unattended mode -- reached menu loop."; exit 1
+        Write-Log "ERROR: Unattended mode -- Mode must be set before starting (UnattendedMode in the saved settings must be HealthCheck)."; exit 1
     }
     $screen = Show-MainMenu -Tier $menuTier -Width $consoleWidth -Height $consoleHeight -Notice $menuNotice -ReturnScreen
     if (-not $screen.PromptAllowed) {
