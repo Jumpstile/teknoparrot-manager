@@ -38288,15 +38288,48 @@ function Invoke-ManagerUpdateInstall {
         -Warnings $warnings.ToArray()
 }
 
+# The Windows call that makes only this process ignore Ctrl+C (the new TPM it started still gets the key). Compiled once per session.
+# Returns the type, or $null when it cannot be compiled; the caller then waits exactly as before.
+function Get-TpmConsoleCtrlNative {
+    try {
+        if (-not ('TpmConsoleCtrlNative' -as [type])) {
+            Add-Type -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class TpmConsoleCtrlNative {
+    [DllImport("kernel32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool SetConsoleCtrlHandler(IntPtr handlerRoutine, [MarshalAs(UnmanagedType.Bool)] bool add);
+}
+'@
+        }
+        return [TpmConsoleCtrlNative]
+    } catch {
+        Write-Log "Restart: this window could not set Ctrl+C aside while it waits -- $($_.Exception.Message)"
+        return $null
+    }
+}
+
 # Starts a program in this same console window and waits for it. A function of its own so tests can replace it.
+# While it waits, this window ignores Ctrl+C, so it always logs and passes on the new copy's exit code. The new copy still gets
+# Ctrl+C. The setting is made AFTER the start because Windows copies it into programs started later. The wait stays one blocking
+# call on purpose: this window must never leave while the new copy still runs (unlike the administrator wait, which must stop).
 function Start-TpmChildAndWait {
     param([Parameter(Mandatory)][string]$FilePath, [Parameter(Mandatory)][string]$Arguments)
-    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $native = Get-TpmConsoleCtrlNative            # 1. compile BEFORE the start, so no gap opens after it
+    $psi = New-Object System.Diagnostics.ProcessStartInfo   # 2. unchanged
     $psi.FileName = $FilePath
     $psi.Arguments = $Arguments
     $psi.UseShellExecute = $false   # same console window, nothing redirected
-    $p = [System.Diagnostics.Process]::Start($psi)
-    try { $p.WaitForExit(); return [int]$p.ExitCode } finally { $p.Dispose() }
+    $p = [System.Diagnostics.Process]::Start($psi) # 3. start the new copy (it does NOT inherit the ignore setting)
+    $ignoring = $false
+    try {
+        if ($native) { $ignoring = [bool]$native::SetConsoleCtrlHandler([IntPtr]::Zero, $true) }   # 4. ignore, after the start
+        $p.WaitForExit()                           # 5. one blocking wait, no slices
+        return [int]$p.ExitCode                    # 6. the new copy's code
+    } finally {
+        if ($ignoring) { [void]$native::SetConsoleCtrlHandler([IntPtr]::Zero, $false) }   # 7. restore
+        $p.Dispose()
+    }
 }
 
 # After an installed update: starts the new TPM in this window with the same PowerShell, waits, and returns its exit code. Only

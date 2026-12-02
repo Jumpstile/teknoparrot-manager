@@ -462,3 +462,94 @@ Describe 'Automatic self-update' {
         }
     }
 }
+
+# The restart wait: the parent TPM waits for the new copy in one blocking call and ignores Ctrl+C only for itself while it waits.
+# These run the real Start-TpmChildAndWait (every test above replaces it). Tests 3 and 3b send a real Ctrl+C inside their own
+# new console, so the Pester window never receives it. What this CANNOT prove: the exact exit code a launcher shows after a Ctrl+C.
+Describe 'Restart wait and Ctrl+C' {
+    BeforeAll {
+        $script:CtrlHostExe = (Get-Process -Id $PID).Path
+
+        # Runs harness.ps1 in a new hidden console. harness.ps1 dot-sources the extracted product functions, runs the real
+        # Start-TpmChildAndWait against child.ps1, writes result.txt and exits with the child's code.
+        function Invoke-CtrlCHarness {
+            param([string]$ChildBody)
+            $folder = Join-Path $TestDrive ('ctrl-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+            [void][System.IO.Directory]::CreateDirectory($folder)
+            $utf8 = New-Object System.Text.UTF8Encoding $false
+            $childPath = Join-Path $folder 'child.ps1'
+            $harnessPath = Join-Path $folder 'harness.ps1'
+            $childHead = @'
+Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class ChildCtrl { [DllImport("kernel32.dll")] public static extern bool SetConsoleCtrlHandler(IntPtr h, bool add); [DllImport("kernel32.dll")] public static extern bool GenerateConsoleCtrlEvent(uint ev, uint pg); }'
+'@
+            $sendCtrlC = '$sent = [ChildCtrl]::GenerateConsoleCtrlEvent(0, 0); if (-not $sent) { Set-Content -LiteralPath (Join-Path $PSScriptRoot ''nosignal.txt'') -Value ''x''; exit 99 }'
+            [System.IO.File]::WriteAllText($childPath, (($childHead, $sendCtrlC, $ChildBody) -join "`r`n"), $utf8)
+            $harness = @'
+# Ctrl+C must work in this console even if the test host was started ignoring it; otherwise the test could pass without the fix.
+Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class HarnessCtrl { [DllImport("kernel32.dll")] public static extern bool SetConsoleCtrlHandler(IntPtr h, bool add); }'
+[void][HarnessCtrl]::SetConsoleCtrlHandler([IntPtr]::Zero, $false)
+. '@FUNCTIONS@'
+function Write-Log { param([string]$msg) Add-Content -LiteralPath '@LOG@' -Value $msg }
+$code = Start-TpmChildAndWait -FilePath '@HOST@' -Arguments '-NoProfile -File "@CHILD@"'
+Set-Content -LiteralPath '@RESULT@' -Value "returned $code"
+exit $code
+'@
+            $harness = $harness.Replace('@FUNCTIONS@', (Join-Path $TestDrive 'au-functions.ps1')).Replace('@LOG@', (Join-Path $folder 'harness.log')).Replace('@HOST@', $script:CtrlHostExe).Replace('@CHILD@', $childPath).Replace('@RESULT@', (Join-Path $folder 'result.txt'))
+            [System.IO.File]::WriteAllText($harnessPath, $harness, $utf8)
+
+            # Start-Process -Wait would also wait for leftover grandchildren, so wait on the harness process alone.
+            $proc = Start-Process -FilePath $script:CtrlHostExe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $harnessPath)) -PassThru -WindowStyle Hidden
+            $finished = $proc.WaitForExit(60000)
+            if (-not $finished) { try { $proc.Kill() } catch { } }
+            $exitCode = if ($finished) { $proc.ExitCode } else { $null }
+            $proc.Dispose()
+            return [pscustomobject]@{
+                Finished  = $finished
+                ExitCode  = $exitCode
+                Result    = if (Test-Path -LiteralPath (Join-Path $folder 'result.txt')) { (Get-Content -LiteralPath (Join-Path $folder 'result.txt') -Raw).Trim() } else { $null }
+                NoSignal  = Test-Path -LiteralPath (Join-Path $folder 'nosignal.txt')
+                Survived  = Test-Path -LiteralPath (Join-Path $folder 'survived.txt')
+                Folder    = $folder
+            }
+        }
+    }
+
+    It 'passes on the exit code of the real new copy' {
+        # Mutation: lose the exit code, or return before the child ends -> the parent reports 0 or a wrong code to the launcher.
+        $code = Start-TpmChildAndWait -FilePath $script:CtrlHostExe -Arguments '-NoProfile -Command "exit 7"'
+        $code | Should -Be 7
+    }
+
+    It 'still waits and passes on the exit code when the Windows call cannot be compiled' {
+        # Mutation: let a missing type throw, or skip the wait when it is missing -> the restart fails or the window leaves early.
+        Mock Get-TpmConsoleCtrlNative { return $null }
+        $code = Start-TpmChildAndWait -FilePath $script:CtrlHostExe -Arguments '-NoProfile -Command "exit 7"'
+        $code | Should -Be 7
+        Should -Invoke Get-TpmConsoleCtrlNative -Times 1 -Exactly
+    }
+
+    It 'logs and returns the code of a new copy that handled a real Ctrl+C, instead of being stopped itself' {
+        # Mutation: take out the ignore (or keep the old function) -> the Ctrl+C stops the waiting window; result.txt is never written.
+        $r = Invoke-CtrlCHarness -ChildBody @'
+[void][ChildCtrl]::SetConsoleCtrlHandler([IntPtr]::Zero, $true)
+Start-Sleep -Milliseconds 1500
+exit 0
+'@
+        if ($r.NoSignal) { Set-ItResult -Skipped -Because 'Windows could not send Ctrl+C on this machine'; return }
+        $r.Finished | Should -BeTrue
+        $r.ExitCode | Should -Be 0
+        $r.Result | Should -Be 'returned 0'
+    }
+
+    It 'still lets the new copy be stopped by Ctrl+C while the waiting window carries on' {
+        # Mutation: set the ignore BEFORE the start -> the new copy inherits it, survives the Ctrl+C and writes survived.txt.
+        $r = Invoke-CtrlCHarness -ChildBody @'
+Start-Sleep -Seconds 5
+Set-Content -LiteralPath (Join-Path $PSScriptRoot 'survived.txt') -Value 'x'
+'@
+        if ($r.NoSignal) { Set-ItResult -Skipped -Because 'Windows could not send Ctrl+C on this machine'; return }
+        $r.Finished | Should -BeTrue
+        $r.Survived | Should -BeFalse
+        $r.Result | Should -Not -BeNullOrEmpty
+    }
+}
