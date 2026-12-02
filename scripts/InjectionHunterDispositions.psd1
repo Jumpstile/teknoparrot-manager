@@ -747,7 +747,7 @@
             Line        = 47710
             Extent      = '$_ -replace '': not set\..*$'', '''''
             Disposition = 'FalsePositive'
-            Reasoning   = 'The regex pattern and replacement string are both fixed literals (the ": not set." ending and the reason after it are cut from a control line TPM wrote itself, so the Not set list shows only the control name). Only the left-hand operand is a variable, and no outside value can pick the pattern or the replacement.'
+            Reasoning   = 'The regex pattern and replacement string are both fixed literals (the ": not set." ending and the reason after it are cut from a control line that TPM builds from a control name read from a game profile, so the Not set list shows only the control name). Only the left-hand operand is a variable, and no outside value can pick the pattern or the replacement.'
         }
     )
 }
