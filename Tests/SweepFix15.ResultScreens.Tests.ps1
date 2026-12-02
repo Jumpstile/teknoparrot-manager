@@ -225,7 +225,7 @@ Describe 'ReShade setup: the one-by-one question and the cancel line' {
         @{ Case = 'by going back from the first one-by-one question'; Answers = @('S', 'B', 'B'); LookCancel = $false; Said = 'Back to the choices. ' }
         @{ Case = 'by answering No for every game one by one'; Answers = @('S', 'N', 'N'); LookCancel = $false; Said = 'ReShade setup canceled. ' }
     ) {
-        # Mutation: print "No files were changed." after the update again -> the newer ReShade that was just saved in TeknoParrot Manager's folder is denied.
+        # Mutation: print "No game files were changed." after the update again -> the newer ReShade that was just saved in TeknoParrot Manager's folder is denied.
         $script:sf15Updated = $true
         $script:sf15Selected = @('GameA', 'GameC')
         if ($LookCancel) { Mock Read-TpmReShadeTerminalProfile { [pscustomobject]@{ Cancelled = $true; SelectedProfile = $null; PreviewSession = $null } } }
@@ -233,16 +233,16 @@ Describe 'ReShade setup: the one-by-one question and the cancel line' {
         $null = Invoke-ReShadeSetupLegacy -UserProfilesDir $script:sf15Profiles -SourceDll $script:sf15Dll
         $plain = Get-Sf15Text -Rows $script:sf15Rows
         $plain | Should -Match ([regex]::Escape($Said + 'Your games were not changed. The newer ReShade stays saved in TeknoParrot Manager''s own folder.')) -Because $Case
-        $plain | Should -Not -Match ([regex]::Escape('No files were changed')) -Because $Case
+        $plain | Should -Not -Match ([regex]::Escape('No game files were changed')) -Because $Case
     }
 
-    It 'keeps the short "No files were changed." line when no newer ReShade was downloaded' {
+    It 'keeps the short "No game files were changed." line when no newer ReShade was downloaded' {
         # Mutation: always print the longer sentence -> the documented cancel line and the guides no longer match the screen.
         $script:sf15Selected = @('GameA', 'GameC')
         $script:sf15Answers.Enqueue('B')
         $null = Invoke-ReShadeSetupLegacy -UserProfilesDir $script:sf15Profiles -SourceDll $script:sf15Dll
         $plain = Get-Sf15Text -Rows $script:sf15Rows
-        $plain | Should -Match ([regex]::Escape('ReShade setup canceled. No files were changed.'))
+        $plain | Should -Match ([regex]::Escape('ReShade setup canceled. No game files were changed.'))
         $plain | Should -Not -Match ([regex]::Escape('newer ReShade'))
     }
 }

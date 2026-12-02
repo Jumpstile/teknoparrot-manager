@@ -3137,11 +3137,12 @@
       R          Reopens the preview window if you closed it.
 
       B          Goes back and cancels. You will see: ReShade setup
-                 canceled. No files were changed. If setup downloaded a
-                 newer ReShade first (you chose Y at "ReShade update
-                 available"), you will see: ReShade setup canceled. Your
-                 games were not changed. The newer ReShade stays saved
-                 in TeknoParrot Manager's own folder.
+                 canceled. No game files were changed. If setup
+                 downloaded a newer ReShade first (you chose Y or pressed
+                 Enter at "ReShade update available"), you will see:
+                 ReShade setup canceled. Your games were not changed. The
+                 newer ReShade stays saved in TeknoParrot Manager's own
+                 folder.
 
       D          Shows details: About this list, the DLL signature, and for
                  each look What it does, Techniques, Preview and Cost.
@@ -3495,11 +3496,12 @@
              to your ReShade preset (.ini) file (or type B to browse). Then
              it says Custom preset selected.
 
-             B says: ReShade setup canceled. No files were changed. If
-             setup downloaded a newer ReShade first (you chose Y at
-             "ReShade update available"), it says: ReShade setup
-             canceled. Your games were not changed. The newer ReShade
-             stays saved in TeknoParrot Manager's own folder.
+             B says: ReShade setup canceled. No game files were changed.
+             If setup downloaded a newer ReShade first (you chose Y or
+             pressed Enter at "ReShade update available"), it says:
+             ReShade setup canceled. Your games were not changed. The
+             newer ReShade stays saved in TeknoParrot Manager's own
+             folder.
 
     Step 3.  Choose which games get ReShade. You will see:
 

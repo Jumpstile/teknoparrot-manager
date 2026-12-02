@@ -1043,7 +1043,7 @@ Its short text is "Visual filters: sharper image, CRT-style scanlines, borders."
 
     Next: read the topic "After you choose: the result screen" below.
 
-At the first menu, `B` opens your bezel folder; it does not cancel. After you choose `S`, choose `B` at the look list, or at the `Apply {FriendlyName} to {M games}?` question, to stop. You see `ReShade setup canceled. No files were changed.` If setup downloaded a newer ReShade first (you chose `Y` at `ReShade update available`), you see `ReShade setup canceled. Your games were not changed. The newer ReShade stays saved in TeknoParrot Manager's own folder.` instead. The question `Which games should get ReShade?` takes only `A` or `L`. At the one-by-one question, `B` goes back one step instead.
+At the first menu, `B` opens your bezel folder; it does not cancel. After you choose `S`, choose `B` at the look list, or at the `Apply {FriendlyName} to {M games}?` question, to stop. You see `ReShade setup canceled. No game files were changed.` If setup downloaded a newer ReShade first (you chose `Y` or pressed Enter at `ReShade update available`), you see `ReShade setup canceled. Your games were not changed. The newer ReShade stays saved in TeknoParrot Manager's own folder.` instead. The question `Which games should get ReShade?` takes only `A` or `L`. At the one-by-one question, `B` goes back one step instead.
 To skip ReShade at the look list, choose `N`. You see `ReShade setup skipped. No ReShade files were installed or changed.`
 
 ### Choose a look

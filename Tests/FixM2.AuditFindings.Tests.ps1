@@ -279,7 +279,7 @@ Describe 'FIXM2 finding 17: ReShade setup when the chosen profile cannot be prep
         $result.Reason | Should -BeExactly 'PRESET_GENERATION_FAILED'
         $result.Deployed | Should -Be 0
         Should -Invoke Install-TpmReShadeProfileDeployment -Times 0
-        (Get-M2Text) | Should -Match 'No files were changed'
+        (Get-M2Text) | Should -Match 'No game files were changed'
         (Get-M2Text) | Should -Not -Match 'Continuing with Original'
     }
 }

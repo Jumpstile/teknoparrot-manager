@@ -315,7 +315,7 @@ These tests try the fixes in RC8.3. Do them first if you are short on time.
 2. Choose to pick games one by one (not all at once).
 3. Look at each question. It should say something like "game 1 of 4". It should NOT ask about a game that cannot be changed.
 4. At the second game, type B and press Enter. You should go back to the first game. At the first game, type B and press Enter.
-5. You passed if B went back one game each time. On the first game, the program should say "Back to the choices. No files were changed." and show the choices again. (If setup downloaded a newer ReShade first, it says "Back to the choices. Your games were not changed. The newer ReShade stays saved in TeknoParrot Manager's own folder." instead.) Type B again to cancel. Write down anything that was hard to understand.
+5. You passed if B went back one game each time. On the first game, the program should say "Back to the choices. No game files were changed." and show the choices again. (If setup downloaded a newer ReShade first, it says "Back to the choices. Your games were not changed. The newer ReShade stays saved in TeknoParrot Manager's own folder." instead.) Type B again to cancel. Write down anything that was hard to understand.
 
 ### Test 38: dgVoodoo2 result lists every game
 
