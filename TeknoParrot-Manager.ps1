@@ -38314,7 +38314,7 @@ function Restart-TpmAfterUpdate {
     catch {
         Remove-Item -LiteralPath 'Env:\TPM_UPDATED_FROM' -ErrorAction SilentlyContinue
         Write-Log "Restart: the updated TPM could not be started -- $($_.Exception.Message)"
-        Write-Host '  TPM updated. Please start TPM again.' -ForegroundColor Yellow
+        Write-Host '  TeknoParrot Manager updated. Please start it again.' -ForegroundColor Yellow
         return 0
     }
     Write-Log "Restart: the updated TPM finished with exit code $code."
@@ -38353,7 +38353,7 @@ function Install-TpmManagerRelease {
             -ReasonCode 'UPDATE_ANOTHER_WINDOW_UPDATING' -TechnicalDetails ([pscustomobject]@{ Stage = 'UpdateLock' })
     }
     try {
-        Write-Host "  Updating TPM to $TargetDisplay..."
+        Write-Host "  Updating TeknoParrot Manager to $TargetDisplay..."
         $result = Invoke-TpmProgressGroup -Title 'Manager update install' -Action { Invoke-ManagerUpdateInstall -ScriptPath $ScriptPath -Release $Release }
     } finally {
         $lock.ReleaseMutex()
@@ -38374,7 +38374,7 @@ function Complete-TpmManagerUpdate {
         [string]$TargetDisplay = ''
     )
     $label = if ($Caller -eq 'Menu') { 'CheckForUpdates' } else { 'StartupUpdateCheck' }
-    $couldNotUpdate = 'TPM could not update this time. Your current version is unchanged.'
+    $couldNotUpdate = 'TeknoParrot Manager could not update this time. Your current version is unchanged.'
     if (-not (Test-TpmTransactionResult -Result $Result)) {
         if ($Caller -eq 'Menu') {
             Write-Log 'CheckForUpdates: invalid transaction result; no restart.'
@@ -38388,7 +38388,7 @@ function Complete-TpmManagerUpdate {
     $productState = [string](Get-TpmTransactionField -Object $Result -Name 'ProductState' -Default '')
     if ($productState -eq 'INTENDED') {
         if ($Result.Outcome -ne 'SUCCEEDED') { Write-Host ("  {0}" -f $Result.Summary) -ForegroundColor Yellow }
-        Write-Host ("  TPM updated to {0}. Restarting." -f $TargetDisplay) -ForegroundColor Green
+        Write-Host ("  TeknoParrot Manager updated to {0}. Restarting." -f $TargetDisplay) -ForegroundColor Green
         Write-Log "${label}: exiting after verified update -- not continuing in this session."
         return (Restart-TpmAfterUpdate -ScriptPath $ScriptPath -FromVersion (Get-ManagerDisplayVersion))
     }
@@ -38402,13 +38402,13 @@ function Complete-TpmManagerUpdate {
         return $null
     }
     # Nothing was installed and nothing changed. At startup nobody asked for the check, so these reasons are only logged; menu 16 says what happened.
-    $couldNotCheck = 'TPM could not check for updates right now. Your current version is unchanged.'
+    $couldNotCheck = 'TeknoParrot Manager could not check for updates right now. Your current version is unchanged.'
     $logOnlyAtStartup = @{
         UPDATE_RELEASE_UNAVAILABLE = $couldNotCheck
         UPDATE_RELEASE_VERSION_INVALID = $couldNotCheck
         UPDATE_CURRENT_VERSION_INVALID = $couldNotCheck
-        UPDATE_FOLDER_NOT_WRITABLE = 'TPM cannot update itself here because its folder is read-only. Move TPM to a folder you can write to.'
-        UPDATE_ANOTHER_WINDOW_UPDATING = 'Another TPM window is updating right now. Try again in a minute.'
+        UPDATE_FOLDER_NOT_WRITABLE = 'TeknoParrot Manager cannot update itself here because its folder is read-only. Move it to a folder you can write to.'
+        UPDATE_ANOTHER_WINDOW_UPDATING = 'Another TeknoParrot Manager window is updating right now. Try again in a minute.'
     }
     $quiet = $logOnlyAtStartup.ContainsKey($reason)
     $line = if ($quiet) { $logOnlyAtStartup[$reason] } else { $couldNotUpdate }
@@ -64169,7 +64169,7 @@ function Get-MainMenuSections {
         Header = 'Application'
         Column = 'Right'
         Items  = @(
-            [pscustomobject]@{ Number = 16; Mode = 'CheckForUpdates'; Label = 'Check for Updates'; ShortDesc = 'Check the latest GitHub release and install it.'; FullDesc = @('Check the latest GitHub release and install', 'a newer version by itself. TPM backs up its own', 'files first and restarts itself when done.') }
+            [pscustomobject]@{ Number = 16; Mode = 'CheckForUpdates'; Label = 'Check for Updates'; ShortDesc = 'Check the latest GitHub release and install it.'; FullDesc = @('Check the latest GitHub release and install', 'a newer version by itself. TeknoParrot Manager', 'backs up its own files first and restarts itself', 'when done.') }
             [pscustomobject]@{ Number = 17; Mode = 'Support'; Label = 'Create Support Package'; ShortDesc = 'Gather safe logs and reports into one ZIP.'; FullDesc = @('Gather safe TPM, TeknoParrot, and game diagnostics', 'into one ZIP you can send when asking for help.') }
             [pscustomobject]@{ Number = 18; Mode = 'Exit'; Label = 'Exit'; ShortDesc = ''; FullDesc = @() }
         )

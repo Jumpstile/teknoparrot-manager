@@ -5021,9 +5021,9 @@
 
       4. Installs the files and checks them.
 
-      5. Starts the new version in the same window. You see "TPM updated
-         to" and the new version, and "Restarting." You do not start it
-         again yourself.
+      5. Starts the new version in the same window. You see
+         "TeknoParrot Manager updated to" and the new version, and
+         "Restarting." You do not start it again yourself.
 
     It replaces only the program files that are different. It adds new
     files. It never deletes anything: your own files, UserProfiles and your
@@ -5037,16 +5037,18 @@
     Instead you may see one of these lines. Your current version is
     unchanged each time:
 
-      "TPM could not check for updates right now." GitHub could not be
-      reached.
+      "TeknoParrot Manager could not check for updates right now." GitHub
+      could not be reached.
 
-      "TPM could not update this time." The update failed and every file
-      was put back.
+      "TeknoParrot Manager could not update this time." The update failed
+      and every file was put back.
 
-      "TPM cannot update itself here because its folder is read-only. Move
-      TPM to a folder you can write to." Nothing was downloaded.
+      "TeknoParrot Manager cannot update itself here because its folder is
+      read-only. Move it to a folder you can write to." Nothing was
+      downloaded.
 
-      "Another TPM window is updating right now. Try again in a minute."
+      "Another TeknoParrot Manager window is updating right now. Try again
+      in a minute."
 
     If TPM cannot prove that every file was put back, it stops with an error
     message and shows where your backup is. If the new version installs but
@@ -5129,9 +5131,10 @@
 
     If a newer version exists, TPM installs it by itself, the same way as
     mode 16, and starts the new version in the same window. You are not
-    asked anything. You see "Updating TPM to" and the new version, a progress
-    bar, and then "TPM updated to" and the new version. If the update does
-    not work, you see "TPM could not update this time. Your current version
+    asked anything. You see "Updating TeknoParrot Manager to" and the new
+    version, a progress bar, and then "TeknoParrot Manager updated to" and
+    the new version. If the update does not work, you see
+    "TeknoParrot Manager could not update this time. Your current version
     is unchanged." and TPM starts as usual. If TPM's folder is read-only, or
     another TPM window is already updating, TPM skips the update without a
     message and starts as usual. It also skips the update when TPM was

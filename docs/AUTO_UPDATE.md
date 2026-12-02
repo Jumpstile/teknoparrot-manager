@@ -13,7 +13,7 @@ The asset-name pattern is version-agnostic.
 
 TeknoParrot Manager uses a **backup-first auto-update model**: it installs a newer release by itself and says so on screen.
 
-The updater must never silently replace files. When a newer release exists, it says `Updating TPM to <version>...` and does these things in order:
+The updater must never silently replace files. When a newer release exists, it says `Updating TeknoParrot Manager to <version>...` and does these things in order:
 
 1. It finds the latest release on GitHub.
 2. It downloads the release ZIP and checks its SHA-256 (a fingerprint check) against the one GitHub published.
@@ -291,15 +291,15 @@ It follows the flow originally planned here.
 
 1. Choose "Check for Updates" (option 16) at the main menu. You will see "Check for Updates", then `Checking for updates...`. Next: wait for the check to finish. The check itself changes nothing and saves no backup.
 2. If you are up to date, you will see `You have the newest version (...).` Next: press Enter to return to the menu.
-3. If a newer version exists, you will see `Updating TPM to <latest>...` and a progress bar. You are not asked anything: TPM downloads the update and checks it, checks what is inside, backs up every file it replaces, and installs it and checks it.
-4. When it is done you will see `TPM updated to <latest>. Restarting.` The new version starts in the same window. Next: nothing; you do not start it again yourself.
+3. If a newer version exists, you will see `Updating TeknoParrot Manager to <latest>...` and a progress bar. You are not asked anything: TPM downloads the update and checks it, checks what is inside, backs up every file it replaces, and installs it and checks it.
+4. When it is done you will see `TeknoParrot Manager updated to <latest>. Restarting.` The new version starts in the same window. Next: nothing; you do not start it again yourself.
 
 **If it cannot update** (one plain line, and your current version is unchanged):
 
-- `TPM could not check for updates right now. Your current version is unchanged.` GitHub could not be reached, or it gave an answer TPM could not read.
-- `TPM could not update this time. Your current version is unchanged.` The download, a check or the install failed, and every file was put back.
-- `TPM cannot update itself here because its folder is read-only. Move TPM to a folder you can write to.` TPM tries to create a small file in its own folder before it downloads anything.
-- `Another TPM window is updating right now. Try again in a minute.` Only one window updates at a time (a named lock, `Local\TeknoParrotManager-SelfUpdate`).
+- `TeknoParrot Manager could not check for updates right now. Your current version is unchanged.` GitHub could not be reached, or it gave an answer TPM could not read.
+- `TeknoParrot Manager could not update this time. Your current version is unchanged.` The download, a check or the install failed, and every file was put back.
+- `TeknoParrot Manager cannot update itself here because its folder is read-only. Move it to a folder you can write to.` TPM tries to create a small file in its own folder before it downloads anything.
+- `Another TeknoParrot Manager window is updating right now. Try again in a minute.` Only one window updates at a time (a named lock, `Local\TeknoParrotManager-SelfUpdate`).
 
 The main menu clears the screen when it redraws, so after the line you press Enter once to return to the menu.
 
@@ -313,7 +313,7 @@ The step list in "More detail" below describes the single-script path; "Multi-fi
 
 **If something goes wrong:**
 
-Before anything is replaced, or when a failed install was fully undone, you see `TPM could not update this time. Your current version is unchanged.` and go back to the menu. The exact reason is in the log. If TPM cannot prove that every file was put back, it prints that result, stops, and exits with code 1 (the launcher keeps the window open). If the new version is installed but cleanup left files behind, TPM still starts the new version, because the update itself is good. If the new version installs but will not start, its error shows and the old files are in the `UpdateBackups` folder. TPM does not roll back by itself in that case.
+Before anything is replaced, or when a failed install was fully undone, you see `TeknoParrot Manager could not update this time. Your current version is unchanged.` and go back to the menu. The exact reason is in the log. If TPM cannot prove that every file was put back, it prints that result, stops, and exits with code 1 (the launcher keeps the window open). If the new version is installed but cleanup left files behind, TPM still starts the new version, because the update itself is good. If the new version installs but will not start, its error shows and the old files are in the `UpdateBackups` folder. TPM does not roll back by itself in that case.
 
 ### More detail
 
@@ -346,7 +346,7 @@ Before anything is replaced, or when a failed install was fully undone, you see 
 2. Query latest GitHub Release.
 3. If no newer version exists, report that the user is current and return to the menu.
 4. If a newer version exists, check that TPM's own folder accepts a new file (reason code `UPDATE_FOLDER_NOT_WRITABLE`) and that no other TPM window is updating (reason code `UPDATE_ANOTHER_WINDOW_UPDATING`). Either one stops the update before anything is downloaded.
-5. Show `Updating TPM to <version>...`. Nothing is asked.
+5. Show `Updating TeknoParrot Manager to <version>...`. Nothing is asked.
 
 **Actual flow, downloading and backing up:**
 
@@ -369,7 +369,7 @@ Before anything is replaced, or when a failed install was fully undone, you see 
 
 - `Restart-TpmAfterUpdate` starts the same PowerShell program that runs TPM now (`(Get-Process -Id $PID).Path`) with `-NoProfile -ExecutionPolicy Bypass -File "<TeknoParrot-Manager.ps1>"`, plus ` -DryRun` when preview mode is on. Only `-DryRun` can reach this point: `-ValidationReport` and `-MappingEvidenceFile` end before the startup check, and `-Unattended` and the PostgreSQL resume skip it. The arguments are fixed text, not rebuilt from what was passed.
 - It uses `System.Diagnostics.Process` without a shell and with nothing redirected, so the new copy uses the same console window, colors and input. The old copy waits, then exits with the new copy's exit code. The launcher shows its error lines and pauses when that code is not 0.
-- If the new copy cannot be started, TPM says `TPM updated. Please start TPM again.` and exits with code 0.
+- If the new copy cannot be started, TPM says `TeknoParrot Manager updated. Please start it again.` and exits with code 0.
 - The old copy sets `TPM_UPDATED_FROM` (the version it updated from) just before it starts the new copy. The new copy reads it and clears it right after its parameter block, so nothing it starts later inherits it, and it does not check for updates on that one run. At most one update and one restart happen per start.
 
 ## Startup update check (v0.99.39)
@@ -384,8 +384,8 @@ It never runs in `-Unattended` mode.
 
 1. If you are already up to date, nothing is shown. The menu appears.
 2. If GitHub cannot be reached or the check is too slow, nothing is shown. The menu appears.
-3. If a newer version exists, you will see `Updating TPM to <latest>...` and a progress bar. You are not asked anything. Then you will see `TPM updated to <latest>. Restarting.` and the new version starts in the same window.
-4. If the update does not work, you will see `TPM could not update this time. Your current version is unchanged.` and TPM starts as usual.
+3. If a newer version exists, you will see `Updating TeknoParrot Manager to <latest>...` and a progress bar. You are not asked anything. Then you will see `TeknoParrot Manager updated to <latest>. Restarting.` and the new version starts in the same window.
+4. If the update does not work, you will see `TeknoParrot Manager could not update this time. Your current version is unchanged.` and TPM starts as usual.
 5. If TPM's folder is read-only, or another TPM window is already updating, nothing is shown (it is logged) and TPM starts as usual.
 
 The startup check is skipped (and logged) on the one run that an update just started, and when TPM runs from a temporary folder (for example opened from inside a ZIP), because an update there would only change a throwaway copy.
@@ -403,7 +403,7 @@ The startup check is skipped (and logged) on the one run that an update just sta
 **How the result is handled:**
 
 - `Complete-TpmManagerUpdate` handles the result for both the startup check and the menu. It returns `$null` (carry on) or the exit code to exit with.
-- An installed update (`ProductState` `INTENDED`) restarts TPM, even when cleanup left files behind (`ACTION_REQUIRED` with `INTENDED`): the summary is shown first, then `TPM updated to <latest>. Restarting.`
+- An installed update (`ProductState` `INTENDED`) restarts TPM, even when cleanup left files behind (`ACTION_REQUIRED` with `INTENDED`): the summary is shown first, then `TeknoParrot Manager updated to <latest>. Restarting.`
 - A result that could not be proven (`ProductState` `UNKNOWN`) prints its summary and exits with code 1. The old code in memory must not keep running over files that may be mixed.
 - Anything else (rolled back, or failed before anything changed) prints one plain line and carries on. At startup the offline, read-only-folder and other-window cases are only logged.
 - `Invoke-StartupUpdateCheck` itself never calls `exit`, for testability. The caller (top-level script code) exits with the code from `Complete-TpmManagerUpdate`.

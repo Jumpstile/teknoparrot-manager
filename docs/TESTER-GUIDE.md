@@ -521,7 +521,7 @@ These tests try the new parts of RC9. Do them first if you are short on time.
 ### Test 65: Update at start (nothing to answer)
 
 1. Do this only on a PC that runs a version that updates by itself, while a newer release is on the release page. Skip this test if not.
-2. Start TPM. You passed if it says `Updating TPM to` and the new version before the "use saved settings?" question, shows a progress bar, says `TPM updated to` and the new version, and starts the new version in the same window.
+2. Start TPM. You passed if it says `Updating TeknoParrot Manager to` and the new version before the "use saved settings?" question, shows a progress bar, says `TeknoParrot Manager updated to` and the new version, and starts the new version in the same window.
 3. You also passed if it never asked a Y/N question and you did not start TPM again yourself.
 
 ### Test 66: A game with two versions, or two profiles

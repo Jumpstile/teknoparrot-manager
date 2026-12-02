@@ -2182,11 +2182,11 @@ Before anything is installed, the download is checked against the SHA-256 value 
 ### What you will see
 
 - If you are already current, it says `You have the newest version` and waits for you to press Enter before it returns to the menu.
-- If a newer version exists, you see `Updating TPM to` and the new version, a progress bar, and then `TPM updated to` and the new version with `Restarting.` The new version starts in the same window. You do not start it yourself.
-- If GitHub cannot be reached, it says `TPM could not check for updates right now. Your current version is unchanged.`
-- If the update fails partway, it says `TPM could not update this time. Your current version is unchanged.` Every file is put back the way it was, and you return to the menu.
-- If TPM's own folder is read-only (for example under Program Files), it says `TPM cannot update itself here because its folder is read-only. Move TPM to a folder you can write to.` Nothing is downloaded.
-- If another TPM window is already updating, it says `Another TPM window is updating right now. Try again in a minute.`
+- If a newer version exists, you see `Updating TeknoParrot Manager to` and the new version, a progress bar, and then `TeknoParrot Manager updated to` and the new version with `Restarting.` The new version starts in the same window. You do not start it yourself.
+- If GitHub cannot be reached, it says `TeknoParrot Manager could not check for updates right now. Your current version is unchanged.`
+- If the update fails partway, it says `TeknoParrot Manager could not update this time. Your current version is unchanged.` Every file is put back the way it was, and you return to the menu.
+- If TPM's own folder is read-only (for example under Program Files), it says `TeknoParrot Manager cannot update itself here because its folder is read-only. Move it to a folder you can write to.` Nothing is downloaded.
+- If another TPM window is already updating, it says `Another TeknoParrot Manager window is updating right now. Try again in a minute.`
 - If TPM cannot prove that every file was put back, it stops with an error message and shows where your backup is. Copy the files from the newest folder in `UpdateBackups` back over the program folder, then start TPM again.
 
 ### Installing the update
@@ -2213,7 +2213,7 @@ The separate tool `tools\Invoke-TpmAutoUpdate.ps1 -Apply` still refuses a releas
 
 The script also quietly checks for updates once, right when it launches, before it asks whether to use your saved settings. If you are current, or GitHub cannot be reached, nothing is shown.
 
-If a newer version exists, TPM installs it by itself, the same way as menu 16, and starts the new version in the same window. You are not asked anything. You see `Updating TPM to` and the new version, a progress bar, and then `TPM updated to` and the new version. If the update does not work, you see `TPM could not update this time. Your current version is unchanged.` and TPM starts as usual. If TPM's folder is read-only, or another TPM window is already updating, TPM skips the update without a message and starts as usual. It also skips the update when TPM was opened from inside a ZIP, because that is only a temporary copy.
+If a newer version exists, TPM installs it by itself, the same way as menu 16, and starts the new version in the same window. You are not asked anything. You see `Updating TeknoParrot Manager to` and the new version, a progress bar, and then `TeknoParrot Manager updated to` and the new version. If the update does not work, you see `TeknoParrot Manager could not update this time. Your current version is unchanged.` and TPM starts as usual. If TPM's folder is read-only, or another TPM window is already updating, TPM skips the update without a message and starts as usual. It also skips the update when TPM was opened from inside a ZIP, because that is only a temporary copy.
 
 To skip the check at launch, set `CheckForUpdatesOnStartup` to `false` in `TeknoParrot-Manager.config.json`. The default is `true`.
 

@@ -1065,7 +1065,7 @@ If a newer one exists, TPM installs it by itself. You are not asked anything.
 **To update:**
 
 1. Choose mode 16 to check for updates.
-   You will see: the result of the check. If a newer version exists, you see `Updating TPM to` and the new version.
+   You will see: the result of the check. If a newer version exists, you see `Updating TeknoParrot Manager to` and the new version.
 
 2. TPM does five things:
    1) Downloads the update and checks that it is the real file.
@@ -1074,9 +1074,9 @@ If a newer one exists, TPM installs it by itself. You are not asked anything.
    4) Installs it and checks it.
    5) Starts the new version in the same window.
 
-3. You see `TPM updated to` and the new version, and `Restarting.` You do not start TPM again yourself.
+3. You see `TeknoParrot Manager updated to` and the new version, and `Restarting.` You do not start TPM again yourself.
 
-If the update does not work, you see `TPM could not update this time. Your current version is unchanged.` If TPM's folder is read-only, you see `TPM cannot update itself here because its folder is read-only. Move TPM to a folder you can write to.`
+If the update does not work, you see `TeknoParrot Manager could not update this time. Your current version is unchanged.` If TPM's folder is read-only, you see `TeknoParrot Manager cannot update itself here because its folder is read-only. Move it to a folder you can write to.`
 
 Your own files, `UserProfiles` and backups are never touched or deleted. If any file cannot be replaced, every file is put back and nothing changes. If the drive is too full, it says `There is not enough free space for the update` and installs nothing. If the new version installs but will not start, your old files are in the `UpdateBackups` folder: copy them back over the program folder.
 
