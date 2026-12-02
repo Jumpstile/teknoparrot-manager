@@ -211,9 +211,9 @@ function Get-PreviewSections {
             Header = 'APPLICATION'
             Color = 'Yellow'
             Items = @(
-                [pscustomobject]@{ Number = 15; Label = 'Check For Updates'; Desc = 'Manual check against the latest GitHub release.' }
-                [pscustomobject]@{ Number = 16; Label = 'Create Support Package'; Desc = 'Gather safe logs and reports into one ZIP for support.' }
-                [pscustomobject]@{ Number = 17; Label = 'Exit'; Desc = 'Exit TeknoParrot Manager.' }
+                [pscustomobject]@{ Number = 16; Label = 'Check for Updates'; Desc = 'Check the latest GitHub release and install it.' }
+                [pscustomobject]@{ Number = 17; Label = 'Create Support Package'; Desc = 'Gather safe logs and reports into one ZIP for support.' }
+                [pscustomobject]@{ Number = 18; Label = 'Exit'; Desc = 'Exit TeknoParrot Manager.' }
             )
         }
     )
