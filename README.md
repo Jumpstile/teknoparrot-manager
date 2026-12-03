@@ -854,7 +854,7 @@ The Controls screen asks `Choose 1, 2, 3, 4 or 5`. Pressing Enter picks 3, which
 
 - **1 = set up games with my controller layout.** The first time, you choose a layout once: Xbox, PlayStation, Nintendo or arcade stick. You can change any single button, and Test and Service start empty so a stick click cannot open a test menu. Volume Up and Volume Down use the left and right stick clicks (L3 and R3). After that, pick one game, all your games at once (you see a preview and approve once; this is the default, so just press Enter), or game by game (you confirm each game).
 - **2 = choose or change my controller layout.** Your choice is saved in TeknoParrot Manager's own settings folder. If you have not saved a layout yet and TPM finds one kind of controller (a standard gamepad or an arcade encoder), it selects that layout for you and says so. Press Enter to use it, or pick another number. The answer is always yours.
-- **3 = check which games have all their controls.** It reads every registered game and sorts it into: every control set up, some set up, none set up, or "TPM cannot tell". It changes nothing. Details name the games and the controls still missing. The same counts show as a Controls line in the Library health check (menu 14).
+- **3 = check which games have all their controls.** It reads every registered game and sorts it into: every control set up, some set up, none set up, or "TeknoParrot Manager cannot tell". It changes nothing. Details name the games and the controls still missing. The same counts show as a Controls line in the Library health check (menu 14).
 - **4 = my controls.** Learn your arcade buttons, show or print a control guide, and tell TPM a game worked. See [My controls](#my-controls-controls-menu-choice-4).
 - **5 = change one control by hand.** Pick any game and a control that uses a button, and set it yourself. Triggers and sticks are not changed here. See [Change a control by hand](#change-a-control-by-hand-controls-menu-choice-5).
 
@@ -874,7 +874,7 @@ The Controls screen asks `Choose 1, 2, 3, 4 or 5`. Pressing Enter picks 3, which
 
 ## Device Survey
 
-In **4) Controls**, choice 4 (my controls), choice 1 is **Tell TPM which controls I have**. It asks which controls you have: gamepad, arcade stick, trackball, spinner, wheel, lightgun, keyboard. It ends with `TPM uses your answers in your control guides and your cabinet summary.`
+In **4) Controls**, choice 4 (my controls), choice 1 is **Tell TeknoParrot Manager which controls I have**. It asks which controls you have: gamepad, arcade stick, trackball, spinner, wheel, lightgun, keyboard. It ends with `TeknoParrot Manager uses your answers in your control guides and your cabinet summary.`
 
 It changes no game file. If a controller is connected, it looks for it first. When it finds a gamepad that Windows sees as a standard (XInput) controller, it asks one question (`Use this controller for all games?`) instead of seven. It does not offer that shortcut if you saved another device as owned (for example a light gun or a wheel); then it asks every question, so that answer is kept. A match that is only a guess from a device name is shown as "may be connected" and never answers for you.
 
@@ -898,7 +898,7 @@ Choose **4** under Controls to open **My controls**. Nothing here changes a Tekn
 - **Learn my trackball.** After you learn your arcade buttons, TPM can learn a trackball too. You roll it left and right, then up and down, and TPM watches the pointer move. Then it lists the mice and trackballs Windows reports and asks which one is yours. If it cannot read that list, or you pick none, it writes nothing. For games whose own file has a single trackball control, TPM shows "these games will get your trackball" and waits for Y. Only after Y does it save a copy of your game settings, put your trackball in that one control, and read the file back to check it. Then it offers Undo. A trackball a game already has is kept unless you say to replace it. Games with a different trackball layout are left alone and listed so you can set them up by hand in TeknoParrotUI. TPM never changes a game's own files, only your TeknoParrot settings for the game. This has not been verified with a real trackball.
 - **Is it the same controller?** My controls and the Device Survey say, in one line, whether TPM sees the same arcade encoders as when you taught it your keys, whether one was added or removed, or whether it could not check. It is only a hint. It never changes a saved key or a saved answer, and it never marks a game Verified. If you changed your encoder, learn your buttons again. Details: TPM can only tell the encoders from makers it recognizes (today Ultimarc, such as the I-PAC). For each one it keeps a private one-way code (a salted hash) in `State\Controls`, made from the maker and model numbers on this PC. The numbers, serial numbers and device paths are never saved, logged, printed in a guide, or put in a report, and the code is never shown as a device name or leaves your PC. Two identical encoders are told apart by how many of them Windows lists. Moving an encoder to another USB port does not count as a change. Swapping one encoder for an identical one cannot be noticed. If Windows gives TPM no data, or TPM does not recognize your encoder, it says it could not check.
 - **Show or print the controls of one game.** Lists each control the game has, what it does, the key TPM suggests, and whether the game has it set up. TPM suggests your key only for the standard controls: coin, start, numbered buttons, and directions the game plainly calls directions. For anything else, such as a game's "Menu Up" or "Volume Down" slot, it says "I'm not sure". If your own LEDBlinky file gives a control a color, the page also shows it in a Light column (TPM does not change any lights). One question saves the list as a page in `Reports\Control Guides` and opens it so you can print it.
-- **Tell TPM how a game played.** `W` means you played it and every control you tried reacted correctly. TeknoParrot Manager keeps that, with the date and the game's revision, and calls the game's controls **Verified** until its controls or its settings change. Starting a game, registering it, or seeing a controller never makes a game Verified. A wheel, gun or other analog game is not Verified until you say its calibration is done (or not needed). You can also record that a first-run Test or Service menu step is still to do. `N` makes TeknoParrot Manager forget that a game worked.
+- **Tell TeknoParrot Manager how a game played.** `W` means you played it and every control you tried reacted correctly. TeknoParrot Manager keeps that, with the date and the game's revision, and calls the game's controls **Verified** until its controls or its settings change. Starting a game, registering it, or seeing a controller never makes a game Verified. A wheel, gun or other analog game is not Verified until you say its calibration is done (or not needed). You can also record that a first-run Test or Service menu step is still to do. `N` makes TeknoParrot Manager forget that a game worked.
 - **Show or print my cabinet controls.** The same page for the cabinet itself: each control and the key it sends.
 - **Does my cabinet fit the game?** The page for one game now starts with a few plain lines that compare the game with what you told TPM. It says if your cabinet has enough players and buttons ("Your cabinet has no button 3" is shown on that row), and which device the game needs (trackball, spinner, wheel and pedals, light gun) that you said you do not have. If you have no wheel but have an Xbox controller, or no light gun but have a trackball or an Xbox controller, it says that can stand in. If you never told TPM, it says it does not know instead of guessing. This only compares: it sets up nothing and changes no game file. The same lines go to the log.
 - **Exit, Pause and Menu.** When learning buttons, TPM first asks, one by one, if your cabinet has an Exit, a Pause or a Menu (admin) button. The answer is N unless you say Y. For these three, Esc counts as a key, because many cabinets use Esc for Exit. They show on your cabinet page.
@@ -1695,7 +1695,7 @@ Earlier TeknoParrot Manager-managed files are retained when changing profiles; T
 **How removal checks files:** the `R` choice sits in the ReShade tools prompt of mode 6.
 TeknoParrot Manager scans registered games and shows only games with removable or reviewable ReShade findings in the existing filtered chooser.
 The preview lists verified TeknoParrot Manager-owned files that can be removed and protected files that will be kept.
-The counts are shown first, for example `verified TPM-owned files: {n}`.
+The counts are shown first, for example `verified TeknoParrot Manager-owned files: {n}`.
 
 TeknoParrot Manager removes only files whose ownership manifest says they are TeknoParrot Manager-managed, whose paths resolve inside the current ReShade target folder, and whose live SHA-256 still matches the recorded value.
 Immediately before each backup and deletion, it re-reads the profile metadata, re-resolves the target, and rechecks each destination as an existing canonical non-reparse leaf inside that target.
@@ -1824,7 +1824,7 @@ The wizard scans every registered game exe for legacy API imports and shows auto
 
 ---
 
-## GPU Compatibility Fixes
+## GPU fix setup
 
 A GPU fix changes some settings so a game runs better on your graphics card (AMD, NVIDIA, or Intel).
 
@@ -2914,7 +2914,7 @@ The menu shows `[F] Fix`, `[R] Remove`, `[S] Skip`, `[I] Ignore`, and `[D] Detai
 
 After the repair step, if your Ignore list is not empty, you see "N on your Ignore list are left out of every step. Turn them back on now? (Y/N)". Plain Enter is N. Y empties the list ("The Ignore list is empty again.").
 
-After this, ReShade, GPU Compatibility Fix, dgVoodoo2, BepInEx, the force feedback plugin and the controller steps use one list of ready games. A game with no game file, on a drive that is not connected, skipped or ignored is named once ("N games left out of the next steps") and is not warned about in every step.
+After this, ReShade, GPU fix setup, dgVoodoo2, BepInEx, the force feedback plugin and the controller steps use one list of ready games. A game with no game file, on a drive that is not connected, skipped or ignored is named once ("N games left out of the next steps") and is not warned about in every step.
 
 ---
 

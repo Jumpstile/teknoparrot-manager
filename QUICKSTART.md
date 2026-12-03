@@ -81,7 +81,7 @@ Most beginners should confirm the TeknoParrot folder first. Then choose **1) Aut
 - [Crosshair Setup](#crosshair-setup)
 - [ReShade Visual Enhancements](#reshade-visual-enhancements)
 - [dgVoodoo2 Legacy Compatibility](#dgvoodoo2-legacy-compatibility)
-- [GPU Compatibility Fixes](#gpu-compatibility-fixes)
+- [GPU fix setup](#gpu-fix-setup)
 - [Force Feedback (FFB) Setup](#force-feedback-ffb-setup)
 - [BepInEx update and setup](#bepinex-update-and-setup)
 - [Required game patches](#required-game-patches)
@@ -368,7 +368,7 @@ Choose **4) Controls** at the main menu. This sets up your games with your contr
 1. Set up games with my controller layout (Xbox, PlayStation, Nintendo or arcade stick).
 2. Choose or change my controller layout.
 3. Check which games have all their controls (changes nothing).
-4. My controls: learn my buttons, print a control guide, tell TPM a game worked.
+4. My controls: learn my buttons, print a control guide, tell TeknoParrot Manager a game worked.
 5. Change one control by hand (any game, any button).
 
 **Steps:**
@@ -709,7 +709,7 @@ An advanced emergency fallback may use a folder already obtained from the offici
 
 ---
 
-## GPU Compatibility Fixes
+## GPU fix setup
 
 Many TeknoParrot games have optional fix settings for AMD, NVIDIA, or Intel graphics cards (GPUs).
 

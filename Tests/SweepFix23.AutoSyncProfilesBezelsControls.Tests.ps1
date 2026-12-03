@@ -356,19 +356,25 @@ Describe 'Learn my arcade buttons: standard keys and stopping partway (B16, B17)
     }
 
     It 'asks for the two check buttons when their keys are already kept, then uses the standard keys for the rest' {
-        # Mutation: pass only the offered keys to the check -> nothing is asked and the player is told "TPM did not see the check button".
+        # Mutation: pass only the offered keys to the check -> nothing is asked and the player is told "TeknoParrot Manager did not see the check button".
         $cabinet = Read-TpmCabinetState -StateRoot $script:state
         Set-TpmCabinetKeys -State $cabinet -Keys @{ P1ButtonStart = @{ Key = '1'; Source = 'PressedByPlayer' }; P1Button1 = @{ Key = 'Left Ctrl'; Source = 'PressedByPlayer' } } -Players 1 -ButtonsPerPlayer 2
         Save-TpmCabinetState -State $cabinet -StateRoot $script:state
         foreach ($key in @('1', 'Left Ctrl')) { $script:presses.Enqueue($key) }
         Mock Read-TpmChoice { return '2' }
-        Mock Read-TpmYesNo { if ($Prompt -match 'Keep those|Try the standard keys|Save this') { 'Y' } else { 'N' } }
+        $script:asked = New-Object System.Collections.Generic.List[string]
+        Mock Read-TpmYesNo { [void]$script:asked.Add([string]$Prompt); if ($Prompt -match 'Keep those|Try the standard keys|Save this') { 'Y' } else { 'N' } }
         Invoke-TpmButtonLearning -StateRoot $script:state
         $text = $script:said -join ' | '
         $text | Should -Match 'To check, press Player 1 Start'
         $text | Should -Match 'To check, press Player 1 button 1'
         $text | Should -Not -Match 'did not see the check button'
         $text | Should -Match 'Both buttons sent the standard keys'
+        # Mutation: put "TeknoParrot Manager checks with a button press first." back into the Y/N prompt -> 103 characters on one line.
+        $standardPrompt = @($script:asked | Where-Object { $_ -match 'Try the standard keys' })
+        $standardPrompt.Count | Should -Be 1
+        $standardPrompt[0].Length | Should -BeLessOrEqual 79 -Because 'a Y/N prompt does not wrap; the explanation goes in the text above it'
+        $text | Should -Match 'It checks with a button press first'
         $after = Read-TpmCabinetState -StateRoot $script:state
         Get-TpmCabinetKey -State $after -Control 'Coin2' | Should -Be '6'
         $after.Keys.PSObject.Properties['Coin2'].Value.Source | Should -Be 'StandardArcadeKeys'

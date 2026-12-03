@@ -83,7 +83,7 @@
     CROSSHAIR SETUP                -- mode 5
     RESHADE VISUAL ENHANCEMENTS    -- mode 6
     DGVOODOO2 LEGACY COMPATIBILITY -- mode 7
-    GPU COMPATIBILITY FIXES        -- mode 8
+    GPU FIX SETUP                  -- mode 8
     FORCE FEEDBACK (FFB) SETUP     -- mode 9
     BEPINEX SETUP                   -- mode 10
     REGION SETUP                   -- mode 11
@@ -218,7 +218,7 @@
   - dgVoodoo2 (menu option 7). Helps older games that crash or show a
     black screen.
 
-  - GPU compatibility fixes (menu option 8). Applies the right fix for
+  - GPU fix setup (menu option 8). Applies the right fix for
     your graphics card (AMD, NVIDIA or Intel).
 
   - Force feedback (FFB) (menu option 9). Wheel and stick rumble. There
@@ -777,7 +777,7 @@
     correct dgVoodoo2 DLLs. Optional -- only needed for games that do not
     run correctly.
 
-  - GPU compatibility fixes. Many TeknoParrot games include optional
+  - GPU fix setup. Many TeknoParrot games include optional
     per-vendor fix settings (AMD, NVIDIA, Intel) in their profiles. This
     mode auto-detects your GPU and applies the correct fix to every
     registered game that has one.
@@ -2484,8 +2484,8 @@
     2  Choose or change my controller layout. If a pad or arcade stick is
        connected and none is saved yet, TPM selects that layout for you.
     3  Check which games have all their controls. This changes nothing.
-    4  My controls: learn my buttons, print a control guide, tell TPM a
-       game worked.
+    4  My controls: learn my buttons, print a control guide, tell
+       TeknoParrot Manager a game worked.
     5  Change one control by hand (any game, any button).
 
   Press Enter to take choice 3, the check. It changes nothing.
@@ -2552,25 +2552,26 @@
 
     Nothing here changes a TeknoParrot game file, except Learn my
     trackball, and only after you say Y. The sub-menu choices are
-    1 = Tell TPM which controls I have, 2 = Learn my arcade buttons,
-    3 = Show or print the controls of one game, 4 = Tell TPM how a game
-    played, 5 = Show or print my cabinet controls, 6 = Undo my last save
-    (only when a saved copy exists), and B = Back.
+    1 = Tell TeknoParrot Manager which controls I have, 2 = Learn my arcade
+    buttons, 3 = Show or print the controls of one game, 4 = Tell
+    TeknoParrot Manager how a game played, 5 = Show or print my cabinet
+    controls, 6 = Undo my last save (only when a saved copy exists), and B =
+    Back.
 
-    - Tell TPM which controls I have. TPM asks which controls you have:
-      gamepad, arcade stick, trackball, spinner, wheel, lightgun, or
-      keyboard. If a controller is connected, it looks for it first. When
-      it finds a gamepad, it asks one question ("Use this
-      controller for all games?") instead of seven. A match that is
-      only a guess from a device name is shown as "may be connected" and
-      never answers for you. Your answers are saved in TPM's own settings
-      folder (State\Controls), so you are not asked the same thing twice.
-      Next time it shows your answers and asks one question ("Keep these
-      answers?"). It asks again if a controller turns up that you said you
-      do not have. A saved file that cannot be read is set aside, never
-      overwritten, and the last good copy is kept next to the new one as a
-      .bak file. It ends with the line "TPM uses your answers in your
-      control guides and your cabinet summary."
+    - Tell TeknoParrot Manager which controls I have. TPM asks which
+      controls you have: gamepad, arcade stick, trackball, spinner, wheel,
+      lightgun, or keyboard. If a controller is connected, it looks for it
+      first. When it finds a gamepad, it asks one question ("Use this
+      controller for all games?") instead of seven. A match that is only a
+      guess from a device name is shown as "may be connected" and never
+      answers for you. Your answers are saved in TPM's own settings folder
+      (State\Controls), so you are not asked the same thing twice. Next time
+      it shows your answers and asks one question ("Keep these answers?").
+      It asks again if a controller turns up that you said you do not have.
+      A saved file that cannot be read is set aside, never overwritten, and
+      the last good copy is kept next to the new one as a .bak file. It ends
+      with the line "TeknoParrot Manager uses your answers in your control
+      guides and your cabinet summary."
     - Learn my arcade buttons. You say how many players and buttons your
       cabinet has. First TPM waits 2 seconds with your hands off
       the cabinet. If a key shows up on its own, a button may be stuck,
@@ -2632,15 +2633,15 @@
       in a Light column (TPM does not change any lights). One
       question saves the list as a page in Reports\Control Guides and
       opens it so you can print it.
-    - Tell TPM how a game played. W means you played it and every control
-      you tried reacted correctly. TPM keeps that, with the date
-      and the game's revision, and calls the game's controls Verified
+    - Tell TeknoParrot Manager how a game played. W means you played it and
+      every control you tried reacted correctly. TPM keeps that, with the
+      date and the game's revision, and calls the game's controls Verified
       until its controls or its settings change. Starting a game,
-      registering it, or seeing a controller never makes a game Verified.
-      A wheel, gun or other analog game is not Verified until you say its
+      registering it, or seeing a controller never makes a game Verified. A
+      wheel, gun or other analog game is not Verified until you say its
       calibration is done (or not needed). You can also record that a
-      first-run Test or Service menu step is still to do. N makes
-      TPM forget that a game worked.
+      first-run Test or Service menu step is still to do. N makes TPM forget
+      that a game worked.
     - Show or print my cabinet controls. The same page for the cabinet
       itself: each control and the key it sends.
     - Does my cabinet fit the game? The page for one game starts with a
@@ -4203,8 +4204,8 @@
   deployed yet. It is read-only and changes nothing. Its result screen
   offers direct [7] dgVoodoo2 setup after the report.
 
-  GPU COMPATIBILITY FIXES
-  ------------------------
+  GPU FIX SETUP
+  -------------
 
   Some games have extra settings for your graphics card (your GPU). The
   settings are different for AMD, NVIDIA and Intel.
@@ -4260,8 +4261,8 @@
   its result screen it offers [8] GPU Fix setup.
 
 
-  MORE DETAIL: GPU COMPATIBILITY FIXES
-  ------------------------------------
+  MORE DETAIL: GPU FIX SETUP
+  --------------------------
 
   Where fixes come from: games carry optional per-vendor fix settings (AMD,
   NVIDIA, Intel) in their profiles. Mode 8 auto-detects your GPU and
@@ -6142,7 +6143,7 @@
   (Y/N)". Plain Enter is N. Y empties the list ("The Ignore list is
   empty again.").
 
-  After this, ReShade, GPU Compatibility Fix, dgVoodoo2, BepInEx, the
+  After this, ReShade, GPU fix setup, dgVoodoo2, BepInEx, the
   force feedback plugin and the controller steps use one list of ready
   games. A game with no game file, on a drive that is not connected,
   skipped or ignored is named once ("N games left out of the next

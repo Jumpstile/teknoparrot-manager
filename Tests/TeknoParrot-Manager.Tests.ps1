@@ -8907,7 +8907,7 @@ Describe "BepInEx authorized-root and transaction guards" {
             Test-Path -LiteralPath $script:bepStage -PathType Container | Should -BeTrue
             Should -Invoke Write-Host -ParameterFilter { [string]$Object -match '^  Updated cleanly: 0 game\(s\)$' } -Times 1 -Exactly
             Should -Invoke Write-Host -ParameterFilter { [string]$Object -match '^  Updated with cleanup failure: 1 -- ACTION REQUIRED$' } -Times 1 -Exactly
-            Should -Invoke Write-Host -ParameterFilter { [string]$Object -match 'preserved staging evidence before retrying' } -Times 1 -Exactly
+            Should -Invoke Write-Host -ParameterFilter { [string]$Object -match 'Action needed: open Details before you try again' } -Times 1 -Exactly
             Should -Invoke Write-Host -ParameterFilter { [string]$Object -match [regex]::Escape($script:bepStage) } -Times 0 -Exactly
             Should -Invoke Write-Log -ParameterFilter { [string]$msg -match 'update applied.*staging cleanup failed' -and [string]$msg -match [regex]::Escape($script:bepStage) } -Times 1 -Exactly
             Should -Invoke Write-Log -ParameterFilter { [string]$msg -eq 'BepInEx update check: updatedCleanly=0 updatedWithCleanupFailure=1 skippedMissingDevice=0 skippedMissingPath=0 skippedProtected=0 skippedUnsupportedArchitecture=0 skippedUnknownArchitecture=0 errors=0 cleanupFailures=1' } -Times 1 -Exactly
@@ -8971,7 +8971,7 @@ Describe "BepInEx authorized-root and transaction guards" {
             $result.Errors | Should -Be 1
             $result.MissingDevice | Should -Be 0
             $result.PathReasonCounts['ROLLBACK_FAILED'] | Should -Be 1
-            Should -Invoke Write-Host -ParameterFilter { [string]$Object -match 'transaction rollback could not be verified' } -Times 1 -Exactly
+            Should -Invoke Write-Host -ParameterFilter { [string]$Object -match 'the undo could not be checked\. Do not try again' } -Times 1 -Exactly
             Should -Invoke Write-Host -ParameterFilter { [string]$Object -match 'update blocked:' } -Times 0 -Exactly
         }
         It "keeps cleanup failure ahead of device classification" {
@@ -8984,7 +8984,7 @@ Describe "BepInEx authorized-root and transaction guards" {
             $result.MissingDevice | Should -Be 0
             $result.MissingPath | Should -Be 0
             $result.PathReasonCounts['DEVICE_UNAVAILABLE'] | Should -Be $null
-            Should -Invoke Write-Host -ParameterFilter { [string]$Object -match 'cleanup was not completed' } -Times 1 -Exactly
+            Should -Invoke Write-Host -ParameterFilter { [string]$Object -match 'a temporary folder was left behind; open Details before you try again' } -Times 1 -Exactly
             Should -Invoke Write-Host -ParameterFilter { [string]$Object -match 'game path became unavailable' } -Times 0 -Exactly
             Should -Invoke Write-Log -ParameterFilter { [string]$msg -match 'cleanupFailures=1' -and [string]$msg -match 'errors=0' } -Times 1 -Exactly
         }
@@ -18461,6 +18461,18 @@ Describe "BepInEx runtime hold UX contracts" {
         $source | Should -Match 'PathReasonCounts'
         $source | Should -Match 'Succeeded ='
     }
+    It "shows plain words, not engine words, when a BepInEx or ReShade change cannot be undone or cleaned up" {
+        # Mutation: put "preserved evidence requires manual inspection" or "the game folder may be inconsistent" back on the screen, or drop a searchable failure tag.
+        $source = $script:ProductionSource
+        $source | Should -Not -Match 'preserved evidence requires manual inspection'
+        $source | Should -Not -Match 'inspect the preserved staging evidence'
+        $source | Should -Not -Match 'the game folder may be inconsistent'
+        $source | Should -Match 'the undo could not be checked\. Do not try again; open Details\.'
+        $source | Should -Match 'some game files may be mixed\. Do not try again; make a support package and ask for help\.'
+        # The searchable failure tags stay; support packages from every version must grep the same.
+        $source | Should -Match "'\^TPM BEPINEX STAGING CLEANUP \(FAILED\|REFUSED\)'"
+        $source | Should -Match 'TPM TRANSACTION ROLLBACK FAILED for'
+    }
     It "keeps BepInEx acknowledgment and Health Check routing explicit" {
         $source = $script:ProductionSource
         $source | Should -Match '\$bepChoices = if \(\$bepRollbackIssue\)'
@@ -22444,6 +22456,8 @@ Describe "TPM-RESHADE-TWENTY-EFFECTS-001 catalog integrity" {
             $notice = @($specs | Where-Object { $_.RelativePath -eq ('Shaders/TPM/Notices/{0}/NOTICE.txt' -f $id) })
             $notice.Count | Should -Be 1 -Because $id
             [Text.Encoding]::ASCII.GetString([byte[]]$notice[0].InlineBytes) | Should -Match ([regex]::Escape([string]$effect.License)) -Because $id
+            # Mutation: put "TPM does not adapt the file." back into an obligation sentence.
+            [Text.Encoding]::ASCII.GetString([byte[]]$notice[0].InlineBytes) | Should -Not -Match '(?<![/\w])TPM(?![/\w-])' -Because ("$id notice names TeknoParrot Manager, not TPM (Shaders/TPM paths are folder names)")
             $status = Get-TpmReShadeEffectObligationStatus -Effect $effect
             $status.Complete | Should -BeTrue -Because ("$id gaps: " + ($status.Gaps -join ','))
             $effect.PerformanceClass | Should -Not -Match 'FAST|FASTEST' -Because 'no unverified performance claim'

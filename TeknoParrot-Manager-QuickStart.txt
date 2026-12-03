@@ -847,9 +847,9 @@
      games with your controller layout (Xbox, PlayStation, Nintendo or arcade
      stick). Choice 2 chooses or changes your layout. Choice 3 checks which
      games have all their controls and changes nothing. Choice 4 is for
-     your own controls (learn your buttons, print a control guide, tell TPM a
-     game worked). Choice 5 changes one control of one game by hand. Press
-     Enter to take choice 3, the check.
+     your own controls (learn your buttons, print a control guide, tell
+     TeknoParrot Manager a game worked). Choice 5 changes one control of one
+     game by hand. Press Enter to take choice 3, the check.
 
      Next: choose 2 if you have not picked a controller layout yet, then
      choose 1.
@@ -3332,8 +3332,8 @@
   by hand.
 
 
-  GPU COMPATIBILITY FIXES (OPTIONAL)
-  ------------------------------------
+  GPU FIX SETUP (OPTIONAL)
+  ------------------------
   Mode 8 applies compatibility settings for your graphics card (GPU) to
   your registered games. It covers AMD, NVIDIA, or Intel, when settings
   are available for your card.
@@ -3368,11 +3368,11 @@
   recovery steps on the screen. Keep the details and the support log. Do not
   run the fix again straight away.
 
-  Full details: TeknoParrot-Manager-README.txt -- GPU COMPATIBILITY FIXES
+  Full details: TeknoParrot-Manager-README.txt -- GPU FIX SETUP
   section.
 
-  MORE DETAIL: GPU COMPATIBILITY FIXES
-  -------------------------------------
+  MORE DETAIL: GPU FIX SETUP
+  --------------------------
 
   Before settings change, the game setup files (profile files) are backed
   up and verified. If TeknoParrot Manager cannot identify your GPU, choose

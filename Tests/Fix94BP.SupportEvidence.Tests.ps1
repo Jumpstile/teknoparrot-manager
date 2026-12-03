@@ -488,7 +488,7 @@ Describe 'Support package games outside the Games folder (R94BP item 5)' {
             $manifest | Should -Not -Match '1 has a game folder outside the Games folder'
             $details = Get-SupportZipText $r.PackagePath 'metadata/games-outside-games-folder.txt'
             $details | Should -Match 'Id: LINK1'
-            $details | Should -Match 'inside the Games folder, but TPM could not read it safely'
+            $details | Should -Match 'inside the Games folder, but TeknoParrot Manager could not read it safely'
         } finally {
             [IO.Directory]::Delete($link)
         }

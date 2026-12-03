@@ -136,7 +136,7 @@ Many result screens say `Press D for details`. Press `D` for the full technical 
                         Covers TeknoParrot's built-in FFB Blaster (needs a
                         paid membership) and a free third-party plugin.
   10) BepInEx setup -- BepInEx is a modding framework some games use
-                        for extra features and fixes. TPM can install or
+                        for extra features and fixes. TeknoParrot Manager can install or
                         update it after you approve; repair-reset is
                         unavailable. Unsafe folders and failed downloads
                         make no changes.
@@ -164,7 +164,7 @@ Many result screens say `Press D for details`. Press `D` for the full technical 
                         installed yet.
   13) Required game patches -- Find required patches for supported exact
                         game builds using your local Main or
-                        Supplementary ZIP files. TPM validates the
+                        Supplementary ZIP files. TeknoParrot Manager validates the
                         game, backs up, applies, and verifies files.
                         A verified patch is not gameplay proof.
 
@@ -185,7 +185,7 @@ Many result screens say `Press D for details`. Press `D` for the full technical 
                         a newer version by itself. TeknoParrot Manager
                         backs up its own files first and restarts itself
                         when done.
-  17) Create Support Package -- Gather safe TPM, TeknoParrot, and game diagnostics
+  17) Create Support Package -- Gather safe TeknoParrot Manager, TeknoParrot, and game diagnostics
                         into one ZIP you can send when asking for help.
   18) Exit
 

@@ -4247,14 +4247,14 @@ function Get-TpmSupportSystemFacts {
         [ordered]@{ Found = $true; Services = $rows }
     }
     $facts['LaunchBox'] = Invoke-TpmSupportProbe {
-        if ([string]::IsNullOrWhiteSpace($LaunchBoxRoot) -or -not (Test-Path -LiteralPath $LaunchBoxRoot -PathType Container)) { return [ordered]@{ Found = $false; Note = 'TPM did not have a LaunchBox folder to look at.' } }
+        if ([string]::IsNullOrWhiteSpace($LaunchBoxRoot) -or -not (Test-Path -LiteralPath $LaunchBoxRoot -PathType Container)) { return [ordered]@{ Found = $false; Note = 'TeknoParrot Manager did not have a LaunchBox folder to look at.' } }
         $exe = @((Join-Path $LaunchBoxRoot 'LaunchBox.exe'), (Join-Path $LaunchBoxRoot 'Core\LaunchBox.exe') | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }) | Select-Object -First 1
         $version = 'not available'
         if ($exe) { $version = [string][System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductVersion }
         [ordered]@{ Found = $true; Version = $version }
     }
     $facts['TeknoParrot'] = Invoke-TpmSupportProbe {
-        if ([string]::IsNullOrWhiteSpace($TeknoParrotRoot)) { return [ordered]@{ Found = $false; Note = 'TPM did not have a TeknoParrot folder to look at.' } }
+        if ([string]::IsNullOrWhiteSpace($TeknoParrotRoot)) { return [ordered]@{ Found = $false; Note = 'TeknoParrot Manager did not have a TeknoParrot folder to look at.' } }
         if (-not (Test-TpmNoReparsePath -Path $TeknoParrotRoot)) { throw 'The TeknoParrot folder could not be checked safely.' }
         $exe = Join-Path $TeknoParrotRoot 'TeknoParrotUi.exe'
         $safeExe = Test-TpmNoReparsePath -Path $exe
@@ -4285,7 +4285,7 @@ function Get-TpmSupportSystemFacts {
     $facts['ControlsChoice'] = Invoke-TpmSupportProbe {
         $cabinetPath = (Get-TpmControlStatePath -StateRoot (Join-Path $ScriptRoot 'State\Controls')).Cabinet
         $cabinet = Read-TpmControlStateFile -Path $cabinetPath
-        if ($cabinet.Status -eq 'Missing') { return [ordered]@{ Recorded = $false; Note = 'TPM has not saved a Controls choice yet.' } }
+        if ($cabinet.Status -eq 'Missing') { return [ordered]@{ Recorded = $false; Note = 'TeknoParrot Manager has not saved a Controls choice yet.' } }
         if ($cabinet.Status -ne 'Ok') { return [ordered]@{ Recorded = $false; Note = 'The saved Controls choice could not be read.' } }
         [ordered]@{
             Recorded = $true; Players = [int]$cabinet.Data.Players; ButtonsPerPlayer = [int]$cabinet.Data.ButtonsPerPlayer
@@ -4336,7 +4336,7 @@ function Get-TpmSupportSystemFactLines {
     $f = $Facts['GameControllers']
     [void]$lines.Add('Game controllers: ' + $(if (& $failed $f) { & $why $f } elseif ($f.Count -eq 0) { 'none seen' } else { (@($f.Names | Select-Object -First 10) -join '; ') }))
     $f = $Facts['ControlsChoice']
-    [void]$lines.Add('Controls choice TPM saved: ' + $(if (& $failed $f) { & $why $f } elseif (-not $f.Recorded) { $f.Note } else { '{0} players, {1} buttons each, controller kinds: {2}' -f $f.Players, $f.ButtonsPerPlayer, (@($f.ControllerKinds) -join ', ') }))
+    [void]$lines.Add('Controls choice TeknoParrot Manager saved: ' + $(if (& $failed $f) { & $why $f } elseif (-not $f.Recorded) { $f.Note } else { '{0} players, {1} buttons each, controller kinds: {2}' -f $f.Players, $f.ButtonsPerPlayer, (@($f.ControllerKinds) -join ', ') }))
     foreach ($pair in @(@('TeknoParrot', 'TeknoParrot drive'), @('Games', 'Games drive'), @('Scratch', 'Temporary files drive'))) {
         $f = $Facts['Drives'][$pair[0]]
         [void]$lines.Add($pair[1] + ': ' + $(if (& $failed $f) { & $why $f } elseif ([string]::IsNullOrWhiteSpace([string]$f.Drive)) { '{0}, free space not available; network or mapped drive: {1}' -f $f.DriveType, (& $yesNo $f.IsNetworkOrMapped) } else { '{0} ({1}), free space {2} GB; network or mapped drive: {3}' -f $f.Drive, $f.DriveType, $f.FreeGB, (& $yesNo $f.IsNetworkOrMapped) }))
@@ -4353,7 +4353,7 @@ function Get-TpmSupportWindowsEventText {
     param([string[]]$GameExecutableNames = @(), [object[]]$Events = $null, [int]$Days = 7, [int]$MaximumEvents = 50)
     $providers = @('Application Error', '.NET Runtime', 'Windows Error Reporting', 'Application Hang')
     $lines = New-Object System.Collections.Generic.List[string]
-    [void]$lines.Add(('Windows Application events from the last {0} days that name TeknoParrot, TPM or one of your registered games.' -f $Days))
+    [void]$lines.Add(('Windows Application events from the last {0} days that name TeknoParrot, TeknoParrot Manager or one of your registered games.' -f $Days))
     [void]$lines.Add(('Newest first, at most {0} events. Each message is cut to 600 characters and cleaned of private details. No crash dumps or error report folders are included.' -f $MaximumEvents))
     [void]$lines.Add('')
     if ($null -eq $Events) {
@@ -4364,7 +4364,7 @@ function Get-TpmSupportWindowsEventText {
             if ([string]$_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') {
                 $reason = ((Redact-TpmSupportText -Text ([string]$_.Exception.Message)).Text -replace '\s+', ' ').Trim()
                 if ($reason.Length -gt 120) { $reason = $reason.Substring(0, 120) }
-                [void]$lines.Add('Not available: Windows would not give TPM the event list (' + $reason + ').')
+                [void]$lines.Add('Not available: Windows would not give TeknoParrot Manager the event list (' + $reason + ').')
                 return [pscustomobject]@{ Text = (($lines -join "`r`n") + "`r`n"); Count = 0; Detail = ('Windows events were not available: ' + $reason) }
             }
         }
@@ -4403,8 +4403,8 @@ function Get-TpmSupportWindowsEventText {
 function Get-TpmSupportOutsideGamesText {
     param([object[]]$Games = @())
     $lines = New-Object System.Collections.Generic.List[string]
-    [void]$lines.Add('Games with folders TPM did not look inside')
-    [void]$lines.Add('TPM did not collect log files for these games. Nothing was copied from inside their folders. User names and network names are removed from paths.')
+    [void]$lines.Add('Games with folders TeknoParrot Manager did not look inside')
+    [void]$lines.Add('TeknoParrot Manager did not collect log files for these games. Nothing was copied from inside their folders. User names and network names are removed from paths.')
     foreach ($game in @($Games | Select-Object -First 200)) {
         [void]$lines.Add('')
         [void]$lines.Add('Game: ' + (Redact-TpmSupportText -Text ([string]$game.Label)).Text)
@@ -4422,7 +4422,7 @@ function Get-TpmSupportOutsideGamesText {
         [void]$lines.Add('  Registration: registered (a TeknoParrot profile for this game was found)')
         [void]$lines.Add('  Controls: ' + (Redact-TpmSupportText -Text ([string]$game.Controls)).Text)
         [void]$lines.Add('  Game folder: ' + $(if ($folder) { (Redact-TpmSupportText -Text $folder).Text } else { 'not available' }))
-        if ($game.NotSafe) { [void]$lines.Add('  Note: this folder is inside the Games folder, but TPM could not read it safely (it may be a link, or not reachable).') }
+        if ($game.NotSafe) { [void]$lines.Add('  Note: this folder is inside the Games folder, but TeknoParrot Manager could not read it safely (it may be a link, or not reachable).') }
     }
     if (@($Games).Count -gt 200) { [void]$lines.Add(''); [void]$lines.Add(('{0} more games are not listed here.' -f (@($Games).Count - 200))) }
     return (($lines -join "`r`n") + "`r`n")
@@ -4474,13 +4474,13 @@ function Get-TpmSupportManifestText {
     $actionItemsStale = @($Records | Where-Object { $_.Source -eq 'TPM:TeknoParrot-Manager-ActionItems.txt' -and $_.EvidenceClass -eq 'Stale' }).Count -gt 0
     $lines.Add('Action Required evidence status: ' + $(if ($actionItemsStale) { 'stale' } elseif ($actionItemsStamp) { 'current' } else { 'not present' })) | Out-Null
     if ($actionItemsStale) {
-        $lines.Add('WARNING: Action Required report is older than the latest TPM run and may not match this support package.') | Out-Null
-        $lines.Add('Action Required remediation: rerun the affected workflow, let TPM finish its report, then create a new support package.') | Out-Null
+        $lines.Add('WARNING: Action Required report is older than the latest TeknoParrot Manager run and may not match this support package.') | Out-Null
+        $lines.Add('Action Required remediation: rerun the affected workflow, let TeknoParrot Manager finish its report, then create a new support package.') | Out-Null
     }
     $currentEvidenceCount = @($Records | Where-Object EvidenceClass -eq 'Current').Count
     $staleEvidenceCount = @($Records | Where-Object EvidenceClass -eq 'Stale').Count
     $ambientEvidenceCount = @($Records | Where-Object EvidenceClass -eq 'Ambient').Count
-    $lines.Add('Evidence classes: Current = captured or generated by this TPM run; Stale = older than the time TPM was started AND older than the latest TPM log; Ambient = supplied or discovered without current-run provenance.') | Out-Null
+    $lines.Add('Evidence classes: Current = captured or generated by this TeknoParrot Manager run; Stale = older than the time TeknoParrot Manager was started AND older than the latest TeknoParrot Manager log; Ambient = supplied or discovered without current-run provenance.') | Out-Null
     $lines.Add(('Evidence class counts: Current={0}; Stale={1}; Ambient={2}' -f $currentEvidenceCount, $staleEvidenceCount, $ambientEvidenceCount)) | Out-Null
 $lines.Add('TPM version: ' + (Get-ManagerDisplayVersion)) | Out-Null
 $lines.Add('PowerShell: ' + $PSVersionTable.PSVersion.ToString()) | Out-Null
@@ -4538,14 +4538,14 @@ $lines.Add('- No game files, executables, DLL payloads, credentials, or emulator
 $lines.Add('- Missing optional diagnostics are not collection failures; they were left unchanged.') | Out-Null
 $lines.Add('What to do next:') | Out-Null
 $lines.Add('') | Out-Null
-$lines.Add('A missing game usually means no matching safe diagnostic file was present; it does not mean TPM ignored that game.') | Out-Null
+$lines.Add('A missing game usually means no matching safe diagnostic file was present; it does not mean TeknoParrot Manager ignored that game.') | Out-Null
 $lines.Add('This ZIP may still be useful for support when only partial evidence was collected.') | Out-Null
     $lines.Add('Diagnostic sources checked:') | Out-Null
-    $lines.Add('- TPM-owned allowlisted logs and reports in the TeknoParrotManager folder under your TeknoParrot folder') | Out-Null
+    $lines.Add('- Allowlisted TeknoParrot Manager logs and reports in the TeknoParrotManager folder under your TeknoParrot folder') | Out-Null
     $lines.Add('- TeknoParrot logs: the TeknoParrot and TeknoParrotUI folders and their Logs folders (text only, never crash dumps)') | Out-Null
     $lines.Add('- Log files in safely identified registered game folders, up to 3 folders deep, by known name: ReShade, dgVoodoo, BepInEx LogOutput, preloader, Player.log, output_log.txt, error.log, crash.log') | Out-Null
     $lines.Add('- Metadata-only inventories of allowlisted BepInEx and Unity plugin folders') | Out-Null
-    $lines.Add('- Windows Application events from the last 7 days that name TeknoParrot, TPM or a registered game (windows-events.txt; no crash dumps or error report folders)') | Out-Null
+    $lines.Add('- Windows Application events from the last 7 days that name TeknoParrot, TeknoParrot Manager or a registered game (windows-events.txt; no crash dumps or error report folders)') | Out-Null
     $lines.Add('- Facts about this PC: Windows, video card, runtimes, PostgreSQL, LaunchBox, controllers, drives, Windows Defender (metadata\system-facts.json)') | Out-Null
     $lines.Add('- Registration details for games stored outside the Games folder (nothing is copied from those folders)') | Out-Null
     $lines.Add('TeknoParrotUI troubleshooting intake: choose Troubleshooting -> Save information to a text file, then save it as TeknoParrot-Manager-TeknoParrotUI-Troubleshooting.txt in the Reports folder inside the TeknoParrotManager folder.') | Out-Null
@@ -4984,21 +4984,21 @@ function New-TpmSupportPackage {
             elseif ($previousLogStatus -eq 'NotPresent' -and $currentLogIncluded) { 'No previous log existed yet, so this package includes only the current log (tpm-01).' }
             else { '{0} {1}' -f $(if ($currentLogIncluded) { 'The current log is included (tpm-01).' } else { 'The current log is not included: it was missing or could not be read safely.' }), $(if ($previousLogStatus -eq 'Collected') { 'The previous log is included (it is the last tpm file).' } elseif ($previousLogStatus -eq 'NotPresent') { 'No previous log existed yet.' } else { 'The previous log is not included: it could not be read safely.' }) }
         $readme = @(
-            'TPM Support Package'
+            'TeknoParrot Manager Support Package'
             ('TeknoParrot version TPM found: ' + $teknoVersion)
             ('TPM version label: ' + $runtimeIdentity.ManagerVersionLabel)
             ''
             'diagnostics\'
-            'Contains the log files TPM, TeknoParrot and your games wrote, as text only, and the TeknoParrotUI intake file if you saved one. windows-events.txt is a short list of recent Windows error messages that name TeknoParrot, TPM or one of your games.'
-            ('The TPM log is kept under 5 MB. When it grows past that, TPM starts a new log and keeps the old one as TeknoParrot-Manager.previous.log. ' + $logCoverage + ' A very large log is cut to its newest 5 MB.')
-            'Current evidence was captured or generated by this TPM run. Ambient evidence was supplied or discovered without current-run provenance.'
-            'Each TPM report is labeled Current or Stale. A report is Stale only if it is older than the time TPM was started AND older than the latest TPM log. A report TPM wrote during this run stays Current. Rerun the affected workflow before sending the package if a report is Stale.'
+            'Contains the log files TeknoParrot Manager, TeknoParrot and your games wrote, as text only, and the TeknoParrotUI intake file if you saved one. windows-events.txt is a short list of recent Windows error messages that name TeknoParrot, TeknoParrot Manager or one of your games.'
+            ('The TeknoParrot Manager log is kept under 5 MB. When it grows past that, TeknoParrot Manager starts a new log and keeps the old one as TeknoParrot-Manager.previous.log. ' + $logCoverage + ' A very large log is cut to its newest 5 MB.')
+            'Current evidence was captured or generated by this TeknoParrot Manager run. Ambient evidence was supplied or discovered without current-run provenance.'
+            'Each TeknoParrot Manager report is labeled Current or Stale. A report is Stale only if it is older than the time TeknoParrot Manager was started AND older than the latest TeknoParrot Manager log. A report TeknoParrot Manager wrote during this run stays Current. Rerun the affected workflow before sending the package if a report is Stale.'
             'The TeknoParrotUI intake file must be saved as TeknoParrot-Manager-TeknoParrotUI-Troubleshooting.txt in the Reports folder inside the TeknoParrotManager folder.'
             ''
             'metadata\'
             'Contains cleaned game profile snapshots, plugin file lists, system-facts.json (facts about this PC) and, if some games live outside the Games folder, games-outside-games-folder.txt (their registration details only).'
             'userprofiles-health.json lists the XML check results for game profiles without copying the profile files.'
-            'teknoparrot-runs.json shows which TeknoParrot versions were recorded in the TPM logs. Older runs may have no version on record.'
+            'teknoparrot-runs.json shows which TeknoParrot versions were recorded in the TeknoParrot Manager logs. Older runs may have no version on record.'
             'Snapshots retain path, registration, controls, ReShade, PostgreSQL, and LaunchBox review fields without copying UserProfile XML.'
             'Plugin DLL payloads and game files are not copied into this package.'
             'Every game file starts with the full game name. The short game id stays in brackets so a file can be matched to its record.'
@@ -12374,7 +12374,7 @@ function Get-TpmReShadeEffectCatalog {
             NoticeFiles = @()
             RequiredIncludes = @('ReShadeUI.fxh', 'ReShade.fxh'); RequiredTextures = @()
             License = 'CC-BY-SA-4.0 (shader); CC-PDM-1.0 (ColorConversion.fxh, LinearWorkflow.fxh)'; Attribution = 'Jakub Maximilian Fober; ccritchfield (changes)'
-            SourceObligations = 'CC BY-SA 4.0: attribution is kept in the unmodified file header; any ADAPTATION must be shared under the same license. TPM does not adapt the file. License: https://creativecommons.org/licenses/by-sa/4.0/'
+            SourceObligations = 'CC BY-SA 4.0: attribution is kept in the unmodified file header; any ADAPTATION must be shared under the same license. TeknoParrot Manager does not adapt the file. License: https://creativecommons.org/licenses/by-sa/4.0/'
             AllowedHosts = @('raw.githubusercontent.com'); AllowedPathPrefix = '/Fubaxiusz/fubax-shaders/d902cc2e8216f10801019b02b09f7bd55449fd79/'; TechniqueName = 'FilmicAnamorphSharpen'
             PerformanceClass = 'UNMEASURED'; ResolutionSensitivity = 'UNMEASURED'; CompatibilityState = 'ADVISORY_UNMEASURED'; MeasuredEvidence = $false; FallbackBehavior = 'Original'
         }
@@ -14986,7 +14986,8 @@ function Get-TpmReShadeLicenseEvidenceTable {
         InactiveIncludes = @();
         Verified = @('Pinned bytes: 2 files fetched from their pinned commit matched on SHA-256 and byte length; 2 TPM-authored notice file(s) matched their pinned hash', 'In-file notice: 1 of 1 files that rely on their own notice carry a matching license notice in the file header', 'Include closure: 2 include statements checked; 2 resolve to deployed files (relative to the including file, then the effect search paths); 0 inactive under statically false conditions; 0 active and unresolved');
         NonDefects = @('No separate license text copy: the license rests on the notice embedded in the file, which is deployed byte for byte (a valid mechanism for MIT and BSD)', 'ReShade-provided headers are explicit deployed files, not assumed: ReShade.fxh resolves to the pinned crosire/reshade-shaders copy deployed as Shaders/TPM/ReShade.fxh; ReShadeUI.fxh resolves to the TPM-authored compatibility header deployed as Shaders/TPM/ReShadeUI.fxh (Shaders/TPM is on the effect search path and in the digest)') }
-    $table['Fubax.FilmicAnamorphSharpen'] = [pscustomobject]@{ PinDigest = 'D1F1C65777D8A70D2BBE46D5FF441ABF0EF7D08DBB62A66B95417C26DC0AFF25'; PinnedRows = 6; PinnedRowsVerified = 6; HeaderBasisFiles = 3; HeaderBasisVerified = 3; RepositoryBasisFiles = 0; RepositoryLicenseCopyVerified = $true; IncludeStatementsChecked = 4; IncludeStatementsResolved = 4; ActiveUnresolvedIncludes = @(); Method = $method; Reference = $reference;
+    # Fubax.FilmicAnamorphSharpen: digest re-pinned when the obligation sentence said TeknoParrot Manager instead of TPM (own notice text only; upstream pins unchanged).
+    $table['Fubax.FilmicAnamorphSharpen'] = [pscustomobject]@{ PinDigest = 'C8C400F85937A4C21C5DD8BDA52B91E2B0E9AABEE1C7DD689471F26D201F7E9F'; PinnedRows = 6; PinnedRowsVerified = 6; HeaderBasisFiles = 3; HeaderBasisVerified = 3; RepositoryBasisFiles = 0; RepositoryLicenseCopyVerified = $true; IncludeStatementsChecked = 4; IncludeStatementsResolved = 4; ActiveUnresolvedIncludes = @(); Method = $method; Reference = $reference;
         InactiveIncludes = @();
         Verified = @('Pinned bytes: 4 files fetched from their pinned commit matched on SHA-256 and byte length; 2 TPM-authored notice file(s) matched their pinned hash', 'In-file notice: 3 of 3 files that rely on their own notice carry a matching license notice in the file header', 'Include closure: 4 include statements checked; 4 resolve to deployed files (relative to the including file, then the effect search paths); 0 inactive under statically false conditions; 0 active and unresolved');
         NonDefects = @('No separate license text copy: the license rests on the notice embedded in the file, which is deployed byte for byte (a valid mechanism for MIT and BSD)', 'The CC license is identified by the URL in the file header (a valid mechanism); the file is deployed unmodified', 'ReShade-provided headers are explicit deployed files, not assumed: ReShade.fxh resolves to the pinned crosire/reshade-shaders copy deployed as Shaders/TPM/ReShade.fxh; ReShadeUI.fxh resolves to the TPM-authored compatibility header deployed as Shaders/TPM/ReShadeUI.fxh (Shaders/TPM is on the effect search path and in the digest)') }
@@ -20069,7 +20070,7 @@ function Invoke-ReShadeSetupLegacy {
                 if ($profileDeployment.Reason -eq 'TUTORIAL_PROGRESS_FAILED') { $errors++; [void]$failedGameIds.Add($pf.BaseName); Write-Host ("    {0}: ReShade first-run tutorial mitigation was not fixed -- {1}" -f (Get-TpmGameTitle $pf.BaseName), $profileDeployment.Error) -ForegroundColor Yellow; Write-Log ("ReShade: TutorialProgress mitigation failed for {0} -- {1}" -f $pf.BaseName, $profileDeployment.Error); continue }
                 if ([string]$profileDeployment.State -eq 'ACTION_REQUIRED') {
                     [void]$unverifiedGameIds.Add($pf.BaseName)
-                    Write-Host ("    {0}: rollback did not complete -- the game folder may be inconsistent; check TeknoParrot-Manager.log before retrying" -f (Get-TpmGameTitle $pf.BaseName)) -ForegroundColor Red
+                    Write-Host ("    {0}: the change could not be fully undone, so some game files may be mixed. Do not try again; make a support package and ask for help." -f (Get-TpmGameTitle $pf.BaseName)) -ForegroundColor Red
                     Write-Log ("ReShade: rollback not verified for {0} -- {1}" -f $pf.BaseName, $profileDeployment.Error)
                     # The receipt still holds the files as they were before. The finally block finishes it, marked as needing a check.
                     $undoMixed = $true
@@ -36949,8 +36950,8 @@ function Invoke-BepInExUpdateCheckLegacy {
             if ($promotionSucceeded -and $_.Exception.Message -match '^TPM BEPINEX STAGING CLEANUP (FAILED|REFUSED)') {
                 [void]$changedItems.Add($o.Code)
                 $preserveStaging = $true
-                Write-Host ("    WARNING {0} -- update applied, but staging cleanup failed" -f $o.Label) -ForegroundColor Yellow
-                Write-Host '            ACTION REQUIRED: inspect the preserved staging evidence before retrying.' -ForegroundColor Yellow
+                Write-Host ("    WARNING {0} -- updated, but a temporary folder was left behind" -f $o.Label) -ForegroundColor Yellow
+                Write-Host '            Action needed: open Details before you try again.' -ForegroundColor Yellow
                 Write-Log "BepInEx: update applied for $($o.Code), but staging cleanup failed; action required; residue=$stagingDir; backup=$backupPath"
                 [void]$failureRecords.Add([pscustomobject]@{
                     Game = $o.Code
@@ -36991,7 +36992,7 @@ function Invoke-BepInExUpdateCheckLegacy {
                         $batchStopped = $true
                         Write-Host '  Several games failed for the same safety reason, so TeknoParrot Manager stopped the batch.' -ForegroundColor Yellow
                     }
-                    Write-Host ("    ERROR {0} -- transaction rollback could not be verified; preserved evidence requires manual inspection" -f $o.Label) -ForegroundColor Red
+                    Write-Host ("    ERROR {0} -- the update failed and the undo could not be checked. Do not try again; open Details." -f $o.Label) -ForegroundColor Red
                     Write-Log "BepInEx: rollback failed for $($o.Code); backup=$backupPath; detail=$failureMessage"
                     $updateErrors++
                 } elseif ($failureMessage -match 'CLEANUP FAILED') {
@@ -37014,7 +37015,7 @@ function Invoke-BepInExUpdateCheckLegacy {
                         EvidencePreserved = $true
                         NextAction = 'Close TeknoParrot and remove the validated staging residue after confirming the game files are intact.'
                     })
-                    Write-Host ("    ERROR {0} -- {1}; review Details before retrying" -f $o.Label, $(if ($promotionSucceeded -or $failureMessage -match 'CLEANUP FAILED AFTER VERIFIED PROMOTION') { 'update applied, but cleanup was not completed' } else { 'update was rolled back, but cleanup was not completed' })) -ForegroundColor Red
+                    Write-Host ("    ERROR {0} -- {1}; open Details before you try again" -f $o.Label, $(if ($promotionSucceeded -or $failureMessage -match 'CLEANUP FAILED AFTER VERIFIED PROMOTION') { 'updated, but a temporary folder was left behind' } else { 'not updated (undone), but a temporary folder was left behind' })) -ForegroundColor Red
                     $cleanupErrors++
                     Write-Log "BepInEx: cleanup failed for $($o.Code); residue=$stagingDir; detail=$failureMessage"
                 } elseif ($failureCode -eq 'DEVICE_UNAVAILABLE' -or $failureCode -eq 'GAME_PATH_MISSING') {
@@ -49927,9 +49928,9 @@ function Invoke-TpmButtonLearning {
         if (-not $keys.Contains($id) -and $standard.Contains($id) -and $taken -notcontains $standard[$id]) { $standardOffer[$id] = $standard[$id] }
     }
     if ($standardOffer.Count -gt 0) {
-        Write-TpmText -Text ('Many arcade encoders ship with the standard arcade keys that MAME and Ultimarc I-PAC boards use. If yours was never changed, TeknoParrot Manager can use them for {0} controls.' -f $standardOffer.Count) -Color DarkCyan -BlankBefore
+        Write-TpmText -Text ('Many arcade encoders ship with the standard arcade keys that MAME and Ultimarc I-PAC boards use. If yours was never changed, TeknoParrot Manager can use them for {0} controls. It checks with a button press first.' -f $standardOffer.Count) -Color DarkCyan -BlankBefore
         $showStandard = { foreach ($id in $standardOffer.Keys) { Write-TpmText -Text ('{0} = {1}' -f $labels[$id], $standardOffer[$id]) -Color DarkGray -Indent 4 } }
-        if ((Read-TpmYesNo -Prompt '  Try the standard keys? TeknoParrot Manager checks with a button press first. (Y/N, D = show the keys)' -Default 'N' -DetailsAction $showStandard) -eq 'Y') {
+        if ((Read-TpmYesNo -Prompt '  Try the standard keys? (Y/N, D = show the keys)' -Default 'N' -DetailsAction $showStandard) -eq 'Y') {
             # The two check buttons are pressed against the whole standard layout, even when their own keys are already saved, so the check always asks.
             $check = Test-TpmStandardKeysSpotCheck -Proposed $standard -Controls $controls -ReadKey { Read-TpmLearnKey }
             if ($check.Passed) {

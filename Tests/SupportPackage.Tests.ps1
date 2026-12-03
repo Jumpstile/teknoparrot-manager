@@ -165,8 +165,9 @@ Describe 'New-TpmSupportPackage' {
         $r.Succeeded | Should -BeTrue
         $manifest = Get-SupportZipText $r.PackagePath 'MANIFEST.txt'
         $manifest | Should -Match 'Action Required evidence status: stale'
-        $manifest | Should -Match 'Action Required report is older than the latest TPM run'
+        $manifest | Should -Match 'Action Required report is older than the latest TeknoParrot Manager run'
         $manifest | Should -Match 'Action Required remediation: rerun the affected workflow'
+        $manifest | Should -Match 'let TeknoParrot Manager finish its report'
     }
 
     It 'collects allowlisted TeknoParrot diagnostics including ParrotPatcher_Log.txt' {
@@ -180,6 +181,21 @@ Describe 'New-TpmSupportPackage' {
         $readme | Should -Match 'TeknoParrot version TPM found: 1\.0\.0\.2346'
         $readme | Should -Match 'TPM version label: v1\.0 RC8'
         $readme | Should -Match 'userprofiles-health\.json lists the XML check results'
+    }
+
+    It 'names TeknoParrot Manager in full in the support package prose and keeps the key lines' {
+        # Mutation: put "TPM" back into any README sentence, the README title or the windows-events/outside-games headers -> this fails.
+        $f = New-SupportFixture
+        Mock Get-TpmInstalledTeknoParrotVersion { '1.0.0.2346' }
+        $r = New-TpmSupportPackage -ScriptRoot $f.Script -TeknoParrotRoot $f.Tp -OutputRoot $f.Output
+        $r.Succeeded | Should -BeTrue
+        $readmeLines = @((Get-SupportZipText $r.PackagePath 'README.txt') -split "`r?`n")
+        $readmeLines[0] | Should -BeExactly 'TeknoParrot Manager Support Package'
+        $readmeLines[1] | Should -BeExactly 'TeknoParrot version TPM found: 1.0.0.2346'
+        $readmeLines[2] | Should -Match '^TPM version label: '
+        @($readmeLines | Select-Object -Skip 3 | Where-Object { $_ -cmatch '\bTPM\b' }) | Should -BeNullOrEmpty
+        ((Get-TpmSupportWindowsEventText -Events @()).Text -split "`r?`n")[0] | Should -BeExactly 'Windows Application events from the last 7 days that name TeknoParrot, TeknoParrot Manager or one of your registered games.'
+        @((Get-TpmSupportOutsideGamesText -Games @()) -split "`r?`n" | Where-Object { $_ -cmatch '\bTPM\b' }) | Should -BeNullOrEmpty
     }
 
     It 'collects game-local BepInEx LogOutput.log' {
