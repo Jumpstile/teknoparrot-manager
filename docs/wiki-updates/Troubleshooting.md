@@ -31,7 +31,7 @@ TeknoParrot lists that game as development only, so it cannot be played yet. Not
 The game's profile names no game file, and TeknoParrot has no setup file for it, so TPM cannot find it. Open the game in TeknoParrotUI and set its game file.
 
 **Library health check says the emulator for a game type is not in your TeknoParrot folder.**
-Each game type has its own emulator folder inside your TeknoParrot folder. Update TeknoParrot so that folder is there, then run the check again. A game type TPM does not know is named too. Its games may still run.
+Each game type has its own emulator folder inside your TeknoParrot folder. Update TeknoParrot so that folder is there, then run the check again. A new game type TPM has no entry for is checked by the emulator folder named after its platform or after the game type.
 
 ---
 

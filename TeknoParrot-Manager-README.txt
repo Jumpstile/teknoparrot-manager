@@ -1887,7 +1887,6 @@
 
        It also has rows for these, with the names under D:
 
-         - game types TeknoParrot Manager does not know
          - games TeknoParrot has not released yet ("not available yet")
          - emulators missing from your TeknoParrot folder
          - games that need you to pick the game file by hand (the profile

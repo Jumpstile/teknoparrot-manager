@@ -696,7 +696,7 @@ Modes 1 and 2 offer a preview/dry-run option first (a practice run that does not
 | 12 | **Postgres setup** | Installs/configures the local PostgreSQL 8.3 database for games set to Existing PostgreSQL (every Golden Tee Live and PGA Tour game, Power Putt Live, Silver Strike Bowling Live, Target Toss Pro, Orange County Choppers Pinball). Games set to Internal storage, the new default, need no install and are skipped. Ends with a short result screen; press D for details |
 | 13 | **Required game patches** | Find, check, back up, install, verify, and undo required fixes for supported exact game builds using your local ZIPs |
 | **Maintenance and Recovery**                                  |                                |                                                                                                                                                                                                               |
-| 14 | **Library health check** | Reports registered/broken/unregistered games plus GPU fix / FFB Blaster / dgVoodoo2 coverage, ReShade and BepInEx counts, and the games that need BepInEx but do not have it. It also names game types it does not know, games TeknoParrot has not released yet, emulators missing from the TeknoParrot folder, and games where you must pick the game file by hand. It changes nothing. Any repair it suggests is a separate choice that you confirm first |
+| 14 | **Library health check** | Reports registered/broken/unregistered games plus GPU fix / FFB Blaster / dgVoodoo2 coverage, ReShade and BepInEx counts, and the games that need BepInEx but do not have it. It also names games TeknoParrot has not released yet, emulators missing from the TeknoParrot folder, and games where you must pick the game file by hand. It changes nothing. Any repair it suggests is a separate choice that you confirm first |
 | 15 | **Restore backup** | Put back a saved copy of TeknoParrot's saved game settings folder (UserProfiles), Postgres, or LaunchBox, or use Reset and Restore. Lists show the newest first. Invalid numbers ask again |
 | **Application**                                               |                                |                                                                                                                                                                                                               |
 | 16 | **Check for Updates** | You can start it yourself, and TeknoParrot Manager also checks once when it starts (you can turn that off). It checks the latest GitHub release. If a newer one exists, TPM saves a backup, installs it by itself (nothing to answer) and starts the new version. A release made of several files is installed whole, with the same backup first |
@@ -925,7 +925,7 @@ Health Check never installs, deploys, or rewrites anything until you pick one of
 
 **Game types, game files and saved files:** the check also looks at the type of each game. The names are under Details (`D`).
 
-- The `Game types` row says `OK`, or `Needs attention` for any of these: a game type that TeknoParrot Manager does not know (it cannot check the files of those games, but they may still run), a game that TeknoParrot lists as development only (`not available yet`, so it cannot be played yet), or a game whose emulator is not in your TeknoParrot folder.
+- The `Game types` row says `OK`, or `Needs attention` for any of these: a game that TeknoParrot lists as development only (`not available yet`, so it cannot be played yet), or a game whose emulator is not in your TeknoParrot folder. A game type that TeknoParrot Manager has no entry for is checked the same way, by an emulator folder named after the game's platform or after the game type. If neither folder is there, the check asks you to update TeknoParrot.
 - The `Game files` row says `Needs attention` when a game needs you to pick the game file by hand. Its profile names no game file and TeknoParrot has no setup file for it. Set the game file in TeknoParrotUI.
 - The `Saved files` row is a note. It tells you how many arcade games that use the TeknoS11 loader (System 10, System 11, System 12, Sony ZN, Konami 573, Taito G-NET and similar boards) have no saved setup files yet. See [OPTIONAL: Saved game files for TeknoS11 arcade games](#optional-saved-game-files-for-teknos11-arcade-games).
 
@@ -939,7 +939,7 @@ Health Check never installs, deploys, or rewrites anything until you pick one of
 - **Optional saved files, never reported as missing:** TeknoS11 games. They start without them. TeknoParrot Manager only offers to copy them from your own "[NVRAM] TeknoS11 preinstalled game files" set, and never replaces a file you already have.
 - **Only the emulator folder is checked (no startup file is known):** Dolphin, ElfLdr2, TeknoParrot and most of the other Tekno types, including TeknoDOS and TeknoRender0. TeknoMacaw is looked for inside the TeknoParrot folder. If you have Appoooh or Robo Wres 2001 profiles (type `TeknosArcade`) but no `TeknoAppoooh` folder, the check asks you to update TeknoParrot.
 - **Not checked at all (no folder or file is known yet):** Lindbergh (old, its games moved to ElfLdr2) and SegaTools.
-- A game type that is not in the program's table is reported as unknown.
+- **A game type that is not in the program's table:** it is checked by its emulator folder only (the folder named after the game's platform, or after the game type). No startup file is checked for it. TeknoParrot Manager can also learn about new game types without a new version; see `docs\GAME-RULES-UPDATE.md`.
 
 Chihiro `backup_ram.bin` is not a required file. The emulator makes it by itself when it is missing, so TeknoParrot Manager does not check for it or report it. The four Chihiro firmware files stay as listed above.
 
@@ -2489,8 +2489,8 @@ If PostgreSQL setup stops, you see `PostgreSQL setup did not complete successful
 
 If the PostgreSQL install itself fails, the screen tells you what is true:
 
-- If the Windows installer already ran: `PostgreSQL did not finish installing. Parts of it may now be on this PC. Your games and game settings were not changed.` Then: `Next: open View Log, then choose PostgreSQL setup again. If setup then lists PostgreSQL items it found, read the warning on that screen before you delete anything.`
-- If it stopped before the installer ran: `PostgreSQL was not installed. Nothing was changed.`
+- If the Windows installer already ran: `PostgreSQL did not finish installing. Parts of it may now be on this PC. Your games and game settings were not changed.` Then: `Next: open View Log, then choose 12) Postgres setup again. If setup then lists PostgreSQL items it found, read the warning on that screen before you delete anything.`
+- If it stopped before the installer ran: `PostgreSQL was not installed. Nothing was changed.` Then: `Next: read the message above, fix that, then choose 12) Postgres setup again.`
 
 If setup then shows `These PostgreSQL items are already on this PC.` and a list, it did not remove or change any of them. The list uses plain words. The registry paths, account IDs and service names are in the log, not on the screen. The screen warns: `Do not delete anything on this list unless you are sure what it is.` A PostgreSQL folder can hold game databases and saved scores. Deleting it erases them for good. Copy the folder to a safe place first. If you are not sure, ask someone who knows computers before you delete or uninstall anything.
 

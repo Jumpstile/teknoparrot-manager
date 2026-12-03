@@ -680,7 +680,7 @@ Cause: one of these.
 - `not available yet`: TeknoParrot lists the game as development only, so it cannot be played yet.
 - `the emulator ... is not in your TeknoParrot folder`: each game type has its own emulator folder, and that folder is missing.
 - `needs you to pick the game file by hand`: the game's profile names no game file, and TeknoParrot has no setup file for it, so TeknoParrot Manager cannot find the file.
-- a game type that TeknoParrot Manager does not know. Its games may still run.
+- `TeknoParrot needs an update for 1 game`: a game type that TeknoParrot Manager has no entry for is checked by an emulator folder named after the game's platform or after the game type. That folder is missing, so your TeknoParrot is probably older than the game.
 
 Fix:
 
@@ -692,7 +692,7 @@ Fix:
 
 2. For `not available yet`, wait until TeknoParrot releases the game. Nothing is wrong with your setup.
 
-3. For a missing emulator, update TeknoParrot so that game type's emulator folder is in your TeknoParrot folder. Then run the health check again.
+3. For a missing emulator, or `TeknoParrot needs an update`, update TeknoParrot so that game type's emulator folder is in your TeknoParrot folder. Then run the health check again.
 
 4. For a game file to pick by hand, open the game in TeknoParrotUI and set its game file there.
 

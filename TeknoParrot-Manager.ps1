@@ -38668,6 +38668,10 @@ $TpmGameRulesMaxBytes = 1048576
 $TpmGameRulesMaxSignatureBytes = 4096
 $TpmGameRulesTimeoutSec = 15
 $script:TpmGameRulesOverlay = $null
+# The emulator types file (TpmEmulatorTypesV1): a second signed file, same key and address, that adds or corrects plain rows of the emulator table.
+$TpmGameRulesTypesBundledVersion = 1      # the built-in table is version 1; the first published file is version 2
+$TpmGameRulesTypesMaxBytes = 65536
+$script:TpmGameRulesTypesOverlay = $null  # type -> row (hashtable), or $null
 
 function Get-TpmGameRulesDataRoot {
     $localAppData = [System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::LocalApplicationData)
@@ -38809,13 +38813,50 @@ function Test-TpmGameRulesDocument {
     return [pscustomobject]@{ Valid = $true; Error = ''; Document = $doc }
 }
 
+# Strict schema for the emulator types file. Same result shape as Test-TpmGameRulesDocument. Rejects the whole file on any unknown field,
+# wrong type, unsafe folder name or duplicate type. Rows can only name a folder list, NewEmulator, or SameAs: never a startup file.
+function Test-TpmGameRulesTypesDocument {
+    param([byte[]]$DataBytes)
+    $fail = { param([string]$Why) return [pscustomobject]@{ Valid = $false; Error = $Why; Document = $null } }
+    if ($null -eq $DataBytes -or $DataBytes.Length -eq 0 -or $DataBytes.Length -gt $script:TpmGameRulesTypesMaxBytes) { return (& $fail 'The file is empty or too large.') }
+    if ([regex]::IsMatch([System.Text.Encoding]::GetEncoding(28591).GetString($DataBytes), '[^\x09\x0A\x0D\x20-\x7E]')) { return (& $fail 'The file holds characters outside plain ASCII text.') }
+    $doc = $null
+    try { $doc = [System.Text.Encoding]::ASCII.GetString($DataBytes) | ConvertFrom-Json -ErrorAction Stop } catch { return (& $fail 'The file is not valid JSON.') }
+    if ($doc -isnot [pscustomobject]) { return (& $fail 'The file is not a JSON object.') }
+    $names = @($doc.PSObject.Properties.Name)
+    if ($names.Count -ne 3 -or @($names | Where-Object { $_ -cin @('Format', 'Version', 'EmulatorTypes') }).Count -ne 3) { return (& $fail 'The file has missing or unknown top-level fields.') }
+    if ($doc.Format -isnot [string] -or $doc.Format -cne 'TpmEmulatorTypesV1') { return (& $fail 'The file format name is not TpmEmulatorTypesV1.') }
+    if (($doc.Version -isnot [int] -and $doc.Version -isnot [long]) -or $doc.Version -lt 1 -or $doc.Version -gt 100000000) { return (& $fail 'The version is not a whole number from 1 to 100000000.') }
+    if ($doc.EmulatorTypes -isnot [object[]]) { return (& $fail 'EmulatorTypes must be a list.') }
+    if ($doc.EmulatorTypes.Count -gt 500) { return (& $fail 'The list is longer than 500 entries.') }
+    $typePattern = '^[A-Za-z][A-Za-z0-9_]{1,63}$'
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]'
+    foreach ($row in $doc.EmulatorTypes) {
+        if ($row -isnot [pscustomobject]) { return (& $fail 'An EmulatorTypes entry is not an object.') }
+        $rowNames = @($row.PSObject.Properties.Name)
+        if ($rowNames -cnotcontains 'Type' -or @($rowNames | Where-Object { $_ -cnotin @('Type', 'Folders', 'NewEmulator', 'SameAs') }).Count -gt 0) { return (& $fail 'An EmulatorTypes entry has missing or unknown fields.') }
+        if ($row.Type -isnot [string] -or -not [regex]::IsMatch($row.Type, $typePattern)) { return (& $fail 'A type name is not a plain name.') }
+        if ($rowNames -ccontains 'Folders') {
+            if ($row.Folders -isnot [object[]] -or $row.Folders.Count -gt 3) { return (& $fail 'Folders must be a list of at most 3 names.') }
+            foreach ($folder in $row.Folders) { if ($folder -isnot [string] -or -not (Test-TpmPlainFolderName $folder)) { return (& $fail 'A folder name is not a plain folder name.') } }
+        }
+        if ($rowNames -ccontains 'NewEmulator' -and $row.NewEmulator -isnot [bool]) { return (& $fail 'NewEmulator must be true or false.') }
+        if ($rowNames -ccontains 'SameAs') {
+            if ($row.SameAs -isnot [string] -or -not [regex]::IsMatch($row.SameAs, $typePattern) -or $row.SameAs -ieq $row.Type) { return (& $fail 'SameAs is not another type name.') }
+            if ($rowNames -ccontains 'Folders' -or $rowNames -ccontains 'NewEmulator') { return (& $fail 'SameAs cannot be combined with Folders or NewEmulator.') }
+        }
+        if (-not $seen.Add($row.Type.ToLowerInvariant())) { return (& $fail 'A type is listed twice.') }
+    }
+    return [pscustomobject]@{ Valid = $true; Error = ''; Document = $doc }
+}
+
 # Signature first, then schema. Returns Ok, Error, Document.
 function Get-TpmVerifiedGameRules {
-    param([byte[]]$DataBytes, [byte[]]$SignatureBytes, [string]$PublicKeyXml)
+    param([byte[]]$DataBytes, [byte[]]$SignatureBytes, [string]$PublicKeyXml, [switch]$Types)
     if (-not (Test-TpmGameRulesSignature -DataBytes $DataBytes -SignatureBytes $SignatureBytes -PublicKeyXml $PublicKeyXml)) {
         return [pscustomobject]@{ Ok = $false; Error = 'The signature does not match the file.'; Document = $null }
     }
-    $checked = Test-TpmGameRulesDocument -DataBytes $DataBytes
+    $checked = if ($Types) { Test-TpmGameRulesTypesDocument -DataBytes $DataBytes } else { Test-TpmGameRulesDocument -DataBytes $DataBytes }
     return [pscustomobject]@{ Ok = [bool]$checked.Valid; Error = [string]$checked.Error; Document = $checked.Document }
 }
 
@@ -38830,6 +38871,21 @@ function Set-TpmGameRulesOverlay {
         [void]$gpu[[string]$row.Vendor].Add([string]$row.Profile)
     }
     $script:TpmGameRulesOverlay = [pscustomobject]@{ Version = [int64]$Document.Version; Games = $games; Gpu = $gpu }
+}
+
+# Null clears. Otherwise builds type -> plain row (EmulatorFolders / NewEmulator, or SameAs) for Get-TpmPrerequisiteTable.
+function Set-TpmGameRulesTypesOverlay {
+    param($Document)
+    if ($null -eq $Document) { $script:TpmGameRulesTypesOverlay = $null; return }
+    $rows = @{}
+    foreach ($row in $Document.EmulatorTypes) {
+        if ($row.PSObject.Properties['SameAs']) { $rows[[string]$row.Type] = @{ SameAs = [string]$row.SameAs }; continue }
+        $plain = @{ NewEmulator = [bool]($row.PSObject.Properties['NewEmulator'] -and $row.NewEmulator) }
+        $folders = if ($row.PSObject.Properties['Folders']) { @($row.Folders | ForEach-Object { [string]$_ }) } else { @() }
+        if ($folders.Count -gt 0) { $plain['EmulatorFolders'] = $folders }
+        $rows[[string]$row.Type] = $plain
+    }
+    $script:TpmGameRulesTypesOverlay = $rows
 }
 
 # Extra "does not work on this card maker" profile names from the update. Add-only: the caller unions them with the shipped list.
@@ -38857,17 +38913,62 @@ function Get-TpmGameRuleNote {
 
 # Reads the saved good copy and verifies it again every time (a changed cache file is just ignored). Returns the document or $null.
 function Read-TpmGameRulesCache {
-    param([string]$Root, [string]$PublicKeyXml, [int64]$BundledVersion)
-    $dataPath = Join-Path $Root 'game-rules.json'
-    $sigPath = Join-Path $Root 'game-rules.sig'
+    param([string]$Root, [string]$PublicKeyXml, [int64]$BundledVersion, [switch]$Types)
+    $stem = if ($Types) { 'emulator-types' } else { 'game-rules' }
+    $maxBytes = if ($Types) { $script:TpmGameRulesTypesMaxBytes } else { $script:TpmGameRulesMaxBytes }
+    $dataPath = Join-Path $Root ($stem + '.json')
+    $sigPath = Join-Path $Root ($stem + '.sig')
     if (-not (Test-Path -LiteralPath $dataPath -PathType Leaf) -or -not (Test-Path -LiteralPath $sigPath -PathType Leaf)) { return $null }
     try {
-        if ((Get-Item -LiteralPath $dataPath).Length -gt $script:TpmGameRulesMaxBytes -or (Get-Item -LiteralPath $sigPath).Length -gt $script:TpmGameRulesMaxSignatureBytes) { throw 'saved copy is too large' }
-        $verified = Get-TpmVerifiedGameRules -DataBytes ([System.IO.File]::ReadAllBytes($dataPath)) -SignatureBytes ([System.IO.File]::ReadAllBytes($sigPath)) -PublicKeyXml $PublicKeyXml
+        if ((Get-Item -LiteralPath $dataPath).Length -gt $maxBytes -or (Get-Item -LiteralPath $sigPath).Length -gt $script:TpmGameRulesMaxSignatureBytes) { throw 'saved copy is too large' }
+        $verified = Get-TpmVerifiedGameRules -DataBytes ([System.IO.File]::ReadAllBytes($dataPath)) -SignatureBytes ([System.IO.File]::ReadAllBytes($sigPath)) -PublicKeyXml $PublicKeyXml -Types:$Types
         if ($verified.Ok -and [int64]$verified.Document.Version -gt $BundledVersion) { return $verified.Document }
-        Write-Log ('GameRules: the saved copy was ignored ({0}).' -f $(if ($verified.Ok) { 'not newer than the shipped rules' } else { $verified.Error }))
-    } catch { Write-Log "GameRules: the saved copy could not be read -- $($_.Exception.Message)" }
+        Write-Log ('GameRules: the saved copy ({0}) was ignored ({1}).' -f $stem, $(if ($verified.Ok) { 'not newer than the shipped rules' } else { $verified.Error }))
+    } catch { Write-Log "GameRules: the saved copy ($stem) could not be read -- $($_.Exception.Message)" }
     return $null
+}
+
+# Saves a verified data file and its signature as the two fixed-name files <Stem>.json and <Stem>.sig in TPM's own folder. The pair only
+# works together, so the old pair is kept aside until both new files are in place and put back if that fails. Throws a plain message.
+function Save-TpmGameRulesPair {
+    param([string]$Root, [string]$Stem, [byte[]]$DataBytes, [byte[]]$SigBytes)
+    [void][System.IO.Directory]::CreateDirectory($Root)
+    $dataPath = Join-Path $Root ($Stem + '.json')
+    $sigPath = Join-Path $Root ($Stem + '.sig')
+    $tempData = Join-Path $Root ($Stem + '.json.' + [guid]::NewGuid().ToString('N') + '.tmp')
+    $tempSig = Join-Path $Root ($Stem + '.sig.' + [guid]::NewGuid().ToString('N') + '.tmp')
+    $prevData = Join-Path $Root ($Stem + '.json.' + [guid]::NewGuid().ToString('N') + '.prev')
+    $prevSig = Join-Path $Root ($Stem + '.sig.' + [guid]::NewGuid().ToString('N') + '.prev')
+    $hadPair = ((Test-Path -LiteralPath $dataPath -PathType Leaf) -and (Test-Path -LiteralPath $sigPath -PathType Leaf))
+    try {
+        [System.IO.File]::WriteAllBytes($tempData, $DataBytes)
+        [System.IO.File]::WriteAllBytes($tempSig, $SigBytes)
+        if ($hadPair) {
+            [System.IO.File]::Copy($dataPath, $prevData, $false)
+            [System.IO.File]::Copy($sigPath, $prevSig, $false)
+        }
+        try {
+            Move-Item -LiteralPath $tempData -Destination $dataPath -Force -ErrorAction Stop
+            Move-Item -LiteralPath $tempSig -Destination $sigPath -Force -ErrorAction Stop
+        } catch {
+            $moveError = $_.Exception.Message
+            $onDisk = 'Nothing was saved.'
+            if ($hadPair) {
+                try {
+                    Move-Item -LiteralPath $prevData -Destination $dataPath -Force -ErrorAction Stop
+                    Move-Item -LiteralPath $prevSig -Destination $sigPath -Force -ErrorAction Stop
+                    $onDisk = 'The rules saved before were put back.'
+                } catch {
+                    $onDisk = 'The rules saved before could not be put back, so the shipped rules are used at the next start until an update works.'
+                }
+            } else {
+                foreach ($half in @($dataPath, $sigPath)) { try { if (Test-Path -LiteralPath $half -PathType Leaf) { Remove-Item -LiteralPath $half -Force -ErrorAction Stop } } catch { } }
+            }
+            throw ('{0} {1}' -f $moveError, $onDisk)
+        }
+    } finally {
+        foreach ($temp in @($tempData, $tempSig, $prevData, $prevSig)) { try { if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue } } catch { } }
+    }
 }
 
 # The whole update. Never throws. Outcome: Updated | Current | Failed | Skipped. The rules in use only change on Updated.
@@ -38912,44 +39013,7 @@ function Invoke-TpmGameRulesUpdate {
         }
         # Save the verified bytes as two fixed-name files in TPM's own folder, then use them. A failed save keeps the old rules.
         try {
-            [void][System.IO.Directory]::CreateDirectory($Root)
-            $dataPath = Join-Path $Root 'game-rules.json'
-            $sigPath = Join-Path $Root 'game-rules.sig'
-            $tempData = Join-Path $Root ('game-rules.json.' + [guid]::NewGuid().ToString('N') + '.tmp')
-            $tempSig = Join-Path $Root ('game-rules.sig.' + [guid]::NewGuid().ToString('N') + '.tmp')
-            $prevData = Join-Path $Root ('game-rules.json.' + [guid]::NewGuid().ToString('N') + '.prev')
-            $prevSig = Join-Path $Root ('game-rules.sig.' + [guid]::NewGuid().ToString('N') + '.prev')
-            $hadPair = ((Test-Path -LiteralPath $dataPath -PathType Leaf) -and (Test-Path -LiteralPath $sigPath -PathType Leaf))
-            try {
-                [System.IO.File]::WriteAllBytes($tempData, $dataBytes)
-                [System.IO.File]::WriteAllBytes($tempSig, $sigBytes)
-                # The data and the signature only work as a pair, so the old pair is kept aside until both new files are in place.
-                if ($hadPair) {
-                    [System.IO.File]::Copy($dataPath, $prevData, $false)
-                    [System.IO.File]::Copy($sigPath, $prevSig, $false)
-                }
-                try {
-                    Move-Item -LiteralPath $tempData -Destination $dataPath -Force -ErrorAction Stop
-                    Move-Item -LiteralPath $tempSig -Destination $sigPath -Force -ErrorAction Stop
-                } catch {
-                    $moveError = $_.Exception.Message
-                    $onDisk = 'Nothing was saved.'
-                    if ($hadPair) {
-                        try {
-                            Move-Item -LiteralPath $prevData -Destination $dataPath -Force -ErrorAction Stop
-                            Move-Item -LiteralPath $prevSig -Destination $sigPath -Force -ErrorAction Stop
-                            $onDisk = 'The rules saved before were put back.'
-                        } catch {
-                            $onDisk = 'The rules saved before could not be put back, so the shipped rules are used at the next start until an update works.'
-                        }
-                    } else {
-                        foreach ($half in @($dataPath, $sigPath)) { try { if (Test-Path -LiteralPath $half -PathType Leaf) { Remove-Item -LiteralPath $half -Force -ErrorAction Stop } } catch { } }
-                    }
-                    throw ('{0} {1}' -f $moveError, $onDisk)
-                }
-            } finally {
-                foreach ($temp in @($tempData, $tempSig, $prevData, $prevSig)) { try { if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue } } catch { } }
-            }
+            Save-TpmGameRulesPair -Root $Root -Stem 'game-rules' -DataBytes $dataBytes -SigBytes $sigBytes
         } catch {
             Write-Log "GameRules: the new rules could not be saved, keeping version $inUse -- $($_.Exception.Message)"
             return (& $result 'Failed' $inUse ('The new rules could not be saved: ' + $_.Exception.Message))
@@ -38963,12 +39027,44 @@ function Invoke-TpmGameRulesUpdate {
     }
 }
 
+# The emulator types update. Never throws, returns nothing, prints nothing: every outcome is only logged. The table in use only changes on a verified,
+# higher-version file; any failure keeps the saved copy, or the built-in table when there is none. -CacheOnly loads the saved copy and makes no request.
+function Invoke-TpmGameRulesTypesUpdate {
+    param([string]$Root = '', [string]$PublicKeyXml = '', [string]$BaseUrl = '', [int64]$BundledVersion = -1, [switch]$CacheOnly)
+    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Get-TpmGameRulesDataRoot }
+    if ([string]::IsNullOrWhiteSpace($PublicKeyXml)) { $PublicKeyXml = [string]$script:TpmGameRulesPublicKeyXml }
+    if ([string]::IsNullOrWhiteSpace($BaseUrl)) { $BaseUrl = [string]$script:TpmGameRulesBaseUrl }
+    if ($BundledVersion -lt 0) { $BundledVersion = [int64]$script:TpmGameRulesTypesBundledVersion }
+    try {
+        Set-TpmGameRulesTypesOverlay -Document $null
+        if ([string]::IsNullOrWhiteSpace($PublicKeyXml) -or [string]::IsNullOrWhiteSpace($Root)) { return }
+        $inUse = $BundledVersion
+        $cached = Read-TpmGameRulesCache -Root $Root -PublicKeyXml $PublicKeyXml -BundledVersion $BundledVersion -Types
+        if ($null -ne $cached) { Set-TpmGameRulesTypesOverlay -Document $cached; $inUse = [int64]$cached.Version }
+        if ($CacheOnly) { return }
+        try {
+            $dataBytes = Get-TpmGameRulesBytes -Url ($BaseUrl + 'TpmEmulatorTypes.json') -MaxBytes $script:TpmGameRulesTypesMaxBytes -TimeoutSec $script:TpmGameRulesTimeoutSec -AllowNotFound
+            if ($null -eq $dataBytes) { Write-Log 'GameRules: no emulator types update has been published.'; return }
+            $sigBytes = Get-TpmGameRulesBytes -Url ($BaseUrl + 'TpmEmulatorTypes.json.sig') -MaxBytes $script:TpmGameRulesMaxSignatureBytes -TimeoutSec $script:TpmGameRulesTimeoutSec
+        } catch { Write-Log "GameRules: emulator types download failed, keeping version $inUse -- $($_.Exception.Message)"; return }
+        $verified = Get-TpmVerifiedGameRules -DataBytes $dataBytes -SignatureBytes $sigBytes -PublicKeyXml $PublicKeyXml -Types
+        if (-not $verified.Ok) { Write-Log "GameRules: the downloaded emulator types file was rejected, keeping version $inUse -- $($verified.Error)"; return }
+        $newVersion = [int64]$verified.Document.Version
+        if ($newVersion -le $inUse) { Write-Log "GameRules: the emulator types file (version $newVersion) is not newer than the one in use ($inUse)."; return }
+        try { Save-TpmGameRulesPair -Root $Root -Stem 'emulator-types' -DataBytes $dataBytes -SigBytes $sigBytes }
+        catch { Write-Log "GameRules: the new emulator types could not be saved, keeping version $inUse -- $($_.Exception.Message)"; return }
+        Set-TpmGameRulesTypesOverlay -Document $verified.Document
+        Write-Log "GameRules: emulator types updated from version $inUse to version $newVersion."
+    } catch { Write-Log "GameRules: unexpected problem with the emulator types, using the table already in use -- $($_.Exception.Message)" }
+}
+
 # Startup wrapper: opt-out check, one-time notice, the update, and the one-line result. Never throws.
 function Invoke-TpmGameRulesStartup {
     param([bool]$Enabled = $true, [string]$Root = '', [string]$PublicKeyXml = '', [string]$BaseUrl = '', [int64]$BundledVersion = -1)
     try {
         if (-not $Enabled) {
             Set-TpmGameRulesOverlay -Document $null
+            Set-TpmGameRulesTypesOverlay -Document $null
             Write-Log 'GameRules: the game rules update is turned off in the settings; only the shipped rules are used.'
             return $null
         }
@@ -38986,6 +39082,9 @@ function Invoke-TpmGameRulesStartup {
             } catch { Write-Log "GameRules: could not save the one-time notice marker -- $($_.Exception.Message)" }
         }
         $outcome = Invoke-TpmGameRulesUpdate -Root $Root -PublicKeyXml $PublicKeyXml -BaseUrl $BaseUrl -BundledVersion $BundledVersion
+        # The emulator types file (separate file, same key). Silent on every outcome. When the rules download just failed, only the saved copy is
+        # loaded, so an unreachable network costs one wait, not two.
+        Invoke-TpmGameRulesTypesUpdate -Root $Root -PublicKeyXml $PublicKeyXml -BaseUrl $BaseUrl -CacheOnly:($outcome.Outcome -eq 'Failed' -and [string]$outcome.Details -like 'The download failed*')
         if ($outcome.Outcome -eq 'Updated') {
             Write-Host ("  Game rules updated to version {0}." -f $outcome.Version) -ForegroundColor Green
         } elseif ($outcome.Outcome -eq 'Failed') {
@@ -44472,7 +44571,7 @@ $EmulatorBiosRequirements = @{
         Preinstall       = @{ SourceZipPattern = '^\[NVRAM\] TeknoS11 preinstalled game files'; StateDir = 'TeknoS11\state'; CabinetDir = 'cabinet-1' }
     }
     # The other game types: no startup file is known for them. The row says which emulator folder they run from, so a missing
-    # folder is reported, and a type that is not in this table at all is reported as unknown. A type with no EmulatorFolders is
+    # folder is reported, and a type that is not in this table at all is checked by the folder its metadata platform names, or one named like the type (Get-TpmDefaultTypeRequirement). A type with no EmulatorFolders is
     # one whose folder is not known (new, no evidence yet): it is known but not checked. The emulator folder is looked for on
     # disk (tpcache.json is not used: it has no entry for 17 types and says "not installed" for all). Dolphin runs from
     # CrediarDolphin and TeknoMacaw runs from the TeknoParrot folder itself. A row with no EmulatorFolders is not checked.
@@ -44538,11 +44637,43 @@ function Get-TpmPrerequisiteTable {
     $variable = Get-Variable -Name 'EmulatorBiosRequirements' -ErrorAction SilentlyContinue
     if ($null -eq $variable -or $null -eq $variable.Value) { return @{} }
     $table = $variable.Value
+    # Rows from the signed emulator types file (Invoke-TpmGameRulesTypesUpdate). A row that names startup files, firmware or saved data is never replaced by data; only plain rows (folder, NewEmulator, SameAs) are.
+    $overlay = Get-Variable -Name 'TpmGameRulesTypesOverlay' -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+    if ($overlay -is [hashtable] -and $overlay.Count -gt 0) {
+        $built = $table
+        $table = $table.Clone()
+        foreach ($type in @($overlay.Keys)) {
+            $old = if ($built.ContainsKey($type)) { $built[$type] } else { $null }
+            if ($old -is [System.Collections.IDictionary] -and @($old.Keys | Where-Object { $_ -cnotin @('EmulatorFolders', 'NewEmulator', 'SameAs') }).Count -gt 0) { continue }
+            if ($overlay[$type].ContainsKey('SameAs') -and -not $built.ContainsKey([string]$overlay[$type]['SameAs'])) { continue }
+            $table[$type] = $overlay[$type]
+        }
+    }
     $aliases = @($table.Keys | Where-Object { $table[$_] -is [System.Collections.IDictionary] -and $table[$_].Contains('SameAs') -and $table.ContainsKey([string]$table[$_]['SameAs']) })
     if ($aliases.Count -eq 0) { return $table }
     $table = $table.Clone()
     foreach ($type in $aliases) { $table[$type] = $table[[string]$table[$type]['SameAs']] }
     return $table
+}
+
+# One plain folder name: letters, digits, "_", "-" and "." only; starts with a letter or digit; does not end in a dot (Windows would drop it);
+# no "..", at most 64 characters, not a Windows device name. Used for the folder of a type that is not in the table and for the types file.
+function Test-TpmPlainFolderName {
+    param([AllowNull()][string]$Name)
+    if ([string]::IsNullOrEmpty($Name) -or $Name.Length -gt 64 -or $Name.Contains('..')) { return $false }
+    if ($Name -cnotmatch '^[A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9_-])?$') { return $false }
+    return ($Name -inotmatch '^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\..*)?$')
+}
+
+# The row used for a game type that is not in the table: it runs from the folder its metadata platform names, or from a folder named
+# like the type. NewEmulator makes a missing folder read "update TeknoParrot", exactly like the TeknoZR107 and TeknoDrMicro rows.
+# No startup file is known, so none is checked. Without a usable folder name the row has no EmulatorFolders (known, not checked).
+function Get-TpmDefaultTypeRequirement {
+    param([Parameter(Mandatory)][string]$EmulatorType, [string]$Platform = '')
+    $folders = @(@($Platform, $EmulatorType) | Where-Object { Test-TpmPlainFolderName $_ } | Select-Object -Unique)
+    $row = @{ NewEmulator = $true }
+    if ($folders.Count -gt 0) { $row['EmulatorFolders'] = $folders }
+    return $row
 }
 
 # The files one table entry needs: @{ Name; RelativeDir } for each.
@@ -45918,7 +46049,7 @@ function Test-TpmS11SavedFilesPresent {
 }
 
 # Read-only look at the registered profiles for the Library health check. One read per profile.
-#   Unknown          game types that are not in the table (one entry per type, with its games): flagged, never ignored
+#   (a type that is not in the table is checked by the folder its metadata platform names, or one named like the type)
 #   NotAvailable     games the profile marks DevOnly (development only): TeknoParrot has not released them yet. TeknoChi games are the exception: they ship in this release
 #   EmulatorMissing  games whose type is known but whose emulator folder is not in the TeknoParrot folder (looked for on disk)
 #   NeedsManualExe   games with no executable name, no setup file and no game path: the player must pick the game file
@@ -45926,7 +46057,7 @@ function Test-TpmS11SavedFilesPresent {
 function Get-TpmGameTypeReport {
     param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Profiles, [string]$TeknoParrotRoot = '')
     $table = Get-TpmPrerequisiteTable
-    $unknown = @{}
+    $rowOf = @{}
     $emulatorMissing = @{}
     $folderChecked = @{}
     $folderNotChecked = @{}
@@ -45949,15 +46080,20 @@ function Get-TpmGameTypeReport {
             # The TeknoChi games are part of the release even though their profiles say development only, so they are never "not available yet".
             $devOnly = [bool]($devNode -and $devNode.InnerText.Trim() -ieq 'true' -and $type -ine 'TeknoChi')
             if ($table.Count -gt 0 -and $type) {
-                if (-not $table.ContainsKey($type)) {
-                    if (-not $unknown.ContainsKey($type)) { $unknown[$type] = New-Object System.Collections.Generic.List[string] }
-                    [void]$unknown[$type].Add($label)
-                    Write-Log ("GameTypes: {0} has the game type '{1}', which TeknoParrot Manager does not know." -f $code, $type)
-                } elseif ($devOnly) {
+                if (-not $rowOf.ContainsKey($type)) {
+                    if ($table.ContainsKey($type)) { $rowOf[$type] = $table[$type] }
+                    else {
+                        $platform = if ($TeknoParrotRoot) { [string](Get-TpmTeknoParrotMetadataFacts -TpRoot $TeknoParrotRoot -ProfileCode $code).Platform } else { '' }
+                        $rowOf[$type] = Get-TpmDefaultTypeRequirement -EmulatorType $type -Platform $platform
+                        Write-Log ("GameTypes: the game type '{0}' (for example {1}) is not in the table; checking the TeknoParrot folder named by its platform '{2}' instead." -f $type, $code, $platform)
+                    }
+                }
+                $requirement = $rowOf[$type]
+                if ($devOnly) {
                     [void]$notAvailable.Add($label)
                     Write-Log ("GameTypes: {0} ({1}) is marked development only, so it is not available yet." -f $code, $type)
-                } elseif ($TeknoParrotRoot -and ($table[$type].Contains('EmulatorFolders') -or $type -ieq 'Pcsx2x6')) {
-                    if (-not $folderChecked.ContainsKey($type)) { $folderChecked[$type] = [bool](Resolve-TpmPrerequisiteEmulatorDir -EmulatorType $type -Requirement $table[$type] -TeknoParrotRoot $TeknoParrotRoot) }
+                } elseif ($TeknoParrotRoot -and ($requirement.Contains('EmulatorFolders') -or $type -ieq 'Pcsx2x6')) {
+                    if (-not $folderChecked.ContainsKey($type)) { $folderChecked[$type] = [bool](Resolve-TpmPrerequisiteEmulatorDir -EmulatorType $type -Requirement $requirement -TeknoParrotRoot $TeknoParrotRoot) }
                     if (-not $folderChecked[$type]) {
                         if (-not $emulatorMissing.ContainsKey($type)) { $emulatorMissing[$type] = New-Object System.Collections.Generic.List[string] }
                         [void]$emulatorMissing[$type].Add($label)
@@ -45990,9 +46126,8 @@ function Get-TpmGameTypeReport {
         EmulatorTypesChecked = @($folderChecked.Keys | Sort-Object)
         EmulatorTypesNotChecked = @($folderNotChecked.Keys | Sort-Object)
         Failed          = $failed
-        Unknown         = @($unknown.Keys | Sort-Object | ForEach-Object { [pscustomobject]@{ Type = [string]$_; Games = @($unknown[$_].ToArray()) } })
         NotAvailable    = @($notAvailable.ToArray())
-        EmulatorMissing = @($emulatorMissing.Keys | Sort-Object | ForEach-Object { [pscustomobject]@{ Type = [string]$_; NeedsUpdate = [bool]$table[$_]['NewEmulator']; Games = @($emulatorMissing[$_].ToArray()) } })
+        EmulatorMissing = @($emulatorMissing.Keys | Sort-Object | ForEach-Object { [pscustomobject]@{ Type = [string]$_; NeedsUpdate = [bool]$rowOf[$_]['NewEmulator']; Games = @($emulatorMissing[$_].ToArray()) } })
         NeedsManualExe  = @($manualExe.ToArray())
         S11Games        = $s11Games
         S11NoSavedFiles = @($s11NoSaved.ToArray())
@@ -46005,12 +46140,10 @@ function Get-TpmGameTypeRows {
     $rows = New-Object System.Collections.Generic.List[object]
     if (-not [bool]$Report.Checked) { return @() }
     if ([int]$Report.Failed -gt 0) { return @(New-TpmLibraryHealthRow -Area 'Game types' -Text 'Could not check' -Color 'Yellow') }
-    $unknownCount = @($Report.Unknown | ForEach-Object { @($_.Games) }).Count
     $missingCount = @($Report.EmulatorMissing | Where-Object { -not $_.NeedsUpdate } | ForEach-Object { @($_.Games) }).Count
     $updateCount = @($Report.EmulatorMissing | Where-Object { $_.NeedsUpdate } | ForEach-Object { @($_.Games) }).Count
     $notAvailableCount = @($Report.NotAvailable).Count
     $parts = New-Object System.Collections.Generic.List[string]
-    if ($unknownCount -gt 0) { [void]$parts.Add(('{0} {1} a game type that TeknoParrot Manager does not know' -f (Format-TpmGameCount -Count $unknownCount), $(if ($unknownCount -eq 1) { 'has' } else { 'have' }))) }
     if ($notAvailableCount -gt 0) { [void]$parts.Add(('{0} {1} not available yet' -f (Format-TpmGameCount -Count $notAvailableCount), $(if ($notAvailableCount -eq 1) { 'is' } else { 'are' }))) }
     if ($updateCount -gt 0) { [void]$parts.Add(('TeknoParrot needs an update for {0}: update TeknoParrot, then run the health check again' -f (Format-TpmGameCount -Count $updateCount))) }
     if ($missingCount -gt 0) { [void]$parts.Add(('the emulator for {0} is not in your TeknoParrot folder' -f (Format-TpmGameCount -Count $missingCount))) }
@@ -46038,10 +46171,6 @@ function Get-TpmGameTypeDetailBlocks {
     if ([int]$Report.Failed -gt 0) {
         [void]$lines.Add(('Status: {0} game profile(s) could not be read, so this check is not complete. The log says why.' -f $Report.Failed))
     }
-    foreach ($entry in @($Report.Unknown)) {
-        [void]$lines.Add(('Unknown game type {0}: {1}' -f $entry.Type, (Format-TpmNameList -Names @($entry.Games) -Max 1000)))
-    }
-    if (@($Report.Unknown).Count -gt 0) { [void]$lines.Add('TeknoParrot Manager does not know these types yet, so it cannot check their files. The games may still run.') }
     if (@($Report.NotAvailable).Count -gt 0) {
         [void]$lines.Add(('Not available yet: {0}' -f (Format-TpmNameList -Names @($Report.NotAvailable) -Max 1000)))
         [void]$lines.Add('TeknoParrot lists these as development only, so they cannot be played yet.')

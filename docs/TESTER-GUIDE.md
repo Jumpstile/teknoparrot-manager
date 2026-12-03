@@ -427,8 +427,8 @@ These tests try the new parts of RC9. Do them first if you are short on time.
 
 1. At the main menu, type 14 and press Enter (Library health check). Press D if you do not see the details.
 2. Find the line that starts with "Game types". There may also be a line that starts with "Game files".
-3. You passed if the line says OK, or if it says "Needs attention" and the details name each game and say what to do. The details can say "Unknown game type", "Not available yet" (TeknoParrot lists the game as development only), "Emulator for type ... is not in your TeknoParrot folder", or "Pick the game file by hand".
-4. You failed if a game you can play is called unknown, or if the screen stops with an error.
+3. You passed if the line says OK, or if it says "Needs attention" and the details name each game and say what to do. The details can say "Not available yet" (TeknoParrot lists the game as development only), "Emulator for type ... is not in your TeknoParrot folder", or "Pick the game file by hand".
+4. You failed if a game you can play is said to need a TeknoParrot update while its emulator folder is in your TeknoParrot folder, or if the screen stops with an error.
 
 ### Test 53: TeknoS11 arcade games
 

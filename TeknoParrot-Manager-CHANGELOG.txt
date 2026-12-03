@@ -13,6 +13,16 @@
 
   v1.0 RC9.6 (changes since RC9.5)
   ----------------------------------------------------------------
+  - The Library health check now checks a new TeknoParrot game type that
+    TeknoParrot Manager has no entry for yet. It looks for the TeknoParrot
+    folder named after the game's platform or after the game type, and says
+    "TeknoParrot needs an update" only when neither folder is there. The
+    old "game type TeknoParrot Manager does not know" line is gone.
+  - TeknoParrot Manager can now learn about new TeknoParrot game types
+    (which TeknoParrot folder a type runs from) without a new version. It
+    checks a small signed file at startup, shows nothing on screen, and keeps
+    what it already has if anything is wrong. The same setting that turns off
+    game rule updates (GameRulesUpdate) turns this off too.
   - Updates now install by themselves and TeknoParrot Manager restarts
     itself in the same window. Check for Updates (menu 16) and the check
     at startup no longer ask a question, and you no longer start

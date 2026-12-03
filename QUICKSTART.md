@@ -274,7 +274,7 @@ This is the full menu. Type a number at `Enter 1-18:`.
 | 11 | **Region setup** | Pick the country your games start in (like USA or Europe), choose all or some of the games that offer it, confirm, and TeknoParrot Manager saves a backup and changes them. You can also put games back to Auto |
 | 12 | **Postgres setup** | Installs/configures the local PostgreSQL database for games set to Existing PostgreSQL. Games set to Internal storage (the new default) need no install and are skipped |
 | 13 | **Required game patches** | Find, validate, back up, install, verify, or undo a required fix for a supported exact game build, using your local ZIP |
-| 14 | **Library health check** | Reports registered/broken/unregistered games, plus GPU fix / FFB Blaster / dgVoodoo2 / Postgres coverage, ReShade and BepInEx counts, and the games that need BepInEx but do not have it. It also names game types it does not know, games TeknoParrot has not released yet, emulators missing from the TeknoParrot folder, and games where you must pick the game file by hand. It changes nothing. Any repair it suggests is a separate choice that you confirm first |
+| 14 | **Library health check** | Reports registered/broken/unregistered games, plus GPU fix / FFB Blaster / dgVoodoo2 / Postgres coverage, ReShade and BepInEx counts, and the games that need BepInEx but do not have it. It also names games TeknoParrot has not released yet, emulators missing from the TeknoParrot folder, and games where you must pick the game file by hand. It changes nothing. Any repair it suggests is a separate choice that you confirm first |
 | 15 | **Restore backup** | Put TeknoParrot game setup files (profiles), LaunchBox's library files, or Postgres databases back from an earlier saved copy. Saved copies are listed newest first |
 | 16 | **Check for Updates** | Check GitHub for a newer TeknoParrot Manager release and install it by itself (RC8.1 and later) |
 | 17 | **Create Support Package** | Gather safe logs and reports into one ZIP to send when asking for help |
@@ -1384,7 +1384,7 @@ No repair or setup starts until you choose an action.
 
 It also checks every game database. A database that is missing, cannot be opened with the game's own settings or has no tables shows as `Problem - <game>` under **D**. A game that has no database yet but makes its own the first time it starts (`Profile ready`) is not a problem. Next: run Postgres setup (menu 12).
 
-It also names things about game types. Under **D** you see: game types TeknoParrot Manager does not know (their games may still run), games TeknoParrot lists as development only (`not available yet`), games whose emulator is not in your TeknoParrot folder, and games that need you to pick the game file by hand in TeknoParrotUI. A `Saved files` note says how many TeknoS11 arcade games have no saved setup files yet. The full user guide has the details.
+It also names things about game types. Under **D** you see: games TeknoParrot lists as development only (`not available yet`), games whose emulator is not in your TeknoParrot folder (a game type that TeknoParrot Manager has no entry for is checked by its emulator folder in the same way), and games that need you to pick the game file by hand in TeknoParrotUI. A `Saved files` note says how many TeknoS11 arcade games have no saved setup files yet. The full user guide has the details.
 
 The screen can also offer **P** PostgreSQL setup when needed. It offers direct **6** ReShade, **7** dgVoodoo2, **8** GPU Fix, **9** Force Feedback, and **10** BepInEx actions.
 
