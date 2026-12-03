@@ -372,10 +372,14 @@ Describe 'FIX39 elevated PostgreSQL hand-off' {
 
         # Mutation: drop the "valid result" branch of the stop message, so a user whose
         # administrator window reported a problem is told a different account was used.
-        It 'says setup did not finish, with the reason shown, and never blames a different account when a result was read twice' {
+        It 'reports changes honestly after two results with <Case>' -TestCases @(
+            @{ Case = 'a failed backup'; BackupDone = $false; ExpectedText = 'Nothing was changed.' }
+            @{ Case = 'a completed backup'; BackupDone = $true; ExpectedText = 'Some things may already have been changed (see View Log).' }
+        ) {
+            param($Case, $BackupDone, $ExpectedText)
             [System.IO.File]::WriteAllText($script:Fix39StatePath, '{}')
             $script:Fix39ExitCode = 0
-            $script:Fix39Resume = [pscustomobject]@{ Path = $script:Fix39StatePath; ClaimPath = ($script:Fix39StatePath + '.claim'); Operation = 'Recovery' }
+            $script:Fix39Resume = [pscustomobject]@{ Path = $script:Fix39StatePath; ClaimPath = ($script:Fix39StatePath + '.claim'); Operation = 'Recovery'; DatabaseBackupSucceeded = $BackupDone }
             $script:Fix39BeforeExit = { Write-Fix39Result -ResumeState $script:Fix39Resume }
             $script:Fix39YesNoCalls = 0
             Mock Read-TpmYesNo { $script:Fix39YesNoCalls++; if ($script:Fix39YesNoCalls -eq 1) { 'Y' } else { 'N' } }
@@ -383,7 +387,9 @@ Describe 'FIX39 elevated PostgreSQL hand-off' {
             Invoke-Fix39Handoff -Report ([ref]$null) | Should -BeFalse
 
             Should -Invoke Start-Process -Times 2 -Exactly
-            @($script:Fix39Lines | Where-Object { $_ -match 'did not finish\. The reason is shown above' }).Count | Should -Be 1 -Because ($script:Fix39Lines -join ' | ')
+            $lastStop = @($script:Fix39Lines | Where-Object { $_ -match 'did not finish\. The reason is shown above' })
+            $lastStop.Count | Should -Be 1 -Because ($script:Fix39Lines -join ' | ')
+            $lastStop[0] | Should -Match ([regex]::Escape(('The reason is shown above. ' + $ExpectedText)))
             $expected = (Get-PostgresRecoveryHandoffMessage -Result (New-PostgresRecoveryHandoffResult -ResumeState $script:Fix39Resume)).Text
             @($script:Fix39Lines | Where-Object { $_ -eq $expected }).Count | Should -BeGreaterThan 0 -Because ($script:Fix39Lines -join ' | ')
             @($script:Fix39Lines | Where-Object { $_ -match 'different account' }).Count | Should -Be 0 -Because ($script:Fix39Lines -join ' | ')

@@ -633,14 +633,21 @@ Describe 'FIX81 required patch menu end to end (mocked, one folder question per 
         (($lines -join "`n") -match 'Beta Game') | Should -BeFalse
     }
 
-    It 'goes on to the game folder question when exactly one patch can be undone' {
+    It 'lets the player pick the only undoable game and leave its folder unchanged by canceling' {
         # Mutation: let a one-patch list collapse to a bare object -> .Count or indexing fails once the single game is picked.
         $folder = Join-Path (Join-Path $script:TpmOwnedLayout.Backups 'GamePatches') ([guid]::NewGuid().ToString('N'))
         [void][IO.Directory]::CreateDirectory($folder)
         [IO.File]::WriteAllText((Join-Path $folder 'receipt.json'), '{"PatchId":"beta-main-one","ProfileId":"p","GameRoot":"x","State":"Applied"}')
+        $before = (Get-FileHash -LiteralPath $script:F81Exe -Algorithm SHA256).Hash
+        Mock Read-PathWithBrowse { return '' }
         Install-F81Mocks -Width 100 -Answers @('U', '1', '')
-        { Invoke-TpmRequiredPatchMenu -TpRoot $script:F81Root -UserProfilesDir $script:F81Root -ManagerRoot $script:F81Root -ProgramRoot $script:F81Root } | Should -Not -Throw
+        Invoke-TpmRequiredPatchMenu -TpRoot $script:F81Root -UserProfilesDir $script:F81Root -ManagerRoot $script:F81Root -ProgramRoot $script:F81Root
         Should -Invoke Read-PathWithBrowse -Times 1 -Exactly
+        $text = Get-F81Flat
+        $text | Should -Match '1\) Beta Game \(1 patch\)'
+        $text | Should -Match 'You did not choose a game folder, so nothing was changed\.'
+        $text | Should -Not -Match 'Undone:'
+        (Get-FileHash -LiteralPath $script:F81Exe -Algorithm SHA256).Hash | Should -BeExactly $before
     }
 
     It 'keeps a game in the undo list for an applied, interrupted or unmarked copy, and drops finished or unreadable ones' {

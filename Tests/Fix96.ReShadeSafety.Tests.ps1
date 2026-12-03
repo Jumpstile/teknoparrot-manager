@@ -352,11 +352,6 @@ Describe 'FIX96 B2: the setup flow skips games inside a source folder and says s
         Mock Read-TpmChoice { return 'Y' }
         Mock Read-TpmYesNo { return 'N' }
         Mock Get-TpmReShadeChooserOptions { [pscustomobject]@{ Restore = [pscustomobject]@{ Found = $false; Valid = $false }; Remembered = [pscustomobject]@{ Found = $false; Valid = $false } } }
-        Mock Get-TpmReShadeApplyPreflight {
-            param($SelectedGames)
-            $records = @($SelectedGames | ForEach-Object { [pscustomobject]@{ Game = $_.BaseName; Status = 'Ready'; Detail = '' } })
-            [pscustomobject]@{ Total = $records.Count; Ready = $records.Count; Protected = 0; MissingPath = 0; Unsafe = 0; Failed = 0; Records = $records }
-        }
         Mock Get-ExeArchitecture { 'x64' }
         Mock Get-TpmReShadeProfileOwnershipPath { Join-Path $script:f96Root ($GameId + '.ownership.json') }
         Mock Get-ReShadeTargetInfo { param($ExeDir) [pscustomobject]@{ TargetDir = $ExeDir; DllName = 'dxgi.dll' } }
@@ -389,6 +384,7 @@ Describe 'FIX96 B2: the setup flow skips games inside a source folder and says s
         foreach ($name in $script:f96Names) { (Get-F96Bytes (Join-Path $script:f96Profiles ($name + '.xml'))) | Should -BeExactly $before[$name] -Because 'the profile registration stays untouched' }
         (Get-F96Text @($result.UnsafeDetails)) | Should -Match 'inside the source folder'
         (Get-F96Text @($result.DetailNotes)) | Should -Match 'SOURCE_COLLECTION: 2'
+        (Get-F96Text @($result.DetailNotes)) | Should -Match 'ReShade check: 1 ready, 0 already have ReShade, 0 with a missing game file, 2 that cannot be changed'
     }
 
     It 'installs normally when no source folder is configured' {

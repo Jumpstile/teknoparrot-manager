@@ -6877,13 +6877,6 @@ Describe "Shared game mutation path safety" {
         $unavailable.Valid | Should -BeFalse
         $unavailable.ReasonCode | Should -Be 'DEVICE_UNAVAILABLE'
     }
-
-    It "uses the shared guard before every game mutation workflow" {
-        $script:ProductionSource | Should -Match 'Invoke-BepInExUpdateCheck[\s\S]*?Test-TpmGameMutationPath'
-        $script:ProductionSource | Should -Match 'Invoke-ReShadeSetup[\s\S]*?Test-TpmGameMutationPath'
-        $script:ProductionSource | Should -Match 'Invoke-DgVoodoo2Setup[\s\S]*?Test-TpmGameMutationPath'
-        $script:ProductionSource | Should -Match 'Invoke-GpuFixSetup[\s\S]*?Test-TpmGameMutationPath'
-    }
 }
 Describe "Skylinekiller missing-device regressions" {
     It "records the external hold package and all four runtime finding areas" {
@@ -7434,7 +7427,7 @@ Describe "RC8 PostgreSQL and support UX" {
         $actions = @(Get-PostgresRecoveryActions -FailureId 'postgres-profile-recovery')
         @($actions).Count | Should -Be 2
         # FIX128: plain labels (they used to read "Review the backup evidence, then retry PostgreSQL profile setup" and "Return to menu without claiming PostgreSQL setup complete").
-        ($actions | Where-Object Id -eq 'Retry').Label | Should -Be 'Open View Log to see what went wrong, then choose PostgreSQL setup again.'
+        ($actions | Where-Object Id -eq 'Retry').Label | Should -Be 'Open View Log to see what went wrong, then choose 12) Postgres setup again.'
         ($actions | Where-Object Id -eq 'Stop').Label | Should -Be 'Go back to the menu. PostgreSQL setup is not finished.'
         $script:ProductionSource | Should -Match "Get-PostgresRecoveryActions -FailureId 'postgres-profile-recovery'"
         $script:ProductionSource | Should -Match "Get-PostgresRecoveryActions -FailureId 'postgres-backup-unverified'"
@@ -8005,13 +7998,6 @@ function Exit-PostgresRecoveryResume {
         $install | Should -Not -Match 'Start-Process\s+-FilePath\s+["'']msiexec\.exe'
         $install | Should -Not -Match '\$msiArgs'
     }
-    It "keeps PostgreSQL running through the transaction and restores the original service state" {
-        # Mutation: removing the option-12 finally call to Restore-PostgresServiceState, or re-adding a stop of a service that was not running, fails this test.
-        $script:ProductionSource | Should -Match 'function Restore-PostgresServiceState'
-        $script:ProductionSource | Should -Match 'if \(\$null -ne \$postgresServiceWasRunning -and -not \(Restore-PostgresServiceState -WasRunning \$postgresServiceWasRunning\)\) \{'
-        $script:ProductionSource | Should -Not -Match 'if \(-not \$wasRunning\) \{\s*Stop-Service'
-    }
-
     It "keeps UAC denial retryable without claiming recovery" {
         $script:ProductionSource | Should -Match 'Windows did not give TeknoParrot Manager permission to continue'
         $script:ProductionSource | Should -Match 'Nothing was changed by the failed automatic repair'
@@ -13794,7 +13780,7 @@ Describe "Issue #300 shared workflow status state machine" {
             TransactionPresentationRequired = $false
         }
         $rows = @(Format-TpmWorkflowStatusRows -Snapshot $snapshot -Width 200)
-        ($rows -join "`n") | Should -Match 'Recovery: Retry: Open View Log to see what went wrong, then choose PostgreSQL setup again\.; Stop: Go back to the menu\. PostgreSQL setup is not finished\.'
+        ($rows -join "`n") | Should -Match 'Recovery: Retry: Open View Log to see what went wrong, then choose 12\) Postgres setup again\.; Stop: Go back to the menu\. PostgreSQL setup is not finished\.'
     }
 
     It "handles simulated resize shrink/grow, stale footer clearing, and narrow fallback" {
@@ -14281,7 +14267,7 @@ Describe "Issue #300 shared workflow status state machine" {
         @($result.MissingDeviceGames) | Should -Contain 'DeviceFfbGame'
         $result.PathReasonCounts['DEVICE_UNAVAILABLE'] | Should -Be 1
     }
-    It "preserves path metadata when optional plugin deployment fails" {
+    It "shows the plugin failure instead of completing setup, and preserves path metadata" {
         $script:ffbAnswerIndex = 0
         Mock Invoke-FFBBlasterSetup { @() }
         Mock Invoke-FFBPluginSetup {
@@ -14296,8 +14282,11 @@ Describe "Issue #300 shared workflow status state machine" {
         }
         Mock Read-HostSafe { @('Y', '')[$script:ffbAnswerIndex++] }
         Mock Select-FFBPluginWheel { [pscustomobject]@{ Cancelled = $false; DeviceGuid = ''; Name = '' } }
+        Mock Set-TpmWorkflowFailure {}
+        Mock Acknowledge-TpmWorkflowFailure {}
         $result = Invoke-TpmFfbSetupMode -UserProfilesDir $TestDrive -TpRoot $TestDrive -ScriptRoot $TestDrive
         $result.Completed | Should -BeFalse
+        Should -Invoke Set-TpmWorkflowFailure -Times 1 -Exactly -ParameterFilter { $Message -ceq 'The optional force-feedback plugin could not complete safely.' }
         $result.MissingPath | Should -Be 1
         $result.MissingDevice | Should -Be 1
         @($result.MissingPathGames) | Should -Contain 'MissingFfbGame'
@@ -19688,11 +19677,10 @@ Describe 'TPM-owned layout and legacy migration' {
         $script:ProductionSource | Should -Match 'Write-TpmCompactExtractionProgress'
     }
 
-    It 'uses one membership decision prompt and clear FFB completion rules' {
+    It 'uses one membership decision prompt' {
         $script:ProductionSource | Should -Match 'Do you have a paid TeknoParrot membership\?'
         $script:ProductionSource | Should -Match '\$hasSub = Read-TpmYesNo -Prompt "  Choose Y or N"'
         $script:ProductionSource | Should -Not -Match 'Read-TpmYesNo -Prompt "  Do you have an active, paid TeknoParrot membership'
-        $script:ProductionSource | Should -Match '\$succeeded = \(\$transactionOk -and \$errors -eq 0 -and \$blockingSkips -eq 0 -and \$accountingComplete\)'
         $script:ProductionSource | Should -Match "NO_SUPPORTED_PLUGIN_TARGET"
         $script:ProductionSource | Should -Match "NATIVE_PREFERRED"
         $script:ProductionSource | Should -Match 'TeknoParrot Manager only removes optional plugin files'

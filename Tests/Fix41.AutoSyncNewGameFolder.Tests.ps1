@@ -547,7 +547,7 @@ Describe 'Issue 441: a profile that points at another game folder does not make 
         Resolve-RegisteredGameFolder -rawZipName $name -datIndex $dat -userProfilesDir $fx.Profiles -InstallFolder $fx.Games | Should -Be $renamed
     }
 
-    It 'Register Games points the add-on profile at its own folder and leaves the original game alone' {
+    It 'Register only points the add-on profile at its own folder and leaves the original game alone' {
         # Mutation: remove the Update-TpmProfileToOwnGameFolder pass in Register-GamesLegacy -> the add-on profile keeps pointing at the
         # original game's exe (it only counts as "already registered") and the GamePath assertion fails.
         $fx = New-Fix41Fixture
@@ -596,7 +596,7 @@ Describe 'Issue 441: a profile that points at another game folder does not make 
         (@($recap.DetailBlocks | ForEach-Object { $_.Lines }) -join "`n") | Should -Match ([regex]::Escape($baseExe + ', now ' + $addOnExe))
     }
 
-    It 'Register Games says so when the pointed profile loses a second game file that is not in its own folder' {
+    It 'Register only says so when the pointed profile loses a second game file that is not in its own folder' {
         # Mutation: drop SecondFileMissing from the Repointed record or its recap line -> a two-program game stops starting after the repoint and the result screen says all is well.
         $fx = New-Fix41Fixture
         $base = 'Delta Bride (2009)(JPN)[Board A][TP]'

@@ -88,14 +88,6 @@ Describe 'An unexpected error ends in plain words (FIX406)' {
         $handler.IndexOf('$errMsg') | Should -BeGreaterThan $handler.IndexOf('Details:')
     }
 
-    It 'the GPU fix says a missing drive is not connected and how to fix it' {
-        # RC9 names the drive ("Drive E: is not connected.") and ends with one plain next step.
-        $script:f406Source | Should -Match 'Drive \{0\} is not connected\.'
-        $script:f406Source | Should -Match 'Connect the drive, or choose 14 \(Library health check\) in the main menu to repair these games\.'
-        $script:f406Source | Should -Match ('Then run ' + [regex]::Escape($script:f406GpuMenuText) + ' again from the main menu\.')
-        $script:f406Source | Should -Match ('Run ' + [regex]::Escape($script:f406GpuMenuText) + ' again from the main menu if you want to retry\.')
-    }
-
     It 'the GPU fix cancel note points at the real menu entry, and the old name is gone from the product' {
         # Mutation: point the player at "GPU Compatibility Fix" again -> a menu entry that does not exist (the real one is the GPU fix setup item).
         $script:f406Source | Should -Match ('Run ' + [regex]::Escape($script:f406GpuMenuText) + ' from the main menu if still wanted\.')

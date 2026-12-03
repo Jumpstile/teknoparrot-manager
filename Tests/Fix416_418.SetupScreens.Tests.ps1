@@ -1,8 +1,12 @@
 Describe 'Setup screens account for every game and offer a way back' {
     BeforeAll {
         $src = Join-Path (Split-Path -Parent $PSScriptRoot) 'TeknoParrot-Manager.ps1'
-        $script:SourceText = Get-Content -LiteralPath $src -Raw
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($src, [ref]$null, [ref]$null)
+        $loop = $ast.Find({ $args[0] -is [System.Management.Automation.Language.DoWhileStatementAst] -and $args[0].Body.Statements[0].Extent.Text -ceq '$optionalGoBack = $false' }, $true)
+        $script:OptionalSetup = [scriptblock]::Create($loop.Extent.Text)
+        function Write-Log {}
+        function Invoke-TpmCps3SupplementaryOffer {}
+        function Invoke-TpmS11PreinstallOffer {}
         $want = @('Get-TpmDgVoodoo2ResultView', 'Get-TpmDgVoodoo2GameOutcomes', 'Get-TpmStepCountsLine', 'Get-TpmBackupFolderLine', 'Get-TpmDriveSkipNext', 'Format-TpmNameList', 'Get-TpmGameTitle', 'Join-TpmPostgresSetupNames', 'Read-TpmOptionalStepChoice', 'Get-TpmOptionalStepName', 'Get-TpmOptionalStepHelpBlocks')
         $funcs = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $want -contains $n.Name }, $true)
         foreach ($f in $funcs) { . ([scriptblock]::Create($f.Extent.Text)) }
@@ -34,14 +38,18 @@ Describe 'Setup screens account for every game and offer a way back' {
         $script:Answers.Clear(); $script:Answers.Enqueue('x'); $script:Answers.Enqueue('n')
         Read-TpmOptionalStepChoice -Step DgVoodoo2 -Default 'N' -AllowBack | Should -Be 'N'
     }
-    It 'asks about one game at a time with a Back choice and skips games that cannot be changed' {
-        $script:SourceText | Should -Match 'Install for \{0\}\? \[Y\] Yes  \[N\] No  \[B\] Back'
-        $script:SourceText | Should -Match 'Asking only about the \{0\} that can be changed'
-    }
-    It 'walks the optional setup questions back instead of repeating Please choose Y or N' {
-        $script:SourceText | Should -Match 'Read-TpmOptionalStepChoice -Step GpuFix -Default '''' -AllowBack'
-        $script:SourceText | Should -Match 'Read-TpmOptionalStepChoice -Step DgVoodoo2 -Default ''N'' -AllowBack'
-        $script:SourceText | Should -Match '\} while \(\$optionalGoBack\)'
+    It 'goes back from GPU fix setup to dgVoodoo2, and from there to ReShade' {
+        $script:Steps = [System.Collections.Generic.List[string]]::new()
+        $script:Answers.Clear()
+        foreach ($answer in @('N', 'N', 'B', 'B', 'N', 'N', 'N')) { $script:Answers.Enqueue($answer) }
+        Mock Read-TpmOptionalStepChoice {
+            [void]$script:Steps.Add($Step)
+            $script:Answers.Dequeue()
+        }
+        $optionalStepFrom = 1
+        $onboardingSummaries = [System.Collections.Generic.List[string]]::new()
+        & $script:OptionalSetup
+        ($script:Steps -join ',') | Should -BeExactly 'ReShade,DgVoodoo2,GpuFix,DgVoodoo2,ReShade,DgVoodoo2,GpuFix'
     }
 }
 

@@ -80,12 +80,6 @@ Describe 'FIX110A S-22 ReShade preflight counts agree with the source-folder gua
         $summary.Ready | Should -Be 2
         $summary.Unsafe | Should -Be 0
     }
-
-    It 'the setup passes the configured source folders to the preflight' {
-        # Mutation: call Get-TpmReShadeApplyPreflight in Invoke-ReShadeSetupLegacy without -ProtectedRoots $sourceCollectionRoots -> the pre-consent counts ignore the source folders again.
-        $source = [System.IO.File]::ReadAllText($script:f110aScriptPath)
-        $source | Should -Match 'Get-TpmReShadeApplyPreflight -SelectedGames \$selectedGames[^\r\n]*-ProtectedRoots \$sourceCollectionRoots'
-    }
 }
 
 Describe 'FIX110A S-22 ReShade removal preview does not promise a removal the worker refuses' {

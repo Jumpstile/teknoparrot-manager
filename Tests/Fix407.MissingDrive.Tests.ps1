@@ -130,7 +130,6 @@ Describe 'Library health check offers repair for games on a drive that is not co
         Mock Write-Log {}
         Mock Write-Host { [void]$script:f407Screen.Add([string]($Object -join ' ')) }
         Mock Get-ConsoleContentWidth { return 100 }
-        Mock Get-TpmLibraryHealthDetailBlocks { return @() }
         Mock Read-TpmChoice { $script:f407Choices = @($Choices); return 'B' }
     }
 
@@ -173,10 +172,9 @@ Describe 'Library health check offers repair for games on a drive that is not co
         $row = @(Get-TpmLibraryHealthRows -Result $result | Where-Object { $_.Area -eq 'Game drive' })
         $row.Count | Should -Be 1
         $row[0].Text | Should -BeExactly 'Needs attention - 1 game is on a drive that is not connected. Reconnect the drive. Or choose a new folder for it with R or S'
-        $source = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\TeknoParrot-Manager.ps1'))
-        $source | Should -Match ', or choose R or S to point these games at a new folder'
-        $source | Should -Match 'the saved paths were not judged\.'
-        $source | Should -Not -Match 'Reconnect it and run (this|the) check again'
+        $details = @(Get-TpmLibraryHealthDetailBlocks -Result $result | ForEach-Object { $_.Lines }) -join "`n"
+        $details | Should -Match 'LostGame.*choose R or S to point these games at a new folder; the saved paths were not judged\.'
+        $details | Should -Not -Match 'Reconnect it and run (this|the) check again'
     }
 }
 
@@ -237,11 +235,18 @@ Describe 'Repairing games that were on a missing drive (issue 401, round 2)' {
 
         ($reports | Where-Object { $_.Code -eq 'LOSTGAME' }).Status | Should -BeExactly 'drive-unavailable'
         ($reports | Where-Object { $_.Code -eq 'LOSTGAME' }).Reason | Should -Match 'drive is not connected'
-        # The "extract these games first" list is built from the not-found status only: the missing-drive game is not in it.
-        @($reports | Where-Object { $_.Status -eq 'not-found' } | ForEach-Object { $_.Code }) | Should -Be @('PLAINGAME')
+        $repair = $reports
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot '..\TeknoParrot-Manager.ps1'), [ref]$null, [ref]$null)
+        $notFound = $ast.Find({ $args[0] -is [System.Management.Automation.Language.AssignmentStatementAst] -and $args[0].Left.Extent.Text -ceq '$nf' -and $args[0].Right.Extent.Text.Contains('$repair |') }, $true)
+        $screen = $ast.Find({ $args[0] -is [System.Management.Automation.Language.ForEachStatementAst] -and $args[0].Condition.Extent.Text -ceq '(Get-TpmRepairFileFollowUpBlocks -Reports $nf)' -and $args[0].Body.Extent.Text.Contains('Write-TpmText') }, $true)
+        $script:f407Screen.Clear()
+        Mock Write-TpmText { [void]$script:f407Screen.Add($Text) }
+        . ([scriptblock]::Create($notFound.Extent.Text))
+        & ([scriptblock]::Create($screen.Extent.Text))
+        $script:f407Screen | Should -Contain 'EXTRACT THESE GAMES FIRST, THEN RE-RUN REPAIR'
+        $script:f407Screen | Should -Contain 'PLAINGAME'
+        ($script:f407Screen -join "`n") | Should -Not -Match 'LOSTGAME'
         [System.IO.File]::ReadAllText($script:f407ProfilePath) | Should -BeExactly $script:f407Original
-        $source = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\TeknoParrot-Manager.ps1'))
-        $source | Should -Match '\$nf\s+=\s+@\(\$repair \| Where-Object \{ \$_\.Status -eq "not-found" \}\)'
     }
 }
 

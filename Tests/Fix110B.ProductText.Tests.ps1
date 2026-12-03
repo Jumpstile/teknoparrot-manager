@@ -543,10 +543,20 @@ Describe 'FIX110B N-1 plain product names in ordinary output' {
 
     It 'says nothing about the PCSX2 contract on the ordinary line and keeps the reason in the log' {
         # Mutation: print the raw reason ("emulator contract ... cursor_path") on the screen again.
-        $strings = @($script:F110Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true) | ForEach-Object { [string]$_.Value })
-        @($strings | Where-Object { $_ -like '*NOTE: Skipping PCSX2.ini cursor_path write*' }).Count | Should -Be 0
-        @($strings | Where-Object { $_ -like '*The PCSX2 cursor setting was left alone because PCSX2 manages it itself. The log says why.*' }).Count | Should -Be 1
-        $script:F110Functions.Values | Where-Object { $_.Extent.Text -match 'Crosshairs: skipped PCSX2\.ini cursor_path write' } | Should -Not -BeNullOrEmpty
+        $branch = Get-F110TopLevelIf -ConditionText '$pcsx2AssetDir -and $transactionResult.Outcome -in @(''SUCCEEDED'',''NO_OP'') -and $pcsx2IniPath -and (Test-Path -LiteralPath $pcsx2IniPath)'
+        . ([scriptblock]::Create((Get-F110FunctionText -Roots @('Get-Pcsx2CursorPathReport') -Stubs @('Write-Log'))))
+        $ini = Join-Path $TestDrive 'PCSX2.ini'
+        [IO.File]::WriteAllText($ini, '[USB1]')
+        Mock Write-Host {}
+        Mock Write-Log {}
+        [void](Invoke-F110Block -Text $branch -Variables @{
+            pcsx2AssetDir = $TestDrive; pcsx2IniPath = $ini; pcsx2Dir = $TestDrive
+            transactionResult = @{ Outcome = 'SUCCEEDED' }; crosshairEmulatorNotes = [System.Collections.Generic.List[string]]::new()
+        })
+        Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -like '*The PCSX2 cursor setting was left alone because PCSX2 manages it itself. The log says why.' }
+        Should -Invoke Write-Host -Times 0 -Exactly -ParameterFilter { $Object -match 'cursor_path|NeverWrite|contract' }
+        Should -Invoke Write-Log -Times 1 -Exactly -ParameterFilter { $msg -match 'cursor_path.*emulator-owned' }
+        [IO.File]::ReadAllText($ini) | Should -BeExactly '[USB1]'
     }
 
     It 'CPS3 result lines have no raw outcome code, and the code goes to the log' {

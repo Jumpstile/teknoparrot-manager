@@ -286,7 +286,7 @@ Describe 'FIX63 setup records what happened to each game' {
         $flat = Join-F63Screen -Lines (Get-F63Screen -Fixture $fx -Result $result -Width 120 -OfferDetails)
         $flat | Should -Match ([regex]::Escape('Could NOT be made ready: Orange County Choppers Pinball. It uses the same database name as Golden Tee Live 2006, and you chose to keep its own PostgreSQL settings, so TeknoParrot Manager cannot give it its own database.'))
         $flat | Should -Match ([regex]::Escape('Could NOT be made ready: Golden Tee Live 2006. It uses the same database name as Orange County Choppers Pinball, which could not be set up, so it was left out too.'))
-        $flat | Should -Match ([regex]::Escape('Next: Run PostgreSQL setup again and choose R to replace the saved settings, or give Orange County Choppers Pinball its own database name in TeknoParrot.'))
+        $flat | Should -Match ([regex]::Escape('Next: Run 12) Postgres setup again and choose R to replace the saved settings, or give Orange County Choppers Pinball its own database name in TeknoParrot.'))
         $flat | Should -Not -Match '(?i)starting database file|pg_backup'
     }
 }

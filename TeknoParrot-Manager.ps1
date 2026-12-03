@@ -2898,7 +2898,7 @@ function Get-PostgresInstallFailureView {
     if ($InstallerRan) {
         return [pscustomobject]@{
             Screen = 'PostgreSQL did not finish installing. Parts of it may now be on this PC. Your games and game settings were not changed.'
-            Next = 'Next: open View Log, then choose PostgreSQL setup again. If setup then lists PostgreSQL items it found, read the warning on that screen before you delete anything.'
+            Next = 'Next: open View Log, then choose 12) Postgres setup again. If setup then lists PostgreSQL items it found, read the warning on that screen before you delete anything.'
             Message = 'PostgreSQL did not finish installing.'
             DataSafety = 'Your games and game settings were not changed. Parts of PostgreSQL may be left on this PC.'
             ResumeMessage = 'PostgreSQL did not finish installing. Parts of it may now be on this PC.'
@@ -2906,7 +2906,7 @@ function Get-PostgresInstallFailureView {
     }
     return [pscustomobject]@{
         Screen = 'PostgreSQL was not installed. Nothing was changed.'
-        Next = 'Next: read the message above, fix that, then choose PostgreSQL setup again.'
+        Next = 'Next: read the message above, fix that, then choose 12) Postgres setup again.'
         Message = 'PostgreSQL was not installed.'
         DataSafety = 'Nothing was changed.'
         ResumeMessage = 'PostgreSQL was not installed. Nothing was changed.'
@@ -2915,16 +2915,16 @@ function Get-PostgresInstallFailureView {
 
 function Get-PostgresRecoveryActions {
     param([Parameter(Mandatory)][string]$FailureId)
-    $retryLabel = 'Fix the problem shown above, then choose PostgreSQL setup again.'
+    $retryLabel = 'Fix the problem shown above, then choose 12) Postgres setup again.'
     switch ($FailureId) {
-        'postgres-scan' { $retryLabel = 'Fix or restore the game settings file that could not be read, then choose PostgreSQL setup again.' }
-        'postgres-install-handoff' { $retryLabel = 'Click Yes when Windows asks for permission, then choose PostgreSQL setup again.' }
-        'postgres-service-state' { $retryLabel = 'Make sure PostgreSQL is installed and running, then choose PostgreSQL setup again.' }
-        'postgres-install-failed' { $retryLabel = 'Open View Log, then choose PostgreSQL setup again.' }
+        'postgres-scan' { $retryLabel = 'Fix or restore the game settings file that could not be read, then choose 12) Postgres setup again.' }
+        'postgres-install-handoff' { $retryLabel = 'Click Yes when Windows asks for permission, then choose 12) Postgres setup again.' }
+        'postgres-service-state' { $retryLabel = 'Make sure PostgreSQL is installed and running, then choose 12) Postgres setup again.' }
+        'postgres-install-failed' { $retryLabel = 'Open View Log, then choose 12) Postgres setup again.' }
         'postgres-backup-unverified' { $retryLabel = 'Fix the problem shown above, then try the safety backup again.' }
-        'postgres-profile-recovery' { $retryLabel = 'Open View Log to see what went wrong, then choose PostgreSQL setup again.' }
-        'postgres-profile-errors' { $retryLabel = 'Open View Log to see what went wrong, then choose PostgreSQL setup again.' }
-        'postgres-service-restore' { $retryLabel = 'Put PostgreSQL back to running or stopped the way it was (Windows Services), then choose PostgreSQL setup again.' }
+        'postgres-profile-recovery' { $retryLabel = 'Open View Log to see what went wrong, then choose 12) Postgres setup again.' }
+        'postgres-profile-errors' { $retryLabel = 'Open View Log to see what went wrong, then choose 12) Postgres setup again.' }
+        'postgres-service-restore' { $retryLabel = 'Put PostgreSQL back to running or stopped the way it was (Windows Services), then choose 12) Postgres setup again.' }
         'postgres-manual-recovery' { $retryLabel = 'Ask for help before you change anything. PostgreSQL''s login settings need to be put right first.' }
     }
     return @(
@@ -23388,7 +23388,7 @@ function Get-PostgresManualRecoveryTechnicalDetail {
         return 'Another TeknoParrot Manager window is changing PostgreSQL right now. Nothing was changed here. Finish or close the other window, then try again.'
     }
     if ($markerState -and $markerState.State -eq 'Required' -and $markerState.LiveState -eq 'Changed') {
-        return ('The PostgreSQL file ' + $markerState.HbaPath + ' was changed after an unfinished TeknoParrot Manager password repair started, so TeknoParrot Manager will not overwrite it. To fix it: stop PostgreSQL; open that file and remove the line "host all postgres 127.0.0.1/32 trust" if it is there, or restore the file from ' + $markerState.BackupHbaPath + ' (expected SHA-256 ' + $markerState.OriginalSha256 + '). If you restored that copy, open PostgreSQL setup again while PostgreSQL is stopped; TeknoParrot Manager then removes its recovery marker. If you kept your own changes, delete the recovery marker ' + $markerState.MarkerPath + ' yourself. Then start PostgreSQL again.')
+        return ('The PostgreSQL file ' + $markerState.HbaPath + ' was changed after an unfinished TeknoParrot Manager password repair started, so TeknoParrot Manager will not overwrite it. To fix it: stop PostgreSQL; open that file and remove the line "host all postgres 127.0.0.1/32 trust" if it is there, or restore the file from ' + $markerState.BackupHbaPath + ' (expected SHA-256 ' + $markerState.OriginalSha256 + '). If you restored that copy, open 12) Postgres setup again while PostgreSQL is stopped; TeknoParrot Manager then removes its recovery marker. If you kept your own changes, delete the recovery marker ' + $markerState.MarkerPath + ' yourself. Then start PostgreSQL again.')
     }
     if ($markerState -and $markerState.State -eq 'Required') {
         return ('Stop the PostgreSQL service first. TeknoParrot Manager clears or restores the authentication file automatically once the service is Stopped. If it is not restored, restore ' + $markerState.HbaPath + ' from ' + $markerState.BackupHbaPath + ' (expected SHA-256 ' + $markerState.OriginalSha256 + '), then check again. Recovery marker: ' + $markerState.MarkerPath + '.')
@@ -23690,7 +23690,7 @@ function Get-PostgresResetFailureGuidance {
         'RecoveryServiceStart' {
             return [pscustomobject]@{
                 Stage = $Stage
-                Screen = 'Stopped while starting PostgreSQL again (stage RecoveryServiceStart). Next: open the Windows Services list, start the PostgreSQL service yourself, then run PostgreSQL setup again. View Log has more.'
+                Screen = 'Stopped while starting PostgreSQL again (stage RecoveryServiceStart). Next: open the Windows Services list, start the PostgreSQL service yourself, then run 12) Postgres setup again. View Log has more.'
                 Log = 'Postgres recovery stopped at stage RecoveryServiceStart: PostgreSQL was not started again.'
             }
         }
@@ -29641,7 +29641,7 @@ function Get-PostgresRecoveryHandoffMessage {
             if ($Result.Operation -eq 'Reinitialize') {
                 $text = 'The PostgreSQL data reset stopped in the administrator window because of an unexpected error (see View Log). Some selected game databases may already be reinitialized.'
             } elseif ($Result.Operation -eq 'Install') {
-                $text = 'PostgreSQL setup stopped in the administrator window because of an unexpected error (see View Log). Check View Log before you choose PostgreSQL setup again.'
+                $text = 'PostgreSQL setup stopped in the administrator window because of an unexpected error (see View Log). Check View Log before you choose 12) Postgres setup again.'
             } else {
                 $text = 'The administrator window stopped because of an unexpected error (see View Log). TeknoParrot Manager cannot confirm what was changed. Check View Log before you try again.'
             }
@@ -29650,7 +29650,7 @@ function Get-PostgresRecoveryHandoffMessage {
             if ($Result.StageReached -eq 'NotStarted') {
                 $text = 'The administrator window stopped before it started the PostgreSQL setup (see View Log). The PostgreSQL password was not changed.'
             } elseif ($Result.Operation -eq 'Install') {
-                $text = 'PostgreSQL setup did not finish in the administrator window (see View Log). Check View Log before you choose PostgreSQL setup again.'
+                $text = 'PostgreSQL setup did not finish in the administrator window (see View Log). Check View Log before you choose 12) Postgres setup again.'
             } elseif ($Result.Operation -eq 'Reinitialize') {
                 $text = 'The PostgreSQL data reset did not finish in the administrator window (see View Log). Some selected game databases may already be reinitialized. The PostgreSQL password was not changed.'
             } else {
@@ -29724,10 +29724,10 @@ function Exit-PostgresRecoveryResume {
     Write-Host ('  ' + $Message) -ForegroundColor Red
     Write-Host '  PostgreSQL setup did not finish. Open View Log to see how far it got.' -ForegroundColor Yellow
     if ($retryPath) {
-        Write-Host '  TeknoParrot Manager kept your place. Choose PostgreSQL setup again to carry on.' -ForegroundColor Yellow
+        Write-Host '  TeknoParrot Manager kept your place. Choose 12) Postgres setup again to carry on.' -ForegroundColor Yellow
         Write-Log 'Postgres recovery resume: stopped before completion; a fresh retry record was saved.'
     } else {
-        Write-Host '  TeknoParrot Manager could not keep a retry for this repair. Start PostgreSQL setup again if it is still needed.' -ForegroundColor Yellow
+        Write-Host '  TeknoParrot Manager could not keep a retry for this repair. Start 12) Postgres setup again if it is still needed.' -ForegroundColor Yellow
         Write-Log 'Postgres recovery resume: stopped before completion; no retry state was retained.'
     }
     # This function only runs inside the elevated protected-resume child.
@@ -29969,13 +29969,13 @@ function Start-PostgresRecoveryAsAdministrator {
                 $adminHint = 'If your Windows account is not an administrator, close TeknoParrot Manager and start it again with "Run as administrator".'
                 if ($lastRoundCancelled) {
                     $stopCause = 'the last Windows permission box was canceled'
-                    $stopText = 'PostgreSQL setup did not start because the Windows permission box was canceled. Nothing was changed. Choose PostgreSQL setup again and click Yes when Windows asks. '
+                    $stopText = 'PostgreSQL setup did not start because the Windows permission box was canceled. Nothing was changed. Choose 12) Postgres setup again and click Yes when Windows asks. '
                 } elseif ($handoff -and $handoff.Valid -and $handoff.Result.Outcome -ne 'Completed') {
                     $stopCause = 'the administrator window reported a result and put the request back'
-                    $stopText = 'PostgreSQL setup did not finish. The reason is shown above. ' + $(if ($handoff.Result.PSObject.Properties['NothingElseChanged'] -and $handoff.Result.NothingElseChanged -eq $true) { 'Nothing was changed.' } else { 'Some things may already have been changed (see View Log).' }) + ' Fix that, then choose PostgreSQL setup again. '
+                    $stopText = 'PostgreSQL setup did not finish. The reason is shown above. ' + $(if ($handoff.Result.PSObject.Properties['NothingElseChanged'] -and $handoff.Result.NothingElseChanged -eq $true) { 'Nothing was changed.' } else { 'Some things may already have been changed (see View Log).' }) + ' Fix that, then choose 12) Postgres setup again. '
                 } else {
                     $stopCause = 'possibly a different Windows account approved the prompt'
-                    $stopText = 'PostgreSQL setup did not start. This usually happens when the Windows permission box is approved with a different account than the one running TeknoParrot Manager. Nothing was changed. Choose PostgreSQL setup again and approve the Windows box with the same account, without switching accounts. '
+                    $stopText = 'PostgreSQL setup did not start. This usually happens when the Windows permission box is approved with a different account than the one running TeknoParrot Manager. Nothing was changed. Choose 12) Postgres setup again and approve the Windows box with the same account, without switching accounts. '
                 }
                 Write-Host ('  ' + $stopText + $adminHint) -ForegroundColor Yellow
                 Write-Log ('Postgres recovery: the administrator window twice left the saved repair request unread (' + $stopCause + '); the request was removed and no further retry was offered.')
@@ -29988,7 +29988,7 @@ function Start-PostgresRecoveryAsAdministrator {
             $scriptChanged = (-not [string]::IsNullOrEmpty($scriptAtIssue) -and $scriptNow -ne $scriptAtIssue)
             if ($recordExpired -or $scriptChanged) {
                 [void](Remove-PostgresRecoveryState -Path $statePath -ClaimPath ($statePath + '.claim'))
-                Write-Host '  The saved repair request cannot be used any more. Nothing was changed. Choose PostgreSQL setup again.' -ForegroundColor Yellow
+                Write-Host '  The saved repair request cannot be used any more. Nothing was changed. Choose 12) Postgres setup again.' -ForegroundColor Yellow
                 Write-Log 'Postgres recovery: the unused repair request was expired or no longer matches this script; it was removed and no retry was offered.'
                 return $false
             }
@@ -30000,7 +30000,7 @@ function Start-PostgresRecoveryAsAdministrator {
             # retry cannot work. Never offer "Try again" for it.
             [void](Remove-PostgresRecoveryState -Path $statePath -ClaimPath ($statePath + '.claim'))
             if (-not ($handoff -and $handoff.Valid)) {
-                Write-Host '  TeknoParrot Manager used this repair request and cannot retry it. Check View Log to see which steps ran, then choose PostgreSQL setup again if it is still needed.' -ForegroundColor Yellow
+                Write-Host '  TeknoParrot Manager used this repair request and cannot retry it. Check View Log to see which steps ran, then choose 12) Postgres setup again if it is still needed.' -ForegroundColor Yellow
             }
             Write-Log 'Postgres recovery: the repair request was used and no fresh retry exists; no retry was offered.'
             return $false
@@ -30012,7 +30012,7 @@ function Start-PostgresRecoveryAsAdministrator {
         }
         if (-not (Test-Path -LiteralPath $statePath -PathType Leaf)) {
             [void](Remove-PostgresRecoveryState -Path $statePath -ClaimPath ($statePath + '.claim'))
-            Write-Host '  The repair request is no longer available, so TeknoParrot Manager did not retry. Choose PostgreSQL setup again if it is still needed.' -ForegroundColor Yellow
+            Write-Host '  The repair request is no longer available, so TeknoParrot Manager did not retry. Choose 12) Postgres setup again if it is still needed.' -ForegroundColor Yellow
             return $false
         }
     }
@@ -30118,7 +30118,7 @@ function Get-PostgresPasswordRecoveryLines {
             ('Step 4: Start the service. Run "{0}" -h 127.0.0.1 -p 5432 -U postgres -d postgres' -f $psqlPath)
             'Step 5: Type \password postgres and enter the new password twice. Then type \q.'
             'Step 6: Turn the safety check back on. Stop the service. Put your copy of pg_hba.conf back. Start the service.'
-            ('Step 7: Open PostgreSQL setup again, choose {0} and type the new password.' -f $EnterKey)
+            ('Step 7: Open 12) Postgres setup, choose {0} and type the new password.' -f $EnterKey)
             ('Step 8: Check the safety check is back on. Open {0}. The line "{1}" must be gone. If it is still there, repeat step 6.' -f $hbaPath, $trustLine)
         )
         Warning = 'Warning: Do step 6 straight away. While the trust line is there, any program on this PC can log in as postgres. If a step fails, still do step 6 first, then ask for help.'
@@ -30457,7 +30457,7 @@ function Show-PostgresPartialInstallRefusal {
     Write-Host "  If another program uses PostgreSQL 8.3 or the 'postgres' user, leave all of it in place." -ForegroundColor DarkGray
     Write-Host "  TeknoParrot Manager cannot install its own copy next to it." -ForegroundColor DarkGray
     Write-Host "  If you are sure they are leftovers of a PostgreSQL setup that did not finish, you can" -ForegroundColor DarkGray
-    Write-Host "  remove them yourself, then run PostgreSQL setup again:" -ForegroundColor DarkGray
+    Write-Host "  remove them yourself, then run 12) Postgres setup again:" -ForegroundColor DarkGray
     Write-Host "    1) Settings > Apps: uninstall PostgreSQL 8.3." -ForegroundColor DarkGray
     Write-Host "    2) Computer Management > Local Users and Groups > Users: remove the 'postgres' user." -ForegroundColor DarkGray
     Write-Host "    3) System Properties > Advanced > User Profiles: remove the 'postgres' profile." -ForegroundColor DarkGray
@@ -30649,7 +30649,7 @@ function Install-Postgres83 {
             Write-Host "  PostgreSQL 8.3 installed and running." -ForegroundColor Green
         } else {
             $installedStatusText = if ([string]::IsNullOrWhiteSpace($installedServiceStatus)) { 'unknown' } else { $installedServiceStatus }
-            Write-Host ("  PostgreSQL 8.3 was installed, but its Windows service is not running yet (state: {0}). If a later step cannot reach PostgreSQL, start the service and choose PostgreSQL setup again." -f $installedStatusText) -ForegroundColor Yellow
+            Write-Host ("  PostgreSQL 8.3 was installed, but its Windows service is not running yet (state: {0}). If a later step cannot reach PostgreSQL, start the service and choose 12) Postgres setup again." -f $installedStatusText) -ForegroundColor Yellow
         }
         Write-Log "Postgres install: succeeded."
         $OutSuperPasswordPlain.Value = $superPwPlain
@@ -31294,7 +31294,7 @@ function Write-TpmPostgresSetupResult {
     Write-Host ''
     if ($notReadyGames.Count -gt 0) {
         if (@($notReadyGames | Where-Object { -not $_.Why }).Count -gt 0) {
-            Write-TpmText -Text 'Next: put the pg_backup folder back for the games that are not ready, then run PostgreSQL setup again.' -Color DarkGray -Indent 2 -MaxWidth 0
+            Write-TpmText -Text 'Next: put the pg_backup folder back for the games that are not ready, then run 12) Postgres setup again.' -Color DarkGray -Indent 2 -MaxWidth 0
         }
         foreach ($nextStep in @($notReadyGames | Where-Object { $_.Next } | ForEach-Object { [string]$_.Next } | Select-Object -Unique)) {
             Write-TpmText -Text ('Next: {0}' -f $nextStep) -Color DarkGray -Indent 2 -MaxWidth 0
@@ -31373,9 +31373,9 @@ function Get-PostgresNotReadyNextStep {
     param([AllowEmptyString()][string]$Text)
     if ($Text -notmatch ' is not ready: ') { return $null }
     if ($Text -match 'Found 0 tables') {
-        return 'The database for this game is empty. Run PostgreSQL setup again. If it is still empty, make sure the game''s pg_backup folder is still in the game folder, then run setup once more.'
+        return 'The database for this game is empty. Run 12) Postgres setup again. If it is still empty, make sure the game''s pg_backup folder is still in the game folder, then run setup once more.'
     }
-    return 'Open Details to see which game it is. Fix what it says, then run PostgreSQL setup again.'
+    return 'Open Details to see which game it is. Fix what it says, then run 12) Postgres setup again.'
 }
 
 # FIX44: one line per reason a PostgreSQL setup stopped (blocked profile, failed
@@ -31569,7 +31569,7 @@ function Invoke-PostgresGameSetupLocked {
                 $Warnings += ('{0} [{1}] ({2}): not made ready. {3} Nothing was created or changed for it.' -f $notReady.Name, $notReady.Key, $notReady.DbName, $notReadyWhy)
             }
             if ($someHaveNoStartFile) {
-                $RecoveryActions += @{ Id = 'NoStartingFile'; Label = 'For each game that was not made ready, put the game''s pg_backup folder back, then run PostgreSQL setup again.' }
+                $RecoveryActions += @{ Id = 'NoStartingFile'; Label = 'For each game that was not made ready, put the game''s pg_backup folder back, then run 12) Postgres setup again.' }
             }
             foreach ($nextStep in @($notReadyGames | Where-Object { $_.Next } | ForEach-Object { [string]$_.Next } | Select-Object -Unique)) {
                 $RecoveryActions += @{ Id = 'SharedDatabaseName'; Label = $nextStep }
@@ -31764,7 +31764,7 @@ function Invoke-PostgresGameSetupLocked {
                         $otherLabel = Get-TpmGameDisplayLabel -ProfilePath (Join-Path $UserProfilesDir ($otherProfileName + '.xml')) -Fallback $otherProfileName
                         [void]$excludedGames.Add([pscustomobject]@{ Key = [string]$pf.BaseName; Name = [string]$excludedLabel; DbName = [string]$dbName; OriginalDbName = [string]$dbName
                             Why = ('It uses the same database name as {0}, and you chose to keep its own PostgreSQL settings, so TeknoParrot Manager cannot give it its own database.' -f $otherLabel)
-                            Next = ('Run PostgreSQL setup again and choose R to replace the saved settings, or give {0} its own database name in TeknoParrot.' -f $excludedLabel) })
+                            Next = ('Run 12) Postgres setup again and choose R to replace the saved settings, or give {0} its own database name in TeknoParrot.' -f $excludedLabel) })
                         Write-Log ('Postgres setup: {0} [{1}] was left out: it keeps its own PostgreSQL settings and shares the database name {2} with {3}. Nothing was changed for it.' -f $excludedLabel, $pf.BaseName, $dbName, $otherProfileName)
                         continue
                     }
@@ -31852,11 +31852,11 @@ function Invoke-PostgresGameSetupLocked {
                         $gameExeState = Get-TpmGameExeAvailability -GamePath $gamePath
                         if ($gameExeState -eq 'Missing') {
                             if ($autoCreate -eq $false) { throw 'The profile needs database creation but its game executable is unavailable.' }
-                            throw ('The database {0} {1} and the game executable could not be found, so TeknoParrot Manager cannot tell whether the game ships a backup for it. Connect the drive that holds the game, then run PostgreSQL setup again.' -f $dbName, $dbMissingWords)
+                            throw ('The database {0} {1} and the game executable could not be found, so TeknoParrot Manager cannot tell whether the game ships a backup for it. Connect the drive that holds the game, then run 12) Postgres setup again.' -f $dbName, $dbMissingWords)
                         }
                         # Stop with a clear reason instead of creating an empty database when the backup files cannot be read.
                         if ($gameExeState -eq 'PathTooLong') {
-                            throw ('The game for the database {0} is in a folder path longer than 259 characters, so TeknoParrot Manager cannot read its backup files. Move the game to a shorter folder path, then run PostgreSQL setup again.' -f $dbName)
+                            throw ('The game for the database {0} is in a folder path longer than 259 characters, so TeknoParrot Manager cannot read its backup files. Move the game to a shorter folder path, then run 12) Postgres setup again.' -f $dbName)
                         }
                         if (-not $backupFile) {
                             # N18A/N18B: a game that ships several backups (identical dumps from different times) is restored from the newest one:
@@ -31961,7 +31961,7 @@ function Invoke-PostgresGameSetupLocked {
                     $sharingLabel = Get-TpmGameDisplayLabel -ProfilePath $sharingPlan.Profile.FullName -Fallback $sharingPlan.Profile.BaseName
                     [void]$excludedGames.Add([pscustomobject]@{ Key = [string]$sharingPlan.Profile.BaseName; Name = [string]$sharingLabel; DbName = [string]$sharingPlan.DbName; OriginalDbName = [string]$sharingPlan.OriginalDbName
                         Why = ('It uses the same database name as {0}, which could not be set up, so it was left out too. This keeps the two games'' saved progress apart.' -f $excludedGame.Name)
-                        Next = ('Fix {0} first, then run PostgreSQL setup again.' -f $excludedGame.Name) })
+                        Next = ('Fix {0} first, then run 12) Postgres setup again.' -f $excludedGame.Name) })
                     Write-Log ('Postgres setup: {0} [{1}] was left out because {2} uses the same database name {3} and was left out.' -f $sharingLabel, $sharingPlan.Profile.BaseName, $excludedGame.Key, $sharingPlan.DbName)
                 }
                 continue
@@ -31970,7 +31970,7 @@ function Invoke-PostgresGameSetupLocked {
             if ($sharingPlans.Count -gt 0) {
                 $preflightBlocked = $true
                 $results.Errors++
-                & $addPreflightReason ([string]$excludedGame.Key) ([string]$excludedGame.Name) ('The database {0} is also used by {1}, which is ready to be set up. This game has no starting database file, so TeknoParrot Manager cannot give it its own database, and it must not run on the other game''s data. Nothing was changed. Put this game''s pg_backup folder back, then run PostgreSQL setup again.' -f $excludedGame.OriginalDbName, ((@($sharingPlans | ForEach-Object { Get-TpmGameDisplayLabel -ProfilePath $_.Profile.FullName -Fallback $_.Profile.BaseName })) -join ' and '))
+                & $addPreflightReason ([string]$excludedGame.Key) ([string]$excludedGame.Name) ('The database {0} is also used by {1}, which is ready to be set up. This game has no starting database file, so TeknoParrot Manager cannot give it its own database, and it must not run on the other game''s data. Nothing was changed. Put this game''s pg_backup folder back, then run 12) Postgres setup again.' -f $excludedGame.OriginalDbName, ((@($sharingPlans | ForEach-Object { Get-TpmGameDisplayLabel -ProfilePath $_.Profile.FullName -Fallback $_.Profile.BaseName })) -join ' and '))
             }
         }
         if ($profiles.Count -gt 0) {
@@ -32087,7 +32087,7 @@ function Invoke-PostgresGameSetupLocked {
                 -ReasonCode 'POSTGRES_GAME_DATABASE_NOT_READY' `
                 -TechnicalDetails ([pscustomobject]@{ Stage='GameReadiness'; Error=$notReadyText; FailureReasons=@($notReadyText) }) `
                 -Errors @($notReadyText) `
-                -RecoveryActions @(@{ Id='Review'; Label='Open Details, fix the problem it names, then run PostgreSQL setup again.' }))
+                -RecoveryActions @(@{ Id='Review'; Label='Open Details, fix the problem it names, then run 12) Postgres setup again.' }))
         }
         # FIX130 (S11): nothing is left for the journal to guard (no unfinished database); a leftover note is cleared here.
         if (@($journalFound.Entries).Count -gt 0) {
@@ -32495,7 +32495,7 @@ function Invoke-PostgresGameSetupLocked {
                 if ($plan.Changed) {
                     # The setup took minutes; a profile saved by the user or TeknoParrot meanwhile must not be overwritten with the older copy read at the start.
                     if ((Get-FileHash -LiteralPath $plan.Profile.FullName -Algorithm SHA256 -ErrorAction Stop).Hash -ine [string]$plan.SourceHash) {
-                        throw ('The profile for {0} was changed while setup was running, so it was not overwritten. Run PostgreSQL setup again.' -f (Get-TpmGameTitle -Code ([string]$plan.Profile.BaseName)))
+                        throw ('The profile for {0} was changed while setup was running, so it was not overwritten. Run 12) Postgres setup again.' -f (Get-TpmGameTitle -Code ([string]$plan.Profile.BaseName)))
                     }
                     [void]$attemptedProfileItems.Add($profileItem)
                     [void]$attemptedProfileSources.Add([string]$plan.Profile.FullName)
@@ -66288,7 +66288,7 @@ $mode = $null
                 if ($isPostgresRecoveryResume) {
                     # A retry cannot answer this question, so the child keeps no retry.
                     $postgresResumeState | Add-Member -NotePropertyName NoRetry -NotePropertyValue $true -Force
-                    Exit-PostgresRecoveryResume -Message ('{0} game profile(s) already have their own PostgreSQL password or connection settings. TeknoParrot Manager did not change them. Choose PostgreSQL setup again from the main menu to decide whether to replace them.' -f $passConflicts.Count)
+                    Exit-PostgresRecoveryResume -Message ('{0} game profile(s) already have their own PostgreSQL password or connection settings. TeknoParrot Manager did not change them. Choose 12) Postgres setup again from the main menu to decide whether to replace them.' -f $passConflicts.Count)
                 } else {
                     Write-Host '  TeknoParrot Manager can write the local postgres password into these profiles. Do this only if these games use the PostgreSQL server on this PC as the postgres user.' -ForegroundColor Yellow
                     Write-Host '  If the PostgreSQL password was changed recently, a profile that still has the old password needs R, or that game cannot connect.' -ForegroundColor Yellow

@@ -2106,7 +2106,7 @@ If PostgreSQL setup stops, you see `PostgreSQL setup did not complete successful
 
 If the PostgreSQL install itself fails, the screen tells you what is true:
 
-- If the Windows installer already ran: `PostgreSQL did not finish installing. Parts of it may now be on this PC. Your games and game settings were not changed.` Then: `Next: open View Log, then choose PostgreSQL setup again. If setup then lists PostgreSQL items it found, read the warning on that screen before you delete anything.`
+- If the Windows installer already ran: `PostgreSQL did not finish installing. Parts of it may now be on this PC. Your games and game settings were not changed.` Then: `Next: open View Log, then choose 12) Postgres setup again. If setup then lists PostgreSQL items it found, read the warning on that screen before you delete anything.`
 - If it stopped before the installer ran: `PostgreSQL was not installed. Nothing was changed.`
 
 If setup then shows `These PostgreSQL items are already on this PC.` and a list, it did not remove or change any of them. The list uses plain words. The registry paths, account IDs and service names are in the log, not on the screen. The screen warns: `Do not delete anything on this list unless you are sure what it is.` A PostgreSQL folder can hold game databases and saved scores. Deleting it erases them for good. Copy the folder to a safe place first. If you are not sure, ask someone who knows computers before you delete or uninstall anything.

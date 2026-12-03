@@ -3,43 +3,77 @@
 # The Action Required rows in README.md and docs/USER-GUIDE.md must use the words the program really shows (issue 260).
 BeforeAll {
     $root = Split-Path -Parent $PSScriptRoot
-    $script:source = [IO.File]::ReadAllText((Join-Path $root 'TeknoParrot-Manager.ps1'))
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'TeknoParrot-Manager.ps1'), [ref]$null, [ref]$null)
+    $names = @(
+        'Get-TeknoParrotWizardAdviceLines', 'Get-TpmActionRequiredGroups', 'Get-TpmActionRequiredPlainLines',
+        'Get-TpmExecutableDisplayName', 'Get-TpmRepairFileFollowUpBlocks', 'Get-TpmTransactionField',
+        'New-TpmActionRequiredReportText', 'Get-TpmPrerequisiteScreenLines', 'Format-TpmNameList', 'Join-TpmPostgresSetupNames'
+    )
+    foreach ($function in $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -in $names }, $true)) {
+        . ([scriptblock]::Create($function.Extent.Text))
+    }
+    $screen = $ast.Find({ $args[0] -is [System.Management.Automation.Language.IfStatementAst] -and $args[0].Clauses[0].Item1.Extent.Text -ceq '$hasAnyAction' -and $args[0].Extent.Text.Contains('Get-TpmActionRequiredPlainLines') }, $true)
+    $script:ActionScreen = [scriptblock]::Create($screen.Extent.Text)
+    function Write-TpmText { param($Text, $Color, [switch]$BreakLongWords, [switch]$BlankBefore, [switch]$BlankAfter) }
+    function Write-Log {}
+    function Get-TpmGameTitle { param($Code) $Code }
     $script:docs = @(
         @{ Name = 'README.md'; Text = [IO.File]::ReadAllText((Join-Path $root 'README.md')) }
         @{ Name = 'docs/USER-GUIDE.md'; Text = [IO.File]::ReadAllText((Join-Path $root 'docs/USER-GUIDE.md')) }
     )
 
-    # The sentences of the TeknoParrot first-time setup note, read from the program.
-    $fn = [regex]::Match($script:source, '(?s)function Get-TeknoParrotWizardAdviceLines.*?\r?\n\}\r?\n')
-    $script:wizardLines = @([regex]::Matches($fn.Value, "(?m)^\s*\(?'([^']{20,})'") | ForEach-Object { $_.Groups[1].Value.Trim() })
-
-    # The pieces of each row title that are fixed words (text in brackets changes per game or per emulator).
-    function Get-RowTitlePieces {
+    function Get-DocRowTitles {
         param([string]$Text)
         $section = [regex]::Match($Text, '(?s)## Action Required Summary(.*?)### More detail: Action Required Summary').Groups[1].Value
-        foreach ($m in [regex]::Matches($section, '(?m)^\| \*\*(.+?)\*\* \|')) {
-            foreach ($piece in ($m.Groups[1].Value -split '\s*\(.*?\)\s*')) {
-                $clean = $piece.Trim(' ', ':')
-                if ($clean) { $clean }
-            }
+        foreach ($row in [regex]::Matches($section, '(?m)^\| \*\*(.+?)\*\* \|')) {
+            $row.Groups[1].Value.Replace('(AMD or INTEL)', 'AMD').Replace('(EMULATOR NAME)', 'PCSX2').Replace('(game code)', 'Fixture')
         }
     }
 }
 
 Describe 'Action Required rows match the program' {
-    It 'the program has the first-time setup note this test reads' {
-        $script:wizardLines.Count | Should -BeGreaterOrEqual 5
+    It 'documents the real first-time setup note in both guides' {
+        foreach ($state in @('Incomplete', 'Unknown')) {
+            $lines = Get-TeknoParrotWizardAdviceLines -WizardState @{ State = $state } -TeknoParrotRoot $TestDrive
+            foreach ($doc in $script:docs) {
+                $missing = @($lines | ForEach-Object { ($_ -replace '(Open this file:).*', '$1').Trim() } | Where-Object { $doc.Text.IndexOf($_, [StringComparison]::Ordinal) -lt 0 })
+                $missing | Should -BeNullOrEmpty -Because ("{0} must include: {1}" -f $doc.Name, ($missing -join ' | '))
+            }
+        }
     }
 
-    It '<Name> shows every sentence of the TeknoParrot first-time setup note' -ForEach $script:docs {
-        $missing = @($script:wizardLines | Where-Object { $Text.IndexOf($_, [StringComparison]::Ordinal) -lt 0 })
-        $missing.Count | Should -Be 0 -Because ($missing -join "`n")
-    }
+    It 'documents the headings players see on screen or in the saved Action Required report' {
+        $script:ActionLines = [System.Collections.Generic.List[string]]::new()
+        Mock Write-Host { [void]$script:ActionLines.Add(([string]$Object).Trim()) }
+        Mock Write-TpmText { [void]$script:ActionLines.Add($Text.Trim()) }
+        $hasAnyAction = $dryRunActive = $true
+        $result = [pscustomobject]@{ Unmatched = @('Fixture folder') }
+        $onboardingFollowUp = [System.Collections.Generic.List[string]]::new()
+        $onboardingFollowUp.AddRange([string[]](Get-TeknoParrotWizardAdviceLines -WizardState @{ State = 'Incomplete' } -TeknoParrotRoot $TestDrive))
+        $manualRegData = @{ Fixture = @{ ProfileCount = 2; ExeName = 'game.exe' } }
+        $amb2 = @(@{ Code = 'Fixture'; Exe = 'game.exe' })
+        $nf = @(@{ Code = 'Missing'; WrongVersion = $false }, @{ Code = 'Wrong'; WrongVersion = $true })
+        $compatWarnings = @{
+            PathTooLong = @(@{ Code = 'Fixture' }); DllMismatch = @(@{ Code = 'Fixture' })
+            GpuIncompatible = @(@{ Code = 'Fixture'; Vendor = 'AMD' }); BiosMissing = @()
+            ExeMissing = @(@{ EmulatorType = 'PCSX2'; AffectedGames = @('Fixture') })
+        }
+        $controlReadinessItems = @(@{ Code = 'Fixture'; SummaryLines = @() })
+        & $script:ActionScreen
 
-    It '<Name> names every Action Required row the way the program does' -ForEach $script:docs {
-        $pieces = @(Get-RowTitlePieces -Text $Text)
-        $pieces.Count | Should -BeGreaterThan 10
-        $missing = @($pieces | Where-Object { $script:source.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -lt 0 })
-        $missing.Count | Should -Be 0 -Because ($missing -join "`n")
+        # Both labels are report headings; the firmware screen uses a different, shorter title.
+        $reportWarnings = $compatWarnings.Clone()
+        $reportWarnings.BiosMissing = @([pscustomobject]@{ EmulatorType = 'PCSX2'; AffectedGames = @('Fixture'); MissingFiles = @('firmware.bin') })
+        $report = New-TpmActionRequiredReportText -RunId 'fixture' -CompatibilityWarnings $reportWarnings -GameNotesPath 'fixture-notes.txt'
+        $reportTitles = @($report -split '\r?\n' | ForEach-Object { $_ -replace ' were written separately to:$', '' })
+        foreach ($doc in $script:docs) {
+            $titles = @(Get-DocRowTitles -Text $doc.Text)
+            $titles.Count | Should -BeGreaterThan 10
+            $missing = @($titles | Where-Object {
+                if ($_ -cin @('PCSX2 FIRMWARE NOT INSTALLED', 'Additional informational game notes')) { $_ -cnotin $reportTitles }
+                else { $_ -cnotin $script:ActionLines }
+            })
+            $missing | Should -BeNullOrEmpty -Because ("{0} uses these titles not shown by TPM: {1}" -f $doc.Name, ($missing -join ' | '))
+        }
     }
 }

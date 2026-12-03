@@ -270,6 +270,7 @@ Describe 'Freeing the Dragon Dance fonts automatically' {
     It 'frees the fonts once for the registered Dragon Dance game and never looks at a game without the recipe' {
         Invoke-TpmAutoReleaseFonts -TpRoot 'T' -UserProfilesDir $script:autoProfiles -ManagerRoot 'M' -ProgramRoot 'P'
         Should -Invoke Invoke-TpmReleaseGameFonts -Times 1 -Exactly
+        Should -Invoke Invoke-TpmReleaseGameFonts -Times 1 -Exactly -ParameterFilter { $GameRoot -eq $script:autoGame }
         Should -Invoke Get-TpmRegisteredPatchContext -Times 1 -Exactly
     }
 

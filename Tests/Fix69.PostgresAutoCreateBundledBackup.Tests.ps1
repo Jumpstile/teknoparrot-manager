@@ -376,6 +376,7 @@ Describe 'FIX69 auto-create = 1 with exactly one bundled backup is created and r
         @(Get-F69Calls -Tool 'dropdb.exe').Count | Should -Be 0
         [System.IO.File]::ReadAllBytes($file) | Should -Be $before
         (@(Get-PostgresSetupFailureReasonLines -TransactionResult $result) -join ' | ') | Should -Match '\(GameDB19\) is not ready: Could not connect'
+        ($result.RecoveryActions | Where-Object Id -eq 'Review').Label | Should -BeExactly 'Open Details, fix the problem it names, then run 12) Postgres setup again.'
     }
 
     # Mutation: let the repeat run plan a second creation, or take a second protected
