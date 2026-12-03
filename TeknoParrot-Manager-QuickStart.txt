@@ -3697,7 +3697,7 @@
       [A] Add missing games (backed up).
       [G] Fill in game details and make playlists (backed up).
       [V] Group regions and versions of a game into one (backed up).
-      [S] Keep LaunchBox in step with TeknoParrot: removed, moved, renamed
+      [S] Keep LaunchBox in step with TeknoParrot: moved and renamed
           games (backed up).
       [L] Link games for art and details (backed up).
       [C] Fill in players and controllers for Big Box (backed up).
@@ -3724,10 +3724,10 @@
        a backup. You pick the version. Only games that are certainly the
        same game are grouped. Restore puts them back.
     S  Keeps LaunchBox in step with TeknoParrot, after a preview and a
-       backup. Removed games are removed, moved games get the new
-       location, and old TPM names become the clean title. A missing
-       game file (an unplugged drive) never removes a game. Names you
-       typed are never renamed. Restore undoes it.
+       backup. Moved profiles get the new location and old TPM names
+       become the clean title. Entries without a profile are kept. Open
+       Details to see them, or use LaunchBox to remove an entry yourself.
+       Names you typed are never renamed. Restore undoes the changes.
     L  Links games for art and details, after a backup. It looks each
        game up in LaunchBox's own game list on your PC. It links a game by
        itself only when sure; otherwise you choose. You see every old

@@ -381,11 +381,9 @@
     also says whether the match was exact (dat/exact) or by similarity
     (dat/fuzzy).
 
-    The dat file says which format it uses. This version of TeknoParrot
-    Manager knows version 1. If a dat says another version, TeknoParrot
-    Manager tells you in plain words, still reads it the same way and
-    notes it in the log; some games may then not match. A dat with no
-    version is read as before.
+    The DAT file says which format it uses. TeknoParrot Manager reads
+    versions 0 and 1 and files with no version. It tells you and does
+    not use the file if the version is unknown.
 
     A third registration pass (independent of the dat) Dice-matches
     normalized folder names against normalized GameProfile code names.
@@ -2701,7 +2699,7 @@
       [A] Add missing games (backed up).
       [G] Fill in game details and make playlists (backed up).
       [V] Group regions and versions of a game into one (backed up).
-      [S] Keep LaunchBox in step with TeknoParrot: removed, moved, renamed
+      [S] Keep LaunchBox in step with TeknoParrot: moved and renamed
           games (backed up).
       [L] Link games for art and details (backed up).
       [C] Fill in players and controllers for Big Box (backed up).
@@ -2746,14 +2744,13 @@
         back.
 
     S   Keeps LaunchBox in step with TeknoParrot, after a preview and a
-        backup. Removed games are removed. Moved games get the new
-        location. Old TeknoParrot Manager names become the clean title. A
-        missing game file, such as an unplugged drive, never removes a game.
-        Names you typed and games with a Games Database ID are never
-        renamed. If most or all games of a platform file have no profile
-        in this TeknoParrot folder, that file is left alone (it might be
-        the wrong folder). If you removed those games on purpose, delete
-        their old entries in LaunchBox yourself. Restore undoes it.
+        backup. Moved profiles get the new location and old TeknoParrot
+        Manager names become the clean title. Entries without a profile
+        stay in LaunchBox. Open Details to see which ones. Use LaunchBox
+        to remove an entry yourself. Names you typed and games with a
+        Games Database ID are never renamed. If most or all games in a
+        platform file have no profile, that file is left alone (it might
+        be the wrong folder). Restore undoes the changes.
 
     L   Links games for art and details, after a backup. It looks each
         game up in LaunchBox's own game list on your PC. A game is linked

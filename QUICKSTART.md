@@ -1107,7 +1107,7 @@ Optional: add games to LaunchBox.
 [A] Add missing games (backed up).
 [G] Fill in game details and make playlists (backed up).
 [V] Group regions and versions of a game into one (backed up).
-[S] Keep LaunchBox in step with TeknoParrot: removed, moved, renamed games (backed up).
+[S] Keep LaunchBox in step with TeknoParrot: moved and renamed games (backed up).
 [L] Link games for art and details (backed up).
 [C] Fill in players and controllers for Big Box (backed up).
 [F] Import file only. No changes.
@@ -1121,7 +1121,7 @@ What each key does:
 - `A` adds missing games to LaunchBox. Choose a platform. If LaunchBox's game list is on your PC, you can use official names for new games only, for new and existing games, or for neither. New games only is the default.
 - `G` fills in game details and makes playlists (backed up). It fills in the release year and developer where LaunchBox has nothing yet. It makes playlists for each arcade hardware family, plus "Light gun games" and "Driving games". A game that cannot start yet (game file missing, firmware missing, or BepInEx needed) gets a "Needs setup" note and goes into a "Needs setup" playlist; both go away by themselves once the problem is fixed. Your own playlists, details and notes are never touched. Restore puts the saved files back and checks them. If it leaves a file in place, or cannot put one back or check it, it says so.
 - `V` groups versions of the same game into one entry with a version picker. The default follows your Region setup choice. Restore puts the separate entries back.
-- `S` keeps LaunchBox in step with TeknoParrot. It removes games you removed from TeknoParrot, fixes moved paths, and cleans up old TPM names. It leaves alone games with missing files, names you typed, and names with a Games Database ID. If most games would be removed, none are removed.
+- `S` fixes moved profile paths and cleans up old TPM names. It keeps entries without a TeknoParrot profile; open Details to see them. Use LaunchBox to remove an entry yourself. TPM keeps names you typed and games with a Games Database ID. If most entries in a platform file have no profile, TPM leaves that file alone.
 - `L` links games to LaunchBox's own game list for art and details. Names you typed yourself are never replaced. Nothing is downloaded.
 - `C` fills in empty player and controller boxes for Big Box using each game's TeknoParrot controls. You can undo at once or later from Restore.
 - `F` creates the reference file without a LaunchBox write.

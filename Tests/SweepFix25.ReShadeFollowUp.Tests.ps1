@@ -434,6 +434,36 @@ Describe 'G. Remove and Undo for a ReShade install that TeknoParrot Manager made
         (Get-Sf25Hash -Path $game.Hook) | Should -BeExactly $newHash
         (Get-Sf25Class -Game $game -CurrentHash $newHash).Status | Should -BeExactly 'TPMOwnedCurrent'
     }
+
+    It 'does not overwrite a changed ReShade setting just because its path is in the ownership record' {
+        $manifestPath = Get-TpmReShadeProfileOwnershipPath -GameId 'OwnIni' -StateRoot $script:sf25State
+        $game = New-Sf25Game -Root $script:sf25Root -Id 'OwnIni' -ManifestPath $manifestPath
+        Set-Sf25Text -Path $game.Ini -Text 'user changed this setting'
+        $before = Get-Sf25Hash -Path $game.Ini
+        $request = Get-TpmReShadeSetupUndoRequest -GameId 'OwnIni' -GameName 'Own Ini' -Status 'TPMOwnedStaleOutdated' -Manifest (Read-TpmReShadeOwnershipManifest -Path $manifestPath) -ProfileId 'Original'
+        $request.StateRoot = $script:sf25State
+
+        $result = Install-TpmReShadeProfileDeployment -ProfileDefinition (Get-TpmReShadeProfile -ProfileId 'Original') -GamePath $game.Exe -Doc ([xml]'<GameProfile><EmulatorType>Default</EmulatorType></GameProfile>') -SourceDll $game.SourceDll -SourceVersion '6.0.0' -CacheRoot (Join-Path $script:sf25Root 'cache') -OwnershipPath $manifestPath -CanonicalPreset -UndoReceipt $request
+
+        $result.State | Should -BeExactly 'COLLISION'
+        $result.Error | Should -Match 'changed after TeknoParrot Manager installed it'
+        (Get-Sf25Hash -Path $game.Ini) | Should -BeExactly $before
+    }
+
+    It 'keeps the player settings when only the first-run tutorial flag must change' {
+        $manifestPath = Get-TpmReShadeProfileOwnershipPath -GameId 'Tutorial' -StateRoot $script:sf25State
+        $game = New-Sf25Game -Root $script:sf25Root -Id 'Tutorial' -ManifestPath $manifestPath
+        Set-Sf25Text -Path $game.Ini -Text "[GENERAL]`r`nPerformanceMode=1`r`n[OVERLAY]`r`nTutorialProgress=0`r`n"
+        Mock Install-TpmReShadeApprovedEffect { [pscustomobject]@{ Succeeded = $true; State = 'PREPARED'; StagingRoot = (New-Sf25Root 'effect'); Files = @() } }
+        $request = Get-TpmReShadeSetupUndoRequest -GameId 'Tutorial' -GameName 'Tutorial Game' -Status 'TPMOwnedStaleOutdated' -Manifest (Read-TpmReShadeOwnershipManifest -Path $manifestPath) -ProfileId 'FastCrt'
+        $request.StateRoot = $script:sf25State
+
+        $result = Install-TpmReShadeProfileDeployment -ProfileDefinition (Get-TpmReShadeProfile -ProfileId 'FastCrt') -GamePath $game.Exe -Doc ([xml]'<GameProfile><EmulatorType>Default</EmulatorType></GameProfile>') -SourceDll $game.SourceDll -SourceVersion '6.0.0' -CacheRoot (Join-Path $script:sf25Root 'cache') -OwnershipPath $manifestPath -UndoReceipt $request
+
+        $result.Succeeded | Should -BeTrue -Because ($result | ConvertTo-Json -Depth 3)
+        [IO.File]::ReadAllText($game.Ini) | Should -Match '(?m)^PerformanceMode=1\r?$'
+        [IO.File]::ReadAllText($game.Ini) | Should -Match '(?m)^TutorialProgress=4\r?$'
+    }
 }
 
 Describe 'G. Replace over a hook the player put in place, with the real deployment and the real undo' {

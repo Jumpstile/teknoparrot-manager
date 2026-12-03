@@ -169,8 +169,8 @@ BeforeAll {
     }
 
     function Write-F130Journal {
-        param([Parameter(Mandatory)]$Fixture, [Parameter(Mandatory)][object[]]$Entries)
-        $document = [ordered]@{ Schema = 'TPM.PostgresSetupJournal.v1'; RunId = 'earlier'; Entries = @($Entries | ForEach-Object { [ordered]@{ Database = $_[0]; Stage = $_[1]; UpdatedUtc = '2026-11-01T10:00:00.0000000Z' } }) }
+        param([Parameter(Mandatory)]$Fixture, [Parameter(Mandatory)][object[]]$Entries, [string]$Schema = 'TPM.PostgresSetupJournal.v2')
+        $document = [ordered]@{ Schema = $Schema; RunId = 'earlier'; Entries = @($Entries | ForEach-Object { [ordered]@{ Database = $_[0]; Stage = $_[1]; UpdatedUtc = '2026-11-01T10:00:00.0000000Z' } }) }
         [System.IO.File]::WriteAllText($Fixture.State.JournalPath, ($document | ConvertTo-Json -Depth 4), (New-Object System.Text.UTF8Encoding $false))
     }
 
@@ -574,9 +574,9 @@ Describe 'FIX130 S11 the journal of the databases a setup run creates' {
 
     It 'reads only journals it fully recognizes' -TestCases @(
         @{ Why = 'another schema'; Text = '{"Schema":"Other","Entries":[]}' }
-        @{ Why = 'an unsafe database name'; Text = '{"Schema":"TPM.PostgresSetupJournal.v1","Entries":[{"Database":"x; drop","Stage":"Creating"}]}' }
-        @{ Why = 'an unknown stage'; Text = '{"Schema":"TPM.PostgresSetupJournal.v1","Entries":[{"Database":"GameDBA","Stage":"Done"}]}' }
-        @{ Why = 'a database listed twice'; Text = '{"Schema":"TPM.PostgresSetupJournal.v1","Entries":[{"Database":"GameDBA","Stage":"Creating"},{"Database":"GameDBA","Stage":"Created"}]}' }
+        @{ Why = 'an unsafe database name'; Text = '{"Schema":"TPM.PostgresSetupJournal.v2","Entries":[{"Database":"x; drop","Stage":"Creating"}]}' }
+        @{ Why = 'an unknown stage'; Text = '{"Schema":"TPM.PostgresSetupJournal.v2","Entries":[{"Database":"GameDBA","Stage":"Done"}]}' }
+        @{ Why = 'a database listed twice'; Text = '{"Schema":"TPM.PostgresSetupJournal.v2","Entries":[{"Database":"GameDBA","Stage":"Creating"},{"Database":"GameDBA","Stage":"Created"}]}' }
         @{ Why = 'text that is not JSON'; Text = 'nope' }
     ) {
         # Mutation: accept any entry shape (skip the validation in ConvertFrom-PostgresSetupJournalText) -> an unsafe name or stage reaches a drop.
@@ -739,8 +739,7 @@ Describe 'SWEEP16 A the result tells the truth about a database that was empty b
         }
     }
 
-    It 'does not say an empty database was put back as absent when a profile write fails and the database is removed' {
-        # Mutation: drop the ExistingEmpty flag from the rollback list -> the old "put back the way it was" text returns for a database that was there before.
+    It 'keeps a database that was empty before setup when a profile write fails, without claiming rollback' {
         $fx = New-F130Fixture -Name 'a1'
         $null = New-F130Profile -Fixture $fx -Name 'AGame' -DbName 'GameDBA'
         $fx.State.Exists['GameDBA'] = $true
@@ -749,14 +748,13 @@ Describe 'SWEEP16 A the result tells the truth about a database that was empty b
 
         $result = Invoke-F130Setup -Fixture $fx
 
-        $result.Outcome | Should -BeExactly 'ROLLED_BACK_VERIFIED'
-        $fx.State.Exists['GameDBA'] | Should -BeFalse
-        $result.Summary | Should -Match 'empty before'
-        $result.Summary | Should -Not -Match 'the way it was'
+        $result.Outcome | Should -BeExactly 'ACTION_REQUIRED'
+        $fx.State.Exists['GameDBA'] | Should -BeTrue
+        (Test-Path -LiteralPath $fx.State.JournalPath) | Should -BeFalse
+        $result.Summary | Should -Match 'left in place'
     }
 
-    It 'does not call the empty database a verified absent pre-state when the restore itself fails' {
-        # Mutation: restore the old FinalChecks sentence for every verified rollback -> "verified absent pre-state" is claimed for a database that existed.
+    It 'keeps the pre-existing database when the restore itself fails' {
         $fx = New-F130Fixture -Name 'a2'
         $null = New-F130Profile -Fixture $fx -Name 'AGame' -DbName 'GameDBA'
         $fx.State.Exists['GameDBA'] = $true
@@ -768,10 +766,24 @@ Describe 'SWEEP16 A the result tells the truth about a database that was empty b
 
         $result = Invoke-F130Setup -Fixture $fx
 
-        $result.Outcome | Should -BeExactly 'ROLLED_BACK_VERIFIED'
-        $fx.State.Exists['GameDBA'] | Should -BeFalse
+        $result.Outcome | Should -BeExactly 'ACTION_REQUIRED'
+        $fx.State.Exists['GameDBA'] | Should -BeTrue
         (@($result.FinalVerification.Checks) -join ' ') | Should -Not -Match 'absent pre-state'
-        $result.Summary | Should -Match 'empty before'
+        $result.Summary | Should -Match 'left in place'
+    }
+
+    It 'keeps the database and the note when an older setup cannot prove it created the database' {
+        $fx = New-F130Fixture -Name 'legacy-empty'
+        $null = New-F130Profile -Fixture $fx -Name 'AGame' -DbName 'GameDBA'
+        $fx.State.Exists['GameDBA'] = $true
+        Write-F130Journal -Fixture $fx -Entries @(, @('GameDBA', 'Creating')) -Schema 'TPM.PostgresSetupJournal.v1'
+        Install-F130Mocks -Fixture $fx
+
+        $result = Invoke-F130Setup -Fixture $fx
+
+        $result.Outcome | Should -BeExactly 'FAILED_BEFORE_MUTATION'
+        $fx.State.Exists['GameDBA'] | Should -BeTrue
+        (Test-Path -LiteralPath $fx.State.JournalPath) | Should -BeTrue
     }
 
     It 'keeps the old wording for a database that did not exist before setup' {

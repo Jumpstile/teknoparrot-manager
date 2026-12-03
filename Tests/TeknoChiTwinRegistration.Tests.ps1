@@ -23,6 +23,7 @@ BeforeAll {
     . $functionPath
 
     function Write-Log { param([string]$msg) }
+    function Test-TpmNoReparsePath { param([string]$Path) return $true }
     # The verified-backup builder has its own tests (Fix21A); here it only has to be called before the write.
     function New-TpmVerifiedUserProfilesBackup { param($UserProfilesDir, $Label) return @{ Verified = $true } }
     function Save-Xml { param([System.Xml.XmlDocument]$doc, [string]$path) $doc.Save($path) }
@@ -54,7 +55,10 @@ BeforeAll {
     }
     function Invoke-Twins { param($S, [bool]$DryRun = $false, $BackupState = @{ Backup = $null; Done = $false; Error = $null })
         Register-TpmTeknoChiTwins -Registered $S.Registered -Already $S.Already -SeenCodes $S.Seen -ClaimedBy $S.Claimed `
-            -GameProfilesDir $S.Templates -UserProfilesDir $S.Users -DryRun $DryRun -MutationRecords $S.Records -BackupState $BackupState
+            -GameProfilesDir $S.Templates -UserProfilesDir $S.Users -DryRun $DryRun -MutationRecords $S.Records -BackupState $BackupState -ProfileGamePathBlank {
+                param($Path)
+                [string]::IsNullOrWhiteSpace((Read-Xml $Path).GameProfile.SelectSingleNode('GamePath').InnerText)
+            }
     }
     function Get-SavedGamePath { param($S, [string]$Code) (Read-Xml (Join-Path $S.Users ($Code + '.xml'))).GameProfile.GamePath }
 }
@@ -105,6 +109,19 @@ Describe 'TeknoChi twin registration' {
         [void]$s.Registered.Add([pscustomobject]@{ Code = 'or2'; GamePath = $exe })
         Invoke-Twins $s
         (Get-FileHash -LiteralPath $mine).Hash | Should -Be $before
+    }
+
+    It 'fills a blank twin from its older game and keeps the player settings' {
+        $s = New-TwinScenario
+        $exe = New-GameFile $s 'OutRun 2' 'outrun2.xbe'
+        $mine = Join-Path $s.Users 'TeknoChiOutRun2.xml'
+        [IO.File]::WriteAllText($mine, '<GameProfile><GamePath/><PlayerSetting>keep</PlayerSetting></GameProfile>')
+        [void]$s.Registered.Add([pscustomobject]@{ Code = 'or2'; GamePath = $exe })
+
+        Invoke-Twins $s
+
+        Get-SavedGamePath $s 'TeknoChiOutRun2' | Should -BeExactly $exe
+        (Read-Xml $mine).GameProfile.PlayerSetting | Should -BeExactly 'keep'
     }
 
     It 'makes the safety backup before writing, and writes nothing when no backup state is given' {

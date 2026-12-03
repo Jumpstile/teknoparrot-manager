@@ -17274,6 +17274,8 @@ function Install-TpmReShadeProfileDeployment {
         $effectivePreset = $null
         $presetSource = $null
         $presetContent = $null
+        $tutorialPresetPath = ''
+        $tutorialPresetText = $null
         if ($PerGamePresetPath -and (Test-Path -LiteralPath $PerGamePresetPath -PathType Leaf)) { $effectivePreset = $PerGamePresetPath; $presetSource = 'per-game' }
         elseif ($PresetPath -and (Test-Path -LiteralPath $PresetPath -PathType Leaf)) { $effectivePreset = $PresetPath; $presetSource = 'global' }
         if ($effectivePreset) {
@@ -17286,7 +17288,9 @@ function Install-TpmReShadeProfileDeployment {
             $priorIni = if ($prior) { @($prior.Files | Where-Object { [string]$_.RelativeSource -ieq 'ReShade.ini' -and $_.TPMManaged -eq $true })[0] } else { $null }
             if ($priorIni -and (Test-Path -LiteralPath ([string]$priorIni.DestinationPath) -PathType Leaf)) {
                 $presetSource = 'tutorial'
-                $presetContent = [IO.File]::ReadAllText([string]$priorIni.DestinationPath)
+                $tutorialPresetPath = [string]$priorIni.DestinationPath
+                $tutorialPresetText = [IO.File]::ReadAllText($tutorialPresetPath)
+                $presetContent = $tutorialPresetText
             } else {
                 $presetSource = 'tutorial'
                 $presetContent = ''
@@ -17344,8 +17348,24 @@ function Install-TpmReShadeProfileDeployment {
             if (-not (Test-PathInside ([string]$entry.DestinationPath) ([string]$targetInfo.TargetDir))) { throw 'SECURITY: profile destination escaped target folder.' }
             if (Test-Path -LiteralPath $entry.DestinationPath) {
                 $owned = $false
-                if ($prior) { foreach ($oldEntry in @($prior.Files)) { if ([string]$oldEntry.DestinationPath -eq [string]$entry.DestinationPath -and [string]$oldEntry.TPMManaged -eq 'True') { $owned = $true; break } } }
-                if (-not $owned -and -not $AllowUserOwnedOverwrite) { return [pscustomobject]@{ Succeeded = $false; State = 'COLLISION'; Reason = 'USER_OWNED_CONTENT_PRESERVED'; Error = "Existing file not managed by TeknoParrot Manager was preserved: $($entry.DestinationPath)" } }
+                $hasRecord = $false
+                if ($prior -and -not $AllowUserOwnedOverwrite) {
+                    foreach ($oldEntry in @($prior.Files)) {
+                        if ([string]$oldEntry.DestinationPath -ine [string]$entry.DestinationPath -or [string]$oldEntry.TPMManaged -ne 'True') { continue }
+                        $hasRecord = $true
+                        $live = Get-TpmFileState -Path ([string]$entry.DestinationPath)
+                        $owned = $live.Readable -and $live.Sha256 -and ($live.Sha256 -ieq [string]$oldEntry.ExpectedSHA256)
+                        # The tutorial update carries the player's text forward. Accept it only from the INI we just read.
+                        if (-not $owned -and $tutorialPresetPath -and $entry.Kind -eq 'ReShadePreset' -and
+                            $tutorialPresetPath -ieq [string]$entry.DestinationPath -and
+                            [IO.File]::ReadAllText($tutorialPresetPath) -ceq $tutorialPresetText) { $owned = $true }
+                        break
+                    }
+                }
+                if (-not $owned -and -not $AllowUserOwnedOverwrite) {
+                    $why = if ($hasRecord) { 'It changed after TeknoParrot Manager installed it, or could not be checked.' } else { 'TeknoParrot Manager cannot prove it installed this file.' }
+                    return [pscustomobject]@{ Succeeded = $false; State = 'COLLISION'; Reason = 'USER_OWNED_CONTENT_PRESERVED'; Error = ("Kept {0}. {1} To replace it, move it to a safe folder and run setup again." -f $entry.DestinationPath, $why) }
+                }
             }
         }
         $retained = @()
@@ -20152,7 +20172,8 @@ function Invoke-ReShadeSetupLegacy {
                     $dropReason = 'It was left unchanged at the last check. The log says why.'
                 }
                 [void]$droppedAfterCheck.Add([pscustomobject]@{ Game = (Get-TpmGameTitle $pf.BaseName); Id = [string]$pf.BaseName; Kind = $dropKind; Reason = $dropReason })
-                Write-Log ('ReShade: {0} was ready at the first check but skipped at the last check -- {1}' -f $pf.BaseName, $dropReason)
+                $lastCheckLog = if ($dropKind -eq 'Kept') { 'kept as you chose' } else { 'was ready at the first check but skipped at the last check' }
+                Write-Log ('ReShade: {0} {1} -- {2}' -f $pf.BaseName, $lastCheckLog, $dropReason)
             }
             if ($null -ne $gameUndo) {
                 $undoState = Add-TpmReShadeUndoGameResult -Groups $undoGames -Game ([string]$pf.BaseName) -Undo $gameUndo -NativeShader $undoNative -Mixed:$undoMixed
@@ -30764,7 +30785,7 @@ function Get-PostgresSetupJournalPath {
 function ConvertFrom-PostgresSetupJournalText {
     param([Parameter(Mandatory)][AllowEmptyString()][string]$Text)
     $journal = $Text | ConvertFrom-Json -ErrorAction Stop
-    if ($null -eq $journal -or -not $journal.PSObject.Properties['Schema'] -or [string]$journal.Schema -cne 'TPM.PostgresSetupJournal.v1') { throw 'The setup journal schema is not recognized.' }
+    if ($null -eq $journal -or -not $journal.PSObject.Properties['Schema'] -or [string]$journal.Schema -cnotin @('TPM.PostgresSetupJournal.v1', 'TPM.PostgresSetupJournal.v2')) { throw 'The setup journal schema is not recognized.' }
     $entries = New-Object System.Collections.Generic.List[object]
     $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     $rawEntries = if ($journal.PSObject.Properties['Entries']) { @($journal.Entries | Where-Object { $null -ne $_ }) } else { @() }
@@ -30773,6 +30794,8 @@ function ConvertFrom-PostgresSetupJournalText {
         $stage = if ($entry.PSObject.Properties['Stage']) { [string]$entry.Stage } else { '' }
         if (-not (Test-SafePostgresDbName $name)) { throw 'The setup journal holds an unsafe database name.' }
         if ($stage -cnotin @('Creating', 'Created')) { throw 'The setup journal holds an unknown stage.' }
+        # Version 1 also wrote Creating for pre-existing empty databases. It cannot prove TPM created them.
+        if ([string]$journal.Schema -ceq 'TPM.PostgresSetupJournal.v1' -and $stage -ceq 'Creating') { throw 'An old setup note cannot prove TeknoParrot Manager created this database. It was left alone.' }
         if (-not $seen.Add($name)) { throw 'The setup journal lists a database twice.' }
         $updated = if ($entry.PSObject.Properties['UpdatedUtc']) { [string]$entry.UpdatedUtc } else { '' }
         [void]$entries.Add([pscustomobject]@{ Database = $name; Stage = $stage; UpdatedUtc = $updated })
@@ -30810,7 +30833,7 @@ function Save-PostgresSetupJournal {
         return
     }
     $document = [ordered]@{
-        Schema = 'TPM.PostgresSetupJournal.v1'
+        Schema = 'TPM.PostgresSetupJournal.v2'
         RunId = $RunId
         Entries = @($list | ForEach-Object { [ordered]@{ Database = [string]$_.Database; Stage = [string]$_.Stage; UpdatedUtc = [string]$_.UpdatedUtc } })
     }
@@ -30965,7 +30988,7 @@ function New-PostgresDatabaseFromBackup {
         }
         # FIX130 (S11): the caller's journal note is written (and on disk) after the verified-absent check and BEFORE createdb runs.
         # If it cannot be written nothing was created, so this is a failure before the mutation boundary.
-        if ($null -ne $BeforeCreate) {
+        if (-not $ExistingEmpty -and $null -ne $BeforeCreate) {
             $stage = 'SetupJournal'
             [void](& $BeforeCreate $DbName)
         }
@@ -31659,7 +31682,7 @@ function Invoke-PostgresGameSetupLocked {
     if ($journalFound.Status -eq 'Unreadable') {
         $journalBlock = [pscustomobject]@{
             Code = 'POSTGRES_SETUP_JOURNAL_UNREADABLE'
-            Summary = 'PostgreSQL setup stopped before changing anything. TeknoParrot Manager found a note from an earlier setup that it cannot read, so it cannot tell what that setup left behind.'
+            Summary = 'PostgreSQL setup stopped before changing anything. TeknoParrot Manager found a note from an earlier setup that it cannot read or use safely.'
             Reason = ('The setup journal could not be read: {0}' -f (ConvertTo-PostgresRedactedText -Text ([string]$journalFound.Error) -Secrets @($SuperPasswordPlain)))
         }
     } else {
@@ -32162,7 +32185,7 @@ function Invoke-PostgresGameSetupLocked {
             -RecoveryActions @(@{ Id='Review'; Label='Review the protected recovery evidence, then retry.' }))
     }
     $createdDatabases = New-Object System.Collections.Generic.List[object]
-    $emptyShellSummary = 'Setup stopped, and everything was put back and checked, except one game database that was empty before. It had to be removed, and setup makes it again next time. Open Details to see why.'
+    $emptyShellSummary = 'Setup stopped. A game database that was empty before was left in place, but it may contain changes from the restore. Open Details and ask for help before trying again.'
     $attemptedProfileItems = New-Object System.Collections.Generic.List[string]
     $attemptedProfileSources = New-Object System.Collections.Generic.List[string]
     $completedProfileItems = New-Object System.Collections.Generic.List[string]
@@ -32380,8 +32403,7 @@ function Invoke-PostgresGameSetupLocked {
         }
         $outcome = if ($rollbackVerified) { 'ROLLED_BACK_VERIFIED' } else { 'ACTION_REQUIRED' }
         $product = if ($rollbackVerified) { 'UNCHANGED' } else { 'UNKNOWN' }
-        $emptyShellRemoved = [bool]@($rollbackCandidates | Where-Object { $_.ExistingEmpty -and @($dbRollback.RestoredItems) -contains $_.DbName }).Count
-        $summary = if ($rollbackVerified -and $emptyShellRemoved) { $emptyShellSummary } elseif ($rollbackVerified) { 'Setup stopped. Everything was put back the way it was, and checked.' } else { 'Setup stopped, and TeknoParrot Manager could not check that your data is back as it was. Ask for help before you try again.' }
+        $summary = if (@($rollbackCandidates | Where-Object { $_.ExistingEmpty }).Count -gt 0) { $emptyShellSummary } elseif ($rollbackVerified) { 'Setup stopped. Everything was put back the way it was, and checked.' } else { 'Setup stopped, and TeknoParrot Manager could not check that your data is back as it was. Ask for help before you try again.' }
         $changedItems = @($rollbackCandidates | ForEach-Object { Get-PostgresSetupDatabaseItemId -DbName $_.DbName })
         foreach ($recoveredItem in @($journalRecoveryItems.ToArray())) { if ($changedItems -notcontains $recoveredItem) { $changedItems += $recoveredItem } }
         if ($CreationResult -and $CreationResult.MutationAttempted -and $dbItems.Count -gt 0 -and $changedItems -notcontains $dbItems[0]) { $changedItems += $dbItems }
@@ -32408,7 +32430,7 @@ function Invoke-PostgresGameSetupLocked {
             -PreState ([pscustomobject]@{ Captured=$true; CaptureMethod='Verified PostgreSQL recovery evidence and database preflight'; Items=$items; EvidenceRoot=$RecoveryBackup.Path; CaptureError=$null }) `
             -FinalAttempted:$true `
             -FinalPassed:$rollbackVerified `
-            -FinalChecks $(if ($rollbackVerified -and $emptyShellRemoved) { @('Every setup database that may have changed was put back and checked. A database that was empty before could only be removed, so it is absent now and not empty.') } elseif ($rollbackVerified) { @('Every setup database that may have changed was restored to its verified absent pre-state.') } else { @() }) `
+            -FinalChecks $(if ($rollbackVerified) { @('Every setup database that may have changed was restored to its verified absent pre-state.') } else { @() }) `
             -FinalFailedItems $rollbackUnknown `
             -Rollback $rollback `
             -ReasonCode $(if ($rollbackVerified) { 'POSTGRES_DATABASE_ROLLBACK_VERIFIED' } elseif ($preMutationUnknown) { 'POSTGRES_DATABASE_STATE_UNKNOWN' } else { 'POSTGRES_DATABASE_ROLLBACK_UNVERIFIED' }) `
@@ -32446,7 +32468,7 @@ function Invoke-PostgresGameSetupLocked {
                     }
                     [void]$createdDatabases.Add([pscustomobject]@{ DbName = $plan.DbName; Encoding = $plan.Encoding; BackupFile = $plan.BackupFile; Mode = $plan.CreateMode; ExistingEmpty = [bool]$plan.ExistingEmpty })
                     # FIX130 (S11): the restore is verified finished; a crash after this point never makes a later run drop it.
-                    [void](& $journalMark ([string]$plan.DbName) 'Created')
+                    if (-not $plan.ExistingEmpty) { [void](& $journalMark ([string]$plan.DbName) 'Created') }
                     # FIX95 (S1): the known bundled-archive limitation is kept for the result screen's details.
                     $knownLimitation = @($creationResult.Commands | Where-Object { $_.PSObject.Properties['AcceptedWarnings'] } | ForEach-Object { [string]$_.AcceptedWarnings } | Select-Object -First 1)
                     if ($knownLimitation.Count -gt 0) { $plan | Add-Member -NotePropertyName KnownRestoreLimitation -NotePropertyValue $knownLimitation[0] -Force }
@@ -32598,7 +32620,6 @@ function Invoke-PostgresGameSetupLocked {
         [void](& $journalClear @(@($dbRollback.RestoredItems) | ForEach-Object { [string]$_ }))
         $results.DatabaseRollbackVerified = [bool]$dbRollback.Verified
         $results.ProfileRollbackVerified = [bool]$profileRollbackVerified
-        $emptyShellRemoved = [bool]@($createdDatabases.ToArray() | Where-Object { $_.ExistingEmpty -and @($dbRollback.RestoredItems) -contains $_.DbName }).Count
         # FIX130 (S6): the database lists use the same 'database:<name>' ids as the other lists; the bare name (the old form) made a
         # failed drop show up as unknown under one id and completed under another.
         $dbRollbackRestoredIds = @(@($dbRollback.RestoredItems) | ForEach-Object { Get-PostgresSetupDatabaseItemId -DbName ([string]$_) })
@@ -32641,7 +32662,7 @@ function Invoke-PostgresGameSetupLocked {
         $outcome = if ($nothingChanged) { 'FAILED_BEFORE_MUTATION' } elseif ($combinedRollback.Verified) { 'ROLLED_BACK_VERIFIED' } else { 'ACTION_REQUIRED' }
         $product = if ($combinedRollback.Verified) { 'UNCHANGED' } else { 'UNKNOWN' }
         $summary = if ($nothingChanged) { 'Setup stopped before it changed anything. Run it again when the problem in Details is fixed.' } elseif ($combinedRollback.Verified -and $profileFailureError -like '* is not ready: *') { 'A game database is not ready, so setup put everything back the way it was, and checked. Open Details to see which game and why.' } elseif ($combinedRollback.Verified) { 'Setup stopped. Everything was put back the way it was, and checked.' } else { 'Setup stopped, and TeknoParrot Manager could not check that your data is back as it was. Ask for help before you try again.' }
-        if ($combinedRollback.Verified -and $emptyShellRemoved -and -not $nothingChanged) { $summary = $emptyShellSummary }
+        if (@($createdDatabases.ToArray() | Where-Object { $_.ExistingEmpty }).Count -gt 0) { $summary = $emptyShellSummary }
         $terminalResult = (& $finish `
             -Outcome $outcome `
             -ProductState $product `
@@ -33338,7 +33359,7 @@ function Restore-FFBPluginDeploymentTransaction {
 
 
 function Remove-FFBPluginOwnedDeployment {
-    param([Parameter(Mandatory)][string]$CacheDir, [Parameter(Mandatory)][string]$ProfileCode, [string[]]$ProtectedRoots = @(), [string[]]$ReplaceChanged = @())
+    param([Parameter(Mandatory)][string]$CacheDir, [Parameter(Mandatory)][string]$ProfileCode, [string[]]$ProtectedRoots = @(), [string[]]$ReplaceChanged = @(), [string[]]$KeepPaths = @(), [System.Collections.Generic.List[string]]$UnexpectedKeep, [switch]$KeepChangedSettings)
     $entries = @(Read-FFBPluginOwnership -CacheDir $CacheDir)
     $script:FFBOwnedRemovalRecords = @()
     $remaining = New-Object System.Collections.Generic.List[object]
@@ -33356,11 +33377,16 @@ function Remove-FFBPluginOwnedDeployment {
             Write-Log ("FFBPlugin ownership: refused removal of {0}; its game folder {1} is inside the source folder {2}" -f $destination, $gameRoot, $holdingRoot)
             throw 'Not removed: the optional plugin file is inside your source folder. TeknoParrot Manager never changes your source folder. Move the game out of it, or fix the game folder in its profile.'
         }
+        if ($KeepPaths -icontains $destination) {
+            [void]$remaining.Add($entry)
+            continue
+        }
         if ([string]::IsNullOrWhiteSpace($gameRoot) -or
             -not (Test-Path -LiteralPath $destination -PathType Leaf) -or
             -not (Test-Path -LiteralPath $gameRoot -PathType Container) -or
             -not (Test-TpmNoReparsePath -Path $gameRoot) -or
             -not (Test-PathInside -child $destination -parent $gameRoot)) {
+            if ($null -ne $UnexpectedKeep -and (Test-Path -LiteralPath $destination)) { [void]$UnexpectedKeep.Add($destination) }
             [void]$remaining.Add($entry)
             continue
         }
@@ -33370,6 +33396,8 @@ function Remove-FFBPluginOwnedDeployment {
         if (-not $current.Readable -or ($current.Sha256 -ine [string]$entry.DeployedSha256 -and -not $replaceChangedFile)) {
             Write-Host ("    Kept {0}: it was changed after TeknoParrot Manager installed it." -f $destination) -ForegroundColor Yellow
             Write-Log "FFBPlugin ownership: refused removal of changed file $destination"
+            $keepSettings = $KeepChangedSettings -and $current.Readable -and ([IO.Path]::GetFileName($destination) -ieq 'FFBPlugin.ini')
+            if ($null -ne $UnexpectedKeep -and -not $keepSettings) { [void]$UnexpectedKeep.Add($destination) }
             [void]$remaining.Add($entry)
             continue
         }
@@ -33929,8 +33957,11 @@ function Invoke-FFBPluginSetup {
         $nativeLost = [bool]($nativeSwitch -and $nativeEnabledSet.Contains($pf.BaseName))
         try {
             if ($plan.Mode -eq 'Native') {
-                if (Remove-FFBPluginOwnedDeployment -CacheDir $CacheDir -ProfileCode $pf.BaseName -ProtectedRoots $ProtectedRoots) { $nativeCleaned++ }
+                $unexpectedKeep = New-Object 'System.Collections.Generic.List[string]'
+                $removed = Remove-FFBPluginOwnedDeployment -CacheDir $CacheDir -ProfileCode $pf.BaseName -ProtectedRoots $ProtectedRoots -UnexpectedKeep $unexpectedKeep -KeepChangedSettings
                 foreach ($removedItem in @($script:FFBOwnedRemovalRecords)) { [void]$nativeRemovedThisRun.Add($removedItem) }
+                if ($unexpectedKeep.Count -gt 0) { throw ('Kept {0}; it could not be removed safely. To finish cleanup, move it to a safe folder and run setup again.' -f $unexpectedKeep[0]) }
+                if ($removed) { $nativeCleaned++ }
                 # The removal rewrote the manifest on disk; keep the entries already planned earlier in this run.
                 $plannedDestinations = @($deploymentPlans | ForEach-Object { [string]$_.Destination })
                 $ownershipEntries = @(@(Read-FFBPluginOwnership -CacheDir $CacheDir) | Where-Object { $plannedDestinations -inotcontains [string]$_.Destination }) + @($deploymentPlans.ToArray())
@@ -33948,10 +33979,13 @@ function Invoke-FFBPluginSetup {
             }
             $removedBefore = $nativeRemovedThisRun.Count
             if ($plan.NeedsRemoval) {
+                $unexpectedKeep = New-Object 'System.Collections.Generic.List[string]'
+                $keepPaths = @($plan.Files | Where-Object Action -eq 'Leave' | ForEach-Object Dest)
                 foreach ($ownerCode in @($plan.OwnerCodes)) {
-                    [void](Remove-FFBPluginOwnedDeployment -CacheDir $CacheDir -ProfileCode $ownerCode -ProtectedRoots $ProtectedRoots -ReplaceChanged $plan.ReplaceChanged)
+                    [void](Remove-FFBPluginOwnedDeployment -CacheDir $CacheDir -ProfileCode $ownerCode -ProtectedRoots $ProtectedRoots -ReplaceChanged $plan.ReplaceChanged -KeepPaths $keepPaths -UnexpectedKeep $unexpectedKeep)
                     foreach ($removedItem in @($script:FFBOwnedRemovalRecords)) { [void]$nativeRemovedThisRun.Add($removedItem) }
                 }
+                if ($unexpectedKeep.Count -gt 0) { throw ('Kept {0}; it could not be removed safely. To finish the update, move it to a safe folder and run setup again.' -f $unexpectedKeep[0]) }
                 $plannedDestinations = @($deploymentPlans | ForEach-Object { [string]$_.Destination })
                 $ownershipEntries = @(@(Read-FFBPluginOwnership -CacheDir $CacheDir) | Where-Object { $plannedDestinations -inotcontains [string]$_.Destination }) + @($deploymentPlans.ToArray())
             }
@@ -38829,7 +38863,7 @@ function Test-TpmGameRulesTypesDocument {
     if (($doc.Version -isnot [int] -and $doc.Version -isnot [long]) -or $doc.Version -lt 1 -or $doc.Version -gt 100000000) { return (& $fail 'The version is not a whole number from 1 to 100000000.') }
     if ($doc.EmulatorTypes -isnot [object[]]) { return (& $fail 'EmulatorTypes must be a list.') }
     if ($doc.EmulatorTypes.Count -gt 500) { return (& $fail 'The list is longer than 500 entries.') }
-    $typePattern = '^[A-Za-z][A-Za-z0-9_]{1,63}$'
+    $typePattern = '^[A-Za-z][A-Za-z0-9_]{1,63}\z'
     $seen = New-Object 'System.Collections.Generic.HashSet[string]'
     foreach ($row in $doc.EmulatorTypes) {
         if ($row -isnot [pscustomobject]) { return (& $fail 'An EmulatorTypes entry is not an object.') }
@@ -41605,7 +41639,7 @@ function Register-GamesLegacy {
     # The second profile the list names for a folder (GameProfile2), after the first one is registered or found.
     if ($datIndex.Count -gt 0 -and $gameProfilesDir -and -not (Test-TpmRegistrationLedgerStopped)) {
         Register-TpmDatSecondProfiles -Registered $registered -Already $already -SeenCodes $seenCodes -ClaimedBy $codeClaimedBy -ExeFiles $exeFiles -InstallBase $installBase -DatIndex $datIndex -GameProfilesDir $gameProfilesDir -ProfileSet $profileSet -UserProfilesDir $userProfilesDir -DryRun $DryRun -MutationRecords $mutationRecords -BackupState $BackupState -ProfileGamePathBlank $profileGamePathBlank
-        Register-TpmTeknoChiTwins -Registered $registered -Already $already -SeenCodes $seenCodes -ClaimedBy $codeClaimedBy -GameProfilesDir $gameProfilesDir -UserProfilesDir $userProfilesDir -DryRun $DryRun -MutationRecords $mutationRecords -BackupState $BackupState
+        Register-TpmTeknoChiTwins -Registered $registered -Already $already -SeenCodes $seenCodes -ClaimedBy $codeClaimedBy -GameProfilesDir $gameProfilesDir -UserProfilesDir $userProfilesDir -DryRun $DryRun -MutationRecords $mutationRecords -BackupState $BackupState -ProfileGamePathBlank $profileGamePathBlank
     }
     $unmatched = @($allExeFolders.Keys | Where-Object { -not $matchedFolders.ContainsKey($_) } | Sort-Object)
     $evidenceStopped = (-not $DryRun -and (Test-TpmRegistrationLedgerStopped))
@@ -44115,14 +44149,14 @@ function Get-TpmRepairFolderConflicts {
 # game file of its own, and the game list names only the older profile code. So once the player's game is registered under the older
 # profile, its TeknoChi twin gets the SAME game file. The table pairs each TeknoChi profile with its older code(s) by game name and
 # by the older profile's game file name. Where two older versions share one twin (export and Japan versions), only the version the
-# player's own game registered is used: when both are registered, or neither, nothing is written. A twin the player already has is
-# left untouched. Games with no older profile (Ghost Squad, MJ2, MJ3, MJ3 Evolution, Quest of D) are not in the table: no game file
-# is invented for them.
+# player's own game registered is used: when both are registered, or neither, nothing is written. An existing twin is only filled
+# in if it has no game file yet. Games with no older profile (Ghost Squad, MJ2, MJ3, MJ3 Evolution, Quest of D) are not in the table:
+# no game file is invented for them.
 function Register-TpmTeknoChiTwins {
     param(
         [Parameter(Mandatory)]$Registered, [Parameter(Mandatory)]$Already, [Parameter(Mandatory)][hashtable]$SeenCodes, [Parameter(Mandatory)][hashtable]$ClaimedBy,
         [Parameter(Mandatory)][string]$GameProfilesDir, [Parameter(Mandatory)][string]$UserProfilesDir,
-        [bool]$DryRun = $false, [Parameter(Mandatory)]$MutationRecords, $BackupState = $null
+        [bool]$DryRun = $false, [Parameter(Mandatory)]$MutationRecords, $BackupState = $null, [scriptblock]$ProfileGamePathBlank = $null
     )
     $twins = Get-TpmTeknoChiTwinTable
     foreach ($twin in $twins.Keys) {
@@ -44130,7 +44164,12 @@ function Register-TpmTeknoChiTwins {
         $templatePath = Join-Path $GameProfilesDir ($twin + '.xml')
         if (-not (Test-Path -LiteralPath $templatePath -PathType Leaf)) { continue }
         $userProfile = Join-Path $UserProfilesDir ($twin + '.xml')
-        if ((Test-Path -LiteralPath $userProfile) -or $SeenCodes.ContainsKey($twin)) { continue }
+        if ($SeenCodes.ContainsKey($twin)) { continue }
+        $fillBlank = $false
+        if (Test-Path -LiteralPath $userProfile) {
+            $fillBlank = $null -ne $ProfileGamePathBlank -and (Test-TpmNoReparsePath -Path $userProfile) -and [bool](& $ProfileGamePathBlank $userProfile)
+            if (-not $fillBlank) { continue }
+        }
         $found = New-Object System.Collections.Generic.List[object]
         foreach ($older in $twins[$twin]) {
             $path = ''
@@ -44156,7 +44195,7 @@ function Register-TpmTeknoChiTwins {
         $writeAttempted = $false; $ledgerMapping = $null; $preWriteState = $null
         try {
             $ledgerMapping = Start-TpmRegistrationMapping -Folder $folderName -Code $twin -Match 'teknochi-twin' -IntendedPath $gameFile -TemplatePath $templatePath -DryRun $DryRun
-            Set-TpmRegistrationGamePath -TemplatePath $templatePath -ExePath $gameFile -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $UserProfilesDir -MutationRecords $MutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$writeAttempted)
+            Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlank) { $userProfile } else { $templatePath }) -ExePath $gameFile -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $UserProfilesDir -MutationRecords $MutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$writeAttempted)
             Complete-TpmRegistrationMapping -MappingId $ledgerMapping -Outcome VERIFIED
             [void]$Registered.Add([pscustomobject]@{ Code = $twin; GamePath = $gameFile; DatMatch = $true; SecondProfile = $true })
             Write-Log "Registered (teknochi twin of $older) $twin -> $gameFile"
@@ -44661,8 +44700,8 @@ function Get-TpmPrerequisiteTable {
 function Test-TpmPlainFolderName {
     param([AllowNull()][string]$Name)
     if ([string]::IsNullOrEmpty($Name) -or $Name.Length -gt 64 -or $Name.Contains('..')) { return $false }
-    if ($Name -cnotmatch '^[A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9_-])?$') { return $false }
-    return ($Name -inotmatch '^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\..*)?$')
+    if ($Name -cnotmatch '^[A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9_-])?\z') { return $false }
+    return ($Name -inotmatch '^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\..*)?\z')
 }
 
 # The row used for a game type that is not in the table: it runs from the folder its metadata platform names, or from a folder named
@@ -47368,7 +47407,7 @@ function Get-TpmLearnedGameLines {
         elseif ($api -cin @('DirectInput', 'XInput', 'MergedInput') -and $Template.Doc.GameProfile.SelectSingleNode("$apiField/FieldOptions/string[.='RawInput']")) { "This game uses $api, so TeknoParrot Manager cannot add your learned keys. To use them, set Input API to RawInput in TeknoParrotUI, then run Controls 1 again." }
         elseif ($api -cne 'RawInput' -or $doc.GameProfile.SelectNodes('ConfigValues/FieldInformation[FieldName="Input API"]').Count -ne 1 -or
             $doc.GameProfile.SelectNodes("$apiField/FieldValue").Count -ne 1 -or
-            -not $Template.Doc.GameProfile.SelectSingleNode("$apiField/FieldOptions/string[.='RawInput']")) { 'This game does not use a confirmed RawInput setting.' }
+            -not $Template.Doc.GameProfile.SelectSingleNode("$apiField/FieldOptions/string[.='RawInput']")) { 'This game does not use a confirmed RawInput setting. Open its control settings in TeknoParrotUI and set the controls there.' }
         elseif (Get-TpmOwnControl -Own $Own -Game $Plan.Code -Control 'InputType') { 'You chose to keep this game on its own controls.' }
         elseif ($paths.Count -ne 1 -or [string]::IsNullOrWhiteSpace($paths[0])) { 'TeknoParrot Manager could not tell which keyboard this game uses. Set a keyboard key in TeknoParrotUI, then try again.' }
     $Plan.Reason = [string]$reason
@@ -57617,9 +57656,9 @@ function Restore-TpmLaunchBoxPlayerFields {
 # Versions: several regions or versions of one game become ONE LaunchBox game with a version picker. LaunchBox keeps the extra versions as
 # AdditionalApplication entries of the game (the "Play ... version" choices). Two games are the same game only when they have the same
 # Games Database ID: the ID LaunchBox already holds for the entry, or a certain match of the shared matching engine. The default version
-# follows the region the user chose in Region setup. Keeping in step: entries whose profile is gone are removed, moved ones get their new
-# path, old TPM titles are made clean. Both touch only games TPM added (the TeknoParrot emulator). Backup, read-back and
-# rollback come from the existing LaunchBox file transaction; Restore is the undo.
+# follows the region the user chose in Region setup. Keeping in step: moved profiles get their new path and old TPM titles are
+# made clean. A shared emulator ID does not prove who added an entry, so entries with missing profiles are kept. Backup, read-back
+# and rollback come from the existing LaunchBox file transaction; Restore is the undo.
 # Public functions: ConvertTo-TpmRegionKey, Get-TpmPreferredRegion, New-TpmLaunchBoxGroupPlan, Format-TpmLaunchBoxGroupLine,
 #   Format-TpmLaunchBoxGroupTitle, New-TpmLaunchBoxSyncPlan, Format-TpmLaunchBoxSyncLine, Format-TpmLaunchBoxSyncTitle,
 #   Invoke-TpmLaunchBoxLibraryChange. Screen layer after the END marker: Invoke-TpmLaunchBoxChangeStep.
@@ -57746,10 +57785,8 @@ function Format-TpmLaunchBoxGroupTitle {
     return ('Grouped the versions of {0}.{1}' -f (Format-TpmGameCount -Count $groups), $note)
 }
 
-# Issue #423: keep LaunchBox in step with the library. Looks only at games TPM added. Reads the LaunchBox library and the
-# TeknoParrot profiles and plans: remove entries whose profile is gone (never for a missing game file: that is a disconnected drive),
-# fix the profile path of entries whose TeknoParrot folder moved, and give back the clean title where the title is still one of the
-# TPM's own earlier names. A title the owner typed, or one that carries a Games Database ID, is never touched. Writes nothing.
+# Issue #423: keep LaunchBox in step with the library. Fixes moved profile paths and cleans titles that match old TPM names.
+# A title the owner typed or a title with a Games Database ID is left alone. Sync does not remove entries. Writes nothing.
 function New-TpmLaunchBoxSyncPlan {
     param(
         [Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string]$LbRoot, [Parameter(Mandatory)][string]$EmulatorId,
@@ -57759,7 +57796,7 @@ function New-TpmLaunchBoxSyncPlan {
     foreach ($file in @(Get-ChildItem -LiteralPath $UserProfilesDir -Filter '*.xml' -File -ErrorAction Stop)) { $profileFiles[$file.Name.ToLowerInvariant()] = $file.FullName }
     if ($profileFiles.Count -eq 0) { throw 'No game profiles were found in the TeknoParrot folder, so nothing can be compared. Nothing was changed.' }
     $plans = New-Object System.Collections.Generic.List[object]
-    $removed = New-Object System.Collections.Generic.List[object]
+    $kept = New-Object System.Collections.Generic.List[string]
     $moved = New-Object System.Collections.Generic.List[object]
     $renamed = New-Object System.Collections.Generic.List[object]
     $blocked = ''
@@ -57776,11 +57813,8 @@ function New-TpmLaunchBoxSyncPlan {
         Assert-TpmLaunchBoxState $path $state
         $filePlan = [pscustomobject]@{ RelativePath = $rel; Before = $state; Document = $doc; OriginalXml = $doc.OuterXml; BaseChildCount = $doc.DocumentElement.ChildNodes.Count; Source = $null; SourceHash = $null; Changed = $false; Delete = $false; AfterHash = $null; FullRewrite = $true }
         $managed = @($doc.SelectNodes('/LaunchBox/Game') | Where-Object { (Get-XmlChildText $_ 'Emulator') -eq $EmulatorId })
-        $goneGames = New-Object System.Collections.Generic.List[object]
         # More than half of the games that point at a profile have no profile in this folder: that looks like a wrong or half-restored
-        # folder, whatever the size of the file. Then nothing in this file is touched (no removal, no moved path, no rename), because
-        # every comparison would be against the wrong folder. Only games that point at a profile file are counted: an entry that starts
-        # from a program path is never removed, so it cannot hide that most other games lost their profile.
+        # folder, whatever the size of the file. Do not move or rename anything in that file.
         $profileBased = @($managed | Where-Object { $f = [System.IO.Path]::GetFileName((Get-XmlChildText $_ 'ApplicationPath')); $f -and $f -like '*.xml' })
         $missingProfile = @($profileBased | Where-Object { -not $profileFiles.ContainsKey([System.IO.Path]::GetFileName((Get-XmlChildText $_ 'ApplicationPath')).ToLowerInvariant()) })
         if (($missingProfile.Count * 2) -gt $profileBased.Count) {
@@ -57795,7 +57829,7 @@ function New-TpmLaunchBoxSyncPlan {
             if (-not $fileName -or $fileName -notlike '*.xml') { continue }
             $title = Get-XmlChildText $game 'Title'
             $profileFile = $profileFiles[$fileName.ToLowerInvariant()]
-            if (-not $profileFile) { [void]$goneGames.Add($game); continue }
+            if (-not $profileFile) { [void]$kept.Add($title); continue }
             $expected = Get-RelativePath $LbRoot $profileFile
             if (-not (Test-TpmLaunchBoxSamePath -Root $LbRoot -Left $application -Right $expected)) {
                 Set-XmlChildText $game 'ApplicationPath' $expected
@@ -57815,41 +57849,30 @@ function New-TpmLaunchBoxSyncPlan {
                 [void]$renamed.Add([pscustomobject]@{ Old = $title; New = $subject.DisplayTitle })
             }
         }
-        # Versions of grouped games: a version whose profile is gone is removed; one whose folder moved gets its path fixed.
+        # Versions of grouped games: keep versions whose profile is gone and fix moved profile paths.
         foreach ($app in @($doc.SelectNodes('/LaunchBox/AdditionalApplication') | Where-Object { (Get-XmlChildText $_ 'EmulatorId') -eq $EmulatorId })) {
             $application = Get-XmlChildText $app 'ApplicationPath'
             $fileName = [System.IO.Path]::GetFileName($application)
             if (-not $fileName -or $fileName -notlike '*.xml') { continue }
             $profileFile = $profileFiles[$fileName.ToLowerInvariant()]
-            if (-not $profileFile) {
-                [void]$removed.Add([pscustomobject]@{ Title = (Get-XmlChildText $app 'Name'); Kind = 'Version' })
-                [void]$doc.DocumentElement.RemoveChild($app)
-                continue
-            }
+            if (-not $profileFile) { [void]$kept.Add((Get-XmlChildText $app 'Name')); continue }
             $expected = Get-RelativePath $LbRoot $profileFile
             if (-not (Test-TpmLaunchBoxSamePath -Root $LbRoot -Left $application -Right $expected)) {
                 Set-XmlChildText $app 'ApplicationPath' $expected
                 [void]$moved.Add([pscustomobject]@{ Title = (Get-XmlChildText $app 'Name'); Old = $application; New = $expected })
             }
         }
-        # A game whose profile is gone is removed, unless it still has working versions.
-        foreach ($game in $goneGames) {
-            $id = Get-XmlChildText $game 'ID'
-            if (@($doc.SelectNodes('/LaunchBox/AdditionalApplication') | Where-Object { (Get-XmlChildText $_ 'GameID') -eq $id }).Count -gt 0) { continue }
-            [void]$removed.Add([pscustomobject]@{ Title = (Get-XmlChildText $game 'Title'); Kind = 'Game' })
-            [void]$doc.DocumentElement.RemoveChild($game)
-        }
         $filePlan.Changed = $filePlan.OriginalXml -cne $filePlan.Document.OuterXml
         [void]$plans.Add($filePlan)
     }
-    return [pscustomobject]@{ Plans = $plans.ToArray(); Removed = $removed.ToArray(); Moved = $moved.ToArray(); Renamed = $renamed.ToArray(); Blocked = $blocked }
+    return [pscustomobject]@{ Plans = $plans.ToArray(); Kept = $kept.ToArray(); Moved = $moved.ToArray(); Renamed = $renamed.ToArray(); Blocked = $blocked }
 }
 
 # The preview lines for the Details view and the log. Pure: plan in, strings out.
 function Format-TpmLaunchBoxSyncLine {
     param([Parameter(Mandatory)]$Plan)
     $lines = New-Object System.Collections.Generic.List[string]
-    foreach ($item in @($Plan.Removed)) { [void]$lines.Add(('Remove {0}: its TeknoParrot profile is gone.' -f $item.Title)) }
+    foreach ($title in @($Plan.Kept)) { [void]$lines.Add(('Kept {0}: no TeknoParrot profile was found. To remove it, use LaunchBox.' -f $title)) }
     foreach ($item in @($Plan.Moved)) { [void]$lines.Add(('Move {0}: the profile is now at {1}.' -f $item.Title, $item.New)) }
     foreach ($item in @($Plan.Renamed)) { [void]$lines.Add(('Rename {0} to {1}.' -f $item.Old, $item.New)) }
     if ($Plan.Blocked) { [void]$lines.Add([string]$Plan.Blocked) }
@@ -57859,24 +57882,18 @@ function Format-TpmLaunchBoxSyncLine {
 # The one plain title line.
 function Format-TpmLaunchBoxSyncTitle {
     param([Parameter(Mandatory)]$Plan, [switch]$Preview, [switch]$Summary)
-    $removed = @($Plan.Removed).Count; $moved = @($Plan.Moved).Count; $renamed = @($Plan.Renamed).Count
+    $moved = @($Plan.Moved).Count; $renamed = @($Plan.Renamed).Count
     if ($Summary) {
-        # The question names what would be removed (up to five), so it is not a bare count.
-        $titles = @($Plan.Removed | ForEach-Object { [string]$_.Title } | Where-Object { $_ })
-        $named = ''
-        if ($titles.Count -gt 0) { $named = ' (' + (@($titles | Select-Object -First 5) -join ', ') + $(if ($titles.Count -gt 5) { ' and {0} more' -f ($titles.Count - 5) } else { '' }) + ')' }
-        return ('Remove {0}{1}, fix the location for {2}, and rename {3}.' -f (Format-TpmGameCount -Count $removed), $named, (Format-TpmGameCount -Count $moved), (Format-TpmGameCount -Count $renamed))
+        return ('Fix the location for {0} and rename {1}. No entries will be removed.' -f (Format-TpmGameCount -Count $moved), (Format-TpmGameCount -Count $renamed))
     }
-    # The held-back sentence is printed once, with the detail lines, so it is not repeated here.
-    $held = [bool]$Plan.Blocked
-    if (($removed + $moved + $renamed) -eq 0) {
-        if ($held) { return 'Nothing to change in the platform files that were checked.' }
+    if (($moved + $renamed) -eq 0) {
+        if ($Plan.Blocked) { return 'Nothing to change in the platform files that were checked.' }
+        if (@($Plan.Kept).Count -gt 0) { return 'No changes to make. Entries without a TeknoParrot profile were kept. Open Details to see which ones.' }
         return 'LaunchBox already matches your library. Nothing to change.'
     }
-    $parts = '{0} removed, {1} moved, {2} renamed' -f $removed, $moved, $renamed
+    $parts = '{0} moved, {1} renamed' -f $moved, $renamed
     if ($Preview) { return ('Preview: {0}. Nothing was changed.' -f $parts) }
-    if ($held) { return ('LaunchBox was updated: {0}.' -f $parts) }
-    return ('LaunchBox now matches your library: {0}.' -f $parts)
+    return ('LaunchBox was updated: {0}. No entries were removed.' -f $parts)
 }
 
 # One run of a library change ('Group' or 'Sync'): -PlanOnly reads everything and changes nothing; otherwise the files are written
@@ -58034,12 +58051,12 @@ function Invoke-TpmLaunchBoxChangeStep {
     $platformChoice = Read-TpmChoice -Prompt '  Platform: 1 Arcade, 2 TeknoParrot, 3 Both, B back' -Choices @('1', '2', '3', 'B') -Default '2'
     if ($platformChoice -eq 'B') { return }
     $platforms = switch ($platformChoice) { '1' { @('Arcade') } '2' { @('TeknoParrot') } '3' { @('Arcade', 'TeknoParrot') } }
-    $intro = if ($Kind -eq 'Group') { 'Regions and versions of the same game become one game with a version picker. The default version follows the region you chose in Region setup.' } else { 'Games you removed from TeknoParrot are removed from LaunchBox, moved games get their new location, and old TeknoParrot Manager names are made clean. A game whose game file is only missing (for example an unplugged drive) is never removed.' }
+    $intro = if ($Kind -eq 'Group') { 'Regions and versions of the same game become one game with a version picker. The default version follows the region you chose in Region setup.' } else { 'Moved profiles get their new location and old TeknoParrot Manager names are made clean. Entries without a TeknoParrot profile stay in LaunchBox. Open Details to see them.' }
     Write-TpmText -Text ('First TeknoParrot Manager only reads your LaunchBox files. ' + $intro) -Color DarkCyan
     $plan = Invoke-TpmLaunchBoxLibraryChange -Kind $Kind -UserProfilesDir $UserProfilesDir -LbRoot $root -PlatformNames $platforms -TpRoot $TpRoot -DatIndex $DatIndex -PlanOnly
     if (-not (Confirm-TpmLaunchBoxChange -Result $plan -Kind $Kind)) { return }
     $written = Invoke-TpmLaunchBoxLibraryChange -Kind $Kind -UserProfilesDir $UserProfilesDir -LbRoot $root -PlatformNames $platforms -TpRoot $TpRoot -DatIndex $DatIndex
-    if ($written.PSObject.Properties['ChangePlan']) {
+    if ($written.PSObject.Properties['ChangePlan'] -and $written.Outcome -in @('SAVED', 'NO_CHANGES')) {
         $title = if ($Kind -eq 'Group') { Format-TpmLaunchBoxGroupTitle -Plan $written.ChangePlan } else { Format-TpmLaunchBoxSyncTitle -Plan $written.ChangePlan }
         $lines = if ($Kind -eq 'Group') { @(Format-TpmLaunchBoxGroupLine -Plan $written.ChangePlan) } else { @(Format-TpmLaunchBoxSyncLine -Plan $written.ChangePlan) }
         $written | Add-Member -NotePropertyName PlainTitle -NotePropertyValue $title -Force
@@ -58508,7 +58525,7 @@ function Write-TpmLaunchBoxOffer {
     Write-TpmText -Text '[A] Add missing games (backed up).' -Color White
     Write-TpmText -Text '[G] Fill in game details and make playlists (backed up).' -Color White -BlankBefore
     Write-TpmText -Text '[V] Group regions and versions of a game into one (backed up).' -Color White
-    Write-TpmText -Text '[S] Keep LaunchBox in step with TeknoParrot: removed, moved, renamed games (backed up).' -Color White -BlankBefore
+    Write-TpmText -Text '[S] Keep LaunchBox in step with TeknoParrot: moved and renamed games (backed up).' -Color White -BlankBefore
     Write-TpmText -Text '[L] Link games for art and details (backed up).' -Color White -BlankBefore
     Write-TpmText -Text '[C] Fill in players and controllers for Big Box (backed up).' -Color White
     Write-TpmText -Text '[F] Import file only. No changes.' -Color White -BlankBefore
@@ -60491,8 +60508,8 @@ function Invoke-PostgresRestoreTransaction {
 }
 
 # PostgreSQL setup can create databases before it writes the corresponding
-# UserProfile XML. If a later profile write fails, restore the absent
-# pre-state for every database created by that setup pass.
+# UserProfile XML. If setup fails, restore the absent pre-state only for databases this setup created.
+# A pre-existing database is never dropped, even if the restore may have left changes in it.
 function Restore-PostgresSetupCreatedDatabases {
     param(
         [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Databases,
@@ -60509,6 +60526,9 @@ function Restore-PostgresSetupCreatedDatabases {
         $current++
         Write-TpmCompactExtractionProgress -Phase Repairing -Label 'PostgreSQL database rollback' -Current $current -Total $databaseItems.Count -StartedAt $started
         try {
+            if (Get-TpmTransactionField -Object $database -Name 'ExistingEmpty' -Default $false) {
+                throw 'The database already existed, so it was left in place. It may contain changes from the restore.'
+            }
             $log = New-Object System.Collections.Generic.List[object]
             $dropReceipt = Invoke-Postgres83DropDatabaseVerified -DbName $database.DbName -SuperPasswordPlain $SuperPasswordPlain -CommandLog $log -AllowExistingDrop $true
             [void]$receipts.Add($dropReceipt)

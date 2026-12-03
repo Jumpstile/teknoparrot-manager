@@ -1191,7 +1191,7 @@ If you use the Eggman DAT ZIP, TeknoParrot Manager asks `Check for a newer Eggma
 
 - Eggman recognition data is separate from TeknoParrotUI's `ParrotData.xml` and DAT/XML setting, and separate from both game ZIP contents and the local staging/install folder.
 
-- The DAT file says which format it uses (`TPUISchemaVersion`). This version of TeknoParrot Manager knows version 1. If a DAT says another version, TeknoParrot Manager tells you in plain words, still reads it the same way, and notes it in the log; some games may then not match. A DAT with no version is read as before. The `romzip` and `romnest` lines (the files inside a MAME-style game's ZIP) are not used: TeknoParrot Manager does not check what is inside your game files.
+- The DAT file says which format it uses (`TPUISchemaVersion`). TeknoParrot Manager reads versions 0 and 1 and files with no version. It tells you and does not use the file if the version is unknown. The `romzip` and `romnest` lines (the files inside a MAME-style game's ZIP) are not used: TeknoParrot Manager does not check what is inside your game files.
 
 - On the normal first-run download path TeknoParrot Manager stores the ZIP under `%LOCALAPPDATA%\TeknoParrotManager\Eggman` without asking where to save it.
 
@@ -2637,7 +2637,7 @@ Optional: add games to LaunchBox.
 [A] Add missing games (backed up).
 [G] Fill in game details and make playlists (backed up).
 [V] Group regions and versions of a game into one (backed up).
-[S] Keep LaunchBox in step with TeknoParrot: removed, moved, renamed games (backed up).
+[S] Keep LaunchBox in step with TeknoParrot: moved and renamed games (backed up).
 [L] Link games for art and details (backed up).
 [C] Fill in players and controllers for Big Box (backed up).
 [F] Import file only. No changes.
@@ -2656,7 +2656,7 @@ What each choice does:
 - `A` writes directly into LaunchBox's own `Data\` files.
 - `G` fills in game details and makes playlists (backed up). It fills in the release year and developer where LaunchBox has nothing yet, using LaunchBox's own game list when it is sure of the game. It makes playlists for each arcade hardware family, plus "Light gun games" and "Driving games". LaunchBox shows these playlists under TeknoParrot. A playlist you already have with the same name, including one an older version made, is left as it is and no second one is made. A game that cannot start yet (game file missing, firmware missing, or BepInEx needed) gets a "Needs setup" note that says what to do, and goes into a "Needs setup" playlist; the note goes away by itself once the problem is fixed. Your own playlists, details and notes are never touched. Restore puts the saved files back and checks them. If it leaves a file in place, or cannot put one back or check it, the result says `PARTIAL`.
 - `V` groups regions and versions of one game into one LaunchBox game with a version picker (backed up). Two entries are grouped only when they are certainly the same game (the same ID in LaunchBox's game list). The default version follows the region you chose in Region setup. Restore puts the separate games back.
-- `S` keeps LaunchBox in step with your TeknoParrot games (backed up). It only looks at games TPM added. It removes games you removed from TeknoParrot, fixes moved paths, and cleans up old TPM names. A game whose file is missing, for example on an unplugged drive, is never removed. Names you typed and games with a Games Database ID are never renamed. If most games would be removed at once, none are removed. Restore undoes it.
+- `S` keeps LaunchBox in step with your TeknoParrot games (backed up). It fixes moved paths and cleans up old TPM names. It leaves entries without a TeknoParrot profile in LaunchBox; open Details to see which ones. Use LaunchBox to remove an entry yourself. Names you typed and games with a Games Database ID are never renamed. If most games in a platform file have no profile, that file is left alone. Restore undoes the changes.
 - `L` links games for art and details (backed up). It uses LaunchBox's own game list on your PC. Press `D` to see the old name, new name, and ID for each match. Names you typed yourself are never replaced. Nothing is downloaded.
 - `C` fills in empty player and controller boxes for Big Box from each game's TeknoParrot controls. It offers to undo at once, and Restore puts the saved files back and checks them (`PARTIAL` means it could not put one back or check it).
 - `F` creates the reference file without a LaunchBox write.

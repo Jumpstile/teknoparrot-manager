@@ -87,7 +87,6 @@ Describe 'Sweep fix 10, item A: keeping LaunchBox in step never empties a small 
         $lib = New-Sf10Library -GameCodes @(1..$GameCount | ForEach-Object { 'Game' + $_ }) -ProfileCodes @('Other')
         $before = (Get-FileHash -LiteralPath $lib.Platform -Algorithm SHA256).Hash
         $plan = New-TpmLaunchBoxSyncPlan -UserProfilesDir $lib.Profiles -LbRoot $lib.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $lib.Tp
-        @($plan.Removed).Count | Should -Be 0
         $plan.Blocked | Should -Match 'wrong folder'
         $plan.Blocked | Should -Match 'delete their old entries in LaunchBox'
         # The real write the menu makes changes nothing either.
@@ -108,7 +107,6 @@ Describe 'Sweep fix 10, item A: keeping LaunchBox in step never empties a small 
         [System.IO.File]::WriteAllText($lib.Platform, ([System.IO.File]::ReadAllText($lib.Platform)).Replace('</LaunchBox>', ($handXml + '</LaunchBox>')))
         $before = (Get-FileHash -LiteralPath $lib.Platform -Algorithm SHA256).Hash
         $plan = New-TpmLaunchBoxSyncPlan -UserProfilesDir $lib.Profiles -LbRoot $lib.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $lib.Tp
-        @($plan.Removed).Count | Should -Be 0
         $plan.Blocked | Should -Match 'wrong folder'
         $written = Invoke-TpmLaunchBoxLibraryChange -Kind Sync -UserProfilesDir $lib.Profiles -LbRoot $lib.Root -PlatformNames @('TeknoParrot') -BackupRoot $lib.Backups -TpRoot $lib.Tp
         $written.Outcome | Should -BeExactly 'NO_CHANGES'
@@ -124,24 +122,22 @@ Describe 'Sweep fix 10, item A: keeping LaunchBox in step never empties a small 
         $lib = New-Sf10Library -GameCodes $Codes -ProfileCodes $Present
         $before = (Get-FileHash -LiteralPath $lib.Platform -Algorithm SHA256).Hash
         $plan = New-TpmLaunchBoxSyncPlan -UserProfilesDir $lib.Profiles -LbRoot $lib.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $lib.Tp
-        @($plan.Removed).Count | Should -Be 0
         $plan.Blocked | Should -Match 'wrong folder'
         $written = Invoke-TpmLaunchBoxLibraryChange -Kind Sync -UserProfilesDir $lib.Profiles -LbRoot $lib.Root -PlatformNames @('TeknoParrot') -BackupRoot $lib.Backups -TpRoot $lib.Tp
         $written.Outcome | Should -BeExactly 'NO_CHANGES'
         (Get-FileHash -LiteralPath $lib.Platform -Algorithm SHA256).Hash | Should -BeExactly $before
     }
 
-    It 'still removes the games whose profile is gone when half or fewer are missing, never one whose profile is only damaged, and the question names them' {
-        # Mutation: ask with a bare count again -> the player cannot see which games would go.
-        $lib = New-Sf10Library -GameCodes @('One', 'Two', 'Three', 'Four') -ProfileCodes @('One', 'Two')
-        Set-Sf10DamagedProfile -Profiles $lib.Profiles -Code 'One'
+    It 'names every missing profile in Details without removing any entries or counting a damaged profile as missing' {
+        # Mutation: cut off the list after five -> some entries needing manual review are not named.
+        $present = @(1..7 | ForEach-Object { 'Present' + $_ })
+        $missing = @(1..7 | ForEach-Object { 'Gone' + $_ })
+        $lib = New-Sf10Library -GameCodes ($present + $missing) -ProfileCodes $present
+        Set-Sf10DamagedProfile -Profiles $lib.Profiles -Code 'Present1'
         $plan = New-TpmLaunchBoxSyncPlan -UserProfilesDir $lib.Profiles -LbRoot $lib.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $lib.Tp
-        @($plan.Removed | ForEach-Object { $_.Title }) | Should -Be @('Three', 'Four')
         $plan.Blocked | Should -BeExactly ''
-        Format-TpmLaunchBoxSyncTitle -Plan $plan -Preview -Summary | Should -BeExactly 'Remove 2 games (Three, Four), fix the location for 0 games, and rename 0 games.'
-        # A long list names the first five and counts the rest.
-        $many = [pscustomobject]@{ Removed = @(1..7 | ForEach-Object { [pscustomobject]@{ Title = 'G' + $_; Kind = 'Game' } }); Moved = @(); Renamed = @(); Blocked = '' }
-        Format-TpmLaunchBoxSyncTitle -Plan $many -Preview -Summary | Should -BeExactly 'Remove 7 games (G1, G2, G3, G4, G5 and 2 more), fix the location for 0 games, and rename 0 games.'
+        (Format-TpmLaunchBoxSyncTitle -Plan $plan -Preview) | Should -Match 'were kept'
+        (Format-TpmLaunchBoxSyncLine -Plan $plan) | Should -Be @($missing | ForEach-Object { 'Kept {0}: no TeknoParrot profile was found. To remove it, use LaunchBox.' -f $_ })
     }
 }
 

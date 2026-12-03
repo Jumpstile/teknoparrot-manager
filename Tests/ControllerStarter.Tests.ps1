@@ -270,6 +270,7 @@ Describe 'Controller layout apply' {
             $preview = Invoke-TpmBaselineApply @argsForGame -LearnedPolicy $policy
             $result = Invoke-TpmBaselineApply @argsForGame -LearnedPolicy $policy -ExpectedSignature $preview.Signature -DryRun $false
             $result.Status | Should -Be $(if ($policy -eq 'Keep') { 'NoChange' } else { 'Refused' })
+            if ($policy -ne 'Keep') { $preview.Reason | Should -Match 'set the controls there' }
             $result.StillNeeds | Should -Contain 'Service1: not in this game.'
             [Convert]::ToBase64String([IO.File]::ReadAllBytes($path)) | Should -BeExactly $before
         }

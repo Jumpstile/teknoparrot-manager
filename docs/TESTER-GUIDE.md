@@ -464,9 +464,9 @@ These tests try the new parts of RC9. Do them first if you are short on time.
 1. Use this only if you use LaunchBox. Skip this test if you do not.
 2. Remove one game from TeknoParrot. Rename one game in LaunchBox yourself.
 3. Run the LaunchBox step. Choose [S] Keep LaunchBox in step with TeknoParrot.
-4. You passed if the preview names the game you removed, nothing else disappears, and the game you renamed keeps your name. Say yes and check LaunchBox.
-5. Unplug the drive that holds some of your game files and run [S] again. You passed if no game is removed only because its file is missing.
-6. Undo it: choose 15 (Restore backup), then the LaunchBox backup. You passed if everything goes back the way it was.
+4. Open Details and check that it names the game without a profile and says it was kept. If the preview offers other changes, say yes and check that both entries stay in LaunchBox and that the game you renamed keeps your name.
+5. Unplug the drive that holds some of your game files and run [S] again. You passed if no game is removed.
+6. If you saved changes, choose 15 (Restore backup), then the LaunchBox backup. You passed if the changes are undone.
 
 ### Test 58: LaunchBox platform name
 

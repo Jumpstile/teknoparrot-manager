@@ -808,7 +808,7 @@ If you use the Eggman DAT ZIP, TeknoParrot Manager asks `Check for a newer Eggma
 
 - Eggman recognition data is separate from TeknoParrotUI's `ParrotData.xml` and DAT/XML setting, and separate from both game ZIP contents and the local staging/install folder.
 
-- The DAT file says which format it uses (`TPUISchemaVersion`). This version of TeknoParrot Manager knows version 1. If a DAT says another version, TeknoParrot Manager tells you in plain words, still reads it the same way, and notes it in the log; some games may then not match. A DAT with no version is read as before.
+- The DAT file says which format it uses (`TPUISchemaVersion`). TeknoParrot Manager reads versions 0 and 1 and files with no version. It tells you and does not use the file if the version is unknown.
 
 - On the normal first-run download path TeknoParrot Manager stores the ZIP under `%LOCALAPPDATA%\TeknoParrotManager\Eggman` without asking where to save it.
 
@@ -2161,7 +2161,7 @@ Next: choose `[R]` after you fix the cause. Choose `[I]` only if you accept that
 
 ### More detail
 
-- TeknoParrot Manager does not change the postgres password and does not edit PostgreSQL's authentication rules (`pg_hba.conf`). The password choices (`[F]`, `[P]` and `[X]`) never delete, recreate or restore over a database. TeknoParrot Manager does not wipe PostgreSQL data on its own. Two choices that you confirm yourself do replace database content: restoring a saved PostgreSQL backup (mode 15, after you type `YES`) and `[I]` reinitialize (after you type `YES` in capital letters). One more case needs no choice from you: if its own note says an earlier setup stopped while still building a database, setup removes that unfinished copy and builds it again.
+- TeknoParrot Manager does not change the postgres password and does not edit PostgreSQL's authentication rules (`pg_hba.conf`). The password choices (`[F]`, `[X]` and `[C]`) and the backup screen's password test (`[P]`) never delete, recreate or restore over a database. TeknoParrot Manager does not wipe PostgreSQL data on its own. Two choices that you confirm yourself do replace database content: restoring a saved PostgreSQL backup (mode 15, after you type `YES`) and `[I]` reinitialize (after you type `YES` in capital letters). If its own note proves it created an unfinished database, setup can remove that copy and build it again. It does not remove a database that was already there.
 - TeknoParrot Manager updates only affected profiles whose connection values are not already correct. The TeknoParrotUI Pass field remains plaintext because TeknoParrotUI reads it directly. Already-correct profiles are skipped.
 - The recovery evidence that TeknoParrot Manager keeps (copies of PostgreSQL `pg_hba.conf` and
   `postgresql.conf`, TeknoParrot Manager's saved settings, and the affected game profiles) is
@@ -2254,7 +2254,7 @@ Optional: add games to LaunchBox.
 [A] Add missing games (backed up).
 [G] Fill in game details and make playlists (backed up).
 [V] Group regions and versions of a game into one (backed up).
-[S] Keep LaunchBox in step with TeknoParrot: removed, moved, renamed games (backed up).
+[S] Keep LaunchBox in step with TeknoParrot: moved and renamed games (backed up).
 [L] Link games for art and details (backed up).
 [C] Fill in players and controllers for Big Box (backed up).
 [F] Import file only. No changes.
@@ -2273,7 +2273,7 @@ What each choice does:
 - `A` writes directly into LaunchBox's own `Data\` files.
 - `G` fills in game details and makes playlists (backed up). It fills in the release year and developer where LaunchBox has nothing yet, using LaunchBox's own game list when it is sure of the game. It makes playlists for each arcade hardware family, plus "Light gun games" and "Driving games". LaunchBox shows these playlists under TeknoParrot. A playlist you already have with the same name, including one an older version made, is left as it is and no second one is made. A game that cannot start yet (game file missing, firmware missing, or BepInEx needed) gets a "Needs setup" note that says what to do, and goes into a "Needs setup" playlist; the note goes away by itself once the problem is fixed. Your own playlists, details and notes are never touched. Restore puts the saved files back and checks them. If it leaves a file in place, or cannot put one back or check it, the result says `PARTIAL`.
 - `V` groups regions and versions of one game into one LaunchBox game with a version picker (backed up). Two entries are grouped only when they are certainly the same game (the same ID in LaunchBox's game list). The default version follows the region you chose in Region setup. Restore puts the separate games back.
-- `S` keeps LaunchBox in step with your TeknoParrot games (backed up). It only looks at games TPM added. It removes games you removed from TeknoParrot, fixes moved paths, and cleans up old TPM names. A game whose file is missing, for example on an unplugged drive, is never removed. Names you typed and games with a Games Database ID are never renamed. If most games would be removed at once, none are removed. Restore undoes it.
+- `S` keeps LaunchBox in step with your TeknoParrot games (backed up). It fixes moved paths and cleans up old TPM names. It leaves entries without a TeknoParrot profile in LaunchBox; open Details to see which ones. Use LaunchBox to remove an entry yourself. Names you typed and games with a Games Database ID are never renamed. If most games in a platform file have no profile, that file is left alone. Restore undoes the changes.
 - `L` links games for art and details (backed up). It uses LaunchBox's own game list on your PC. Press `D` to see the old name, new name, and ID for each match. Names you typed yourself are never replaced. Nothing is downloaded.
 - `C` fills in empty player and controller boxes for Big Box from each game's TeknoParrot controls. It offers to undo at once, and Restore puts the saved files back and checks them (`PARTIAL` means it could not put one back or check it).
 - `F` creates the reference file without a LaunchBox write.
@@ -2410,7 +2410,7 @@ What the LaunchBox write does and does not do:
 
 - **Backups beside LaunchBox.** Safety backups are never kept inside the LaunchBox folder. When that folder would be inside it (for example TeknoParrot installed in `<LaunchBox>\Emulators\TeknoParrot`), TeknoParrot Manager keeps them in `%LOCALAPPDATA%\TeknoParrotManager\LaunchBoxBackups\<key>\` instead. Here `<key>` is the first 16 hex characters of the SHA-256 of the lower-cased LaunchBox folder path, so each library has its own folder. The preview names that folder, and the write result shows the exact snapshot path.
 
-- **Existing bytes are kept.** When TeknoParrot Manager adds games, for a library file that already exists it inserts only the new entries just before the closing `</LaunchBox>` tag. The encoding marker, line endings, indentation, existing entries and their order stay as they were; the new entries are not indented. (The `S` choice, keeping LaunchBox in step, is different: it can rename, re-point or remove entries that TeknoParrot Manager added earlier.) TeknoParrot Manager supports UTF-8 and UTF-16 (with byte-order mark) XML and refuses a file it cannot edit that way. A platform file that does not exist yet is written as UTF-8 without a BOM.
+- **Existing bytes are kept.** When TeknoParrot Manager adds games, for a library file that already exists it inserts only the new entries just before the closing `</LaunchBox>` tag. The encoding marker, line endings, indentation, existing entries and their order stay as they were; the new entries are not indented. (The `S` choice, keeping LaunchBox in step, can rename entries or update their profile paths.) TeknoParrot Manager supports UTF-8 and UTF-16 (with byte-order mark) XML and refuses a file it cannot edit that way. A platform file that does not exist yet is written as UTF-8 without a BOM.
 
 - **Existing entries are not changed.** TeknoParrot Manager creates a missing emulator, platform, or emulator/platform link and never edits or reassigns an existing one. It stops, before any write, when the existing entries are ambiguous or incompatible (several TeknoParrot emulators, a duplicate identity, an emulator that points somewhere else, duplicate platform names); correct that in LaunchBox.
 

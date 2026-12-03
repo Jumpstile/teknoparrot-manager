@@ -100,7 +100,8 @@ Describe 'ReShade result: games the player chose to keep' {
         $script:sf39Answers = New-Object 'System.Collections.Generic.Queue[string]'
         $script:sf39Rows = New-Object System.Collections.Generic.List[string]
         Mock Write-Host { [void]$script:sf39Rows.Add([string]$Object) }
-        Mock Write-Log {}
+        $script:sf39Log = New-Object System.Collections.Generic.List[string]
+        Mock Write-Log { [void]$script:sf39Log.Add($msg) }
         Mock Get-ConsoleContentWidth { return 120 }
         Mock Get-TpmConsoleMetrics { [pscustomobject]@{ Width = 120; Left = 0; Top = 0; Height = 40; BufferWidth = 120; BufferHeight = 300 } }
         Mock Test-TpmNoReparsePath { $true }
@@ -149,6 +150,8 @@ Describe 'ReShade result: games the player chose to keep' {
         $plain | Should -Not -Match 'did not finish'
         (@(Get-TpmReShadeBulkDetailBlocks -Result $result | ForEach-Object { $_.Heading }) -join '|') | Should -Not -Match 'Skipped at the last check'
         (@($result.SummaryDetails) -join "`n") | Should -Not -Match 'Skipped at the last check'
+        ($script:sf39Log -join "`n") | Should -Match 'ReShade: GameA kept as you chose'
+        ($script:sf39Log -join "`n") | Should -Not -Match 'GameA.*skipped at the last check'
     }
 
     It 'still names a game that was really skipped at the last check, next to a game that was kept' {

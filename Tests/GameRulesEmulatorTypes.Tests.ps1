@@ -87,6 +87,14 @@ Describe 'Emulator types update' {
         }
     }
 
+    It 'checks a plain folder name with <Ending>' -ForEach @(
+        @{ Ending = 'no line break'; Suffix = ''; Plain = $true }
+        @{ Ending = 'a trailing LF'; Suffix = "`n"; Plain = $false }
+        @{ Ending = 'a trailing CR+LF'; Suffix = "`r`n"; Plain = $false }
+    ) {
+        (Test-TpmPlainFolderName ('Name' + $Suffix)) | Should -Be $Plain
+    }
+
     It 'a signed types file adds a new type, gives a type a folder, and says nothing on screen' {
         $data = ConvertTo-EtBytes (New-EtJson -Version 2)
         Set-EtNetwork -Data $data -Sig (New-EtSignature $data)
@@ -118,6 +126,9 @@ Describe 'Emulator types update' {
         @{ Problem = 'one byte changed after signing'; Kind = 'tamper'; Json = (New-EtJson) }
         @{ Problem = 'an unknown field'; Kind = 'signed'; Json = (New-EtJson -Rows '[{"Type":"TeknoBrandNew","Run":"calc.exe"}]') }
         @{ Problem = 'an unknown top-level field'; Kind = 'signed'; Json = (New-EtJson -Extra ',"Run":"calc.exe"') }
+        @{ Problem = 'a Type with a trailing LF'; Kind = 'signed'; Json = (New-EtJson -Rows '[{"Type":"TeknoBrandNew\n"}]') }
+        @{ Problem = 'a Type with a trailing CR+LF'; Kind = 'signed'; Json = (New-EtJson -Rows '[{"Type":"TeknoBrandNew\r\n"}]') }
+        @{ Problem = 'a SameAs type with a trailing LF'; Kind = 'signed'; Json = (New-EtJson -Rows '[{"Type":"TeknoBrandNew","SameAs":"cxbxr\n"}]') }
         @{ Problem = 'a folder with ..'; Kind = 'signed'; Json = (New-EtJson -Rows '[{"Type":"TeknoBrandNew","Folders":["..\\Evil"]}]') }
         @{ Problem = 'a folder with a backslash'; Kind = 'signed'; Json = (New-EtJson -Rows '[{"Type":"TeknoBrandNew","Folders":["a\\b"]}]') }
         @{ Problem = 'a folder that is a device name'; Kind = 'signed'; Json = (New-EtJson -Rows '[{"Type":"TeknoBrandNew","Folders":["NUL"]}]') }
