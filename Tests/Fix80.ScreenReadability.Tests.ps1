@@ -430,6 +430,10 @@ Describe 'FIX80 Create Support Package (audit item 14)' {
         $lines | Should -Contain '  3) Return to the main menu'
         (Get-F80Flat) | Should -Not -Match 'allowlisted|ambient|intake|beside this script|\bTPM\b'
         (Get-F80Flat) | Should -Match 'Press D to see how'
+        # Mutation: say TPM hides a user name -> a name that sits in a log as plain text is still in the ZIP and the player is told otherwise.
+        (Get-F80Flat) | Should -Match 'hides passwords and Windows user folder paths'
+        (Get-F80Flat) | Should -Not -Match 'user name'
+        (Get-F80Flat) | Should -Match 'Look through the ZIP before you share it in public'
     }
 
     It 'stays inside the console at <Width> columns, with no six lines in a row' -TestCases @(

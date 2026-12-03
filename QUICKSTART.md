@@ -254,8 +254,6 @@ Redirected, unattended, and certification runs use structured status events with
 
 ## Mode List
 
-![The TeknoParrot Manager main menu with 18 numbered choices](docs/images/13-tpm-main-menu.png)
-
 ![The Help screen that explains each menu number](docs/images/14-tpm-help.png)
 
 
@@ -286,8 +284,6 @@ This is the full menu. Type a number at `Enter 1-18:`.
 
 ## Create Support Package
 
-![The Create Support Package screen with three choices](docs/images/16-tpm-support-package.png)
-
 
 If you need help, make a support package. It is one ZIP file with safe logs and reports.
 
@@ -297,7 +293,7 @@ If you need help, make a support package. It is one ZIP file with safe logs and 
 
 2. Type **1** and press Enter.
 
-   Next: TeknoParrot Manager collects safe logs and reports, checks them for private information, and makes one ZIP.
+   Next: TeknoParrot Manager collects safe logs and reports, hides passwords and Windows user folder paths, and makes one ZIP. Look through the ZIP before you share it in public.
 
 3. Find the ZIP in `<TPRoot>\TeknoParrotManager\SupportPackages\`.
 
@@ -357,8 +353,6 @@ When AutoSync or Register only is done, the screen ends with `Registration run f
 ---
 
 ## Set Up Your Controls
-
-![Controls: the four choices, from setting up games with your layout to learning your arcade buttons](docs/images/19-tpm-propagate-controls.png)
 
 
 Choose **4) Controls** at the main menu. This sets up your games with your controller layout and checks which games have all their controls. This screen never registers or unpacks games.

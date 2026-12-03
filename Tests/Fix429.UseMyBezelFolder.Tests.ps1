@@ -202,6 +202,34 @@ Describe 'Use my bezel folder (issue 429)' {
         (Get-FileHash -LiteralPath $dest).Hash | Should -Be $original
     }
 
+    It 'keeps the saved original and shows where it is when the image in use was edited after TPM replaced the user''s bezel' {
+        # Mutation: forget the record of a game that was left alone -> the saved original is still on disk but nothing says where, and the game leaves the Undo list.
+        $dir = New-F429Game -Root $script:root -Code 'HOTD4' -Title 'The House of the Dead 4' -ReShade
+        $dest = Join-Path $dir 'reshade-shaders\Textures\bezel.png'
+        New-F429Png $dest 'users-own'
+        $original = (Get-FileHash -LiteralPath $dest).Hash
+        New-F429Png (Join-Path $script:root 'bezels\The House of the Dead 4.png') 'from-folder'
+        $plan = Get-F429Plan -Root $script:root -StateRoot $script:stateRoot
+        (Invoke-TpmBezelApply -Rows $plan.Rows -ReplaceUserBezels -StateRoot $script:stateRoot).Outcome | Should -Be 'SUCCEEDED'
+        $saved = [string](Read-TpmBezelState -StateRoot $script:stateRoot).Applied['HOTD4'].BackupPath
+        New-F429Png $dest 'edited-later'
+        $edited = (Get-FileHash -LiteralPath $dest).Hash
+        $undo = Invoke-TpmBezelUndo -StateRoot $script:stateRoot
+        $undo.LeftAlone | Should -Contain 'HOTD4'
+        $undo.SavedOriginals.Count | Should -Be 1
+        $undo.SavedOriginals[0].Path | Should -Be $saved
+        (Get-FileHash -LiteralPath $dest).Hash | Should -Be $edited
+        (Get-FileHash -LiteralPath $saved).Hash | Should -Be $original
+        (Read-TpmBezelState -StateRoot $script:stateRoot).Applied.ContainsKey('HOTD4') | Should -BeTrue
+
+        $script:said = New-Object System.Collections.Generic.List[string]
+        Mock Write-TpmText { $script:said.Add([string]$Text) }
+        Mock Read-TpmYesNo { 'Y' }
+        Invoke-TpmBezelUndoMenu -StateRoot $script:stateRoot
+        ($script:said -join ' ') | Should -BeLike ('*' + $saved + '*')
+        (Get-FileHash -LiteralPath $dest).Hash | Should -Be $edited
+    }
+
     It 'remembers a pick, including "no bezel for this game", so the game is not asked about again' {
         # Mutation: do not read the saved picks -> a game the user said "none" for gets a bezel anyway.
         $null = New-F429Game -Root $script:root -Code 'HOTD4' -Title 'The House of the Dead 4' -ReShade

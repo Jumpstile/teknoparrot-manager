@@ -3175,8 +3175,8 @@ That is the script path, length and SHA-256 captured at startup, PowerShell vers
 
 The package id, package manifest hash and source commit are reported only when a `TPM-PackageIdentity.json` sits beside the script.
 That file must be at most 64 KiB, with a `PackageId` of letters, digits, `.`, `_`, `-`, and a 40-character hex `SourceCommit`.
-TeknoParrot Manager's release packaging does not produce that file.
-So a normal release package reports those three fields as `unavailable`.
+TeknoParrot Manager's release packaging writes that file from the source commit the package was built from (the git HEAD of a clean source folder), plus the SHA-256 of the packaged script.
+A package that was not built that way reports those three fields as `unavailable`.
 The version label (for example `v1.0`) is never used as a package hash or a commit.
 
 ---

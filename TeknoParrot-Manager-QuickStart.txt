@@ -10,7 +10,6 @@
   GLOSSARY section near the top of TeknoParrot-Manager-README.txt.
 
   This guide is for v1.0 RC9.6.
-  Latest published release (RC9.5): https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.5
   All releases: https://github.com/Jumpstile/teknoparrot-manager/releases
 
   Test one game after every run. AutoSync backs up UserProfiles before
@@ -19,9 +18,13 @@
   Optional extra reading (this file is enough): docs\START-HERE.md and
   docs\TROUBLESHOOTING.md.
 
-  A picture of the main menu is at:
-  images\release\RC9-MainMenu.png
-  (The menu may look a little different in this build.)
+  The main menu is a numbered list. Type a number at "Enter 1-18:" and press
+  Enter. 1 AutoSync, 2 Register only, 3 LaunchBox integration, 4 Controls,
+  5 Crosshair setup, 6 ReShade setup, 7 dgVoodoo2 setup, 8 GPU fix setup,
+  9 Force feedback (FFB) setup, 10 BepInEx setup, 11 Region setup, 12 Postgres
+  setup, 13 Required game patches, 14 Library health check, 15 Restore
+  backup, 16 Check for Updates, 17 Create Support Package, 18 Exit.
+  (The numbers may differ in another build. Follow the menu names.)
 
 
   COMPLETE BEGINNER WALKTHROUGH (OFFLINE)

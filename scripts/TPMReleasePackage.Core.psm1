@@ -8,6 +8,8 @@ function Get-TPMReleasePackageFileMapV1 {
         'TeknoParrot-Manager.ps1','TeknoParrot-Manager.bat','TeknoParrot-Manager-CHANGELOG.txt','LICENSE'
     )
     foreach ($name in $rootFiles) { $map.Add([pscustomobject]@{ ZipPath = $name; SourcePath = $name }) }
+    # Written by the builder from the source commit; it has no source file.
+    $map.Add([pscustomobject]@{ ZipPath = 'TPM-PackageIdentity.json'; SourcePath = ''; Generated = $true })
     # The tester guide ships only in release candidate builds (label starts with RC), never in version 1.0.
     $candidateLabel = ''
     $mainScript = Join-Path $SourceRoot 'TeknoParrot-Manager.ps1'
@@ -51,7 +53,6 @@ function Get-TPMReleasePackageDocumentationFileMapV1 {
         [pscustomobject]@{ AssetType = 'Guide'; ZipPath = 'TeknoParrot-Manager-README.txt'; SourcePath = 'TeknoParrot-Manager-README.txt' }
         [pscustomobject]@{ AssetType = 'Guide'; ZipPath = 'docs/START-HERE.md'; SourcePath = 'docs/START-HERE.md' }
         [pscustomobject]@{ AssetType = 'Guide'; ZipPath = 'docs/TROUBLESHOOTING.md'; SourcePath = 'docs/TROUBLESHOOTING.md' }
-        [pscustomobject]@{ AssetType = 'Screenshot'; ZipPath = 'images/release/RC9-MainMenu.png'; SourcePath = 'images/release/RC9-MainMenu.png' }
         [pscustomobject]@{ AssetType = 'Screenshot'; ZipPath = 'docs/images/01-installer-window.png'; SourcePath = 'docs/images/01-installer-window.png' }
         [pscustomobject]@{ AssetType = 'Screenshot'; ZipPath = 'docs/images/02-installer-new-folder.png'; SourcePath = 'docs/images/02-installer-new-folder.png' }
         [pscustomobject]@{ AssetType = 'Screenshot'; ZipPath = 'docs/images/03-installer-core-selected.png'; SourcePath = 'docs/images/03-installer-core-selected.png' }
@@ -64,13 +65,10 @@ function Get-TPMReleasePackageDocumentationFileMapV1 {
         [pscustomobject]@{ AssetType = 'Screenshot'; ZipPath = 'docs/images/10-tpm-register-only-menu.png'; SourcePath = 'docs/images/10-tpm-register-only-menu.png' }
         [pscustomobject]@{ AssetType = 'Screenshot'; ZipPath = 'docs/images/11-tpm-action-required.png'; SourcePath = 'docs/images/11-tpm-action-required.png' }
         [pscustomobject]@{ AssetType = 'Screenshot'; ZipPath = 'docs/images/12-tpm-first-run-questions.png'; SourcePath = 'docs/images/12-tpm-first-run-questions.png' }
-        [pscustomobject]@{ AssetType = 'Screenshot'; ZipPath = 'docs/images/13-tpm-main-menu.png'; SourcePath = 'docs/images/13-tpm-main-menu.png' }
         [pscustomobject]@{ AssetType = 'Screenshot'; ZipPath = 'docs/images/14-tpm-help.png'; SourcePath = 'docs/images/14-tpm-help.png' }
         [pscustomobject]@{ AssetType = 'Screenshot'; ZipPath = 'docs/images/15-tpm-health-check.png'; SourcePath = 'docs/images/15-tpm-health-check.png' }
-        [pscustomobject]@{ AssetType = 'Screenshot'; ZipPath = 'docs/images/16-tpm-support-package.png'; SourcePath = 'docs/images/16-tpm-support-package.png' }
         [pscustomobject]@{ AssetType = 'Screenshot'; ZipPath = 'docs/images/17-tpm-required-patches.png'; SourcePath = 'docs/images/17-tpm-required-patches.png' }
         [pscustomobject]@{ AssetType = 'Screenshot'; ZipPath = 'docs/images/18-tpm-register-only.png'; SourcePath = 'docs/images/18-tpm-register-only.png' }
-        [pscustomobject]@{ AssetType = 'Screenshot'; ZipPath = 'docs/images/19-tpm-propagate-controls.png'; SourcePath = 'docs/images/19-tpm-propagate-controls.png' }
         [pscustomobject]@{ AssetType = 'Screenshot'; ZipPath = 'docs/images/20-tpm-crosshair-picker.png'; SourcePath = 'docs/images/20-tpm-crosshair-picker.png' }
         [pscustomobject]@{ AssetType = 'Screenshot'; ZipPath = 'docs/images/21-tpm-crosshair-apply.png'; SourcePath = 'docs/images/21-tpm-crosshair-apply.png' }
         [pscustomobject]@{ AssetType = 'Screenshot'; ZipPath = 'docs/images/22-tpm-reshade-setup.png'; SourcePath = 'docs/images/22-tpm-reshade-setup.png' }
@@ -185,6 +183,20 @@ function Get-TPMReleasePackagePathLeakPatternsV1 {
     return $patterns.ToArray()
 }
 
+# The commit the package is built from: git HEAD of the source folder, and only when nothing in it has changed since that commit.
+function Get-TPMReleasePackageSourceCommitV1 {
+    param([Parameter(Mandatory = $true)][string]$SourceRoot)
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'PACKAGE_SOURCE_COMMIT_UNKNOWN: git was not found, so the source commit cannot be read' }
+    $prefix = @(& git -C $SourceRoot rev-parse --show-prefix 2>$null)
+    if ($LASTEXITCODE -ne 0 -or @($prefix | Where-Object { $_ }).Count -gt 0) { throw 'PACKAGE_SOURCE_COMMIT_UNKNOWN: the source folder must be the top folder of a git checkout' }
+    $changed = @(& git -C $SourceRoot status --porcelain --untracked-files=all 2>$null)
+    if ($LASTEXITCODE -ne 0) { throw 'PACKAGE_SOURCE_COMMIT_UNKNOWN: git could not read the state of the source folder' }
+    if ($changed.Count -gt 0) { throw 'PACKAGE_SOURCE_TREE_DIRTY: the source folder has changes that are not committed; commit or remove them, then build again' }
+    $head = @(& git -C $SourceRoot rev-parse HEAD 2>$null)
+    if ($LASTEXITCODE -ne 0 -or $head.Count -ne 1 -or ([string]$head[0]) -cnotmatch '^[0-9a-f]{40}$') { throw 'PACKAGE_SOURCE_COMMIT_UNKNOWN: git did not return a commit SHA' }
+    return [string]$head[0]
+}
+
 function Test-TPMReleasePackageArchiveV1 {
 
     param(
@@ -256,6 +268,7 @@ function Test-TPMReleasePackageArchiveV1 {
         foreach ($item in $fileMap) {
             $zipName = [string]$item.ZipPath
             if (-not $entryMap.ContainsKey($zipName)) { throw "PACKAGE_ENTRY_MISSING: '$zipName'" }
+            if ($null -ne $item.PSObject.Properties['Generated']) { continue }   # written by the builder, checked below
             $sourcePath = Join-Path $sourceRootFull ($item.SourcePath.Replace('/', [System.IO.Path]::DirectorySeparatorChar))
             if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
                 if ($null -ne $item.PSObject.Properties['AssetType'] -and [string]$item.AssetType -ceq 'Screenshot') {
@@ -320,6 +333,22 @@ function Test-TPMReleasePackageArchiveV1 {
         if ($ExpectedDisplayVersion -notmatch '^v[\d.]+\s+(\S+)$') { throw 'PACKAGE_VERSION_INVALID: cannot derive release-candidate label' }
         if ($scriptContent -notmatch ('\$ReleaseCandidateLabel\s*=\s*"{0}"' -f [regex]::Escape($Matches[1]))) { throw 'PACKAGE_VERSION_INVALID: ReleaseCandidateLabel mismatch' }
         if ($scriptContent -notmatch 'Get-ManagerVersionLine' -or $scriptContent -match 'TeknoParrot Manager\s+v\$ScriptVersion RC1') { throw 'PACKAGE_VERSION_INVALID: stale or inconsistent product banner' }
+
+        # The identity file tells the shipped TPM which package and source commit it came from. It must match the script in this ZIP.
+        $identityText = ''
+        $identityStream = $entryMap['TPM-PackageIdentity.json'].Open()
+        try {
+            $identityReader = New-Object System.IO.StreamReader($identityStream)
+            try { $identityText = $identityReader.ReadToEnd() } finally { $identityReader.Dispose() }
+        } finally { $identityStream.Dispose() }
+        $identity = $null
+        try { $identity = $identityText | ConvertFrom-Json -ErrorAction Stop } catch { throw 'PACKAGE_IDENTITY_INVALID: TPM-PackageIdentity.json is not valid JSON' }
+        $identityField = { param($Name) if ($null -ne $identity -and $null -ne $identity.PSObject.Properties[$Name]) { [string]$identity.PSObject.Properties[$Name].Value } else { '' } }
+        $scriptStream = $scriptEntry.Open()
+        try { $packagedScriptHash = (Get-TPMReleasePackageEntrySha256V1 -Stream $scriptStream -MaximumLength ([long]$scriptEntry.Length)).Sha256 } finally { $scriptStream.Dispose() }
+        if ((& $identityField 'PackageId') -cnotmatch '^[A-Za-z0-9._-]{1,128}$') { throw 'PACKAGE_IDENTITY_INVALID: PackageId is missing or invalid' }
+        if ((& $identityField 'SourceCommit') -cnotmatch '^[0-9a-f]{40}$') { throw 'PACKAGE_IDENTITY_INVALID: SourceCommit must be a 40-character lowercase commit SHA' }
+        if ((& $identityField 'ScriptSha256') -cne $packagedScriptHash) { throw 'PACKAGE_IDENTITY_INVALID: ScriptSha256 does not match TeknoParrot-Manager.ps1 in this package' }
         return [pscustomobject]@{
             ZipPath = $resolvedZip
             EntryCount = $archive.Entries.Count
@@ -332,4 +361,4 @@ function Test-TPMReleasePackageArchiveV1 {
     } finally { $archive.Dispose() }
 }
 
-Export-ModuleMember -Function Get-TPMReleasePackageDocumentationFileMapV1, Get-TPMReleasePackageFileMapV1, Assert-TPMReleasePackageRequiredScreenshotSourceV1, Get-TPMReleasePackageDirectoryEntriesV1, Test-TPMReleasePackageArchiveV1
+Export-ModuleMember -Function Get-TPMReleasePackageDocumentationFileMapV1, Get-TPMReleasePackageFileMapV1, Get-TPMReleasePackageSourceCommitV1, Assert-TPMReleasePackageRequiredScreenshotSourceV1, Get-TPMReleasePackageDirectoryEntriesV1, Test-TPMReleasePackageArchiveV1

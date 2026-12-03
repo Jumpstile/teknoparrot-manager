@@ -203,11 +203,11 @@ Describe "Active release-facing documentation" -Tag 'ReleaseConsistency' {
     BeforeAll {
         $script:RepoRoot = Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")
         $script:ActiveReleaseDocs = @(
-            [pscustomobject]@{ RelativePath = 'README.md'; PrefixLines = 25; HasStatusParagraph = $false }
-            [pscustomobject]@{ RelativePath = 'QUICKSTART.md'; PrefixLines = 5; HasStatusParagraph = $false }
-            [pscustomobject]@{ RelativePath = 'TeknoParrot-Manager-README.txt'; PrefixLines = 24; HasStatusParagraph = $false }
-            [pscustomobject]@{ RelativePath = 'TeknoParrot-Manager-QuickStart.txt'; PrefixLines = 20; HasStatusParagraph = $false }
-            [pscustomobject]@{ RelativePath = 'docs\AUTO_UPDATE.md'; PrefixLines = 11; HasStatusParagraph = $true }
+            [pscustomobject]@{ RelativePath = 'README.md'; PrefixLines = 25; HasStatusParagraph = $false; Shipped = $false }
+            [pscustomobject]@{ RelativePath = 'QUICKSTART.md'; PrefixLines = 5; HasStatusParagraph = $false; Shipped = $false }
+            [pscustomobject]@{ RelativePath = 'TeknoParrot-Manager-README.txt'; PrefixLines = 24; HasStatusParagraph = $false; Shipped = $true }
+            [pscustomobject]@{ RelativePath = 'TeknoParrot-Manager-QuickStart.txt'; PrefixLines = 20; HasStatusParagraph = $false; Shipped = $true }
+            [pscustomobject]@{ RelativePath = 'docs\AUTO_UPDATE.md'; PrefixLines = 11; HasStatusParagraph = $true; Shipped = $false }
         )
     }
 
@@ -218,7 +218,8 @@ Describe "Active release-facing documentation" -Tag 'ReleaseConsistency' {
             $lines = [regex]::Split($content, '\r\n|\n')
             $active = ($lines | Select-Object -First $entry.PrefixLines) -join ([string][char]10)
 
-            $active | Should -Match 'v1\.0[- ]RC9\.5'
+            # A guide inside the release package names the version it is for and links all releases; it never says which release is the latest, because that is only true after publication.
+            if ($entry.Shipped) { $active | Should -Not -Match '(?i)latest published' } else { $active | Should -Match 'v1\.0[- ]RC9\.5' }
             if ($entry.HasStatusParagraph) {
                 $active | Should -Match 'v1\.0[- ]RC9\.3(?!\d)'
                 $active | Should -Match 'v1\.0[- ]RC9\.2(?!\d)'
@@ -235,7 +236,7 @@ Describe "Active release-facing documentation" -Tag 'ReleaseConsistency' {
             # Earlier releases cannot be the latest, and published releases cannot be upcoming.
             $active | Should -Not -Match '(?i)latest(?:(?!RC\d)[\s\S]){0,60}(?:published|download)(?:(?!RC\d)[\s\S]){0,80}v1\.0[- ]RC(?:8\.[34]|9\.[1-4](?!\d)|9(?!\.?\d))|RC(?:8\.[34]|9\.[1-4](?!\d)|9(?!\.?\d))\s+is\s+the\s+latest\s+published'
             $active | Should -Not -Match '(?i)RC9\.[45][^.\n]{0,60}\bnot\s+(?:been\s+)?published|RC9\.[45]\s+is\s+the\s+next\s+release|next\s+release\s+after\s+RC9\.[34](?!\d)'
-            $active | Should -Match 'releases/(?:tag|download)/v1\.0-RC9\.5'
+            if (-not $entry.Shipped) { $active | Should -Match 'releases/(?:tag|download)/v1\.0-RC9\.5' }
             $active | Should -Match 'github\.com/Jumpstile/teknoparrot-manager/releases(?![\w/-])'
             $active | Should -Not -Match '(?i)(download|use|install)\s+(?:the\s+)?(?:(?:current|latest)\s+)?(?:release\s+)?(?:v1\.0[- ]?)?RC[0-7]\b'
         }
@@ -325,7 +326,8 @@ Describe "Release-document consistency contract" -Tag 'ReleaseConsistency' {
                         [void]$findings.Add("$($document.Path): active text does not say that the guide is for $($Contract.CurrentVersionLabel).")
                     }
 
-                    if ($text -notmatch $Contract.LastPublishedUrlPattern) {
+                    # A guide inside the release package names its own version and links all releases; it does not point to another release as the latest.
+                    if ($text -notmatch $Contract.LastPublishedUrlPattern -and -not ($null -ne $document.PSObject.Properties['Shipped'] -and [bool]$document.Shipped)) {
                         [void]$findings.Add("$($document.Path): active text does not link the $($Contract.LastPublishedVersionLabel) release page.")
                     }
 
@@ -537,12 +539,12 @@ Register manually with the best-guess profile.
         foreach ($entry in @(
             [pscustomobject]@{ RelativePath = 'README.md' }
             [pscustomobject]@{ RelativePath = 'QUICKSTART.md' }
-            [pscustomobject]@{ RelativePath = 'TeknoParrot-Manager-README.txt' }
-            [pscustomobject]@{ RelativePath = 'TeknoParrot-Manager-QuickStart.txt' }
+            [pscustomobject]@{ RelativePath = 'TeknoParrot-Manager-README.txt'; Shipped = $true }
+            [pscustomobject]@{ RelativePath = 'TeknoParrot-Manager-QuickStart.txt'; Shipped = $true }
             [pscustomobject]@{ RelativePath = 'docs\AUTO_UPDATE.md' }
         )) {
             $content = Get-Content -LiteralPath (Join-Path $repoRoot $entry.RelativePath) -Raw
-            $documents += [pscustomobject]@{ Path = $entry.RelativePath; Scope = 'ActiveIdentity'; Text = $content }
+            $documents += [pscustomobject]@{ Path = $entry.RelativePath; Scope = 'ActiveIdentity'; Text = $content; Shipped = ($null -ne $entry.PSObject.Properties['Shipped']) }
         }
 
         foreach ($relativePath in @('docs\USER-GUIDE.md', 'QUICKSTART.md', 'TeknoParrot-Manager-README.txt', 'TeknoParrot-Manager-QuickStart.txt')) {

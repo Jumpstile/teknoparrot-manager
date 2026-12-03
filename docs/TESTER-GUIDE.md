@@ -2,7 +2,7 @@
 
 Updated Nov 28, 2026
 
-Latest published release: [v1.0 RC9.5](https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.5).
+All releases: [TeknoParrot Manager releases](https://github.com/Jumpstile/teknoparrot-manager/releases).
 
 Thank you for helping! You will try a program that sets up arcade games on a PC. We want to find out if every game starts and plays with no extra work.
 
@@ -38,7 +38,7 @@ Do the tests in order. After each test, write down one word: Worked, Failed, or 
 1. Open the new folder you made in Step 0.
 2. Double-click `TeknoParrot-Manager.bat` to start it. A black window opens. That is normal.
 3. Read each question. Answer with the key it asks for, then press Enter. If you are not sure, pick the first choice it shows.
-4. Wait until you see a numbered list of choices that ends with the line "Enter number and press Enter".
+4. Wait until you see the main menu: a numbered list of choices (1 AutoSync, 2 Register only, and so on up to 18 Exit), with the prompt `Enter 1-18:` under it. Do not type anything yet.
 5. You passed if you see that list and no red error words.
 
 ### Test 2: Add your games

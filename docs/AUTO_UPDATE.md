@@ -305,9 +305,9 @@ The main menu clears the screen when it redraws, so after the line you press Ent
 
 **If the new release is a multi-file package (RC8.1 and later):**
 
-The update installs the whole package. It backs up every file it replaces first, and puts every file back if anything goes wrong. If it cannot prove that every file is back, it says so, keeps its working folder (`tpm-update-staging-...`) and tells you to restore from the backup folder it names. If the drive is too full, it says so and installs nothing. When it is done, TPM starts the new version in the same window.
+The update installs the whole package. It backs up every file it replaces first, and puts every file back if anything goes wrong. If it cannot prove that every file is back, it says so, keeps its working folder (`tpm-update-staging-...`) and tells you to restore from the backup folder it names. If the drive is too full, it shows `Free up some space and try again.` in its message and installs nothing. When it is done, TPM starts the new version in the same window.
 
-Files from an older version that the new release no longer has are left where they are and listed in Details. Your own files are never deleted.
+Files from an older version that the new release no longer has are left where they are. The screen does not list them; the log does. Your own files are never deleted.
 
 The step list in "More detail" below describes the single-script path; "Multi-file release" describes the full package.
 

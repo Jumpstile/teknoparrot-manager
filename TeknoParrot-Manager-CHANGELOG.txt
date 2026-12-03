@@ -137,6 +137,22 @@
     and the ReShade, dgVoodoo2 and support package steps. The README now
     names the real PostgreSQL password choices, and the GPU fix retry
     hint names its menu entry (8).
+  - Changing one arcade key by hand: if saving fails, the keys you saved
+    before stay as they were.
+  - Bezels: if you changed a bezel file after TeknoParrot Manager replaced
+    yours, Undo leaves it alone, keeps that game in the Undo list and shows
+    where your saved original is.
+  - Check for Updates now says "Free up some space and try again." when
+    the drive is too full.
+  - Support package: a TeknoParrot or game log over 5 MB now keeps its
+    newest part instead of being left out. A log that still cannot be
+    included makes the package partial and is named. The first screen now
+    says what is hidden (passwords and Windows user folder paths) and asks
+    you to look through the ZIP before you share it in public.
+  - The release ZIP now carries TPM-PackageIdentity.json, so the support
+    package can name the package and the source commit.
+  - The main menu and Controls pictures in the guides were out of date and
+    are replaced by text until new ones are taken.
 
   v1.0 RC9.5 (changes since RC9.4)
   ----------------------------------------------------------------

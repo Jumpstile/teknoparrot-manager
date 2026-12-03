@@ -217,4 +217,35 @@ Describe 'Change a control by hand: arcade keys' {
         $script:Asked.Count | Should -Be 0
         Get-TpmCabinetKey -State (Read-TpmCabinetState -StateRoot $script:State) -Control 'P1Button1' | Should -Be ''
     }
+
+    It 'a save that fails before it replaces the file leaves the last good key alone' {
+        # Mutation: roll back from the .bak copy on every failure -> the key saved a moment ago (Q) is replaced by the older one (Z).
+        $state = Read-TpmCabinetState -StateRoot $script:State
+        Set-TpmCabinetKeys -State $state -Keys @{ P1Button1 = @{ Key = 'Z'; Source = 'PressedByPlayer' }; P1Button2 = @{ Key = 'X'; Source = 'PressedByPlayer' } }
+        Save-TpmCabinetState -State $state -StateRoot $script:State
+        (Set-TpmManualKey -Control 'P1Button1' -ReadKey { 'Q' } -StateRoot $script:State).Status | Should -Be 'Changed'
+        $cabinet = (Get-TpmControlStatePath -StateRoot $script:State).Cabinet
+        $before = Get-CbhBytes $cabinet
+        Mock Save-TpmCabinetState { throw 'one-time write failure' }
+        $r = Set-TpmManualKey -Control 'P1Button2' -ReadKey { 'R' } -StateRoot $script:State
+        $r.Status | Should -Be 'Failed'
+        $r.Reason | Should -Match 'could not be saved'
+        Get-CbhBytes $cabinet | Should -Be $before
+        $now = Read-TpmCabinetState -StateRoot $script:State
+        Get-TpmCabinetKey -State $now -Control 'P1Button1' | Should -Be 'Q'
+        Get-TpmCabinetKey -State $now -Control 'P1Button2' | Should -Be 'X'
+    }
+
+    It 'a failure after the new key was saved puts back the keys this change started from' {
+        $state = Read-TpmCabinetState -StateRoot $script:State
+        Set-TpmCabinetKeys -State $state -Keys @{ P1Button1 = @{ Key = 'Z'; Source = 'PressedByPlayer' }; P1Button2 = @{ Key = 'X'; Source = 'PressedByPlayer' } }
+        Save-TpmCabinetState -State $state -StateRoot $script:State
+        (Set-TpmManualKey -Control 'P1Button1' -ReadKey { 'Q' } -StateRoot $script:State).Status | Should -Be 'Changed'
+        Mock Set-TpmOwnControl { throw 'one-time list failure' }
+        $r = Set-TpmManualKey -Control 'P1Button2' -ReadKey { 'R' } -StateRoot $script:State
+        $r.Status | Should -Be 'Failed'
+        $now = Read-TpmCabinetState -StateRoot $script:State
+        Get-TpmCabinetKey -State $now -Control 'P1Button1' | Should -Be 'Q'
+        Get-TpmCabinetKey -State $now -Control 'P1Button2' | Should -Be 'X'
+    }
 }

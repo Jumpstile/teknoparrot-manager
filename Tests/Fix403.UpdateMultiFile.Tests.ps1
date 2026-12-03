@@ -263,12 +263,17 @@ Describe 'Check for Updates installs a multi-file release (FIX403)' {
         $script:f403ZipToServe = New-F403Zip -Path (Join-Path $TestDrive ('rel-' + [guid]::NewGuid().ToString('N') + '.zip')) -Entries (New-F403PackageEntries)
         $before = Get-F403Tree -App $program.App
         Mock Get-TpmCps3FreeBytes { return [int64]10 }
+        $script:f403Screen = New-Object System.Collections.Generic.List[string]
+        Mock Write-Host { [void]$script:f403Screen.Add([string]$Object) }
 
         $result = Invoke-ManagerUpdateInstall -ScriptPath $program.Script -Release (New-F403Release)
 
         $result.Outcome | Should -BeExactly 'FAILED_BEFORE_MUTATION'
         $result.ReasonCode | Should -BeExactly 'UPDATE_NOT_ENOUGH_DISK_SPACE'
         $result.Summary | Should -Match 'not enough free space'
+        # What the player sees on menu 16 must say what to do about a full drive, not the general "could not update" line.
+        (Complete-TpmManagerUpdate -Result $result -Caller Menu -ScriptPath $program.Script) | Should -BeNullOrEmpty
+        ($script:f403Screen -join ' ') | Should -Match 'Free up some space and try again\.'
         Get-F403Tree -App $program.App | Should -BeExactly $before
         Test-Path -LiteralPath (Join-Path $program.App 'UpdateBackups') | Should -BeFalse
     }

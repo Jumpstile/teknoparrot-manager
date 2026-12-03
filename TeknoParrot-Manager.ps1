@@ -3721,6 +3721,7 @@ function Copy-TpmSupportTextFile {
         [Parameter(Mandatory)][string]$DestinationName,
         [int64]$MaximumBytes = 5242880,
         [switch]$KeepNewest,
+        [System.Collections.Generic.List[string]]$PartialReasons = $null,
         [ValidateSet('Current','Ambient','Stale')][string]$EvidenceClass = 'Current'
     )
     if (-not (Test-Path -LiteralPath $SourcePath -PathType Leaf)) {
@@ -3753,6 +3754,7 @@ function Copy-TpmSupportTextFile {
         $content = Test-TpmSupportTextContent -Bytes $bytes
         if (-not $content.Safe) {
             Add-TpmSupportRecord -Records $Records -Source $SourceLabel -Status RejectedUnsafeContent -Detail ('Diagnostic content rejected: ' + $content.Reason) -EvidenceClass $EvidenceClass
+            if ($null -ne $PartialReasons) { [void]$PartialReasons.Add(('{0} was found but left out because it is not plain text.' -f $SourceLabel)) }
             return
         }
         $redacted = Redact-TpmSupportText -Text $content.Text
@@ -3772,6 +3774,8 @@ function Copy-TpmSupportTextFile {
     } catch {
         $status = if ($_.Exception.Message -match 'exceeded the safe size limit') { 'IntentionallyExcluded' } elseif ($_.Exception.Message -match 'identity|reparse|escaped|root') { 'RejectedUnsafeContent' } else { 'CollectionFailed' }
         Add-TpmSupportRecord -Records $Records -Source $SourceLabel -Status $status -Detail 'The allowlisted diagnostic could not be read or redacted safely.' -EvidenceClass $EvidenceClass
+        # A file that is there but not in the ZIP makes the package partial. A failed read is already counted as partial.
+        if ($null -ne $PartialReasons -and $status -ne 'CollectionFailed') { [void]$PartialReasons.Add(('{0} was found but left out because {1}.' -f $SourceLabel, $(if ($status -eq 'IntentionallyExcluded') { 'it is over the size limit' } else { 'it could not be read safely' }))) }
     }
 }
 function Get-TpmSupportProfileSnapshotText {
@@ -4692,10 +4696,10 @@ function New-TpmSupportPackage {
             $sourcePath = if (Test-Path -LiteralPath $preferredPath -PathType Leaf) { $preferredPath } else { Join-Path $ScriptRoot $name }
             $evidenceClass = 'Current'
             if (-not $isLogFile -and (Test-Path -LiteralPath $sourcePath -PathType Leaf) -and (Test-Path -LiteralPath $managerLogPath -PathType Leaf) -and ((Get-Item -LiteralPath $sourcePath).LastWriteTimeUtc -lt $runStartUtc) -and ((Get-Item -LiteralPath $sourcePath).LastWriteTimeUtc -lt (Get-Item -LiteralPath $managerLogPath).LastWriteTimeUtc)) { $evidenceClass = 'Stale' }
-            Copy-TpmSupportTextFile -Records $records -SourcePath $sourcePath -AllowedRoot $ScriptRoot -SourceLabel ('TPM:' + $name) -StageDirectory (Join-Path $stage 'diagnostics') -DestinationName (Get-TpmSupportDiagnosticName -Prefix ('tpm-{0:D2}-' -f $index) -Value (Get-TpmSupportSafeName $name)) -EvidenceClass $evidenceClass -KeepNewest:$isLogFile
+            Copy-TpmSupportTextFile -Records $records -SourcePath $sourcePath -AllowedRoot $ScriptRoot -SourceLabel ('TPM:' + $name) -StageDirectory (Join-Path $stage 'diagnostics') -DestinationName (Get-TpmSupportDiagnosticName -Prefix ('tpm-{0:D2}-' -f $index) -Value (Get-TpmSupportSafeName $name)) -EvidenceClass $evidenceClass -KeepNewest:$isLogFile -PartialReasons $partialReasons
         }
         $troubleshootingPath = Join-Path $ScriptRoot 'Reports\TeknoParrot-Manager-TeknoParrotUI-Troubleshooting.txt'
-        Copy-TpmSupportTextFile -Records $records -SourcePath $troubleshootingPath -AllowedRoot $ScriptRoot -SourceLabel 'TeknoParrotUI:Troubleshooting intake' -StageDirectory (Join-Path $stage 'diagnostics') -DestinationName 'tpui-troubleshooting.txt' -EvidenceClass Ambient
+        Copy-TpmSupportTextFile -Records $records -SourcePath $troubleshootingPath -AllowedRoot $ScriptRoot -SourceLabel 'TeknoParrotUI:Troubleshooting intake' -StageDirectory (Join-Path $stage 'diagnostics') -DestinationName 'tpui-troubleshooting.txt' -EvidenceClass Ambient -PartialReasons $partialReasons
         Complete-TpmWorkflowStep -Context $status -Summary 'TeknoParrot Manager diagnostics checked' -NextStep 'TeknoParrot diagnostics'
         Start-TpmWorkflowStep -Context $status -StepId 'tekno' -Activity 'Checking allowlisted TeknoParrot logs'
         if ([string]::IsNullOrWhiteSpace($TeknoParrotRoot)) {
@@ -4707,7 +4711,7 @@ function New-TpmSupportPackage {
             $index = 0
             foreach ($name in $tpNames) {
                 $index++
-                Copy-TpmSupportTextFile -Records $records -SourcePath (Join-Path $TeknoParrotRoot $name) -AllowedRoot $TeknoParrotRoot -SourceLabel ('TeknoParrot:' + $name) -StageDirectory (Join-Path $stage 'diagnostics') -DestinationName (Get-TpmSupportDiagnosticName -Prefix ('tekno-{0:D2}-' -f $index) -Value (Get-TpmSupportSafeName $name)) -EvidenceClass Ambient
+                Copy-TpmSupportTextFile -Records $records -SourcePath (Join-Path $TeknoParrotRoot $name) -AllowedRoot $TeknoParrotRoot -SourceLabel ('TeknoParrot:' + $name) -StageDirectory (Join-Path $stage 'diagnostics') -DestinationName (Get-TpmSupportDiagnosticName -Prefix ('tekno-{0:D2}-' -f $index) -Value (Get-TpmSupportSafeName $name)) -EvidenceClass Ambient -KeepNewest -PartialReasons $partialReasons
             }
             $tpLogNamePattern = '^(?:.+\.log|' + $knownLogNames + '|(?:TeknoParrot|ParrotPatcher)[A-Za-z0-9_. -]*Log[A-Za-z0-9_. -]*\.txt)$'
             foreach ($place in @(
@@ -4721,7 +4725,7 @@ function New-TpmSupportPackage {
                     $fromRoot = if ($place.Dir) { $place.Dir + '\' + $found } else { $found }
                     if ($tpNames -contains $fromRoot) { continue }
                     $index++
-                    Copy-TpmSupportTextFile -Records $records -SourcePath (Join-Path $TeknoParrotRoot $fromRoot) -AllowedRoot $TeknoParrotRoot -SourceLabel ('TeknoParrot:' + $fromRoot) -StageDirectory (Join-Path $stage 'diagnostics') -DestinationName (Get-TpmSupportDiagnosticName -Prefix ('tekno-{0:D2}-' -f $index) -Value (Get-TpmSupportSafeName $fromRoot)) -EvidenceClass Ambient
+                    Copy-TpmSupportTextFile -Records $records -SourcePath (Join-Path $TeknoParrotRoot $fromRoot) -AllowedRoot $TeknoParrotRoot -SourceLabel ('TeknoParrot:' + $fromRoot) -StageDirectory (Join-Path $stage 'diagnostics') -DestinationName (Get-TpmSupportDiagnosticName -Prefix ('tekno-{0:D2}-' -f $index) -Value (Get-TpmSupportSafeName $fromRoot)) -EvidenceClass Ambient -KeepNewest -PartialReasons $partialReasons
                 }
             }
         }
@@ -4830,7 +4834,7 @@ function New-TpmSupportPackage {
                         $rowReason = 'The redacted profile snapshot could not be written, so it is not in the package.'
                     }
                     foreach ($relative in @($fixedGameLogs + @(Get-TpmSupportLogCandidates -Root $gameRoot -NamePattern $knownGameLogPattern -MaxDepth 3 | Where-Object { $fixedGameLogs -notcontains $_ }))) {
-                        Copy-TpmSupportTextFile -Records $records -SourcePath (Join-Path $gameRoot $relative) -AllowedRoot $gameRoot -SourceLabel ($game.Source + ':' + $relative) -StageDirectory (Join-Path $stage 'diagnostics') -DestinationName ('game-' + $game.FileKey + '-' + (Get-TpmSupportSafeName $relative)) -EvidenceClass Ambient
+                        Copy-TpmSupportTextFile -Records $records -SourcePath (Join-Path $gameRoot $relative) -AllowedRoot $gameRoot -SourceLabel ($game.Source + ':' + $relative) -StageDirectory (Join-Path $stage 'diagnostics') -DestinationName ('game-' + $game.FileKey + '-' + (Get-TpmSupportSafeName $relative)) -EvidenceClass Ambient -KeepNewest -PartialReasons $partialReasons
                     }
                     Get-TpmSupportPluginInventory -GameRoot $gameRoot -GameCode $game.FileKey -GameSource $game.NameSource -Records $records -StageDirectory $stage
                 } catch {
@@ -5149,7 +5153,8 @@ function Invoke-TpmSupportPackageFollowUp {
 function Write-TpmSupportPackageIntro {
     Write-Host ''
     Write-TpmText -Text 'This makes one ZIP file that you can send to support.'
-    Write-TpmText -Text 'It has your logs and reports. It leaves out game files, and we hide passwords and your Windows user name.' -Color DarkCyan
+    Write-TpmText -Text 'It has your logs and reports. It leaves out game files and hides passwords and Windows user folder paths.' -Color DarkCyan -BlankBefore
+    Write-TpmText -Text 'Other private words, like a computer name, can stay in. Look through the ZIP before you share it in public.' -Color Yellow -BlankBefore
     Write-TpmText -Text 'Optional: if TeknoParrotUI is the problem, save its info file first. Press D to see how.' -Color DarkCyan -BlankBefore
     Write-Host ''
     Write-TpmText -Text '1) Create Support Package'
@@ -24756,11 +24761,18 @@ function Invoke-TpmBezelUndo {
     $undone = New-Object System.Collections.Generic.List[string]
     $leftAlone = New-Object System.Collections.Generic.List[string]
     $retryLater = New-Object System.Collections.Generic.List[string]
+    $savedOriginals = New-Object System.Collections.Generic.List[object]
     foreach ($id in @($state.Applied.Keys | Sort-Object)) {
         $record = $state.Applied[$id]
         $current = Get-TpmFileState -Path ([string]$record.Destination)
         if (-not $current.Exists -and -not $record.BackupPath) { [void]$undone.Add($id); continue }
-        if ($current.Exists -and $current.Sha256 -ine [string]$record.DeployedSha256) { [void]$leftAlone.Add($id); continue }
+        if ($current.Exists -and $record.BackupPath -and $current.Sha256 -ieq [string]$record.BackupSha256) { [void]$undone.Add($id); continue }   # the saved original is already back
+        if ($current.Exists -and $current.Sha256 -ine [string]$record.DeployedSha256) {
+            [void]$leftAlone.Add($id)
+            # The player's file stays as it is. A saved original is the only way back to the first bezel, so its record and path are kept.
+            if ($record.BackupPath) { [void]$retryLater.Add($id); [void]$savedOriginals.Add([pscustomobject]@{ Id = $id; Path = [string]$record.BackupPath }) }
+            continue
+        }
         $backup = if ($record.BackupPath) { Get-TpmFileState -Path ([string]$record.BackupPath) } else { $null }
         $restore = ($backup -and $backup.Exists -and $backup.Sha256 -ieq [string]$record.BackupSha256)
         if ($record.BackupPath -and -not $restore) { [void]$leftAlone.Add($id); [void]$retryLater.Add($id); continue }
@@ -24782,14 +24794,14 @@ function Invoke-TpmBezelUndo {
         # No file to put back (already gone, or changed by the user): only the records are cleared, except those kept for a retry.
         $outcome = 'SUCCEEDED'
         try { Write-TpmBezelState -State $newState -StateRoot $StateRoot } catch { Write-Log ('Bezels: the undo records could not be cleared: {0}' -f $_.Exception.Message); $outcome = 'FAILED_BEFORE_MUTATION' }
-        return [pscustomobject]@{ Outcome = $outcome; Undone = $undone.ToArray(); LeftAlone = $leftAlone.ToArray() }
+        return [pscustomobject]@{ Outcome = $outcome; Undone = $undone.ToArray(); LeftAlone = $leftAlone.ToArray(); SavedOriginals = $savedOriginals.ToArray() }
     }
     $commit = { Write-TpmBezelState -State $newState -StateRoot $StateRoot }
     $verify = { if ((Read-TpmBezelState -StateRoot $StateRoot).Applied.Count -ne $keptCount) { throw 'The bezel records were not cleared.' } }
     $batch = Invoke-TpmTransactionalFileBatch -WorkflowKey 'BezelSetup' -OperationKey 'Undo' -Operations $operations.ToArray() `
         -MetadataPaths @($paths.Path) -CommitAction $commit -PostCommitVerification $verify `
         -Summary 'The bezels were not undone.' -SuccessSummary 'The bezels were put back and checked.' -ReasonCode 'BEZEL_UNDO_FAILED'
-    return [pscustomobject]@{ Outcome = [string]$batch.Outcome; Undone = $undone.ToArray(); LeftAlone = $leftAlone.ToArray(); Batch = $batch }
+    return [pscustomobject]@{ Outcome = [string]$batch.Outcome; Undone = $undone.ToArray(); LeftAlone = $leftAlone.ToArray(); SavedOriginals = $savedOriginals.ToArray(); Batch = $batch }
 }
 
 function Write-TpmBezelPreview {
@@ -24859,7 +24871,8 @@ function Invoke-TpmBezelUndoMenu {
     Write-Log ('Bezels: undo outcome={0} undone={1} leftAlone={2}' -f $result.Outcome, ($result.Undone -join ','), ($result.LeftAlone -join ','))
     if ($result.Outcome -in @('SUCCEEDED', 'NO_OP')) {
         Write-TpmText -Text ('Done. {0} put back and checked.' -f (Format-TpmCountNoun -Count $result.Undone.Count -Singular 'bezel')) -Color Green
-        if ($result.LeftAlone.Count -gt 0) { Write-TpmText -Text ('{0} left alone, because its file is not the one TeknoParrot Manager copied or its saved original could not be found. A bezel whose saved original could not be found stays in the list, so you can try Undo again.' -f (Format-TpmGameCount -Count $result.LeftAlone.Count)) -Color Yellow }
+        if ($result.LeftAlone.Count -gt 0) { Write-TpmText -Text ('{0} left alone, because its file is not the one TeknoParrot Manager copied or its saved original could not be found. A bezel stays in the list when its saved original could not be found, or when you changed its file and a saved original exists, so you can try Undo again.' -f (Format-TpmGameCount -Count $result.LeftAlone.Count)) -Color Yellow }
+        foreach ($saved in @($result.SavedOriginals)) { Write-TpmText -Text ('{0}: you changed this bezel file, so it was not replaced. Your saved original is here: {1}' -f $saved.Id, $saved.Path) -Color Yellow -Indent 4 }
     } else {
         Write-TpmText -Text 'The undo did not finish. Your files were put back as they were. The log says why.' -Color Yellow
     }
@@ -38563,7 +38576,8 @@ function Complete-TpmManagerUpdate {
         UPDATE_ANOTHER_WINDOW_UPDATING = 'Another TeknoParrot Manager window is updating right now. Try again in a minute.'
     }
     $quiet = $logOnlyAtStartup.ContainsKey($reason)
-    $line = if ($quiet) { $logOnlyAtStartup[$reason] } else { $couldNotUpdate }
+    # A full drive has its own plain answer (what to do about it); the summary already says it.
+    $line = if ($quiet) { $logOnlyAtStartup[$reason] } elseif ($reason -eq 'UPDATE_NOT_ENOUGH_DISK_SPACE' -and -not [string]::IsNullOrWhiteSpace([string]$Result.Summary)) { [string]$Result.Summary } else { $couldNotUpdate }
     if ($Caller -eq 'Menu' -or -not $quiet) { Write-Host "  $line" -ForegroundColor Yellow }
     if ($Caller -eq 'Menu') { Write-Log 'CheckForUpdates: complete, no restart needed.' }
     elseif ($Result.Outcome -eq 'ROLLED_BACK_VERIFIED') { Write-Log "StartupUpdateCheck: update was not installed and the old manager file was restored and verified; reason=$reason" }
@@ -48351,6 +48365,10 @@ function Set-TpmManualKey {
         }
         if ($ConfirmSave -and (Read-TpmYesNo -Prompt ('  Save {0} for {1}? (Y/N)' -f $key, $Label) -Default 'N') -ne 'Y') { $result.Status = 'Cancelled'; return $result }
     }
+    # What the saved-keys file holds before this change. A failure puts back exactly this, and only when this change replaced the file.
+    $keysPath = (Get-TpmControlStatePath -StateRoot $StateRoot).Cabinet
+    $textBefore = $(if (Test-Path -LiteralPath $keysPath -PathType Leaf) { [System.IO.File]::ReadAllText($keysPath) } else { $null })
+    $fileBefore = Read-TpmControlStateFile -Path $keysPath
     try {
         if ($key -eq '') { Remove-TpmCabinetKey -State $cabinet -Control $Control } else { Set-TpmCabinetKeys -State $cabinet -Keys @{ $Control = @{ Key = $key; Source = 'PressedByHand' } } }
         Save-TpmCabinetState -State $cabinet -StateRoot $StateRoot
@@ -48360,7 +48378,13 @@ function Set-TpmManualKey {
         $result.Status = 'Changed'; $result.Key = $key
     } catch {
         $result.Reason = ('The key could not be saved. ' + $_.Exception.Message)
-        try { [void](Restore-TpmCabinetBackup -StateRoot $StateRoot) } catch { }
+        try {
+            $textNow = $(if (Test-Path -LiteralPath $keysPath -PathType Leaf) { [System.IO.File]::ReadAllText($keysPath) } else { $null })
+            if ($textNow -cne $textBefore) {
+                if ($fileBefore.Status -eq 'Ok') { Save-TpmControlStateFile -Path $keysPath -Data $fileBefore.Data }
+                elseif ($fileBefore.Status -eq 'Missing') { Remove-Item -LiteralPath $keysPath -Force -ErrorAction Stop }
+            }
+        } catch { $result.Reason += ' TeknoParrot Manager could not put your earlier saved keys back.' }
     }
     return $result
 }

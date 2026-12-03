@@ -21,7 +21,7 @@ Allow about 10 minutes once your downloads are ready.
 
 Installing TeknoParrot, updates, large games, and special controllers take longer.
 
-Latest published release: [v1.0 RC9.5](https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.5).
+This guide is for v1.0 RC9.6. All releases: [TeknoParrot Manager releases](https://github.com/Jumpstile/teknoparrot-manager/releases).
 
 You need:
 
@@ -668,8 +668,6 @@ A very narrow window truncates the line.
 
 ## Modes
 
-![The TeknoParrot Manager main menu with 18 numbered choices](images/13-tpm-main-menu.png)
-
 ![The Help screen that explains each menu number](images/14-tpm-help.png)
 
 
@@ -1216,8 +1214,6 @@ If you use the Eggman DAT ZIP, TeknoParrot Manager asks `Check for a newer Eggma
 ---
 
 ## Controls
-
-![The Controls menu: set up games with your controller layout, choose a layout, check your games, and learn your arcade buttons](images/19-tpm-propagate-controls.png)
 
 Controls are the buttons, sticks and wheels you set up for a game.
 
@@ -3566,8 +3562,8 @@ That is the script path, length and SHA-256 captured at startup, PowerShell vers
 
 The package id, package manifest hash and source commit are reported only when a `TPM-PackageIdentity.json` sits beside the script.
 That file must be at most 64 KiB, with a `PackageId` of letters, digits, `.`, `_`, `-`, and a 40-character hex `SourceCommit`.
-TeknoParrot Manager's release packaging does not produce that file.
-So a normal release package reports those three fields as `unavailable`.
+TeknoParrot Manager's release packaging writes that file from the source commit the package was built from (the git HEAD of a clean source folder), plus the SHA-256 of the packaged script.
+A package that was not built that way reports those three fields as `unavailable`.
 The version label (for example `v1.0`) is never used as a package hash or a commit.
 
 ---
@@ -3775,8 +3771,6 @@ See [Registration Evidence Ledger](#registration-evidence-ledger).
 ---
 
 ## Create Support Package
-
-![The Create Support Package screen with three choices](images/16-tpm-support-package.png)
 
 
 If something goes wrong, you can send the helpers a support package.

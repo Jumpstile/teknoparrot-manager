@@ -390,7 +390,7 @@ Stuck? See [Nothing found](TROUBLESHOOTING.md#1-nothing-is-found) or [Network dr
 
 ## 6. Register your first game
 
-![The TeknoParrot Manager main menu with 18 numbered choices](images/13-tpm-main-menu.png)
+The main menu is a numbered list. Type a number at `Enter 1-18:` and press Enter. The first choices are 1 AutoSync, 2 Register only, 3 LaunchBox integration and 4 Controls. At the end are 15 Restore backup, 16 Check for Updates, 17 Create Support Package and 18 Exit.
 
 
 [Registration](#registration) tells TeknoParrot where your game is. It adds the game's settings file and its executable path to TeknoParrot.
