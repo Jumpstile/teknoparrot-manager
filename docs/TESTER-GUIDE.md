@@ -8,7 +8,7 @@ Thank you for helping! You will try a program that sets up arcade games on a PC.
 
 Follow the steps in order. Take your time. If you get stuck, stop and send a screenshot to the person who gave you this guide. If something goes wrong, your backup lets us fix it.
 
-**What is new in RC9.6?** This guide tests RC9.6. It keeps everything new in RC9.5, RC9.4 and RC9.3: RC9.3 shows progress by size while a game unpacks, keeps each ZIP in its own folder, and lists the games that still need a database or controls. Tests 1 to 51 are the same as before, except Test 17 (the database choice for games like Golden Tee) and Test 43 (LaunchBox). **Tests 52 to 71 are new since RC8.4. If you only have a little time, do tests 52 to 71 first.**
+**What is new in RC9.6?** This guide tests RC9.6. It keeps everything new in RC9.5, RC9.4 and RC9.3: RC9.3 shows progress by size while a game unpacks, keeps each ZIP in its own folder, and lists the games that still need a database or controls. Tests 1 to 51 are the same as before, except Test 17 (the database choice for games like Golden Tee) and Test 43 (LaunchBox). **If you only have a little time, ask which of Tests 52 to 88 to do first.**
 
 Words you will see:
 
@@ -576,6 +576,146 @@ These tests try the new parts of RC9. Do them first if you are short on time.
 4. Type B to go back without removing anything. You passed if nothing changed.
 5. Only if you want to try the undo itself: do it again, type YES, then run Register only (menu 2). You passed if the screen then says the PlayStation 3 startup files are missing again and asks you once to install them. Run Test 64 again to put the firmware back.
 6. It failed if the screen removes anything before you type YES, if it removes anything other than the firmware folder TeknoParrot Manager made, or if it ends in an error.
+
+## More checks on the test PC: tests 72 to 88
+
+Use copies in a separate test folder for these checks. Do not point TPM at your main game, database, or LaunchBox folders. If you do not have what a test needs, mark it Not tried and say what was missing.
+
+For newly added games in your library, do **Test 70**. For real RPCS3 firmware, do **Test 64** with your own firmware package, start the game, and check undo in **Test 71**. For Play!, use the same missing-file check in Test 64 with a real Play! game: it should name the game's missing `.arcadedef` file. Put your own matching file back in the test copy, check that the warning is gone, then start the game. Test 71's undo is for the RPCS3 firmware TPM installed, not a Play! file you put back yourself. Report the two emulators separately. If either fails, use **Create a support package** (menu 17) and send the package, game name, missing-file message, and launch result. Include the undo result for RPCS3.
+
+### Test 72: Recover from a bad folder choice and finish a first run
+
+1. Use a fresh Windows test account, a fresh copy of TeknoParrot that has not run its own setup, a fresh TPM package, and copies of a few game ZIPs. Ask the person who reported a crash after typing R or B at the folder question for the original bad path, screen and key order. Use the same kind of bad path in your test folders. If you cannot get those details, do the next step but mark the original case Not tried.
+2. At the staging folder question, first try the copied TeknoParrot folder itself. It should be refused. If you have the reported key order, repeat it. In separate attempts at that same question, type R and check that TPM says why it cannot use R and asks again; type B and check that Browse opens. Close Browse without choosing. At the first AutoSync ZIP folder question, try B and close that Browse window too. TPM should ask again after each cancellation, never crash or save either letter as a folder, and accept a valid separate folder.
+3. Start over in clean test copies with someone who has never used TPM. Let them choose the TeknoParrot folder, take the staging recommendation with Enter, take the default folder names, and choose D for the Eggman list. TPM should explain that staging is where unpacked games go, and save the list without a Save window.
+4. Have them choose AutoSync (menu 1), find their ZIP folder, and skip the optional second ZIP folder with Enter. Let them follow the end-of-run directions, finish TeknoParrot's own setup, and play one game. The original ZIPs should still be in place. In a separate copy with a required emulator file missing, check that the result names the affected game and points to TeknoParrot's update or repair.
+5. If anything failed or the new player needed help, open **Create a support package** (menu 17). Send the package, a screenshot, the exact keys and screen messages, where the new player got stuck, and whether the original case was available. If TPM closed, reopen it first.
+
+### Test 73: Can a new player follow the setup handoff?
+
+1. Use a new player and a copy of TeknoParrot that has not run its own setup. Leave TeknoParrot closed. In TPM, finish a Register only run (menu 2) on a test game.
+2. At Action Required, let the new player read the note without help. Ask them what they must open, which game list to pick, and when to scan for games and set up controls. The note should appear once, give the right TeknoParrot path, and not say the scan or controls are done.
+3. Answer N to "Open TeknoParrot now?" Nothing should open. With TeknoParrot still closed, check that TPM did not change `ParrotData.xml` (or create it if it was missing). Run again and answer Y. Only TeknoParrot should open.
+4. Let the player finish TeknoParrot's setup using the note. Run Register only again. The note should be gone. Ask which words helped, which were confusing, and whether a one-sentence note would have been enough.
+5. If the note was unclear or anything failed, open **Create a support package** (menu 17). Send the package, the note and the player's answers, and the result of N, Y, and the run after setup.
+
+### Test 74: Read every screen at different sizes
+
+1. Use a test library that lets you open all the menus. In Windows Settings, open System > Display. Test at 100%, 125%, 150%, and 200% Scale, where available. Write down the screen resolution and original scale so you can put it back.
+2. At each scale, go through first run, the main menu, and every numbered menu (1 to 18), Help and View Log. Open each screen you can reach: choices, progress, previews, results, Details, errors and undo. Use test copies for work that writes files. Write down any screen you could not reach.
+3. At each screen, check a normal window, a maximized window, a narrow window and a short window. Drag it smaller and larger while it is open. Words should wrap, scroll or page without hiding a choice, prompt or button. A one-letter prompt should have its choices just above it and the cursor on the prompt line. Start typing a choice, resize, then finish it where the screen lets you type. Your text should stay.
+4. In ReShade (menu 6), open the look picker and preview. Check that group headings cannot be picked, numbers still pick the right look, and each look has its description. Change a look in the window and then by number; both views should agree. Drag the slider and move it with the arrow keys. Resize and reopen the preview: the look, slider and view should stay set, text and buttons should fit, and the picture should keep its shape. Choose U: it should use the last look you picked, still ask before installing, and close the preview without blocking the terminal.
+5. Open the crosshair preview (menu 5) and check its pictures, buttons and close behavior too. Put Windows scale back when done.
+6. If anything failed, open **Create a support package** (menu 17). Send the package, a screenshot, the screen name, scale, resolution, and the window size or resize step that caused it.
+
+### Test 75: Try the reviewed game settings on real games
+
+1. Use test copies of as many of these games as you have. In TeknoParrot, write down the original setting and one nearby setting you will not change. Start the game once before the fix and note what happens.
+2. Run Register only (menu 2) and check the result and Game Notes. Check the reviewed settings in TeknoParrot: D1GP Arcade, turn on the D3D wrapper; K.O. Drive (Prototype), Dongle Region changes from China to Japan; Winning Eleven 08, turn on the frame limit; Akuma, turn on Hide Cursor and the frame limit; Let's Go Jungle, Elevator Action Invasion and Primeval Hunt, turn on Hide Cursor. The exact game and old value must match for an automatic change. Follow any other Game Notes steps by hand and report them separately.
+3. Start each game again. Check the setting in play where you can (for example, fullscreen for D1GP Arcade and no mouse pointer for Primeval Hunt). The nearby setting should stay as it was. Also try a different edition or a copy with your own different setting: TPM must not force the reviewed setting on it.
+4. Use Restore backup (menu 15) and choose the copy from before applying the guide setting. Check that the old setting is back.
+5. If anything failed, open **Create a support package** (menu 17). Send the package and the exact game edition, settings before and after, launch result, and undo result for each game you tried.
+
+### Test 76: Start by double-clicking in Windows
+
+1. Use Windows with Windows Terminal selected as the default terminal. Close any open terminal. In File Explorer, open the unpacked test package and double-click `TeknoParrot-Manager.bat`. Do not start it from a terminal tab.
+2. Start AutoSync (menu 1) on a test ZIP so you can see the progress bar. Watch it at the starting size, then make the window narrower. It should fit on one row, clear when it finishes, and leave the next text in the right place.
+3. Open ReShade setup (menu 6) and get to the look picker. There should be no stray "ReShade setup: Starting" bar under the choices.
+4. If anything failed, open **Create a support package** (menu 17). Send the package, Windows and Windows Terminal versions, and a screenshot or short recording of the bad row. Say that you started by double-clicking.
+
+### Test 77: Check the package, Windows permission, and saved database password
+
+1. Use a disposable test PC or Windows test setup with a backed-up PostgreSQL test database, a game set to Existing PostgreSQL, and a known test password. Ask for the matching source ID, script check value, package file list, and any older package and examples the owner wants compared. Check the ZIP as in Step 0. Check the unpacked script the same way and compare with the script check value. Check that all listed files are present, including all 321 crosshair pictures. Record the results for each old package problem you can repeat. Mark missing comparisons Not tried.
+2. Do **Test 62** with this package. In the Windows permission window, choose No first. TPM should give a clear stop or retry message and not change game profiles or databases. Repeat and choose Yes. The same setup should continue and tell you whether it worked. If the owner supplied an older package for comparison, use a separate copy with the same starting setup and compare the explanation, when the window opens and the result. Record differences rather than assuming every old screen should look the same.
+3. With an old saved password that the test database rejects, choose F when TPM offers to let you type the database's current password. Enter the correct test password. Close TPM completely. Open the same package as the same Windows user and try setup again without retyping it. It should read the saved password, connect, and not ask again. In a separate copy with the old saved password, try F with a wrong one: TPM must not call it saved or working, or continue with database changes. Do not reset the database password or rebuild the database for this test.
+4. If anything failed, open **Create a support package** (menu 17). Send the package, source ID, what the package check found, the result of No and Yes, and whether the saved password worked after restart. Never send the password, a picture of it, or password files.
+
+### Test 78: Time one large ZIP
+
+1. Use a copy of the original roughly 6 GB GRID 2010 ZIP (Sega Europa-R) on the same kind of drive as the slow run, with enough free space for a fresh unpack. Use the same starting state as the old run if you know it; otherwise say you used an empty staging folder. Have a stopwatch ready.
+2. Run AutoSync (menu 1) for just that ZIP, once. Time from the first Checking or unpacking line to its finish. Write down when Checking starts and ends, how often it appears for that ZIP, and the total time. Checking should not keep starting over or make a separate repeated pass over the same ZIP. Compare with the old report of about 40 minutes; there is no fixed time limit for a different drive.
+3. If you see repeated checking, a failure, or a time close to the old one, open **Create a support package** (menu 17). Send the package, ZIP size, kind of drive, times, and exact progress lines you saw. Send the timing even if it worked.
+
+### Test 79: LaunchBox arcade names, metadata, rename, and undo
+
+1. Use a backed-up test copy of LaunchBox with games from several arcade systems, such as Sega Lindbergh and Namco System 357, and a platform name you typed yourself. Close LaunchBox and Big Box before running TPM. Write down the old names and "Scrape as" settings.
+2. At menu 3 (LaunchBox), preview adding missing games. Nothing should change until you say yes. After you approve it, open LaunchBox and compare the names and "Scrape as" settings against the platform choices in LaunchBox. Where no exact hardware name exists, check for a clear display name and the Arcade lookup where appropriate.
+3. In LaunchBox, right-click a few games under each tested platform and look for metadata and artwork. Check that a known game matches its actual edition and does not move to another platform.
+4. If TPM offers a platform rename, check that its preview gives every old and new name and why. Say no first and check that nothing changes. Repeat, say yes, and then use Restore backup (menu 15) to put the old names back. If there is no rename option, record rename and undo as Not tried; a working Arcade lookup is not a rename. Your hand-entered name must not change without approval.
+5. If anything failed or rename was not offered, open **Create a support package** (menu 17). Send the package, LaunchBox version, old and new names, scrape results, and whether preview, decline, apply, and undo were available and worked.
+
+### Test 80: See if your bezel fits in a real game
+
+1. Use test copies of games with ReShade set up, and a copy of your own folder of bezel pictures. Use one game that starts from its own program first. If you have more, try Direct3D 9, Direct3D 11, and OpenGL, a game that starts through a loader, and a game in fullscreen mode that takes over the whole screen.
+2. Open ReShade (menu 6), then B (Use my bezel folder). Pick your folder. Check the game, picture and destination in the preview. Cancel once and check that nothing was copied. Open the preview again, select the right picture and apply it to one game at a time.
+3. Start the game and press Home. In the ReShade window, turn on the effect that draws the overlay, if available. Check that the right picture shows without stretching, cutting off the game or covering its controls. Check wide and 4:3 or rotated screens if you have them. Note any screen mode or game where it does not show.
+4. Use the undo in the bezel menu. Any previous bezel you approved replacing should be back; a bezel you said to keep should never have changed.
+5. If anything failed, open **Create a support package** (menu 17). Send the package, game, graphics type, screen shape and mode, effect name, and a picture of the fit or the missing overlay.
+
+### Test 81: Try the 19 TeknoChi games
+
+1. Use a test copy of current TeknoParrot with the TeknoChi games you own, your own Chihiro startup files, the right controllers, and a LaunchBox test copy. Make a row for each game: Crazy Taxi High Roller; Ghost Squad; Sega Golf Club Network Pro Tour 2005; Sega Golf Club Version 2006: Next Tours; Gundam Battle Operating Simulator; Mahjong Fight Club 2, 3, and 3 Evolution; Ollie King; OutRun 2, OutRun 2 (Revision B), and OutRun 2 Special Tours; Quest of D, Quest of D: The Battle Kingdom, and Quest of D (Ver. 3.02); The House of the Dead III; Virtua Cop 3; Wangan Midnight Maximum Tune; and Wangan Midnight Maximum Tune 2.
+2. Run Register only (menu 2) or AutoSync (menu 1). Check that the results use full game names, check Chihiro startup files, and do not call a game ready if it cannot be used yet. Mark a missing game or a development-only game you cannot run Not tried for launch and controls; write down the reason.
+3. For each game you can run, open its guide in Controls (menu 4). Start the game from TeknoParrot. Try Coin, Start, and the actual play controls listed for that game, including the second player if supported. Record launch and controls separately.
+4. Use LaunchBox (menu 3) to add the games. In LaunchBox, check that each entry points to the matching TeknoChi profile, not another version or the old Chihiro entry. Launch each available game from there too.
+5. If anything failed, open **Create a support package** (menu 17). Send the package and the rows for all 19 games, with launch, controls, LaunchBox path and LaunchBox launch marked separately.
+
+### Test 82: Repair Silver Strike and check the Golden Tee database
+
+1. Use backed-up test copies of Silver Strike Bowling Live 3.02.07 and Golden Tee Live 2020, plus a test database. Set up the old Silver Strike path from the report in the test copy, with the actual game now on a different drive. If you have the reported Tekken 7 editions, keep 7 FR and Round 2 separate.
+2. Open Library health check (menu 14) and review the path repair. It should offer the correct moved Silver Strike file, not the old drive. It must not offer Round 2 as a replacement for 7 FR just because the file names match. Apply only a correct path and launch Silver Strike. Check that the game no longer tries the old path for `game.bin`.
+3. With Golden Tee set to Existing PostgreSQL, check it before `GameDB20` is available in the test database setup. TPM should say it needs a database or first start, not claim it is ready. Use the proper setup for your copy (menu 12 or the first start it tells you to try). Check again, then launch Golden Tee and start a round. Record whether `GameDB20` was missing, created on first start, or restored from your backup.
+4. If anything failed, open **Create a support package** (menu 17). Send the package, game and edition names, old and new paths with private parts removed, the database result, and where each launch stopped. Do not send the database or its password.
+
+### Test 83: Try AutoSync before registering the differently named golf folder
+
+1. Use a fresh test copy with no saved profile for Sega Golf Club Version 2006: Next Tours. Use the same game list and copies of the original ZIP `Sega Golf Club Version 2006 Next Tours (2.00 Rev A)(2005)[Sega Chihiro][TP].zip` and the unpacked folder `Sega Golf Club Next Tours 2006 (Rev A)[Sega Chihiro][TP]` containing `golf.xbe`. Put the existing folder in the test staging folder. Keep the two names different.
+2. Run AutoSync (menu 1) first. Record whether it finds the right existing folder and registers the right edition without making another folder. If it cannot confirm a match, it should stop with a reason and leave files and sync state alone. Do not rename anything to make it pass.
+3. If AutoSync refuses it, run Register only (menu 2) against the unchanged existing folder. Compare the results. If only Register only finds `golf.xbe`, the original difference still happens, even though AutoSync stopped safely.
+4. If results differ or either step fails, open **Create a support package** (menu 17). Send the package, both names, the game-list date, TeknoParrot version, and both results.
+
+### Test 84: Learn a real trackball and play a game
+
+1. Use a real trackball and a test copy of a working trackball game (for example Golden Tee) with a single trackball input. Have a mouse connected too if possible, so you can check that the right device is used.
+2. Choose Controls (menu 4), then 4 (My controls). Learn your arcade buttons. Open Show or print my cabinet controls and check that the saved keys are shown. In the learned-layout choice, check that you can review them before deciding whether to keep or change them.
+3. Use Learn my trackball. Roll left and right, then up and down, and pick the trackball from the devices Windows found. Decline the preview once: no game setting should change. Repeat, confirm for the test game, and check that play uses the trackball, not the mouse. Try both directions on both axes and check the buttons still work.
+4. If anything failed, open **Create a support package** (menu 17). Send the package, game, what the review and preview showed, and what each direction did in the game. Do not send device IDs.
+
+### Test 85: Repeat the original game load errors safely
+
+1. Ask the original tester for the November 27 game list they used, exact TeknoParrot version, the list of 40 duplicate games, a few exact XML errors with file and line, and the failed run's support package. Use a disposable copy with the same versions and game inputs. If exact inputs are missing, mark the original case Not tried. Do not run this against your main library.
+2. Before making changes, open the copied TeknoParrot and check that it opens without XML errors. Close it. Keep a verified backup of the copy's settings and profiles. Run AutoSync (menu 1) to unpack and register as in the original run. Record every duplicate and why it was skipped. Leave uncertain games alone.
+3. Open TeknoParrot again. It should load without XML errors. Open and start a few games. The duplicate rows should not have left broken entries.
+4. If errors appear, record two or three exact messages with the file and line, then open **Create a support package** (menu 17) before restoring. Use Restore backup (menu 15); compare restored profiles with the saved originals and check that TeknoParrot opens cleanly. Do not repeat the run if the restore cannot be verified.
+5. Send the new support package if anything failed, the earlier one if available, both versions, the game-list date, duplicate names, and the load and restore results.
+
+### Test 86: Find TeknoParrot on more than one drive
+
+1. Use a fresh TPM copy with no saved folder and at least two connected local drives. Have a test copy of TeknoParrot with `TeknoParrotUi.exe` on each drive, in a folder TPM searches (such as `Emulators\TeknoParrot`). Use different TeknoParrot versions if possible. Keep any deeper copy for the Browse check.
+2. Double-click the TPM start file. At the TeknoParrot folder question, check that the list shows both drives, folders and versions as numbered choices. Press R if offered to search again. Choose the second copy, not the first result, and check the selected path in the startup summary.
+3. Start over without saved choices and use B to browse to a valid copy that was too deep for the search. Cancel Browse once, then choose the folder. A folder without `TeknoParrotUi.exe` should not be accepted.
+4. If anything failed, open **Create a support package** (menu 17). Send the package, drives searched, expected and found folders with private parts removed, versions and the option that you picked.
+
+### Test 87: Try Appoooh and Robo Wres 2001 from ZIP files
+
+1. Use your own game ZIPs for Appoooh and Robo Wres 2001, the current game list, and two test copies of the same TeknoParrot build with both `TeknosArcade` game profiles. Leave the `TeknoAppoooh` folder in one copy and leave it out of the other. Do not change your main TeknoParrot folder.
+2. Put both ZIPs in your test Game ZIP folder and run AutoSync (menu 1) against the copy with `TeknoAppoooh`. Check the game-type details in Library health check (menu 14). Both games should be found and ready, not listed as needing a TeknoParrot update. Start both and record the launch results separately.
+3. Use the copy without `TeknoAppoooh` with the same ZIPs and the same TPM version. Check both games again. You should see the "TeknoParrot needs an update" line for this type, not a ready result. TPM should not make the missing emulator folder itself.
+4. If anything failed, open **Create a support package** (menu 17). Send the package, TeknoParrot version, ZIP names, the result for each folder state, and both launch results.
+
+### Test 88: Check a signed emulator types update
+
+1. Use a test copy of TPM with the same version for all runs and a test TeknoParrot with a new game type. Ask the owner for a ready-to-test signed update that maps the type to a folder with a different name from the type or platform. Use a fresh test account with no saved emulator types update. Do not use or ask for the signing key.
+2. With the folder present and before the signed update is available, open Library health check (menu 14) and note how it reports the new game. When the owner makes the signed update available, restart TPM and check again. It should now check the right folder without a TPM program update or an emulator-types message. In a test copy without the folder, it should no longer report the game ready.
+3. On that same TPM version, disconnect the test PC. Start TPM with the saved update. Check that it still reaches the menu and uses the saved mapping. Compare the time to a run that uses the same settings but has no saved update. There should be no new line or extra wait for the emulator types file itself. A separate message about not reaching the game rules is not an emulator types message.
+4. Close TPM and set `GameRulesUpdate` to `false` in the test copy of `TeknoParrot-Manager.config.json`. Start TPM and check again. It should ignore the saved update and go back to the check you saw before the update was available. Put the original config setting back when done.
+5. If anything failed, open **Create a support package** (menu 17). Send the package, type and folder names, update version, the on/off results, offline times, and any new line. Do not send keys or secrets.
+
+### Owner checks
+
+- Check the hosted Contributors list. Record who is shown and compare with the intended contributor list. If an unexpected name appears, check the published commit attribution and allow time for the display to refresh. Do not rewrite history to change the display.
+- When a publish is authorized, follow **For the project owner** in `docs/GAME-RULES-UPDATE.md`. Run **Game data publish** with both signed file pairs present. Check that validation uses the public key and that both unchanged pairs reach `game-data-live`. The workflow must not have the signing key or sign anything. Record the run result and the published versions.
+
 ## How to report a problem
 
 **Very important: the support report.** Every bug report needs a support report. Without it we often cannot find the cause. Make one every time something goes wrong. Never skip it.
