@@ -93,7 +93,7 @@ function Get-TpmCatalogDecisionIndex {
     }
     # The ROM-set loaders have no rows of their own: the decisions file says they are covered by the ROM family decisions, so registering is their handling.
     foreach ($loader in @($Decisions.Scope.ExcludedLoaders)) { if (-not $loaderDefault.ContainsKey([string]$loader)) { $loaderDefault[[string]$loader] = 'register-only' } }
-    # TeknoDOS, TeknoRender0 and TeknoTJC: decided as register-only in the decisions file (RegisterOnlyLoaders), not ROM-set loaders.
+    # Register-only loaders have no per-game decisions and no special setup.
     foreach ($loader in @($Decisions.Scope.RegisterOnlyLoaders)) { if ($loader -and -not $loaderDefault.ContainsKey([string]$loader)) { $loaderDefault[[string]$loader] = 'register-only' } }
     return [pscustomobject]@{ ByProfile = $byProfile; LoaderDefault = $loaderDefault }
 }

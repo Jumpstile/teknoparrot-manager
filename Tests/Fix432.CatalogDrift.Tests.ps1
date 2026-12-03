@@ -33,8 +33,7 @@ Describe 'Every TeknoParrot profile resolves to a decision' {
         }
         ($bad -join '; ') | Should -BeExactly ''
         # The new Golden Tee, IGS and IT Arcade Collection games (ElfLdr2) fit that loader's family default: nothing about them needs a person.
-        # The ROM-set loaders (TeknoCoJag, TeknoPsikyo, TeknoTZ, TeknoVP and the other new ones) and the register-only loaders (TeknoDOS, TeknoRender0, TeknoTJC)
-        # resolve to FamilyDefault, so nothing about them needs a person. The drift tool checks the real catalog itself; it is not pinned here.
+        # ROM-set loaders and register-only loaders resolve to FamilyDefault, so nothing about them needs a person.
         $newFacts = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\testdata\teknoparrot-new-profiles-facts.json')) | ConvertFrom-Json
         $elf = @($newFacts.Profiles | Where-Object { $_.EmulatorType -eq 'ElfLdr2' })
         $elf.Count | Should -Be 15
@@ -50,13 +49,16 @@ Describe 'Test-TpmCatalogDrift.ps1' {
         $profiles = Join-Path $folder 'GameProfiles'
         New-Item -ItemType Directory -Path $profiles -Force | Out-Null
         [System.IO.File]::WriteAllText((Join-Path $profiles 'BrandNewKnownFamily.xml'), '<GameProfile><EmulatorType>TeknoParrot</EmulatorType><ExecutableName>a.exe</ExecutableName><GameProfileRevision>3</GameProfileRevision></GameProfile>')
+        [System.IO.File]::WriteAllText((Join-Path $profiles 'appoooh_appoooh.xml'), '<GameProfile><EmulatorType>TeknosArcade</EmulatorType><ExecutableName>appoooh.zip</ExecutableName></GameProfile>')
         $report = Join-Path $TestDrive 'drift-report.md'
         $facts = Join-Path $TestDrive 'drift-facts.json'
         $null = & powershell -NoProfile -ExecutionPolicy Bypass -File $script:driftScript -ProfilesPath $folder -ReportPath $report -WriteFactsPath $facts
         $LASTEXITCODE | Should -Be 0
         (Get-Content -LiteralPath $report -Raw) | Should -Match 'Nothing needs a decision'
         (Get-Content -LiteralPath $report -Raw) | Should -Match 'TeknoParrot: BrandNewKnownFamily'
-        ([System.IO.File]::ReadAllText($facts) | ConvertFrom-Json).Profiles[0].GameProfileRevision | Should -Be '3'
+        (Get-Content -LiteralPath $report -Raw) | Should -Match 'TeknosArcade: appoooh_appoooh'
+        $knownFacts = ([System.IO.File]::ReadAllText($facts) | ConvertFrom-Json).Profiles | Where-Object { $_.Code -eq 'BrandNewKnownFamily' }
+        $knownFacts.GameProfileRevision | Should -Be '3'
 
         [System.IO.File]::WriteAllText((Join-Path $profiles 'BrandNewLoaderGame.xml'), '<GameProfile><EmulatorType>SomeLoaderFromTheFuture</EmulatorType><ExecutableName>b.exe</ExecutableName></GameProfile>')
         $null = & powershell -NoProfile -ExecutionPolicy Bypass -File $script:driftScript -ProfilesPath $folder -ReportPath $report

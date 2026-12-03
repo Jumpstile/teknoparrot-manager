@@ -44491,7 +44491,7 @@ $EmulatorBiosRequirements = @{
     'TeknoCobra'   = @{ EmulatorFolders = @('TeknoCobra') }
     'TeknoCoJag'   = @{ EmulatorFolders = @('TeknoCoJag') }
     'TeknoCPS'     = @{ EmulatorFolders = @('TeknoCPS') }
-    'TeknoDOS'     = @{ }    # new DOS and Virtuality games: no emulator folder has been seen; not checked until there is evidence
+    'TeknoDOS'     = @{ EmulatorFolders = @('TeknoDOS') }    # folder confirmed in TeknoParrot 1.0.0.2349
     'TeknoEagle'   = @{ EmulatorFolders = @('TeknoEagle') }
     'TeknoFL'      = @{ EmulatorFolders = @('TeknoFL') }
     'TeknoG3D'     = @{ EmulatorFolders = @('TeknoG3D') }
@@ -44512,7 +44512,7 @@ $EmulatorBiosRequirements = @{
     'TeknoParrot'  = @{ EmulatorFolders = @('TeknoParrot') }
     'TeknoPNet'    = @{ EmulatorFolders = @('TeknoPNet') }
     'TeknoPsikyo'  = @{ EmulatorFolders = @('TeknoPsikyo') }
-    'TeknoRender0' = @{ }
+    'TeknoRender0' = @{ EmulatorFolders = @('TeknoRender0') }    # folder confirmed in TeknoParrot 1.0.0.2349
     'TeknoS21'     = @{ EmulatorFolders = @('TeknoS21') }
     'TeknoS22'     = @{ EmulatorFolders = @('TeknoS22') }
     'TeknoS23'     = @{ EmulatorFolders = @('TeknoS23') }
@@ -44530,6 +44530,7 @@ $EmulatorBiosRequirements = @{
     # NewEmulator: a newer TeknoParrot module with its own folder. Game profiles for it but no folder means the player's TeknoParrot is out of date.
     'TeknoZR107'   = @{ EmulatorFolders = @('TeknoZR107'); NewEmulator = $true }
     'TeknoDrMicro' = @{ EmulatorFolders = @('TeknoDrMicro'); NewEmulator = $true }
+    'TeknosArcade' = @{ EmulatorFolders = @('TeknoAppoooh'); NewEmulator = $true }    # TeknoParrot calls the type TeknosArcade and its folder TeknoAppoooh.
 }
 
 # The table above, or an empty table when a caller (a test) has not defined it. A row with SameAs is replaced by a copy of the row it names.

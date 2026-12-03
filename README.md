@@ -52,7 +52,7 @@ These are the main things TeknoParrot Manager can do:
 
 **Check, protect and update**
 
-- **Library health check (menu 14).** Reports what is registered, broken or missing, without changing anything. It knows the TeknoDOS game type.
+- **Library health check (menu 14).** Reports what is registered, broken or missing, without changing anything.
 - **Restore backup (menu 15).** Puts profiles, LaunchBox library files or Postgres databases back from an earlier copy.
 - **Check for Updates (menu 16).** Downloads a new release, checks it, installs it by itself, starts the new version, and puts everything back if something goes wrong. Available from RC8.1.
 - **Create Support Package (menu 17).** Gathers safe logs and reports into one ZIP to attach to a bug report.
@@ -563,7 +563,7 @@ Health Check never installs, deploys, or rewrites anything until you pick one of
 
 **Game types, game files and saved files:** the check also looks at the type of each game. The names are under Details (`D`).
 
-- The `Game types` row says `OK`, or `Needs attention` for any of these: a game type that TeknoParrot Manager does not know (it cannot check the files of those games, but they may still run), a game that TeknoParrot lists as development only (`not available yet`, so it cannot be played yet), or a game whose emulator is not in your TeknoParrot folder (each game type has its own emulator folder there). TeknoParrot Manager knows the TeknoDOS game type, so it is not called unknown.
+- The `Game types` row says `OK`, or `Needs attention` for any of these: a game type that TeknoParrot Manager does not know (it cannot check the files of those games, but they may still run), a game that TeknoParrot lists as development only (`not available yet`, so it cannot be played yet), or a game whose emulator is not in your TeknoParrot folder. It checks the `TeknoDOS` and `TeknoRender0` folders. If you have Appoooh or Robo Wres 2001 profiles (type `TeknosArcade`) but no `TeknoAppoooh` folder, the check asks you to update TeknoParrot.
 - The `Game files` row says `Needs attention` when a game needs you to pick the game file by hand. Its profile names no game file and TeknoParrot has no setup file for it. Set the game file in TeknoParrotUI.
 - The `Saved files` row is a note. It tells you how many arcade games that use the TeknoS11 loader (System 10, System 11, System 12, Sony ZN, Konami 573, Taito G-NET and similar boards) have no saved setup files yet. See [OPTIONAL: Saved game files for TeknoS11 arcade games](#optional-saved-game-files-for-teknos11-arcade-games).
 

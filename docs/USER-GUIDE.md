@@ -925,7 +925,7 @@ Health Check never installs, deploys, or rewrites anything until you pick one of
 
 **Game types, game files and saved files:** the check also looks at the type of each game. The names are under Details (`D`).
 
-- The `Game types` row says `OK`, or `Needs attention` for any of these: a game type that TeknoParrot Manager does not know (it cannot check the files of those games, but they may still run), a game that TeknoParrot lists as development only (`not available yet`, so it cannot be played yet), or a game whose emulator is not in your TeknoParrot folder (each game type has its own emulator folder there).
+- The `Game types` row says `OK`, or `Needs attention` for any of these: a game type that TeknoParrot Manager does not know (it cannot check the files of those games, but they may still run), a game that TeknoParrot lists as development only (`not available yet`, so it cannot be played yet), or a game whose emulator is not in your TeknoParrot folder.
 - The `Game files` row says `Needs attention` when a game needs you to pick the game file by hand. Its profile names no game file and TeknoParrot has no setup file for it. Set the game file in TeknoParrotUI.
 - The `Saved files` row is a note. It tells you how many arcade games that use the TeknoS11 loader (System 10, System 11, System 12, Sony ZN, Konami 573, Taito G-NET and similar boards) have no saved setup files yet. See [OPTIONAL: Saved game files for TeknoS11 arcade games](#optional-saved-game-files-for-teknos11-arcade-games).
 
@@ -937,8 +937,8 @@ Health Check never installs, deploys, or rewrites anything until you pick one of
 
 - **Checked for startup files:** PCSX2x6 (two firmware files in `TeknoParrot\bios`); Sega Chihiro/CxbxR (four firmware files; TeknoChi games use the same list); RPCS3 (the firmware file `liblv2.sprx`, installed from the firmware package when it is in your archive); Play! (one small `.arcadedef` settings file for each game).
 - **Optional saved files, never reported as missing:** TeknoS11 games. They start without them. TeknoParrot Manager only offers to copy them from your own "[NVRAM] TeknoS11 preinstalled game files" set, and never replaces a file you already have.
-- **Only the emulator folder is checked (no startup file is known):** Dolphin, ElfLdr2, TeknoParrot and most of the other Tekno types, each looked for in its own folder. TeknoMacaw is looked for inside the TeknoParrot folder.
-- **Not checked at all (no folder or file is known yet):** Lindbergh (old, its games moved to ElfLdr2), SegaTools, TeknoDOS and TeknoRender0.
+- **Only the emulator folder is checked (no startup file is known):** Dolphin, ElfLdr2, TeknoParrot and most of the other Tekno types, including TeknoDOS and TeknoRender0. TeknoMacaw is looked for inside the TeknoParrot folder. If you have Appoooh or Robo Wres 2001 profiles (type `TeknosArcade`) but no `TeknoAppoooh` folder, the check asks you to update TeknoParrot.
+- **Not checked at all (no folder or file is known yet):** Lindbergh (old, its games moved to ElfLdr2) and SegaTools.
 - A game type that is not in the program's table is reported as unknown.
 
 Chihiro `backup_ram.bin` is not a required file. The emulator makes it by itself when it is missing, so TeknoParrot Manager does not check for it or report it. The four Chihiro firmware files stay as listed above.

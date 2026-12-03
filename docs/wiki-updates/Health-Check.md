@@ -37,10 +37,12 @@ One line per area. Each line starts with `OK`, `Needs attention`, `Not checked` 
 | [[BepInEx]] | Games whose profile says they need BepInEx but do not have it set up. |
 | [[Postgres Setup]] | Whether PostgreSQL is installed and running, whether games still need setup, and whether each game database is there and opens. A database that is not ready shows as `Problem - <game>`. A game that has no database yet but makes its own the first time it starts (`Profile ready`) is not a problem. A game set to Internal storage needs no database install. It is skipped and counted as `Game database: OK` with a note to start the game once so it makes its own database. |
 | Game startup files | Games whose emulator is missing files it needs to start. See below. |
-| Game types | Whether each game's type is one TeknoParrot Manager knows, whether TeknoParrot has released the game yet (a game still in development shows as `not available yet`), and whether the emulator for that type is in your TeknoParrot folder. Each type has its own emulator folder. Press `D` for the list. |
+| Game types | Whether each game's type is one TeknoParrot Manager knows, whether TeknoParrot has released the game yet (a game still in development shows as `not available yet`), and whether the emulator for that type is in your TeknoParrot folder. Press `D` for the list. |
 | Game files | Games that need you to pick the game file by hand, because their profile names no game file and TeknoParrot has no setup file for them. Press `D` for the list, then set the game file in TeknoParrotUI. |
 | Saved files | A note (not a problem) when some arcade games that use the TeknoS11 loader (System 10, System 11, System 12, Sony ZN, Konami 573, Taito G-NET and similar boards) have no saved setup files yet. If you have the saved-files set for these games, the main run can copy it. See [[Game Startup Files]]. |
 | Game support | Whether games need you: a game file is missing, a second game file (for example a CHD, a disk-image file) is not chosen, or PostgreSQL settings are missing. Press `D` for counts per emulator. The setup steps come from the saved copy of the Game Notes page; this check never goes online. |
+
+If you have Appoooh or Robo Wres 2001 profiles (type `TeknosArcade`) but no `TeknoAppoooh` folder, the check asks you to update TeknoParrot. It also looks for the `TeknoDOS` and `TeknoRender0` folders when you have games that use them.
 
 The last lines give the verdict: `Everything looks fine.` or `Some things need attention.` If a check could not finish, you see `Some checks could not finish, so this is not an all-clear.` A game in a very long folder path counts as not fully checked.
 
