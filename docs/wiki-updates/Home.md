@@ -2,7 +2,7 @@
 
 ![TeknoParrot Manager](banner.png)
 
-TeknoParrot Manager sets up your extracted TeknoParrot games for you. It registers them, sets up their controls from your controller layout, and keeps your library tidy. It backs up your game settings before it changes them, with one exception (see Staying safe below). Every game profile in your TeknoParrot is supported, including the ten extra emulator types (Tekno3DO, TeknoCoJag, TeknoEagle, TeknoFL, TeknoG3D, TeknoGRE, TeknoPNet, TeknoPsikyo, TeknoTZ and TeknoVP). Checked with TeknoParrot 1.0.0.2343 (2,594 profiles).
+TeknoParrot Manager sets up your extracted TeknoParrot games for you. It registers them, sets up their controls from your controller layout, and keeps your library tidy. It backs up your game settings before it changes them, with one exception (see Staying safe below). Every game profile in your TeknoParrot is supported, including the ten extra emulator types (Tekno3DO, TeknoCoJag, TeknoEagle, TeknoFL, TeknoG3D, TeknoGRE, TeknoPNet, TeknoPsikyo, TeknoTZ and TeknoVP). Checked with TeknoParrot 1.0.0.2349 (2,599 profiles).
 
 It is made for beginners and is also useful if you already know TeknoParrot. It hides complexity, not detail: repeatable bulk steps save manual work, and Details and the log show what was done.
 

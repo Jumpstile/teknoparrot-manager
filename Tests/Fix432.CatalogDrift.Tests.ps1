@@ -18,9 +18,12 @@ Describe 'Every TeknoParrot profile resolves to a decision' {
     It 'gives every code of the pinned catalog, the real registration fixture and the new-profile facts a decision with no error' {
         $codes = New-Object System.Collections.Generic.List[object]
         $manifest = [System.IO.File]::ReadAllText($script:driftManifestPath) | ConvertFrom-Json
-        foreach ($file in $manifest.Files) { if ($file.Root -eq 'GameProfiles') { [void]$codes.Add(@{ Code = [string]$file.ProfileCode; Emulator = '' }) } }
-        foreach ($path in @('real-game-registration-fixture.json', 'teknoparrot-new-profiles-facts.json')) {
-            $facts = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot ('..\testdata\' + $path))) | ConvertFrom-Json
+        $pinnedProfiles = @($manifest.Files | Where-Object Root -eq 'GameProfiles')
+        $currentFacts = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\testdata\teknoparrot-new-profiles-facts.json')) | ConvertFrom-Json
+        ($currentFacts.Profiles.Code | Sort-Object) | Should -BeExactly ($pinnedProfiles.ProfileCode | Sort-Object)
+        foreach ($file in $pinnedProfiles) { [void]$codes.Add(@{ Code = [string]$file.ProfileCode; Emulator = '' }) }
+        $registrationFacts = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\testdata\real-game-registration-fixture.json')) | ConvertFrom-Json
+        foreach ($facts in @($registrationFacts, $currentFacts)) {
             foreach ($profile in $facts.Profiles) { [void]$codes.Add(@{ Code = [string]$profile.Code; Emulator = [string]$profile.EmulatorType }) }
         }
         $codes.Count | Should -BeGreaterThan 1000
@@ -34,7 +37,7 @@ Describe 'Every TeknoParrot profile resolves to a decision' {
         ($bad -join '; ') | Should -BeExactly ''
         # The new Golden Tee, IGS and IT Arcade Collection games (ElfLdr2) fit that loader's family default: nothing about them needs a person.
         # ROM-set loaders and register-only loaders resolve to FamilyDefault, so nothing about them needs a person.
-        $newFacts = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\testdata\teknoparrot-new-profiles-facts.json')) | ConvertFrom-Json
+        $newFacts = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\testdata\teknoparrot-2337-new-profiles-facts.json')) | ConvertFrom-Json
         $elf = @($newFacts.Profiles | Where-Object { $_.EmulatorType -eq 'ElfLdr2' })
         $elf.Count | Should -Be 15
         foreach ($profile in $elf) { (Get-TpmCatalogDecision -Code $profile.Code -EmulatorType $profile.EmulatorType -Index $script:driftIndex).Source | Should -Not -Be 'GenericDefault' }
@@ -49,14 +52,14 @@ Describe 'Test-TpmCatalogDrift.ps1' {
         $profiles = Join-Path $folder 'GameProfiles'
         New-Item -ItemType Directory -Path $profiles -Force | Out-Null
         [System.IO.File]::WriteAllText((Join-Path $profiles 'BrandNewKnownFamily.xml'), '<GameProfile><EmulatorType>TeknoParrot</EmulatorType><ExecutableName>a.exe</ExecutableName><GameProfileRevision>3</GameProfileRevision></GameProfile>')
-        [System.IO.File]::WriteAllText((Join-Path $profiles 'appoooh_appoooh.xml'), '<GameProfile><EmulatorType>TeknosArcade</EmulatorType><ExecutableName>appoooh.zip</ExecutableName></GameProfile>')
+        [System.IO.File]::WriteAllText((Join-Path $profiles 'BrandNewTeknosArcadeGame.xml'), '<GameProfile><EmulatorType>TeknosArcade</EmulatorType><ExecutableName>appoooh.zip</ExecutableName></GameProfile>')
         $report = Join-Path $TestDrive 'drift-report.md'
         $facts = Join-Path $TestDrive 'drift-facts.json'
         $null = & powershell -NoProfile -ExecutionPolicy Bypass -File $script:driftScript -ProfilesPath $folder -ReportPath $report -WriteFactsPath $facts
         $LASTEXITCODE | Should -Be 0
         (Get-Content -LiteralPath $report -Raw) | Should -Match 'Nothing needs a decision'
         (Get-Content -LiteralPath $report -Raw) | Should -Match 'TeknoParrot: BrandNewKnownFamily'
-        (Get-Content -LiteralPath $report -Raw) | Should -Match 'TeknosArcade: appoooh_appoooh'
+        (Get-Content -LiteralPath $report -Raw) | Should -Match 'TeknosArcade: BrandNewTeknosArcadeGame'
         $knownFacts = ([System.IO.File]::ReadAllText($facts) | ConvertFrom-Json).Profiles | Where-Object { $_.Code -eq 'BrandNewKnownFamily' }
         $knownFacts.GameProfileRevision | Should -Be '3'
 

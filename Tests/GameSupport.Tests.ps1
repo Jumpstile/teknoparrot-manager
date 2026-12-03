@@ -152,7 +152,8 @@ Describe 'Coverage tool' {
     It 'keeps docs\GAME-SUPPORT.md naming the DAT game count and the profile count' {
         $text = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\docs\GAME-SUPPORT.md'))
         [int][regex]::Match($text, '(\d+) game entries').Groups[1].Value | Should -BeGreaterThan 0
-        [int][regex]::Match($text, '(\d+) profile files').Groups[1].Value | Should -BeGreaterThan 0
+        $pin = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\contracts\snapshots\CURRENT-SNAPSHOT-PIN.json')) | ConvertFrom-Json
+        [int][regex]::Match($text, '(\d+) profile files').Groups[1].Value | Should -Be $pin.CatalogCounts.GameProfiles
     }
 }
 
