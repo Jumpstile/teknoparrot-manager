@@ -190,7 +190,7 @@ function Test-TPMReleasePackageArchiveV1 {
     param(
         [Parameter(Mandatory = $true)][string]$ZipPath,
         [string]$SourceRoot = (Split-Path -Parent $PSScriptRoot),
-        [string]$ExpectedDisplayVersion = 'v1.0 RC9.5'
+        [string]$ExpectedDisplayVersion = 'v1.0 RC9.6'
     )
     Set-StrictMode -Version Latest
     $sourceRootFull = [System.IO.Path]::GetFullPath($SourceRoot)

@@ -12,7 +12,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$script:DisplayVersion = 'v1.0 RC9.5'
+$script:DisplayVersion = 'v1.0 RC9.6'
 
 function Get-ViewportInfo {
     $rawWindowWidth = $null

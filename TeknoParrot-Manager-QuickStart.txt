@@ -1,5 +1,5 @@
 ===============================================================================
-  TeknoParrot Manager  |  v1.0 RC9.5  --  QUICK START
+  TeknoParrot Manager  |  v1.0 RC9.6  --  QUICK START
   Author: Jumpstile
 ===============================================================================
 
@@ -9,7 +9,7 @@
   Unfamiliar term (GamePath, UserProfile, etc.)? See the
   GLOSSARY section near the top of TeknoParrot-Manager-README.txt.
 
-  This guide is for v1.0 RC9.5.
+  This guide is for v1.0 RC9.6.
   Latest published release (RC9.5): https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.5
   All releases: https://github.com/Jumpstile/teknoparrot-manager/releases
 

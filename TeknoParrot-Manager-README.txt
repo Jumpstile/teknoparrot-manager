@@ -1,5 +1,5 @@
 ===============================================================================
-  TeknoParrot Manager  |  v1.0 RC9.5
+  TeknoParrot Manager  |  v1.0 RC9.6
   Author: Jumpstile
 ===============================================================================
 
@@ -12,7 +12,7 @@
   up your game settings before it changes them, and Details and the log
   show what was done. See docs\ADVANCED-USERS.md.
 
-  This guide is for v1.0 RC9.5.
+  This guide is for v1.0 RC9.6.
   Latest published release (RC9.5): https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.5
   All releases: https://github.com/Jumpstile/teknoparrot-manager/releases
 
@@ -6651,7 +6651,7 @@
 
 
 ===============================================================================
-  This guide is for v1.0 RC9.5.
+  This guide is for v1.0 RC9.6.
   Test one game after every run. AutoSync backs up UserProfiles before
   extraction; preview mode skips the backup.
 ===============================================================================
