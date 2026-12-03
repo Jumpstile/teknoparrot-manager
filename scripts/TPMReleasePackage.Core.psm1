@@ -187,6 +187,8 @@ function Get-TPMReleasePackagePathLeakPatternsV1 {
 function Get-TPMReleasePackageSourceCommitV1 {
     param([Parameter(Mandatory = $true)][string]$SourceRoot)
     if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'PACKAGE_SOURCE_COMMIT_UNKNOWN: git was not found, so the source commit cannot be read' }
+    # Windows PowerShell 5.1 can stop on redirected native stderr before git's exit code is checked.
+    $ErrorActionPreference = 'Continue'
     $prefix = @(& git -C $SourceRoot rev-parse --show-prefix 2>$null)
     if ($LASTEXITCODE -ne 0 -or @($prefix | Where-Object { $_ }).Count -gt 0) { throw 'PACKAGE_SOURCE_COMMIT_UNKNOWN: the source folder must be the top folder of a git checkout' }
     $changed = @(& git -C $SourceRoot status --porcelain --untracked-files=all 2>$null)
