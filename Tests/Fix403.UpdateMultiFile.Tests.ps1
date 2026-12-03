@@ -413,7 +413,10 @@ Describe 'Check for Updates installs a multi-file release (FIX403)' {
         # Mutation: name the newest backup -> the rolled-back run's folder, which holds the current files, so "go back" would change nothing.
         $rolledBackRunFolders = @(Get-ChildItem -LiteralPath (Join-Path $program.App 'UpdateBackups') -Directory | Where-Object { $_.FullName -ne $cutOffBackup })
         $rolledBackRunFolders.Count | Should -BeGreaterThan 0
-        ($script:f403Notice -join "`n") | Should -Match ([regex]::Escape('Newest backup: ' + $cutOffBackup))
+        ($script:f403Notice -join "`n") | Should -Match ([regex]::Escape('Backup to copy back: ' + $cutOffBackup))
+        # Mutation: say "the newest" folder again while the Backup to copy back line names the oldest backup made after the cut-off -> the sentence and the named folder disagree.
+        ($script:f403Notice -join "`n") | Should -Match 'open the TeknoParrotManager_ folder named below'
+        ($script:f403Notice -join "`n") | Should -Not -Match 'open the newest'
         foreach ($other in $rolledBackRunFolders) { ($script:f403Notice -join "`n") | Should -Not -Match ([regex]::Escape($other.Name)) }
         Test-Path -LiteralPath (Join-Path $cutOff '.tpm-update-superseded') | Should -BeFalse
     }
@@ -522,7 +525,7 @@ Describe 'An update that was cut off is noticed at the next start (FIX403)' {
         $text | Should -Not -Match 'TeknoParrotManager_2026'
         $text | Should -Not -Match 'mix of old and new'
         $text | Should -Not -Match 'copy its files'
-        @($script:f403NoticeLog | Where-Object { $_ -like 'Interrupted update:*Newest backup: none' }).Count | Should -Be 1
+        @($script:f403NoticeLog | Where-Object { $_ -like 'Interrupted update:*Backup to copy back: none' }).Count | Should -Be 1
         Get-F403Text (Join-Path $staging 'part.txt') | Should -BeExactly 'kept'
     }
 

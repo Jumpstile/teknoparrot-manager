@@ -95,4 +95,10 @@ Describe 'An unexpected error ends in plain words (FIX406)' {
         $script:f406Source | Should -Match ('Then run ' + [regex]::Escape($script:f406GpuMenuText) + ' again from the main menu\.')
         $script:f406Source | Should -Match ('Run ' + [regex]::Escape($script:f406GpuMenuText) + ' again from the main menu if you want to retry\.')
     }
+
+    It 'the GPU fix cancel note points at the real menu entry, and the old name is gone from the product' {
+        # Mutation: point the player at "GPU Compatibility Fix" again -> a menu entry that does not exist (the real one is the GPU fix setup item).
+        $script:f406Source | Should -Match ('Run ' + [regex]::Escape($script:f406GpuMenuText) + ' from the main menu if still wanted\.')
+        $script:f406Source | Should -Not -Match 'GPU Compatibility Fix'
+    }
 }

@@ -415,9 +415,9 @@ Describe "Issue #217/#250 safe staging selection" {
         @{ Label = 'the supplementary ZIP source itself'; Candidate = 'C:\tpm-217-fixture\Supplementary'; TpRoot = 'C:\tpm-217-fixture\TP'; Main = 'C:\tpm-217-fixture\MainZips'; Supplementary = 'C:\tpm-217-fixture\Supplementary'; Program = 'C:\tpm-217-fixture\Scripts'; Expected = 'the supplementary ZIP source' }
         @{ Label = 'a child of the supplementary ZIP source'; Candidate = 'C:\tpm-217-fixture\Supplementary\Nested'; TpRoot = 'C:\tpm-217-fixture\TP'; Main = 'C:\tpm-217-fixture\MainZips'; Supplementary = 'C:\tpm-217-fixture\Supplementary'; Program = 'C:\tpm-217-fixture\Scripts'; Expected = 'the supplementary ZIP source' }
         @{ Label = 'a parent of the supplementary ZIP source'; Candidate = 'C:\tpm-217-fixture'; TpRoot = 'C:\tpm-217-other\TP'; Main = 'C:\tpm-217-other\MainZips'; Supplementary = 'C:\tpm-217-fixture\Supplementary'; Program = 'C:\tpm-217-other\Scripts'; Expected = 'the supplementary ZIP source' }
-        @{ Label = 'the TPM program folder itself'; Candidate = 'C:\tpm-217-fixture\Scripts'; TpRoot = 'C:\tpm-217-fixture\TP'; Main = 'C:\tpm-217-fixture\MainZips'; Supplementary = 'C:\tpm-217-fixture\Supplementary'; Program = 'C:\tpm-217-fixture\Scripts'; Expected = 'the TPM program/package folder' }
-        @{ Label = 'a child of the TPM program folder'; Candidate = 'C:\tpm-217-fixture\Scripts\Nested'; TpRoot = 'C:\tpm-217-fixture\TP'; Main = 'C:\tpm-217-fixture\MainZips'; Supplementary = 'C:\tpm-217-fixture\Supplementary'; Program = 'C:\tpm-217-fixture\Scripts'; Expected = 'the TPM program/package folder' }
-        @{ Label = 'a parent of the TPM program folder'; Candidate = 'C:\tpm-217-fixture'; TpRoot = 'C:\tpm-217-other\TP'; Main = 'C:\tpm-217-other\MainZips'; Supplementary = 'C:\tpm-217-other\Supplementary'; Program = 'C:\tpm-217-fixture\Scripts'; Expected = 'the TPM program/package folder' }
+        @{ Label = 'the TeknoParrot Manager program folder itself'; Candidate = 'C:\tpm-217-fixture\Scripts'; TpRoot = 'C:\tpm-217-fixture\TP'; Main = 'C:\tpm-217-fixture\MainZips'; Supplementary = 'C:\tpm-217-fixture\Supplementary'; Program = 'C:\tpm-217-fixture\Scripts'; Expected = 'the TeknoParrot Manager program/package folder' }
+        @{ Label = 'a child of the TeknoParrot Manager program folder'; Candidate = 'C:\tpm-217-fixture\Scripts\Nested'; TpRoot = 'C:\tpm-217-fixture\TP'; Main = 'C:\tpm-217-fixture\MainZips'; Supplementary = 'C:\tpm-217-fixture\Supplementary'; Program = 'C:\tpm-217-fixture\Scripts'; Expected = 'the TeknoParrot Manager program/package folder' }
+        @{ Label = 'a parent of the TeknoParrot Manager program folder'; Candidate = 'C:\tpm-217-fixture'; TpRoot = 'C:\tpm-217-other\TP'; Main = 'C:\tpm-217-other\MainZips'; Supplementary = 'C:\tpm-217-other\Supplementary'; Program = 'C:\tpm-217-fixture\Scripts'; Expected = 'the TeknoParrot Manager program/package folder' }
     ) {
         param($Label, $Candidate, $TpRoot, $Main, $Supplementary, $Program, $Expected)
         $result = Test-TpmStagingFolderCandidate -Candidate $Candidate -TeknoParrotRoot $TpRoot -ZipSource $Main -ZipSourceSupplementary $Supplementary -ProgramDirectory $Program
@@ -19669,7 +19669,8 @@ Describe 'TPM-owned layout and legacy migration' {
         $script:ProductionSource | Should -Match 'Write-Host \("  Updated: \{0\}" -f \$eggmanDatZip\)'
     }
     It 'uses product wording and full profile names in normal UI output' {
-        $script:ProductionSource | Should -Not -Match 'Write-Host[^\r\n]*\bTPM\b'
+        # Mutation: put "TPM" back into a Write-TpmText line, a Y/N prompt, a list heading or a main-menu description -> a hit. This once looked at Write-Host only, so the strings printed with Write-TpmText were never checked.
+        $script:ProductionSource | Should -Not -Match '(Write-Host|Write-TpmText|Read-TpmYesNo|Read-TpmNumberedListChoice|FullDesc|ShortDesc)[^\r\n]*\bTPM\b'
         $script:ProductionSource | Should -Match 'function Get-TpmGameDisplayLabel'
         $script:ProductionSource | Should -Match 'Get-TpmGameDisplayLabel -ProfilePath'
         $script:ProductionSource | Should -Match 'Write-TpmCompactExtractionProgress'

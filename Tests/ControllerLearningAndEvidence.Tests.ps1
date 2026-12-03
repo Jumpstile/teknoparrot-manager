@@ -571,7 +571,7 @@ Describe 'Key suggestions and light colors in a game guide' {
         $guide = Get-TpmGameControlGuide -Doc (Read-Xml (Join-Path $dir 'g2.xml')) -Title 'G2' -Cabinet $cabinet
         @($guide.Rows | Where-Object { $_.Cells[3] -eq 'P1ButtonUp' })[0].Cells[1] | Should -Be 'Key: Up arrow'
         @($guide.Rows | Where-Object { $_.Cells[3] -eq 'P1ButtonDown' })[0].Cells[1] | Should -Match 'not sure'
-        ($guide.Lines -join ' ') | Should -Match 'TPM can suggest a key for 1 of the 2 controls'
+        ($guide.Lines -join ' ') | Should -Match 'TeknoParrot Manager can suggest a key for 1 of the 2 controls'
         ($guide.Lines -join ' ') | Should -Match 'not sure what to suggest for: Menu Down'
     }
 
@@ -639,7 +639,7 @@ Describe 'Does the cabinet fit the game, and shared controls (issue #267)' {
         Set-TpmCabinetDevice -State $cabinet -Class 'Wheel' -Has $false
         Set-TpmCabinetDevice -State $cabinet -Class 'XboxStylePad' -Has $true
         $text = (Get-TpmCabinetFitLines -ProfileControls (Get-TpmLedProfileControls -Doc $racer) -Cabinet $cabinet) -join ' '
-        $text | Should -Match 'needs a steering wheel and pedals. You told TPM you do not have that'
+        $text | Should -Match 'needs a steering wheel and pedals. You told TeknoParrot Manager you do not have that'
         $text | Should -Match 'gamepad can steer'
         $shooter = New-FitProfile -Name 'shoot' -Buttons (New-FitButton 'P1Button1' 'Trigger') -Gun
         Set-TpmCabinetDevice -State $cabinet -Class 'LightGun' -Has $false

@@ -920,7 +920,7 @@ Describe 'Library health Controls line' {
         $row.Count | Should -Be 1
         $row[0].Text | Should -Match '^Note - 1 of 4 games have every required control the game lists set up \(not tested in a game\)'
         $row[0].Text | Should -Match '2 games have some or all missing'
-        $row[0].Text | Should -Match 'TPM cannot check 1 game'
+        $row[0].Text | Should -Match 'TeknoParrot Manager cannot check 1 game'
         $row[0].Text | Should -Not -Match '^OK'
     }
 
