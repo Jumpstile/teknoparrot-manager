@@ -16890,7 +16890,13 @@ Describe "ReShade trusted profile restore" {
         (Read-TpmReShadeOwnershipManifest -Path $ownership).Files.Count|Should -Be 5
         [IO.Directory]::CreateDirectory($stage)|Out-Null;[IO.File]::WriteAllText($effect,'effect-bytes')
         [IO.File]::WriteAllText($reshadeHeader,'reshade-header');[IO.File]::WriteAllText($uiHeader,'ui-header')
-        [IO.File]::WriteAllText($iniPath, "[OVERLAY]`r`nTutorialProgress=0`r`n", (New-Object Text.UTF8Encoding $false))
+        # Seed an older TPM install, not a player edit: the installed bytes and receipt agree.
+        $olderIni = [IO.File]::ReadAllText($iniPath) -replace '(?m)^TutorialProgress=4(?=\r?$)', 'TutorialProgress=0'
+        [IO.File]::WriteAllText($iniPath, $olderIni, (New-Object Text.UTF8Encoding $false))
+        $manifest = Read-TpmReShadeOwnershipManifest -Path $ownership
+        $iniEntry = $manifest.Files | Where-Object Kind -eq 'ReShadePreset'
+        $iniEntry.ExpectedSHA256 = $iniEntry.ActualSHA256 = (Get-FileHash -LiteralPath $iniPath -Algorithm SHA256).Hash
+        Save-TpmReShadeOwnershipManifest -Manifest $manifest -Path $ownership | Out-Null
         $updated=Install-TpmReShadeProfileDeployment -ProfileDefinition $profile -GamePath $game -Doc ([xml]'<GameProfile><EmulatorType>Default</EmulatorType></GameProfile>') -SourceDll $dll -CacheRoot (Join-Path $root 'cache') -OwnershipPath $ownership -CanonicalPreset
         $updated.Succeeded|Should -BeTrue -Because ($updated | ConvertTo-Json -Depth 5)
         (Get-Content -LiteralPath $iniPath -Raw)|Should -Match '(?ms)^\[OVERLAY\]\s*$.*?^TutorialProgress=4\s*$'
