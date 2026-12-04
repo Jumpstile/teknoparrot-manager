@@ -2,7 +2,7 @@
 
 # A TeknoParrot update adds games and changes many profiles (new fields such as HideCursor, an Outputs dropdown with VisibleWhen, higher
 # GameProfileRevision numbers). TeknoParrot Manager must handle all of it with no change of its own. These tests build a TeknoParrot folder in
-# TestDrive from the 70 real profiles of testdata\teknoparrot-new-profiles-facts.json (code, EmulatorType, ExecutableName and revision exactly as
+# TestDrive from the 70 real profiles of testdata\teknoparrot-2337-new-profiles-facts.json (code, EmulatorType, ExecutableName and revision exactly as
 # TeknoParrot 1.0.0.2337 wrote them; the profile settings are only a stand-in) with a matching game file for each, and run the real registration,
 # the real Game Notes builder and the real update check.
 # What this CANNOT prove: that a game starts, or how the real console paints the notice.
@@ -35,7 +35,7 @@ BeforeAll {
         return @(Get-ChildItem -LiteralPath $UserProfilesDir -Filter '*.xml' -File -ErrorAction SilentlyContinue)
     }
 
-    $script:fix431Facts = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\testdata\teknoparrot-new-profiles-facts.json') -Raw | ConvertFrom-Json
+    $script:fix431Facts = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\testdata\teknoparrot-2337-new-profiles-facts.json') -Raw | ConvertFrom-Json
     # Builds a TeknoParrot folder with one profile per real row (EmulatorType, ExecutableName and revision exactly as TeknoParrot wrote them) and a
     # games folder with one folder per profile code holding one file named by the profile. A name with several alternatives ("game|game.bin",
     # "hydro.chd;hydro_101b.chd") gets the alternative at $Alt, so both ways to name the file are run through the real registration.

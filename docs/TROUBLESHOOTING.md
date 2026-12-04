@@ -645,7 +645,7 @@ Fix:
 
 2. Choose all the games, or pick some, then type **Y** to confirm.
 
-   You will see: `Region set to <country> for <number> games.` A restore point of your game settings is saved first.
+   You will see: `Region set to <country> for <number> games.` A backup of your game settings is saved first. To undo it, choose **15) Restore backup**, then **1**, and pick the newest saved copy.
 
    Next: start the game to check.
 
@@ -669,7 +669,7 @@ Fix:
 
    Next: run **2) Register only** on the folder that works. Keep the old copy until you have checked that the games start from the replacement. Only then move or delete the old copy yourself.
 
-Expected result: the games are unpacked once, into the games folder you chose, and appear once in TeknoParrot.
+Expected result: each game appears once in TeknoParrot and has one working copy. In step 1, a missing game is unpacked into the games folder you chose. In step 2, nothing is unpacked: the copy that already works is registered.
 
 ## The health check names a game it cannot use yet
 
@@ -680,7 +680,7 @@ Cause: one of these.
 - `not available yet`: TeknoParrot lists the game as development only, so it cannot be played yet.
 - `the emulator ... is not in your TeknoParrot folder`: each game type has its own emulator folder, and that folder is missing.
 - `needs you to pick the game file by hand`: the game's profile names no game file, and TeknoParrot has no setup file for it, so TeknoParrot Manager cannot find the file.
-- a game type that TeknoParrot Manager does not know. Its games may still run.
+- `TeknoParrot needs an update for 1 game`: a game type that TeknoParrot Manager has no entry for is checked by an emulator folder named after the game's platform or after the game type. That folder is missing, so your TeknoParrot is probably older than the game.
 
 Fix:
 
@@ -692,7 +692,7 @@ Fix:
 
 2. For `not available yet`, wait until TeknoParrot releases the game. Nothing is wrong with your setup.
 
-3. For a missing emulator, update TeknoParrot so that game type's emulator folder is in your TeknoParrot folder. Then run the health check again.
+3. For a missing emulator, or `TeknoParrot needs an update`, update TeknoParrot so that game type's emulator folder is in your TeknoParrot folder. Then run the health check again.
 
 4. For a game file to pick by hand, open the game in TeknoParrotUI and set its game file there.
 
@@ -810,7 +810,7 @@ You do it yourself, on purpose, with the steps below, and you turn the safety ch
 7. Open Postgres setup again, choose **F** and type the new password.
 8. Check the safety check is back on. The `trust` line must be gone from `pg_hba.conf`. If it is still there, repeat step 6.
 
-Do step 6 straight away. While the `trust` line is there, any program on this PC can log in as `postgres`. If a step fails, still do step 6 first. The same steps, with more help, are in the User Guide under "Appendix: PostgreSQL password recovery".
+Do step 6 straight away. While the `trust` line is there, any program on this PC can log in as `postgres`. If a step fails after step 3, still do step 6 first. If you have no copy from step 2, delete the `trust` line you added in step 3 instead. The same steps, with more help, are in the User Guide under "Appendix: PostgreSQL password recovery".
 
 ## Still stuck, or the game will not launch?
 
@@ -823,6 +823,10 @@ Check these things first:
 - Startup files are present. Some games need them from your own collection: firmware for the arcade games that run on PlayStation 3 style hardware (RPCS3), four files for Chihiro games, or firmware for PCSX2x6 games. If one is missing, the Action Required list names the games that will not start and the next step. Put the matching file in your game collection and run TeknoParrot Manager again. It never downloads these files.
 - AutoSync said a game was not updated. It could not save the extra files in the old folder (saves, settings, ReShade files), or no Backups folder is set up. Nothing was changed for that game. Fix the Backups folder or free some space, then run AutoSync again.
 - Check for Updates cannot install in place (you run a build before RC8.1, such as RC8 or RC7). Install the newest release by hand once: download its ZIP from the Releases page and extract all of its files over your TeknoParrot Manager folder. RC8.1 and later can update themselves.
+- TeknoParrot Manager said `TeknoParrot Manager cannot update itself here because its folder is read-only`. TeknoParrot Manager is in a folder you cannot write to (for example under Program Files). Move the whole TeknoParrot Manager folder to a folder you can write to, then start it from there.
+- TeknoParrot Manager said `Another TeknoParrot Manager window is updating right now`. Wait a minute and try again, or close the other TeknoParrot Manager window.
+- TeknoParrot Manager said `TeknoParrot Manager could not update this time. Your current version is unchanged.` Nothing was changed, or every changed file was put back the way it was. Try again later. The log says why.
+- TeknoParrot Manager updated itself but the new version will not start. Your old files are in the `UpdateBackups` folder next to TeknoParrot Manager. Copy the files from the newest folder there back over the program folder (same folder names), then start TeknoParrot Manager again.
 
 Then read that game's official compatibility information and TeknoParrot Manager's Game Notes documentation. Do this before you try any game-specific fix.
 

@@ -1,5 +1,5 @@
 ===============================================================================
-  TeknoParrot Manager  |  v1.0 RC9.5  --  QUICK START
+  TeknoParrot Manager  |  v1.0 RC9.6  --  QUICK START
   Author: Jumpstile
 ===============================================================================
 
@@ -9,8 +9,7 @@
   Unfamiliar term (GamePath, UserProfile, etc.)? See the
   GLOSSARY section near the top of TeknoParrot-Manager-README.txt.
 
-  This guide is for v1.0 RC9.5.
-  Latest published release (RC9.5): https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.5
+  This guide is for v1.0 RC9.6.
   All releases: https://github.com/Jumpstile/teknoparrot-manager/releases
 
   Test one game after every run. AutoSync backs up UserProfiles before
@@ -19,9 +18,13 @@
   Optional extra reading (this file is enough): docs\START-HERE.md and
   docs\TROUBLESHOOTING.md.
 
-  A picture of the main menu is at:
-  images\release\RC9-MainMenu.png
-  (The menu may look a little different in this build.)
+  The main menu is a numbered list. Type a number at "Enter 1-18:" and press
+  Enter. 1 AutoSync, 2 Register only, 3 LaunchBox integration, 4 Controls,
+  5 Crosshair setup, 6 ReShade setup, 7 dgVoodoo2 setup, 8 GPU fix setup,
+  9 Force feedback (FFB) setup, 10 BepInEx setup, 11 Region setup, 12 Postgres
+  setup, 13 Required game patches, 14 Library health check, 15 Restore
+  backup, 16 Check for Updates, 17 Create Support Package, 18 Exit.
+  (The numbers may differ in another build. Follow the menu names.)
 
 
   COMPLETE BEGINNER WALKTHROUGH (OFFLINE)
@@ -690,8 +693,11 @@
   Keep the original game files and ZIPs. Never delete leftover marker files
   just to clear an error.
 
-  If a game's ZIP did not change, AutoSync leaves its folder alone, so your
-  saves and settings stay. If a changed ZIP replaces a folder, the extra or
+  The AutoSync game list does not show a game that already has a folder,
+  even if its ZIP changed, so your saves and settings stay. To replace one
+  game from its ZIP, open Restore backup and choose 5 (Rebuild one game
+  from its ZIP); the old folder is kept. Health Check repair can also
+  replace a folder from a changed ZIP. When it does, the extra or
   different files in the old folder (saves, settings, ReShade files) are
   first copied to TeknoParrotManager\Backups\AutoSyncReplaced. If they
   cannot be saved, or no Backups folder is set up, that game is not updated
@@ -844,9 +850,9 @@
      games with your controller layout (Xbox, PlayStation, Nintendo or arcade
      stick). Choice 2 chooses or changes your layout. Choice 3 checks which
      games have all their controls and changes nothing. Choice 4 is for
-     your own controls (learn your buttons, print a control guide, tell TPM a
-     game worked). Choice 5 changes one control of one game by hand. Press
-     Enter to take choice 3, the check.
+     your own controls (learn your buttons, print a control guide, tell
+     TeknoParrot Manager a game worked). Choice 5 changes one control of one
+     game by hand. Press Enter to take choice 3, the check.
 
      Next: choose 2 if you have not picked a controller layout yet, then
      choose 1.
@@ -2127,11 +2133,11 @@
      16) Check for Updates -- look for a newer release on GitHub and
                              install it (RC8.1 and later). It checks the
                              download, looks inside the ZIP, backs up
-                             every file it replaces and installs it. You
-                             start the program again yourself. Nothing
-                             changes without your Y. Builds before RC8.1
-                             (RC8, RC7): install the newest release by
-                             hand once from the Releases page.
+                             every file it replaces and installs it by
+                             itself, with nothing to answer. Then the new
+                             version starts in the same window. Builds
+                             before RC8.1 (RC8, RC7): install the newest
+                             release by hand once from the Releases page.
 
       17) Create Support Package
                           -- collect safe logs/reports into one ZIP to
@@ -2599,8 +2605,8 @@
   transaction. Review its result and backup.
 
   TeknoParrot Manager does not automatically remove ReShade files that it
-  did not install, or that have changed. Use the advanced troubleshooting
-  path for those files.
+  did not install, or that have changed. If you want them gone, remove
+  them by hand.
 
   Where to start:
 
@@ -2742,8 +2748,11 @@
   N skips. You will see "ReShade setup skipped. No ReShade files were
   installed or changed."
 
-  B cancels. You will see "ReShade setup canceled. No files were
-  changed."
+  B cancels. You will see "ReShade setup canceled. No game files were
+  changed." If setup downloaded a newer ReShade first (you chose Y or
+  pressed Enter at "ReShade update available"), you will see "ReShade
+  setup canceled. Your games were not changed. The newer ReShade stays
+  saved in TeknoParrot Manager's own folder." instead.
 
   L shows the full list again. R reopens the preview window. D shows
   details about the list, the DLL signature, and each look.
@@ -3321,12 +3330,13 @@
   supplies an asset digest, TeknoParrot Manager validates it and fails
   closed on mismatch.
 
-  TeknoParrot Manager does not automatically remove unowned or changed
-  dgVoodoo2 hooks; use the advanced troubleshooting path for those files.
+  TeknoParrot Manager does not remove dgVoodoo2 hook files it did not
+  install, or files that were changed. If you want them gone, remove them
+  by hand.
 
 
-  GPU COMPATIBILITY FIXES (OPTIONAL)
-  ------------------------------------
+  GPU FIX SETUP (OPTIONAL)
+  ------------------------
   Mode 8 applies compatibility settings for your graphics card (GPU) to
   your registered games. It covers AMD, NVIDIA, or Intel, when settings
   are available for your card.
@@ -3342,12 +3352,13 @@
        Enter cancels.
 
     2. Wait while it works. It backs up and checks the game setup files
-       before it changes any settings.
+       before it changes any settings. If no game needs a change, it makes
+       no backup.
        You will see: a result for each game.
        Next: read it. Each game is shown as changed, no change needed,
        skipped, or failed. It starts with a count line such as "You
-       selected 4 games: 3 changed, 1 skipped." and says where the backup
-       is.
+       selected 4 games: 3 changed, 1 skipped." If it made a backup of
+       your game settings, it also names the folder.
 
     3. Use the keys on the result screen.
        You will see: [D] Details, [O] Open support/log guidance,
@@ -3360,11 +3371,11 @@
   recovery steps on the screen. Keep the details and the support log. Do not
   run the fix again straight away.
 
-  Full details: TeknoParrot-Manager-README.txt -- GPU COMPATIBILITY FIXES
+  Full details: TeknoParrot-Manager-README.txt -- GPU FIX SETUP
   section.
 
-  MORE DETAIL: GPU COMPATIBILITY FIXES
-  -------------------------------------
+  MORE DETAIL: GPU FIX SETUP
+  --------------------------
 
   Before settings change, the game setup files (profile files) are backed
   up and verified. If TeknoParrot Manager cannot identify your GPU, choose
@@ -3686,7 +3697,7 @@
       [A] Add missing games (backed up).
       [G] Fill in game details and make playlists (backed up).
       [V] Group regions and versions of a game into one (backed up).
-      [S] Keep LaunchBox in step with TeknoParrot: removed, moved, renamed
+      [S] Keep LaunchBox in step with TeknoParrot: moved and renamed
           games (backed up).
       [L] Link games for art and details (backed up).
       [C] Fill in players and controllers for Big Box (backed up).
@@ -3706,15 +3717,17 @@
        plus "Light gun games" and "Driving games". A game that cannot
        start yet gets a "Needs setup" note and goes into a "Needs setup"
        playlist. Both go away when it is fixed. Your own playlists,
-       notes and details are never touched. Restore puts everything back.
+       notes and details are never touched. Restore puts the saved files
+       back and checks them. If it leaves a file in place, or cannot put
+       one back or check it, the result says PARTIAL.
     V  Groups the regions and versions of one game into one entry, after
        a backup. You pick the version. Only games that are certainly the
        same game are grouped. Restore puts them back.
     S  Keeps LaunchBox in step with TeknoParrot, after a preview and a
-       backup. Removed games are removed, moved games get the new
-       location, and old TPM names become the clean title. A missing
-       game file (an unplugged drive) never removes a game. Names you
-       typed are never renamed. Restore undoes it.
+       backup. Moved profiles get the new location and old TPM names
+       become the clean title. Entries without a profile are kept. Open
+       Details to see them, or use LaunchBox to remove an entry yourself.
+       Names you typed are never renamed. Restore undoes the changes.
     L  Links games for art and details, after a backup. It looks each
        game up in LaunchBox's own game list on your PC. It links a game by
        itself only when sure; otherwise you choose. You see every old

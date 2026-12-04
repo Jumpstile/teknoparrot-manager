@@ -18,7 +18,7 @@ BeforeAll {
     $tokens = $null; $parseErrors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:GrProduction, [ref]$tokens, [ref]$parseErrors)
     if ($parseErrors.Count -gt 0) { throw 'Game rules tests could not parse the production script.' }
-    $functionText = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and ($n.Name -like '*TpmGameRule*' -or $n.Name -eq 'Get-TpmVerifiedGameRules') }, $true) | ForEach-Object { $_.Extent.Text }) -join "`r`n`r`n"
+    $functionText = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and ($n.Name -like '*TpmGameRule*' -or $n.Name -in @('Get-TpmVerifiedGameRules', 'Test-TpmPlainFolderName')) }, $true) | ForEach-Object { $_.Extent.Text }) -join "`r`n`r`n"
     $file = Join-Path $TestDrive 'game-rules-functions.ps1'
     [System.IO.File]::WriteAllText($file, $functionText, (New-Object System.Text.UTF8Encoding $false))
     . $file
@@ -29,6 +29,9 @@ BeforeAll {
     $script:TpmGameRulesTimeoutSec = 15
     $script:TpmGameRulesBundledVersion = 1
     $script:TpmGameRulesOverlay = $null
+    $script:TpmGameRulesTypesMaxBytes = 65536
+    $script:TpmGameRulesTypesBundledVersion = 1
+    $script:TpmGameRulesTypesOverlay = $null
     $script:GrBase = 'https://raw.githubusercontent.com/Jumpstile/teknoparrot-manager/game-data-live/'
 
     # TEST KEY PAIR ONLY: generated here, never saved, never the owner's key.
@@ -116,7 +119,7 @@ Describe 'Game rules update' {
         $result.Version | Should -Be $Version
         $result.Details | Should -Be ''
         Should -Invoke Write-Host -Times 0 -Exactly
-        ($script:logLines -join "`n") | Should -Be 'GameRules: no game-rules update has been published.'
+        ($script:logLines -join "`n") | Should -Be "GameRules: no game-rules update has been published.`nGameRules: no emulator types update has been published."
         (Get-TpmGameRuleNote -Code 'Alpha') | Should -Be $Note
     }
 

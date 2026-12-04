@@ -52,7 +52,7 @@ Describe 'Third-party items in the Game Notes' {
         # Mutation: open the link -> Start-Process is called.
         Mock Start-Process {}
         $lines = @(Get-TpmThirdPartyNoteLines -Code 'FarCryParadiseLost' -UserProfilesDir $script:up -DefinitionPath $script:H351Checks)
-        ($lines -join ' ') | Should -Match 'TPM does not open it'
+        ($lines -join ' ') | Should -Match 'TeknoParrot Manager does not open it'
         Should -Invoke Start-Process -Times 0
         @(Get-TpmThirdPartyNoteLines -Code 'NoSuchGame' -UserProfilesDir $script:up -DefinitionPath $script:H351Checks).Count | Should -Be 0
     }

@@ -48,9 +48,9 @@ If the saved database password does not work, you are told. Choose `F` and type 
 - A game that has no starting database file (`pg_backup` folder) is `Profile ready` when TeknoParrot creates its database itself (Golden Tee Live 2018 and newer, Golden Tee PGA Tour). Start the game once. Any other game with none cannot get a database: it is left out and named, and every other game is still set up.
 - Two games that name the same database (Golden Tee Live 2006 and Orange County Choppers Pinball both use `GameDB06`) keep their saved progress in the same tables, so one database cannot hold both. The first game keeps the name. The other gets its own database, made from its own backup, and its profile is saved with the new name. The old database is not changed and nothing is deleted. If a game that shares the name has no starting file, setup stops before changing anything. [[Health Check]] names games that still share one database.
 - A backup that holds data that is not valid UTF8 (Golden Tee Live 2006 has some) is restored into a database that keeps every byte, so no table comes back empty.
-- If a check fails, setup puts everything back the way it was and tells you which game and why.
+- If a check fails, setup puts your data back and checks that it worked, and tells you which game and why. If it cannot show that your data is back, it says so (see "If setup stops" below).
 
-Before it changes anything, setup backs up your existing PostgreSQL databases. To get one back, use [[Restore Backup]], option 2 (PostgreSQL database backup).
+Setup backs up your existing PostgreSQL databases before it changes your game profiles. If an interrupted setup is resumed, a reinitialize step can run first. It saves and checks its own copy of the data it replaces. To get one back, use [[Restore Backup]], option 2 (PostgreSQL database backup).
 
 ---
 
@@ -79,7 +79,7 @@ You do it yourself, on purpose, with the steps below, and you turn the safety ch
 7. Open Postgres setup again, choose **F** and type the new password.
 8. Check the safety check is back on. The `trust` line must be gone from `pg_hba.conf`. If it is still there, repeat step 6.
 
-Do step 6 straight away. While the `trust` line is there, any program on this PC can log in as `postgres`. If a step fails, still do step 6 first.
+Do step 6 straight away. While the `trust` line is there, any program on this PC can log in as `postgres`. If a step fails after step 3, still do step 6 first. If you have no copy from step 2, delete the `trust` line you added in step 3 instead.
 
 If it does not work:
 

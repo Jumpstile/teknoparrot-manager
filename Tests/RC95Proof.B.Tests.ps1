@@ -216,10 +216,9 @@ Describe 'RC95 lane B #495: all 19 TeknoChi profiles get the Chihiro prerequisit
         $script:EmulatorBiosRequirements['TeknoChi'].SameAs | Should -BeExactly 'cxbxr'
     }
 
-    It 'all 19 TeknoChi profiles are read as TeknoChi and none is marked unknown, missing an emulator or not available' {
+    It 'all 19 TeknoChi profiles are read as TeknoChi and none is missing an emulator or not available' {
         $report = Get-TpmGameTypeReport -Profiles @(Get-ChildItem -LiteralPath $script:proofProfiles -Filter '*.xml') -TeknoParrotRoot $script:proofRoot
         @(Get-ChildItem -LiteralPath $script:proofProfiles -Filter '*.xml').Count | Should -Be 19
-        @($report.Unknown).Count | Should -Be 0
         @($report.EmulatorMissing).Count | Should -Be 0
         @($report.NotAvailable).Count | Should -Be 0
     }

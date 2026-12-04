@@ -65,7 +65,7 @@ Describe 'Detecting specialty controllers from device names Windows reports' {
     }
 }
 
-Describe 'Tell TPM what each device is' {
+Describe 'Tell TeknoParrot Manager what each device is' {
     BeforeEach {
         $script:State = Join-Path $TestDrive ('s-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
         $script:Screen = New-Object System.Collections.Generic.List[string]
@@ -102,7 +102,7 @@ Describe 'Tell TPM what each device is' {
         Set-FakeEvidence -Observations @([pscustomobject]@{ DeviceClass = 'WiiRemote'; Confidence = 'Low'; Basis = 'NameHint'; Count = 1 })
         'B' | ForEach-Object { $script:Answers.Enqueue($_) }
         Invoke-TpmDeviceKindScreen -StateRoot $script:State
-        ($script:Screen -join "`n") | Should -Match 'Wii remote: not told yet \(TPM may see one\)'
+        ($script:Screen -join "`n") | Should -Match 'Wii remote: not told yet \(TeknoParrot Manager may see one\)'
     }
 
     It 'saves the choice (guitar), keeps it after reload and after a new look finds only a Wii remote, then clears it' {
@@ -152,7 +152,7 @@ Describe 'Specialty kinds only for a game that needs them' {
     It 'shows the guitar kind and the Wii remote advice for a game with a guitar control, and the player''s choice' {
         $doc = Read-Xml (New-KindProfile -Dir $script:Dir -Name 'gtr' -Extra @(, @('Guitar Green', 'P1GuitarGreen')))
         $text = (Get-TpmGameControlGuide -Doc $doc -Title 'Test Game' -Cabinet $script:Cab).Lines -join ' '
-        $text | Should -Match 'TPM does not know if you have a guitar controller'
+        $text | Should -Match 'TeknoParrot Manager does not know if you have a guitar controller'
         $text | Should -Match 'Wii remote inside a guitar shell, such as the one that came with Guitar Hero for the Wii'
         Set-TpmCabinetDevice -State $script:Cab -Class 'Guitar' -Has $true
         $guide = Get-TpmGameControlGuide -Doc $doc -Title 'Test Game' -Cabinet $script:Cab

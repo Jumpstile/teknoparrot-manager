@@ -146,7 +146,7 @@ Describe 'FIX110A S-14 the process-tree helper picks exactly the tree' {
         # Mutation: return $true as soon as the root is gone -> the child keeps running (and holding files) while the tree is reported stopped.
         Mock -ModuleName TPMCertification.Execution Get-TPMProcessSnapshotV1 { @([pscustomobject]@{ ProcessId = 5001; ParentProcessId = 1000; CreationDate = (Get-Date) }) }
         Mock -ModuleName TPMCertification.Execution Stop-Process { }
-        [void](Stop-TPMProcessTreeV1 -ProcessId 1000 -WaitMilliseconds 0 -RootStartTime ((Get-Date).AddMinutes(-5)))
+        Stop-TPMProcessTreeV1 -ProcessId 1000 -WaitMilliseconds 0 -RootStartTime ((Get-Date).AddMinutes(-5)) | Should -BeFalse
         Should -Invoke -ModuleName TPMCertification.Execution Stop-Process -Times 1 -ParameterFilter { $Id -eq 5001 }
     }
 }
@@ -248,26 +248,36 @@ Describe 'FIX110A S-14 the wrapper waits longer on the outside and reports a tim
         $script:F110WrapperText | Should -Match "-Identity 'pwsh-relaunch' -TimeoutSeconds \`$relaunchTimeoutSeconds"
     }
 
-    It 'both launches check the timeout flag before they use the exit code' {
-        # Mutation: drop either check -> a timeout looks like an ordinary failure (or like a missing final status).
-        $script:F110WrapperText | Should -Match 'if\(\$result\.TimedOut\)\{Stop-TPMTimedOutV1 '
-        $script:F110WrapperText | Should -Match 'if\(\$harnessResult\.TimedOut\)\{Stop-TPMTimedOutV1 '
-    }
-
-    It 'the timeout report says what happened in plain words and exits 71' {
-        # Mutation: print the generic "exited without a final status" text, or exit 70 -> a timeout cannot be told from a crash.
-        $tokens = $null
-        $errors = $null
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:F110Wrapper, [ref]$tokens, [ref]$errors)
-        $function = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Stop-TPMTimedOutV1' }, $true)
-        $function | Should -Not -BeNullOrEmpty
-        $command = $function.Extent.Text + "`r`nStop-TPMTimedOutV1 -TimeoutSeconds 90 -ReportDirectory 'R-dir' -LogDirectory 'L-dir'"
+    It 'reports a timeout before using the <Launch> exit code' -TestCases @(
+        @{ Launch = 'relaunch'; ResultName = '$result'; Timeout = 2490 }
+        @{ Launch = 'harness'; ResultName = '$harnessResult'; Timeout = 1890 }
+    ) {
+        param($Launch, $ResultName, $Timeout)
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:F110Wrapper, [ref]$null, [ref]$null)
+        $stop = $ast.Find({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -eq 'Stop-TPMTimedOutV1' }, $true)
+        if ($Launch -eq 'relaunch') {
+            $body = $ast.Find({ $args[0] -is [System.Management.Automation.Language.IfStatementAst] -and $args[0].Clauses[0].Item1.Extent.Text -like '-not $NoPwshRelaunch *' }, $false).Clauses[0].Item2.Statements
+        } else {
+            $body = $ast.EndBlock.Statements
+        }
+        $start = $body | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -eq $(if ($Launch -eq 'relaunch') { '$relaunchTimeoutSeconds' } else { $ResultName }) } | Select-Object -First 1
+        $tail = ($body | Where-Object { $_.Extent.StartOffset -ge $start.Extent.StartOffset } | ForEach-Object { $_.Extent.Text }) -join "`r`n"
+        $fixture = @'
+$PesterRegressionTimeoutSeconds = 90
+$reportDirectory = 'R-dir'
+$logDirectory = 'L-dir'
+$statusPath = ''
+function Get-Command { param($Name) @{ Source = 'fixture' } }
+function Get-Content { param($LiteralPath, [switch]$Raw, $Encoding) }
+function Invoke-TPMIsolatedProcessV1 { @{ TimedOut = $true; ExitCode = 17; StdOutPath = 'fixture' } }
+'@
+        $command = @($stop.Extent.Text, $fixture, $tail) -join "`r`n"
         $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($command))
         $output = @(& powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $encoded 2>&1 | ForEach-Object { [string]$_ })
         $LASTEXITCODE | Should -Be 71
         $joined = $output -join "`n"
         $joined | Should -Match 'FINAL STATUS: PIPELINE ABORTED'
-        $joined | Should -Match 'ran out of time after 90 seconds'
+        $joined | Should -Match "ran out of time after $Timeout seconds"
         $joined | Should -Match 'Next step:'
         $joined | Should -Match 'Report: R-dir'
         $joined | Should -Match 'Technical log: L-dir'

@@ -61,16 +61,16 @@ Describe 'Change a control by hand: pad buttons' {
     }
 
     It 'a button set by hand survives a later layout run, and the run says so' {
-        # Mutation: make the layout plan ignore the saved list -> Missile is not Y (32768) and the line is missing.
+        # Y stays signed in the profile even though the pad API represents it as 32768.
         $set = Set-TpmManualPadBinding -UserProfilesDir $script:Dir -ProfilePath $script:Path -Mapping 'P1Button2' -Code 32768 -SwitchApi $true -StateRoot $script:State
         $set.Status | Should -Be 'Changed'
         $set.Backup.Verified | Should -BeTrue
-        (Get-CbhNode (Read-Xml $script:Path) 'P1Button2').XInputButton.ButtonCode | Should -Be '32768'
+        (Get-CbhNode (Read-Xml $script:Path) 'P1Button2').XInputButton.ButtonCode | Should -Be '-32768'
         $run = Invoke-CbhApply
         $run.Status | Should -Be 'Changed'
         $run.Own | Should -Be 1
         $doc = Read-Xml $script:Path
-        (Get-CbhNode $doc 'P1Button2').XInputButton.ButtonCode | Should -Be '32768'
+        (Get-CbhNode $doc 'P1Button2').XInputButton.ButtonCode | Should -Be '-32768'
         (Get-CbhNode $doc 'P1ButtonStart').XInputButton.ButtonCode | Should -Be '16'
         ((Get-TpmBaselinePlanLines -Plan $run.Plan) -join ' ') | Should -Match 'Kept your own setting for 1 control\.'
     }
@@ -83,6 +83,16 @@ Describe 'Change a control by hand: pad buttons' {
         (Get-TpmBaselineBatchLines -Batch $batch -DryRun $true) -join ' ' | Should -Match 'Kept your own setting for 1 control\.'
         [void](Invoke-CbhApply)
         (Get-CbhNode (Read-Xml $script:Path) 'Coin1').XInputButton | Should -BeNullOrEmpty
+    }
+
+    It 'a button changed by hand stays on the controller it was on, so a player 2 button stays on pad 2' {
+        # Mutation: write controller 0 for every new button -> Coin is read back on the first pad after the change.
+        [System.IO.File]::WriteAllText($script:Path, ([System.IO.File]::ReadAllText($script:Path)).Replace('<XInputIndex>0</XInputIndex>', '<XInputIndex>1</XInputIndex>'), (New-Object System.Text.UTF8Encoding $false))
+        $set = Set-TpmManualPadBinding -UserProfilesDir $script:Dir -ProfilePath $script:Path -Mapping 'Coin1' -Code 32768 -StateRoot $script:State
+        $set.Status | Should -Be 'Changed'
+        $binding = (Get-CbhNode (Read-Xml $script:Path) 'Coin1').XInputButton
+        $binding.ButtonCode | Should -Be '-32768'
+        $binding.XInputIndex | Should -Be '1'
     }
 
     It 'a game kept on its own input type is not switched and gets no pad buttons' {
@@ -206,5 +216,36 @@ Describe 'Change a control by hand: arcade keys' {
         Invoke-TpmButtonLearning -StateRoot $script:State
         $script:Asked.Count | Should -Be 0
         Get-TpmCabinetKey -State (Read-TpmCabinetState -StateRoot $script:State) -Control 'P1Button1' | Should -Be ''
+    }
+
+    It 'a save that fails before it replaces the file leaves the last good key alone' {
+        # Mutation: roll back from the .bak copy on every failure -> the key saved a moment ago (Q) is replaced by the older one (Z).
+        $state = Read-TpmCabinetState -StateRoot $script:State
+        Set-TpmCabinetKeys -State $state -Keys @{ P1Button1 = @{ Key = 'Z'; Source = 'PressedByPlayer' }; P1Button2 = @{ Key = 'X'; Source = 'PressedByPlayer' } }
+        Save-TpmCabinetState -State $state -StateRoot $script:State
+        (Set-TpmManualKey -Control 'P1Button1' -ReadKey { 'Q' } -StateRoot $script:State).Status | Should -Be 'Changed'
+        $cabinet = (Get-TpmControlStatePath -StateRoot $script:State).Cabinet
+        $before = Get-CbhBytes $cabinet
+        Mock Save-TpmCabinetState { throw 'one-time write failure' }
+        $r = Set-TpmManualKey -Control 'P1Button2' -ReadKey { 'R' } -StateRoot $script:State
+        $r.Status | Should -Be 'Failed'
+        $r.Reason | Should -Match 'could not be saved'
+        Get-CbhBytes $cabinet | Should -Be $before
+        $now = Read-TpmCabinetState -StateRoot $script:State
+        Get-TpmCabinetKey -State $now -Control 'P1Button1' | Should -Be 'Q'
+        Get-TpmCabinetKey -State $now -Control 'P1Button2' | Should -Be 'X'
+    }
+
+    It 'a failure after the new key was saved puts back the keys this change started from' {
+        $state = Read-TpmCabinetState -StateRoot $script:State
+        Set-TpmCabinetKeys -State $state -Keys @{ P1Button1 = @{ Key = 'Z'; Source = 'PressedByPlayer' }; P1Button2 = @{ Key = 'X'; Source = 'PressedByPlayer' } }
+        Save-TpmCabinetState -State $state -StateRoot $script:State
+        (Set-TpmManualKey -Control 'P1Button1' -ReadKey { 'Q' } -StateRoot $script:State).Status | Should -Be 'Changed'
+        Mock Set-TpmOwnControl { throw 'one-time list failure' }
+        $r = Set-TpmManualKey -Control 'P1Button2' -ReadKey { 'R' } -StateRoot $script:State
+        $r.Status | Should -Be 'Failed'
+        $now = Read-TpmCabinetState -StateRoot $script:State
+        Get-TpmCabinetKey -State $now -Control 'P1Button1' | Should -Be 'Q'
+        Get-TpmCabinetKey -State $now -Control 'P1Button2' | Should -Be 'X'
     }
 }

@@ -11,6 +11,14 @@ BeforeAll {
         ForEach-Object { $_.Extent.Text }) -join "`r`n`r`n" | Set-Content -LiteralPath $functionsPath
     . $functionsPath
     function Write-Log { param([Parameter(ValueFromRemainingArguments)]$Message) }
+    function Read-HostSafe { param($Prompt) '' }
+    . (Join-Path $PSScriptRoot 'TpmExtractedScriptState.ps1')
+    $script:ActiveTpmWorkflowStatus = $null
+    $script:TpmWorkflowRendering = $false
+    function New-F409Context {
+        param([string]$Key, [string]$Title)
+        New-TpmWorkflowStatusContext -WorkflowKey $Key -Title $Title -Steps @('one', 'two') -ConsoleFacts ([pscustomobject]@{ NoRender = $true })
+    }
     function New-F409Snapshot {
         [pscustomobject]@{
             WorkflowId = 'wf-1'; RunId = 'run-1'; WorkflowKey = 'DgVoodoo2Setup'; Title = 'Set up dgVoodoo2'; Lifecycle = 'Aborted'; State = 'Skipped'
@@ -25,6 +33,8 @@ Describe 'The last finished workflow survives a restart for the support package'
         $script:state = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
         [void][IO.Directory]::CreateDirectory($script:state)
         $script:TpmOwnedLayout = [pscustomobject]@{ State = $script:state }
+        $script:LatestTpmWorkflowResult = $null
+        $script:ActiveTpmWorkflowStatus = $null
     }
 
     It 'keeps what happened and how it ended, with personal folders removed' {
@@ -42,5 +52,54 @@ Describe 'The last finished workflow survives a restart for the support package'
         Read-TpmLastWorkflowRecord -StateDirectory $script:state | Should -BeNullOrEmpty
         Set-Content -LiteralPath (Join-Path $script:state 'TPM-LastWorkflow.json') -Value '{ not json'
         Read-TpmLastWorkflowRecord -StateDirectory $script:state | Should -BeNullOrEmpty
+    }
+
+    It 'keeps the failure the player acknowledged, in the kept result and in the saved record' {
+        # Who gets hurt: a tester sends a support package after acknowledging a failure and the package has no failure id or message.
+        $ctx = New-F409Context -Key 'DgVoodoo2Setup' -Title 'Set up dgVoodoo2'
+        Start-TpmWorkflowStatus -Context $ctx
+        Start-TpmWorkflowStep -Context $ctx -StepId 'one' -Activity 'Copying files'
+        Resolve-TpmWorkflowFailure -Context $ctx -FailureId 'dgv-deployment-failed' -Message 'dgVoodoo2 could not be set up for 2 games.' -DataSafety 'Your games were not changed.' -Acknowledge
+        $kept = ConvertTo-TpmWorkflowEvidenceRecord -Snapshot $script:LatestTpmWorkflowResult
+        $kept.State | Should -Be 'Skipped'
+        $kept.Failure.FailureId | Should -Be 'dgv-deployment-failed'
+        $kept.Failure.Message | Should -Be 'dgVoodoo2 could not be set up for 2 games.'
+        $saved = Read-TpmLastWorkflowRecord -StateDirectory $script:state
+        $saved.Failure.FailureId | Should -Be 'dgv-deployment-failed'
+        $saved.Failure.DataSafety | Should -Be 'Your games were not changed.'
+        $ctx.Failure | Should -BeNullOrEmpty
+    }
+
+    It 'does not pin an acknowledged failure on a workflow that went on to another step and then stopped' {
+        $ctx = New-F409Context -Key 'DgVoodoo2Setup' -Title 'Set up dgVoodoo2'
+        Start-TpmWorkflowStatus -Context $ctx
+        Start-TpmWorkflowStep -Context $ctx -StepId 'one' -Activity 'Copying files'
+        Set-TpmWorkflowFailure -Context $ctx -FailureId 'dgv-deployment-failed' -Message 'One game failed.' -DataSafety 'Your games were not changed.'
+        Acknowledge-TpmWorkflowFailure -Context $ctx -FailureId 'dgv-deployment-failed'
+        Complete-TpmWorkflowStep -Context $ctx -Outcome Skipped -Summary 'Skipped'
+        Start-TpmWorkflowStep -Context $ctx -StepId 'two' -Activity 'Next step'
+        Stop-TpmWorkflowStatus -Context $ctx -Reason 'Stopped by the player'
+        Close-TpmWorkflowStatus -Context $ctx
+        $script:LatestTpmWorkflowResult.Lifecycle | Should -Be 'Aborted'
+        $script:LatestTpmWorkflowResult.Failure | Should -BeNullOrEmpty
+        (Read-TpmLastWorkflowRecord -StateDirectory $script:state).Failure | Should -BeNullOrEmpty
+    }
+
+    It 'keeps the product workflow when a support package workflow finishes after it' {
+        # Who gets hurt: a tester makes a second support package and it shows the first support run instead of the workflow being diagnosed.
+        $product = New-F409Context -Key 'DgVoodoo2Setup' -Title 'Set up dgVoodoo2'
+        Start-TpmWorkflowStatus -Context $product
+        Start-TpmWorkflowStep -Context $product -StepId 'one' -Activity 'Copying files'
+        Complete-TpmWorkflowStep -Context $product -Summary 'Files copied'
+        Complete-TpmWorkflowStatus -Context $product -Summary 'Set up'
+        Close-TpmWorkflowStatus -Context $product
+        $support = New-F409Context -Key 'SupportPackage' -Title 'Create support package'
+        Start-TpmWorkflowStatus -Context $support
+        Start-TpmWorkflowStep -Context $support -StepId 'one' -Activity 'Collecting'
+        Complete-TpmWorkflowStep -Context $support -Summary 'Collected'
+        Complete-TpmWorkflowStatus -Context $support -Summary 'Support package created'
+        Close-TpmWorkflowStatus -Context $support
+        $script:LatestTpmWorkflowResult.WorkflowKey | Should -Be 'DgVoodoo2Setup'
+        (Read-TpmLastWorkflowRecord -StateDirectory $script:state).WorkflowKey | Should -Be 'DgVoodoo2Setup'
     }
 }

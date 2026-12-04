@@ -147,7 +147,7 @@ Describe 'Issue 275: outside controller list check (real functions, synthetic li
     It 'corrects one spelling mistake, counts it, and says so in the plain lines' {
         $script:review.Summary.SpellingFixed | Should -Be 1
         $lines = @(Get-TpmMappingEvidenceReviewLines -Review $script:review)
-        $lines | Should -Contain 'Spelling mistakes in the list that TPM corrected: 1.'
+        $lines | Should -Contain 'Spelling mistakes in the list that TeknoParrot Manager corrected: 1.'
         $lines | Should -Contain '  Held back, two game actions share one controller button: 1'
         $lines | Should -Contain '  Held back, the game is not in your TeknoParrot: 1'
     }
@@ -211,10 +211,10 @@ Describe 'Issue 249: staging folder refusals (real function; nothing is created)
         $check.Reason | Should -Match 'main ZIP source'
     }
 
-    It 'refuses a folder inside the TPM program folder' {
+    It 'refuses a folder inside the TeknoParrot Manager program folder' {
         $check = Test-TpmStagingFolderCandidate -Candidate (Join-Path $script:prog 'Games') -TeknoParrotRoot $script:tp -ZipSource $script:zips -ProgramDirectory $script:prog
         $check.Valid | Should -BeFalse
-        $check.Reason | Should -Match 'TPM program/package folder'
+        $check.Reason | Should -Match 'TeknoParrot Manager program/package folder'
     }
 
     It 'accepts a separate folder and creates nothing' {

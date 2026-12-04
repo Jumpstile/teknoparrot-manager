@@ -32,7 +32,7 @@ While learning, three things are only reported, never decided: keys that arrive 
 
 Record fields for a game: `Verification` (`Method`, `ObservedAt`, `Game`, `ProfileRevision`, `ProfileHash`, `ControllerContext`), `FirstRun`, `Calibration` (`Unknown`, `Needed`, `Done`, `NotNeeded`), with `FirstRunAt`, `CalibrationAt`, `CalibrationHash`.
 
-- `Method` is `PlayerReportedPlayTest`. There is one way to create it: the player answers W on "Tell TPM how a game played". A launch, a registration, a bound-button count or a detected device never creates it.
+- `Method` is `PlayerReportedPlayTest`. There is one way to create it: the player answers W on "Tell TeknoParrot Manager how a game played". A launch, a registration, a bound-button count or a detected device never creates it.
 - Profile identity is `GameProfileRevision` plus a SHA-256 of every button's input mapping and its Xbox, DirectInput and RawInput bindings plus the Input API (`Get-TpmControlProfileIdentity`). Settings such as sensitivity are not part of it.
 - Status from `Get-TpmControlVerificationState`: `None`, `Current` (revision and hash match), `Stale` (either differs; the reason says which), `Unreadable`.
 - Calibration is `Needed` for every game whose controls are not plain buttons (wheel, gun, trackball, other analog) until the player says `Done` for the current controls (`CalibrationHash` must match) or `NotNeeded`. A plain-button game is `NotRequired` unless the player marks it `Needed`.

@@ -430,6 +430,10 @@ Describe 'FIX80 Create Support Package (audit item 14)' {
         $lines | Should -Contain '  3) Return to the main menu'
         (Get-F80Flat) | Should -Not -Match 'allowlisted|ambient|intake|beside this script|\bTPM\b'
         (Get-F80Flat) | Should -Match 'Press D to see how'
+        # Mutation: say TPM hides a user name -> a name that sits in a log as plain text is still in the ZIP and the player is told otherwise.
+        (Get-F80Flat) | Should -Match 'hides passwords and Windows user folder paths'
+        (Get-F80Flat) | Should -Not -Match 'user name'
+        (Get-F80Flat) | Should -Match 'Look through the ZIP before you share it in public'
     }
 
     It 'stays inside the console at <Width> columns, with no six lines in a row' -TestCases @(
@@ -747,15 +751,16 @@ Describe 'FIX80 migration question (audit item 17)' {
         )
     }
 
-    It 'asks in three plain sentences and shows no path' {
+    It 'asks in four plain sentences and shows no path' {
         # Mutation: print the category list, the destination root or the report path again.
         Install-F80Mocks
         Write-TpmOwnedMigrationOffer -Layout $script:F80Layout -Destinations $script:F80Destinations -ReportPath 'C:\Tpm\Reports\TPM-migration-1.md'
         $lines = @(Get-F80Lines)
         $lines | Should -Contain '  TeknoParrot Manager can tidy its own files into one folder.'
         $lines | Should -Contain '  Your games and TeknoParrot files are not touched.'
+        $lines | Should -Contain '  Files you put in the old SupportPackages folder will be moved too.'
         $lines | Should -Contain '  If you say N, nothing changes. It will ask again next time.'
-        @($lines | Where-Object { $_.Trim() }).Count | Should -Be 3
+        @($lines | Where-Object { $_.Trim() }).Count | Should -Be 4
         (Get-F80Flat) | Should -Not -Match 'C:\\|->|Destination root|Not moved|State:|Logs:'
     }
 

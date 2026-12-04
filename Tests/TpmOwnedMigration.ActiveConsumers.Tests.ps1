@@ -223,4 +223,71 @@ Describe 'Owner 34 active overrides survive owned-state migration' {
         $items.Name | Should -Not -Contain 'LaunchBoxBackups'
         [IO.File]::ReadAllBytes((Join-Path $legacy 'owner-sentinel.bin')) | Should -Be ([byte[]](0,1,127,128,254,255))
     }
+
+    # The drive check is the whole decision between a plain move and copy-check-remove. Real paths on two roots, no files touched.
+    It 'tells a different drive root from the same drive, ignoring case' {
+        Test-TpmOwnedMigrationSameDrive -Source 'C:\Tools\TeknoParrot Manager\FFBPlugin' -Destination 'c:\Games\TeknoParrot\Cache\FFBPlugin' | Should -BeTrue
+        Test-TpmOwnedMigrationSameDrive -Source 'C:\Tools\TeknoParrot Manager\FFBPlugin' -Destination 'D:\Games\TeknoParrot\Cache\FFBPlugin' | Should -BeFalse
+        Test-TpmOwnedMigrationSameDrive -Source 'C:\Tools\FFBPlugin' -Destination '\\server\share\TeknoParrot\Cache\FFBPlugin' | Should -BeFalse
+    }
+
+    # Windows PowerShell 5.1 cannot move a folder to another drive (issue #543). Different drives are simulated: the drive check says
+    # "different" and Move-Item refuses a folder. The copy itself is a real copy on the same drive (no second volume was used).
+    Context 'a folder that has to go to another drive' {
+        BeforeEach {
+            $script:xf=New-OverridesMigrationFixture
+            $script:xFolder=Join-Path $script:xf.Program 'CustomThumbnails'
+            [void][IO.Directory]::CreateDirectory((Join-Path $script:xFolder 'sub'))
+            [void][IO.Directory]::CreateDirectory((Join-Path $script:xFolder 'empty'))
+            [IO.File]::WriteAllBytes((Join-Path $script:xFolder 'a.png'),[byte[]](0,1,127,128,254,255))
+            [IO.File]::WriteAllBytes((Join-Path $script:xFolder 'sub\b.png'),[byte[]](9,8,7))
+            $script:xHash=(Get-FileHash -LiteralPath (Join-Path $script:xFolder 'a.png')).Hash
+            $script:xDestination=Join-Path $script:xf.Layout.Assets 'CustomThumbnails'
+            Mock Test-TpmOwnedMigrationSameDrive {$false}
+            Mock Move-Item {throw 'Move will not work across volumes.'} -ParameterFilter {Test-Path -LiteralPath $LiteralPath -PathType Container}
+            Mock Read-TpmYesNo {'Y'}
+        }
+
+        It 'copies it, checks the copy, and only then removes the old folder' {
+            # Mutation: let the folder move use Move-Item only -> the move is refused and the old folder is left (or startup stops).
+            $migration=Invoke-TpmOwnedMigration -ScriptRoot $script:xf.Program -Layout $script:xf.Layout
+            $migration.Outcome | Should -BeExactly 'SUCCEEDED'
+            Test-TpmOwnedMigrationStartupAllowed -MigrationResult $migration | Should -BeTrue
+            (Get-FileHash -LiteralPath (Join-Path $script:xDestination 'a.png')).Hash | Should -BeExactly $script:xHash
+            [IO.File]::ReadAllBytes((Join-Path $script:xDestination 'sub\b.png')) | Should -Be ([byte[]](9,8,7))
+            Test-Path -LiteralPath (Join-Path $script:xDestination 'empty') -PathType Container | Should -BeTrue
+            Test-Path -LiteralPath $script:xFolder | Should -BeFalse
+        }
+
+        It 'keeps the old folder untouched and starts normally when the copy does not match' {
+            # Mutation: remove the old folder without checking the copy -> the player's folder is deleted after a bad copy.
+            Mock Get-TpmDirectoryManifest { [pscustomobject]@{Readable=$true;Exists=$true;ManifestHash='bad'} } -ParameterFilter {$ProgressLabel -eq 'Owned-state copy check'}
+            $migration=Invoke-TpmOwnedMigration -ScriptRoot $script:xf.Program -Layout $script:xf.Layout
+            $migration.Outcome | Should -BeExactly 'FAILED_BEFORE_MUTATION'
+            Test-TpmOwnedMigrationStartupAllowed -MigrationResult $migration | Should -BeTrue
+            (Get-FileHash -LiteralPath (Join-Path $script:xFolder 'a.png')).Hash | Should -BeExactly $script:xHash
+            [IO.File]::ReadAllBytes((Join-Path $script:xFolder 'sub\b.png')) | Should -Be ([byte[]](9,8,7))
+            Test-Path -LiteralPath $script:xDestination | Should -BeFalse
+        }
+
+        It 'keeps the old folder untouched when it changed while it was copied' {
+            # Mutation: skip the second look at the old folder -> a file added during the copy is deleted with the old folder.
+            Mock Get-TpmDirectoryManifest { [pscustomobject]@{Readable=$true;Exists=$true;ManifestHash='changed'} } -ParameterFilter {$ProgressLabel -eq 'Owned-state source re-check'}
+            $migration=Invoke-TpmOwnedMigration -ScriptRoot $script:xf.Program -Layout $script:xf.Layout
+            $migration.Outcome | Should -BeExactly 'FAILED_BEFORE_MUTATION'
+            Test-TpmOwnedMigrationStartupAllowed -MigrationResult $migration | Should -BeTrue
+            (Get-FileHash -LiteralPath (Join-Path $script:xFolder 'a.png')).Hash | Should -BeExactly $script:xHash
+            Test-Path -LiteralPath $script:xDestination | Should -BeFalse
+        }
+
+        It 'stops startup and keeps both the checked copy and the old files when the old folder cannot be removed' {
+            # Mutation: treat a failed removal as a clean failure and delete the copy -> the player may lose the only complete set.
+            Mock Remove-Item {throw 'A file in the old folder is locked.'} -ParameterFilter {[string]$LiteralPath -ieq $script:xFolder}
+            $migration=Invoke-TpmOwnedMigration -ScriptRoot $script:xf.Program -Layout $script:xf.Layout
+            $migration.Outcome | Should -BeExactly 'ACTION_REQUIRED'
+            Test-TpmOwnedMigrationStartupAllowed -MigrationResult $migration | Should -BeFalse
+            (Get-FileHash -LiteralPath (Join-Path $script:xDestination 'a.png')).Hash | Should -BeExactly $script:xHash
+            (Get-FileHash -LiteralPath (Join-Path $script:xFolder 'a.png')).Hash | Should -BeExactly $script:xHash
+        }
+    }
 }

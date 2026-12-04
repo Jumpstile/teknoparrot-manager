@@ -14,7 +14,7 @@ dgVoodoo2 (by Dege) helps a few old games that crash or show a black screen. The
 4. At `Enter A, M, or Q`, press `A` to use the games it found, `M` to pick games yourself, or `Q` to cancel.
 5. Wait for the result. Start the game and check it.
 
-The result screen says how many games were checked and how many need dgVoodoo2, then `You selected N games: X set up now, Y already set up (nothing to change), Z skipped, W failed` (only the counts that apply) and where the backup is. The scan line shows how many games were checked out of the total. Kept DLL files are not checked or replaced, and `dgVoodoo.conf` comes from your dgVoodoo2 folder. The result says only what happened. This also happens when nothing needed changing. Press `D` to see every game you selected with its old graphics system, its result and the reason. The same list is in the log.
+The result screen says how many games were checked and how many need dgVoodoo2, then `You selected N games: X set up now, Y already set up (nothing to change), Z skipped, W failed` (only the counts that apply). The scan line shows how many games were checked out of the total. Kept DLL files are not checked or replaced, and `dgVoodoo.conf` comes from your dgVoodoo2 folder. The result says only what happened. This also happens when nothing needed changing. Press `D` to see every game you selected with its old graphics system, its result and the reason. The same list is in the log.
 
 If no game needs dgVoodoo2, you see `No dgVoodoo2 setup is needed right now.` and nothing is changed. Press `D`, then `M`, if you still want to pick a game yourself.
 
@@ -72,7 +72,7 @@ The folder must hold at least one of `D3D8.dll`, `DDraw.dll`, `D3DImm.dll`, `Gli
 
 To give one game its own `dgVoodoo.conf`, put a file named `ProfileCode.conf` in `<your TeknoParrot folder>\TeknoParrotManager\Assets\dgVoodoo2Presets\` (or a `dgVoodoo2Presets\` folder next to the script). Example: `VF5.conf`.
 
-That file **replaces** the `dgVoodoo.conf` already in that game's folder. Setup warns you about this before you pick games. Other games are not affected.
+That file **replaces** the `dgVoodoo.conf` already in that game's folder. Setup warns you about this before you pick games. Other games are not affected. TeknoParrot Manager keeps no copy of the old file after a successful setup, so copy it first if you changed it.
 
 A file whose name matches no registered game is reported as `WRONG NAME` and ignored, like the per-game presets in [[ReShade]]. Find a game's profile code in `TeknoParrot-Manager-controls.txt`.
 

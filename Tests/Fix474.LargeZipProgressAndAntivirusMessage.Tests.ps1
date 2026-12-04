@@ -5,29 +5,47 @@
 #     Int32 overload in PowerShell 7. The work went on, but the bar showed nothing. The zero must be a [long].
 #  2. Windows security blocked a file while a game was being unpacked and the screen said only that the ZIP could not be unpacked.
 #     It now says Windows security blocked it and gives numbered steps.
-# Mutation: put [Math]::Max(0, [Math]::Min($Current, $Total) back into Write-TpmCompactExtractionProgress, or remove the
-# antivirus branch from the AutoSync failure notes -> this fails.
+# These tests load the progress function and AutoSync result switch, not the product entry point.
 
 BeforeAll {
-    $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-    $script:f474Text = [System.IO.File]::ReadAllText((Join-Path $root 'TeknoParrot-Manager.ps1'))
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot '..\TeknoParrot-Manager.ps1'), [ref]$null, [ref]$null)
+    $names = @('Write-TpmCompactExtractionProgress', 'Get-TpmTransactionField')
+    foreach ($function in $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -in $names }, $true)) {
+        . ([scriptblock]::Create($function.Extent.Text))
+    }
+    $switch = $ast.Find({ $args[0] -is [System.Management.Automation.Language.SwitchStatementAst] -and $args[0].Condition.Extent.Text -ceq '$txResult.Outcome' -and $args[0].Default.Extent.Text.Contains('$failureNotes.Add') }, $true)
+    $script:AutoSyncArchiveResult = [scriptblock]::Create($switch.Extent.Text)
+    function Import-TpmProgressModule {}
+    function Test-TpmProgressActive { $true }
+    function Test-TpmProgressGroupOwned { $true }
+    function Test-TpmProgressCancellationError { param($ErrorRecord) $false }
+    function Set-TpmProgressStage { param($Stage, [long]$Current, [long]$Total, $Unit) }
+    function Get-TpmPlainReason { param($Code) @{ Text = 'The ZIP could not be unpacked.' } }
+    function Write-Log { param($msg) }
 }
 
 Describe 'Progress bar and antivirus message for large ZIPs' {
-    It 'binds the long overload for a byte count over 2 GB' {
-        [long]$bytes = 4479331944
-        $value = [Math]::Max([long]0, [Math]::Min($bytes, $bytes))
-        $value | Should -Be 4479331944
+    It 'keeps the full byte count above 2 GB before the last file is finished' {
+        Mock Set-TpmProgressStage { $script:ShownBytes = $Current }
+        $script:ShownBytes = $null
+        Write-TpmCompactExtractionProgress -Label 'Fixture ZIP' -Unit Bytes -Current 4479331944 -Total 4479331944
+        $script:ShownBytes | Should -Be 4479331943
     }
 
-    It 'never passes a plain 0 to Math.Max with the progress current/total values' {
-        $script:f474Text.Contains('[Math]::Max(0, [Math]::Min($Current, $Total)') | Should -BeFalse
-        $script:f474Text.Contains('[Math]::Max([long]0, [Math]::Min($Current, $Total)') | Should -BeTrue
-    }
-
-    It 'tells the user Windows security blocked the game and gives the steps' {
-        $script:f474Text.Contains('virus or potentially unwanted') | Should -BeTrue
-        $script:f474Text.Contains('was blocked by Windows security while it was being unpacked') | Should -BeTrue
-        $script:f474Text.Contains('Virus & threat protection, then Protection history') | Should -BeTrue
+    It 'gives the right advice for a staging failure: <ArchiveError>' -TestCases @(
+        @{ ArchiveError = 'file contains a virus or potentially unwanted software'; Expected = 'was blocked by Windows security.*Protection history' }
+        @{ ArchiveError = 'invalid ZIP entry'; Expected = 'could not be unpacked.*Check that the ZIP opens' }
+    ) {
+        param($ArchiveError, $Expected)
+        Mock Write-Host {}
+        $rawName = 'Fixture ZIP'
+        $verifyRegisteredFolderOnly = $false
+        $failed = 0
+        $failedNames = [System.Collections.Generic.List[string]]::new()
+        $failureNotes = [System.Collections.Generic.List[string]]::new()
+        $txResult = [pscustomobject]@{ Outcome = 'FAILED_BEFORE_MUTATION'; ReasonCode = 'STAGING_FAILED'; Summary = 'Could not unpack'; TechnicalDetails = @{ Error = $ArchiveError } }
+        & $script:AutoSyncArchiveResult
+        $failureNotes | Should -HaveCount 1
+        $failureNotes[0] | Should -Match $Expected
     }
 }

@@ -1,7 +1,7 @@
 #Requires -Module Pester
 
 # Issue 387 and 389 (game types): every game type is known, and the Library health check says plainly what a player must do.
-#   - A game type that is not in the table is flagged by name, never ignored.
+#   - A game type that is not in the table is checked by the folder its metadata platform names (or a folder named like the type), never ignored.
 #   - A development-only game (TeknoTJC today) is "not available yet", not a failure.
 #   - The emulator folder is looked for on disk (Dolphin runs from CrediarDolphin, TeknoMacaw from the TeknoParrot folder).
 #   - A game with no executable name and no setup file is listed as "pick the game file by hand".
@@ -49,6 +49,13 @@ BeforeAll {
         [System.IO.File]::WriteAllText((Join-Path $Fixture.Profiles ($Code + '.xml')), $xml)
     }
 
+    function Add-F387GMetadata {
+        param($Fixture, [string]$Code, [string]$Platform)
+        $dir = Join-Path $Fixture.Root 'Metadata'
+        [void][System.IO.Directory]::CreateDirectory($dir)
+        [System.IO.File]::WriteAllText((Join-Path $dir ($Code + '.json')), ([pscustomobject]@{ platform = $Platform } | ConvertTo-Json -Compress))
+    }
+
     function Get-F387GReport {
         param($Fixture)
         return (Get-TpmGameTypeReport -Profiles @(Get-ChildItem -LiteralPath $Fixture.Profiles -Filter '*.xml') -TeknoParrotRoot $Fixture.Root)
@@ -74,18 +81,79 @@ Describe 'Game types in the Library health check (issues 387 and 389)' {
         Mock Write-TpmText { }
     }
 
-    It 'flags a game type that is not in the table, by name, and says so in a row' {
+    It 'checks a game type that is not in the table by the folder its metadata platform names, and is quiet when that folder is there' {
         $fixture = New-F387GRoot
         Add-F387GProfile -Fixture $fixture -Code 'Fine' -Type 'TeknoNaomi'
         Add-F387GProfile -Fixture $fixture -Code 'Strange' -Type 'TeknoBrandNew'
+        Add-F387GMetadata -Fixture $fixture -Code 'Strange' -Platform 'BrandNewRuntime'
         New-Item -ItemType Directory -Path (Join-Path $fixture.Root 'TeknoNaomi') -Force | Out-Null
+        New-Item -ItemType Directory -Path (Join-Path $fixture.Root 'BrandNewRuntime') -Force | Out-Null
         $report = Get-F387GReport -Fixture $fixture
-        @($report.Unknown).Count | Should -Be 1
-        $report.Unknown[0].Type | Should -Be 'TeknoBrandNew'
-        @($report.Unknown[0].Games) | Should -Be @('Strange')
-        $row = @(Get-TpmGameTypeRows -Report $report | Where-Object { $_.Area -eq 'Game types' })[0]
-        $row.Text | Should -Match '^Needs attention - 1 game has a game type that TeknoParrot Manager does not know'
-        (@(Get-TpmGameTypeDetailBlocks -Report $report)[0].Lines -join ' ') | Should -Match 'Unknown game type TeknoBrandNew: Strange'
+        @($report.EmulatorMissing).Count | Should -Be 0
+        @($report.EmulatorTypesChecked) | Should -Contain 'TeknoBrandNew'
+        @(Get-TpmGameTypeRows -Report $report | Where-Object { $_.Area -eq 'Game types' })[0].Text | Should -Be 'OK'
+    }
+
+    It 'says TeknoParrot needs an update for a game type that is not in the table when its platform folder is missing, with the same first line and details as a type the table knows' {
+        $fixture = New-F387GRoot
+        Add-F387GProfile -Fixture $fixture -Code 'Strange' -Type 'TeknoBrandNew'
+        Add-F387GMetadata -Fixture $fixture -Code 'Strange' -Platform 'BrandNewRuntime'
+        $report = Get-F387GReport -Fixture $fixture
+        $report.EmulatorMissing[0].Type | Should -Be 'TeknoBrandNew'
+        $report.EmulatorMissing[0].NeedsUpdate | Should -BeTrue
+        $text = @(Get-TpmGameTypeRows -Report $report | Where-Object { $_.Area -eq 'Game types' })[0].Text
+        $text | Should -Match '^Needs attention - TeknoParrot needs an update for 1 game: update TeknoParrot, then run the health check again'
+        $details = (@(Get-TpmGameTypeDetailBlocks -Report $report)[0].Lines -join ' ')
+        $details | Should -Match 'not fully up to date. Update TeknoParrot yourself, then run the health check again'
+        $details | Should -Match 'Emulator for type TeknoBrandNew is not in your TeknoParrot folder: Strange'
+        $known = New-F387GRoot
+        Add-F387GProfile -Fixture $known -Code 'Micro' -Type 'TeknoDrMicro'
+        @(Get-TpmGameTypeRows -Report (Get-F387GReport -Fixture $known) | Where-Object { $_.Area -eq 'Game types' })[0].Text | Should -Be $text
+        New-Item -ItemType Directory -Path (Join-Path $fixture.Root 'BrandNewRuntime') -Force | Out-Null
+        @(Get-TpmGameTypeRows -Report (Get-F387GReport -Fixture $fixture) | Where-Object { $_.Area -eq 'Game types' })[0].Text | Should -Be 'OK'
+    }
+
+    It 'uses the type name as the folder when the game has no usable metadata platform' -ForEach @(
+        @{ Platform = $null }
+        @{ Platform = 'Sega Naomi 2' }
+    ) {
+        $fixture = New-F387GRoot
+        Add-F387GProfile -Fixture $fixture -Code 'Strange' -Type 'TeknoBrandNew'
+        if ($null -ne $Platform) { Add-F387GMetadata -Fixture $fixture -Code 'Strange' -Platform $Platform }
+        @((Get-F387GReport -Fixture $fixture).EmulatorMissing.Type) | Should -Be @('TeknoBrandNew')
+        New-Item -ItemType Directory -Path (Join-Path $fixture.Root 'TeknoBrandNew') -Force | Out-Null
+        $report = Get-F387GReport -Fixture $fixture
+        @($report.EmulatorMissing).Count | Should -Be 0
+        @(Get-TpmGameTypeRows -Report $report | Where-Object { $_.Area -eq 'Game types' })[0].Text | Should -Be 'OK'
+    }
+
+    It 'never looks outside the TeknoParrot folder for the platform <Platform>' -ForEach @(
+        @{ Platform = '..\Evil'; Decoy = '..\Evil' }
+        @{ Platform = 'a/b'; Decoy = 'a\b' }
+        @{ Platform = 'NUL'; Decoy = '' }
+        @{ Platform = 'x..y'; Decoy = 'x..y' }
+        @{ Platform = 'Name.'; Decoy = 'Name' }
+    ) {
+        $fixture = New-F387GRoot
+        # The type name is not a folder name either, so the platform is the only thing that could be looked up.
+        Add-F387GProfile -Fixture $fixture -Code 'Strange' -Type 'Weird Type'
+        Add-F387GMetadata -Fixture $fixture -Code 'Strange' -Platform $Platform
+        if ($Decoy) { New-Item -ItemType Directory -Path (Join-Path $fixture.Root $Decoy) -Force | Out-Null }
+        $report = Get-F387GReport -Fixture $fixture
+        @($report.EmulatorMissing).Count | Should -Be 0
+        @($report.EmulatorTypesChecked).Count | Should -Be 0
+        @($report.EmulatorTypesNotChecked) | Should -Be @('Weird Type')
+    }
+
+    It 'does not tell the player to update TeknoParrot for a development-only game of a type that is not in the table' {
+        $fixture = New-F387GRoot
+        Add-F387GProfile -Fixture $fixture -Code 'Strange' -Type 'TeknoBrandNew' -DevOnly $true
+        $report = Get-F387GReport -Fixture $fixture
+        @($report.NotAvailable) | Should -Be @('Strange')
+        @($report.EmulatorMissing).Count | Should -Be 0
+        $text = @(Get-TpmGameTypeRows -Report $report | Where-Object { $_.Area -eq 'Game types' })[0].Text
+        $text | Should -Match '1 game is not available yet'
+        $text | Should -Not -Match 'needs an update'
     }
 
     It 'says OK when every game has a known type and its emulator folder' {
@@ -96,13 +164,60 @@ Describe 'Game types in the Library health check (issues 387 and 389)' {
         @($rows | Where-Object { $_.Area -eq 'Game types' })[0].Text | Should -Be 'OK'
     }
 
+    It 'does not say every emulator was checked for a game type that has no emulator folder to look for (sweep fix 12, item H)' {
+        $fixture = New-F387GRoot
+        Add-F387GProfile -Fixture $fixture -Code 'Old' -Type 'Lindbergh'
+        $details = (@(Get-TpmGameTypeDetailBlocks -Report (Get-F387GReport -Fixture $fixture))[0].Lines -join ' ')
+        $details | Should -Not -Match 'emulator is in your TeknoParrot folder'
+        $details | Should -Not -Match 'Emulator folder checked'
+        $details | Should -Match 'Emulator folder not checked for game types: Lindbergh\. TeknoParrot Manager knows no emulator folder for it\.'
+        Add-F387GProfile -Fixture $fixture -Code 'Fine' -Type 'TeknoNaomi'
+        New-Item -ItemType Directory -Path (Join-Path $fixture.Root 'TeknoNaomi') -Force | Out-Null
+        $details = (@(Get-TpmGameTypeDetailBlocks -Report (Get-F387GReport -Fixture $fixture))[0].Lines -join ' ')
+        $details | Should -Match 'Emulator folder checked for game types: TeknoNaomi\. No emulator folder is missing\.'
+        $details | Should -Match 'Emulator folder not checked for game types: Lindbergh\.'
+    }
+
+    It 'does not say no emulator folder is missing when a game profile could not be read, because the check did not finish' {
+        # Mutation: print "No emulator folder is missing." whatever the Failed count is -> a check that could not finish tells the player the folders are fine.
+        $fixture = New-F387GRoot
+        Add-F387GProfile -Fixture $fixture -Code 'Fine' -Type 'TeknoNaomi'
+        New-Item -ItemType Directory -Path (Join-Path $fixture.Root 'TeknoNaomi') -Force | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $fixture.Profiles 'Unreadable.xml'), 'this is not xml')
+        $report = Get-F387GReport -Fixture $fixture
+        $report.Failed | Should -Be 1
+        $details = (@(Get-TpmGameTypeDetailBlocks -Report $report)[0].Lines -join ' ')
+        $details | Should -Match '1 game profile\(s\) could not be read, so this check is not complete'
+        $details | Should -Match 'Emulator folder checked for game types: TeknoNaomi\.'
+        $details | Should -Not -Match 'No emulator folder is missing'
+    }
+
+    It 'names the game types that were checked and the ones that were not, also when the block lists a problem, and says when no TeknoParrot folder is set (issue 588)' {
+        $fixture = New-F387GRoot
+        Add-F387GProfile -Fixture $fixture -Code 'Fine' -Type 'TeknoNaomi'
+        Add-F387GProfile -Fixture $fixture -Code 'Ghost' -Type 'TeknoZeus'
+        Add-F387GProfile -Fixture $fixture -Code 'Old' -Type 'Lindbergh'
+        Add-F387GProfile -Fixture $fixture -Code 'Dos' -Type 'TeknoDOS'
+        Add-F387GProfile -Fixture $fixture -Code 'Strange' -Type 'TeknoBrandNew'
+        New-Item -ItemType Directory -Path (Join-Path $fixture.Root 'TeknoNaomi') -Force | Out-Null
+        $details = (@(Get-TpmGameTypeDetailBlocks -Report (Get-F387GReport -Fixture $fixture))[0].Lines -join ' ')
+        $details | Should -Match 'Emulator for type TeknoBrandNew is not in your TeknoParrot folder: Strange'
+        $details | Should -Match 'Emulator for type TeknoZeus is not in your TeknoParrot folder: Ghost'
+        $details | Should -Match 'Emulator folder checked for game types: TeknoBrandNew, TeknoDOS, TeknoNaomi and TeknoZeus\.'
+        $details | Should -Not -Match 'No emulator folder is missing'
+        $details | Should -Match 'Emulator folder not checked for game types: Lindbergh\. TeknoParrot Manager knows no emulator folder for it\.'
+        $noFolder = Get-TpmGameTypeReport -Profiles @(Get-ChildItem -LiteralPath $fixture.Profiles -Filter '*.xml') -TeknoParrotRoot ''
+        $none = (@(Get-TpmGameTypeDetailBlocks -Report $noFolder)[0].Lines -join ' ')
+        $none | Should -Not -Match 'Emulator folder checked'
+        $none | Should -Match 'Emulator folder not checked for game types: Lindbergh, TeknoBrandNew, TeknoDOS, TeknoNaomi and TeknoZeus\. No TeknoParrot folder is set\.'
+    }
+
     It 'knows the TeknoZR107 game type: no complaint with its folder, a plain "update TeknoParrot" first line without it, the technical text under Details' {
         $fixture = New-F387GRoot
         Add-F387GProfile -Fixture $fixture -Code 'zr107_jetwave' -Type 'TeknoZR107' -Exe 'jetwave.zip'
         Add-F387GProfile -Fixture $fixture -Code 'zr107_midnrun' -Type 'TeknoZR107' -Exe 'midnrun.zip'
         Add-F387GProfile -Fixture $fixture -Code 'zr107_windheat' -Type 'TeknoZR107' -Exe 'windheat.zip'
         $report = Get-F387GReport -Fixture $fixture
-        @($report.Unknown).Count | Should -Be 0
         @($report.EmulatorMissing).Count | Should -Be 1
         $report.EmulatorMissing[0].Type | Should -Be 'TeknoZR107'
         @($report.EmulatorMissing[0].Games).Count | Should -Be 3
@@ -119,6 +234,23 @@ Describe 'Game types in the Library health check (issues 387 and 389)' {
         @(Get-TpmGameTypeRows -Report $report | Where-Object { $_.Area -eq 'Game types' })[0].Text | Should -Be 'OK'
     }
 
+    It 'tells you to update TeknoParrot when the <Type> emulator folder is missing and reports OK when it is present' -ForEach @(
+        @{ Type = 'TeknoDrMicro'; Folder = 'TeknoDrMicro'; Code = 'drmicro'; Exe = 'drmicro.zip' }
+        @{ Type = 'TeknosArcade'; Folder = 'TeknoAppoooh'; Code = 'appoooh_appoooh'; Exe = 'appoooh.zip' }
+    ) {
+        $fixture = New-F387GRoot
+        Add-F387GProfile -Fixture $fixture -Code $Code -Type $Type -Exe $Exe
+        $report = Get-F387GReport -Fixture $fixture
+        @($report.EmulatorMissing).Count | Should -Be 1
+        $report.EmulatorMissing[0].Type | Should -Be $Type
+        $text = (@(Get-TpmGameTypeRows -Report $report | Where-Object { $_.Area -eq 'Game types' })[0].Text)
+        $text | Should -Match 'TeknoParrot needs an update for 1 game: update TeknoParrot, then run the health check again'
+        New-Item -ItemType Directory -Path (Join-Path $fixture.Root $Folder) -Force | Out-Null
+        $report = Get-F387GReport -Fixture $fixture
+        @($report.EmulatorMissing).Count | Should -Be 0
+        @(Get-TpmGameTypeRows -Report $report | Where-Object { $_.Area -eq 'Game types' })[0].Text | Should -Be 'OK'
+    }
+
     It 'gives TeknoChi the same Chihiro prerequisite as the older Chihiro games: a real install has a cxbxr folder, no TeknoChi folder and no Chihiro BIOS files' {
         $fixture = New-F387GRoot
         New-Item -ItemType Directory -Path (Join-Path $fixture.Root 'cxbxr') -Force | Out-Null
@@ -131,7 +263,6 @@ Describe 'Game types in the Library health check (issues 387 and 389)' {
             [System.IO.File]::WriteAllText((Join-Path $fixture.Profiles ($code + '.xml')), $xml)
         }
         $report = Get-F387GReport -Fixture $fixture
-        @($report.Unknown).Count | Should -Be 0
         @($report.EmulatorMissing).Count | Should -Be 0
         @($report.NotAvailable).Count | Should -Be 0
         @($report.NeedsManualExe).Count | Should -Be 0
@@ -174,13 +305,20 @@ Describe 'Game types in the Library health check (issues 387 and 389)' {
         (@(Get-TpmGameTypeRows -Report $report | Where-Object { $_.Area -eq 'Game types' })[0].Text) | Should -Match 'the emulator for 1 game is not in your TeknoParrot folder'
     }
 
-    It 'knows the TeknoDOS game type (DOS32, Taito Wolf, Midway, Virtuality games) and does not flag those games' {
+    It 'reports missing TeknoDOS and TeknoRender0 folders without calling TeknoParrot out of date' {
         $fixture = New-F387GRoot
         Add-F387GProfile -Fixture $fixture -Code 'teknodos_agro' -Type 'TeknoDOS' -Exe 'agro.chd'
         Add-F387GProfile -Fixture $fixture -Code 'teknodos_pf2012' -Type 'TeknoDOS' -Exe 'pf2012.zip'
         Add-F387GProfile -Fixture $fixture -Code 'teknodos_dactyl' -Type 'TeknoDOS' -Exe 'DAC.EXE'
+        Add-F387GProfile -Fixture $fixture -Code 'RenderGame' -Type 'TeknoRender0'
         $report = Get-F387GReport -Fixture $fixture
-        @($report.Unknown).Count | Should -Be 0
+        @($report.EmulatorMissing.Type) | Should -Be @('TeknoDOS', 'TeknoRender0')
+        $row = @(Get-TpmGameTypeRows -Report $report | Where-Object { $_.Area -eq 'Game types' })[0]
+        $row.Text | Should -Match 'the emulator for 4 games is not in your TeknoParrot folder'
+        $row.Text | Should -Not -Match 'needs an update'
+        New-Item -ItemType Directory -Path (Join-Path $fixture.Root 'TeknoDOS') -Force | Out-Null
+        New-Item -ItemType Directory -Path (Join-Path $fixture.Root 'TeknoRender0') -Force | Out-Null
+        $report = Get-F387GReport -Fixture $fixture
         @($report.EmulatorMissing).Count | Should -Be 0
         @($report.NeedsManualExe).Count | Should -Be 0
         @(Get-TpmGameTypeRows -Report $report | Where-Object { $_.Area -eq 'Game types' })[0].Text | Should -Be 'OK'
@@ -434,6 +572,21 @@ Describe 'System 11 saved files offer (issue 387)' {
         $result | Should -BeNullOrEmpty
         (Test-Path -LiteralPath (Join-Path $s11o.Root 'TeknoS11\state')) | Should -BeFalse
     }
+
+    It 'still asks for another set when the first set in the collection cannot be read (sweep fix 12, item D)' {
+        # Mutation: an unreadable first ZIP skips the "Do you have the saved-files set?" question and every run ends on the same error -> this fails.
+        [System.IO.File]::WriteAllText((Join-Path $s11oCollection '[NVRAM] TeknoS11 preinstalled game files for System 11.zip'), 'this is not a zip archive')
+        $other = Join-Path $s11o.Root 'otherset'
+        New-Item -ItemType Directory -Path (Join-Path $other 'TeknoS11\state\gameA\cabinet-1') -Force | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $other 'TeknoS11\state\gameA\cabinet-1\at28c16.bin'), 'flash from my other set')
+        Mock Read-TpmYesNo { [void]$script:offerAsked.Add([string]$Prompt); 'Y' }
+        Mock Read-TpmChoice { 'F' }
+        Mock Read-PathWithBrowse { $other }
+        $result = Invoke-TpmS11PreinstallOffer -TpRoot $s11o.Root -UserProfilesDir $s11o.Profiles -SearchFolders @($s11oCollection)
+        @($offerAsked | Where-Object { $_ -match 'Do you have the saved-files set' }).Count | Should -Be 1
+        $result.Outcome | Should -Be 'SUCCEEDED'
+        [System.IO.File]::ReadAllText((Join-Path $s11o.Root 'TeknoS11\state\gameA\cabinet-1\at28c16.bin')) | Should -Be 'flash from my other set'
+    }
 }
 
 Describe 'The game type table is well formed (issue 387)' {
@@ -443,7 +596,7 @@ Describe 'The game type table is well formed (issue 387)' {
             $entry = $script:EmulatorBiosRequirements[$type]
             foreach ($folder in @(if ($entry.Contains('EmulatorFolders')) { $entry['EmulatorFolders'] })) { [string]$folder | Should -Match '^[A-Za-z0-9_]+$' -Because $type }
         }
-        foreach ($type in @('Dolphin', 'TeknoMacaw', 'TeknoTJC', 'TeknoTPJC', 'TeknoS11', 'TeknoRender0', 'RPCS3', 'Pcsx2x6', 'cxbxr', 'Play')) {
+        foreach ($type in @('Dolphin', 'TeknoMacaw', 'TeknoTJC', 'TeknoTPJC', 'TeknoS11', 'TeknoRender0', 'TeknosArcade', 'RPCS3', 'Pcsx2x6', 'cxbxr', 'Play')) {
             $script:EmulatorBiosRequirements.ContainsKey($type) | Should -BeTrue -Because $type
         }
         $script:EmulatorBiosRequirements['Dolphin']['EmulatorFolders'] | Should -Be @('CrediarDolphin')

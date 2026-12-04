@@ -371,13 +371,22 @@ Describe 'LB424: the screen step' {
         Mock Get-TpmLbMediaImportsRoot { Join-Path $script:Lb424Fx.Root 'Imports' }
     }
 
-    It 'does nothing in Unattended or preview runs' {
-        # Mutation: remove the guards -> a prompt is shown.
-        Mock Read-TpmChoice { 'I' }
-        Mock Read-HostSafe { 'x' }
-        Invoke-TpmLaunchBoxMediaStep -lbRoot 'C:\nope' -userProfilesDir 'C:\nope' -Unattended
-        Invoke-TpmLaunchBoxMediaStep -lbRoot 'C:\nope' -userProfilesDir 'C:\nope' -DryRun
-        Should -Invoke Read-TpmChoice -Times 0
+    It 'does not write anything in <Mode> mode' -TestCases @(
+        @{ Mode = 'Unattended' }
+        @{ Mode = 'DryRun' }
+    ) {
+        param($Mode)
+        $fx = New-Lb424Fixture
+        $script:Lb424Fx = $fx
+        $before = Get-Lb424Snapshot $fx.Root
+        Mock Read-TpmChoice { if ($Prompt -like '*Choice*') { 'I' } else { '1' } }
+        Mock Read-HostSafe { $script:Lb424Fx.Pics }
+        Mock Read-TpmYesNo { 'Y' }
+        $options = @{}
+        $options[$Mode] = $true
+        Invoke-TpmLaunchBoxMediaStep -lbRoot $fx.Lb -userProfilesDir $fx.Profiles @options
+        (Get-Lb424Snapshot $fx.Root) | Should -Be $before
+        Should -Invoke Read-TpmChoice -Times 0 -Exactly
     }
 
     It 'copies sure matches and skips a near match the user did not confirm' {

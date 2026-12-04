@@ -151,6 +151,41 @@ Describe 'Force feedback plugin release install' {
         $shown | Should -Not -Match 'does not know which file name'
     }
 
+    It 'does not end the run as a failure when the plugin went into a game and another game is missing: <Case>' -ForEach @(
+        @{ Case = 'its folder is gone'; Unplugged = $false }
+        @{ Case = 'its drive is not connected'; Unplugged = $true }
+    ) {
+        # Mutation: count a saved folder or drive that cannot be used as a blocking skip even when the plugin was installed -> the run ends in the red "could not complete safely" box after "Installed : 1 game(s)".
+        $lib = New-R92Library -Name ('missing-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        $gone = Join-Path $lib.Root 'GoneGame\GoneGame.exe'
+        if ($Unplugged) {
+            $letter = @('Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z') | Where-Object { -not (Test-Path -LiteralPath ($_ + ':\') -ErrorAction SilentlyContinue) } | Select-Object -First 1
+            if (-not $letter) { Set-ItResult -Skipped -Because 'every test drive letter is in use'; return }
+            $gone = '{0}:\Games\GoneGame\GoneGame.exe' -f $letter
+        }
+        [IO.File]::WriteAllText((Join-Path $lib.Up 'GoneGame.xml'), ('<GameProfile><EmulationProfile>GoneGame</EmulationProfile><GamePath>{0}</GamePath></GameProfile>' -f $gone), (New-Object System.Text.UTF8Encoding $false))
+        $result = Invoke-FFBPluginSetup -UserProfilesDir $lib.Up -CacheDir $lib.Cache
+        $result.Deployed | Should -Be 1
+        Test-Path -LiteralPath (Join-Path $lib.Dir 'd3d9.dll') -PathType Leaf | Should -BeTrue
+        $result.Succeeded | Should -BeTrue
+        $result.Reason | Should -BeExactly 'DEPLOYED'
+        $result.AccountingComplete | Should -BeTrue
+        $listed = @($result.MissingPathGames) + @($result.MissingDeviceGames)
+        $listed | Should -Be @('GoneGame')
+        ([int]$result.MissingPath + [int]$result.MissingDevice) | Should -Be 1
+    }
+
+    It 'still ends the run as not complete when nothing was installed and a saved folder is missing' {
+        # Mutation: forget the missing folder when nothing was installed -> a run that did nothing for an unreachable game ends as done.
+        $lib = New-R92Library -Name 'nothing-installed'
+        Remove-Item -LiteralPath $lib.Exe -Force
+        $result = Invoke-FFBPluginSetup -UserProfilesDir $lib.Up -CacheDir $lib.Cache
+        $result.Deployed | Should -Be 0
+        $result.MissingPath | Should -Be 1
+        $result.Succeeded | Should -BeFalse
+        $result.Reason | Should -BeExactly 'BLOCKED_SKIPS'
+    }
+
     It 'does not say nothing was changed after a decline when the plugin release is saved' {
         # Mutation: keep "Nothing was changed." -> the saved plugin copy was replaced and the text denies it.
         $lib = New-R92Library -Name 'declinedsaved'
@@ -379,6 +414,54 @@ Describe 'Force feedback plugin updates keep what the user owns' {
         @(Get-ChildItem -LiteralPath (Join-Path $lib.Dir 'FullBackup') -Recurse -File | ForEach-Object Name | Sort-Object { $_.ToLowerInvariant() }) | Should -Be @('d3d9.dll', 'SDL2.dll')
         @(Get-R92Owned -Lib $lib | ForEach-Object { [string]$_.Kind }) | Should -Be @('Ini')
     }
+
+    It 'stops with an error, and puts the removed files back, when a plugin file changes after the plan was made' {
+        # Mutation: count the kept changed file as a skipped collision again -> the run succeeds with the plugin and SDL2 files removed
+        # and the settings file left, and the screen says nothing was changed.
+        $lib = New-R92Library -Name 'halfremoved'
+        [void](Invoke-FFBPluginSetup -UserProfilesDir $lib.Up -CacheDir $lib.Cache)
+        $dll = Join-Path $lib.Dir 'd3d9.dll'
+        $script:r92Ini = Join-Path $lib.Dir 'FFBPlugin.ini'
+        $oldDllHash = (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash
+        $script:r92Tag = 'v.10.0.0.0'
+        $script:r92Zip = @{ Arch = 'x86'; IniText = "[Settings]`r`nGameId=9`r`nDeviceGUID=`r`n" }
+        Mock Get-ExeArchitecture { 'x64' }
+        # The user edits the settings file after the plan is shown and before the update starts.
+        Mock Read-TpmYesNo { if ($Prompt -match 'Go ahead') { [IO.File]::WriteAllText($script:r92Ini, "[Settings]`r`nMyTuning=1`r`n"); 'Y' } else { 'N' } }
+
+        $result = Invoke-FFBPluginSetup -UserProfilesDir $lib.Up -CacheDir $lib.Cache
+
+        $result.Succeeded | Should -BeFalse
+        $result.Errors | Should -BeGreaterThan 0
+        $result.SkippedCollision | Should -Be 0
+        (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash | Should -Be $oldDllHash
+        Test-Path -LiteralPath (Join-Path $lib.Dir 'SDL2.dll') | Should -BeTrue
+        (Get-Content -LiteralPath $script:r92Ini -Raw) | Should -Match 'MyTuning=1'
+        (Get-R92Owned -Lib $lib).Count | Should -Be 3
+    }
+
+    It 'does not say nothing was changed after files were removed, and keeps the put-back result' {
+        # Mutation: print the "before any game file was changed" line and build FAILED_BEFORE_MUTATION whatever was removed earlier.
+        $lib = New-R92Library -Name 'preflightsay'
+        [void](Invoke-FFBPluginSetup -UserProfilesDir $lib.Up -CacheDir $lib.Cache)
+        $script:r92Ini = Join-Path $lib.Dir 'FFBPlugin.ini'
+        $script:r92Tag = 'v.10.0.0.0'
+        $script:r92Zip = @{ Arch = 'x86'; IniText = "[Settings]`r`nGameId=9`r`nDeviceGUID=`r`n" }
+        Mock Get-ExeArchitecture { 'x64' }
+        Mock Read-TpmYesNo { if ($Prompt -match 'Go ahead') { [IO.File]::WriteAllText($script:r92Ini, "[Settings]`r`nMyTuning=1`r`n"); 'Y' } else { 'N' } }
+        $evidence = Join-Path $lib.Root 'evidence.json'
+
+        $result = Invoke-FFBPluginSetup -UserProfilesDir $lib.Up -CacheDir $lib.Cache -EvidencePath $evidence
+
+        $lines = @($script:r92Shown | Where-Object { $_ -notlike "*$TestDrive*" })
+        ($lines -join "`n") | Should -Not -Match 'before any game file was changed'
+        ($lines -join "`n") | Should -Match 'were put back'
+        $result.TransactionResult.Outcome | Should -BeExactly 'ROLLED_BACK_VERIFIED'
+        $result.RollbackSucceeded | Should -BeTrue
+        $saved = Get-Content -LiteralPath $evidence -Raw | ConvertFrom-Json
+        $saved.Result.NativeRestoreAttempted | Should -BeTrue
+        $saved.Result.NativeRestoreSucceeded | Should -BeTrue
+    }
 }
 
 Describe 'Force feedback plugin with no network' {
@@ -578,5 +661,35 @@ Describe 'Force feedback settings file differences' {
         $screen | Should -Match 'MyTuning=1'
         $screen | Should -Match 'GameId=9'
         (Get-Content -LiteralPath $ini -Raw) | Should -Match 'MyTuning=1'
+    }
+}
+
+Describe 'FFB Blaster setup with profiles that need review' {
+    It 'does not report success when some profiles were updated and others could not be checked' {
+        # Mutation: ignore the unknown profiles when plans exist -> SUCCEEDED with "FFB Blaster profiles were updated and verified".
+        $root = Join-Path $TestDrive 'blaster-unknown'
+        $up = Join-Path $root 'UserProfiles'; $tp = Join-Path $root 'TeknoParrot'
+        New-Item -ItemType Directory -Path $up, (Join-Path $tp 'GameProfiles') -Force | Out-Null
+        $enc = New-Object System.Text.UTF8Encoding $false
+        $good = '<GameProfile><EmulationProfile>Daytona3</EmulationProfile><ConfigValues><FieldInformation><CategoryName>FFB Blaster</CategoryName><FieldName>Enable</FieldName><FieldType>Bool</FieldType><FieldValue>0</FieldValue></FieldInformation></ConfigValues></GameProfile>'
+        $odd = $good.Replace('<FieldType>Bool</FieldType>', '<FieldType>Text</FieldType>')
+        [IO.File]::WriteAllText((Join-Path $up 'GoodGame.xml'), $good, $enc)
+        [IO.File]::WriteAllText((Join-Path $up 'OddGame.xml'), $odd, $enc)
+        $oddHash = (Get-FileHash -LiteralPath (Join-Path $up 'OddGame.xml') -Algorithm SHA256).Hash
+        Mock Write-Host {}
+        Mock Write-Log {}
+        Mock Read-TpmYesNo { 'Y' }
+        Mock Get-FFBBlasterFieldNames { @('FFB Blaster') }
+        Mock New-TpmVerifiedUserProfilesBackup { [pscustomobject]@{ Required = $true; Attempted = $true; Created = $true; Succeeded = $true; Verified = $true; Path = 'backup-evidence'; Manifest = @(); FailureStage = $null; Reason = $null; ResiduePaths = @() } }
+
+        $result = Invoke-FFBBlasterSetup -UserProfilesDir $up -TpRoot $tp
+
+        $result.Succeeded | Should -BeFalse
+        $result.Outcome | Should -BeExactly 'PARTIAL_APPLIED'
+        @($result.Mutation.CompletedItems) | Should -Be @('GoodGame')
+        @($result.Mutation.UnattemptedItems) | Should -Be @('OddGame')
+        (Read-Xml (Join-Path $up 'GoodGame.xml')).SelectSingleNode('//FieldInformation[CategoryName="FFB Blaster"]/FieldValue').InnerText | Should -Be '1'
+        (Get-FileHash -LiteralPath (Join-Path $up 'OddGame.xml') -Algorithm SHA256).Hash | Should -Be $oddHash
+        { Assert-TpmTransactionResult -Result $result } | Should -Not -Throw
     }
 }

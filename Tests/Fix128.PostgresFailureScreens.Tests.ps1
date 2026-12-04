@@ -106,7 +106,7 @@ Describe 'FIX128 S7 a failed install tells the truth' {
         $view.DataSafety | Should -Match 'Parts of PostgreSQL may be left on this PC'
         $view.DataSafety | Should -Not -Match 'No PostgreSQL or profile changes were made'
         $view.DataSafety | Should -Not -Match '^Nothing was changed'
-        $view.Next | Should -Match 'open View Log, then choose PostgreSQL setup again'
+        $view.Next | Should -Match 'open View Log, then choose 12\) Postgres setup again'
         $view.Next | Should -Match 'read the warning on that screen before you delete anything'
         $view.ResumeMessage | Should -Match 'Parts of it may now be on this PC'
         foreach ($text in @($view.Screen, $view.Next, $view.Message, $view.DataSafety, $view.ResumeMessage)) { $text | Should -Not -Match $script:F128Jargon }

@@ -35,7 +35,7 @@ Describe 'FIX466 default layout follows the connected hardware' {
     It 'an Xbox-style pad selects the Xbox layout and says so' {
         Invoke-Screen @(New-Obs 'XboxStylePad' 'High')
         $script:Offered | Should -Be '1'
-        ($script:Said -join "`n") | Should -Match 'TPM found a standard \(XInput\) gamepad, so "Xbox controller" is already selected\. Press Enter to use it, or pick another number\.'
+        ($script:Said -join "`n") | Should -Match 'TeknoParrot Manager found a standard \(XInput\) gamepad, so "Xbox controller" is already selected\. Press Enter to use it, or pick another number\.'
     }
     It 'an arcade encoder selects the arcade stick layout and says so' {
         Invoke-Screen @(New-Obs 'ArcadeEncoder' 'Medium')

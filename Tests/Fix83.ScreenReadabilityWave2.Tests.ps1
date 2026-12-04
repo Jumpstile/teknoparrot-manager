@@ -758,7 +758,6 @@ Describe 'FIX83 item 18: Check for Updates' {
         $result.ReasonCode | Should -BeExactly 'UPDATE_ALREADY_CURRENT'
         $lines = @(Get-F83Lines)
         $lines | Should -Contain '  You have the newest version (v1.0 RC8).'
-        $lines | Should -Contain '  No update needed.'
         $lines | Should -Contain '  The latest public release is v1.0 RC7, which is older.'
         (Get-F83Text) | Should -Not -Match 'Current version|Latest version|already running'
         $script:F83Log | Should -Contain 'CheckForUpdates: current v1.0 RC8, latest v1.0 RC7, comparison 1.'
@@ -776,13 +775,14 @@ Describe 'FIX83 item 18: Check for Updates' {
         @($lines | Where-Object { $_ -like '*older*' }).Count | Should -Be 0
     }
 
-    It 'still offers an update when a newer release exists and does not call it the newest version' {
+    It 'starts the update when a newer release exists and does not call it the newest version' {
         # Mutation: treat every release as not newer.
-        Install-F83Mocks -Answers @('N')
+        Install-F83Mocks
         Mock Get-ManagerUpdateRelease { return [pscustomobject]@{ TagName = 'v1.0-RC9'; Name = 'v1.0 RC9'; Body = 'Notes.'; AssetName = 'x.zip'; DownloadUrl = 'https://github.com/Jumpstile/teknoparrot-manager/releases/download/v1.0-RC9/x.zip'; SizeBytes = 1; Digest = ('sha256:' + ('0' * 64)) } }
+        Mock Install-TpmManagerRelease { return [pscustomobject]@{ Marker = 'install started' } }
         $result = Invoke-CheckForUpdates -ScriptPath $script:F83UpdatePath
-        $result.ReasonCode | Should -BeExactly 'UPDATE_DECLINED'
-        (Get-F83Text) | Should -Match 'An update is available: v1\.0 RC8 -> v1\.0 RC9'
+        $result.Marker | Should -BeExactly 'install started'
+        Should -Invoke Install-TpmManagerRelease -Times 1 -Exactly -ParameterFilter { $TargetDisplay -eq 'v1.0 RC9' }
         (Get-F83Text) | Should -Not -Match 'You have the newest version'
     }
 }

@@ -206,10 +206,68 @@ Describe 'A ZIP that failed or was refused is never a green AutoSync recap' {
         $out = Invoke-DsBlock -Text $script:DsProblemBlock -Variables @{
             sync = @{ Synced = 3; Failed = 1; UnsafePathSkipped = 0 }; syncSupp = @{ Synced = 0; Failed = 0; UnsafePathSkipped = 1 }
             mode = 'AutoSync'; syncGroup = $null; suppGroup = $null; registrationFollowUp = $followUp
-        } -Outputs @('extractionProblems')
-        $out.extractionProblems | Should -Be 2
+        } -Outputs @('extractionProblems', 'extractionRefused')
+        $out.extractionProblems | Should -Be 1
+        $out.extractionRefused | Should -Be 1
+        $followUp.Count | Should -Be 2
+        @($followUp | Where-Object { $_ -match '^AutoSync: 1 ZIP file could not be unpacked' }).Count | Should -Be 1
+        @($followUp | Where-Object { $_ -match '^AutoSync: 1 game folder was not changed on purpose' }).Count | Should -Be 1
+    }
+
+    It 'a ZIP refused on purpose is worded as not changed on purpose, names the game and never says to run AutoSync again' {
+        # Mutation: count UnsafePathSkipped as a failed unpack again -> "1 ZIP file could not be unpacked ... Run AutoSync again" for a ZIP that was never broken.
+        foreach ($dry in @($false, $true)) {
+            $followUp = New-Object System.Collections.Generic.List[string]
+            $out = Invoke-DsBlock -Text $script:DsProblemBlock -Variables @{
+                sync = @{ Synced = 0; Failed = 0; UnsafePathSkipped = 1; RefusedNames = @('Golf Club Next Tours') }; syncSupp = $null
+                mode = 'AutoSync'; syncGroup = $null; suppGroup = $null; registrationFollowUp = $followUp; dryRunActive = $dry
+            } -Outputs @('extractionProblems', 'extractionRefused')
+            $out.extractionProblems | Should -Be 0
+            $out.extractionRefused | Should -Be 1
+            $followUp.Count | Should -Be 1
+            $expected = if ($dry) {
+                '^AutoSync preview: 1 game folder would not be changed on purpose, because TeknoParrot Manager could not be sure it is the right folder \(Golf Club Next Tours\)\. Nothing would be unpacked for it\.'
+            } else {
+                '^AutoSync: 1 game folder was not changed on purpose, because TeknoParrot Manager could not be sure it was the right folder \(Golf Club Next Tours\)\. Nothing was unpacked for it\.'
+            }
+            $followUp[0] | Should -Match $expected
+            $followUp[0] | Should -Match 'Use Register only from the main menu or pick the folder by hand, then try again\.$'
+            $followUp[0] | Should -Not -Match 'could not be unpacked|could not be checked|run AutoSync again|run the preview again'
+        }
+    }
+
+    It 'a real unpack failure keeps the could-not-be-unpacked wording and is never called a refusal' {
+        # Mutation: word every ZIP problem as "not changed on purpose" -> a broken ZIP is sent to Register only, which cannot unpack it.
+        $followUp = New-Object System.Collections.Generic.List[string]
+        $out = Invoke-DsBlock -Text $script:DsProblemBlock -Variables @{
+            sync = @{ Synced = 2; Failed = 1; UnsafePathSkipped = 0; FailedNames = @('Daemon Bride Gain') }; syncSupp = $null
+            mode = 'AutoSync'; syncGroup = $null; suppGroup = $null; registrationFollowUp = $followUp; dryRunActive = $false
+        } -Outputs @('extractionProblems', 'extractionRefused')
+        $out.extractionProblems | Should -Be 1
+        $out.extractionRefused | Should -Be 0
         $followUp.Count | Should -Be 1
-        $followUp[0] | Should -Match '2 ZIP files could not be unpacked'
+        $followUp[0] | Should -Match '^AutoSync: 1 ZIP file could not be unpacked \(Daemon Bride Gain\), so those games are not set up\. Run AutoSync again; if it happens again, open the log for the full reason\.$'
+        $followUp[0] | Should -Not -Match 'on purpose|Register only'
+    }
+
+    It 'a real failure and a refusal in one run get two messages, each naming only its own game' {
+        # Mutation: pool the names of failed and refused ZIPs into one list -> the refused game is named as "could not be unpacked" (or the broken one as "not changed on purpose").
+        $followUp = New-Object System.Collections.Generic.List[string]
+        $out = Invoke-DsBlock -Text $script:DsProblemBlock -Variables @{
+            sync = @{ Synced = 0; Failed = 1; UnsafePathSkipped = 1; FailedNames = @('Daemon Bride Gain'); RefusedNames = @('Golf Club Next Tours') }; syncSupp = $null
+            mode = 'AutoSync'; syncGroup = $null; suppGroup = $null; registrationFollowUp = $followUp; dryRunActive = $false
+        } -Outputs @('extractionProblems', 'extractionRefused')
+        $out.extractionProblems | Should -Be 1
+        $out.extractionRefused | Should -Be 1
+        $followUp.Count | Should -Be 2
+        $failure = @($followUp | Where-Object { $_ -match 'could not be unpacked' })
+        $refusal = @($followUp | Where-Object { $_ -match 'on purpose' })
+        $failure.Count | Should -Be 1
+        $refusal.Count | Should -Be 1
+        $failure[0] | Should -Match 'Daemon Bride Gain'
+        $failure[0] | Should -Not -Match 'Golf Club'
+        $refusal[0] | Should -Match 'Golf Club Next Tours'
+        $refusal[0] | Should -Not -Match 'Daemon Bride'
     }
 
     It 'an invalid sync-state file is not counted as a ZIP that failed to unpack, and never says run it again' {
@@ -275,6 +333,18 @@ Describe 'A ZIP that failed or was refused is never a green AutoSync recap' {
         $bad = Get-TpmRegistrationRecap -AutoSyncRan $true -ZipsExtracted 3 -NewlyRegistered 3 -ExtractionProblems 2
         $bad.Status | Should -Be 'Attention'
         @($bad.Needs) | Should -Contain '2 ZIP files could not be unpacked, so those games are not set up. The log has the reason.'
+    }
+
+    It 'the recap says Attention for a ZIP refused on purpose and words it apart from a failed unpack' {
+        # Mutation: drop ExtractionRefused from Get-TpmRegistrationRecap -> a refused ZIP leaves a green recap, or is worded as a failed unpack.
+        $recap = Get-TpmRegistrationRecap -AutoSyncRan $true -ZipsExtracted 0 -ExtractionRefused 2 -RefusedNames @('Game Alpha', 'Game Beta')
+        $recap.Status | Should -Be 'Attention'
+        $needs = @($recap.Needs) -join ' '
+        $needs | Should -Match '2 game folders were not changed on purpose, because TeknoParrot Manager could not be sure they were the right folders \(Game Alpha and Game Beta\)\. Nothing was unpacked for them\.'
+        $needs | Should -Not -Match 'could not be unpacked'
+        $both = Get-TpmRegistrationRecap -AutoSyncRan $true -ZipsExtracted 0 -ExtractionProblems 1 -ExtractionRefused 1
+        @($both.Needs).Count | Should -Be 2
+        @($both.Needs | Where-Object { $_ -match 'could not be unpacked' }).Count | Should -Be 1
     }
 
     It 'the recap says Attention when the controller layout step could not set up some games' {
@@ -351,7 +421,7 @@ Describe 'A failed migration safety backup does not stop every later start' {
 }
 
 Describe 'A startup update that was rolled back says so' {
-    It 'tells the user the update did not install and the old version is still in place' {
+    It 'tells the user the update did not install and the current version is unchanged' {
         # Mutation: leave ROLLED_BACK_VERIFIED out of the message branch -> nothing is printed and the update looks pending.
         $text = (Get-DsTopLevelIf -ConditionText '$checkForUpdatesOnStartup -and -not $Unattended -and -not $isPostgresRecoveryResume').Replace('$PSScriptRoot', '$dsScriptRoot')
         $script:DsShown = New-Object System.Collections.Generic.List[string]
@@ -360,12 +430,12 @@ Describe 'A startup update that was rolled back says so' {
         Mock Invoke-StartupUpdateCheck { [pscustomobject]@{ Outcome = 'ROLLED_BACK_VERIFIED'; Summary = 'The update was not installed.'; ReasonCode = 'UPDATE_ROLLED_BACK' } }
         Mock Test-TpmTransactionResult { $true }
         $null = Invoke-DsBlock -Text $text -Variables @{ checkForUpdatesOnStartup = $true; Unattended = $false; isPostgresRecoveryResume = $false; tpmPrintedAfterSavedSettings = $false; dsScriptRoot = $TestDrive } -Outputs @()
-        ($script:DsShown -join "`n") | Should -Match 'The update did not install'
-        ($script:DsShown -join "`n") | Should -Match 'old version of TeknoParrot Manager is still in place'
+        ($script:DsShown -join "`n") | Should -Match 'TeknoParrot Manager could not update this time'
+        ($script:DsShown -join "`n") | Should -Match 'Your current version is unchanged'
     }
 }
 
-Describe 'The startup update check comes first and its choices are labeled one by one' {
+Describe 'The startup update check comes first' {
     It 'runs before the saved-settings question, so the update screen is not hidden behind it' {
         # Mutation: move the startup update check back below the saved-settings question -> the user answers "use saved settings?" before ever hearing about an update.
         $updateIf = @($script:DsAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -ceq '$checkForUpdatesOnStartup -and -not $Unattended -and -not $isPostgresRecoveryResume' }, $true))
@@ -373,25 +443,6 @@ Describe 'The startup update check comes first and its choices are labeled one b
         $updateIf.Count | Should -Be 1
         $savedAsk.Count | Should -BeGreaterThan 0
         $updateIf[0].Extent.StartOffset | Should -BeLessThan $savedAsk[0].Extent.StartOffset
-    }
-
-    It 'says what Y, N and V each do, and does not tell the user to open Check for Updates' {
-        # Mutation: restore the single "Update now, remind me later, or view release notes?" line -> the choices are not explained and the screen conflicts with itself.
-        $script:DsShown = New-Object System.Collections.Generic.List[string]
-        Mock Write-Host { param($Object) [void]$script:DsShown.Add([string]$Object) }
-        Mock Write-Log {}
-        Mock Get-ManagerUpdateRelease { [pscustomobject]@{ TagName = 'v99.0'; Name = 'v99.0'; Body = 'Notes.'; AssetName = 'x.zip'; DownloadUrl = 'https://example.invalid/x.zip'; Digest = '' } }
-        Mock Read-Host { 'N' }
-        $ScriptVersion = '0.0.1'
-        $ReleaseCandidateLabel = ''
-        $path = Join-Path $TestDrive 'startup-labels.ps1'
-        Write-DsText -Path $path -Text '$ScriptVersion = "0.0.1"'
-        $null = Invoke-StartupUpdateCheck -ScriptPath $path
-        $shown = $script:DsShown -join "`n"
-        $shown | Should -Match 'Y = Update now'
-        $shown | Should -Match 'N = Remind me later'
-        $shown | Should -Match 'V = View release notes'
-        $shown | Should -Not -Match 'Check for Updates'
     }
 }
 

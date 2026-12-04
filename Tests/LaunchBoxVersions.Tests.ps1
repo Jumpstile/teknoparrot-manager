@@ -160,8 +160,7 @@ Describe 'Issue 422: group the versions of one game' {
 }
 
 # Issue #423: keep LaunchBox in step with the TeknoParrot library.
-# What a user sees or loses: only TPM's own entries change, an entry is removed only when its profile is gone (never for a
-# missing game file), a title the owner typed is kept, and the preview changes nothing.
+# A missing profile does not justify removing an entry, a title the owner typed is kept, and the preview writes nothing.
 Describe 'Issue 423: keep LaunchBox in step with the library' {
     BeforeEach {
         Mock Write-Log {}
@@ -169,28 +168,26 @@ Describe 'Issue 423: keep LaunchBox in step with the library' {
         Mock Write-TpmCompactExtractionProgress {}
     }
 
-    It 'a preview changes nothing; a write removes the game whose profile is gone, keeps the rest and keeps another emulator untouched' {
-        # Mutation: remove by game file, remove other emulators' entries, or ignore -PlanOnly.
-        $fx = New-VerFixture -ExtraGameXml '<Game><ID>g9</ID><Title>Other</Title><Platform>TeknoParrot</Platform><Emulator>emu-other</Emulator><ApplicationPath>..\TP\UserProfiles\Gone.xml</ApplicationPath></Game>'
-        Remove-Item -LiteralPath (Join-Path $fx.Profiles 'Fantasy.xml')
+    It 'keeps a hand-added game with the same emulator ID and no profile while saving other changes' {
+        $fx = New-VerFixture -ExtraGameXml '<Game><ID>g9</ID><Title>My hand-added game</Title><Platform>TeknoParrot</Platform><Emulator>emu-1</Emulator><ApplicationPath>..\TP\UserProfiles\Gone.xml</ApplicationPath></Game>'
+        $original = (Read-VerPlatform $fx).SelectSingleNode('/LaunchBox/Game[ID="g9"]').OuterXml
         $hash = (Get-FileHash -LiteralPath $fx.Platform).Hash
         $preview = Invoke-TpmLaunchBoxLibraryChange -Kind Sync -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -TpRoot $fx.Tp -PlanOnly
         $preview.Reason | Should -BeExactly 'PREVIEW'
         (Get-FileHash -LiteralPath $fx.Platform).Hash | Should -BeExactly $hash
-        (Format-TpmLaunchBoxSyncTitle -Plan $preview.ChangePlan -Preview) | Should -Match '1 removed'
+        (Format-TpmLaunchBoxSyncLine -Plan $preview.ChangePlan) | Should -Contain 'Kept My hand-added game: no TeknoParrot profile was found. To remove it, use LaunchBox.'
         $written = Invoke-TpmLaunchBoxLibraryChange -Kind Sync -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups -TpRoot $fx.Tp
         $written.Outcome | Should -BeExactly 'SAVED'
         $written.BackupVerified | Should -BeTrue
         $doc = Read-VerPlatform $fx
-        $doc.SelectSingleNode('/LaunchBox/Game[ID="g3"]') | Should -BeNullOrEmpty
-        $doc.SelectSingleNode('/LaunchBox/Game[ID="g1"]') | Should -Not -BeNullOrEmpty
-        $doc.SelectSingleNode('/LaunchBox/Game[ID="g9"]') | Should -Not -BeNullOrEmpty
+        $doc.SelectSingleNode('/LaunchBox/Game[ID="g9"]').OuterXml | Should -BeExactly $original
+        $doc.SelectSingleNode('/LaunchBox/Game[ID="g1"]').Title | Should -BeExactly 'Too Spicy'
     }
 
     It 'a game whose game file is missing is not removed (a disconnected drive is not a removed game)' {
         $fx = New-VerFixture
         $plan = New-TpmLaunchBoxSyncPlan -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $fx.Tp
-        @($plan.Removed).Count | Should -Be 0
+        @($plan.Kept).Count | Should -Be 0
     }
 
     It 'a moved TeknoParrot folder gives the entry its new path' {
@@ -215,24 +212,26 @@ Describe 'Issue 423: keep LaunchBox in step with the library' {
         $doc.SelectSingleNode('/LaunchBox/Game[ID="g3"]').Title | Should -BeExactly 'Fantasy'
     }
 
-    It 'a version of a grouped game whose profile is gone is removed, and the game stays' {
+    It 'keeps a grouped version when its profile is gone' {
         $fx = New-VerFixture
         $null = Invoke-TpmLaunchBoxLibraryChange -Kind Group -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups -TpRoot $fx.Tp
+        $null = Invoke-TpmLaunchBoxLibraryChange -Kind Sync -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups -TpRoot $fx.Tp
         Remove-Item -LiteralPath (Join-Path $fx.Profiles 'TooSpicyJ.xml')
+        $before = (Get-FileHash -LiteralPath $fx.Platform).Hash
         $written = Invoke-TpmLaunchBoxLibraryChange -Kind Sync -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups -TpRoot $fx.Tp
-        $written.Outcome | Should -BeExactly 'SAVED'
+        $written.Outcome | Should -BeExactly 'NO_CHANGES'
+        (Get-FileHash -LiteralPath $fx.Platform).Hash | Should -BeExactly $before
         $doc = Read-VerPlatform $fx
-        @($doc.SelectNodes('/LaunchBox/AdditionalApplication')).Count | Should -Be 0
+        @($doc.SelectNodes('/LaunchBox/AdditionalApplication')).Count | Should -Be 1
         $doc.SelectSingleNode('/LaunchBox/Game[ID="g2"]') | Should -Not -BeNullOrEmpty
     }
 
-    It 'holds removals back when most games have no profile (a wrong or half-restored folder)' {
-        # Mutation: no hold-back -> pointing TPM at the wrong folder wipes the library.
+    It 'does not change a platform when most games have no profile (a wrong or half-restored folder)' {
+        # Mutation: drop the hold-back -> pointing TPM at the wrong folder can repoint part of the library.
         $extra = ''
         foreach ($n in 1..4) { $extra += ('<Game><ID>x{0}</ID><Title>Gone {0}</Title><Platform>TeknoParrot</Platform><Emulator>emu-1</Emulator><ApplicationPath>..\TP\UserProfiles\Gone{0}.xml</ApplicationPath></Game>' -f $n) }
         $fx = New-VerFixture -ExtraGameXml $extra
         $plan = New-TpmLaunchBoxSyncPlan -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $fx.Tp
-        @($plan.Removed).Count | Should -Be 0
         @($plan.Renamed).Count | Should -Be 0
         $plan.Plans[0].Changed | Should -BeFalse
         $plan.Blocked | Should -Match 'wrong folder'

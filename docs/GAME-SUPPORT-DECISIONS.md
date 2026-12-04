@@ -2,7 +2,7 @@
 
 `scripts\TpmGameSupportDecisions.json` records one decision for each game in the community guide (eggmansworld.github.io/TeknoParrot) whose loader runs a program: TeknoParrot, ElfLdr2, Lindbergh, cxbxr, pcsx2x6, RPCS3, Dolphin, Model 1/2/3, Play!, and the few single-game loaders. ROM-set loaders (Naomi, S11, MVS, CPS, STV and similar) are listed under `Scope.ExcludedLoaders` and have their own decisions.
 
-Neither TeknoParrot Manager nor the coverage tool (`scripts\New-TpmGameCoverage.ps1`) reads this file. Only the test `Tests\Fix412.GameSupportDecisions.Tests.ps1` checks it, and it is not in the release ZIP.
+The catalog drift tool (`scripts\Test-TpmCatalogDrift.ps1`) uses `Scope.RegisterOnlyLoaders` for types whose games need no special setup, including TeknosArcade (Appoooh and Robo Wres 2001). TeknoParrot Manager does not read this file, and it is not in the release ZIP.
 
 ## What a decision means
 
@@ -48,7 +48,7 @@ Owner decision: Chihiro `backup_ram.bin` is NOT a required file. The emulator cr
 
 ## TeknoChi decisions
 
-The 19 TeknoChi profiles (SEGA Chihiro games, marked development only in TeknoParrot 1.0.0.2343) use the Chihiro (CxbxR) startup files, by owner decision. Each has a row in `scripts\TpmGameSupportDecisions.json` with `Loader` TeknoChi. `Game` is the profile code: the guide's game names for these profiles are not in this repository. `Tests\Fix412.GameSupportDecisions.Tests.ps1` checks that this table and the JSON rows match.
+The 19 TeknoChi profiles (SEGA Chihiro games, marked development only in TeknoParrot 1.0.0.2343) use the Chihiro (CxbxR) startup files, by owner decision. Each has a row in `scripts\TpmGameSupportDecisions.json` with `Loader` TeknoChi. `Profile` is the profile code and `Game` is the game's title. The guide's game names for these profiles are not in this repository. `Tests\Fix412.GameSupportDecisions.Tests.ps1` checks that this table and the JSON rows match.
 
 | Profile | Game | Loader | Disposition | Reason |
 |---|---|---|---|---|

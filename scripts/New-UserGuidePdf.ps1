@@ -61,7 +61,7 @@ blockquote { border-left: 4px solid #1b6f77; margin-left: 0; padding-left: 12px;
 a { color: #0b5a63; }
 '@
     $html = "<!DOCTYPE html><html lang=`"en`"><head><meta charset=`"utf-8`"><title>TeknoParrot Manager: $Guide guide</title><style>$css</style></head><body>$body</body></html>"
-    # The page sits in docs\ so relative image links such as images\13-tpm-main-menu.png resolve.
+    # The page sits in docs\ so relative image links such as images\01-installer-window.png resolve.
     $htmlPath = Join-Path $docs ('.user-guide-print-' + [guid]::NewGuid().ToString('N') + '.html')
     try {
         [System.IO.File]::WriteAllText($htmlPath, $html, (New-Object System.Text.UTF8Encoding($false)))

@@ -102,14 +102,45 @@ Describe 'The startup-file check covers more than PCSX2x6 and Chihiro (issue 387
 
         Remove-Item -LiteralPath (Join-Path $rpcsFiles 'liblv2.sprx')
         $result = Get-CompatibilityWarnings -UserProfilesDir $fixture.Profiles -TeknoParrotRoot $fixture.Root
-        $result.StartupFilesLine | Should -Be 'Startup files for your games that need them: all there (2 ready).'
+        # A kind that is still missing (RPCS3) means the line must not say "all there" for the games that need them.
+        $result.StartupFilesLine | Should -BeNullOrEmpty
         $result.BiosMissing.EmulatorType | Should -Be 'RPCS3'
         $result.BiosMissing.MissingFiles | Should -Be 'liblv2.sprx'
 
         Remove-Item -LiteralPath (Join-Path $pcsxFiles 'r27v1602f.7d')
         $result = Get-CompatibilityWarnings -UserProfilesDir $fixture.Profiles -TeknoParrotRoot $fixture.Root
-        $result.StartupFilesLine | Should -Be 'Startup files for your Sega Chihiro games: all there.'
+        # Chihiro is the only kind with all its files, but two other kinds are missing: no "all there" line, not even the Chihiro one (issue 616).
+        $result.StartupFilesLine | Should -BeNullOrEmpty
         $result.BiosMissing.Count | Should -Be 2
+    }
+
+    It 'does not say all startup files are there while another kind is missing (sweep fix 12, item G)' {
+        $fixture = New-F387Root -Games @('Tekken6')
+        $pcsxFiles = Join-Path $fixture.Root 'pcsx2x6\TeknoParrot\bios'
+        [void][System.IO.Directory]::CreateDirectory($pcsxFiles)
+        foreach ($name in @('r27v1602f.7d', 'r27v1602f.8g')) { [System.IO.File]::WriteAllText((Join-Path $pcsxFiles $name), 'fixture') }
+        [System.IO.File]::WriteAllText((Join-Path $fixture.Profiles 'ExamplePcsx.xml'), '<GameProfile><EmulatorType>Pcsx2x6</EmulatorType><GamePath>C:\Games\game.exe</GamePath></GameProfile>')
+        $result = Get-CompatibilityWarnings -UserProfilesDir $fixture.Profiles -TeknoParrotRoot $fixture.Root
+        @($result.BiosMissing).Count | Should -Be 1
+        $result.StartupFilesLine | Should -BeNullOrEmpty
+    }
+
+    It 'does not say Sega Chihiro startup files are all there while another kind is missing (issue 616)' {
+        # The Chihiro files are all there. The one RPCS3 game has no firmware.
+        $fixture = New-F387Root -Games @('Tekken6')
+        $chiFiles = Join-Path $fixture.Root 'cxbxr\TeknoParrot\EmuMediaBoard\Chihiro'
+        [void][System.IO.Directory]::CreateDirectory($chiFiles)
+        foreach ($name in @('ic10_g24lc64.bin', 'pc20_g24lc64.bin', 'ic11_24lc024.bin')) { [System.IO.File]::WriteAllText((Join-Path $chiFiles $name), 'fixture') }
+        [System.IO.File]::WriteAllText((Join-Path (Split-Path -Parent $chiFiles) 'fpr21042_m29w160et.bin'), 'fixture')
+        [System.IO.File]::WriteAllText((Join-Path $fixture.Profiles 'ExampleChi.xml'), '<GameProfile><EmulatorType>TeknoChi</EmulatorType><GamePath>C:\Games\game.exe</GamePath></GameProfile>')
+        $result = Get-CompatibilityWarnings -UserProfilesDir $fixture.Profiles -TeknoParrotRoot $fixture.Root
+        @($result.BiosMissing).Count | Should -Be 1
+        $result.StartupFilesLine | Should -BeNullOrEmpty
+        # With only Chihiro games left and nothing missing, the Chihiro line is true.
+        Remove-Item -LiteralPath (Join-Path $fixture.Profiles 'Tekken6.xml')
+        $result = Get-CompatibilityWarnings -UserProfilesDir $fixture.Profiles -TeknoParrotRoot $fixture.Root
+        @($result.BiosMissing).Count | Should -Be 0
+        $result.StartupFilesLine | Should -Be 'Startup files for your Sega Chihiro games: all there.'
     }
 
     It 'says nothing when no games are registered' {

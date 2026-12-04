@@ -93,7 +93,7 @@ function Get-TpmCatalogDecisionIndex {
     }
     # The ROM-set loaders have no rows of their own: the decisions file says they are covered by the ROM family decisions, so registering is their handling.
     foreach ($loader in @($Decisions.Scope.ExcludedLoaders)) { if (-not $loaderDefault.ContainsKey([string]$loader)) { $loaderDefault[[string]$loader] = 'register-only' } }
-    # TeknoDOS, TeknoRender0 and TeknoTJC: decided as register-only in the decisions file (RegisterOnlyLoaders), not ROM-set loaders.
+    # Register-only loaders have no per-game decisions and no special setup.
     foreach ($loader in @($Decisions.Scope.RegisterOnlyLoaders)) { if ($loader -and -not $loaderDefault.ContainsKey([string]$loader)) { $loaderDefault[[string]$loader] = 'register-only' } }
     return [pscustomobject]@{ ByProfile = $byProfile; LoaderDefault = $loaderDefault }
 }
@@ -159,7 +159,7 @@ function Get-TpmCatalogDriftReport {
     }
     $byFamily = @($Drift.New | Where-Object { $_.Source -ne 'GenericDefault' } | Group-Object { if ($_.Family) { $_.Family } else { '(none)' } } | Sort-Object Name)
     [void]$sb.Append(('## New profiles ({0})' -f @($Drift.New).Count) + $nl + $nl)
-    [void]$sb.Append('New profiles that fit a family default (handled with no change):' + $nl + $nl)
+    [void]$sb.Append('New profiles that have a recorded decision or fit a family default (handled with no change):' + $nl + $nl)
     foreach ($group in $byFamily) { [void]$sb.Append(('- {0}: {1}' -f $group.Name, (& $list @($group.Group | ForEach-Object { $_.Code }))) + $nl) }
     if ($byFamily.Count -eq 0) { [void]$sb.Append('- (none)' + $nl) }
     [void]$sb.Append($nl + ('## Removed profiles ({0})' -f @($Drift.Removed).Count) + $nl + $nl + (& $list $Drift.Removed) + $nl + $nl)

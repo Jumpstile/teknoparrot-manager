@@ -6,7 +6,7 @@ It is not TeknoParrot. It does not install or set up TeknoParrot itself.
 
 Allow about 10 minutes for TeknoParrot Manager setup and your first small game, once the downloads are ready. Installing TeknoParrot, downloading updates, extracting large games, and setting up a wheel or lightgun can take longer.
 
-This guide describes v1.0 RC9.5. If your menu looks different, follow the menu names.
+This guide describes v1.0 RC9.6. If your menu looks different, follow the menu names.
 
 Each step below has one action. "You will see" tells you what should appear. "Next" tells you what to do after that.
 
@@ -390,7 +390,7 @@ Stuck? See [Nothing found](TROUBLESHOOTING.md#1-nothing-is-found) or [Network dr
 
 ## 6. Register your first game
 
-![The TeknoParrot Manager main menu with 18 numbered choices](images/13-tpm-main-menu.png)
+The main menu is a numbered list. Type a number at `Enter 1-18:` and press Enter. The first choices are 1 AutoSync, 2 Register only, 3 LaunchBox integration and 4 Controls. At the end are 15 Restore backup, 16 Check for Updates, 17 Create Support Package and 18 Exit.
 
 
 [Registration](#registration) tells TeknoParrot where your game is. It adds the game's settings file and its executable path to TeknoParrot.
@@ -485,6 +485,8 @@ Pick the route that matches your game. Use route A if the game is already extrac
 
    Next: wait for the real run. You are not asked to pick the game again.
 
+   ![The end of a TeknoParrot Manager preview run: next steps and the question about making the changes for real](images/11-tpm-action-required.png)
+
 9. Let the real run start.
 
    You will see: backup, extraction, and registration results. A failed backup stops extraction.
@@ -493,15 +495,17 @@ Pick the route that matches your game. Use route A if the game is already extrac
 
 10. If asked **New game only / Check all games / Back**, press **Enter** for **N**, new game only.
 
-    You will see: the registration result and a return to the menu, without whole-library maintenance.
+    You will see: the registration result, then the optional LaunchBox menu, then a return to the menu, without whole-library maintenance.
 
-    Next: go to "Finish either route" below.
+    Next: choose **B** at the LaunchBox menu, then go to step 7 of "Finish either route" below. Steps 2, 3, 4 and 6 there are not asked on this route.
 
 AutoSync does not extract `.rar` or `.7z` game archives. Extract those yourself first, then use Register only. AutoSync tells you when it skips one.
 
 Keep the original game files and ZIPs. Never delete leftover marker files just to clear an error.
 
 ### Finish either route
+
+Some of these questions are not asked on every route. After **New game only**, steps 2, 3, 4 and 6 are skipped. If a question does not appear, go on to the next step.
 
 1. If TeknoParrot Manager offers a choice for an uncertain game match, select only a candidate you can identify. Otherwise leave it unresolved.
 
@@ -525,15 +529,15 @@ Keep the original game files and ZIPs. Never delete leftover marker files just t
 
    Next: the Controller Layout step.
 
-4. At the Controller Layout step, press **B** to go back if you do not want to choose a layout now. If you have chosen one before, you can set up your games with it here.
+4. If you reach the Controller Layout step, press **B** to go back if you do not want to choose a layout now. If you have chosen one before, you can set up your games with it here.
 
    You will see: nothing changes until you approve it. It does not claim that all controls work.
 
    Next: leave LaunchBox for now.
 
-5. Choose **B** at the optional [LaunchBox](#launchbox) menu for now.
+5. If you see the optional [LaunchBox](#launchbox) menu, choose **B** for now.
 
-   You will see: TeknoParrot Manager continuing without changing LaunchBox. The AutoSync new-game-only route may return before this menu.
+   You will see: TeknoParrot Manager continuing without changing LaunchBox. The AutoSync new-game-only route also shows this menu, then returns to the main menu.
 
    Next: skip the other optional setups.
 
@@ -549,8 +553,6 @@ Keep the original game files and ZIPs. Never delete leftover marker files just t
 
    Next: open TeknoParrotUi.exe to check.
 
-   ![The end of a TeknoParrot Manager preview run: next steps and the question about making the changes for real](images/11-tpm-action-required.png)
-
 8. Open **TeknoParrotUi.exe** yourself.
 
    You will see: your successfully registered game in TeknoParrot's list. If it is not there, use Troubleshooting. Do not assume it was added.
@@ -563,7 +565,7 @@ Stuck? See [Game not matched](TROUBLESHOOTING.md#2-a-game-is-not-matched).
 
 - Preview mode writes no game changes, but logging still occurs.
 - Before its first real write, Register makes a safety backup of your game settings (UserProfiles). AutoSync backs up before extraction on a real run. Preview skips these backups.
-- When a game folder already exists, AutoSync leaves it alone if its ZIP did not change, so your saves and settings stay. If a changed ZIP replaces a folder, extra or different files in it (saves, settings, ReShade files) are first copied to `Backups\AutoSyncReplaced`. If they cannot be saved, or no Backups folder is set up, that game is not updated and nothing is changed for it.
+- When a game folder already exists, the AutoSync game list does not show that game, even if its ZIP changed, so your saves and settings stay. To replace one game from its ZIP, open Restore backup and choose 5 (Rebuild one game from its ZIP); the old folder is kept. Health Check repair can also replace a folder from a changed ZIP. When it does, extra or different files in it (saves, settings, ReShade files) are first copied to `Backups\AutoSyncReplaced`. If they cannot be saved, or no Backups folder is set up, that game is not updated and nothing is changed for it.
 - A matching game means TeknoParrot Manager found a ready-made setup file in `GameProfiles` for it.
 - "Whole-library maintenance" means the **Check all games** choice. It is not needed for one new game.
 
@@ -656,7 +658,7 @@ Stuck? Start with [Troubleshooting](TROUBLESHOOTING.md), the game's official com
 - On ReShade result screens the choices include **[D] Details**, for example **Press A, S, B or D** or **Press D for details, or Enter to return to the menu**. Type **D** and press **Enter** to see the full technical information. It is also kept in the log.
 - PostgreSQL setup (main menu **12) Postgres setup**): the result screen is short. It ends with **Press Enter to return to menu, or D for details**. Type **D** and press **Enter** for the details, or just **Enter** to return.
 - Library health check (main menu **14**) also checks every game database. A database that is not ready shows as `Problem - <game>`. A game that has no database yet but makes its own the first time it starts (`Profile ready`) is not a problem. Run **12) Postgres setup** to fix a real problem. A game set to Internal storage needs no database install. It shows as `Game database: OK`, and you start the game once so it makes its own database.
-- The health check also names games with a game type it does not know, games TeknoParrot has not released yet (`not available yet`), emulators missing from your TeknoParrot folder, and games that need you to pick the game file by hand in TeknoParrotUI. Press **D** for the list.
+- The health check also names games TeknoParrot has not released yet (`not available yet`), emulators missing from your TeknoParrot folder (a new game type is checked by its emulator folder too), and games that need you to pick the game file by hand in TeknoParrotUI. Press **D** for the list.
 - Every game database is tested with the game's own settings before setup says the game is ready. A game with no starting database file (`pg_backup`) is `Profile ready` when TeknoParrot creates its database itself (Golden Tee Live 2018 and newer, Golden Tee PGA Tour): start the game once. Any other game with none is left out and named as not ready.
 
 ## 8. Required game patches: menu 13

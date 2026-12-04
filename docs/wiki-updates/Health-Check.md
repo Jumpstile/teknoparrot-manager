@@ -4,7 +4,7 @@ The health check looks over your registered games and tells you what needs atten
 
 When it ends, it offers follow-up actions (repair a path, set up PostgreSQL, and so on). Those are separate steps. Each one tells you what it will do and asks before it changes anything.
 
-After a game path repair, the result says how many games were repaired and how many still need you, and what to do next. If some are repaired and some are not, it says `Partly done`. When a check could not run, the result says so. It never says everything is fine then.
+After a game path repair, the result says how many games were repaired and how many still need you, and what to do next. For example: `Repair result: 2 repaired, 1 still need you.` When a check could not run, the result says so. It never says everything is fine then.
 
 Path repair only points a game at the same game and version, even when another game uses the same file name. It does not point two games at one folder unless they are a known twin pair (a TeknoChi game and its older matching game). TPM leaves the game unchanged if the file is missing or a file is found in the wrong version's folder.
 
@@ -37,10 +37,12 @@ One line per area. Each line starts with `OK`, `Needs attention`, `Not checked` 
 | [[BepInEx]] | Games whose profile says they need BepInEx but do not have it set up. |
 | [[Postgres Setup]] | Whether PostgreSQL is installed and running, whether games still need setup, and whether each game database is there and opens. A database that is not ready shows as `Problem - <game>`. A game that has no database yet but makes its own the first time it starts (`Profile ready`) is not a problem. A game set to Internal storage needs no database install. It is skipped and counted as `Game database: OK` with a note to start the game once so it makes its own database. |
 | Game startup files | Games whose emulator is missing files it needs to start. See below. |
-| Game types | Whether each game's type is one TeknoParrot Manager knows, whether TeknoParrot has released the game yet (a game still in development shows as `not available yet`), and whether the emulator for that type is in your TeknoParrot folder. Each type has its own emulator folder. Press `D` for the list. |
+| Game types | Whether each game's type is one TeknoParrot Manager knows, whether TeknoParrot has released the game yet (a game still in development shows as `not available yet`), and whether the emulator for that type is in your TeknoParrot folder. Press `D` for the list. |
 | Game files | Games that need you to pick the game file by hand, because their profile names no game file and TeknoParrot has no setup file for them. Press `D` for the list, then set the game file in TeknoParrotUI. |
 | Saved files | A note (not a problem) when some arcade games that use the TeknoS11 loader (System 10, System 11, System 12, Sony ZN, Konami 573, Taito G-NET and similar boards) have no saved setup files yet. If you have the saved-files set for these games, the main run can copy it. See [[Game Startup Files]]. |
 | Game support | Whether games need you: a game file is missing, a second game file (for example a CHD, a disk-image file) is not chosen, or PostgreSQL settings are missing. Press `D` for counts per emulator. The setup steps come from the saved copy of the Game Notes page; this check never goes online. |
+
+If you have Appoooh or Robo Wres 2001 profiles (type `TeknosArcade`) but no `TeknoAppoooh` folder, the check asks you to update TeknoParrot. It also looks for the `TeknoDOS` and `TeknoRender0` folders when you have games that use them.
 
 The last lines give the verdict: `Everything looks fine.` or `Some things need attention.` If a check could not finish, you see `Some checks could not finish, so this is not an all-clear.` A game in a very long folder path counts as not fully checked.
 

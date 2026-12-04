@@ -37,13 +37,13 @@ BeforeAll {
     $extractedFunctionsPath = Join-Path $TestDrive ("vbt-human-workflow-functions-" + [guid]::NewGuid().ToString('N') + '.ps1')
     $functionSource = ($functionAsts | ForEach-Object {
         $source = $_.Extent.Text
-        # These two decision functions are the only VBT paths under test that
-        # reach the update boundary.  Give them unique test-only calls in the
-        # extracted source so another Pester file's mock table cannot divert
-        # them to the live GitHub cmdlet in a full multi-file run.
-        if ($_.Name -in @('Invoke-CheckForUpdates', 'Invoke-StartupUpdateCheck')) {
+        # These three functions (the two update checks and the install that
+        # follows them) are the only VBT paths under test that reach the update
+        # boundary. Give them unique test-only calls in the extracted source so
+        # another Pester file's mock table cannot divert them to the live GitHub
+        # cmdlet in a full multi-file run.
+        if ($_.Name -in @('Invoke-CheckForUpdates', 'Invoke-StartupUpdateCheck', 'Install-TpmManagerRelease')) {
             $source = $source.Replace('Get-ManagerUpdateRelease', 'Get-VbtUpdateRelease')
-            $source = $source.Replace('Get-ManagerUpdateReleaseSummary', 'Get-VbtUpdateReleaseSummary')
             $source = $source.Replace('Invoke-ManagerUpdateInstall', 'Invoke-VbtUpdateInstall')
         }
         $source
@@ -77,13 +77,13 @@ function Set-VbtUpdateInstallResult {
     $script:vbtUpdateInstallCalls = 0
 }
 
-function Get-VbtUpdateInstallCallCount {
-    return $script:vbtUpdateInstallCalls
+function Reset-VbtUpdateInstallResult {
+    $script:vbtUpdateInstallResult = $null
+    $script:vbtUpdateInstallCalls = 0
 }
 
-function Get-VbtUpdateReleaseSummary {
-    param([string]$Body)
-    return Get-ManagerUpdateReleaseSummary -Body $Body
+function Get-VbtUpdateInstallCallCount {
+    return $script:vbtUpdateInstallCalls
 }
 
 function Get-VbtUpdateRelease {
@@ -225,43 +225,33 @@ Describe "Virtual Beta Tester: human workflow simulation (issue #88 phase 1)" {
         Should -Invoke Read-Host -Times 0 -Exactly
     }
 
-    It "startup-calm-current-version: a bare FINAL tag is offered as a later release, so the prompt IS reached (proves the no-prompt test is live)" {
+    It "startup-calm-current-version: a bare FINAL tag is offered as a later release, so the update starts (proves the no-update test is live)" {
         Set-VbtUpdateWebResponse -Response ([pscustomobject]@{ Content = (New-UpdateCheckReleaseJson -TagName $ScriptVersion) })
-        Mock Read-Host { "N" }
+        Set-VbtUpdateInstallResult -Result $true
         $fixturePath = Join-Path $TestDrive 'startup-final-offer.ps1'
         Set-Content -LiteralPath $fixturePath -Value "`$ScriptVersion = `"$ScriptVersion`"" -Encoding ascii
         Invoke-CheckForUpdates -ScriptPath $fixturePath 6>$null | Out-Null
-        Should -Invoke Read-Host -Times 1 -Exactly
+        Get-VbtUpdateInstallCallCount | Should -Be 1
     }
 
-    It "update-available-explains-safety: explains what an update will do before asking" {
+    It "update-available-installs-by-itself: says it is updating and asks nothing" {
         Set-VbtUpdateWebResponse -Response ([pscustomobject]@{ Content = (New-UpdateCheckReleaseJson) })
-        Mock Read-Host { "N" }
+        Set-VbtUpdateInstallResult -Result $true
+        Mock Read-Host { throw "Read-Host should not be called: an update installs without a question" }
 
         $fixturePath = Join-Path $TestDrive 'update-offer.ps1'
         Set-Content -LiteralPath $fixturePath -Value '$ScriptVersion = "0.0.1"' -Encoding ascii
-        $originalContent = Get-Content -LiteralPath $fixturePath -Raw
 
-        $text = Assert-ScenarioOutput -ScenarioId 'update-available-explains-safety' -Action {
+        $text = Assert-ScenarioOutput -ScenarioId 'update-available-installs-by-itself' -Action {
             Invoke-CheckForUpdates -ScriptPath $fixturePath | Out-Null
         }
-        # Order: download and check, look inside, back up, then install. Nothing is installed before the backup is listed.
-        # Mutation: put "SHA-256" (or any other hash term) back into the update explanation -> a novice reads an implementation term on the main screen.
+        # Mutation: put "SHA-256" (or any other hash term) into the update line -> a novice reads an implementation term on the main screen.
         $text | Should -Not -Match 'SHA-?256|digest|hash'
-        $text | Should -Not -Match 'multi-file|extract'
-        $downloadAt = $text.IndexOf('Download the update and check that it is the real file')
-        $insideAt = $text.IndexOf('Check what is inside it')
-        $backupAt = $text.IndexOf('Back up every file it replaces')
-        $installAt = $text.IndexOf('Install it and check it')
-        $downloadAt | Should -BeGreaterOrEqual 0 -Because "the explanation must say the download is checked`n--- actual output ---`n$text"
-        $insideAt | Should -BeGreaterThan $downloadAt -Because "what is inside must be checked after the download check`n--- actual output ---`n$text"
-        $backupAt | Should -BeGreaterThan $insideAt -Because "the package must be checked before anything is backed up`n--- actual output ---`n$text"
-        $installAt | Should -BeGreaterThan $backupAt -Because "the update explanation must put the backup before the install`n--- actual output ---`n$text"
-
-        (Get-Content -LiteralPath $fixturePath -Raw) | Should -Be $originalContent
+        Get-VbtUpdateInstallCallCount | Should -Be 1 -Because "a newer release must start the install exactly once, with no question"
+        Should -Invoke Read-Host -Times 0 -Exactly
     }
 
-    It "read-only-update-failure-actionable: read-only failure tells the user how to recover" {
+    It "read-only-update-failure-actionable: a failed update of a read-only script shows the one plain result line, changes nothing and keeps the protection" {
         # The ZIP holds only the script, so it passes the package check (that now comes first); the SHA-256 check passes too.
         # The script inside is not a real manager script, so the update fails after the read-only flag was cleared and
         # the backup was made, and it is the read-only handling and the failure cleanup that are exercised.
@@ -278,7 +268,7 @@ Describe "Virtual Beta Tester: human workflow simulation (issue #88 phase 1)" {
         $stubHash = (Get-FileHash -InputStream ([IO.MemoryStream]::new($script:vbtStubZip)) -Algorithm SHA256).Hash
         Set-VbtUpdateWebResponse -Response ([pscustomobject]@{ Content = (New-UpdateCheckReleaseJson -Digest ('sha256:' + $stubHash) -Size $script:vbtStubZip.Length) })
         Mock Invoke-TpmDownload { [IO.File]::WriteAllBytes($DestinationPath, $script:vbtStubZip); return $true }
-        Mock Read-Host { "Y" }
+        Reset-VbtUpdateInstallResult
 
         $root = Join-Path $TestDrive ("readonly-scenario-" + [guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Path $root -Force | Out-Null
@@ -289,9 +279,13 @@ Describe "Virtual Beta Tester: human workflow simulation (issue #88 phase 1)" {
         $initialIsReadOnly | Should -Be $true -Because "the scenario must begin with a protected fixture"
 
         try {
-            Assert-ScenarioOutput -ScenarioId 'read-only-update-failure-actionable' -Action {
-                Invoke-CheckForUpdates -ScriptPath $fixturePath | Out-Null
+            # Invoke-CheckForUpdates prints no result line; Complete-TpmManagerUpdate does, so the real result goes through it as menu 16 sends it.
+            $text = Assert-ScenarioOutput -ScenarioId 'read-only-update-failure-actionable' -Action {
+                $updateResult = Invoke-CheckForUpdates -ScriptPath $fixturePath
+                Complete-TpmManagerUpdate -Result $updateResult -Caller Menu -ScriptPath $fixturePath -TargetDisplay (Get-TpmTransactionField -Object $updateResult -Name 'TargetDisplay' -Default '') | Out-Null
             }
+            # Mutation: print nothing (or the long Summary) after the failed update -> the player gets no word, or reads implementation terms.
+            $text | Should -Match 'TeknoParrot Manager could not update this time\. Your current version is unchanged\.'
             $postFailureIsReadOnly = (Get-Item -LiteralPath $fixturePath -Force).IsReadOnly
             $postFailureIsReadOnly | Should -Be $initialIsReadOnly -Because "failed update cleanup must restore the original protection state"
             $postFailureIsReadOnly | Should -Be $true -Because "the read-only fixture must remain protected after the failed update"
@@ -300,22 +294,6 @@ Describe "Virtual Beta Tester: human workflow simulation (issue #88 phase 1)" {
         } finally {
             Set-ItemProperty -LiteralPath $fixturePath -Name IsReadOnly -Value $false -ErrorAction SilentlyContinue
         }
-    }
-
-
-    It "cancel-path-no-change: declining leaves files unchanged and says so, without destructive-action language" {
-        Set-VbtUpdateWebResponse -Response ([pscustomobject]@{ Content = (New-UpdateCheckReleaseJson) })
-        Mock Read-Host { "N" }
-
-        $fixturePath = Join-Path $TestDrive 'cancel-path.ps1'
-        Set-Content -LiteralPath $fixturePath -Value '$ScriptVersion = "0.0.1"' -Encoding ascii
-        $originalContent = Get-Content -LiteralPath $fixturePath -Raw
-
-        Assert-ScenarioOutput -ScenarioId 'cancel-path-no-change' -Action {
-            Invoke-CheckForUpdates -ScriptPath $fixturePath | Out-Null
-        }
-
-        (Get-Content -LiteralPath $fixturePath -Raw) | Should -Be $originalContent
     }
 }
 
@@ -459,126 +437,5 @@ $($menuIfAst.Extent.Text)
         $harnessSource = Get-Content -LiteralPath $menuHarnessPath -Raw
         $harnessSource | Should -Match 'function\s+Read-MainMenuChoiceResponsive\s*\{'
         $harnessSource | Should -Match 'Redraw\s*=\s*\$false;\s*Value\s*=\s*\$answer'
-    }
-}
-
-Describe "Virtual Beta Tester: startup update-check decision paths (issue #88 phase 1.5)" {
-    BeforeAll {
-        function New-StartupCheckReleaseJson {
-            param([string]$Body = "Fixes a thing.")
-            return (@{
-                tag_name = 'v1.1'
-                name     = 'v1.1'
-                body     = $Body
-                assets   = @(@{
-                    name                  = 'TeknoParrot.Manager.v1.1.zip'
-                    browser_download_url = 'https://github.com/Jumpstile/teknoparrot-manager/releases/download/v1.1/TeknoParrot.Manager.v1.1.zip'
-                    size                  = 1
-                })
-            } | ConvertTo-Json -Depth 5)
-        }
-
-        # PS 5.1's method-overload resolution for
-        # [Queue[string]]::new(@(...)) is unreliable from an array literal --
-        # a plain index-based queue avoids it and is equally deterministic.
-        function New-ScriptedAnswerQueue {
-            param([string[]]$Answers)
-            [pscustomobject]@{ Answers = $Answers; Index = 0 }
-        }
-        function Get-NextScriptedAnswer {
-            param($Queue)
-            if ($Queue.Index -ge $Queue.Answers.Count) {
-                throw "Scripted answer queue exhausted after $($Queue.Index) answers."
-            }
-            $value = $Queue.Answers[$Queue.Index]
-            $Queue.Index++
-            return $value
-        }
-    }
-
-    BeforeEach {
-        Set-VbtUpdateWebResponse -Response ([pscustomobject]@{ Content = (New-StartupCheckReleaseJson) })
-        # Behavioral invariant, not wording: the ONLY signal that a destructive
-        # install started is this function being called. The seam is installed
-        # in the extracted execution scope, while the destructive installer
-        # itself remains covered by Tests/TpmAutoUpdate.DestructivePath.Tests.ps1.
-        Set-VbtUpdateInstallResult -Result $true
-    }
-
-    It "View notes, then decline: notes are shown and no install is ever attempted" {
-        $answers = New-ScriptedAnswerQueue -Answers @('V', 'N')
-        Mock Read-Host { Get-NextScriptedAnswer -Queue $answers }
-
-        $fixturePath = Join-Path $TestDrive 'startup-view-decline.ps1'
-        Set-Content -LiteralPath $fixturePath -Value '$ScriptVersion = "0.0.1"' -Encoding ascii
-
-        $captured = & { Invoke-StartupUpdateCheck -ScriptPath $fixturePath | Out-Null } 6>&1
-        $text = ($captured | ForEach-Object { $_.ToString() }) -join "`n"
-
-        $text.Contains('Fixes a thing.') | Should -Be $true -Because "choosing V must actually show the release notes body"
-        Get-VbtUpdateInstallCallCount | Should -Be 0 -Because "declining after viewing notes must never reach the install step -- confirmation required before any destructive action"
-    }
-
-    It "One Y installs: reaches the install step exactly once with a single answer (backup begins there, mocked)" {
-        $answers = New-ScriptedAnswerQueue -Answers @('Y')
-        Mock Read-Host { Get-NextScriptedAnswer -Queue $answers }
-
-        $fixturePath = Join-Path $TestDrive 'startup-accept-confirm.ps1'
-        Set-Content -LiteralPath $fixturePath -Value '$ScriptVersion = "0.0.1"' -Encoding ascii
-
-        Invoke-StartupUpdateCheck -ScriptPath $fixturePath | Out-Null
-        Get-VbtUpdateInstallCallCount | Should -Be 1 -Because "one Y must start the backup-first install step exactly once"
-    }
-
-    It "One Y installs without a second question: no confirmation prompt follows the first Y" {
-        # The queue throws when asked for a second answer, so a repeated "Proceed?" question would fail the run.
-        $answers = New-ScriptedAnswerQueue -Answers @('Y')
-        Mock Read-Host { Get-NextScriptedAnswer -Queue $answers }
-
-        $fixturePath = Join-Path $TestDrive 'startup-accept-single-question.ps1'
-        Set-Content -LiteralPath $fixturePath -Value '$ScriptVersion = "0.0.1"' -Encoding ascii
-
-        { Invoke-StartupUpdateCheck -ScriptPath $fixturePath | Out-Null } | Should -Not -Throw
-        $answers.Index | Should -Be 1 -Because "the user answers the update question once and is never asked to approve the same update again"
-        Get-VbtUpdateInstallCallCount | Should -Be 1
-    }
-
-    It "Empty input (pressing Enter) is treated as a safe decline, not an error or a crash" {
-        Mock Read-Host { "" }
-        $fixturePath = Join-Path $TestDrive 'startup-empty-input.ps1'
-        Set-Content -LiteralPath $fixturePath -Value '$ScriptVersion = "0.0.1"' -Encoding ascii
-
-        { Invoke-StartupUpdateCheck -ScriptPath $fixturePath | Out-Null } | Should -Not -Throw
-        Get-VbtUpdateInstallCallCount | Should -Be 0 -Because "an unrecognized/empty answer must default to the safe path (remind later), never to an install"
-    }
-
-    It "Mixed-case 'y' is accepted the same as 'Y' (case-insensitive yes)" {
-        $answers = New-ScriptedAnswerQueue -Answers @('y')
-        Mock Read-Host { Get-NextScriptedAnswer -Queue $answers }
-        $fixturePath = Join-Path $TestDrive 'startup-lowercase-yes.ps1'
-        Set-Content -LiteralPath $fixturePath -Value '$ScriptVersion = "0.0.1"' -Encoding ascii
-
-        Invoke-StartupUpdateCheck -ScriptPath $fixturePath | Out-Null
-        Get-VbtUpdateInstallCallCount | Should -Be 1 -Because "a human typing lowercase y expects the same result as uppercase Y"
-    }
-
-    It "Whitespace-padded input ('  Y  ') is trimmed and accepted" {
-        $answers = New-ScriptedAnswerQueue -Answers @('  Y  ')
-        Mock Read-Host { Get-NextScriptedAnswer -Queue $answers }
-        $fixturePath = Join-Path $TestDrive 'startup-padded-yes.ps1'
-        Set-Content -LiteralPath $fixturePath -Value '$ScriptVersion = "0.0.1"' -Encoding ascii
-
-        Invoke-StartupUpdateCheck -ScriptPath $fixturePath | Out-Null
-        Get-VbtUpdateInstallCallCount | Should -Be 1 -Because "a human's stray leading/trailing space when typing Y must not be treated as an invalid answer"
-    }
-
-    It "Repeated 'view notes' answers before declining never gets stuck or attempts an install" {
-        $answers = New-ScriptedAnswerQueue -Answers @('V', 'V', 'V', 'N')
-        Mock Read-Host { Get-NextScriptedAnswer -Queue $answers }
-        $fixturePath = Join-Path $TestDrive 'startup-repeated-view.ps1'
-        Set-Content -LiteralPath $fixturePath -Value '$ScriptVersion = "0.0.1"' -Encoding ascii
-
-        { Invoke-StartupUpdateCheck -ScriptPath $fixturePath | Out-Null } | Should -Not -Throw
-        Get-VbtUpdateInstallCallCount | Should -Be 0
     }
 }

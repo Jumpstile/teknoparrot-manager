@@ -279,7 +279,7 @@ Describe 'FIXM2 finding 17: ReShade setup when the chosen profile cannot be prep
         $result.Reason | Should -BeExactly 'PRESET_GENERATION_FAILED'
         $result.Deployed | Should -Be 0
         Should -Invoke Install-TpmReShadeProfileDeployment -Times 0
-        (Get-M2Text) | Should -Match 'No files were changed'
+        (Get-M2Text) | Should -Match 'No game files were changed'
         (Get-M2Text) | Should -Not -Match 'Continuing with Original'
     }
 }
@@ -439,5 +439,14 @@ Describe 'FIXM2 finding 19: Health Check when the optional areas were not scanne
         $details | Should -Match 'ReShade installed: 0 of 12'
         Write-TpmLibraryHealthActionMenu -Result $result
         (Get-M2Text) | Should -Match '0 of 12 games have it'
+    }
+
+    It 'names the real main menu item for a game with no saved path' {
+        # Mutation: say "Use Register" again -> the player looks for a menu item that does not exist.
+        $result = New-M2HealthResult -Unavailable $false
+        $result.Empty = @('G1')
+        Write-TpmLibraryHealthActionMenu -Result $result
+        (Get-M2Text) | Should -Match 'has no saved path yet\. Use Register only to choose one\.'
+        @(Get-MainMenuSections | ForEach-Object { $_.Items } | ForEach-Object { [string]$_.Label }) | Should -Contain 'Register only'
     }
 }

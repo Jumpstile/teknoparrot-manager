@@ -28,7 +28,7 @@ Run it once after your first setup. Run it again whenever you change your graphi
 - Before it writes anything, TeknoParrot Manager saves a copy of your UserProfiles in the `FullBackup` folder (a folder starting with `GpuFix_`). To undo, use [[Restore Backup]].
 - The fix only changes saved settings. It does not start the game, so it cannot prove the game now runs well. Start a game to try it.
 - New games TeknoParrot adds later are covered automatically.
-- If some games are skipped (for example their drive is not plugged in), the result screen says so. It also says how many games you selected and how many were changed, skipped or failed, and where the backup is. Press `D` for the reason, `H` to open [[Health Check]] and fix saved paths, or `R` to run it again.
+- If some games are skipped (for example their drive is not plugged in), the result screen says so. It also says how many games you selected and how many were changed, skipped or failed, and, when a backup was made, the folder it is in. Press `D` for the reason, `H` to open [[Health Check]] and fix saved paths, or `R` to run it again.
 - [[Health Check]] shows which registered games could use the fix but do not have it yet. It changes nothing.
 
 <details>
@@ -40,6 +40,6 @@ Run it once after your first setup. Run it again whenever you change your graphi
 
 At the end of a normal run you may also be asked `Apply now?` for GPU fix. Answering yes does the same thing.
 
-The GPU fix offered at the end of first-time setup shows the same result screen as the menu: how many games you selected, changed, skipped and failed. A game on a drive that is not connected is called skipped, not failed. The drive letter is named, and it points to [[Health Check]] to repair the game paths.
+The GPU fix offered at the end of first-time setup shows the same result screen as the menu when some games were skipped or failed: how many games you selected, changed, skipped and failed. If it finishes cleanly, it shows one short summary line and no counts. A game on a drive that is not connected is called skipped, not failed. The drive letter is named, and it points to [[Health Check]] to repair the game paths.
 
 </details>

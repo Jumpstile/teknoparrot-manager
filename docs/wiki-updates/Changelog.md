@@ -2,12 +2,81 @@
 
 Full version history is kept in `TeknoParrot-Manager-CHANGELOG.txt`. It comes in every release ZIP and is in the [repository](https://github.com/Jumpstile/teknoparrot-manager/blob/main/TeknoParrot-Manager-CHANGELOG.txt).
 
-This guide set is for v1.0 RC9.5. RC9.5 is the latest published version: https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.5. Final Version 1.0 has not been published yet. RC8.1 is the first version that can update itself in place. RC8 was a tester build and was never published.
-The previous published release was v1.0 RC9.4: https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.4. RC9.3, RC9.2, RC9.1, RC9, RC8.4 and older are earlier published releases. RC4 and RC5 are historical; RC4 is superseded.
+This guide set is for v1.0 RC9.6. RC9.6 is the latest published version: https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.6. Final Version 1.0 has not been published yet. RC8.1 is the first version that can update itself in place. RC8 was a tester build and was never published.
+The previous published release was v1.0 RC9.5: https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.5. RC9.4, RC9.3, RC9.2, RC9.1, RC9, RC8.4 and older are earlier published releases. RC4 and RC5 are historical; RC4 is superseded.
 
 **Note:** this page has a gap between v0.99.32 and v0.99.41. See `TeknoParrot-Manager-CHANGELOG.txt` for the full history.
 
 ---
+
+## v1.0 RC9.6 (changes since RC9.5)
+
+- Updates now install by themselves and TeknoParrot Manager restarts
+  itself in the same window. Check for Updates (menu 16) and the check
+  at startup no longer ask a question, and you no longer start
+  TeknoParrot Manager again by hand. The startup check stays quiet when
+  you already have the newest version or GitHub cannot be reached, and
+  it skips a copy opened from inside a ZIP. Check for Updates tells you
+  when its folder is read-only or another TeknoParrot Manager window is
+  already updating. The update from RC9.5 to this version still shows
+  the old screens and asks first.
+- If an update cannot confirm which of its files are active, it stops
+  and shows that update's own backup in the UpdateBackups folder and how
+  to copy the old files back. After a later update has installed and
+  checked every file, the notice about an earlier update that did not
+  finish no longer shows.
+- Arcade controls after AutoSync and Register only: one screen where you
+  learn all your arcade keys or change one, with no Xbox button choices.
+  Learned keys can now be saved into your games, including Test,
+  Service, Coin and Start. TeknoParrot Manager asks once for the keys
+  all your games share, shows a preview for each game and changes
+  nothing until you say Y. It makes a checked backup first, reads each
+  file back, and puts the backup back if the check fails. It never
+  changes a game's input type, mouse or controller settings. The Service
+  key also reaches a game's second Service button, and after saving it
+  says which controls were not set.
+- Game Path Repair labels each choice, shows the expected and the found
+  game version and folder, and tells a missing file apart from a wrong
+  version. It finds the ZIP saved by Register only for games that use
+  two ZIP names. When two games claim the same file, both are shown as a
+  conflict and neither is saved.
+- AutoSync can check a saved game folder whose name differs from its
+  ZIP, and leaves every file alone if two folders could match. ZIPs it
+  refuses on purpose (for example an unsafe name, or no game program
+  inside) are counted apart from ZIPs that really failed to unpack, and
+  the game list (DAT) ZIP in your game ZIP folder is no longer treated
+  as a game. The game picker says that a game which already has a folder
+  is not shown even if its ZIP changed, and points to Restore backup,
+  choice 5 (Rebuild one game from its ZIP).
+- LaunchBox: you can browse for the LaunchBox folder, and every change
+  offers to skip the preview. The sync no longer removes the games of a
+  platform when more than half of them have no profile in this
+  TeknoParrot folder (it may be the wrong folder); it leaves that file
+  alone and says so. A game whose profile cannot be read keeps its note
+  and playlist place.
+- Force feedback: if a plugin file changed after you saw the plan, the
+  update stops and puts back the files it took out. FFB Blaster setup
+  reports a partial result instead of success when some games could not
+  be checked, and a game switched to the free plugin is no longer
+  counted as using FFB Blaster.
+- Required patches: when a patch's ZIP in your folder is an older or
+  damaged copy, TeknoParrot Manager tries the game's own ZIP next and
+  says which ZIP it used. When the patch files are already in your game
+  folder, it only renames the other DLL files instead of refusing, and
+  Undo renames them back.
+- PostgreSQL setup leaves out a game that keeps its own settings and
+  shares a database name with another game, and says why, instead of
+  stopping for every game.
+- Dr. Micro (new in TeknoParrot 1.0.0.2348) is recognized. If your
+  TeknoParrot has the game but not its emulator, Library health check
+  now tells you to update TeknoParrot instead of saying it does not know
+  the game type.
+- Guides corrected to match the screens, including Check for Updates,
+  unattended runs (Health Check only), Restore, RetroBat folder names
+  and the ReShade, dgVoodoo2 and support package steps. The README now
+  names the real PostgreSQL password choices, and the GPU fix retry hint
+  names its menu entry (8).
+- The full list is in `TeknoParrot-Manager-CHANGELOG.txt`.
 
 ## v1.0 RC9.5 (changes since RC9.4)
 
@@ -391,9 +460,10 @@ The previous published release was v1.0 RC9.4: https://github.com/Jumpstile/tekn
   already extracted. Skipping registration because nothing new was
   extracted is a short note.
 - The GPU fix at the end of first-time setup shows the same result as
-  the menu. A game on a drive that is not connected is "skipped", the
-  drive letter is named, and Library health check (menu 13 at that time; now menu 14) repairs the
-  paths.
+  the menu when some games were skipped or failed (a clean run shows one
+  short summary line). A game on a drive that is not connected is
+  "skipped", the drive letter is named, and Library health check (menu 13
+  at that time; now menu 14) repairs the paths.
 - TeknoParrot Manager reads game profiles only from your own TeknoParrot
   GameProfiles folder.
 - All screens and guides use American spelling.
@@ -425,8 +495,8 @@ The previous published release was v1.0 RC9.4: https://github.com/Jumpstile/tekn
   1,3,6 and 1-8 still work.
 - The result screens of patches, dgVoodoo2, BepInEx and the GPU fix say
   how many games you selected and how many were changed, already set
-  up, skipped or failed, so the numbers add up. They also say where the
-  backup is.
+  up, skipped or failed, so the numbers add up. When a backup is kept,
+  they also name its folder.
 - dgVoodoo2 names the result of every game you selected, with the
   reason for each skipped or failed game.
 - The Action Required list is grouped by feature, with a short heading
@@ -455,7 +525,8 @@ The previous published release was v1.0 RC9.4: https://github.com/Jumpstile/tekn
   release year and developer where LaunchBox has nothing yet, and makes
   playlists for each arcade hardware family, plus "Light gun games" and
   "Driving games". Your own playlists and details are never touched.
-  Restore puts everything back.
+  Restore puts the saved files back and checks them. If it leaves a file
+  in place, the result says PARTIAL.
 - LaunchBox: a new optional step adds clear logos or box art from a
   folder you pick. You see a preview first, close matches are used only
   if you say yes, and Undo removes the pictures that were added.

@@ -322,14 +322,14 @@ Describe 'FIX70 reason codes for the PostgreSQL screens' {
             # Path checks (a result field, not a transaction reason).
             'EMPTY_PATH', 'INVALID',
             # Manager updater.
-            'UPDATE_ALREADY_CURRENT', 'UPDATE_CURRENT_VERSION_INVALID', 'UPDATE_DECLINED', 'UPDATE_RELEASE_UNAVAILABLE',
-            'UPDATE_RELEASE_VERSION_INVALID', 'UPDATE_REMIND_LATER',
+            'UPDATE_ALREADY_CURRENT', 'UPDATE_ANOTHER_WINDOW_UPDATING', 'UPDATE_CURRENT_VERSION_INVALID', 'UPDATE_FOLDER_NOT_WRITABLE',
+            'UPDATE_RELEASE_UNAVAILABLE', 'UPDATE_RELEASE_VERSION_INVALID',
             # Game-file transactions: CPS3, crosshair, dgVoodoo, FFB.
             'CPS3_FILE_TRANSACTION_FAILED', 'CROSSHAIR_FILE_TRANSACTION_FAILED', 'CROSSHAIR_SOURCE_UNAVAILABLE',
             'CROSSHAIR_TARGET_UNAVAILABLE', 'DGV_FILE_TRANSACTION_FAILED', 'FFB_FILE_TRANSACTION_FAILED',
             'FFB_PROFILE_REVIEW_REQUIRED', 'NO_PLUGIN_CHANGES_NEEDED',
-            # dgVoodoo2 skip row: it carries its own plain sentence about the shared game folder.
-            'PRESET_SHARED_FOLDER',
+            # dgVoodoo2 skip rows: each carries its own plain sentence (a shared game folder; the files the game needs are not in the dgVoodoo2 folder).
+            'PRESET_SHARED_FOLDER', 'DLL_NOT_IN_SOURCE',
             # ReShade undo: the engine's failure code for the file batch; the undo screen shows the UNDO_* code it is turned into.
             'RESHADE_UNDO_FAILED',
             # Bezel copy and undo (own screen sentences) and System 11 saved-file copy (own review screen sentences).

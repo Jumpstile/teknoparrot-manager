@@ -26,7 +26,7 @@ Describe 'The advanced-user page is linked and announced (issue 275)' {
     It 'says "hides complexity, not detail" and points to the page in the changelog header' {
         $changelog = Read-F275 'TeknoParrot-Manager-CHANGELOG.txt'
         # The header is everything before the first version heading.
-        $header = $changelog.Substring(0, $changelog.IndexOf('v1.0 RC9.5'))
+        $header = $changelog.Substring(0, $changelog.IndexOf('v1.0 RC9.6'))
         $header | Should -Match 'hides complexity, not detail'
         $header | Should -Match 'docs\\ADVANCED-USERS\.md'
     }

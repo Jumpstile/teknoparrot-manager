@@ -165,8 +165,9 @@ Describe 'New-TpmSupportPackage' {
         $r.Succeeded | Should -BeTrue
         $manifest = Get-SupportZipText $r.PackagePath 'MANIFEST.txt'
         $manifest | Should -Match 'Action Required evidence status: stale'
-        $manifest | Should -Match 'Action Required report is older than the latest TPM run'
+        $manifest | Should -Match 'Action Required report is older than the latest TeknoParrot Manager run'
         $manifest | Should -Match 'Action Required remediation: rerun the affected workflow'
+        $manifest | Should -Match 'let TeknoParrot Manager finish its report'
     }
 
     It 'collects allowlisted TeknoParrot diagnostics including ParrotPatcher_Log.txt' {
@@ -180,6 +181,21 @@ Describe 'New-TpmSupportPackage' {
         $readme | Should -Match 'TeknoParrot version TPM found: 1\.0\.0\.2346'
         $readme | Should -Match 'TPM version label: v1\.0 RC8'
         $readme | Should -Match 'userprofiles-health\.json lists the XML check results'
+    }
+
+    It 'names TeknoParrot Manager in full in the support package prose and keeps the key lines' {
+        # Mutation: put "TPM" back into any README sentence, the README title or the windows-events/outside-games headers -> this fails.
+        $f = New-SupportFixture
+        Mock Get-TpmInstalledTeknoParrotVersion { '1.0.0.2346' }
+        $r = New-TpmSupportPackage -ScriptRoot $f.Script -TeknoParrotRoot $f.Tp -OutputRoot $f.Output
+        $r.Succeeded | Should -BeTrue
+        $readmeLines = @((Get-SupportZipText $r.PackagePath 'README.txt') -split "`r?`n")
+        $readmeLines[0] | Should -BeExactly 'TeknoParrot Manager Support Package'
+        $readmeLines[1] | Should -BeExactly 'TeknoParrot version TPM found: 1.0.0.2346'
+        $readmeLines[2] | Should -Match '^TPM version label: '
+        @($readmeLines | Select-Object -Skip 3 | Where-Object { $_ -cmatch '\bTPM\b' }) | Should -BeNullOrEmpty
+        ((Get-TpmSupportWindowsEventText -Events @()).Text -split "`r?`n")[0] | Should -BeExactly 'Windows Application events from the last 7 days that name TeknoParrot, TeknoParrot Manager or one of your registered games.'
+        @((Get-TpmSupportOutsideGamesText -Games @()) -split "`r?`n" | Where-Object { $_ -cmatch '\bTPM\b' }) | Should -BeNullOrEmpty
     }
 
     It 'collects game-local BepInEx LogOutput.log' {
@@ -352,6 +368,41 @@ Describe 'New-TpmSupportPackage' {
         $logText | Should -Match 'NEWEST-MARKER'
         $logText | Should -Not -Match 'OLDEST-MARKER'
         $logText | Should -Match 'Older lines were left out'
+    }
+
+    It 'keeps the newest part of a TeknoParrot log and of a game log that are over the size limit, and still hides passwords' {
+        # Mutation: leave KeepNewest off for these logs -> the failure log is left out of the ZIP completely.
+        $f = New-SupportFixture
+        $gameRoot = Add-SupportGame -Fixture $f -Code 'TMNT'
+        $filler = ('x' * 98) + "`r`n"
+        $text = 'OLDEST-MARKER' + "`r`n" + ($filler * 56000) + 'password=topsecret NEWEST-MARKER' + "`r`n"
+        $text.Length | Should -BeGreaterThan 5242880
+        Write-SupportText (Join-Path $f.Tp 'TeknoParrotUI.log') $text
+        Write-SupportText (Join-Path $gameRoot 'BepInEx\LogOutput.log') $text
+        $r = New-TpmSupportPackage -ScriptRoot $f.Script -TeknoParrotRoot $f.Tp -UserProfilesDir $f.Profiles -ApprovedGamesRoot $f.Games -OutputRoot $f.Output
+        $r.Succeeded | Should -BeTrue
+        $r.Partial | Should -BeFalse
+        $entries = @(Get-SupportZipEntries $r.PackagePath | Where-Object { $_ -like 'diagnostics/tekno-*TeknoParrotUI.log.txt' -or $_ -like 'diagnostics/game-*LogOutput.log' })
+        $entries | Should -HaveCount 2 -Because (($r.Records | ForEach-Object { '{0}={1}' -f $_.Source, $_.Status }) -join '; ')
+        foreach ($entry in $entries) {
+            $logText = Get-SupportZipText $r.PackagePath $entry
+            $logText | Should -Match 'NEWEST-MARKER'
+            $logText | Should -Not -Match 'OLDEST-MARKER'
+            $logText | Should -Not -Match 'topsecret'
+            $logText | Should -Match 'Older lines were left out'
+        }
+    }
+
+    It 'marks the package partial and names the file when a present diagnostic file still cannot be included' {
+        # Mutation: treat an oversize file that is not kept as an intended exclusion -> the package says nothing is missing.
+        $f = New-SupportFixture
+        $filler = ('x' * 98) + "`r`n"
+        Write-SupportText (Join-Path $f.Script 'Reports\TeknoParrot-Manager-TeknoParrotUI-Troubleshooting.txt') ($filler * 56000)
+        $r = New-TpmSupportPackage -ScriptRoot $f.Script -OutputRoot $f.Output
+        $r.Succeeded | Should -BeTrue
+        $r.Partial | Should -BeTrue
+        ($r.PartialReasons -join ' ') | Should -Match 'TeknoParrotUI:Troubleshooting intake was found but left out because it is over the size limit'
+        (Get-SupportZipText $r.PackagePath 'MANIFEST.txt') | Should -Match 'PARTIAL EVIDENCE: TeknoParrotUI:Troubleshooting intake was found'
     }
 
     It 'uses the structured no-render fallback for redirected, unattended, and certification facts' {

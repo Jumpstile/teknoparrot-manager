@@ -202,6 +202,34 @@ Describe 'Use my bezel folder (issue 429)' {
         (Get-FileHash -LiteralPath $dest).Hash | Should -Be $original
     }
 
+    It 'keeps the saved original and shows where it is when the image in use was edited after TPM replaced the user''s bezel' {
+        # Mutation: forget the record of a game that was left alone -> the saved original is still on disk but nothing says where, and the game leaves the Undo list.
+        $dir = New-F429Game -Root $script:root -Code 'HOTD4' -Title 'The House of the Dead 4' -ReShade
+        $dest = Join-Path $dir 'reshade-shaders\Textures\bezel.png'
+        New-F429Png $dest 'users-own'
+        $original = (Get-FileHash -LiteralPath $dest).Hash
+        New-F429Png (Join-Path $script:root 'bezels\The House of the Dead 4.png') 'from-folder'
+        $plan = Get-F429Plan -Root $script:root -StateRoot $script:stateRoot
+        (Invoke-TpmBezelApply -Rows $plan.Rows -ReplaceUserBezels -StateRoot $script:stateRoot).Outcome | Should -Be 'SUCCEEDED'
+        $saved = [string](Read-TpmBezelState -StateRoot $script:stateRoot).Applied['HOTD4'].BackupPath
+        New-F429Png $dest 'edited-later'
+        $edited = (Get-FileHash -LiteralPath $dest).Hash
+        $undo = Invoke-TpmBezelUndo -StateRoot $script:stateRoot
+        $undo.LeftAlone | Should -Contain 'HOTD4'
+        $undo.SavedOriginals.Count | Should -Be 1
+        $undo.SavedOriginals[0].Path | Should -Be $saved
+        (Get-FileHash -LiteralPath $dest).Hash | Should -Be $edited
+        (Get-FileHash -LiteralPath $saved).Hash | Should -Be $original
+        (Read-TpmBezelState -StateRoot $script:stateRoot).Applied.ContainsKey('HOTD4') | Should -BeTrue
+
+        $script:said = New-Object System.Collections.Generic.List[string]
+        Mock Write-TpmText { $script:said.Add([string]$Text) }
+        Mock Read-TpmYesNo { 'Y' }
+        Invoke-TpmBezelUndoMenu -StateRoot $script:stateRoot
+        ($script:said -join ' ') | Should -BeLike ('*' + $saved + '*')
+        (Get-FileHash -LiteralPath $dest).Hash | Should -Be $edited
+    }
+
     It 'remembers a pick, including "no bezel for this game", so the game is not asked about again' {
         # Mutation: do not read the saved picks -> a game the user said "none" for gets a bezel anyway.
         $null = New-F429Game -Root $script:root -Code 'HOTD4' -Title 'The House of the Dead 4' -ReShade
@@ -229,5 +257,92 @@ Describe 'Use my bezel folder (issue 429)' {
         foreach ($a in @('F', 'A')) { $script:answers.Enqueue($a) }
         Invoke-TpmBezelSetup -UserProfilesDir (Join-Path $script:root 'UserProfiles') -StateRoot $script:stateRoot
         Test-Path -LiteralPath $dest | Should -BeTrue
+    }
+
+    It 'searches the top of a drive when a whole drive is chosen, not that drive''s current folder' {
+        # Mutation: TrimEnd('\') turns "Q:\" into "Q:", which PowerShell reads as the drive's current folder -> a bezel at the top of the drive is not found.
+        $top = Join-Path $script:root 'drive-top'
+        New-F429Png (Join-Path $top 'Top Bezel.png')
+        New-F429Png (Join-Path $top 'sub\Deep Bezel.png')
+        $inUse = @([System.IO.DriveInfo]::GetDrives() | ForEach-Object { $_.Name.Substring(0, 1) }) + @(Get-PSDrive | ForEach-Object { $_.Name })
+        $letter = @('Q', 'P', 'O', 'N', 'M', 'L', 'K', 'J') | Where-Object { $_ -notin $inUse } | Select-Object -First 1
+        $letter | Should -Not -BeNullOrEmpty
+        $start = (Get-Location).Path
+        $null = New-PSDrive -Name $letter -PSProvider FileSystem -Root $top
+        try {
+            # The drive's current folder is "sub", as when a program was started from a folder on that drive.
+            Set-Location -LiteralPath ($letter + ':\sub')
+            Set-Location -LiteralPath $start
+            $found = Find-TpmBezelFiles -Folder ($letter + ':\')
+            (@($found.Files | ForEach-Object { [System.IO.Path]::GetFileName($_.Path) } | Sort-Object) -join '|') | Should -Be 'Deep Bezel.png|Top Bezel.png'
+        } finally {
+            Set-Location -LiteralPath $start
+            Remove-PSDrive -Name $letter -ErrorAction SilentlyContinue
+        }
+    }
+
+    It 'does not put the saved original of a game''s old folder into its new folder when Undo runs after the game moved' {
+        # Mutation: reuse the saved original by profile id alone -> after a game moves, Undo puts the old folder's own bezel into the new folder.
+        $old = New-F429Game -Root $script:root -Code 'HOTD4' -Title 'The House of the Dead 4' -ReShade
+        New-F429Png (Join-Path $old 'reshade-shaders\Textures\bezel.png') 'users-own-in-old-folder'
+        New-F429Png (Join-Path $script:root 'bezels\The House of the Dead 4.png') 'from-folder'
+        $first = Get-F429Plan -Root $script:root -StateRoot $script:stateRoot
+        (Invoke-TpmBezelApply -Rows $first.Rows -ReplaceUserBezels -StateRoot $script:stateRoot).Outcome | Should -Be 'SUCCEEDED'
+        # The game moves: its profile now points at a new folder that has ReShade and no bezel.
+        $new = New-F429Game -Root $script:root -Code 'HOTD4' -Title 'The House of the Dead 4' -ReShade -Folder (Join-Path $script:root 'games\moved')
+        $second = Get-F429Plan -Root $script:root -StateRoot $script:stateRoot
+        $second.Rows[0].Status | Should -Be 'Apply'
+        (Invoke-TpmBezelApply -Rows $second.Rows -StateRoot $script:stateRoot).Outcome | Should -Be 'SUCCEEDED'
+        $null = Invoke-TpmBezelUndo -StateRoot $script:stateRoot
+        Test-Path -LiteralPath (Join-Path $new 'reshade-shaders\Textures\bezel.png') | Should -BeFalse
+    }
+
+    It 'still puts the user''s own bezel back when a second bezel was applied to the same game folder' {
+        # Mutation: forget the saved original when a game is applied a second time -> Undo removes the bezel and the user's own file is gone.
+        $dir = New-F429Game -Root $script:root -Code 'HOTD4' -Title 'The House of the Dead 4' -ReShade
+        $dest = Join-Path $dir 'reshade-shaders\Textures\bezel.png'
+        New-F429Png $dest 'users-own'
+        $original = (Get-FileHash -LiteralPath $dest).Hash
+        New-F429Png (Join-Path $script:root 'bezels\The House of the Dead 4.png') 'first'
+        $first = Get-F429Plan -Root $script:root -StateRoot $script:stateRoot
+        (Invoke-TpmBezelApply -Rows $first.Rows -ReplaceUserBezels -StateRoot $script:stateRoot).Outcome | Should -Be 'SUCCEEDED'
+        New-F429Png (Join-Path $script:root 'bezels\The House of the Dead 4.png') 'second'
+        $second = Get-F429Plan -Root $script:root -StateRoot $script:stateRoot
+        $second.Rows[0].Status | Should -Be 'Apply'
+        (Invoke-TpmBezelApply -Rows $second.Rows -StateRoot $script:stateRoot).Outcome | Should -Be 'SUCCEEDED'
+        $null = Invoke-TpmBezelUndo -StateRoot $script:stateRoot
+        (Get-FileHash -LiteralPath $dest).Hash | Should -Be $original
+    }
+
+    It 'does not say the bezel folder and picks stay remembered when they could not be saved' {
+        # Mutation: count a pick as remembered even when saving it failed -> Cancel says the picks stay remembered, but nothing was saved.
+        $null = New-F429Game -Root $script:root -Code 'HOTD4' -Title 'The House of the Dead 4' -ReShade
+        New-F429Png (Join-Path $script:root 'bezels\The House of the Dead 4.png')
+        [void][System.IO.Directory]::CreateDirectory((Get-TpmBezelStatePath -StateRoot $script:stateRoot).Path)   # a folder where the state file belongs, so every save fails
+        $script:said = New-Object System.Collections.Generic.List[string]
+        Mock Write-TpmText { $script:said.Add([string]$Text) }
+        Mock Read-PathWithBrowse { return (Join-Path $script:root 'bezels') }
+        $script:answers = New-Object System.Collections.Generic.Queue[string]
+        Mock Read-TpmChoice { return $script:answers.Dequeue() }
+        foreach ($a in @('F', '1', '1', 'C')) { $script:answers.Enqueue($a) }   # pick bezels, game 1, its first bezel, cancel
+        Invoke-TpmBezelSetup -UserProfilesDir (Join-Path $script:root 'UserProfiles') -StateRoot $script:stateRoot
+        $last = $script:said[$script:said.Count - 1]
+        $last | Should -Match 'could not be saved'
+        $last | Should -Not -Match 'stay remembered'
+    }
+
+    It 'still says the bezel folder and picks stay remembered when they were saved' {
+        # Mutation: always print the "could not be saved" text -> a good save is reported as lost.
+        $null = New-F429Game -Root $script:root -Code 'HOTD4' -Title 'The House of the Dead 4' -ReShade
+        New-F429Png (Join-Path $script:root 'bezels\The House of the Dead 4.png')
+        $script:said = New-Object System.Collections.Generic.List[string]
+        Mock Write-TpmText { $script:said.Add([string]$Text) }
+        Mock Read-PathWithBrowse { return (Join-Path $script:root 'bezels') }
+        $script:answers = New-Object System.Collections.Generic.Queue[string]
+        Mock Read-TpmChoice { return $script:answers.Dequeue() }
+        foreach ($a in @('F', '1', '1', 'C')) { $script:answers.Enqueue($a) }   # pick bezels, game 1, its first bezel, cancel
+        Invoke-TpmBezelSetup -UserProfilesDir (Join-Path $script:root 'UserProfiles') -StateRoot $script:stateRoot
+        $script:said[$script:said.Count - 1] | Should -Match 'stay remembered'
+        (Read-TpmBezelState -StateRoot $script:stateRoot).Picks['HOTD4'] | Should -Be 'The House of the Dead 4.png'
     }
 }

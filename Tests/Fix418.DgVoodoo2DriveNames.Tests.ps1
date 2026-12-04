@@ -1,8 +1,10 @@
 Describe 'dgVoodoo2 result names the drives that are not connected' {
     BeforeAll {
         $src = Join-Path (Split-Path -Parent $PSScriptRoot) 'TeknoParrot-Manager.ps1'
-        $script:SourceText = Get-Content -LiteralPath $src -Raw
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($src, [ref]$null, [ref]$null)
+        $loop = $ast.Find({ $args[0] -is [System.Management.Automation.Language.DoWhileStatementAst] -and $args[0].Condition.Extent.Text -ceq '$rsBulkShowDetails' }, $true)
+        $script:ReShadeResultPrompt = [scriptblock]::Create($loop.Extent.Text)
+        function Read-HostSafe { param($Prompt) }
         $want = @('Get-TpmDgVoodoo2ResultView', 'Get-TpmDgVoodoo2GameOutcomes', 'Get-TpmStepCountsLine', 'Get-TpmBackupFolderLine', 'Get-TpmDriveSkipNext', 'Format-TpmNameList', 'Join-TpmPostgresSetupNames', 'Get-TpmGameTitle')
         $funcs = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $want -contains $n.Name }, $true)
         foreach ($f in $funcs) { . ([scriptblock]::Create($f.Extent.Text)) }
@@ -25,6 +27,9 @@ Describe 'dgVoodoo2 result names the drives that are not connected' {
         $view.Title | Should -Match 'kept as they are, not checked'
     }
     It 'tells the user plainly to continue after the ReShade result' {
-        $script:SourceText | Should -Match 'Press Enter to continue to dgVoodoo2'
+        Mock Read-HostSafe { '' }
+        $rsBulkBlocks = @()
+        & $script:ReShadeResultPrompt
+        Should -Invoke Read-HostSafe -Times 1 -Exactly -ParameterFilter { $Prompt.Trim() -ceq 'Press Enter to continue to dgVoodoo2' }
     }
 }

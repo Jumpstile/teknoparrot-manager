@@ -203,7 +203,7 @@
     {
       "EvidenceId": "ev-gamegprofile-gungame-flag",
       "Type": "HardwareObservation",
-      "Description": "The certified cabinet's own GameProfiles\\*.xml carry <GunGame>true</GunGame> on every current EmulatorType=pcsx2x6 title (cobrata, cobrataw, timecrs3, timecrs4, vnight) and it is absent on non-gun pcsx2x6 titles checked (acedriv3, tekken4, soulclb2) -- the field this contract's RuntimeCapability ApplicabilityPredicate keys on.",
+      "Description": "The certified cabinet's own GameProfiles\\*.xml carry <GunGame>true</GunGame> on these EmulatorType=pcsx2x6 titles (cobrata, cobrataw, timecrs3, timecrs4, vnight) and it is absent on the non-gun pcsx2x6 titles checked (acedriv3, tekken4, soulclb2) -- the field this contract's RuntimeCapability ApplicabilityPredicate keys on.",
       "Locator": "evidence.md#ev-gamegprofile-gungame-flag",
       "Commit": null,
       "Confidence": "HardwareVerified",

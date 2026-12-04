@@ -1,26 +1,20 @@
 # Check for Updates (menu 16)
 
-Check for Updates looks for a newer TeknoParrot Manager on GitHub. Nothing is downloaded or changed until you answer `Y`.
+Check for Updates looks for a newer TeknoParrot Manager on GitHub. If a newer version exists, it installs it by itself and restarts. You are not asked anything.
 
 ---
 
 ## How to run it
 
 1. Start TeknoParrot Manager and type `16` at the main menu.
-2. If you already have the newest version, you see `You have the newest version (...)` and `No update needed.` That is the end.
-3. If a newer version exists, you see `An update is available: <your version> -> <new version>`, a list of what updating will do, and this question:
+2. If you already have the newest version, you see `You have the newest version (<version>).` That is the end.
+3. If a newer version exists, you see `Updating TeknoParrot Manager to <new version>...` and a progress bar. You are not asked anything. Then you see `TeknoParrot Manager updated to <new version>. Restarting.` and the new version starts in the same window.
 
-```
-Update to <new version> now? (Y/N)
-```
-
-`N` prints `Skipped -- no changes made.` and nothing happens. `Y` is the only answer that starts the update.
-
-If GitHub cannot be reached, you see `Could not check for updates`. Your copy is not changed. Try again later.
+If GitHub cannot be reached, you see `TeknoParrot Manager could not check for updates right now. Your current version is unchanged.` Try again later.
 
 ---
 
-## What happens after you answer Y
+## What happens during an update
 
 RC8.1 is the first version that can update itself like this. If you run a build before RC8.1 (for example RC8 or RC7), see "Updating from a build before RC8.1" below.
 
@@ -28,7 +22,7 @@ RC8.1 is the first version that can update itself like this. If you run a build 
 2. It looks inside the ZIP before it changes anything.
 3. It backs up every file it replaces.
 4. It installs the files and checks them.
-5. You see `Update installed and verified. Restart TeknoParrot Manager to use it.` The program does not restart by itself. Start it again yourself.
+5. You see `TeknoParrot Manager updated to <new version>. Restarting.` The new version starts in the same window. You do not start it again yourself. (RC9.5 and older still ask first and ask you to restart.)
 
 What it touches:
 
@@ -67,15 +61,7 @@ After that, menu 16 does the updating.
 
 ## Check at start
 
-TeknoParrot Manager also checks once when it starts, before it asks about your saved settings. If you are current, you see nothing. If a newer version exists, you see the version numbers and these choices:
-
-```
-Y = Update now
-N = Remind me later
-V = View release notes
-```
-
-`Y` starts the update right away. The list of steps is shown above the choices, and there is no second question. `N` keeps this version and goes on. `V` shows the release notes and asks again.
+TeknoParrot Manager also checks once when it starts, before it asks about your saved settings. If you are current, or GitHub cannot be reached, you see nothing. If a newer version exists, it installs it by itself the same way as menu 16 and starts the new version in the same window. Nothing is asked. It is skipped on the run right after an update and when TeknoParrot Manager was opened from inside a ZIP.
 
 To turn the start check off, set `CheckForUpdatesOnStartup` to `false` in `TeknoParrot-Manager.config.json`. The file is in `<your TeknoParrot folder>\TeknoParrotManager\State\`. The start check never runs in an unattended run.
 
