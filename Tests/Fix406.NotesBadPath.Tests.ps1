@@ -18,6 +18,15 @@ BeforeAll {
     $functionFile = Join-Path $TestDrive 'fix406-function.ps1'
     $function[0].Extent.Text | Set-Content -LiteralPath $functionFile -Encoding utf8
     . $functionFile
+    $menuFunction = @($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -eq 'Get-MainMenuSections' }, $true))
+    if ($menuFunction.Count -ne 1) { throw 'FIX406 could not find Get-MainMenuSections.' }
+    $menuFile = Join-Path $TestDrive 'fix406-menu.ps1'
+    $menuFunction[0].Extent.Text | Set-Content -LiteralPath $menuFile -Encoding utf8
+    . $menuFile
+    $gpuMenuItem = @(Get-MainMenuSections | ForEach-Object { $_.Items } | Where-Object { $_.Mode -eq 'GpuFixSetup' })
+    if ($gpuMenuItem.Count -ne 1) { throw 'FIX406 could not find the GPU fix main menu item.' }
+    # Exactly what the main menu shows the player, e.g. "8) GPU fix setup".
+    $script:f406GpuMenuText = '{0}) {1}' -f $gpuMenuItem[0].Number, $gpuMenuItem[0].Label
     function Write-Log { param([string]$msg) }
     $script:f406Log = New-Object System.Collections.Generic.List[string]
 }
@@ -79,10 +88,9 @@ Describe 'An unexpected error ends in plain words (FIX406)' {
         $handler.IndexOf('$errMsg') | Should -BeGreaterThan $handler.IndexOf('Details:')
     }
 
-    It 'the GPU fix says a missing drive is not connected and how to fix it' {
-        # RC9 names the drive ("Drive E: is not connected.") and ends with one plain next step.
-        $script:f406Source | Should -Match 'Drive \{0\} is not connected\.'
-        $script:f406Source | Should -Match 'Connect the drive, or choose 14 \(Library health check\) in the main menu to repair these games\.'
-        $script:f406Source | Should -Match 'Then run GPU Compatibility Fix again from the main menu\.'
+    It 'the GPU fix cancel note points at the real menu entry, and the old name is gone from the product' {
+        # Mutation: point the player at "GPU Compatibility Fix" again -> a menu entry that does not exist (the real one is the GPU fix setup item).
+        $script:f406Source | Should -Match ('Run ' + [regex]::Escape($script:f406GpuMenuText) + ' from the main menu if still wanted\.')
+        $script:f406Source | Should -Not -Match 'GPU Compatibility Fix'
     }
 }

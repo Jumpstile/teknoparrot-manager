@@ -169,8 +169,8 @@ BeforeAll {
     }
 
     function Write-F130Journal {
-        param([Parameter(Mandatory)]$Fixture, [Parameter(Mandatory)][object[]]$Entries)
-        $document = [ordered]@{ Schema = 'TPM.PostgresSetupJournal.v1'; RunId = 'earlier'; Entries = @($Entries | ForEach-Object { [ordered]@{ Database = $_[0]; Stage = $_[1]; UpdatedUtc = '2026-11-01T10:00:00.0000000Z' } }) }
+        param([Parameter(Mandatory)]$Fixture, [Parameter(Mandatory)][object[]]$Entries, [string]$Schema = 'TPM.PostgresSetupJournal.v2')
+        $document = [ordered]@{ Schema = $Schema; RunId = 'earlier'; Entries = @($Entries | ForEach-Object { [ordered]@{ Database = $_[0]; Stage = $_[1]; UpdatedUtc = '2026-11-01T10:00:00.0000000Z' } }) }
         [System.IO.File]::WriteAllText($Fixture.State.JournalPath, ($document | ConvertTo-Json -Depth 4), (New-Object System.Text.UTF8Encoding $false))
     }
 
@@ -574,9 +574,9 @@ Describe 'FIX130 S11 the journal of the databases a setup run creates' {
 
     It 'reads only journals it fully recognizes' -TestCases @(
         @{ Why = 'another schema'; Text = '{"Schema":"Other","Entries":[]}' }
-        @{ Why = 'an unsafe database name'; Text = '{"Schema":"TPM.PostgresSetupJournal.v1","Entries":[{"Database":"x; drop","Stage":"Creating"}]}' }
-        @{ Why = 'an unknown stage'; Text = '{"Schema":"TPM.PostgresSetupJournal.v1","Entries":[{"Database":"GameDBA","Stage":"Done"}]}' }
-        @{ Why = 'a database listed twice'; Text = '{"Schema":"TPM.PostgresSetupJournal.v1","Entries":[{"Database":"GameDBA","Stage":"Creating"},{"Database":"GameDBA","Stage":"Created"}]}' }
+        @{ Why = 'an unsafe database name'; Text = '{"Schema":"TPM.PostgresSetupJournal.v2","Entries":[{"Database":"x; drop","Stage":"Creating"}]}' }
+        @{ Why = 'an unknown stage'; Text = '{"Schema":"TPM.PostgresSetupJournal.v2","Entries":[{"Database":"GameDBA","Stage":"Done"}]}' }
+        @{ Why = 'a database listed twice'; Text = '{"Schema":"TPM.PostgresSetupJournal.v2","Entries":[{"Database":"GameDBA","Stage":"Creating"},{"Database":"GameDBA","Stage":"Created"}]}' }
         @{ Why = 'text that is not JSON'; Text = 'nope' }
     ) {
         # Mutation: accept any entry shape (skip the validation in ConvertFrom-PostgresSetupJournalText) -> an unsafe name or stage reaches a drop.
@@ -727,5 +727,74 @@ Describe 'FIX130 S11 recovery accounting' {
         $result.Outcome | Should -BeExactly 'SUCCEEDED'
         (@($result.Warnings) -join "`n") | Should -Not -Match 'was kept'
         @(Get-F130Calls -Tool 'createdb.exe' | ForEach-Object { $_.Database }) | Should -Be @('GameDBA')
+    }
+}
+
+Describe 'SWEEP16 A the result tells the truth about a database that was empty before setup' {
+    BeforeEach {
+        # The database exists with no tables until the bundled backup has been restored into it, then it has 24.
+        Mock Get-PostgresUserTableCount {
+            $restored = @($script:F130State.Calls | Where-Object { $_.Tool -eq 'pg_restore.exe' -and $_.Arguments -notcontains '--list' }).Count -gt 0
+            [pscustomobject]@{ Count = $(if ($restored) { 24 } else { 0 }); Error = $null }
+        }
+    }
+
+    It 'keeps a database that was empty before setup when a profile write fails, without claiming rollback' {
+        $fx = New-F130Fixture -Name 'a1'
+        $null = New-F130Profile -Fixture $fx -Name 'AGame' -DbName 'GameDBA'
+        $fx.State.Exists['GameDBA'] = $true
+        Install-F130Mocks -Fixture $fx
+        Mock Save-Xml { throw 'disk full' }
+
+        $result = Invoke-F130Setup -Fixture $fx
+
+        $result.Outcome | Should -BeExactly 'ACTION_REQUIRED'
+        $fx.State.Exists['GameDBA'] | Should -BeTrue
+        (Test-Path -LiteralPath $fx.State.JournalPath) | Should -BeFalse
+        $result.Summary | Should -Match 'left in place'
+    }
+
+    It 'keeps the pre-existing database when the restore itself fails' {
+        $fx = New-F130Fixture -Name 'a2'
+        $null = New-F130Profile -Fixture $fx -Name 'AGame' -DbName 'GameDBA'
+        $fx.State.Exists['GameDBA'] = $true
+        Install-F130Mocks -Fixture $fx
+        Mock New-PostgresDatabaseFromBackup {
+            param($DbName, $Encoding, $BackupFile, $SuperPasswordPlain, [scriptblock]$BeforeCreate, [switch]$ExistingEmpty)
+            [pscustomobject]@{ Succeeded = $false; ExistingEmpty = [bool]$ExistingEmpty; MutationAttempted = $true; DatabaseMayExist = $true; Error = 'the restore did not finish'; PreMutationState = [pscustomobject]@{ Verified = $true; Exists = $true }; PostMutationState = $null; FinalVerification = [pscustomobject]@{ Attempted = $false; Passed = $false; Exists = $null }; Commands = @(); Database = $DbName }
+        }
+
+        $result = Invoke-F130Setup -Fixture $fx
+
+        $result.Outcome | Should -BeExactly 'ACTION_REQUIRED'
+        $fx.State.Exists['GameDBA'] | Should -BeTrue
+        (@($result.FinalVerification.Checks) -join ' ') | Should -Not -Match 'absent pre-state'
+        $result.Summary | Should -Match 'left in place'
+    }
+
+    It 'keeps the database and the note when an older setup cannot prove it created the database' {
+        $fx = New-F130Fixture -Name 'legacy-empty'
+        $null = New-F130Profile -Fixture $fx -Name 'AGame' -DbName 'GameDBA'
+        $fx.State.Exists['GameDBA'] = $true
+        Write-F130Journal -Fixture $fx -Entries @(, @('GameDBA', 'Creating')) -Schema 'TPM.PostgresSetupJournal.v1'
+        Install-F130Mocks -Fixture $fx
+
+        $result = Invoke-F130Setup -Fixture $fx
+
+        $result.Outcome | Should -BeExactly 'FAILED_BEFORE_MUTATION'
+        $fx.State.Exists['GameDBA'] | Should -BeTrue
+        (Test-Path -LiteralPath $fx.State.JournalPath) | Should -BeTrue
+    }
+
+    It 'keeps the old wording for a database that did not exist before setup' {
+        $fx = New-F130Fixture -Name 'a3'
+        $null = New-F130Profile -Fixture $fx -Name 'AGame' -DbName 'GameDBA'
+        Install-F130Mocks -Fixture $fx
+        Mock Save-Xml { throw 'disk full' }
+
+        $result = Invoke-F130Setup -Fixture $fx
+
+        $result.Outcome | Should -BeExactly 'ROLLED_BACK_VERIFIED'
+        $result.Summary | Should -Be 'Setup stopped. Everything was put back the way it was, and checked.'
     }
 }

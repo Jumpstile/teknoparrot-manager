@@ -376,6 +376,7 @@ Describe 'FIX69 auto-create = 1 with exactly one bundled backup is created and r
         @(Get-F69Calls -Tool 'dropdb.exe').Count | Should -Be 0
         [System.IO.File]::ReadAllBytes($file) | Should -Be $before
         (@(Get-PostgresSetupFailureReasonLines -TransactionResult $result) -join ' | ') | Should -Match '\(GameDB19\) is not ready: Could not connect'
+        ($result.RecoveryActions | Where-Object Id -eq 'Review').Label | Should -BeExactly 'Open Details, fix the problem it names, then run 12) Postgres setup again.'
     }
 
     # Mutation: let the repeat run plan a second creation, or take a second protected
@@ -456,8 +457,8 @@ Describe 'An existing database with no tables is filled from the game''s bundled
         { Assert-TpmTransactionResult -Result $result } | Should -Not -Throw
     }
 
-    # Mutation: leave the failed restore in place -> the user is left with a half-filled database and no rollback.
-    It 'rolls back, says which game and why, and leaves the profile as it was when the restore fails' {
+    # Counting zero tables does not prove TPM created the database or can undo a partial restore.
+    It 'keeps the pre-existing database, says which game and why, and leaves the profile unchanged when the restore fails' {
         $fx = New-F69Fixture -Name 'empty-shell-fail'
         $fx.State.Exists['GameDB19'] = $true
         $fx.State.Empty.Add('GameDB19') | Out-Null
@@ -468,9 +469,13 @@ Describe 'An existing database with no tables is filled from the game''s bundled
 
         $result = Invoke-F69Setup -Fixture $fx
 
-        $result.Outcome | Should -BeExactly 'ROLLED_BACK_VERIFIED'
+        $result.Outcome | Should -BeExactly 'ACTION_REQUIRED'
+        $result.Summary | Should -Match 'left in place.*may contain changes'
+        @(Get-F69RestoreCalls | ForEach-Object { $_.Database }) | Should -Be @('GameDB19')
+        @(Get-F69Calls -Tool 'dropdb.exe').Count | Should -Be 0
+        $fx.State.Exists['GameDB19'] | Should -BeTrue
         [System.IO.File]::ReadAllBytes($file) | Should -Be $before
-        (@(Get-PostgresSetupFailureReasonLines -TransactionResult $result) -join ' | ') | Should -Match 'Database GameDB19 could not be created'
+        (@(Get-PostgresSetupFailureReasonLines -TransactionResult $result) -join ' | ') | Should -Match 'Database GameDB19 could not be created.*restore failed'
         { Assert-TpmTransactionResult -Result $result } | Should -Not -Throw
     }
 

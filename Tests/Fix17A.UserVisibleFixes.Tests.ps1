@@ -100,11 +100,11 @@ Describe 'PostgreSQL recovery choices while the safety copy is unverified' {
 
     It 'offers only the choices that are allowed, defaults to B and says what to do when the safety copy is unverified' {
         $menu = Get-TpmPostgresBackupFailureChoices -AuthFailure $true -PasswordRejected $true -EvidenceUnavailable $true
-        $menu.Choices | Should -Be @('X', 'I', 'D', 'O', 'B')
+        $menu.Choices | Should -Be @('X', 'D', 'O', 'B')
         $menu.Default | Should -BeExactly 'B'
-        ($menu.Lines -join "`n") | Should -Not -Match '\[R\]|\[P\]'
+        ($menu.Lines -join "`n") | Should -Not -Match '\[R\]|\[P\]|\[I\]'
         $menu.Notice | Should -Match 'start this setup again'
-        (Get-TpmPostgresBackupFailureChoices -AuthFailure $false -PasswordRejected $false -EvidenceUnavailable $true).Choices | Should -Be @('I', 'D', 'O', 'B')
+        (Get-TpmPostgresBackupFailureChoices -AuthFailure $false -PasswordRejected $false -EvidenceUnavailable $true).Choices | Should -Be @('D', 'O', 'B')
     }
 }
 

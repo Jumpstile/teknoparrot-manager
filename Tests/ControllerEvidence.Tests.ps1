@@ -213,6 +213,21 @@ Describe 'Invoke-DeviceSurvey with detection' {
         $script:asked.Count | Should -Be 1
     }
 
+    It 'does not ask the one-question shortcut again once the player accepted it, and saves the other six answers as No' {
+        # Mutation: save only the Xbox answer with the shortcut -> six answers stay unsaved and the shortcut question comes back on the next run.
+        Mock Get-TpmControllerEvidence { New-FakeEvidence -Observations @([pscustomobject]@{ DeviceClass = 'XboxStylePad'; Confidence = 'High'; Basis = 'XInputSlotActive'; Count = 1 }) }
+        Mock Read-TpmYesNo { [void]$script:asked.Add([pscustomobject]@{ Prompt = $Prompt; Default = $Default }); 'Y' }
+        Invoke-DeviceSurvey -StateRoot $script:state
+        $saved = Read-TpmCabinetState -StateRoot $script:state
+        (Get-TpmCabinetDeviceAnswer -State $saved -Class 'XboxStylePad') | Should -BeTrue
+        foreach ($other in @('ArcadeEncoder', 'PointerOrTrackball', 'Spinner', 'Wheel', 'LightGun', 'Keyboard')) { (Get-TpmCabinetDeviceAnswer -State $saved -Class $other) | Should -BeFalse }
+        $script:asked.Clear()
+        Invoke-DeviceSurvey -StateRoot $script:state
+        @($script:asked | Where-Object Prompt -match 'for all games').Count | Should -Be 0
+        $script:asked.Count | Should -Be 1
+        $script:asked[0].Prompt | Should -Match 'Keep these answers'
+    }
+
     It 'does not offer the one-question Xbox shortcut when another device is already saved as owned, so that answer is not thrown away' {
         # Mutation: offer the shortcut whatever is saved -> the plan treats the saved lightgun as not owned and the question list is skipped.
         $cabinet = Read-TpmCabinetState -StateRoot $script:state

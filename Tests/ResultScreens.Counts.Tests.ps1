@@ -78,19 +78,34 @@ Describe 'dgVoodoo2 names every selected game' {
         ($view.Needs -join ' ') | Should -Match 'g2'
     }
     It 'shows where the backup is when the file step made one' {
+        $backup = Join-Path $TestDrive 'dgv-1'
+        [void][System.IO.Directory]::CreateDirectory($backup)
         $result = [pscustomobject]@{
             NoOp = $false; Deployed = 1; PresetOverrides = 1; AlreadyConfigured = @(); PickedGames = @('g1')
             DeploymentDetails = @([pscustomobject]@{ Game = 'g1' }); SkipDetails = @(); FailedDetails = @()
-            TransactionResult = [pscustomobject]@{ Backup = [pscustomobject]@{ RootPath = 'D:\TPM\Backups\dgv-1' } }
+            TransactionResult = [pscustomobject]@{ Backup = [pscustomobject]@{ RootPath = $backup } }
         }
-        (Get-TpmDgVoodoo2ResultView -Result $result).Done -join ' ' | Should -Match 'D:\\TPM\\Backups\\dgv-1'
+        (Get-TpmDgVoodoo2ResultView -Result $result).Done -join ' ' | Should -Match ([regex]::Escape($backup))
     }
 }
 
 Describe 'The backup line' {
     It 'gives the full folder, and claims nothing when there is no backup' {
-        Get-TpmBackupFolderLine -ExtraPaths @('C:\Saved\one') -What 'your game settings' | Should -BeExactly 'A backup of your game settings is saved in this folder: C:\Saved\one'
+        $saved = Join-Path $TestDrive 'Saved\one'
+        [void][System.IO.Directory]::CreateDirectory($saved)
+        Get-TpmBackupFolderLine -ExtraPaths @($saved) -What 'your game settings' | Should -BeExactly ('A backup of your game settings is saved in this folder: ' + $saved)
         Get-TpmBackupFolderLine -Result ([pscustomobject]@{ Backup = $null }) | Should -BeExactly ''
+    }
+    It 'names a folder only while it is there, so the rollback folder a finished file batch removed is not claimed' {
+        # Mutation: name every folder in the result without checking that it exists (the old behavior) -> a successful dgVoodoo2 run points to a folder that is gone.
+        $kept = Join-Path $TestDrive 'rollback-kept'
+        $gone = Join-Path $TestDrive 'rollback-removed'
+        [void][System.IO.Directory]::CreateDirectory($kept)
+        Get-TpmBackupFolderLine -Result ([pscustomobject]@{ Backup = [pscustomobject]@{ RootPath = $gone } }) -What 'the files it replaced' | Should -BeExactly ''
+        Get-TpmBackupFolderLine -Result ([pscustomobject]@{ Backup = [pscustomobject]@{ RootPath = $kept } }) -What 'the files it replaced' | Should -BeExactly ('A backup of the files it replaced is saved in this folder: ' + $kept)
+        Get-TpmBackupFolderLine -Result ([pscustomobject]@{ TransactionResult = [pscustomobject]@{ Backup = [pscustomobject]@{ RootPath = $gone } } }) -ExtraPaths @($kept, $gone) -What 'your files' | Should -BeExactly ('A backup of your files is saved in this folder: ' + $kept)
+        # A path Windows PowerShell 5.1 refuses to test (illegal characters) counts as not there; it must not stop the result screen.
+        Get-TpmBackupFolderLine -ExtraPaths @('C:\bad<>|name') | Should -BeExactly ''
     }
 }
 
@@ -144,15 +159,17 @@ Describe 'BepInEx tells an unreadable game file from an unknown 32-bit or 64-bit
         (Get-BepInExPeArchitectureEvidence -Path $junk).State | Should -Be 'UNKNOWN'
     }
     It 'counts the selected games in the BepInEx result screen and names where a kept backup is' {
+        $kept = Join-Path $TestDrive 'game-b\BepInEx_Backup_1'
+        [void][System.IO.Directory]::CreateDirectory($kept)
         $result = [pscustomobject]@{
             Updated = 1; Errors = 1; MissingDevice = 0; MissingPath = 0; Protected = 0; Skipped = 0
             PickedItems = @('a', 'b'); SelectedItems = @('a', 'b', 'c'); ChangedItems = @('a'); FailedItems = @('b'); SkippedItems = @(); CompletedItems = @('a'); UnattemptedItems = @()
-            PathReasonCounts = @{}; FailureRecords = @([pscustomobject]@{ Game = 'b'; BackupPath = 'E:\Games\b\BepInEx_Backup_1'; ReasonKey = 'UPDATE_FAILED|x' })
+            PathReasonCounts = @{}; FailureRecords = @([pscustomobject]@{ Game = 'b'; BackupPath = $kept; ReasonKey = 'UPDATE_FAILED|x' })
             Mutation = [pscustomobject]@{ FailedItemCount = 1; UnattemptedItemCount = 0 }; ReasonCode = 'PARTIAL_UPDATE'
         }
         $done = @(Get-TpmBepInExDoneLines -Result $result)
         $done[0] | Should -BeExactly 'You selected 2 games: 1 changed, 1 failed.'
-        $done[1] | Should -Match 'E:\\Games\\b\\BepInEx_Backup_1'
+        $done[1] | Should -Match ([regex]::Escape($kept))
     }
 }
 
@@ -183,9 +200,11 @@ Describe 'Library health check lists games that need BepInEx' {
 Describe 'The patch step summary' {
     BeforeEach { Install-ScreenMocks }
     It 'counts each game once, shows the backup folder and points to Library health check for a game on a missing drive' {
+        $undo = Join-Path $TestDrive 'undo\game-one'
+        [void][System.IO.Directory]::CreateDirectory($undo)
         function New-PatchResult { param($Build, $Status, $Reason = '', $Receipt = '') [pscustomobject]@{ Entry = [pscustomobject]@{ Id = $Build; BuildName = $Build }; Status = $Status; Reason = $Reason; Receipt = $Receipt; Registered = $true } }
         $results = @(
-            (New-PatchResult 'Game One' 'INSTALLED' 'Installed.' 'D:\TPM\Undo\game-one'),
+            (New-PatchResult 'Game One' 'INSTALLED' 'Installed.' $undo),
             (New-PatchResult 'Game One' 'OTHER_VARIANT' 'Another variant.'),
             (New-PatchResult 'Game Two' 'ALREADY_APPLIED'),
             (New-PatchResult 'Game Three' 'BLOCKED' 'The drive L: is not connected.'),
@@ -194,23 +213,25 @@ Describe 'The patch step summary' {
         Write-TpmRequiredPatchSummary -Results $results
         $text = Get-ScreenText
         $text | Should -Match 'You selected 4 games: 1 changed, 1 already set up, 1 skipped, 1 failed\.'
-        $text | Should -Match 'D:\\TPM\\Undo\\game-one'
+        $text | Should -Match ([regex]::Escape($undo))
         $text | Should -Match '14 \(Library health check\)'
     }
 }
 
 Describe 'The GPU fix result' {
     It 'counts the selected games, shows where the backup is and points to Library health check when a drive is missing' {
+        $backup = Join-Path $TestDrive 'bk'
+        [void][System.IO.Directory]::CreateDirectory($backup)
         $result = [pscustomobject]@{
             Outcome = 'PARTIAL_APPLIED'; Cancelled = $false; GpuVendor = 'Intel'; Updated = 2; Unchanged = 0; NotApplicable = 0; Skipped = 1; Errors = 0; MissingPath = 0; MissingDevice = 1
             SkipDetails = @([pscustomobject]@{ Game = 'g3'; Reason = 'The saved game drive or device is unavailable.' }); FailureRecords = @(); Reason = ''
-            Backup = [pscustomobject]@{ RootPath = 'D:\TP\bk' }
+            Backup = [pscustomobject]@{ RootPath = $backup }
             SelectedItems = @('g1', 'g2', 'g3'); ChangedItems = @('g1', 'g2'); SkippedItems = @('g3'); FailedItems = @(); UnknownItems = @(); CompletedItems = @('g1', 'g2')
             Mutation = [pscustomobject]@{ ChangedItems = @('g1', 'g2'); FailedItems = @(); UnknownItems = @(); SkippedItems = @('g3'); UnattemptedItems = @(); FailedItemCount = 0; UnknownItemCount = 0; UnattemptedItemCount = 0 }
         }
         $view = Get-TpmGpuFixResultView -Result $result
         $view.Done[0] | Should -BeExactly 'You selected 3 games: 2 changed, 1 skipped.'
-        $view.Done[1] | Should -Match 'D:\\TP\\bk'
+        $view.Done[1] | Should -Match ([regex]::Escape($backup))
         $view.Next | Should -Match '14 \(Library health check\)'
     }
 }

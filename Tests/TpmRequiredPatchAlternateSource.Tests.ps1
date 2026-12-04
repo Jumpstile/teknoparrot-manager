@@ -104,6 +104,81 @@ Describe 'A required patch that the game''s own ZIP can supply' {
         $plain | Should -BeLike '*"Alt Game (1.00.00) - APM3 Component.zip"*'
         $plain | Should -BeLike '*separate download that TeknoParrot Manager does not provide*'
     }
+
+    It 'uses the game ZIP when the separate patch ZIP holds an old file, and names it' {
+        # Mutation: take the first ZIP that exists and stop -> the patch is refused although the game ZIP next to it holds the right file.
+        New-AlternateZip $script:Folder 'Alt Game (1.00.00) - APM3 Component.zip' 'apm.dll' $script:BadBytes
+        New-AlternateZip $script:Folder 'Alt Game (1.00.00)(2020)(JPN)[TP].zip' 'game/apm.dll' $script:GoodBytes
+        $stage = New-TpmRequiredPatchPayloadStage -Entry (New-AlternateEntry) -SourceRoot $script:Folder
+        $stage.Sha256 | Should -BeExactly $script:GoodSha256
+        (Split-Path -Leaf $stage.SourceArchive) | Should -BeExactly 'Alt Game (1.00.00)(2020)(JPN)[TP].zip'
+        @($stage.SkippedSources) | Should -Be @('Alt Game (1.00.00) - APM3 Component.zip')
+        @(Get-ChildItem -LiteralPath $script:TpmOwnedLayout.Temp -Directory -Filter 'RequiredPatch-*' | ForEach-Object FullName) | Should -Be @($stage.Root)
+    }
+
+    It 'names both ZIP files when neither holds the right file, without changing the reason on the main screen' {
+        # Mutation: report only the first ZIP's problem -> the player cannot tell that the game ZIP was checked too.
+        New-AlternateZip $script:Folder 'Alt Game (1.00.00) - APM3 Component.zip' 'apm.dll' $script:BadBytes
+        New-AlternateZip $script:Folder 'Alt Game (1.00.00)(2020)(JPN)[TP].zip' 'game/apm.dll' $script:BadBytes
+        $failure = $null
+        try { [void](New-TpmRequiredPatchPayloadStage -Entry (New-AlternateEntry) -SourceRoot $script:Folder) } catch { $failure = $_.Exception.Message }
+        $failure | Should -BeLike ('*does not match the payload and target SHA-256 pins*' + [WildcardPattern]::Escape('ZIP files checked: "Alt Game (1.00.00) - APM3 Component.zip", "Alt Game (1.00.00)(2020)(JPN)[TP].zip".'))
+        @(Get-ChildItem -LiteralPath $script:TpmOwnedLayout.Temp -Directory -Filter 'RequiredPatch-*').Count | Should -Be 0
+        (Get-TpmRequiredPatchPlainReason -Status 'BLOCKED' -Reason $failure) | Should -BeExactly 'The patch file inside the ZIP is missing or is not the expected one.'
+    }
+
+    It 'finds every allowed ZIP that is in the folder, the main one first, and says so plainly when none is there' {
+        # Mutation: return $null instead of nothing when no ZIP matches -> "no ZIP" counts as one ZIP, and a ZIP that is not there is staged.
+        # Mutation: list the game ZIP before the patch ZIP -> a good game ZIP is used (and the old patch ZIP never named) before the ZIP the recipe asks for first.
+        $entry = New-AlternateEntry
+        @(Find-TpmRequiredPatchSourceChoice -Entry $entry -Folder $script:Folder -All).Count | Should -Be 0
+        { New-TpmRequiredPatchPayloadStage -Entry $entry -SourceRoot $script:Folder } | Should -Throw '*The exact local source ZIP is unavailable or unsafe. The ZIP file with this patch was not found.*'
+        New-AlternateZip $script:Folder 'Alt Game (1.00.00)(2020)(JPN)[TP].zip' 'game/apm.dll' $script:GoodBytes
+        @(Find-TpmRequiredPatchSourceChoice -Entry $entry -Folder $script:Folder -All | ForEach-Object SourceSet) | Should -Be @('Alt Game (1.00.00)(2020)(JPN)[TP].zip')
+        New-AlternateZip $script:Folder 'Alt Game (1.00.00) - APM3 Component.zip' 'apm.dll' $script:GoodBytes
+        @(Find-TpmRequiredPatchSourceChoice -Entry $entry -Folder $script:Folder -All | ForEach-Object SourceSet) | Should -Be @('Alt Game (1.00.00) - APM3 Component.zip', 'Alt Game (1.00.00)(2020)(JPN)[TP].zip')
+        (Find-TpmRequiredPatchSourceChoice -Entry $entry -Folder $script:Folder).SourceSet | Should -BeExactly 'Alt Game (1.00.00) - APM3 Component.zip'
+    }
+
+    It 'stops at once, and does not blame the ZIP files, when a later problem is not a ZIP (no free space)' {
+        # Mutation: try the next ZIP after any failure -> a full drive is reported as two bad ZIP files.
+        New-AlternateZip $script:Folder 'Alt Game (1.00.00) - APM3 Component.zip' 'apm.dll' $script:BadBytes
+        New-AlternateZip $script:Folder 'Alt Game (1.00.00)(2020)(JPN)[TP].zip' 'game/apm.dll' $script:GoodBytes
+        $script:FreeSpaceChecks = 0
+        Mock Assert-TpmPatchFreeSpace { $script:FreeSpaceChecks++; if ($script:FreeSpaceChecks -ge 2) { throw 'Not enough free space on drive C: 20 MB needed, 1 MB free. Nothing was changed.' } }
+        $failure = $null
+        try { [void](New-TpmRequiredPatchPayloadStage -Entry (New-AlternateEntry) -SourceRoot $script:Folder) } catch { $failure = $_.Exception.Message }
+        $failure | Should -BeExactly 'Not enough free space on drive C: 20 MB needed, 1 MB free. Nothing was changed.'
+        Should -Invoke Assert-TpmPatchFreeSpace -Times 2 -Exactly
+        @(Get-ChildItem -LiteralPath $script:TpmOwnedLayout.Temp -Directory -Filter 'RequiredPatch-*').Count | Should -Be 0
+    }
+
+    It 'writes to the log why a ZIP was not used and which ZIP was used' {
+        # Mutation: skip the log lines -> the screen says "The log says why", and the log does not.
+        $script:Logged = New-Object 'System.Collections.Generic.List[string]'
+        function Write-Log { param([string]$msg) [void]$script:Logged.Add($msg) }
+        New-AlternateZip $script:Folder 'Alt Game (1.00.00) - APM3 Component.zip' 'apm.dll' $script:BadBytes
+        New-AlternateZip $script:Folder 'Alt Game (1.00.00)(2020)(JPN)[TP].zip' 'game/apm.dll' $script:GoodBytes
+        [void](New-TpmRequiredPatchPayloadStage -Entry (New-AlternateEntry) -SourceRoot $script:Folder)
+        @($script:Logged | Where-Object { $_ -like 'Required patch alt.apm: ZIP "Alt Game (1.00.00) - APM3 Component.zip" was not used: *does not match the payload and target SHA-256 pins*' }).Count | Should -Be 1
+        $script:Logged | Should -Contain ('Required patch alt.apm: used ZIP "Alt Game (1.00.00)(2020)(JPN)[TP].zip".')
+    }
+
+    It 'tells the player before installing which ZIP was used and which was not, by file name only' {
+        # Mutation: keep listing the recipe's main ZIP -> the player is told the old separate ZIP was used when the game ZIP was.
+        New-AlternateZip $script:Folder 'Alt Game (1.00.00) - APM3 Component.zip' 'apm.dll' $script:BadBytes
+        New-AlternateZip $script:Folder 'Alt Game (1.00.00)(2020)(JPN)[TP].zip' 'game/apm.dll' $script:GoodBytes
+        $entry = New-AlternateEntry
+        $stage = New-TpmRequiredPatchPayloadStage -Entry $entry -SourceRoot $script:Folder
+        $lines = @(@(Get-TpmRequiredPatchPlanBlocks -Candidates @([pscustomobject]@{ Entry = $entry; Stage = $stage; Plan = $null }))[0].Lines)
+        $lines | Should -Contain 'ZIP file used: Alt Game (1.00.00)(2020)(JPN)[TP].zip'
+        $lines | Should -Contain 'Not used: Alt Game (1.00.00) - APM3 Component.zip. It is not the right version, or it could not be read. The log says why.'
+        ($lines -join "`n") | Should -Not -Match ([regex]::Escape($script:Folder))
+        # Before any ZIP is read, the ZIP files the recipe allows are listed, as before.
+        $before = @(@(Get-TpmRequiredPatchPlanBlocks -Candidates @([pscustomobject]@{ Entry = $entry; Plan = $null }))[0].Lines)
+        $before | Should -Contain 'ZIP file: Alt Game (1.00.00) - APM3 Component.zip'
+        $before | Should -Contain 'Or this ZIP file: Alt Game (1.00.00)(2020)(JPN)[TP].zip'
+    }
 }
 
 Describe 'The bundled APM3 recipes' {

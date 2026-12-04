@@ -444,6 +444,41 @@ Describe 'FIX99 the force feedback plugin never installs into or removes from th
         $result.Errors | Should -Be 1
         ($script:f99Rows -join "`n") | Should -Match 'Not removed: the optional plugin file is inside your source folder'
     }
+
+    It 'keeps a changed <File> when switching to native force feedback' -ForEach @(
+        @{ File = 'FFBPlugin.ini'; IsSettings = $true }
+        @{ File = 'd3d9.dll'; IsSettings = $false }
+    ) {
+        $library = New-F99Library -Spec @(@{ Code = 'OutsideGame'; Where = 'Games' })
+        $game = $library.Dirs['OutsideGame']
+        $hook = Join-Path $game 'd3d9.dll'
+        $ini = Join-Path $game 'FFBPlugin.ini'
+        $cache = Join-Path $library.Root 'FFBPlugin'
+        [void][IO.Directory]::CreateDirectory($cache)
+        [IO.File]::WriteAllText($hook, 'owned hook')
+        [IO.File]::WriteAllText($ini, 'owned settings')
+        Write-FFBPluginOwnership -CacheDir $cache -Entries @(
+            foreach ($path in @($hook, $ini)) {
+                $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+                [pscustomobject]@{ ProfileCode = 'OutsideGame'; GameRoot = $game; Destination = $path; SourceSha256 = $hash; DeployedSha256 = $hash; CreatedUtc = (Get-Date).ToUniversalTime().ToString('o') }
+            }
+        )
+        $changed = Join-Path $game $File
+        [IO.File]::WriteAllText($changed, 'player file')
+
+        $result = Invoke-F99FfbSetup -Library $library -ProtectedRoots @($library.Main, $library.Supp) -NativeCodes @('OutsideGame')
+
+        $result.Succeeded | Should -Be $IsSettings
+        [IO.File]::ReadAllText($changed) | Should -BeExactly 'player file'
+        if ($IsSettings) {
+            Test-Path -LiteralPath $hook | Should -BeFalse
+        } else {
+            $result.SkippedNative | Should -Be 0
+            ($script:f99Rows -join "`n") | Should -Match 'd3d9\.dll.*move it to a safe folder'
+            ($script:f99Rows -join "`n") | Should -Match 'were put back'
+            [IO.File]::ReadAllText($ini) | Should -BeExactly 'owned settings'
+        }
+    }
 }
 
 Describe 'FIX99 required game patches never change a game inside the source collection' {

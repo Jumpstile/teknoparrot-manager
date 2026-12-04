@@ -9,7 +9,7 @@
     "StartupFileTable": "$EmulatorBiosRequirements in TeknoParrot-Manager.ps1"
   },
   "Scope": {
-    "Rows": "Every top-level guide entry whose loader is not in ExcludedLoaders.",
+    "Rows": "Every top-level guide entry whose loader is not in ExcludedLoaders or RegisterOnlyLoaders.",
     "ExcludedLoaders": [
       "Tekno3DO",
       "TeknoAGX",
@@ -17,6 +17,7 @@
       "TeknoCPS",
       "TeknoCoJag",
       "TeknoCobra",
+      "TeknoDrMicro",
       "TeknoEagle",
       "TeknoFL",
       "TeknoG3D",
@@ -51,9 +52,10 @@
     "RegisterOnlyLoaders": [
       "TeknoDOS",
       "TeknoRender0",
-      "TeknoTJC"
+      "TeknoTJC",
+      "TeknosArcade"
     ],
-    "RegisterOnlyBecause": "Added in TeknoParrot 1.0.0.2337. TPM registers these games like any other game and adds no patch, file check or setup step for them. TeknoDOS mixes .EXE programs and ROM-set files, so these loaders are not put in the ROM-set list above. No per-game decision is recorded.",
+    "RegisterOnlyBecause": "TPM registers these games like any other game and adds no per-game patch, startup-file check or setup step for them. The Library health check can still look for their emulator folder. No per-game decision is recorded.",
     "Versions": "The guide has nested versions only under the excluded loaders, so no row here has a parent."
   },
   "Dispositions": {
@@ -134,11 +136,11 @@
       "register-only": 25
     },
     "TeknoParrot": {
-      "Profiles": 324,
+      "Profiles": 325,
       "guided": 126,
       "needs-own-archive": 32,
       "not-supported": 3,
-      "register-only": 79,
+      "register-only": 80,
       "tpm-applies-patch": 57,
       "tpm-warns": 27
     },
@@ -3159,6 +3161,15 @@
         "notes"
       ],
       "Reason": "Needs your own account or card. TPM does not store personal values."
+    },
+    {
+      "Profile": "KemonoFriends3",
+      "Game": "Kemono Friends 3: Planet Tours",
+      "Loader": "TeknoParrot",
+      "Disposition": "register-only",
+      "Also": [],
+      "Signals": [],
+      "Reason": "Nothing beyond registration is needed. The profile names no startup file, patch, third-party item or first-run step. Owner decision."
     },
     {
       "Profile": "KeyOfAvalon",

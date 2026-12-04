@@ -1,7 +1,8 @@
 name: Game data publish
 
-# Manual start only. The owner signs the data file on their own computer first (scripts\Sign-TpmGameData.ps1) and commits
-# game-data\TpmGameRules.json and game-data\TpmGameRules.json.sig. This workflow only CHECKS those two files (the same strict
+# Manual start only. The owner signs the data files on their own computer first (scripts\Sign-TpmGameData.ps1) and commits
+# game-data\TpmGameRules.json and game-data\TpmGameRules.json.sig, and (when there is one) game-data\TpmEmulatorTypes.json and
+# game-data\TpmEmulatorTypes.json.sig. This workflow only CHECKS those files (the same strict
 # rules and the same public key TeknoParrot Manager uses) and then copies them, unchanged, to the game-data-live branch,
 # which is the address TeknoParrot Manager reads. No private key is stored in the repository or used here; this workflow
 # cannot sign anything, so a file that was not signed by the owner's key fails the check and is not published.
@@ -11,6 +12,11 @@ on:
 
 permissions:
   contents: write
+
+# One publish at a time. Runs queue behind each other, so an older run cannot force-push over newer data on game-data-live.
+concurrency:
+  group: game-data-publish
+  cancel-in-progress: false
 
 jobs:
   publish:
@@ -29,14 +35,21 @@ jobs:
             if (-not (Test-Path -LiteralPath $name -PathType Leaf)) { throw "Missing $name. Sign the file first and commit both files." }
           }
           .\scripts\Sign-TpmGameData.ps1 -DataPath game-data\TpmGameRules.json -Verify
+          if (Test-Path -LiteralPath 'game-data\TpmEmulatorTypes.json' -PathType Leaf) {
+            if (-not (Test-Path -LiteralPath 'game-data\TpmEmulatorTypes.json.sig' -PathType Leaf)) { throw 'Missing game-data\TpmEmulatorTypes.json.sig. Sign the file first and commit both files.' }
+            .\scripts\Sign-TpmGameData.ps1 -DataPath game-data\TpmEmulatorTypes.json -Verify
+          }
 
-      - name: Copy the two files to the game-data-live branch
+      - name: Copy the signed files to the game-data-live branch
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
           $stage = Join-Path $env:RUNNER_TEMP 'game-data-live'
           New-Item -ItemType Directory -Path $stage | Out-Null
-          Copy-Item -LiteralPath 'game-data\TpmGameRules.json', 'game-data\TpmGameRules.json.sig' -Destination $stage
+          # The live branch is rebuilt from scratch, so every pair that is committed in game-data must be copied or it disappears from the live address.
+          $names = @('TpmGameRules.json', 'TpmGameRules.json.sig')
+          if (Test-Path -LiteralPath 'game-data\TpmEmulatorTypes.json' -PathType Leaf) { $names += @('TpmEmulatorTypes.json', 'TpmEmulatorTypes.json.sig') }
+          foreach ($name in $names) { Copy-Item -LiteralPath (Join-Path 'game-data' $name) -Destination $stage }
           [System.IO.File]::WriteAllText((Join-Path $stage '.gitattributes'), "* -text`n")
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -47,6 +60,6 @@ jobs:
           git rm -rf --quiet .
           Copy-Item -Path (Join-Path $stage '*') -Destination . -Force
           Copy-Item -LiteralPath (Join-Path $stage '.gitattributes') -Destination . -Force
-          git add .gitattributes TpmGameRules.json TpmGameRules.json.sig
+          git add .gitattributes @names
           git commit --quiet -m "Publish signed game rules"
           git push --force origin game-data-live

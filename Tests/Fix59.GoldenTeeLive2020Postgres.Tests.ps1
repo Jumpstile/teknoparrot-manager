@@ -592,6 +592,66 @@ Describe 'FIX59 Library Health separates TeknoParrot-created databases from the 
         Should -Invoke New-PostgresDatabaseFromBackup -Times 0 -Exactly
     }
 
+    # Mutation: offer [P] and say "creates and checks it" for a game whose database is missing and that has no starting database file
+    # (Postgres setup always leaves it out) -> the player goes round and round between Health Check and setup.
+    It 'does not send a game with no starting database file to Postgres setup, and says what to do instead (auto-create "<AutoCreate>")' -ForEach @(
+        @{ AutoCreate = '0' }, @{ AutoCreate = '' }
+    ) {
+        $fx = [pscustomobject]@{ Root = $script:healthRoot; Profiles = $script:profiles }
+        $null = New-F59Profile -Fixture $fx -ProfileName 'GoldenTeeLive2019' -GameName 'Golden Tee Live 2019' -DbName 'GameDB19' -Pass 'synthetic-pass' -AutoCreate $AutoCreate -Complete
+        [System.IO.File]::WriteAllText((Join-Path $script:PostgresBinDir 'psql.exe'), 'x')
+        Mock Get-Service { [pscustomobject]@{ Status = 'Running' } }
+        Mock Get-PostgresGameDatabaseReadiness { [pscustomobject]@{ Ready = $false; TableCount = 0; Error = 'Could not connect with the settings saved in the game profile: FATAL: database "GameDB19" does not exist' } }
+        Mock Get-ConsoleContentWidth { 110 }
+        $script:f59Choices = @()
+        Mock Read-TpmChoice { $script:f59Choices = @($Choices); 'B' }
+
+        $result = Invoke-LibraryHealthCheck -UserProfilesDir $script:profiles -TpRoot $script:healthRoot
+
+        @($result.PostgresDatabaseProblems).Count | Should -Be 1
+        @($result.PostgresDatabaseNoStartFile) | Should -Be @('Golden Tee Live 2019')
+        (Get-TpmLibraryHealthPostgresRow -Result $result).Text | Should -BeExactly 'Problem - 1 game has a database that is not ready. Postgres setup cannot make it. Choose D to see what to do'
+        $details = Get-F59HealthPostgresDetail -Result $result
+        $details | Should -Match 'pg_backup folder back'
+        $details | Should -Not -Match 'creates and checks'
+        $script:hostLines.Clear()
+        [void](Show-LibraryHealthNextActions -Result $result)
+        $screen = (@($script:hostLines | ForEach-Object { $_.Trim() }) -join ' ') -replace '\s+', ' '
+        $screen | Should -Match 'put its pg_backup folder back, then run Postgres setup \(menu 12\)'
+        $screen | Should -Not -Match 'creates and checks it'
+        $screen | Should -Not -Match '\[P\] Set up PostgreSQL'
+        $script:f59Choices | Should -Not -Contain 'P'
+    }
+
+    # Mutation: hide [P] for every missing database instead of only the ones setup leaves out -> a game setup CAN make is never offered setup.
+    It 'still offers Postgres setup for a missing database when the game came with a starting database file (<Where>)' -ForEach @(
+        @{ Where = 'pg_backup folder'; Alternate = $false }, @{ Where = 'alternate backups folder'; Alternate = $true }
+    ) {
+        $fx = [pscustomobject]@{ Root = $script:healthRoot; Profiles = $script:profiles }
+        $null = New-F59Profile -Fixture $fx -ProfileName 'GoldenTeeLive2019' -GameName 'Golden Tee Live 2019' -DbName 'GameDB19' -Pass 'synthetic-pass' -AutoCreate '0' -Complete -Backup:(-not $Alternate)
+        if ($Alternate) {
+            $alternateDir = Join-Path (Join-Path (Join-Path $fx.Root 'Game-GoldenTeeLive2019') 'pg_backup') 'alternate backups'
+            [void][System.IO.Directory]::CreateDirectory($alternateDir)
+            [System.IO.File]::WriteAllText((Join-Path $alternateDir '0001.backup'), 'synthetic bundled backup', (New-Object System.Text.UTF8Encoding $false))
+        }
+        [System.IO.File]::WriteAllText((Join-Path $script:PostgresBinDir 'psql.exe'), 'x')
+        Mock Get-Service { [pscustomobject]@{ Status = 'Running' } }
+        Mock Get-PostgresGameDatabaseReadiness { [pscustomobject]@{ Ready = $false; TableCount = 0; Error = 'Could not connect with the settings saved in the game profile: FATAL: database "GameDB19" does not exist' } }
+        Mock Get-ConsoleContentWidth { 110 }
+        $script:f59Choices = @()
+        Mock Read-TpmChoice { $script:f59Choices = @($Choices); 'B' }
+
+        $result = Invoke-LibraryHealthCheck -UserProfilesDir $script:profiles -TpRoot $script:healthRoot
+
+        @($result.PostgresDatabaseNoStartFile).Count | Should -Be 0
+        @($result.PostgresDatabaseProblems) | Should -Be @('Golden Tee Live 2019: its database is missing')
+        (Get-TpmLibraryHealthPostgresRow -Result $result).Text | Should -Match 'Run Postgres setup \(menu 12\)'
+        $script:hostLines.Clear()
+        [void](Show-LibraryHealthNextActions -Result $result)
+        (@($script:hostLines | ForEach-Object { $_.Trim() }) -join ' ') | Should -Match '\[P\] Set up PostgreSQL for these games'
+        $script:f59Choices | Should -Contain 'P'
+    }
+
     # Mutation: report OK without checking, or skip the problem list when the check passes.
     It 'says every game database is ready when the check passes' {
         $fx = [pscustomobject]@{ Root = $script:healthRoot; Profiles = $script:profiles }
@@ -890,20 +950,28 @@ Describe 'FIX59 two games that name the same database each get their own, and no
         @($result.GameOutcomes | ForEach-Object { $_.Outcome } | Select-Object -Unique) | Should -Be @('WaitingForFirstStart')
     }
 
-    # Mutation: rename a profile whose own settings the owner chose to keep -> the owner's own settings are rewritten without being asked.
-    It 'stops before changing anything when the second game keeps its own PostgreSQL settings and cannot be given its own database' {
+    # Mutation: stop the whole run again when one game keeps its own settings -> the unrelated game is not set up; or leave only the kept game out -> the owner
+    # game gets the shared database and the kept game still writes into it; or rewrite the kept profile -> the owner's own settings change without being asked.
+    It 'leaves out only the two games that share a name when one keeps its own settings, and sets up the rest' {
         $fx = New-F59Fixture -Name 'shared-kept'
         $gt = New-F59Profile -Fixture $fx -ProfileName 'GoldenTeeLive2006' -GameName 'Golden Tee Live 2006' -DbName 'GameDB06' -AutoCreate '' -Backup
         $occ = New-F59Profile -Fixture $fx -ProfileName 'OCCPinball' -GameName 'Orange County Choppers Pinball' -DbName 'GameDB06' -Pass 'owner-own-password' -AutoCreate '' -Backup -Complete
-        $before = [System.IO.File]::ReadAllBytes($occ)
+        [void](New-F59Profile -Fixture $fx -ProfileName 'OtherGame' -GameName 'Other Game' -DbName 'GameDB99' -AutoCreate '' -Backup)
+        $gtBefore = [System.IO.File]::ReadAllBytes($gt)
+        $occBefore = [System.IO.File]::ReadAllBytes($occ)
         Install-F59SetupMocks -Fixture $fx
 
         $result = Invoke-F59Setup -Fixture $fx
 
-        $result.Outcome | Should -BeExactly 'FAILED_BEFORE_MUTATION'
-        @(Get-F59Calls -Tool 'createdb.exe').Count | Should -Be 0
-        [System.IO.File]::ReadAllBytes($occ) | Should -Be $before
-        (@(Get-PostgresSetupFailureReasonLines -TransactionResult $result) -join ' | ') | Should -Match 'OCCPinball.*GameDB06 is also used by the profile GoldenTeeLive2006.*cannot be given its own database'
+        $result.Outcome | Should -BeExactly 'PARTIAL_APPLIED'
+        @(Get-F59Calls -Tool 'createdb.exe' | ForEach-Object { $_.Database }) | Should -Be @('GameDB99')
+        @(Get-F59RestoreCalls | ForEach-Object { $_.Database }) | Should -Be @('GameDB99')
+        [System.IO.File]::ReadAllBytes($occ) | Should -Be $occBefore
+        [System.IO.File]::ReadAllBytes($gt) | Should -Be $gtBefore
+        @($result.NotReadyGames | ForEach-Object { $_.Key } | Sort-Object) | Should -Be @('GoldenTeeLive2006', 'OCCPinball')
+        (@($result.Warnings) -join ' | ') | Should -Match 'Orange County Choppers Pinball \[OCCPinball\].*you chose to keep its own PostgreSQL settings'
+        @($result.RecoveryActions | ForEach-Object { $_.Id }) | Should -Contain 'SharedDatabaseName'
+        @($result.RecoveryActions | ForEach-Object { $_.Id }) | Should -Not -Contain 'NoStartingFile'
     }
 
     # Mutation: pick UTF8 by name alone -> a backup whose data is not valid UTF-8 loses a whole table (the real Golden Tee Live 2006 backup does).

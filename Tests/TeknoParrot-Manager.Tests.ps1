@@ -415,9 +415,9 @@ Describe "Issue #217/#250 safe staging selection" {
         @{ Label = 'the supplementary ZIP source itself'; Candidate = 'C:\tpm-217-fixture\Supplementary'; TpRoot = 'C:\tpm-217-fixture\TP'; Main = 'C:\tpm-217-fixture\MainZips'; Supplementary = 'C:\tpm-217-fixture\Supplementary'; Program = 'C:\tpm-217-fixture\Scripts'; Expected = 'the supplementary ZIP source' }
         @{ Label = 'a child of the supplementary ZIP source'; Candidate = 'C:\tpm-217-fixture\Supplementary\Nested'; TpRoot = 'C:\tpm-217-fixture\TP'; Main = 'C:\tpm-217-fixture\MainZips'; Supplementary = 'C:\tpm-217-fixture\Supplementary'; Program = 'C:\tpm-217-fixture\Scripts'; Expected = 'the supplementary ZIP source' }
         @{ Label = 'a parent of the supplementary ZIP source'; Candidate = 'C:\tpm-217-fixture'; TpRoot = 'C:\tpm-217-other\TP'; Main = 'C:\tpm-217-other\MainZips'; Supplementary = 'C:\tpm-217-fixture\Supplementary'; Program = 'C:\tpm-217-other\Scripts'; Expected = 'the supplementary ZIP source' }
-        @{ Label = 'the TPM program folder itself'; Candidate = 'C:\tpm-217-fixture\Scripts'; TpRoot = 'C:\tpm-217-fixture\TP'; Main = 'C:\tpm-217-fixture\MainZips'; Supplementary = 'C:\tpm-217-fixture\Supplementary'; Program = 'C:\tpm-217-fixture\Scripts'; Expected = 'the TPM program/package folder' }
-        @{ Label = 'a child of the TPM program folder'; Candidate = 'C:\tpm-217-fixture\Scripts\Nested'; TpRoot = 'C:\tpm-217-fixture\TP'; Main = 'C:\tpm-217-fixture\MainZips'; Supplementary = 'C:\tpm-217-fixture\Supplementary'; Program = 'C:\tpm-217-fixture\Scripts'; Expected = 'the TPM program/package folder' }
-        @{ Label = 'a parent of the TPM program folder'; Candidate = 'C:\tpm-217-fixture'; TpRoot = 'C:\tpm-217-other\TP'; Main = 'C:\tpm-217-other\MainZips'; Supplementary = 'C:\tpm-217-other\Supplementary'; Program = 'C:\tpm-217-fixture\Scripts'; Expected = 'the TPM program/package folder' }
+        @{ Label = 'the TeknoParrot Manager program folder itself'; Candidate = 'C:\tpm-217-fixture\Scripts'; TpRoot = 'C:\tpm-217-fixture\TP'; Main = 'C:\tpm-217-fixture\MainZips'; Supplementary = 'C:\tpm-217-fixture\Supplementary'; Program = 'C:\tpm-217-fixture\Scripts'; Expected = 'the TeknoParrot Manager program/package folder' }
+        @{ Label = 'a child of the TeknoParrot Manager program folder'; Candidate = 'C:\tpm-217-fixture\Scripts\Nested'; TpRoot = 'C:\tpm-217-fixture\TP'; Main = 'C:\tpm-217-fixture\MainZips'; Supplementary = 'C:\tpm-217-fixture\Supplementary'; Program = 'C:\tpm-217-fixture\Scripts'; Expected = 'the TeknoParrot Manager program/package folder' }
+        @{ Label = 'a parent of the TeknoParrot Manager program folder'; Candidate = 'C:\tpm-217-fixture'; TpRoot = 'C:\tpm-217-other\TP'; Main = 'C:\tpm-217-other\MainZips'; Supplementary = 'C:\tpm-217-other\Supplementary'; Program = 'C:\tpm-217-fixture\Scripts'; Expected = 'the TeknoParrot Manager program/package folder' }
     ) {
         param($Label, $Candidate, $TpRoot, $Main, $Supplementary, $Program, $Expected)
         $result = Test-TpmStagingFolderCandidate -Candidate $Candidate -TeknoParrotRoot $TpRoot -ZipSource $Main -ZipSourceSupplementary $Supplementary -ProgramDirectory $Program
@@ -5976,6 +5976,68 @@ Describe "Resolve-ExtractedGameFolder (issue #66 extraction prompt correctness)"
     }
 }
 
+Describe "Resolve-ExtractedGameFolder saved-folder flag (AutoSync passes it, the pickers and the rebuild finder leave it out)" {
+    BeforeAll {
+        $script:OriginalSavedFolderFlagRawThrillsPathLimits = $script:RawThrillsPathLimits
+    }
+
+    BeforeEach {
+        $script:flagTestRoot = Join-Path $TestDrive "Games"
+        $script:flagTestProfiles = Join-Path $TestDrive "SavedFolderProfiles"
+        Remove-Item -LiteralPath $script:flagTestRoot, $script:flagTestProfiles -Recurse -Force -ErrorAction SilentlyContinue
+        New-Item -ItemType Directory -Path $script:flagTestRoot, $script:flagTestProfiles -Force | Out-Null
+        $script:RawThrillsPathLimits = @{}
+
+        # The folder named like the ZIP, and a different folder that the game's saved profile points into. Both hold a file.
+        $script:flagTestZipName = "Some Collection Name (2024)[Platform][TP]"
+        $script:flagTestZipFolder = Join-Path $script:flagTestRoot $script:flagTestZipName
+        New-Item -ItemType Directory -Path $script:flagTestZipFolder -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $script:flagTestZipFolder "other.exe") -Value "content"
+        $script:flagTestSavedFolder = Join-Path $script:flagTestRoot "My Hand Picked Folder"
+        New-Item -ItemType Directory -Path $script:flagTestSavedFolder -Force | Out-Null
+        $savedExe = Join-Path $script:flagTestSavedFolder "launcher.exe"
+        Set-Content -LiteralPath $savedExe -Value "content"
+        Set-Content -LiteralPath (Join-Path $script:flagTestProfiles "CustomCode.xml") -Value "<GameProfile><GamePath>$savedExe</GamePath></GameProfile>"
+        $script:flagTestDatIndex = @{
+            (Get-NormalizedGameKey $script:flagTestZipName) = [pscustomobject]@{
+                ProfileCode = "CustomCode"
+                Executable  = "launcher.exe"
+            }
+        }
+    }
+
+    AfterEach {
+        $script:RawThrillsPathLimits = $script:OriginalSavedFolderFlagRawThrillsPathLimits
+    }
+
+    It "flag passed (what AutoSync does) and the saved folder differs from the folder named like the ZIP: returns the saved folder and sets the flag to true" {
+        # Mutation: never set the flag, or let the flag lose its reference type -> AutoSync no longer gets the saved folder together with the "check it only" flag.
+        $flag = $false
+        $r = Resolve-ExtractedGameFolder -RawZipName $script:flagTestZipName -InstallFolder $script:flagTestRoot -DatIndex $script:flagTestDatIndex -UserProfilesDir $script:flagTestProfiles -VerifyRegisteredFolderOnly ([ref]$flag)
+        $r | Should -Be $script:flagTestSavedFolder
+        $flag | Should -BeTrue
+    }
+
+    It "flag left out (what the pickers and the rebuild finder do): returns nothing and does not throw" {
+        # Mutation: give the parameter a default of $null again -> every picker and rebuild call stops with "Reference type is expected in argument" before the function runs.
+        $script:flagTestLeftOutResult = "not set"
+        { $script:flagTestLeftOutResult = Resolve-ExtractedGameFolder -RawZipName $script:flagTestZipName -InstallFolder $script:flagTestRoot -DatIndex $script:flagTestDatIndex -UserProfilesDir $script:flagTestProfiles } | Should -Not -Throw
+        $script:flagTestLeftOutResult | Should -BeNullOrEmpty
+    }
+
+    It "folders do not differ and the flag is passed: the flag stays false" {
+        # The saved profile points into the folder named like the ZIP, so both lookups find the same folder.
+        # Mutation: set the flag whenever a saved folder is found -> AutoSync is told to only check a folder that it may update.
+        $sameFolderExe = Join-Path $script:flagTestZipFolder "launcher.exe"
+        Set-Content -LiteralPath $sameFolderExe -Value "content"
+        Set-Content -LiteralPath (Join-Path $script:flagTestProfiles "CustomCode.xml") -Value "<GameProfile><GamePath>$sameFolderExe</GamePath></GameProfile>"
+        $flag = $false
+        $r = Resolve-ExtractedGameFolder -RawZipName $script:flagTestZipName -InstallFolder $script:flagTestRoot -DatIndex $script:flagTestDatIndex -UserProfilesDir $script:flagTestProfiles -VerifyRegisteredFolderOnly ([ref]$flag)
+        $r | Should -Be $script:flagTestZipFolder
+        $flag | Should -BeFalse
+    }
+}
+
 Describe "AutoSync one-game registration behavior" {
     It "scans and registers only the newly extracted folder" {
         $root = Join-Path $TestDrive "one-game-registration"
@@ -6815,13 +6877,6 @@ Describe "Shared game mutation path safety" {
         $unavailable.Valid | Should -BeFalse
         $unavailable.ReasonCode | Should -Be 'DEVICE_UNAVAILABLE'
     }
-
-    It "uses the shared guard before every game mutation workflow" {
-        $script:ProductionSource | Should -Match 'Invoke-BepInExUpdateCheck[\s\S]*?Test-TpmGameMutationPath'
-        $script:ProductionSource | Should -Match 'Invoke-ReShadeSetup[\s\S]*?Test-TpmGameMutationPath'
-        $script:ProductionSource | Should -Match 'Invoke-DgVoodoo2Setup[\s\S]*?Test-TpmGameMutationPath'
-        $script:ProductionSource | Should -Match 'Invoke-GpuFixSetup[\s\S]*?Test-TpmGameMutationPath'
-    }
 }
 Describe "Skylinekiller missing-device regressions" {
     It "records the external hold package and all four runtime finding areas" {
@@ -7372,7 +7427,7 @@ Describe "RC8 PostgreSQL and support UX" {
         $actions = @(Get-PostgresRecoveryActions -FailureId 'postgres-profile-recovery')
         @($actions).Count | Should -Be 2
         # FIX128: plain labels (they used to read "Review the backup evidence, then retry PostgreSQL profile setup" and "Return to menu without claiming PostgreSQL setup complete").
-        ($actions | Where-Object Id -eq 'Retry').Label | Should -Be 'Open View Log to see what went wrong, then choose PostgreSQL setup again.'
+        ($actions | Where-Object Id -eq 'Retry').Label | Should -Be 'Open View Log to see what went wrong, then choose 12) Postgres setup again.'
         ($actions | Where-Object Id -eq 'Stop').Label | Should -Be 'Go back to the menu. PostgreSQL setup is not finished.'
         $script:ProductionSource | Should -Match "Get-PostgresRecoveryActions -FailureId 'postgres-profile-recovery'"
         $script:ProductionSource | Should -Match "Get-PostgresRecoveryActions -FailureId 'postgres-backup-unverified'"
@@ -7943,13 +7998,6 @@ function Exit-PostgresRecoveryResume {
         $install | Should -Not -Match 'Start-Process\s+-FilePath\s+["'']msiexec\.exe'
         $install | Should -Not -Match '\$msiArgs'
     }
-    It "keeps PostgreSQL running through the transaction and restores the original service state" {
-        # Mutation: removing the option-12 finally call to Restore-PostgresServiceState, or re-adding a stop of a service that was not running, fails this test.
-        $script:ProductionSource | Should -Match 'function Restore-PostgresServiceState'
-        $script:ProductionSource | Should -Match 'if \(\$null -ne \$postgresServiceWasRunning -and -not \(Restore-PostgresServiceState -WasRunning \$postgresServiceWasRunning\)\) \{'
-        $script:ProductionSource | Should -Not -Match 'if \(-not \$wasRunning\) \{\s*Stop-Service'
-    }
-
     It "keeps UAC denial retryable without claiming recovery" {
         $script:ProductionSource | Should -Match 'Windows did not give TeknoParrot Manager permission to continue'
         $script:ProductionSource | Should -Match 'Nothing was changed by the failed automatic repair'
@@ -8288,6 +8336,8 @@ Describe "BepInEx authorized-root and transaction guards" {
         $unknownRoot = Join-Path $approved 'UnreadableGame'
         $unsupportedRoot = Join-Path $approved 'UnsupportedGame'
         New-Item -ItemType Directory -Path $unknownRoot,$unsupportedRoot,$profiles -Force | Out-Null
+        # A game with no BepInEx at all is left alone, so these two games already have BepInEx: only then is an unreadable or unsupported game file reported.
+        foreach ($bepRoot in @($unknownRoot,$unsupportedRoot)) { New-Item -ItemType Directory -Path (Join-Path $bepRoot 'BepInEx\core') -Force | Out-Null; Set-Content -LiteralPath (Join-Path $bepRoot 'BepInEx\core\BepInEx.dll') -Value 'fixture' }
         $unknownExe = Join-Path $unknownRoot 'game.exe'
         $unsupportedExe = Join-Path $unsupportedRoot 'game.exe'
         [IO.File]::WriteAllBytes($unknownExe,(New-Object byte[] 0))
@@ -8843,7 +8893,7 @@ Describe "BepInEx authorized-root and transaction guards" {
             Test-Path -LiteralPath $script:bepStage -PathType Container | Should -BeTrue
             Should -Invoke Write-Host -ParameterFilter { [string]$Object -match '^  Updated cleanly: 0 game\(s\)$' } -Times 1 -Exactly
             Should -Invoke Write-Host -ParameterFilter { [string]$Object -match '^  Updated with cleanup failure: 1 -- ACTION REQUIRED$' } -Times 1 -Exactly
-            Should -Invoke Write-Host -ParameterFilter { [string]$Object -match 'preserved staging evidence before retrying' } -Times 1 -Exactly
+            Should -Invoke Write-Host -ParameterFilter { [string]$Object -match 'Action needed: open Details before you try again' } -Times 1 -Exactly
             Should -Invoke Write-Host -ParameterFilter { [string]$Object -match [regex]::Escape($script:bepStage) } -Times 0 -Exactly
             Should -Invoke Write-Log -ParameterFilter { [string]$msg -match 'update applied.*staging cleanup failed' -and [string]$msg -match [regex]::Escape($script:bepStage) } -Times 1 -Exactly
             Should -Invoke Write-Log -ParameterFilter { [string]$msg -eq 'BepInEx update check: updatedCleanly=0 updatedWithCleanupFailure=1 skippedMissingDevice=0 skippedMissingPath=0 skippedProtected=0 skippedUnsupportedArchitecture=0 skippedUnknownArchitecture=0 errors=0 cleanupFailures=1' } -Times 1 -Exactly
@@ -8907,7 +8957,7 @@ Describe "BepInEx authorized-root and transaction guards" {
             $result.Errors | Should -Be 1
             $result.MissingDevice | Should -Be 0
             $result.PathReasonCounts['ROLLBACK_FAILED'] | Should -Be 1
-            Should -Invoke Write-Host -ParameterFilter { [string]$Object -match 'transaction rollback could not be verified' } -Times 1 -Exactly
+            Should -Invoke Write-Host -ParameterFilter { [string]$Object -match 'the undo could not be checked\. Do not try again' } -Times 1 -Exactly
             Should -Invoke Write-Host -ParameterFilter { [string]$Object -match 'update blocked:' } -Times 0 -Exactly
         }
         It "keeps cleanup failure ahead of device classification" {
@@ -8920,7 +8970,7 @@ Describe "BepInEx authorized-root and transaction guards" {
             $result.MissingDevice | Should -Be 0
             $result.MissingPath | Should -Be 0
             $result.PathReasonCounts['DEVICE_UNAVAILABLE'] | Should -Be $null
-            Should -Invoke Write-Host -ParameterFilter { [string]$Object -match 'cleanup was not completed' } -Times 1 -Exactly
+            Should -Invoke Write-Host -ParameterFilter { [string]$Object -match 'a temporary folder was left behind; open Details before you try again' } -Times 1 -Exactly
             Should -Invoke Write-Host -ParameterFilter { [string]$Object -match 'game path became unavailable' } -Times 0 -Exactly
             Should -Invoke Write-Log -ParameterFilter { [string]$msg -match 'cleanupFailures=1' -and [string]$msg -match 'errors=0' } -Times 1 -Exactly
         }
@@ -10884,7 +10934,7 @@ Describe "Manager script version identity" {
     }
 
     It "extracts the current script's literal identity from its full source" {
-        Get-ManagerScriptVersionIdentityFromContent -Content $script:ProductionSource | Should -Be '1.0-RC9.5'
+        Get-ManagerScriptVersionIdentityFromContent -Content $script:ProductionSource | Should -Be '1.0-RC9.6'
     }
 
     It "ignores assignment-looking lines inside a here-string" {
@@ -11273,7 +11323,7 @@ Describe "Invoke-CheckForUpdates" {
         }
     }
 
-    It "offers RC8 to an installation running RC7" {
+    It "starts the update of an installation running RC7 to RC8 without asking" {
         $originalVersion = $ScriptVersion
         $originalLabel = $ReleaseCandidateLabel
         $originalDisplay = $DisplayVersion
@@ -11284,15 +11334,15 @@ Describe "Invoke-CheckForUpdates" {
             Mock Get-ManagerUpdateRelease {
                 [pscustomobject]@{ TagName = 'v1.0-RC8'; Name = 'v1.0 RC8'; Body = 'Test notes.'; AssetName = 'x.zip'; DownloadUrl = 'https://github.com/Jumpstile/teknoparrot-manager/releases/download/v1.0-RC8/x.zip'; SizeBytes = 1; Digest = ('sha256:' + (Get-F35FixtureHash -Bytes ([Text.Encoding]::ASCII.GetBytes('download-not-reached')))) }
             }
-            Mock Read-Host { 'N' }
+            Mock Install-TpmManagerRelease { [pscustomobject]@{ Marker = 'install started' } }
 
             $path = Join-Path $TestDrive 'rc7-current.ps1'
             Set-Content -LiteralPath $path -Value ('$ScriptVersion = "1.0"' + "`n" + '$ReleaseCandidateLabel = "RC7"') -Encoding ascii
             Get-ManagerDisplayVersion | Should -Be 'v1.0 RC7'
             $result = Invoke-CheckForUpdates -ScriptPath $path
 
-            $result.ReasonCode | Should -Be 'UPDATE_DECLINED'
-            Should -Invoke Read-Host -Times 1
+            $result.Marker | Should -Be 'install started'
+            Should -Invoke Install-TpmManagerRelease -Times 1 -Exactly -ParameterFilter { $TargetDisplay -eq 'v1.0 RC8' }
         } finally {
             $ScriptVersion = $originalVersion
             $ReleaseCandidateLabel = $originalLabel
@@ -11312,20 +11362,6 @@ Describe "Invoke-CheckForUpdates" {
         (Test-TpmTransactionResult -Result $result) | Should -BeTrue
         $result.Outcome | Should -Be 'NO_OP'
         $result.Succeeded | Should -BeTrue
-    }
-
-    It "returns a verified NO_OP and makes no changes when the user declines the update" {
-        Mock Invoke-WebRequest { [pscustomobject]@{ Content = (New-CheckForUpdatesReleaseJson) } }
-        Mock Read-Host { "N" }
-
-        $path = Join-Path $TestDrive 'decline.ps1'
-        Set-Content -LiteralPath $path -Value '$ScriptVersion = "0.0.1"' -Encoding ascii
-        $originalContent = Get-Content -LiteralPath $path -Raw
-
-        $result = Invoke-CheckForUpdates -ScriptPath $path
-        (Test-TpmTransactionResult -Result $result) | Should -BeTrue
-        $result.Outcome | Should -Be 'NO_OP'
-        (Get-Content -LiteralPath $path -Raw) | Should -Be $originalContent
     }
 
     It "clears the target attribute only for the approved update transaction and restores it on failure" {
@@ -11366,26 +11402,6 @@ Describe "Invoke-CheckForUpdates" {
         } finally {
             Set-ItemProperty -LiteralPath $path -Name IsReadOnly -Value $false -ErrorAction SilentlyContinue
         }
-    }
-}
-
-Describe "Get-ManagerUpdateReleaseSummary" {
-    It "returns the first non-blank line, trimmed of heading/bullet markdown" {
-        Get-ManagerUpdateReleaseSummary -Body "## What's new`n`nFixes a startup crash." | Should -Be "What's new"
-    }
-    It "strips a leading bullet marker" {
-        Get-ManagerUpdateReleaseSummary -Body "- Fixes a startup crash." | Should -Be "Fixes a startup crash."
-    }
-    It "truncates a long first line to 150 chars plus an ellipsis" {
-        $long = "X" * 200
-        $summary = Get-ManagerUpdateReleaseSummary -Body $long
-        $summary.Length | Should -Be 153
-        $summary | Should -Match '\.\.\.$'
-    }
-    It "returns null for an empty or whitespace-only body" {
-        Get-ManagerUpdateReleaseSummary -Body "" | Should -BeNullOrEmpty
-        Get-ManagerUpdateReleaseSummary -Body "   " | Should -BeNullOrEmpty
-        Get-ManagerUpdateReleaseSummary -Body $null | Should -BeNullOrEmpty
     }
 }
 
@@ -11935,7 +11951,7 @@ $ReleaseCandidateLabel = "RC7"
 }
 
 Describe "Invoke-StartupUpdateCheck" {
-    It "offers final v1.0 to an installation running RC8" {
+    It "starts the update of final v1.0 for an installation running RC8 without asking" {
         $originalVersion = $ScriptVersion
         $originalLabel = $ReleaseCandidateLabel
         $originalDisplay = $DisplayVersion
@@ -11946,15 +11962,15 @@ Describe "Invoke-StartupUpdateCheck" {
             Mock Get-ManagerUpdateRelease {
                 [pscustomobject]@{ TagName = 'v1.0'; Name = 'v1.0'; Body = 'Final release.'; AssetName = 'x.zip'; DownloadUrl = 'https://github.com/Jumpstile/teknoparrot-manager/releases/download/v1.0/x.zip'; Digest = ('sha256:' + (Get-F35FixtureHash -Bytes ([Text.Encoding]::ASCII.GetBytes('download-not-reached')))) }
             }
-            Mock Read-Host { 'N' }
+            Mock Install-TpmManagerRelease { [pscustomobject]@{ Marker = 'install started' } }
 
             $path = Join-Path $TestDrive 'rc8-startup.ps1'
             Set-Content -LiteralPath $path -Value ('$ScriptVersion = "1.0"' + "`n" + '$ReleaseCandidateLabel = "RC8"') -Encoding ascii
             Get-ManagerDisplayVersion | Should -Be 'v1.0 RC8'
             $result = Invoke-StartupUpdateCheck -ScriptPath $path
 
-            $result.ReasonCode | Should -Be 'UPDATE_REMIND_LATER'
-            Should -Invoke Read-Host -Times 1
+            $result.Marker | Should -Be 'install started'
+            Should -Invoke Install-TpmManagerRelease -Times 1 -Exactly -ParameterFilter { $TargetDisplay -eq 'v1.0' }
         } finally {
             $ScriptVersion = $originalVersion
             $ReleaseCandidateLabel = $originalLabel
@@ -11986,47 +12002,10 @@ Describe "Invoke-StartupUpdateCheck" {
         $result.Outcome | Should -Be 'FAILED_BEFORE_MUTATION'
     }
 
-    It "returns a verified NO_OP and makes no changes when the user chooses N (remind me later)" {
-        Mock Get-ManagerUpdateRelease {
-            [pscustomobject]@{ TagName = 'v0.99.99'; Name = 'v0.99.99'; Body = 'Notes.'; AssetName = 'x.zip'; DownloadUrl = 'https://github.com/Jumpstile/teknoparrot-manager/releases/download/v0.99.99/x.zip'; Digest = ('sha256:' + (Get-F35FixtureHash -Bytes ([Text.Encoding]::ASCII.GetBytes('download-not-reached')))) }
-        }
-        Mock Read-Host { "N" }
-
-        $path = Join-Path $TestDrive 'startup-decline.ps1'
-        Set-Content -LiteralPath $path -Value '$ScriptVersion = "0.0.1"' -Encoding ascii
-        $originalContent = Get-Content -LiteralPath $path -Raw
-
-        $result = Invoke-StartupUpdateCheck -ScriptPath $path
-        (Test-TpmTransactionResult -Result $result) | Should -BeTrue
-        $result.Outcome | Should -Be 'NO_OP'
-        (Get-Content -LiteralPath $path -Raw) | Should -Be $originalContent
-    }
-
-    It "shows release notes on V and then still lets the user decline with N" {
-        Mock Get-ManagerUpdateRelease {
-            [pscustomobject]@{ TagName = 'v0.99.99'; Name = 'v0.99.99'; Body = 'Detailed notes here.'; AssetName = 'x.zip'; DownloadUrl = 'https://github.com/Jumpstile/teknoparrot-manager/releases/download/v0.99.99/x.zip'; Digest = ('sha256:' + (Get-F35FixtureHash -Bytes ([Text.Encoding]::ASCII.GetBytes('download-not-reached')))) }
-        }
-        $script:readHostCallCount = 0
-        Mock Read-Host {
-            $script:readHostCallCount++
-            if ($script:readHostCallCount -eq 1) { return "V" }
-            return "N"
-        }
-
-        $path = Join-Path $TestDrive 'startup-view-notes.ps1'
-        Set-Content -LiteralPath $path -Value '$ScriptVersion = "0.0.1"' -Encoding ascii
-
-        $result = Invoke-StartupUpdateCheck -ScriptPath $path
-        (Test-TpmTransactionResult -Result $result) | Should -BeTrue
-        $result.Outcome | Should -Be 'NO_OP'
-        Should -Invoke Read-Host -Times 2
-    }
-
     It "automatically clears and restores the target read-only attribute on startup failure" {
         Mock Get-ManagerUpdateRelease {
             [pscustomobject]@{ TagName = 'v0.99.99'; Name = 'v0.99.99'; Body = 'Notes.'; AssetName = 'x.zip'; DownloadUrl = 'https://github.com/Jumpstile/teknoparrot-manager/releases/download/v0.99.99/x.zip'; Digest = ('sha256:' + (Get-F35FixtureHash -Bytes ([Text.Encoding]::ASCII.GetBytes('download-not-reached')))) }
         }
-        Mock Read-Host { "Y" }
         Mock Invoke-TpmDownload { $false }
 
         $root = Join-Path $TestDrive ("startup-readonly-" + [guid]::NewGuid().ToString('N'))
@@ -13801,7 +13780,7 @@ Describe "Issue #300 shared workflow status state machine" {
             TransactionPresentationRequired = $false
         }
         $rows = @(Format-TpmWorkflowStatusRows -Snapshot $snapshot -Width 200)
-        ($rows -join "`n") | Should -Match 'Recovery: Retry: Open View Log to see what went wrong, then choose PostgreSQL setup again\.; Stop: Go back to the menu\. PostgreSQL setup is not finished\.'
+        ($rows -join "`n") | Should -Match 'Recovery: Retry: Open View Log to see what went wrong, then choose 12\) Postgres setup again\.; Stop: Go back to the menu\. PostgreSQL setup is not finished\.'
     }
 
     It "handles simulated resize shrink/grow, stale footer clearing, and narrow fallback" {
@@ -14288,7 +14267,7 @@ Describe "Issue #300 shared workflow status state machine" {
         @($result.MissingDeviceGames) | Should -Contain 'DeviceFfbGame'
         $result.PathReasonCounts['DEVICE_UNAVAILABLE'] | Should -Be 1
     }
-    It "preserves path metadata when optional plugin deployment fails" {
+    It "shows the plugin failure instead of completing setup, and preserves path metadata" {
         $script:ffbAnswerIndex = 0
         Mock Invoke-FFBBlasterSetup { @() }
         Mock Invoke-FFBPluginSetup {
@@ -14303,8 +14282,11 @@ Describe "Issue #300 shared workflow status state machine" {
         }
         Mock Read-HostSafe { @('Y', '')[$script:ffbAnswerIndex++] }
         Mock Select-FFBPluginWheel { [pscustomobject]@{ Cancelled = $false; DeviceGuid = ''; Name = '' } }
+        Mock Set-TpmWorkflowFailure {}
+        Mock Acknowledge-TpmWorkflowFailure {}
         $result = Invoke-TpmFfbSetupMode -UserProfilesDir $TestDrive -TpRoot $TestDrive -ScriptRoot $TestDrive
         $result.Completed | Should -BeFalse
+        Should -Invoke Set-TpmWorkflowFailure -Times 1 -Exactly -ParameterFilter { $Message -ceq 'The optional force-feedback plugin could not complete safely.' }
         $result.MissingPath | Should -Be 1
         $result.MissingDevice | Should -Be 1
         @($result.MissingPathGames) | Should -Contain 'MissingFfbGame'
@@ -16908,7 +16890,13 @@ Describe "ReShade trusted profile restore" {
         (Read-TpmReShadeOwnershipManifest -Path $ownership).Files.Count|Should -Be 5
         [IO.Directory]::CreateDirectory($stage)|Out-Null;[IO.File]::WriteAllText($effect,'effect-bytes')
         [IO.File]::WriteAllText($reshadeHeader,'reshade-header');[IO.File]::WriteAllText($uiHeader,'ui-header')
-        [IO.File]::WriteAllText($iniPath, "[OVERLAY]`r`nTutorialProgress=0`r`n", (New-Object Text.UTF8Encoding $false))
+        # Seed an older TPM install, not a player edit: the installed bytes and receipt agree.
+        $olderIni = [IO.File]::ReadAllText($iniPath) -replace '(?m)^TutorialProgress=4(?=\r?$)', 'TutorialProgress=0'
+        [IO.File]::WriteAllText($iniPath, $olderIni, (New-Object Text.UTF8Encoding $false))
+        $manifest = Read-TpmReShadeOwnershipManifest -Path $ownership
+        $iniEntry = $manifest.Files | Where-Object Kind -eq 'ReShadePreset'
+        $iniEntry.ExpectedSHA256 = $iniEntry.ActualSHA256 = (Get-FileHash -LiteralPath $iniPath -Algorithm SHA256).Hash
+        Save-TpmReShadeOwnershipManifest -Manifest $manifest -Path $ownership | Out-Null
         $updated=Install-TpmReShadeProfileDeployment -ProfileDefinition $profile -GamePath $game -Doc ([xml]'<GameProfile><EmulatorType>Default</EmulatorType></GameProfile>') -SourceDll $dll -CacheRoot (Join-Path $root 'cache') -OwnershipPath $ownership -CanonicalPreset
         $updated.Succeeded|Should -BeTrue -Because ($updated | ConvertTo-Json -Depth 5)
         (Get-Content -LiteralPath $iniPath -Raw)|Should -Match '(?ms)^\[OVERLAY\]\s*$.*?^TutorialProgress=4\s*$'
@@ -17765,6 +17753,21 @@ Describe "Paged picker wrapping" {
         (@($rows | Where-Object { -not $_.Complete } | ForEach-Object { $_.Current }) -join ',') | Should -Be '0,1,2'
         @($rows | Where-Object { $_.Complete -and $_.Current -eq 2 -and $_.Total -eq 0 }).Count | Should -Be 1
     }
+    It 'counts a game once when the typed numbers overlap, so it is not switched back off' {
+        # Mutation: list overlapping numbers twice -> games 2 and 3 are toggled on and off again and only 1 and 4 are picked.
+        (Expand-NumberList -str '1-3,2-4,2' -max 5) | Should -Be @(1, 2, 3, 4)
+        $root=Join-Path $TestDrive 'overlap-picker'
+        New-Item -ItemType Directory -Path $root -Force | Out-Null
+        foreach ($name in 'A','B','C','D','E') { Set-Content -LiteralPath (Join-Path $root ($name + '.xml')) -Value '<GameProfile />' }
+        Mock Write-TpmCompactExtractionProgress { }
+        $script:overlapInputs=[System.Collections.Generic.Queue[string]]::new()
+        @('1-3,2-4','D') | ForEach-Object { [void]$script:overlapInputs.Enqueue($_) }
+        Mock Read-HostSafe { $script:overlapInputs.Dequeue() }
+        @(Select-DgVoodoo2GamesInteractive -UserProfilesDir $root | ForEach-Object BaseName) | Should -Be @('A','B','C','D')
+        @('1-3,2-4','D') | ForEach-Object { [void]$script:overlapInputs.Enqueue($_) }
+        Mock Read-TpmChoice { 'L' }
+        @(Select-RegisteredGamesInteractive -UserProfilesDir $root | ForEach-Object BaseName) | Should -Be @('A','B','C','D')
+    }
     It "wraps next and previous navigation without clearing queue state" {
         $source = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\TeknoParrot-Manager.ps1') -Raw
         $source | Should -Match '\$page = if \(\$page -lt \(\$totalPages - 1\)\) \{ \$page \+ 1 \} else \{ 0 \}'
@@ -18452,6 +18455,18 @@ Describe "BepInEx runtime hold UX contracts" {
         $source | Should -Match 'evidence remains at'
         $source | Should -Match 'PathReasonCounts'
         $source | Should -Match 'Succeeded ='
+    }
+    It "shows plain words, not engine words, when a BepInEx or ReShade change cannot be undone or cleaned up" {
+        # Mutation: put "preserved evidence requires manual inspection" or "the game folder may be inconsistent" back on the screen, or drop a searchable failure tag.
+        $source = $script:ProductionSource
+        $source | Should -Not -Match 'preserved evidence requires manual inspection'
+        $source | Should -Not -Match 'inspect the preserved staging evidence'
+        $source | Should -Not -Match 'the game folder may be inconsistent'
+        $source | Should -Match 'the undo could not be checked\. Do not try again; open Details\.'
+        $source | Should -Match 'some game files may be mixed\. Do not try again; make a support package and ask for help\.'
+        # The searchable failure tags stay; support packages from every version must grep the same.
+        $source | Should -Match "'\^TPM BEPINEX STAGING CLEANUP \(FAILED\|REFUSED\)'"
+        $source | Should -Match 'TPM TRANSACTION ROLLBACK FAILED for'
     }
     It "keeps BepInEx acknowledgment and Health Check routing explicit" {
         $source = $script:ProductionSource
@@ -19272,6 +19287,24 @@ Describe 'TPM-owned layout and legacy migration' {
         Test-Path -LiteralPath $report.FullName -PathType Leaf | Should -BeTrue
         Test-Path -LiteralPath (Join-Path $scriptRoot 'TeknoParrot-Manager.log') -PathType Leaf | Should -BeFalse
     }
+    It 'tells the player in the saved report that everything inside SupportPackages moves, even a file they added' {
+        # Who gets hurt: a player who keeps their own file in SupportPackages was told unrelated user files are not moved, and the file was moved.
+        $root = Join-Path $TestDrive 'migration-report-user-file'
+        $scriptRoot = Join-Path $root 'program'
+        $tpRoot = Join-Path $root 'TeknoParrot'
+        New-Item -ItemType Directory -Path (Join-Path $scriptRoot 'SupportPackages'),$tpRoot -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $scriptRoot 'SupportPackages\my-notes.txt') -Value 'mine' -Encoding utf8
+        $layout = Initialize-TpmOwnedLayout -Layout (Get-TpmOwnedLayout -TeknoParrotRoot $tpRoot)
+
+        Mock Read-TpmYesNo { 'Y' }
+        $result = Invoke-TpmOwnedMigration -ScriptRoot $scriptRoot -Layout $layout
+
+        $result.Outcome | Should -Be 'SUCCEEDED'
+        Test-Path -LiteralPath (Join-Path $layout.SupportPackages 'my-notes.txt') -PathType Leaf | Should -BeTrue
+        $report = [IO.File]::ReadAllText((Get-ChildItem -LiteralPath $layout.Reports -Filter 'TPM-migration-*.md' -File | Select-Object -First 1).FullName)
+        $report | Should -Match ([regex]::Escape('Everything inside the old SupportPackages folder is moved with it, even a file you added yourself.'))
+        $report | Should -Not -Match ([regex]::Escape('unrelated user files are not moved'))
+    }
     It 'reports compact progress for verified owned-state backup and migration' {
         $root = Join-Path $TestDrive 'migration-progress'
         $scriptRoot = Join-Path $root 'program'
@@ -19643,17 +19676,17 @@ Describe 'TPM-owned layout and legacy migration' {
         $script:ProductionSource | Should -Match 'Write-Host \("  Updated: \{0\}" -f \$eggmanDatZip\)'
     }
     It 'uses product wording and full profile names in normal UI output' {
-        $script:ProductionSource | Should -Not -Match 'Write-Host[^\r\n]*\bTPM\b'
+        # Mutation: put "TPM" back into a Write-TpmText line, a Y/N prompt, a list heading or a main-menu description -> a hit. This once looked at Write-Host only, so the strings printed with Write-TpmText were never checked.
+        $script:ProductionSource | Should -Not -Match '(Write-Host|Write-TpmText|Read-TpmYesNo|Read-TpmNumberedListChoice|FullDesc|ShortDesc)[^\r\n]*\bTPM\b'
         $script:ProductionSource | Should -Match 'function Get-TpmGameDisplayLabel'
         $script:ProductionSource | Should -Match 'Get-TpmGameDisplayLabel -ProfilePath'
         $script:ProductionSource | Should -Match 'Write-TpmCompactExtractionProgress'
     }
 
-    It 'uses one membership decision prompt and clear FFB completion rules' {
+    It 'uses one membership decision prompt' {
         $script:ProductionSource | Should -Match 'Do you have a paid TeknoParrot membership\?'
         $script:ProductionSource | Should -Match '\$hasSub = Read-TpmYesNo -Prompt "  Choose Y or N"'
         $script:ProductionSource | Should -Not -Match 'Read-TpmYesNo -Prompt "  Do you have an active, paid TeknoParrot membership'
-        $script:ProductionSource | Should -Match '\$succeeded = \(\$transactionOk -and \$errors -eq 0 -and \$blockingSkips -eq 0 -and \$accountingComplete\)'
         $script:ProductionSource | Should -Match "NO_SUPPORTED_PLUGIN_TARGET"
         $script:ProductionSource | Should -Match "NATIVE_PREFERRED"
         $script:ProductionSource | Should -Match 'TeknoParrot Manager only removes optional plugin files'
@@ -22417,6 +22450,8 @@ Describe "TPM-RESHADE-TWENTY-EFFECTS-001 catalog integrity" {
             $notice = @($specs | Where-Object { $_.RelativePath -eq ('Shaders/TPM/Notices/{0}/NOTICE.txt' -f $id) })
             $notice.Count | Should -Be 1 -Because $id
             [Text.Encoding]::ASCII.GetString([byte[]]$notice[0].InlineBytes) | Should -Match ([regex]::Escape([string]$effect.License)) -Because $id
+            # Mutation: put "TPM does not adapt the file." back into an obligation sentence.
+            [Text.Encoding]::ASCII.GetString([byte[]]$notice[0].InlineBytes) | Should -Not -Match '(?<![/\w])TPM(?![/\w-])' -Because ("$id notice names TeknoParrot Manager, not TPM (Shaders/TPM paths are folder names)")
             $status = Get-TpmReShadeEffectObligationStatus -Effect $effect
             $status.Complete | Should -BeTrue -Because ("$id gaps: " + ($status.Gaps -join ','))
             $effect.PerformanceClass | Should -Not -Match 'FAST|FASTEST' -Because 'no unverified performance claim'

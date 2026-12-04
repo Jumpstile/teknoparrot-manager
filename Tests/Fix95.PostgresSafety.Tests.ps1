@@ -170,7 +170,7 @@ Describe 'FIX95 B1: no automatic password reset that loosens pg_hba.conf' {
         $detailLines = @($script:Fix95Outcome.DetailBlocks | ForEach-Object { @($_.Lines) })
         ($detailLines -join "`n") | Should -Match ([regex]::Escape($script:Fix95Hba))
         ($detailLines -join "`n") | Should -Match 'host all postgres 127\.0\.0\.1/32 trust'
-        (@($detailLines | Where-Object { $_ -like 'Step 7:*' }) -join '|') | Should -BeExactly 'Step 7: Open PostgreSQL setup again, choose F and type the new password.'
+        (@($detailLines | Where-Object { $_ -like 'Step 7:*' }) -join '|') | Should -BeExactly 'Step 7: Open 12) Postgres setup, choose F and type the new password.'
         @($detailLines | Where-Object { $_ -like 'Warning:*' }).Count | Should -Be 1
     }
 }
@@ -350,7 +350,10 @@ Describe 'FIX95 S1: only the known bundled-archive foreign-key problem is accept
         Mock Write-Log {}
         Mock Invoke-PostgresRestoreTransaction { [pscustomobject]@{ Outcome = 'SUCCEEDED'; UnderlyingOutcome = $null; RecoveryBlocked = $false; Summary = 'fixture'; Backup = [pscustomobject]@{ Items = @() } } }
 
-        [void](Reset-PostgresDatabaseFromBackup -DbName 'GameDBPPL13' -Encoding 'SQL_ASCII' -BackupFile $backupFile -SuperPasswordPlain 'pw' -RecoveryBackup ([pscustomobject]@{ Verified = $true; Path = $TestDrive }) -Confirmed)
+        $result = Reset-PostgresDatabaseFromBackup -DbName 'GameDBPPL13' -Encoding 'SQL_ASCII' -BackupFile $backupFile -SuperPasswordPlain 'pw' -RecoveryBackup ([pscustomobject]@{ Verified = $true; Path = $TestDrive }) -Confirmed
+
+        $result.Succeeded | Should -BeTrue
+        $result.RecoveryBlocked | Should -BeFalse
 
         Should -Invoke Invoke-PostgresRestoreTransaction -Times 1 -Exactly -ParameterFilter { $AcceptConstraintOnlyRestoreWarnings.IsPresent }
     }

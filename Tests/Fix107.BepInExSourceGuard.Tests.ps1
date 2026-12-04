@@ -1,6 +1,6 @@
 #Requires -Module Pester
 
-# FIX107 (NEW-B2): the source-collection guard (owner rule R6) in the BepInEx update (menu 9).
+# FIX107 (NEW-B2): the source-collection guard (owner rule R6) in BepInEx setup (menu 10).
 #   TeknoParrot Manager never writes inside the configured source collection (main source folder and supplementary source folder).
 #   FIX96 did this for ReShade and FIX99 for dgVoodoo2, Crosshair and the force feedback plugin. BepInEx still trusted the saved games root:
 #   a saved games folder inside a source folder let the update stage, back up and promote files inside the collection.
@@ -122,6 +122,9 @@ Describe 'FIX107 BepInEx never updates a game inside the source collection' {
     It 'still looks at a game outside the source folders while it refuses the one inside' {
         # Mutation: refuse every game once one game is inside a source folder (or none) -> the outside game is never inspected, or the inside one is.
         $library = New-F107Library -Spec @(@{ Code = 'InsideGame'; Where = 'Main' }, @{ Code = 'OutsideGame'; Where = 'Games' })
+        # The outside game has BepInEx: a game with no BepInEx is left alone, so only a game with BepInEx can show the inspection.
+        [void][System.IO.Directory]::CreateDirectory((Join-Path $library.Dirs['OutsideGame'] 'BepInEx\core'))
+        [System.IO.File]::WriteAllText((Join-Path $library.Dirs['OutsideGame'] 'BepInEx\core\BepInEx.dll'), 'bep')
         $before = Get-F107Guarded -Library $library
         $result = Invoke-BepInExUpdateCheck -UserProfilesDir $library.Profiles -CacheDir $library.Cache -ApprovedGamesRoot $library.Root -ProtectedRoots @($library.Main, $library.Supp)
         Get-F107Guarded -Library $library | Should -BeExactly $before

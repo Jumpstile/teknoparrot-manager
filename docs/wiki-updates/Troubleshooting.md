@@ -31,7 +31,7 @@ TeknoParrot lists that game as development only, so it cannot be played yet. Not
 The game's profile names no game file, and TeknoParrot has no setup file for it, so TPM cannot find it. Open the game in TeknoParrotUI and set its game file.
 
 **Library health check says the emulator for a game type is not in your TeknoParrot folder.**
-Each game type has its own emulator folder inside your TeknoParrot folder. Update TeknoParrot so that folder is there, then run the check again. A game type TPM does not know is named too. Its games may still run.
+Each game type has its own emulator folder inside your TeknoParrot folder. Update TeknoParrot so that folder is there, then run the check again. A new game type TPM has no entry for is checked by the emulator folder named after its platform or after the game type.
 
 ---
 
@@ -60,7 +60,7 @@ TPM says so in ACTION REQUIRED with the path to `TeknoParrotUi.exe`. Open it, ch
 Check that the ZIP folder is right and the ZIP is not damaged, and that the games drive has free space. A failed extraction leaves no half-made folder, so the next run tries again. Open Details and read the log before you retry.
 
 **My saves or settings in a game folder are gone.**
-AutoSync leaves a game folder alone when its ZIP did not change. When a changed ZIP does replace a folder, every file in the old folder that is extra or different from the ZIP (saves, settings, ReShade files) is copied first to `TeknoParrotManager\Backups\AutoSyncReplaced`. Copy what you need back from there.
+AutoSync does not show a game that already has a folder, even if its ZIP changed, so it leaves that folder alone. Health Check repair can still replace a folder from a changed ZIP. When that happens, every file in the old folder that is extra or different from the ZIP (saves, settings, ReShade files) is copied first to `TeknoParrotManager\Backups\AutoSyncReplaced`. Copy what you need back from there.
 
 **AutoSync skipped a game and left the old folder as it was.**
 It could not save the extra files first, or no Backups folder is set up. Nothing was changed for that game. Close programs that may be using the folder (a virus scanner, for example), check the free space and the Backups folder, and run AutoSync again.
@@ -86,7 +86,7 @@ TPM does not promise working controls, full-screen mode, firmware, or a game tha
 
 See [[Check for Updates]].
 
-**"Could not check for updates (GitHub was unreachable or returned no usable release)."**
+**"TeknoParrot Manager could not check for updates right now. Your current version is unchanged."**
 Your copy is unchanged. Try again later.
 
 **I run a build before RC8.1 (such as RC8 or RC7) and the update does not install.**

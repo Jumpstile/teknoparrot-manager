@@ -355,7 +355,7 @@ Describe 'FIX36 PostgreSQL password safety' {
         }
     }
 
-    Context 'Option 13 password entry (Resolve-PostgresSetupPassword)' {
+    Context 'Option 12 (Postgres setup) password entry (Resolve-PostgresSetupPassword)' {
         BeforeAll {
             function Invoke-Fix36Entry {
                 Resolve-PostgresSetupPassword -StatusContext $script:Fix36StatusContext

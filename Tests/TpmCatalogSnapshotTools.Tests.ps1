@@ -154,6 +154,7 @@ Describe 'Moving the pins to a new snapshot' {
         $script:pinFile = Join-Path $repo 'contracts\snapshots\CURRENT-SNAPSHOT-PIN.json'
         [System.IO.File]::WriteAllText($script:pinFile, ($oldPin | ConvertTo-Json -Depth 5), $utf8)
         [System.IO.File]::WriteAllText((Join-Path $repo 'docs\GUIDE.md'), "Pinned: $oldId`r`nHash $oldSha`r`n", $utf8)
+        [System.IO.File]::WriteAllText((Join-Path $repo 'docs\GAME-SUPPORT.md'), "91 game entries.`r`n- Installed TeknoParrot game profiles (GameProfiles folder): 9 profile files.`r`n", $utf8)
         [System.IO.File]::WriteAllText((Join-Path $repo 'Tests\Some.Tests.ps1'), "`$id = '$oldId'`r`n", $utf8)
         [System.IO.File]::WriteAllText((Join-Path $repo 'docs\remediation\PR-1.md'), "History: $oldId`r`n", $utf8)
         $script:untouchedBefore = Get-FolderHashes -Path $repo
@@ -163,6 +164,7 @@ Describe 'Moving the pins to a new snapshot' {
         $r = & $script:updater -OldSnapshotId $script:oldId -NewSnapshotId $script:idB -NewVersion '1.0.0.2001' -RepoRoot $script:repo -DryRun | ConvertFrom-Json
         $r.DryRun | Should -BeTrue
         @($r.FilesChanged | ForEach-Object File) | Should -Contain 'docs\GUIDE.md'
+        @($r.FilesChanged | ForEach-Object File) | Should -Contain 'docs\GAME-SUPPORT.md'
         @($r.FilesChanged | ForEach-Object File) | Should -Contain 'Tests\Some.Tests.ps1'
         Get-FolderHashes -Path $script:repo | Should -BeExactly $script:untouchedBefore
     }
@@ -186,6 +188,7 @@ Describe 'Moving the pins to a new snapshot' {
         $guide | Should -Match ([regex]::Escape($script:idB))
         $guide | Should -Match $script:manifest2.Release.AssetSha256
         $guide | Should -Not -Match 'ASSET-0000AAAA'
+        (Get-Content -LiteralPath (Join-Path $script:repo 'docs\GAME-SUPPORT.md') -Raw) | Should -BeExactly "91 game entries.`r`n- Installed TeknoParrot game profiles (GameProfiles folder): 4 profile files.`r`n"
         (Get-Content -LiteralPath (Join-Path $script:repo 'Tests\Some.Tests.ps1') -Raw) | Should -Match ([regex]::Escape($script:idB))
         (Get-Content -LiteralPath (Join-Path $script:repo 'docs\remediation\PR-1.md') -Raw) | Should -Match 'ASSET-0000AAAA'
         @($r.HistoricalRecordsStillNamingOldSnapshot) | Should -Contain 'docs\remediation\PR-1.md'

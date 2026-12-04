@@ -266,7 +266,7 @@ Describe 'The controls screen with a config file and without LEDBlinky' {
         Mock Get-TpmControlConfigFiles { @() }
         Invoke-TpmButtonLearning -StateRoot (script:New-RcFolder)
         @($script:prompts | Where-Object { $_ -match 'Read my cabinet files' }).Count | Should -Be 0
-        ($script:said -join "`n") | Should -Not -Match 'TPM found button files'
+        ($script:said -join "`n") | Should -Not -Match 'TeknoParrot Manager found button files'
     }
 
     It 'still asks the player to press the buttons when the only file found is damaged' {

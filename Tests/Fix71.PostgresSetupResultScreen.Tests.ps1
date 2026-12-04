@@ -1,6 +1,6 @@
 #Requires -Module Pester
 
-# FIX71: review findings on the PostgreSQL setup result screen (menu 13, FIX63).
+# FIX71: review findings on the Postgres setup result screen (menu 12, FIX63).
 #  1. No game database is left for TeknoParrot to create (FIXDB27): every game is made ready
 #     by TeknoParrot Manager and checked with the game's own settings; the screen never says
 #     "click Yes" or "start the game once".
@@ -500,13 +500,13 @@ Describe 'FIX71 the details view is one short block per game' {
         $result = New-F71Result -Games @($game) `
             -Warnings @('Game Alpha [GameA] (DbAlpha): this TeknoParrot build does not say whether it creates the database automatically. The database already existed and was left untouched.', 'Kept the existing PostgreSQL password or connection settings in 1 profile(s) because replacing them was not approved: OwnPasswordGame.') `
             -Checks @('Game Alpha [GameA] (DbAlpha): ready. Connected with the game''s own profile settings and found 24 tables.', 'A check that belongs to no game.') `
-            -Actions @(@{ Id = 'Review'; Label = 'Open Details, fix the problem it names, then run PostgreSQL setup again.' })
+            -Actions @(@{ Id = 'Review'; Label = (Get-PostgresNotReadyNextStep -Text 'Game Alpha is not ready: could not connect.') })
 
         $flat = Join-F71Screen -Lines (Get-F71Screen -Fixture $fx -Result $result -Width 120 -Details)
 
         $flat | Should -Match ([regex]::Escape('Kept the existing PostgreSQL password or connection settings in 1 profile(s) because replacing them was not approved: OwnPasswordGame.'))
         $flat | Should -Match ([regex]::Escape('A check that belongs to no game.'))
-        $flat | Should -Match ([regex]::Escape('Open Details, fix the problem it names, then run PostgreSQL setup again.'))
+        $flat | Should -Match ([regex]::Escape('Open Details to see which game it is. Fix what it says, then run 12) Postgres setup again.'))
         $flat | Should -Not -Match ([regex]::Escape('Game Alpha [GameA] (DbAlpha): ready.'))
     }
 }

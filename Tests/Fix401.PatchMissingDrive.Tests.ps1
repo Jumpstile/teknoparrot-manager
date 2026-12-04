@@ -34,7 +34,7 @@ Describe 'Required patches on a game drive that is not connected (#401)' {
     It 'turns that sentence into plain advice that points to the Library health check' {
         $plain = Get-TpmRequiredPatchPlainReason -Status 'FAILED' -Reason 'The drive L: is not connected.'
         $plain | Should -Match 'not connected'
-        $plain | Should -Match 'Library health check'
+        $plain | Should -Match '14\) Library health check'
     }
 
     It 'tells the user how to skip when the patch ZIP folder is asked for' {

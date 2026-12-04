@@ -270,6 +270,7 @@ Describe 'Controller layout apply' {
             $preview = Invoke-TpmBaselineApply @argsForGame -LearnedPolicy $policy
             $result = Invoke-TpmBaselineApply @argsForGame -LearnedPolicy $policy -ExpectedSignature $preview.Signature -DryRun $false
             $result.Status | Should -Be $(if ($policy -eq 'Keep') { 'NoChange' } else { 'Refused' })
+            if ($policy -ne 'Keep') { $preview.Reason | Should -Match 'set the controls there' }
             $result.StillNeeds | Should -Contain 'Service1: not in this game.'
             [Convert]::ToBase64String([IO.File]::ReadAllBytes($path)) | Should -BeExactly $before
         }
@@ -303,6 +304,32 @@ Describe 'Controller layout apply' {
         $result.Status | Should -Be 'WouldChange'
         $result.StillNeeds | Should -Contain 'Test: add F12.'
         [Convert]::ToBase64String([IO.File]::ReadAllBytes($path)) | Should -BeExactly $before
+    }
+
+    It 'saves the TeknoParrot RawInput enum name for <Key> and repairs its old spelling on Replace' -TestCases @(
+        @{ Key = 'LeftCtrl'; Wire = 'LControlKey' }
+        @{ Key = 'RightCtrl'; Wire = 'RControlKey' }
+        @{ Key = 'LeftAlt'; Wire = 'LMenu' }
+        @{ Key = 'RightAlt'; Wire = 'RMenu' }
+        @{ Key = 'LeftShift'; Wire = 'LShiftKey' }
+        @{ Key = 'RightShift'; Wire = 'RShiftKey' }
+    ) {
+        param($Key, $Wire)
+        $path = New-CtlKeyboardGame $script:Dir $script:Game 'GameModifier'
+        $argsForGame = @{ UserProfilesDir = $script:Dir; ProfilePath = $path; GameProfilesDir = $script:Game
+            StateRoot = $script:Root; Layout = @(); LearnedPolicy = 'Fill'; LearnedKeys = @{ 'Test|None' = $Key } }
+        $preview = Invoke-TpmBaselineApply @argsForGame
+        (Invoke-TpmBaselineApply @argsForGame -ExpectedSignature $preview.Signature -DryRun $false).Status | Should -Be 'Changed'
+        (Get-CtlNode (Read-Xml $path) 'Test').SelectSingleNode('RawInputButton/KeyboardKey').InnerText | Should -BeExactly $Wire
+
+        $legacy = (Read-Xml $path).SelectSingleNode('/GameProfile/JoystickButtons/JoystickButtons[InputMapping="Test"]')
+        $legacy.SelectSingleNode('RawInputButton/KeyboardKey').InnerText = [string]$Key
+        $legacy.SelectSingleNode('BindNameRi').InnerText = ' ' + $Key
+        $legacy.OwnerDocument.Save($path)
+        $argsForGame.LearnedPolicy = 'Replace'
+        $preview = Invoke-TpmBaselineApply @argsForGame
+        (Invoke-TpmBaselineApply @argsForGame -ExpectedSignature $preview.Signature -DryRun $false).Status | Should -Be 'Changed'
+        (Get-CtlNode (Read-Xml $path) 'Test').SelectSingleNode('RawInputButton/KeyboardKey').InnerText | Should -BeExactly $Wire
     }
 
     It 'registration leaves learned-key game files byte for byte in <Mode>' -ForEach @(
@@ -346,6 +373,24 @@ Describe 'Controller layout apply' {
         }
     }
 
+    It 'after the save, says which controls were not set and leaves the note off a game that was fully set (issue 612)' {
+        $held = New-CtlKeyboardGame $script:Dir $script:Game 'GameTestHeld'
+        $free = New-CtlKeyboardGame $script:Dir $script:Game 'GameAllFree'
+        # Test already holds a DirectInput button, so TPM cannot safely change it. Service and Start 2 are free and get keys.
+        [IO.File]::WriteAllText($held, [IO.File]::ReadAllText($held).Replace('<ButtonName>Test</ButtonName>', '<ButtonName>Test</ButtonName><DirectInputButton><Button>3</Button></DirectInputButton>'))
+        $script:said = New-Object System.Collections.Generic.List[string]
+        Mock Write-TpmText { [void]$script:said.Add([string]$Text) }
+        Mock Get-TpmRegisteredProfileFilesWithDiscoveryProgress { Get-Item -LiteralPath @($held, $free) }
+        Mock Get-Process {} -ParameterFilter { $Name -eq 'TeknoParrotUi' }
+        Mock Read-TpmChoice { '2' }
+        Mock Read-HostSafe { $Default }
+        Mock Read-TpmYesNo { 'Y' }
+        $result = Show-TpmLearnedGamePreview -UserProfilesDir $script:Dir -GameProfilesDir $script:Game -StateDir $script:Root
+        $result.GamesChanged | Should -Be 2
+        $script:said | Should -Contain 'GameTestHeld: keys saved and checked. Not set: Test.'
+        $script:said | Should -Contain 'GameAllFree: keys saved and checked.'
+    }
+
     It 'replaces a keyboard key without touching mouse, cursor, controller bindings or input type' {
         $path = New-CtlKeyboardGame $script:Dir $script:Game 'GameReplace'
         $before = Read-Xml $path
@@ -362,6 +407,32 @@ Describe 'Controller layout apply' {
         foreach ($field in @('XInputButton','BindNameXi','BindName')) { $coin.SelectSingleNode($field).OuterXml | Should -BeExactly (Get-CtlNode $before 'Coin1').SelectSingleNode($field).OuterXml }
         foreach ($mapping in @('P1Button1','P1Button2')) { (Get-CtlNode $doc $mapping).OuterXml | Should -BeExactly (Get-CtlNode $before $mapping).OuterXml }
         $doc.SelectSingleNode('/GameProfile/ConfigValues').OuterXml | Should -BeExactly $before.SelectSingleNode('/GameProfile/ConfigValues').OuterXml
+    }
+
+    It 'gives the learned Service key to a second Service control only when it is a Service button (<Label>)' -ForEach @(
+        @{ Label = 'Service 2'; Filled = $true }
+        @{ Label = 'P2 Service'; Filled = $true }
+        @{ Label = 'Coin 4'; Filled = $false }
+    ) {
+        # Mutation: look up only the Service1 id again -> a Service 2 control stays empty and the screen says "Not set".
+        # Mutation: fill every Service2 id whatever its name -> a Coin 4 or Bill Acceptor control gets the cabinet's Service key.
+        $path = New-CtlKeyboardGame $script:Dir $script:Game 'GameService2'
+        $one = '<InputMapping>Service1</InputMapping></JoystickButtons>'
+        foreach ($file in @($path, (Join-Path $script:Game 'GameService2.xml'))) {
+            [IO.File]::WriteAllText($file, [IO.File]::ReadAllText($file).Replace($one, $one + '<JoystickButtons><ButtonName>' + $Label + '</ButtonName><InputMapping>Service2</InputMapping></JoystickButtons>'), [Text.UTF8Encoding]::new($false))
+        }
+        $argsForGame = @{ UserProfilesDir = $script:Dir; ProfilePath = $path; GameProfilesDir = $script:Game; StateRoot = $script:Root
+            Layout = @(); LearnedPolicy = 'Fill'; LearnedKeys = @{ 'Service1|None' = 'F1' } }
+        Mock Get-Process {} -ParameterFilter { $Name -eq 'TeknoParrotUi' }
+        $preview = Invoke-TpmBaselineApply @argsForGame
+        $preview.StillNeeds | Should -Not -Contain 'Service1: not in this game.'
+        if ($Filled) { $preview.StillNeeds | Should -Contain ($Label + ': add F1.') }
+        else { $preview.StillNeeds | Should -Contain ($Label + ': not set. This is not a Service button, so the Service key was not used.') }
+        (Invoke-TpmBaselineApply @argsForGame -ExpectedSignature $preview.Signature -DryRun $false).Status | Should -Be 'Changed'
+        $doc = Read-Xml $path
+        (Get-CtlNode $doc 'Service1').SelectSingleNode('RawInputButton/KeyboardKey').InnerText | Should -BeExactly 'F1'
+        $second = (Get-CtlNode $doc 'Service2').SelectSingleNode('RawInputButton/KeyboardKey')
+        if ($Filled) { $second.InnerText | Should -BeExactly 'F1' } else { $second | Should -BeNullOrEmpty }
     }
 
     It 'puts back the verified backup exactly when the new keys cannot be read' {
@@ -530,6 +601,11 @@ Describe 'Controller layout apply' {
         $doc = Read-Xml $path
         (Get-CtlNode $doc 'P1Button1').XInputButton.ButtonCode | Should -Be '16384'
         (Get-CtlNode $doc 'Test').XInputButton.ButtonCode | Should -Be '64'
+        $y = Get-CtlCode $doc 'P1Button2'
+        $y | Should -BeExactly '-32768'
+        $serializer = [Xml.Serialization.XmlSerializer]::new([int16])
+        $reader = [IO.StringReader]::new("<short>$y</short>")
+        try { $serializer.Deserialize($reader) | Should -Be ([int16]::MinValue) } finally { $reader.Dispose() }
     }
 
     It 'the 8-button arcade stick fills Button 7 and Button 8 (L3 and R3) in a game that has them' {
@@ -766,6 +842,41 @@ Describe 'Controller layout apply' {
         $text | Should -Not -Match 'Already set up'
     }
 
+    It 'the one-game screen does not call a game already set up when a control was skipped, and still says so when nothing was skipped' {
+        # Mutation: print the green line for every NoChange result -> the first text says "already set up" and never names Gun Trigger.
+        $script:Said = New-Object System.Collections.Generic.List[string]
+        $script:Answers = New-Object System.Collections.Queue
+        $screen = {
+            param([string]$Path)
+            $script:Said.Clear(); $script:Answers.Clear(); $script:ScreenPath = $Path
+            foreach ($answer in @('1', 'X')) { $script:Answers.Enqueue($answer) }
+            [void](Invoke-TpmBaselineScreen -UserProfilesDir $script:Dir -GameProfilesDir $script:Game -StateDir (Join-Path $script:Root 'State'))
+            return ($script:Said -join ' ')
+        }
+        Mock Write-Host { }
+        Mock Write-Log { }
+        Mock Write-TpmText { [void]$script:Said.Add([string]$Text) }
+        Mock Read-TpmBaseline { New-TpmBaseline -Preset 'Xbox' }
+        Mock Read-TpmChoice { $script:Answers.Dequeue() }
+        Mock Read-HostSafe { 'Game' }
+        Mock Find-TpmBaselineProfiles { @(Get-Item -LiteralPath $script:ScreenPath) }
+        Mock Read-TpmNumberedListChoice { 0 }
+        Mock Read-TpmYesNo { throw 'A question was asked.' }
+        # Coin already uses the A button (4096) and the layout wants A for Button 1 (Gun Trigger), so Button 1 is skipped and nothing else is free.
+        [void](New-CtlTemplate -Dir $script:Game -Name 'GameSk' -Omit @('P1ButtonStart', 'P1Button2'))
+        $skipped = New-CtlProfile -Dir $script:Dir -Name 'GameSk' -Api XInput -CoinCode '4096' -Omit @('P1ButtonStart', 'P1Button2')
+        $before = [System.IO.File]::ReadAllBytes($skipped)
+        $text = & $screen $skipped
+        $text | Should -Not -Match 'already set up'
+        $text | Should -Match 'Nothing could be set for this game'
+        $text | Should -Match 'Still needs you in TeknoParrotUI.*Gun Trigger'
+        [System.IO.File]::ReadAllBytes($skipped) | Should -Be $before
+        # Nothing is skipped here: the only control the layout can fill already has its Xbox button.
+        [void](New-CtlTemplate -Dir $script:Game -Name 'GameOk' -Omit @('P1ButtonStart', 'P1Button1', 'P1Button2'))
+        $ok = New-CtlProfile -Dir $script:Dir -Name 'GameOk' -Api XInput -Omit @('P1ButtonStart', 'P1Button1', 'P1Button2')
+        (& $screen $ok) | Should -Match 'This game is already set up with your layout\.'
+    }
+
     It 'the learned arcade layout writes no volume button' {
         $path = New-CtlVolumeGame -Dir $script:Dir -GameDir $script:Game -Name 'GameVol4'
         $before = [System.IO.File]::ReadAllBytes($path)
@@ -800,6 +911,41 @@ Describe 'Controller layout apply' {
         $r.Status | Should -Be 'Failed'
         $r.Verified | Should -BeFalse
         [System.IO.File]::ReadAllBytes($path) | Should -Be $before
+    }
+
+    It 'does not replace a profile with an invalid typed XInput field: <Field>' -TestCases @(
+        @{ Field = 'ButtonCode'; Value = '32768' }
+        @{ Field = 'ButtonIndex'; Value = '' }
+        @{ Field = 'XInputIndex'; Value = 'first' }
+        @{ Field = 'IsButton'; Value = 'maybe' }
+    ) {
+        param($Field, $Value)
+        [void](New-CtlTemplate -Dir $script:Game -Name 'Invalid')
+        $path = New-CtlProfile -Dir $script:Dir -Name 'Invalid'
+        $xml = Read-Xml $path
+        $xml.SelectSingleNode("//XInputButton/$Field").InnerText = [string]$Value
+        $xml.Save($path)
+        $before = [IO.File]::ReadAllBytes($path)
+        $result = Invoke-CtlApply -Path $path
+        $result.Status | Should -Be 'Failed'
+        $result.Verified | Should -BeFalse
+        $result.Reason | Should -Match 'Your game settings were left alone'
+        [IO.File]::ReadAllBytes($path) | Should -Be $before
+    }
+
+    It 'automatically restores the exact backup when the published file fails its typed check' {
+        [void](New-CtlTemplate -Dir $script:Game -Name 'LiveRead')
+        $path = New-CtlProfile -Dir $script:Dir -Name 'LiveRead'
+        $before = [IO.File]::ReadAllBytes($path)
+        $script:CtlTypedChecks = 0
+        Mock Assert-TpmXInputProfile {
+            $script:CtlTypedChecks++
+            if ($script:CtlTypedChecks -gt 1) { throw 'Published profile failed the typed check.' }
+        }
+        $result = Invoke-CtlApply -Path $path
+        $result.Status | Should -Be 'Failed'
+        $result.Reason | Should -Match 'put the old settings back'
+        [IO.File]::ReadAllBytes($path) | Should -Be $before
     }
 
     It 'the read-back check catches a button that changed when it should not have' {
@@ -841,7 +987,7 @@ Describe 'Library health Controls line' {
         $row.Count | Should -Be 1
         $row[0].Text | Should -Match '^Note - 1 of 4 games have every required control the game lists set up \(not tested in a game\)'
         $row[0].Text | Should -Match '2 games have some or all missing'
-        $row[0].Text | Should -Match 'TPM cannot check 1 game'
+        $row[0].Text | Should -Match 'TeknoParrot Manager cannot check 1 game'
         $row[0].Text | Should -Not -Match '^OK'
     }
 

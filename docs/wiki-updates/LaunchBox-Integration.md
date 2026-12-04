@@ -40,7 +40,7 @@ Only missing games are added. Your own entries are kept. A game you add gets its
 
 ## Fill in details and make playlists (G)
 
-G fills missing release years and developers. It makes playlists for arcade hardware, light gun games, and driving games. LaunchBox shows them under TeknoParrot. Your own playlists and details are kept. Restore puts everything back.
+G fills missing release years and developers. It makes playlists for arcade hardware, light gun games, and driving games. LaunchBox shows them under TeknoParrot. Your own playlists and details are kept. Restore puts back the LaunchBox files TPM changed. If LaunchBox or you changed a playlist TPM made, TPM keeps that playlist and tells you.
 
 A game that cannot start yet (its game file, firmware or BepInEx is missing) gets a plain `Needs setup` note and goes into a `Needs setup` playlist. Both go away by themselves when the problem is fixed. Notes you wrote yourself stay.
 
@@ -54,7 +54,7 @@ V turns the regions and versions of one game into a single LaunchBox game with a
 
 ## Keep LaunchBox in step (S)
 
-S keeps LaunchBox in step with TeknoParrot. It removes games you removed from TeknoParrot, fixes moved paths, and cleans up old TPM names. A game whose file is missing, for example on an unplugged drive, is never removed. Names you typed and games with a Games Database ID are not renamed. If most games have no profile, nothing changes. Restore puts everything back.
+S fixes moved profile paths and cleans up old TPM names. It keeps entries without a TeknoParrot profile; open Details to see them. Use LaunchBox to remove an entry yourself. Names you typed and games with a Games Database ID are not renamed. If most or all games in a platform file have no profile, that file is left alone (it might be the wrong folder). Restore undoes the changes.
 
 ---
 

@@ -351,6 +351,47 @@ Describe 'Standard arcade keys' {
         $check.Got | Should -Be 'Z'
         (Test-TpmStandardKeysSpotCheck -Proposed $proposed -Controls $controls -ReadKey { '' }).Reason | Should -Be 'NothingPressed'
     }
+
+    It 'says one button sent the standard key when only one was pressed to check, and both buttons when two were' {
+        # Mutation: always print the two-button sentence -> the first text says "Both buttons" after a single press. Always print the one-button sentence -> the second text never says "Both buttons".
+        $controls = @(Get-TpmCabinetControlList -Players 1 -Buttons 2)
+        $script:said = New-Object System.Collections.Generic.List[string]
+        $script:pressed = New-Object System.Collections.Generic.Queue[string]
+        Mock Write-Log { }
+        Mock Write-TpmText { [void]$script:said.Add([string]$Text) }
+        Mock Test-TpmKeyPressAvailable { $true }
+        Mock Get-TpmKeysPressedOnTheirOwn { @() }
+        Mock Get-TpmLedBlinkyKeyMap { [pscustomobject]@{ Found = $false; Controls = @() } }
+        Mock Get-TpmControlConfigFiles { @() }
+        Mock Read-TpmChoice { if ($Prompt -match 'players') { '1' } elseif ($Prompt -match 'action buttons') { '2' } else { $Default } }
+        Mock Read-TpmYesNo { if ($Prompt -match 'Keep those|standard keys') { 'Y' } else { 'N' } }
+        Mock Read-TpmLearnKey { $script:pressed.Dequeue() }
+        # Every control not named in $Open has a saved key. A control in $Cleared was cleared by hand, so TPM does not ask for it. The player presses $Presses to check, then answers N to saving.
+        $run = {
+            param([string[]]$Open, [string[]]$Presses, [string[]]$Cleared = @())
+            $state = New-Folder
+            $saved = @{}
+            foreach ($control in @($controls | Where-Object { $Open -notcontains [string]$_.Control })) { $saved[[string]$control.Control] = @{ Key = ('Saved ' + [string]$control.Control); Source = 'PressedByPlayer' } }
+            $cabinet = Read-TpmCabinetState -StateRoot $state
+            Set-TpmCabinetKeys -State $cabinet -Keys $saved -Players 1 -ButtonsPerPlayer 2
+            Save-TpmCabinetState -State $cabinet -StateRoot $state
+            foreach ($control in $Cleared) { Set-TpmOwnControl -Game '*' -Control $control -Kind Key -Value '' -StateRoot $state }
+            $script:said.Clear(); $script:pressed.Clear()
+            foreach ($key in $Presses) { $script:pressed.Enqueue($key) }
+            Invoke-TpmButtonLearning -StateRoot $state
+            return ($script:said -join ' ')
+        }
+        # Start was cleared by hand, so only Button 1 is pressed to check.
+        $one = & $run @('P1Button1', 'P1Button2') @('Left Ctrl') @('P1ButtonStart')
+        $one | Should -Match 'The button you pressed sent the standard key'
+        $one | Should -Not -Match 'Both buttons'
+        # Start has a saved key, but it is still pressed to check, as Button 1 is, so both are pressed.
+        $two = & $run @('P1Button1', 'P1Button2') @('1', 'Left Ctrl')
+        $two | Should -Match 'Both buttons sent the standard keys'
+        # Start and Button 1 are both open, so both are pressed to check.
+        $two = & $run @('P1ButtonStart', 'P1Button1', 'P1Button2') @('1', 'Left Ctrl')
+        $two | Should -Match 'Both buttons sent the standard keys'
+    }
 }
 
 Describe 'A different encoder than when the buttons were learned' {
@@ -530,7 +571,7 @@ Describe 'Key suggestions and light colors in a game guide' {
         $guide = Get-TpmGameControlGuide -Doc (Read-Xml (Join-Path $dir 'g2.xml')) -Title 'G2' -Cabinet $cabinet
         @($guide.Rows | Where-Object { $_.Cells[3] -eq 'P1ButtonUp' })[0].Cells[1] | Should -Be 'Key: Up arrow'
         @($guide.Rows | Where-Object { $_.Cells[3] -eq 'P1ButtonDown' })[0].Cells[1] | Should -Match 'not sure'
-        ($guide.Lines -join ' ') | Should -Match 'TPM can suggest a key for 1 of the 2 controls'
+        ($guide.Lines -join ' ') | Should -Match 'TeknoParrot Manager can suggest a key for 1 of the 2 controls'
         ($guide.Lines -join ' ') | Should -Match 'not sure what to suggest for: Menu Down'
     }
 
@@ -598,7 +639,7 @@ Describe 'Does the cabinet fit the game, and shared controls (issue #267)' {
         Set-TpmCabinetDevice -State $cabinet -Class 'Wheel' -Has $false
         Set-TpmCabinetDevice -State $cabinet -Class 'XboxStylePad' -Has $true
         $text = (Get-TpmCabinetFitLines -ProfileControls (Get-TpmLedProfileControls -Doc $racer) -Cabinet $cabinet) -join ' '
-        $text | Should -Match 'needs a steering wheel and pedals. You told TPM you do not have that'
+        $text | Should -Match 'needs a steering wheel and pedals. You told TeknoParrot Manager you do not have that'
         $text | Should -Match 'gamepad can steer'
         $shooter = New-FitProfile -Name 'shoot' -Buttons (New-FitButton 'P1Button1' 'Trigger') -Gun
         Set-TpmCabinetDevice -State $cabinet -Class 'LightGun' -Has $false

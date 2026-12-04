@@ -103,14 +103,6 @@
         }
         @{
             File        = 'TeknoParrot-Manager.ps1'
-            RuleName    = 'InjectionRisk.UnsafeEscaping'
-            Line        = 5832
-            Extent      = "`$firstLine.Trim() -replace '^#+\s*', '' -replace '^[-*]\s*', ''"
-            Disposition = 'FalsePositive'
-            Reasoning   = 'Both chained -replace calls use fixed literal patterns and replacement strings; only the searched value is a variable. Not a regex/replacement injection vector.'
-        }
-        @{
-            File        = 'TeknoParrot-Manager.ps1'
             RuleName    = 'InjectionRisk.AddType'
             Line        = 5888
             Extent      = 'Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue'
@@ -740,6 +732,14 @@
             Extent      = '$id -replace ''\|None$'', '''''
             Disposition = 'FalsePositive'
             Reasoning   = 'The regex pattern and replacement string are both fixed literals (the "|None" ending is cut from a control id read from a game profile so it can be compared and shown). Only the left-hand operand is a variable, and no outside value can pick the pattern or the replacement.'
+        }
+        @{
+            File        = 'TeknoParrot-Manager.ps1'
+            RuleName    = 'InjectionRisk.UnsafeEscaping'
+            Line        = 47791
+            Extent      = '$_ -replace '': not set\..*$'', '''''
+            Disposition = 'FalsePositive'
+            Reasoning   = 'The regex pattern and replacement string are both fixed literals (the ": not set." ending and the reason after it are cut from a control line that TPM builds from a control name read from a game profile, so the Not set list shows only the control name). Only the left-hand operand is a variable, and no outside value can pick the pattern or the replacement.'
         }
     )
 }

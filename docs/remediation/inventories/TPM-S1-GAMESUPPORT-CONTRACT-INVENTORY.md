@@ -6,8 +6,8 @@ Status: implementation basis for `TPM-S1-CURRENT-RELEASE-GAMESUPPORT-002`
 
 | Specification | Authority used in this slice | Invariant extracted |
 |---|---|---|
-| `contracts/snapshots/TPM-GAME-SUPPORT-RELEASE-1.0.0.2346-ASSET-A967DC79/snapshot-manifest.json` | Accepted immutable current-release evidence | SnapshotId, asset SHA, source-proof commit, and catalog counts are exact; source proof is semantic evidence, not official release provenance |
-| `contracts/snapshots/TPM-GAME-SUPPORT-RELEASE-1.0.0.2346-ASSET-A967DC79/delta.json` | Accepted machine-generated historical/current comparison | Added/removed/changed/unchanged counts and identities are regenerated and compared, never hand-edited |
+| `contracts/snapshots/TPM-GAME-SUPPORT-RELEASE-1.0.0.2349-ASSET-4ED678EE/snapshot-manifest.json` | Accepted immutable current-release evidence | SnapshotId, asset SHA, source-proof commit, and catalog counts are exact; source proof is semantic evidence, not official release provenance |
+| `contracts/snapshots/TPM-GAME-SUPPORT-RELEASE-1.0.0.2349-ASSET-4ED678EE/delta.json` | Accepted machine-generated historical/current comparison | Added/removed/changed/unchanged counts and identities are regenerated and compared, never hand-edited |
 | `contracts/_schema/GameSupportContractV1.3.schema.json` | Current additive static contract schema | Contract fields are static evidence and declarations; runtime state is excluded |
 | `contracts/_schema/GameSupportContractRegistryV1.3.schema.json` | Current registry schema | One registry binds one SnapshotId, source identity, expected count, totals, audit, gate, and sorted contracts |
 | Pinned `GameProfiles`, `GameSetup`, and `Metadata` roots | Source serialization contract | Profile filename stem is canonical identity; optional evidence joins by case-insensitive stem; raw source hashes remain evidence |
@@ -16,9 +16,9 @@ Status: implementation basis for `TPM-S1-CURRENT-RELEASE-GAMESUPPORT-002`
 ## Contract rules
 
 1. `HISTORICAL_PINNED_695` and `CURRENT_RELEASE_925` are explicit generation modes. No mode silently substitutes the other corpus.
-2. Current mode requires SnapshotId `TPM-GAME-SUPPORT-RELEASE-1.0.0.2346-ASSET-A967DC79`, source-proof commit `dc998e374608abbda373bb3c236db5b26b5afca7`, historical source root, and accepted delta evidence.
+2. Current mode requires the snapshot ID and semantic source-proof identity in `contracts/snapshots/CURRENT-SNAPSHOT-PIN.json`, the historical source root, and accepted delta evidence.
 3. Current mode accepts no installed profile root, UserProfiles root, fixture root, DAT input, or live network lookup.
-4. Current mode requires 925 GameProfiles, 383 GameSetup files, and 923 Metadata files. The accepted manifest remains authoritative for the 2231-file catalog total.
+4. Current mode requires the GameProfiles, GameSetup, Metadata, and total file counts from the current pin and its manifest.
 5. Profile codes compare case-insensitively for uniqueness and preserve source spelling in output. Ordering is deterministic.
 6. GameProfile executable declarations have precedence. GameSetup `GameExecutableLocation` is a fallback only when the GameProfile has no executable declaration.
 7. Equivalent declarations are normalized case-insensitively for comparison. Duplicate equivalent candidates collapse; contradictory declarations are never silently selected and produce a non-safe posture.
@@ -28,7 +28,7 @@ Status: implementation basis for `TPM-S1-CURRENT-RELEASE-GAMESUPPORT-002`
 11. `Source.Commit` records the pinned semantic proof identity. It is not relabeled as official release provenance; SnapshotId binds the accepted release evidence.
 12. Output paths are rooted under the caller-owned output directory and are rejected if they escape that root.
 13. Two clean runs from the same pinned roots and explicit timestamp produce byte-identical output.
-14. Added identities and changed-profile matrix are generated from pinned roots and must match the accepted delta counts exactly: 230 added, 0 removed, 38 changed, 657 unchanged.
+14. Added identities and the changed-profile matrix are generated from the pinned roots and must match the accepted counts and identities in the pinned snapshot's `delta.json`.
 15. Existing schema 1.3 remains sufficient. No schema bump is allowed unless a current record cannot be represented without weakening an existing invariant.
 
 ## System invariant matrix
@@ -36,12 +36,12 @@ Status: implementation basis for `TPM-S1-CURRENT-RELEASE-GAMESUPPORT-002`
 | ID | Invariant | Permanent evidence |
 |---|---|---|
 | S1-I01 | Explicit mode cannot cross-feed historical/current roots | Focused mode validation and current-source rejection tests |
-| S1-I02 | Current count is exactly 925 | Current generation registry count and manifest check |
+| S1-I02 | Current count matches the pin | Current generation registry count and manifest check |
 | S1-I03 | No case-insensitive duplicate profile identity | Registry validator and source inventory check |
 | S1-I04 | No final `UNCLASSIFIED` | Registry release gate and focused test |
 | S1-I05 | Snapshot/source binding is exact | Snapshot ID and proof commit assertions |
-| S1-I06 | Added set is exactly 230 | Generated comparison artifact vs `delta.json` |
-| S1-I07 | Changed set is exactly 38 | Generated matrix vs `delta.json` |
+| S1-I06 | Added set matches the accepted delta | Generated comparison artifact vs `delta.json` |
+| S1-I07 | Changed set matches the accepted delta | Generated matrix vs `delta.json` |
 | S1-I08 | GameProfile executable wins over GameSetup | Precedence fixture |
 | S1-I09 | Missing GameProfile executable uses GameSetup fallback | VirtuaRLimit/current source check |
 | S1-I10 | Contradictory source declarations cannot become safe | Conflict fixture and posture assertion |

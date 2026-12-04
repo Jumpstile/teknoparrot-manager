@@ -36,7 +36,7 @@ The folders TPM uses at run time (your TeknoParrot folder, your game ZIP folders
 
 ## Decisions needed
 
-- Decision needed: the release package does not yet record the source commit SHA, so checklist step 4 cannot be checked from the package alone. The owner decides whether the package manifest or its `.txt` files carry the SHA, and whether packaging refuses a dirty tree or a commit that is not on `origin/main`.
+- The release package now carries `TPM-PackageIdentity.json` with the source commit SHA. The builder takes it from git HEAD and refuses a source folder with uncommitted changes, so checklist step 4 can be checked from the package. Decision needed: whether packaging should also refuse a commit that is not on `origin/main`.
 - Decision needed: written steps for the certification PC (fetch the exact branch and SHA into its own local clone, then record the branch, HEAD, origin ref, clean state and ancestry). The certification page says "local checkout" but not "fetch the exact SHA".
 - Decision needed: whether certification should refuse a repository root on a UNC or mapped network drive. Today the rule is written down but nothing checks it.
 - Decision needed: whether this page is linked from the README, the Quick Start or a docs index. It lives under `docs/governance`, which is kept out of the release package.

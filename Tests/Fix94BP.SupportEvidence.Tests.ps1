@@ -82,6 +82,11 @@ Describe 'Support package system facts (R94BP item 1)' {
     BeforeEach {
         Mock Write-Log {}
         Mock Get-WinEvent { throw [System.Exception]::new('no events here') }
+        Mock Get-TpmSupportRegistryValue { if ($Name -eq 'ProductName') { 'Fixture Windows' } else { 0 } }
+        Mock Test-Path { $false } -ParameterFilter { $LiteralPath -like 'HKLM:*' }
+        Mock Get-Service { }
+        Mock Get-MpComputerStatus { }
+        Mock Test-TpmNoReparsePath { $false } -ParameterFilter { $Path -like 'C:\Program Files*\PostgreSQL\*' }
     }
     It 'writes system-facts.json and a plain manifest section from real probes and fake machine answers' {
         Mock Get-CimInstance {
@@ -103,6 +108,9 @@ Describe 'Support package system facts (R94BP item 1)' {
         $facts.VideoCards.Items[0].Model | Should -Be 'Fixture GPU 9000'
         $facts.VideoCards.Items[0].DriverVersion | Should -Be '31.0.1.2'
         $facts.PostgreSql.Found | Should -BeTrue
+        $facts.PostgreSql.Services[0].Version | Should -Be '16'
+        $facts.PostgreSql.Services[0].InstallFolder | Should -BeExactly 'C:\Program Files\PostgreSQL\16'
+        $facts.PostgreSql.Services[0].Ownership | Should -BeExactly 'Pre-existing'
         $facts.PostgreSql.Services[0].ServiceName | Should -Be 'postgresql-x64-16'
         $facts.PostgreSql.Services[0].Status | Should -Be 'Running'
         $facts.GameControllers.Names | Should -Contain 'Fixture Arcade Joystick'
@@ -122,6 +130,42 @@ Describe 'Support package system facts (R94BP item 1)' {
         $manifest | Should -Match 'About this PC'
         $manifest | Should -Match 'Video card: Fixture GPU 9000 \(driver 31\.0\.1\.2\)'
         $manifest | Should -Match 'Windows Defender real-time protection on: yes'
+    }
+
+    It 'reports a running legacy PostgreSQL service and its default folder' {
+        Mock Get-CimInstance {
+            if ($ClassName -eq 'Win32_Service' -and $Filter -match "Name LIKE 'pgsql-%'") {
+                [pscustomobject]@{ Name = 'pgsql-8.3'; State = 'Running'; PathName = 'C:\Program Files (x86)\PostgreSQL\8.3\bin\pg_ctl.exe runservice' }
+            }
+        }
+        $pg = (Get-TpmSupportSystemFacts -ScriptRoot $TestDrive).PostgreSql
+        $pg.Found | Should -BeTrue
+        $pg.Services[0].ServiceName | Should -BeExactly 'pgsql-8.3'
+        $pg.Services[0].Status | Should -BeExactly 'Running'
+        $pg.Services[0].Version | Should -BeExactly '8.3'
+        $pg.Services[0].InstallFolder | Should -BeExactly 'C:\Program Files (x86)\PostgreSQL\8.3'
+        $pg.Services[0].Ownership | Should -BeExactly 'Unknown'
+    }
+
+    It 'finds a running default installation when CIM omits it and client tools are absent' {
+        Mock Get-CimInstance { }
+        Mock Get-Service {
+            if ($Name -contains 'postgresql*') { [pscustomobject]@{ Name = 'postgresql-x64-16'; Status = 'Running' } }
+        }
+        $saved = $env:ProgramW6432
+        try {
+            $env:ProgramW6432 = Join-Path $TestDrive 'Program Files'
+            $folder = Join-Path $env:ProgramW6432 'PostgreSQL\16'
+            [void][IO.Directory]::CreateDirectory((Join-Path $env:ProgramW6432 'PostgreSQL\17'))
+            (Get-TpmSupportSystemFacts -ScriptRoot $TestDrive).PostgreSql.Services[0].InstallFolder | Should -BeExactly 'not available'
+            [void][IO.Directory]::CreateDirectory($folder)
+            $pg = (Get-TpmSupportSystemFacts -ScriptRoot $TestDrive).PostgreSql
+            $pg.Found | Should -BeTrue
+            $pg.Services[0].ServiceName | Should -BeExactly 'postgresql-x64-16'
+            $pg.Services[0].Status | Should -BeExactly 'Running'
+            $pg.Services[0].Version | Should -BeExactly '16'
+            $pg.Services[0].InstallFolder | Should -BeExactly '<user-profile>'
+        } finally { $env:ProgramW6432 = $saved }
     }
 
     It 'exports installation identity and selected setup facts without copying settings or catalog files' {
@@ -437,10 +481,23 @@ Describe 'Support package games outside the Games folder (R94BP item 5)' {
         $r = New-TpmSupportPackage -ScriptRoot $f.Script -UserProfilesDir $f.Profiles -ApprovedGamesRoot $f.Games -OutputRoot $f.Output
         $r.Succeeded | Should -BeTrue
         $manifest = Get-SupportZipText $r.PackagePath 'MANIFEST.txt'
-        $manifest | Should -Match 'Games considered: 0 of 1 registered game \('
+        $manifest | Should -Match '(?m)^Games considered: 0 of 1 registered game\r?$'
         $manifest | Should -Not -Match 'of 1 registered games'
         $manifest | Should -Match '1 registered game; 1 has a game folder outside the Games folder'
         (Get-SupportZipText $r.PackagePath 'metadata/games-outside-games-folder.txt') | Should -Match 'Outside Racer \(OUT1\)'
+    }
+    It 'does not say log files and plugin lists were collected for a game that has none, and keeps the TeknoParrot lines' {
+        # Mutation: put "(their log files and plugin lists were collected)" back after the count -> the manifest claims files for a game with no log and no plugin folder.
+        $f = New-SupportFixture
+        [void](Add-SupportGame $f 'QUIET')
+        $r = New-TpmSupportPackage -ScriptRoot $f.Script -TeknoParrotRoot $f.Tp -UserProfilesDir $f.Profiles -ApprovedGamesRoot $f.Games -OutputRoot $f.Output
+        $r.Succeeded | Should -BeTrue
+        $manifest = Get-SupportZipText $r.PackagePath 'MANIFEST.txt'
+        $manifest | Should -Match '(?m)^Games considered: 1 of 1 registered game\r?$'
+        $manifest | Should -Not -Match 'were collected'
+        $manifest | Should -Match '(?m)^Plugin inventory files: 0\r?$'
+        $manifest | Should -Match 'TeknoParrot version TPM found:'
+        $manifest | Should -Match 'TeknoParrot logs collected:'
     }
     It 'adds no snapshot when no game is outside the Games folder' {
         $f = New-SupportFixture
@@ -448,6 +505,37 @@ Describe 'Support package games outside the Games folder (R94BP item 5)' {
         $r = New-TpmSupportPackage -ScriptRoot $f.Script -UserProfilesDir $f.Profiles -ApprovedGamesRoot $f.Games -OutputRoot $f.Output
         (Get-SupportZipEntries $r.PackagePath) | Should -Not -Contain 'metadata/games-outside-games-folder.txt'
         (Get-SupportZipText $r.PackagePath 'MANIFEST.txt') | Should -Match '1 registered game; none have game folders outside the Games folder'
+    }
+    It 'does not say none are outside when a game past the collection limit was never checked' {
+        # Who gets hurt: a support engineer reads "none outside" for a game that was never compared with the Games folder.
+        $f = New-SupportFixture
+        [void](Add-SupportGame $f 'INSIDE1')
+        Write-SupportText (Join-Path $f.Profiles 'OUT1.xml') ('<GameProfile><GamePath>' + (Join-Path $f.Root 'Elsewhere\OUT1\game.exe') + '</GamePath></GameProfile>')
+        $r = New-TpmSupportPackage -ScriptRoot $f.Script -UserProfilesDir $f.Profiles -ApprovedGamesRoot $f.Games -OutputRoot $f.Output -MaximumGameCollections 1
+        $r.Succeeded | Should -BeTrue
+        $manifest = Get-SupportZipText $r.PackagePath 'MANIFEST.txt'
+        $manifest | Should -Match '2 registered games; none of the games that could be checked have game folders outside the Games folder\. 1 could not be checked \(see metadata\\profile-inventory\.json\)\.'
+        $manifest | Should -Not -Match 'none have game folders outside the Games folder'
+    }
+    It 'does not call a game folder inside the Games folder outside it when the folder is a link, and still keeps its registration details' {
+        $f = New-SupportFixture
+        $real = Join-Path $f.Root 'LinkTarget'
+        [void][IO.Directory]::CreateDirectory($real)
+        $link = Join-Path $f.Games 'Linked'
+        New-Item -ItemType Junction -Path $link -Target $real | Out-Null
+        try {
+            Write-SupportText (Join-Path $f.Profiles 'LINK1.xml') ('<GameProfile><GamePath>' + (Join-Path $link 'game.exe') + '</GamePath></GameProfile>')
+            $r = New-TpmSupportPackage -ScriptRoot $f.Script -UserProfilesDir $f.Profiles -ApprovedGamesRoot $f.Games -OutputRoot $f.Output
+            $r.Succeeded | Should -BeTrue
+            $manifest = Get-SupportZipText $r.PackagePath 'MANIFEST.txt'
+            $manifest | Should -Match '1 registered game; none of the games that could be checked have game folders outside the Games folder\. 1 could not be checked'
+            $manifest | Should -Not -Match '1 has a game folder outside the Games folder'
+            $details = Get-SupportZipText $r.PackagePath 'metadata/games-outside-games-folder.txt'
+            $details | Should -Match 'Id: LINK1'
+            $details | Should -Match 'inside the Games folder, but TeknoParrot Manager could not read it safely'
+        } finally {
+            [IO.Directory]::Delete($link)
+        }
     }
 }
 

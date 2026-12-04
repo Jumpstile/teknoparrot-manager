@@ -1,6 +1,6 @@
 # Quick Start
 
-Get TeknoParrot Manager (TPM) running in a few minutes. This page is for v1.0 RC9.5. The latest published release is [v1.0 RC9.5](https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.5). See [all releases](https://github.com/Jumpstile/teknoparrot-manager/releases).
+Get TeknoParrot Manager (TPM) running in a few minutes. This page is for v1.0 RC9.6. The latest published release is [v1.0 RC9.6](https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.6). See [all releases](https://github.com/Jumpstile/teknoparrot-manager/releases).
 
 Test one game after each run.
 
@@ -12,7 +12,7 @@ Test one game after each run.
 
 TPM does not provide game files, firmware, or BIOS (startup files some game systems need). You bring your own.
 
-It plays safe: it makes a backup first, shows a preview first, asks before it changes things, and stops if a check fails.
+It plays safe: it makes a backup first, shows a preview first, asks before it changes things, and stops if a check fails. One exception to know about: a per-game dgVoodoo2 preset replaces that game's `dgVoodoo.conf`, and no copy of the old file is kept after a successful setup, so copy yours first if you changed it.
 
 Registered, launched, and controls-ready are three different things. A game that is registered still needs its controls mapped and tested in TeknoParrot.
 
@@ -111,15 +111,13 @@ Many result screens say `Press D for details`. Press `D` for the full technical 
   1) AutoSync        -- Extract your game ZIPs into your games
                         folder, then register the games.
   2) Register only   -- Register games already in the games folder.
-  3) LaunchBox integration -- Add your registered games to LaunchBox,
-                        fill in details and playlists, link art, keep
-                        LaunchBox in step. Opens the LaunchBox choices
-                        any time, without registering or extracting
-                        anything first.
-  4) Controls        -- Set up your games' controls from your
-                        controller layout, without going through
-                        AutoSync/Register first. Also checks which
-                        games have all their controls.
+  3) LaunchBox integration -- Open the LaunchBox choices any time: add
+                        games, fill in details, link art, keep LaunchBox
+                        in step. Nothing is registered or extracted
+                        first.
+  4) Controls        -- Set up games with your controller layout, check
+                        which games have all their controls, and learn
+                        your buttons.
 
   GAME ENHANCEMENTS (OPTIONAL -- NOT EVERY GAME NEEDS THEM)
   ---------------------------------------------------------
@@ -138,7 +136,7 @@ Many result screens say `Press D for details`. Press `D` for the full technical 
                         Covers TeknoParrot's built-in FFB Blaster (needs a
                         paid membership) and a free third-party plugin.
   10) BepInEx setup -- BepInEx is a modding framework some games use
-                        for extra features and fixes. TPM can install or
+                        for extra features and fixes. TeknoParrot Manager can install or
                         update it after you approve; repair-reset is
                         unavailable. Unsafe folders and failed downloads
                         make no changes.
@@ -157,13 +155,16 @@ Many result screens say `Press D for details`. Press `D` for the full technical 
                         Games on Internal storage (the new default)
                         need no database install and are skipped.
                         A missing game database is made from the
-                        game's own backup. A game that ships none is
-                        left to TeknoParrot to make on first start.
+                        game's own backup. With no backup, a game
+                        whose profile has "Automatically create
+                        Database" set to 1 is left to TeknoParrot to
+                        make on first start. Any other game is left
+                        out and shown as not ready.
                         Administrator is required if PostgreSQL isn't
                         installed yet.
   13) Required game patches -- Find required patches for supported exact
                         game builds using your local Main or
-                        Supplementary ZIP files. TPM validates the
+                        Supplementary ZIP files. TeknoParrot Manager validates the
                         game, backs up, applies, and verifies files.
                         A verified patch is not gameplay proof.
 
@@ -180,10 +181,11 @@ Many result screens say `Press D for details`. Press `D` for the full technical 
 
   APPLICATION
   -----------
-  16) Check for Updates -- Manual check against the latest
-                        GitHub release. Nothing is downloaded or changed
-                        without your explicit confirmation.
-  17) Create Support Package -- Gather safe TPM, TeknoParrot, and game diagnostics
+  16) Check for Updates -- Check the latest GitHub release and install
+                        a newer version by itself. TeknoParrot Manager
+                        backs up its own files first and restarts itself
+                        when done.
+  17) Create Support Package -- Gather safe TeknoParrot Manager, TeknoParrot, and game diagnostics
                         into one ZIP you can send when asking for help.
   18) Exit
 

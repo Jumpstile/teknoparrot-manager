@@ -10,7 +10,7 @@ TeknoParrot Manager is made for beginners and is also useful if you already know
 
 Canonical links: [GitHub repository](https://github.com/Jumpstile/teknoparrot-manager) | [Releases](https://github.com/Jumpstile/teknoparrot-manager/releases) | [Issue tracker](https://github.com/Jumpstile/teknoparrot-manager/issues)
 
-This guide is for v1.0 RC9.5.
+This guide is for v1.0 RC9.6.
 
 
 ## Start here: your first game in about 10 minutes
@@ -21,7 +21,7 @@ Allow about 10 minutes once your downloads are ready.
 
 Installing TeknoParrot, updates, large games, and special controllers take longer.
 
-Latest published release: [v1.0 RC9.5](https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.5).
+This guide is for v1.0 RC9.6. All releases: [TeknoParrot Manager releases](https://github.com/Jumpstile/teknoparrot-manager/releases).
 
 You need:
 
@@ -138,15 +138,15 @@ Each step below says what you will see. Do the steps in order.
 
     You will see: `Looking for TeknoParrot on your drives...`, one `Searching ...` line per drive, then a numbered list. Each row shows the drive letter, the full path and the version.
 
-    Next: type the number of the install you want, **R** to search again, **B** to type or browse for the folder, or **Q** to quit. Nothing is changed until you choose. If nothing is found you see `Type the path of your TeknoParrot folder, the one with TeknoParrotUi.exe in it, or Q to quit (or type B to browse)` after you choose B.
+    Next: type the number of the install you want, **R** to search again, **B** to type or browse for the folder, or **Q** to quit. Nothing is changed until you choose. After you choose B, you see `TeknoParrot folder (or type B to browse)`.
 
-19. Type **Y** only if the detected path is correct. Otherwise type **N**, then type **B** to browse, or type the folder yourself. Type **Q** to quit. Nothing is changed if you quit.
+19. If you chose **B**, you are asked for the folder. Type the folder path, type **B** to browse for it, or type **Q** to quit. Nothing is changed if you quit.
 
     Select the TeknoParrot folder that contains `TeknoParrotUi.exe`.
 
     You will see: the games-folder question, unless you kept your saved settings.
 
-20. At the `Games folder (also called the staging folder)` question, choose the separate [staging folder](START-HERE.md#staging-folder).
+20. At the `Staging folder for game files` question, choose the separate [staging folder](START-HERE.md#staging-folder).
 
     Register only: use the parent folder of your extracted games. AutoSync: use the folder the ZIPs will be extracted into.
 
@@ -265,7 +265,7 @@ The current page does not specify a .NET version or minimum Windows version.
 - [Crosshair Setup](#crosshair-setup)
 - [ReShade Visual Enhancements](#reshade-visual-enhancements)
 - [dgVoodoo2 Legacy Compatibility](#dgvoodoo2-legacy-compatibility)
-- [GPU Compatibility Fixes](#gpu-compatibility-fixes)
+- [GPU fix setup](#gpu-fix-setup)
 - [Force Feedback (FFB) Setup](#force-feedback-ffb-setup)
 - [BepInEx update and setup](#bepinex-update-and-setup)
 - [Required game patches](#required-game-patches)
@@ -315,7 +315,7 @@ A "profile" is a small setup file for one game. TeknoParrot ships one for every 
 
 - **Controller layout** -- choose a layout once (Xbox, PlayStation, Nintendo or arcade stick). TeknoParrot Manager then sets up your games' buttons from that layout. It does not set triggers or analog sticks.
 
-- **AutoSync extraction** -- copies and unpacks game ZIPs from a NAS (a network drive) or a local folder. It leaves a game folder alone when its ZIP did not change. When a changed ZIP replaces a folder, the old folder's extra files (saves, settings, ReShade files) are saved first. If they cannot be saved, the game is skipped.
+- **AutoSync extraction** -- copies and unpacks game ZIPs from a NAS (a network drive) or a local folder. It leaves a game folder alone when its ZIP did not change. The game list does not show a game that already has a folder, even if its ZIP changed. To replace one game from its ZIP, use Restore backup, choice 5 (Rebuild one game from its ZIP). Health Check repair can also replace a folder from a changed ZIP, and it saves the old folder's extra files (saves, settings, ReShade files) first. If they cannot be saved, the game is skipped.
 
 - **Game repair** -- finds broken or empty game paths and points them to the right place again.
 
@@ -345,7 +345,7 @@ A "profile" is a small setup file for one game. TeknoParrot ships one for every 
 
 - **LaunchBox direct integration** -- writes games straight into LaunchBox's own library. It can also fill in game details, group the versions of a game, and keep LaunchBox in step with TeknoParrot.
 
-- **Unattended mode** -- `-Unattended` flag for scheduled runs of the read-only Library Health Check. If AutoSync is run without questions, its Controller Layout step uses your saved layout (see Controls); the flag is not a way to preview AutoSync.
+- **Unattended mode** -- `-Unattended` flag for scheduled runs of the read-only Library Health Check. It does not run AutoSync, so it is not a way to preview AutoSync.
 
 - **Preview / dry-run mode** -- shows the proposed AutoSync/Register changes without applying game/profile file changes. Choosing Apply reruns the operation and rescans before making changes.
 
@@ -534,7 +534,7 @@ What happens at start-up:
 
    Next: type a number to use that install, `R` to search again, `B` to type or browse for the folder, or `Q` to quit. Nothing is changed if you quit.
 
-   If it finds none, you see `No TeknoParrot folder was found (a folder needs TeknoParrotUi.exe in it).` and the same choices. Type `B` and it asks `Type the path of your TeknoParrot folder, the one with TeknoParrotUi.exe in it, or Q to quit (or type B to browse)`. Type the folder, type `B` to browse, or type `Q` to quit.
+   If it finds none, you see `No TeknoParrot folder was found (a folder needs TeknoParrotUi.exe in it).` and the same choices. Type `B` and it asks `TeknoParrot folder (or type B to browse)`. Type the folder, type `B` to browse, or type `Q` to quit.
 
    If you close the browse window without choosing a folder, you see `No folder was chosen. Type the path again, or type B to browse again.` and the question comes back.
 
@@ -668,8 +668,6 @@ A very narrow window truncates the line.
 
 ## Modes
 
-![The TeknoParrot Manager main menu with 18 numbered choices](images/13-tpm-main-menu.png)
-
 ![The Help screen that explains each menu number](images/14-tpm-help.png)
 
 
@@ -698,10 +696,10 @@ Modes 1 and 2 offer a preview/dry-run option first (a practice run that does not
 | 12 | **Postgres setup** | Installs/configures the local PostgreSQL 8.3 database for games set to Existing PostgreSQL (every Golden Tee Live and PGA Tour game, Power Putt Live, Silver Strike Bowling Live, Target Toss Pro, Orange County Choppers Pinball). Games set to Internal storage, the new default, need no install and are skipped. Ends with a short result screen; press D for details |
 | 13 | **Required game patches** | Find, check, back up, install, verify, and undo required fixes for supported exact game builds using your local ZIPs |
 | **Maintenance and Recovery**                                  |                                |                                                                                                                                                                                                               |
-| 14 | **Library health check** | Reports registered/broken/unregistered games plus GPU fix / FFB Blaster / dgVoodoo2 coverage, ReShade and BepInEx counts, and the games that need BepInEx but do not have it. It also names game types it does not know, games TeknoParrot has not released yet, emulators missing from the TeknoParrot folder, and games where you must pick the game file by hand. It changes nothing. Any repair it suggests is a separate choice that you confirm first |
+| 14 | **Library health check** | Reports registered/broken/unregistered games plus GPU fix / FFB Blaster / dgVoodoo2 coverage, ReShade and BepInEx counts, and the games that need BepInEx but do not have it. It also names games TeknoParrot has not released yet, emulators missing from the TeknoParrot folder, and games where you must pick the game file by hand. It changes nothing. Any repair it suggests is a separate choice that you confirm first |
 | 15 | **Restore backup** | Put back a saved copy of TeknoParrot's saved game settings folder (UserProfiles), Postgres, or LaunchBox, or use Reset and Restore. Lists show the newest first. Invalid numbers ask again |
 | **Application**                                               |                                |                                                                                                                                                                                                               |
-| 16 | **Check for Updates** | You can start it yourself, and TeknoParrot Manager also checks once when it starts (you can turn that off). It checks the latest GitHub release. Nothing is downloaded or changed unless you answer Y; if you do, it saves a backup first. A release made of several files is refused with nothing changed |
+| 16 | **Check for Updates** | You can start it yourself, and TeknoParrot Manager also checks once when it starts (you can turn that off). It checks the latest GitHub release. If a newer one exists, TPM saves a backup, installs it by itself (nothing to answer) and starts the new version. A release made of several files is installed whole, with the same backup first |
 | 17 | **Create Support Package** | Gathers safe information about TeknoParrot Manager, TeknoParrot, and your games into one ZIP to send when asking for help |
 | 18 | **Exit** | Quit the script |
 
@@ -791,7 +789,7 @@ More help is in [Start Here: Required patches](START-HERE.md#8-required-game-pat
 
 Press **D** at the last question to see the technical details: patch names, the exact reason, result codes, and the folder with your undo copy.
 
-The result screen says how many games you selected and how many were changed, already set up, skipped or failed (for example `You selected 4 games: 3 changed, 1 skipped.`). It also says where the backup is.
+The result screen says how many games you selected and how many were changed, already set up, skipped or failed (for example `You selected 4 games: 3 changed, 1 skipped.`). When it saved a copy of the original game files, it also names the folder that copy is in.
 
 After a fix, still register the game and set up its controls. Then test it.
 
@@ -927,7 +925,7 @@ Health Check never installs, deploys, or rewrites anything until you pick one of
 
 **Game types, game files and saved files:** the check also looks at the type of each game. The names are under Details (`D`).
 
-- The `Game types` row says `OK`, or `Needs attention` for any of these: a game type that TeknoParrot Manager does not know (it cannot check the files of those games, but they may still run), a game that TeknoParrot lists as development only (`not available yet`, so it cannot be played yet), or a game whose emulator is not in your TeknoParrot folder (each game type has its own emulator folder there).
+- The `Game types` row says `OK`, or `Needs attention` for any of these: a game that TeknoParrot lists as development only (`not available yet`, so it cannot be played yet), or a game whose emulator is not in your TeknoParrot folder. A game type that TeknoParrot Manager has no entry for is checked the same way, by an emulator folder named after the game's platform or after the game type. If neither folder is there, the check asks you to update TeknoParrot.
 - The `Game files` row says `Needs attention` when a game needs you to pick the game file by hand. Its profile names no game file and TeknoParrot has no setup file for it. Set the game file in TeknoParrotUI.
 - The `Saved files` row is a note. It tells you how many arcade games that use the TeknoS11 loader (System 10, System 11, System 12, Sony ZN, Konami 573, Taito G-NET and similar boards) have no saved setup files yet. See [OPTIONAL: Saved game files for TeknoS11 arcade games](#optional-saved-game-files-for-teknos11-arcade-games).
 
@@ -939,9 +937,9 @@ Health Check never installs, deploys, or rewrites anything until you pick one of
 
 - **Checked for startup files:** PCSX2x6 (two firmware files in `TeknoParrot\bios`); Sega Chihiro/CxbxR (four firmware files; TeknoChi games use the same list); RPCS3 (the firmware file `liblv2.sprx`, installed from the firmware package when it is in your archive); Play! (one small `.arcadedef` settings file for each game).
 - **Optional saved files, never reported as missing:** TeknoS11 games. They start without them. TeknoParrot Manager only offers to copy them from your own "[NVRAM] TeknoS11 preinstalled game files" set, and never replaces a file you already have.
-- **Only the emulator folder is checked (no startup file is known):** Dolphin, ElfLdr2, TeknoParrot and most of the other Tekno types, each looked for in its own folder. TeknoMacaw is looked for inside the TeknoParrot folder.
-- **Not checked at all (no folder or file is known yet):** Lindbergh (old, its games moved to ElfLdr2), SegaTools, TeknoDOS and TeknoRender0.
-- A game type that is not in the program's table is reported as unknown.
+- **Only the emulator folder is checked (no startup file is known):** Dolphin, ElfLdr2, TeknoParrot and most of the other Tekno types, including TeknoDOS and TeknoRender0. TeknoMacaw is looked for inside the TeknoParrot folder. If you have Appoooh or Robo Wres 2001 profiles (type `TeknosArcade`) but no `TeknoAppoooh` folder, the check asks you to update TeknoParrot.
+- **Not checked at all (no folder or file is known yet):** Lindbergh (old, its games moved to ElfLdr2) and SegaTools.
+- **A game type that is not in the program's table:** it is checked by its emulator folder only (the folder named after the game's platform, or after the game type). No startup file is checked for it. TeknoParrot Manager can also learn about new game types without a new version; see `docs\GAME-RULES-UPDATE.md`.
 
 Chihiro `backup_ram.bin` is not a required file. The emulator makes it by itself when it is missing, so TeknoParrot Manager does not check for it or report it. The four Chihiro firmware files stay as listed above.
 
@@ -1006,18 +1004,19 @@ You can mix Browse and Search to build a queue before pressing D. Games already 
 
 AutoSync is careful about what counts as already extracted. It only hides a game when a matching folder exists and is not empty.
 
-It never deletes or renames folders, and never moves one, when it decides what counts as already extracted. The one change to a game folder is described under "When a game folder already exists" below: when a game's ZIP changed, the old folder is replaced, and its extra or different files are copied to a backup first. An empty matching folder counts as an unfinished extraction, so you can try again.
+It never deletes or renames folders, and never moves one, when it decides what counts as already extracted. The one change to a game folder is described under "When a game folder already exists" below: a game folder is replaced only from a changed ZIP, and its extra or different files are copied to a backup first. An empty matching folder counts as an unfinished extraction, so you can try again.
 
 If AutoSync extracts nothing new (for example, all your games were already extracted), it ends the registration part with one short note: `Nothing new was extracted, so registration was skipped. To register games already extracted, choose Register only.` This is only a note. It is not under ACTION REQUIRED and does not send you to a saved list.
 
 If nothing was extracted because ZIP files could not be unpacked, AutoSync says so instead: `No game was unpacked, so nothing was registered. 2 ZIP files could not be unpacked.` followed by `Next: open View Log to see why, then run AutoSync again.`
 
-If a game could not be registered, the result screen counts it ("1 game could not be registered: ..."), says to close TeknoParrotUI and run Register Games again, and lists the game under GAMES THAT COULD NOT BE REGISTERED in the saved ACTION REQUIRED file. The log's "Completed" line ends with `Failed=<number>`.
+If a game could not be registered, the result screen counts it ("1 game could not be registered: ..."), says to close TeknoParrotUI and choose Register only again, and lists the game under GAMES THAT COULD NOT BE REGISTERED in the saved ACTION REQUIRED file. The log's "Completed" line ends with `Failed=<number>`.
 
 **When a game folder already exists:**
 
-- If the ZIP did not change, AutoSync leaves the folder alone. Your saves and settings stay.
-- If a changed ZIP replaces a folder, every file in the old folder that is extra or different from the ZIP (saves, settings, ReShade files) is copied first to `Backups\AutoSyncReplaced` inside the `TeknoParrotManager` folder in your TeknoParrot folder.
+- AutoSync leaves a folder alone when its ZIP did not change. Your saves and settings stay.
+- The normal game list does not show a game that already has a folder, even if its ZIP changed on your NAS. To replace one game from its ZIP, open Restore backup in the main menu and choose 5 (Rebuild one game from its ZIP). The old folder is kept.
+- Health Check repair, or a game named in an `onlySync` list in the overrides file, can still replace a folder from a changed ZIP. When that happens, every file in the old folder that is extra or different from the ZIP (saves, settings, ReShade files) is copied first to `Backups\AutoSyncReplaced` inside the `TeknoParrotManager` folder in your TeknoParrot folder.
 - If those files cannot be saved, or no Backups folder is set up, AutoSync changes nothing for that game. The old folder stays as it is, and the screen says the game was not updated.
 
 ### More detail: Game Selection
@@ -1093,7 +1092,7 @@ After new games are registered, you are asked once which country they should sta
 
 ### Every TeknoParrot game
 
-TeknoParrot Manager is checked against every game profile in TeknoParrot 1.0.0.2343 (2,594 profiles), and against the Eggman game list and guide. [docs/GAME-SUPPORT.md](GAME-SUPPORT.md) lists every game and what TPM does for it. These cases work with no extra steps:
+TeknoParrot Manager is checked against every game profile in TeknoParrot 1.0.0.2349 (2,599 profiles), and against the Eggman game list and guide. [docs/GAME-SUPPORT.md](GAME-SUPPORT.md) lists every game and what TPM does for it. These cases work with no extra steps:
 
 - **Two versions of a game.** Each version is registered. If TeknoParrot has only one profile for both, the second one is reported as a duplicate. It is never dropped without a message.
 - **A Lindbergh game.** TeknoParrot has retired its Lindbergh profile and replaced it with a newer ElfLdr2 profile. The Eggman list names both, and both are registered. If the ElfLdr2 profile needs a game file that is not in the folder, it is left out and the log says why.
@@ -1192,7 +1191,7 @@ If you use the Eggman DAT ZIP, TeknoParrot Manager asks `Check for a newer Eggma
 
 - Eggman recognition data is separate from TeknoParrotUI's `ParrotData.xml` and DAT/XML setting, and separate from both game ZIP contents and the local staging/install folder.
 
-- The DAT file says which format it uses (`TPUISchemaVersion`). This version of TeknoParrot Manager knows version 1. If a DAT says another version, TeknoParrot Manager tells you in plain words, still reads it the same way, and notes it in the log; some games may then not match. A DAT with no version is read as before. The `romzip` and `romnest` lines (the files inside a MAME-style game's ZIP) are not used: TeknoParrot Manager does not check what is inside your game files.
+- The DAT file says which format it uses (`TPUISchemaVersion`). TeknoParrot Manager reads versions 0 and 1 and files with no version. It tells you and does not use the file if the version is unknown. The `romzip` and `romnest` lines (the files inside a MAME-style game's ZIP) are not used: TeknoParrot Manager does not check what is inside your game files.
 
 - On the normal first-run download path TeknoParrot Manager stores the ZIP under `%LOCALAPPDATA%\TeknoParrotManager\Eggman` without asking where to save it.
 
@@ -1216,21 +1215,19 @@ If you use the Eggman DAT ZIP, TeknoParrot Manager asks `Check for a newer Eggma
 
 ## Controls
 
-![The Controls menu: set up games with your controller layout, choose a layout, check your games, and learn your arcade buttons](images/19-tpm-propagate-controls.png)
-
 Controls are the buttons, sticks and wheels you set up for a game.
 
 Menu 4 (**Controls**) says: "This sets up your games with your controller layout and checks which games have all their controls." It never registers or unpacks games, so you do not need to run AutoSync or Register first. Use it any time your library is already registered. The prompt is `Choose 1, 2, 3, 4 or 5`. Pressing Enter picks 3, the check, which changes nothing.
 
-AutoSync and Register end with a **Controller Layout** step. It sets up your games with the layout you chose here (choice 2). In a Preview run it only shows what would change. AutoSync sets controls only after you have saved a layout. If AutoSync is run without questions (unattended), it applies your saved layout to every registered game after it makes a saved copy of your game settings, and if no layout is saved it skips controls and sets nothing. The `-Unattended` flag on its own still runs only the read-only Library Health Check.
+AutoSync and Register end with a **Controller Layout** step. It sets up your games with the layout you chose here (choice 2). In a Preview run it only shows what would change. AutoSync sets controls only after you have saved a layout. The `-Unattended` flag runs only the read-only Library Health Check, so it never sets a layout.
 
 The choices are:
 
 - **1 = set up games with my controller layout.** The first time, you choose a layout once: Xbox, PlayStation, Nintendo or arcade stick. You can change any single button, and Test and Service start empty so a stick click cannot open a test menu. Volume Up and Volume Down use the left and right stick clicks (L3 and R3). After that, pick one game, all your games at once (you see a preview and approve once; this is the default, so just press Enter), or game by game (you confirm each game).
 - **2 = choose or change my controller layout.** Your choice is saved in TeknoParrot Manager's own settings folder. If you have not saved a layout yet and TPM finds one kind of controller (a standard gamepad or an arcade encoder), it selects that layout for you and says so. Press Enter to use it, or pick another number. The answer is always yours.
-- **3 = check which games have all their controls.** It reads every registered game and sorts it into: every control set up, some set up, none set up, or "TPM cannot tell". It changes nothing. Details name the games and the controls still missing. The same counts show as a Controls line in the Library health check (menu 14).
+- **3 = check which games have all their controls.** It reads every registered game and sorts it into: every control set up, some set up, none set up, or "TeknoParrot Manager cannot tell". It changes nothing. Details name the games and the controls still missing. The same counts show as a Controls line in the Library health check (menu 14).
 - **4 = my controls.** Learn your arcade buttons, show or print a control guide, and tell TPM a game worked. See [My controls](#my-controls-controls-choice-4).
-- **5 = change one control by hand.** Pick any game and any control or button and set it yourself. See [Change a control by hand](#change-a-control-by-hand-controls-choice-5).
+- **5 = change one control by hand.** Pick any game and a control that uses a button, and set it yourself. Triggers and sticks are not changed here. See [Change a control by hand](#change-a-control-by-hand-controls-choice-5).
 
 After setting up games, launch ONE game and test it before you trust the rest. `Registration run finished.` means the run ended, not that every game's controls work.
 
@@ -1252,7 +1249,7 @@ If anything goes wrong, restore from the backup made at the start of the run.
 
 ## Device Survey
 
-In **My controls**, choice 1 (**Tell TPM which controls I have**) asks which controls you have: gamepad, arcade stick, trackball, spinner, wheel, lightgun, keyboard. You answer Y or N for each.
+In **My controls**, choice 1 (**Tell TeknoParrot Manager which controls I have**) asks which controls you have: gamepad, arcade stick, trackball, spinner, wheel, lightgun, keyboard. You answer Y or N for each.
 
 TPM uses your answers in your control guides and your cabinet summary. It changes no game file. If a controller is connected, it looks for it first. When it finds a gamepad that Windows sees as a standard (XInput) controller, it asks one question (`Use this controller for all games?`) instead of seven. A match that is only a guess from a device name is shown as "may be connected" and never answers for you.
 
@@ -1260,7 +1257,7 @@ Your answers are saved in TeknoParrot Manager's own settings folder (`State\Cont
 
 ### Change a control by hand (Controls, choice 5)
 
-Choose **5** in the Controls menu to set one control of one game yourself. It works for any game and any control. Pick the game, pick the control from the list (each line shows what it is set to now), then choose what to do:
+Choose **5** in the Controls menu to set one control of one game yourself. It works for any game and any control that uses a button. Pick the game, pick the control from the list (each line shows what it is set to now), then choose what to do:
 
 - **X** picks a pad button from a list. **C** clears the pad button. **K** lets you press the key your keyboard or arcade encoder sends for a coin, start, direction or numbered button, and TPM remembers it for your control guides.
 - **B** or **Esc** goes back and changes nothing. Before TPM writes to a game it makes a saved copy of your game settings, and afterwards it reads the file back to check it.
@@ -1270,13 +1267,13 @@ Choose **5** in the Controls menu to set one control of one game yourself. It wo
 
 ### My controls (Controls, choice 4)
 
-Choose **4** in the Controls menu to open **My controls**. Its choices are 1 = Tell TPM which controls I have, 2 = Learn my arcade buttons, 3 = Show or print the controls of one game, 4 = Tell TPM how a game played, 5 = Show or print my cabinet controls, 6 = Undo my last save (only when a saved copy exists), B = Back. Nothing here changes a TeknoParrot game file, except Learn my trackball, and only after you say Y.
+Choose **4** in the Controls menu to open **My controls**. Its choices are 1 = Tell TeknoParrot Manager which controls I have, 2 = Learn my arcade buttons, 3 = Show or print the controls of one game, 4 = Tell TeknoParrot Manager how a game played, 5 = Show or print my cabinet controls, 6 = Undo my last save (only when a saved copy exists), B = Back. Nothing here changes a TeknoParrot game file, except Learn my trackball, and only after you say Y.
 
 - **Learn my arcade buttons.** You say how many players and buttons your cabinet has. First TeknoParrot Manager waits 2 seconds with your hands off the cabinet. If a key shows up on its own, a button may be stuck, and it tells you. If you saved keys before, it asks once whether to keep them (Y). If you keep them, it asks only for the controls that have no saved key. Answer N to press every control again, for example after you changed your encoder. If LEDBlinky is installed, it then offers the keys its own key list names (one Y/N). It can also offer the standard arcade keys that MAME and Ultimarc I-PAC boards both use (for example Left Ctrl for button 1). It uses them only after you say yes and press two buttons that really send those keys. Then it asks you to press each control ("Press Player 1 Start") and remembers the key it sends. Esc skips a control your cabinet does not have. A key already given to another control is refused. If a press also sends another key, or a button is still down after 3 seconds, it tells you and keeps the first key. At the end one question, `Save this?`, keeps the answers. Keys you saved before for these controls are replaced, and a copy of the old file is kept. A control you skip loses its old saved key when you save. TPM also notes which arcade encoders it can see right now (see "Is it the same controller?" below). Other encoder brands' own setup files are not read: no maker writes down which pin is which button. Pressing the buttons works for any encoder.
 - **Learn my trackball.** After you learn your arcade buttons, TPM can learn a trackball too. You roll it left and right, then up and down, and TPM watches the pointer move. Then it lists the mice and trackballs Windows reports and asks which one is yours. If it cannot read that list, or you pick none, it writes nothing. For games whose own file has a single trackball control, TPM shows "these games will get your trackball" and waits for Y. Only after Y does it save a copy of your game settings, put your trackball in that one control, and read the file back to check it. Then it offers Undo. A trackball a game already has is kept unless you say to replace it. Games with a different trackball layout are left alone and listed so you can set them up by hand in TeknoParrotUI. TPM never changes a game's own files, only your TeknoParrot settings for the game. This has not been verified with a real trackball.
 - **Is it the same controller?** My controls and the Device Survey say, in one line, whether TPM sees the same arcade encoders as when you taught it your keys, whether one was added or removed, or whether it could not check. It is only a hint. It never changes a saved key or a saved answer, and it never marks a game Verified. If you changed your encoder, learn your buttons again. Details: TPM can only tell the encoders from makers it recognizes (today Ultimarc, such as the I-PAC). For each one it keeps a private one-way code (a salted hash) in `State\Controls`, made from the maker and model numbers on this PC. The numbers, serial numbers and device paths are never saved, logged, printed in a guide, or put in a report, and the code is never shown as a device name or leaves your PC. Two identical encoders are told apart by how many of them Windows lists. Moving an encoder to another USB port does not count as a change. Swapping one encoder for an identical one cannot be noticed. If Windows gives TPM no data, or TPM does not recognize your encoder, it says it could not check.
 - **Show or print the controls of one game.** Lists each control the game has, what it does, the key TPM suggests, and whether the game has it set up. TPM suggests your key only for the standard controls: coin, start, numbered buttons, and directions the game plainly calls directions. For anything else, such as a game's "Menu Up" or "Volume Down" slot, it says "I'm not sure". If your own LEDBlinky file gives a control a color, the page also shows it in a Light column (TPM does not change any lights). One question saves the list as a page in `Reports\Control Guides` and opens it so you can print it.
-- **Tell TPM how a game played.** `W` means you played it and every control you tried reacted correctly. TeknoParrot Manager keeps that, with the date and the game's revision, and calls the game's controls **Verified** until its controls or its settings change. Starting a game, registering it, or seeing a controller never makes a game Verified. A wheel, gun or other analog game is not Verified until you say its calibration is done (or not needed). You can also record that a first-run Test or Service menu step is still to do. `N` makes TeknoParrot Manager forget that a game worked.
+- **Tell TeknoParrot Manager how a game played.** `W` means you played it and every control you tried reacted correctly. TeknoParrot Manager keeps that, with the date and the game's revision, and calls the game's controls **Verified** until its controls or its settings change. Starting a game, registering it, or seeing a controller never makes a game Verified. A wheel, gun or other analog game is not Verified until you say its calibration is done (or not needed). You can also record that a first-run Test or Service menu step is still to do. `N` makes TeknoParrot Manager forget that a game worked.
 - **Show or print my cabinet controls.** The same page for the cabinet itself: each control and the key it sends.
 - **Does my cabinet fit the game?** The page for one game now starts with a few plain lines that compare the game with what you told TPM. It says if your cabinet has enough players and buttons ("Your cabinet has no button 3" is shown on that row), and which device the game needs (trackball, spinner, wheel and pedals, light gun) that you said you do not have. If you have no wheel but have an Xbox controller, or no light gun but have a trackball or an Xbox controller, it says that can stand in. If you never told TPM, it says it does not know instead of guessing. This only compares: it sets up nothing and changes no game file. The same lines go to the log.
 - **Exit, Pause and Menu.** When learning buttons, TPM first asks, one by one, if your cabinet has an Exit, a Pause or a Menu (admin) button. The answer is N unless you say Y. For these three, Esc counts as a key, because many cabinets use Esc for Exit. They show on your cabinet page.
@@ -1334,7 +1331,7 @@ It does not change the game's own data.
 It is optional. Not every game needs it.
 
 TeknoParrot Manager does not remove ReShade files that it did not install, or files that were changed.
-Review those through the advanced troubleshooting path (see More detail at the end of this section).
+Review those yourself in the game's folder, or choose **A** where ReShade setup offers it to replace them (a saved copy is made first). See More detail at the end of this section.
 
 ### Set up ReShade step by step
 
@@ -1429,7 +1426,7 @@ Its short text is "Visual filters: sharper image, CRT-style scanlines, borders."
 
     Next: read the topic "After you choose: the result screen" below.
 
-At the first menu, `B` opens your bezel folder; it does not cancel. After you choose `S`, choose `B` at the look list or at the question about which games to change to stop. You see `ReShade setup canceled. No files were changed.` At the one-by-one question, `B` goes back one step instead.
+At the first menu, `B` opens your bezel folder; it does not cancel. After you choose `S`, choose `B` at the look list, or at the `Apply {FriendlyName} to {M games}?` question, to stop. You see `ReShade setup canceled. No game files were changed.` If setup downloaded a newer ReShade first (you chose `Y` or pressed Enter at `ReShade update available`), you see `ReShade setup canceled. Your games were not changed. The newer ReShade stays saved in TeknoParrot Manager's own folder.` instead. The question `Which games should get ReShade?` takes only `A` or `L`. At the one-by-one question, `B` goes back one step instead.
 To skip ReShade at the look list, choose `N`. You see `ReShade setup skipped. No ReShade files were installed or changed.`
 
 ### Choose a look
@@ -1514,7 +1511,7 @@ At the prompt `Choice` you can use these keys. Type the key and press Enter.
 | `B` | Goes back and cancels. Nothing is changed. |
 | `D` | Shows more facts about the list and about every look. |
 
-If you type something else, you see `Invalid choice. Use 1-{N}, U, N, R, B, or D.`
+If you type something else, you see `Invalid choice. Use 1-{N}, U, S, N, R, B, D, or L.`
 
 The preview window is a picture that shows roughly what a look will do.
 It is a guess made from one sample picture. It is not the game running.
@@ -1522,7 +1519,7 @@ Pick a look in the window or in the list. Both stay in step.
 The real result in your game may look a little different.
 
 Nothing is written to your games when you pick a look.
-Files change only after you press `U` and confirm.
+Files change only after you press `U` (or `S`) and confirm.
 
 ### After you choose: the result screen
 
@@ -1854,7 +1851,7 @@ This part is for advanced users.
 You do not need it to use ReShade.
 
 **Removing and unowned files:** TeknoParrot Manager does not automatically remove unowned or changed ReShade hooks.
-Review those files through the advanced troubleshooting path.
+Review those files yourself in the game's folder. To replace them with TeknoParrot Manager's ReShade, choose **A** where a ReShade result offers it. A copy of the old files is saved first, and **ReShade > Undo ReShade changes** puts them back.
 
 **Beginner visual profiles:** ReShade setup opens an optional non-modal comparison gallery with a profile drop-down and the existing view controls.
 The terminal numbered chooser remains available.
@@ -2008,7 +2005,7 @@ MAMEPostProc (ColorMAME) was dropped for three reasons.
 Its saved file has no license notice or copyright line, its port repository has no license file, and it adds a refresh-roll flicker bar.
 scanlines-abs was dropped because no look needs it (CRT-Pi already gives the cheapest scanlines).
 
-**How the preview and `U` work:** `U` in the terminal is the only path toward deployment.
+**How the preview and `U` work:** `U` (or `S`, for your own preset) in the terminal is the only path toward deployment.
 `B` cancels without changes, `D` shows descriptions, and `R` reopens the optional gallery without taking terminal input away from the user.
 The gallery uses a safe deterministic comparison based on the bundled `PreviewAssets\ReShadePreviews\TPM-preview-landscape.png` reference image.
 It does not run the game or execute ReShade shaders.
@@ -2019,7 +2016,7 @@ TeknoParrot Manager validates the image before use and records its identity, ver
 The slider moves that boundary from 0 (all processed) to 100 (all baseline). The actual in-game result may vary.
 
 Choosing a profile in either input does not write files.
-Deployment remains behind terminal `U` and the existing explicit confirmation.
+Deployment remains behind terminal `U` (or `S`) and the existing explicit confirmation.
 After the chooser returns, the preview closes automatically.
 If rendering or display is unavailable, terminal selection remains available.
 
@@ -2081,7 +2078,7 @@ Earlier TeknoParrot Manager-managed files are retained when changing profiles; T
 **How removal checks files:** the `R` choice sits in the ReShade tools prompt of mode 6.
 TeknoParrot Manager scans registered games and shows only games with removable or reviewable ReShade findings in the existing filtered chooser.
 The preview lists verified TeknoParrot Manager-owned files that can be removed and protected files that will be kept.
-The counts are shown first, for example `verified TPM-owned files: {n}`.
+The counts are shown first, for example `verified TeknoParrot Manager-owned files: {n}`.
 
 TeknoParrot Manager removes only files whose ownership manifest says they are TeknoParrot Manager-managed, whose paths resolve inside the current ReShade target folder, and whose live SHA-256 still matches the recorded value.
 Immediately before each backup and deletion, it re-reads the profile metadata, re-resolves the target, and rechecks each destination as an existing canonical non-reparse leaf inside that target.
@@ -2146,8 +2143,8 @@ dgVoodoo2 is a free helper. It translates those old graphics calls into DirectX 
 
 ### Running dgVoodoo2 setup (automatic, recommended)
 
-1. At the main menu, choose dgVoodoo2 setup. You will see: a list of the games that need it, with auto-detected games first. Next: pick the games.
-2. If asked where the dgVoodoo2 files come from, press `D`. You will see: TeknoParrot Manager downloading the latest release from the official GitHub page. Next: wait for it to finish.
+1. At the main menu, choose dgVoodoo2 setup. If TeknoParrot Manager has no dgVoodoo2 files yet, it asks where they come from first. Press `D`. You will see: TeknoParrot Manager downloading the latest release from the official GitHub page. Next: wait for it to finish.
+2. You will see: `Auto-detected {N} game(s) using legacy APIs:` and the names of those games. Next: pick the games.
 3. Install to all the listed games at once, or pick them one by one.
 4. Read the result screen. Next: follow its advice, then start the game once to check it.
 
@@ -2210,7 +2207,7 @@ The wizard scans every registered game exe for legacy API imports and shows auto
 
 ---
 
-## GPU Compatibility Fixes
+## GPU fix setup
 
 A GPU fix changes some settings so a game runs better on your graphics card (AMD, NVIDIA, or Intel).
 
@@ -2224,12 +2221,12 @@ If GPU setup skips missing or unavailable saved paths, its result offers `[H] Op
 
 1. At the main menu, choose `8) GPU fix setup`. You will see: TeknoParrot Manager detects AMD, NVIDIA, or Intel.
 2. If it cannot identify your graphics card maker, enter one of those names, or press Enter to cancel.
-3. Wait while it makes and checks a saved copy (backup) of the registered game setup files (profiles). It does this before it changes any compatibility field.
+3. Wait while it works. Before it changes any compatibility field, it makes and checks a saved copy (backup) of the registered game setup files (profiles). If no game needs a change, it makes no copy.
 4. Read the result. Each result belongs to the exact game setup file that was processed. A count does not stand in for a game name.
 
-The result also has a count line such as `You selected 4 games: 3 changed, 1 skipped.` It says how many games were changed, already set up, skipped or failed, and where the backup is.
+The result also has a count line such as `You selected 4 games: 3 changed, 1 skipped.` It says how many games were changed, already set up, skipped or failed. When it made a backup of your game settings, it also names the folder.
 
-The GPU fix offered at the end of first-time setup (`Apply now?`) shows this same result: how many games you selected, changed, skipped and failed. A game on a drive that is not connected is called skipped, not failed. The drive letter is named, and the result points to `14) Library Health Check` to repair the game paths.
+The GPU fix offered at the end of first-time setup (`Apply now?`) shows this same result when some games were skipped or failed: how many games you selected, changed, skipped and failed. If it finishes cleanly, it shows one short summary line and no counts. A game on a drive that is not connected is called skipped, not failed. The drive letter is named, and the result points to `14) Library Health Check` to repair the game paths.
 
 If a saved game drive is disconnected or a game file (executable) is missing, reconnect it. Or use `14) Library Health Check` to repair the saved path. Then try again.
 
@@ -2326,7 +2323,7 @@ TeknoParrot Manager never removes an existing BepInEx installation (see "Rollbac
 1. At the main menu, choose `10) BepInEx setup`. You will see: TeknoParrot Manager checks the registered game folders and each game's type (x64 or x86, the game executable architecture).
 2. Read the list of games that need an install or an update.
 3. Choose `Y` to install or update, `B` to go back, or `N` to cancel. Next: nothing changes until you approve the listed operation.
-4. Read the result. It says how many games you selected and how many were changed, already set up, skipped or failed (for example `You selected 4 games: 3 changed, 1 skipped.`), and where the backup is.
+4. Read the result. It says how many games you selected and how many were changed, already set up, skipped or failed (for example `You selected 4 games: 3 changed, 1 skipped.`). If an update failed and its backup was kept, it also says where that backup is.
 
 You first see your list: games with no BepInEx are new installs, games that already have it are updates, each with the reason it is on the list. Picking a game only puts it on the list, and the numbers do not change. The prompt is `[Y] Install/update  [E] Edit the list (remove games)  [B] Back  [N] Cancel`. Nothing is installed until you choose `Y`. There is no repair-reset choice. After a successful or no-change run, the screen waits for one Enter before it goes back.
 
@@ -2492,8 +2489,8 @@ If PostgreSQL setup stops, you see `PostgreSQL setup did not complete successful
 
 If the PostgreSQL install itself fails, the screen tells you what is true:
 
-- If the Windows installer already ran: `PostgreSQL did not finish installing. Parts of it may now be on this PC. Your games and game settings were not changed.` Then: `Next: open View Log, then choose PostgreSQL setup again. If setup then lists PostgreSQL items it found, read the warning on that screen before you delete anything.`
-- If it stopped before the installer ran: `PostgreSQL was not installed. Nothing was changed.`
+- If the Windows installer already ran: `PostgreSQL did not finish installing. Parts of it may now be on this PC. Your games and game settings were not changed.` Then: `Next: open View Log, then choose 12) Postgres setup again. If setup then lists PostgreSQL items it found, read the warning on that screen before you delete anything.`
+- If it stopped before the installer ran: `PostgreSQL was not installed. Nothing was changed.` Then: `Next: read the message above, fix that, then choose 12) Postgres setup again.`
 
 If setup then shows `These PostgreSQL items are already on this PC.` and a list, it did not remove or change any of them. The list uses plain words. The registry paths, account IDs and service names are in the log, not on the screen. The screen warns: `Do not delete anything on this list unless you are sure what it is.` A PostgreSQL folder can hold game databases and saved scores. Deleting it erases them for good. Copy the folder to a safe place first. If you are not sure, ask someone who knows computers before you delete or uninstall anything.
 
@@ -2561,32 +2558,35 @@ Next: choose `[R]` after you fix the cause. Choose `[I]` only if you accept that
 
 ## Check for Updates
 
-Menu 16 checks GitHub for the latest TeknoParrot Manager release and compares it with the version you are running. If a newer one exists, it can install it for you.
+Menu 16 checks GitHub for the latest TeknoParrot Manager release and compares it with the version you are running. If a newer one exists, TPM installs it by itself. You are not asked anything.
 
-Nothing is downloaded or changed unless you say Y. Before anything is installed, the download is checked against the SHA-256 value GitHub lists for it, and the ZIP is opened and inspected first. If a check fails, nothing is installed.
+Before anything is installed, the download is checked against the SHA-256 value GitHub lists for it, and the ZIP is opened and inspected first. If a check fails, nothing is installed.
 
 ### What you will see
 
-- If you are already current, it says so and returns you to the menu.
-- If a newer version exists, it explains what updating will do. Then it asks a single Y/N question.
-- After a successful update, the script exits so you can restart it cleanly. It never keeps running the old code in the same session.
-- If anything fails partway, the exact error is shown. You are told whether a backup was created. The script returns safely to the main menu without exiting.
+- If you are already current, it says `You have the newest version` and waits for you to press Enter before it returns to the menu.
+- If a newer version exists, you see `Updating TeknoParrot Manager to` and the new version, a progress bar, and then `TeknoParrot Manager updated to` and the new version with `Restarting.` The new version starts in the same window. You do not start it yourself.
+- If GitHub cannot be reached, it says `TeknoParrot Manager could not check for updates right now. Your current version is unchanged.`
+- If the update fails partway, it says `TeknoParrot Manager could not update this time. Your current version is unchanged.` Every file is put back the way it was, and you return to the menu.
+- If TPM's own folder is read-only (for example under Program Files), it says `TeknoParrot Manager cannot update itself here because its folder is read-only. Move it to a folder you can write to.` Nothing is downloaded.
+- If another TPM window is already updating, it says `Another TeknoParrot Manager window is updating right now. Try again in a minute.`
+- If TPM cannot prove that every file was put back, it stops with an error message and shows where your backup is. Copy the files from the newest folder in `UpdateBackups` back over the program folder, then start TPM again.
 
 ### Installing the update
 
-RC8.1 is the first version that can update itself in place. When you say Y, it does four things:
+RC8.1 is the first version that can update itself in place. TPM does five things:
 
 1. It downloads the update and checks that it is the real file.
 2. It looks inside it.
 3. It makes a backup of every file it replaces, in the `UpdateBackups` folder.
 4. It installs the files and checks them.
-
-Then you start TeknoParrot Manager again yourself. It does not restart on its own.
+5. It starts the new version in the same window.
 
 - It replaces the program files that are different in the new release. Files that are the same are left alone. New files are added.
 - It never deletes anything. Your own files, `UserProfiles` and your backups are not touched. Older program files that the new release no longer has stay where they are.
 - If any file cannot be replaced, every file is put back and nothing changes.
 - If the drive is too full, it says `There is not enough free space for the update` and installs nothing. Free some space and try again.
+- If the new version installs but will not start, your old files are in the `UpdateBackups` folder. Copy them back over the program folder (same folder names).
 
 **Using a build before RC8.1 (for example RC8 or RC7)?** Those builds cannot update in place. Install the newest release by hand once: download its ZIP from [GitHub Releases](https://github.com/Jumpstile/teknoparrot-manager/releases), then extract all of its files over your TeknoParrot Manager folder. After that, menu 16 does the updating.
 
@@ -2594,15 +2594,9 @@ The separate tool `tools\Invoke-TpmAutoUpdate.ps1 -Apply` still refuses a releas
 
 ### Automatic check at startup
 
-![The Update Available screen (an example with a made-up newer version): the steps, then Y, N and V; Y starts the update right away](images/27-tpm-update-available.png)
+The script also quietly checks for updates once, right when it launches, before it asks whether to use your saved settings. If you are current, or GitHub cannot be reached, nothing is shown.
 
-The script also quietly checks for updates once, right when it launches, before it asks whether to use your saved settings. If you are current, nothing is shown.
-
-If a newer version exists, you will see an `Update Available` screen with the current and latest version, a brief release summary and the `Updating will:` list of steps. Under the list are the choices:
-
-- **Y = Update now.** The update starts right away; there is no second question. It is the same backup-first process as mode 16.
-- **N = Remind me later.** You continue to the menu and are asked again next time.
-- **V = View release notes.** You read the full release notes, then choose again.
+If a newer version exists, TPM installs it by itself, the same way as menu 16, and starts the new version in the same window. You are not asked anything. You see `Updating TeknoParrot Manager to` and the new version, a progress bar, and then `TeknoParrot Manager updated to` and the new version. If the update does not work, you see `TeknoParrot Manager could not update this time. Your current version is unchanged.` and TPM starts as usual. If TPM's folder is read-only, or another TPM window is already updating, TPM skips the update without a message and starts as usual. It also skips the update when TPM was opened from inside a ZIP, because that is only a temporary copy.
 
 To skip the check at launch, set `CheckForUpdatesOnStartup` to `false` in `TeknoParrot-Manager.config.json`. The default is `true`.
 
@@ -2643,7 +2637,7 @@ Optional: add games to LaunchBox.
 [A] Add missing games (backed up).
 [G] Fill in game details and make playlists (backed up).
 [V] Group regions and versions of a game into one (backed up).
-[S] Keep LaunchBox in step with TeknoParrot: removed, moved, renamed games (backed up).
+[S] Keep LaunchBox in step with TeknoParrot: moved and renamed games (backed up).
 [L] Link games for art and details (backed up).
 [C] Fill in players and controllers for Big Box (backed up).
 [F] Import file only. No changes.
@@ -2660,11 +2654,11 @@ What each choice does:
 
 - `P` reads your LaunchBox files and asks which platform to plan for. It prints what a write would do ("A write would add N game entries and change M file(s)"). It changes nothing in LaunchBox, then returns to this menu.
 - `A` writes directly into LaunchBox's own `Data\` files.
-- `G` fills in game details and makes playlists (backed up). It fills in the release year and developer where LaunchBox has nothing yet, using LaunchBox's own game list when it is sure of the game. It makes playlists for each arcade hardware family, plus "Light gun games" and "Driving games". LaunchBox shows these playlists under TeknoParrot. A playlist you already have with the same name, including one an older version made, is left as it is and no second one is made. A game that cannot start yet (game file missing, firmware missing, or BepInEx needed) gets a "Needs setup" note that says what to do, and goes into a "Needs setup" playlist; the note goes away by itself once the problem is fixed. Your own playlists, details and notes are never touched. Restore puts everything back.
+- `G` fills in game details and makes playlists (backed up). It fills in the release year and developer where LaunchBox has nothing yet, using LaunchBox's own game list when it is sure of the game. It makes playlists for each arcade hardware family, plus "Light gun games" and "Driving games". LaunchBox shows these playlists under TeknoParrot. A playlist you already have with the same name, including one an older version made, is left as it is and no second one is made. A game that cannot start yet (game file missing, firmware missing, or BepInEx needed) gets a "Needs setup" note that says what to do, and goes into a "Needs setup" playlist; the note goes away by itself once the problem is fixed. Your own playlists, details and notes are never touched. Restore puts the saved files back and checks them. If it leaves a file in place, or cannot put one back or check it, the result says `PARTIAL`.
 - `V` groups regions and versions of one game into one LaunchBox game with a version picker (backed up). Two entries are grouped only when they are certainly the same game (the same ID in LaunchBox's game list). The default version follows the region you chose in Region setup. Restore puts the separate games back.
-- `S` keeps LaunchBox in step with your TeknoParrot games (backed up). It only looks at games TPM added. It removes games you removed from TeknoParrot, fixes moved paths, and cleans up old TPM names. A game whose file is missing, for example on an unplugged drive, is never removed. Names you typed and games with a Games Database ID are never renamed. If most games would be removed at once, none are removed. Restore undoes it.
+- `S` keeps LaunchBox in step with your TeknoParrot games (backed up). It fixes moved paths and cleans up old TPM names. It leaves entries without a TeknoParrot profile in LaunchBox; open Details to see which ones. Use LaunchBox to remove an entry yourself. Names you typed and games with a Games Database ID are never renamed. If most games in a platform file have no profile, that file is left alone. Restore undoes the changes.
 - `L` links games for art and details (backed up). It uses LaunchBox's own game list on your PC. Press `D` to see the old name, new name, and ID for each match. Names you typed yourself are never replaced. Nothing is downloaded.
-- `C` fills in empty player and controller boxes for Big Box from each game's TeknoParrot controls. It offers to undo at once, and Restore puts everything back.
+- `C` fills in empty player and controller boxes for Big Box from each game's TeknoParrot controls. It offers to undo at once, and Restore puts the saved files back and checks them (`PARTIAL` means it could not put one back or check it).
 - `F` creates the reference file without a LaunchBox write.
 - `B` skips the optional step.
 
@@ -2712,7 +2706,7 @@ Big Box can show how many players a game has and which controller it needs. `C` 
 
 1. Choose the platform. Press Enter for the preview or `S` to skip it.
 2. Check how many games would get player info or a controller. Press `D` to see each game and what it would get, or `Y` to approve.
-3. TeknoParrot Manager makes a checked backup, saves, and reads the files back. If a check fails, the old files are put back by themselves.
+3. TeknoParrot Manager makes a checked backup, saves, and reads the files back. If a check fails, it puts the old files back and checks them. If it cannot do that, the result says `PARTIAL`.
 4. It then asks `Undo this now and put your old LaunchBox files back? (Y/N)`. Yes undoes it in one step. Later, menu option 15 (**Restore backup**) does the same.
 
 It fills empty boxes only. A player count, play mode or controller that you or LaunchBox already have is never changed; the screen counts those games and Details says why. A game that already lists any controller in LaunchBox keeps its controllers. The answers come from each game's TeknoParrot controls: the highest player that has a control (only when that is two or more: controls for Player 1 alone do not show how many players a game has, so that count stays empty, and the number is a minimum, not the exact maximum), a steering wheel with pedals, a light gun (the profile says the game is a gun game), a trackball, a joystick or a spinner. When the controls do not show a clear controller (for example a flight stick), no controller is added. Cooperative play is never set, because TeknoParrot does not say. Lighting is not touched: LEDBlinky is still only given information about controls, never changed from here.
@@ -2748,16 +2742,17 @@ LEDBlinky was found on this PC.
 [U] Undo the last add.
 [C] Use a different LEDBlinky folder.
 [O] Switch between the usual arcade colors and your own colors.
+[M] Change a color (kept for next time).
 [B] Skip this step.
 ```
 
 A game gets only the controls it uses that your cabinet has. You see a preview first, a saved copy is made, and you can undo the add with `U`. Only entries TPM added are ever removed.
 
-Every cabinet is different, so TPM never guesses which controls have a light. It uses the lights it finds in your own LEDBlinky setup, for buttons, joysticks, trackballs and anything else alike. A control with no light found is left out and listed as `No light found`. If your LEDBlinky map is missing and a game has a control that is not a plain button, TPM asks once, for example `Does your joystick light up?`, and remembers your answer. Press `M`, then `K`, to change an answer later.
+Every cabinet is different, so TPM never guesses which controls have a light. It uses the lights it finds in your own LEDBlinky setup, for buttons, joysticks, trackballs and anything else alike. A control with no light found is left out and listed as `No light found`. If your LEDBlinky map is missing and a game has a control that is not a plain button, TPM asks once, for example `Does your joystick light up?`, and remembers your answer. Press `M`, then `K`, to change an answer later. `O` and `M` are shown only when they apply to your LEDBlinky setup.
 
 ### Restoring LaunchBox files
 
-1. Choose menu option 15 (**Restore backup**), then **3 LaunchBox library backup**. The restore menu lists 1 UserProfiles, 2 Postgres, 3 LaunchBox.
+1. Choose menu option 15 (**Restore backup**), then **3 LaunchBox library backup**. The restore menu lists six choices (1 UserProfiles, 2 Postgres, 3 LaunchBox, 4 Reset and Restore, 5 Rebuild one game from its ZIP, 6 Undo a firmware install) and B to go back.
 2. You will see: the saved copies (snapshots), newest first. Each is labeled with the LaunchBox folder it came from. The label says whether it was `taken before a write` or is a `safety snapshot taken before a restore`.
 3. At `Choose a LaunchBox backup, or press Enter (or B) to cancel`, type the number of the one you want. Enter or `B` cancels.
 4. Read what TeknoParrot Manager shows: the target folder, the folder the snapshot came from, each file and what will happen to it. It also warns that any LaunchBox edits made to those files since the snapshot will be replaced.
@@ -2973,10 +2968,10 @@ Your answer is saved and never asked again.
 2. Answer Y to the RetroBat question.
 3. Make safe copies of your current settings file, your extraction state and your game backups.
 4. Look over your existing folder names and registration paths.
-5. Run TPM again. Next: games are extracted again with `.teknoparrot` folder names.
+5. Run TPM again. Next: only games that have no folder yet are unpacked into `.teknoparrot` folders. A game that already has a matching folder that is not empty keeps that folder and its old name.
 
-Old folders are never deleted automatically.
-Delete them yourself once the new ones are confirmed working.
+TeknoParrot Manager does not rename existing folders. To give a game you already have a `.teknoparrot` name, rename its folder yourself.
+Its saved path in TeknoParrot then points to the old name. Library health check (menu 14) offers to repair broken game paths.
 
 ### More detail: RetroBat / Batocera
 
@@ -3011,7 +3006,7 @@ The suffix is stripped before any profile comparison.
 
 - **TeknoParrot folder:** the folder with `TeknoParrotUi.exe`. TeknoParrot Manager never installs TeknoParrot.
 - **ZIP source folder (AutoSync only):** where your game ZIPs are. TeknoParrot Manager only reads from it.
-- **Games folder (also called the staging folder):** AutoSync unpacks games here. For Register only, it is the parent folder of games you already unpacked. It must not overlap either program or any ZIP source folder.
+- **Staging folder for game files:** AutoSync unpacks games here. For Register only, it is the parent folder of games you already unpacked. It must not overlap either program or any ZIP source folder.
 - **Eggman DAT (optional):** a list of game names that helps match folders to games. It is not a game download.
 - **TeknoParrotUI's own first-time window:** it belongs to TeknoParrot. TeknoParrot Manager does not open or finish it. Open TeknoParrotUI once yourself before you register.
 
@@ -3191,7 +3186,7 @@ It does not ask `Use these settings? (Y/N, D = show them)`.
 Without `UnattendedMode` set to `HealthCheck`, you will see `[Unattended] Mode must be set before starting.` and the run ends with exit code 1.
 Any other value is ignored in the same way.
 
-**Exit codes:** 0 means the check finished, even if it found problems in your library. 2 means some checks could not finish. 1 means no mode was set.
+**Exit codes:** 0 means the check finished, even if it found problems in your library. 2 means some checks could not finish. 1 means TeknoParrot Manager could not start the check or had to stop. For example, no mode was set, there are no saved settings, the games folder is not saved, or it could not find your TeknoParrot folder or `TeknoParrotUi.exe`. The log says why.
 
 **Scheduling the Health Check with Windows Task Scheduler:**
 
@@ -3322,7 +3317,7 @@ The menu shows `[F] Fix`, `[R] Remove`, `[S] Skip`, `[I] Ignore`, and `[D] Detai
 
 After the repair step, if your Ignore list is not empty, you see "N on your Ignore list are left out of every step. Turn them back on now? (Y/N)". Plain Enter is N. Y empties the list ("The Ignore list is empty again.").
 
-After this, ReShade, GPU Compatibility Fix, dgVoodoo2, BepInEx, the force feedback plugin and the controller steps use one list of ready games. A game with no game file, on a drive that is not connected, skipped or ignored is named once ("N games left out of the next steps") and is not warned about in every step.
+After this, ReShade, GPU fix setup, dgVoodoo2, BepInEx, the force feedback plugin and the controller steps use one list of ready games. A game with no game file, on a drive that is not connected, skipped or ignored is named once ("N games left out of the next steps") and is not warned about in every step.
 
 ---
 
@@ -3417,6 +3412,11 @@ This puts one game folder back to exactly what is in its original ZIP. Use it wh
 You will see a small menu: 1) Rebuild one game from its ZIP, 2) Put an old folder back (undo a rebuild), 3) Delete an old folder I no longer need, 4) Rebuild several games from their ZIPs, and B to go back.
 It needs a games folder and a ZIP folder from an earlier AutoSync or Register only run.
 
+**Choice 6: Undo a firmware install.**
+This removes the firmware folder (`dev_flash`) that TeknoParrot Manager installed for an emulator. It never removes a folder that TeknoParrot Manager did not make, or one that has changed since.
+You will see `Firmware installs you can undo:`. Type the number of the one you want. You see the folder, how many files and about how many MB will be removed, and `Type YES to remove it`. Any other answer cancels and nothing is changed. You can install the firmware again later.
+If TeknoParrot Manager has not installed any firmware, you see that there is nothing to undo.
+
 **Manual restore:** if you restore files by hand, be careful.
 First save a checked copy of your current files somewhere outside the folders that will be replaced.
 Think about which later settings you would lose.
@@ -3458,13 +3458,13 @@ TeknoParrot Manager never deletes retained recovery evidence to clear an error.
 Backups, database moves and saved recovery files also work on PCs with older-style folder permissions. If one of these steps fails, the log names the cause.
 
 **Startup migration of owned state:** at startup, TeknoParrot Manager can move manager-owned state it finds beside the script into `<TeknoParrotRoot>\TeknoParrotManager\`.
-It first asks `Tidy up now? (Y/N, D = show the list)` (default N; nothing is moved unless you answer Y). Unattended mode does not ask and does not move your folders; the only thing it may move is the start-up log file alone, into the `Logs` folder.
+If the old start-up log file is the only thing to move, TeknoParrot Manager moves it into the `Logs` folder by itself. It does not ask. Otherwise it asks `Tidy up now? (Y/N, D = show the list)` (default N). Nothing is moved unless you answer Y. Unattended mode does not ask and does not move your folders; the only thing it may move is the start-up log file alone, into the `Logs` folder.
 `PostgresRecoveryBackups\` is one of the moved items and goes to `Backups\PostgresRecoveryBackups\`.
 `LaunchBoxBackups\` and `PostgresBackups\` stay where they are.
 
 For recovery evidence the move works like this:
 
-1. A private copy goes to `Backups\LegacyMigration_<id>\`.
+1. A private copy goes to `Backups\LegacyMig_<id>\`.
 2. The folder is then copied into its new place.
 3. TeknoParrot Manager checks the copy matches byte for byte and is private.
 4. It re-checks that the original did not change.
@@ -3552,7 +3552,7 @@ TeknoParrot Manager starts no extraction or registration when the ledger is unus
 
 Limits:
 
-- The ledger is capped at 1 MiB, checked before every write. A large "all games" run adds roughly 100-130 bytes per selected ZIP or folder and 350-450 bytes per attempted mapping, so many runs can fill it. When it is full, TeknoParrot Manager drops the oldest finished runs to make room. That frees space only while enough finished runs are left to drop. It keeps any run that is still in progress. If no finished run is left, it may drop the oldest interrupted run. It counts every dropped run in the `TrimmedOperations` number inside the file and writes each one to the log. If it still cannot make room, it refuses the run and changes nothing.
+- The ledger is capped at 1 MiB, checked before every write. A large "all games" run adds roughly 100-130 bytes per selected ZIP or folder and 350-450 bytes per attempted mapping, so many runs can fill it. When it is full, TeknoParrot Manager drops the oldest finished runs to make room. That frees space only while enough finished runs are left to drop. It keeps any run that is still in progress. If no finished run is left, it may drop the oldest interrupted run. It counts every dropped run in the `TrimmedOperations` number inside the file and writes each one to the log. If it still cannot make room, it refuses the run. Before the first write, nothing is changed. In the middle of a run it stops, and what it already did is not undone.
 - It records AutoSync extraction and the registration writes (exact, dat, single-executable, fuzzy, name-code, subfolder, manual choice, and duplicate switch). Other workflows that edit profiles, such as Library Health path repair, are not recorded.
 - When the ledger cannot be updated after a profile was already written, the on-screen result can still report the games it registered. The uncertainty is flagged in the result's warnings, the log, and the ledger's last durable record.
 - Restart reconciliation against the saved profile appears in the support package only. It is never written back into the ledger.
@@ -3562,8 +3562,8 @@ That is the script path, length and SHA-256 captured at startup, PowerShell vers
 
 The package id, package manifest hash and source commit are reported only when a `TPM-PackageIdentity.json` sits beside the script.
 That file must be at most 64 KiB, with a `PackageId` of letters, digits, `.`, `_`, `-`, and a 40-character hex `SourceCommit`.
-TeknoParrot Manager's release packaging does not produce that file.
-So a normal release package reports those three fields as `unavailable`.
+TeknoParrot Manager's release packaging writes that file from the source commit the package was built from (the git HEAD of a clean source folder), plus the SHA-256 of the packaged script.
+A package that was not built that way reports those three fields as `unavailable`.
 The version label (for example `v1.0`) is never used as a package hash or a commit.
 
 ---
@@ -3772,8 +3772,6 @@ See [Registration Evidence Ledger](#registration-evidence-ledger).
 
 ## Create Support Package
 
-![The Create Support Package screen with three choices](images/16-tpm-support-package.png)
-
 
 If something goes wrong, you can send the helpers a support package.
 It is one ZIP file with safe diagnostics inside.
@@ -3784,11 +3782,11 @@ It is one ZIP file with safe diagnostics inside.
 
 2. Save that file in the Reports folder: `<TeknoParrotRoot>\TeknoParrotManager\Reports\`. Name it `TeknoParrot-Manager-TeknoParrotUI-Troubleshooting.txt`. At the Create Support Package menu, **D** shows the exact folder. TeknoParrot Manager uses that exact allowlisted filename. It does not read an arbitrary troubleshooting path.
 
-3. In TeknoParrot Manager, choose **Create Support Package** from the main menu.
+3. In TeknoParrot Manager, choose **17) Create Support Package** from the main menu. You will see three choices. Next: type `1` and press Enter.
 
 4. Wait while it gathers the diagnostics. Next: it creates one ZIP in the `<TeknoParrotRoot>\TeknoParrotManager\SupportPackages\` folder under your TeknoParrot folder.
 
-5. You will see whether the ZIP was created, and its exact path. This is the file to send when you ask for help.
+5. You will see whether the ZIP was created, and its exact path. This is the file to send when you ask for help. Look through it before you send it.
 
 6. Press **O** to open the `<TeknoParrotRoot>\TeknoParrotManager\SupportPackages\` folder, or **B** to return to the main menu.
 
@@ -3796,7 +3794,7 @@ If some optional diagnostics were missing, the ZIP is marked as partial.
 If a collection or ZIP step fails, you never see a success message.
 A failed package with no ZIP does not offer the folder-opening follow-up.
 
-The package never copies game executables, ROMs, archives, firmware, passwords, tokens, API keys, cookies, or unrelated personal files.
+The package never copies game executables, ROMs, archives, firmware, passwords, tokens, API keys, cookies, or unrelated personal files. Its checks for secrets are extra protection, not a guarantee, so look through the ZIP before you share it.
 The exact list is under More detail.
 
 ### More detail: Create Support Package
@@ -3861,7 +3859,7 @@ TeknoParrot Manager places its normal configuration and log under `<TeknoParrotR
 | `SupportPackages\`                    | `<TeknoParrotRoot>\TeknoParrotManager\SupportPackages\` | Safe support ZIPs created by the in-product support action |
 | `TeknoParrot-LaunchBox-Import.xml`    | `<TeknoParrotRoot>\TeknoParrotManager\Reports\`          | LaunchBox manual-import reference XML (only if you skip direct integration) |
 | `LaunchBoxBackups\`                   | Managed Backups root, or existing legacy-only ProgramFolder root; `%LOCALAPPDATA%\TeknoParrotManager\LaunchBoxBackups\<key>\` when that root is inside the LaunchBox folder | Verified pre-write and pre-restore snapshots; conflicting roots stop the operation; never inside the LaunchBox folder |
-| `PostgresRecoveryBackups\`            | Managed Backups root (moved there at startup), or an existing legacy copy beside the script until moved | Private (current-user-only) PostgreSQL recovery evidence |
+| `PostgresRecoveryBackups\`            | Managed Backups root (moved there at startup), or an existing legacy copy beside the script until moved | Private (current-user-only on an NTFS drive) PostgreSQL recovery evidence |
 | `State\TPM-RegistrationLedger.json`   | `<TeknoParrotRoot>\TeknoParrotManager\State\`            | Durable record of AutoSync/Register selections and verified or unverified profile writes (1 MiB cap) |
 | `TeknoCPS\cps3-install\`, `TeknoCPS\nvram\` | `<TeknoParrotRoot>\TeknoCPS\`                      | CPS3 `.simms` caches and `.nv` files copied from files you supply (optional step) |
 | `BepInEx_Backup_<id>\`                | The game's own folder                                    | Private backup of the game's BepInEx files taken before an update; removed after the update is verified, kept only if the update fails or cleanup could not finish |
@@ -3926,7 +3924,7 @@ You do it yourself, on purpose, with the steps below, and you turn the safety ch
 
 **If it does not work.**
 
-- If any step fails, still do step 6 first. That puts the safety check back on.
+- If any step fails after step 3, still do step 6 first. That puts the safety check back on. If you have no copy from step 2, open `pg_hba.conf` and delete the `trust` line you added in step 3 instead. If a step fails before step 3, the safety check has not been changed.
 - Do not delete the folder that holds your game databases. It can hold saved scores.
 - If the service will not start after step 6, check that your copy of `pg_hba.conf` is the one you saved in step 2.
 - If Postgres setup still rejects the new password, repeat the steps and type the new password carefully.
@@ -3951,5 +3949,5 @@ TeknoParrot Manager name and branding are reserved.
 
 ---
 
-> This guide is for v1.0 RC9.5. Test one game after each run. AutoSync backs up UserProfiles before extraction; preview mode skips the backup.
+> This guide is for v1.0 RC9.6. Test one game after each run. AutoSync backs up UserProfiles before extraction; preview mode skips the backup.
 

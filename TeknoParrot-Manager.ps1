@@ -1,4 +1,4 @@
-# TeknoParrot Manager  |  v1.0 RC9.5
+# TeknoParrot Manager  |  v1.0 RC9.6
 # Author: Jumpstile
 # =============================================================================
 #
@@ -69,6 +69,11 @@ param(
     [string]$MappingEvidenceCommit = ''
 )
 
+# Set only by the TPM that just installed an update and started this one. Read and cleared right here, before anything can start
+# a process, so nothing this run starts inherits it. While it is set, this run does not check for updates again.
+$script:TpmUpdatedFrom = [string]$env:TPM_UPDATED_FROM
+if ($script:TpmUpdatedFrom) { Remove-Item -LiteralPath 'Env:\TPM_UPDATED_FROM' -ErrorAction SilentlyContinue }
+
 # TPM draws every progress bar itself (scripts\TpmProgress.psm1). Silence the PowerShell native progress display for the
 # whole script scope: PowerShell 7.4+ shows one for Copy-Item and similar cmdlets, which would draw beside TPM's own line.
 # Windows PowerShell 5.1 already shows none for these, so behavior there is unchanged.
@@ -85,7 +90,7 @@ $script:TpmIndependentProgressTasks = @{}
 # again at 0.98 -- this line is easy to miss because it's far from the
 # header comment block at the top of the file. Check it every version bump.)
 $ScriptVersion = "1.0"
-$ReleaseCandidateLabel = "RC9.5"
+$ReleaseCandidateLabel = "RC9.6"
 $DisplayVersion = "v$ScriptVersion $ReleaseCandidateLabel"
 
 function Get-ManagerDisplayVersion {
@@ -144,7 +149,7 @@ function Get-TpmOptionalStepOutcome {
     }
     $followUp = $null
     if (-not $done -and -not $benign) {
-        $changedText = if ($Step -eq 'ReShade' -and $outcome -eq 'FAILED_BEFORE_MUTATION') { 'Nothing was changed.' } else { 'Some game files may already have changed.' }
+        $changedText = if (($Step -eq 'ReShade' -and $outcome -eq 'FAILED_BEFORE_MUTATION') -or ($Step -eq 'DgVoodoo2' -and [string](Get-TpmTransactionField -Object $Result -Name 'Reason' -Default '') -ceq 'NO_ELIGIBLE_GAMES')) { 'Nothing was changed.' } else { 'Some game files may already have changed.' }
         $followUp = ('{0}: did not finish as a verified success. {2} Run {1} from the menu to see what happened, then try again.' -f $label, $setup, $changedText)
     }
     return [pscustomobject]@{ Done = [bool]$done; FollowUp = $followUp }
@@ -439,7 +444,7 @@ function Initialize-TpmOwnedLayout {
             [void][System.IO.Directory]::CreateDirectory($path)
         }
         if (-not (Test-TpmNoReparsePath -Path $path)) {
-            throw "TPM-owned path is reparse-backed or inaccessible: $path"
+            throw "TeknoParrot Manager-owned path is reparse-backed or inaccessible: $path"
         }
     }
     return $Layout
@@ -600,6 +605,7 @@ function Write-TpmOwnedMigrationOffer {
     Write-Host ''
     Write-TpmText -Text 'TeknoParrot Manager can tidy its own files into one folder.' -Color Yellow
     Write-TpmText -Text 'Your games and TeknoParrot files are not touched.'
+    Write-TpmText -Text 'Files you put in the old SupportPackages folder will be moved too.' -BlankBefore
     Write-TpmText -Text 'If you say N, nothing changes. It will ask again next time.' -Color DarkCyan -BlankBefore
     Write-Host ''
 }
@@ -620,6 +626,37 @@ function Get-TpmOwnedMigrationDetailBlocks {
         }
     }
     return $blocks.ToArray()
+}
+
+# Same drive or not (#543). Windows PowerShell 5.1 can move a folder only inside one drive.
+function Test-TpmOwnedMigrationSameDrive {
+    param([Parameter(Mandatory)][string]$Source,[Parameter(Mandatory)][string]$Destination)
+    return ([System.IO.Path]::GetPathRoot([System.IO.Path]::GetFullPath($Source)) -ieq [System.IO.Path]::GetPathRoot([System.IO.Path]::GetFullPath($Destination)))
+}
+# Windows PowerShell 5.1 cannot move a folder to another drive (#543): copy it, check the copy against the verified
+# manifest, check the old folder again, and only then remove the old folder. A failed copy removes only the copy this step made
+# and never touches the old folder. No Write-Log in here: the start-up log may be one of the items being moved, so the details
+# travel in the thrown message.
+function Move-TpmOwnedMigrationItem {
+    param([Parameter(Mandatory)][string]$Source,[Parameter(Mandatory)][string]$Destination,[Parameter(Mandatory)][string]$ExpectedManifestHash)
+    if (-not (Test-Path -LiteralPath $Source -PathType Container) -or (Test-TpmOwnedMigrationSameDrive -Source $Source -Destination $Destination)) {
+        Move-Item -LiteralPath $Source -Destination $Destination -ErrorAction Stop; return
+    }
+    try {
+        Copy-Item -LiteralPath $Source -Destination $Destination -Recurse -Force -ErrorAction Stop
+        $copied = Get-TpmDirectoryManifest -Path $Destination -ProgressLabel 'Owned-state copy check'
+        if (-not $copied.Readable -or -not $copied.Exists -or [string]$copied.ManifestHash -ine $ExpectedManifestHash) { throw 'The copy on the other drive did not match the original folder.' }
+        $sourceNow = Get-TpmDirectoryManifest -Path $Source -ProgressLabel 'Owned-state source re-check'
+        if (-not $sourceNow.Readable -or -not $sourceNow.Exists -or [string]$sourceNow.ManifestHash -ine $ExpectedManifestHash) { throw 'The original folder changed while it was copied.' }
+    } catch {
+        $copyError = $_
+        # The original folder was not touched. Remove only the copy this step made (its path was checked empty before the move).
+        try { if (Test-Path -LiteralPath $Destination) { Remove-Item -LiteralPath $Destination -Recurse -Force -ErrorAction Stop } }
+        catch { throw ("{0} The unfinished copy could not be removed: {1}" -f $copyError.Exception.Message, $_.Exception.Message) }
+        throw $copyError
+    }
+    Remove-Item -LiteralPath $Source -Recurse -Force -ErrorAction Stop
+    if (Test-Path -LiteralPath $Source) { throw 'The original folder is still there after its copy was checked.' }
 }
 
 function Invoke-TpmOwnedMigration {
@@ -691,7 +728,15 @@ function Invoke-TpmOwnedMigration {
         elseif (-not $item.IsDirectory) { $bucket = 'Reports' }
         elseif ($item.Name -eq 'PostgresRecoveryBackups') { $bucket = 'Backups' }
         elseif ($item.Name -in @('ReShadePreviewCache','FFBPlugin')) { $bucket = 'Cache' }
-        $destinations += [pscustomobject]@{ Item=$item; Bucket=$bucket; Destination=(Join-Path ([string]$Layout.$bucket) $item.Name) }
+        $destination = Join-Path ([string]$Layout.$bucket) $item.Name
+        # Force feedback plugin setup always works in the managed Cache\FFBPlugin folder and creates it, so after a declined "Tidy up now?"
+        # both folders can exist. Like the ReShade entries above, the older script-folder copy then stays where it is and startup
+        # continues with the managed copy; nothing is overwritten or merged.
+        if ($item.Name -eq 'FFBPlugin' -and (Test-Path -LiteralPath $destination -ErrorAction Stop)) {
+            Write-Log ('Owned-state migration: the script-folder FFBPlugin folder was kept in place because its managed copy already exists. Script-folder copy: {0}; managed path: {1}' -f $item.Path,$destination)
+            continue
+        }
+        $destinations += [pscustomobject]@{ Item=$item; Bucket=$bucket; Destination=$destination }
     }
     foreach ($kept in $keptReShadeEntries) {
         Write-Log ("Owned-state migration: a script-folder ReShade entry was kept in place because its managed copy already exists. Script-folder copy: {0}; managed path: {1}" -f $kept.Source,$kept.Destination)
@@ -700,7 +745,7 @@ function Invoke-TpmOwnedMigration {
         }
     }
     if ($destinations.Count -eq 0) {
-        # Only empty legacy folders (or kept ReShade state) remain: there is nothing to move.
+        # Only empty legacy folders (or kept ReShade and force feedback plugin copies) remain: there is nothing to move.
         return (New-TpmProfileTransactionResult -WorkflowKey 'OwnedStateMigration' -OperationKey 'RelocateOwnedState' -Outcome 'NO_OP' -ProductState 'UNCHANGED' -Summary 'No legacy manager-owned state needed migration.' -ReasonCode 'NO_LEGACY_STATE' -FinalChecks @('The legacy owned-state inventory had no entries to move.'))
     }
     $itemIds=@($destinations | ForEach-Object { [string]$_.Item.Name })
@@ -716,8 +761,9 @@ function Invoke-TpmOwnedMigration {
         ('Source root: `{0}`' -f $ScriptRoot)
         ('Destination root: `{0}`' -f $Layout.Root)
         ''
-        'Only TeknoParrot Manager-owned state is listed below.'
-        'Games, ROM ZIP source folders, TeknoParrot installation files, LaunchBox data, other frontend data, and unrelated user files are not moved.'
+        'Only TeknoParrot Manager files and folders are moved, with one exception.'
+        'Everything inside the old SupportPackages folder is moved with it, even a file you added yourself.'
+        'Games, ROM ZIP source folders, TeknoParrot installation files, LaunchBox data and other frontend data are not moved.'
         ''
         '## Planned moves by category'
     )
@@ -835,7 +881,19 @@ function Invoke-TpmOwnedMigration {
             }
             $inFlightMove=$entry
             if (Test-TpmRecoveryEvidenceEntry -Entry $entry) { Move-TpmProtectedRecoveryTree -Source $entry.Item.Path -Destination $entry.Destination -ExpectedManifestHash ([string]$entry.VerifiedManifestHash) -StartedAt $progressStarted }
-            else { Move-Item -LiteralPath $entry.Item.Path -Destination $entry.Destination -ErrorAction Stop }
+            else {
+                try { Move-TpmOwnedMigrationItem -Source $entry.Item.Path -Destination $entry.Destination -ExpectedManifestHash ([string]$entry.VerifiedManifestHash) }
+                catch {
+                    # Only a folder copied to another drive can fail cleanly: its helper removes its own unfinished copy. Nothing moved for it when
+                    # the destination is absent and the source still matches its verified manifest. Every other failed move stays an unverified move.
+                    if ($entry.Item.IsDirectory -and -not (Test-TpmOwnedMigrationSameDrive -Source $entry.Item.Path -Destination $entry.Destination)) {
+                        $sourceStill = Get-TpmDirectoryManifest -Path $entry.Item.Path -ProgressLabel 'Owned-state source check after a failed move'
+                        if (-not (Test-Path -LiteralPath $entry.Destination) -and $sourceStill.Readable -and $sourceStill.Exists -and
+                            [string]$sourceStill.ManifestHash -ieq [string]$entry.VerifiedManifestHash) { $inFlightMove = $null }
+                    }
+                    throw
+                }
+            }
             [void]$moved.Add($entry)
             $inFlightMove=$null
             if (-not (Test-TpmNoReparsePath -Path $entry.Destination)) { throw 'Migration destination failed the safety check after move.' }
@@ -897,7 +955,7 @@ function Invoke-TpmOwnedMigration {
                 if (Test-Path -LiteralPath $entry.Item.Path -ErrorAction Stop) { throw 'Rollback source path became occupied; preserving the destination for manual recovery.' }
                 Assert-TpmNoReparseWriteTarget -Path $entry.Item.Path -Operation 'owned-state rollback'
                 if (Test-TpmRecoveryEvidenceEntry -Entry $entry) { Move-TpmProtectedRecoveryTree -Source $entry.Destination -Destination $entry.Item.Path -ExpectedManifestHash ([string]$entry.VerifiedManifestHash) -StartedAt $progressStarted }
-                else { Move-Item -LiteralPath $entry.Destination -Destination $entry.Item.Path -ErrorAction Stop }
+                else { Move-TpmOwnedMigrationItem -Source $entry.Destination -Destination $entry.Item.Path -ExpectedManifestHash ([string]$entry.VerifiedManifestHash) }
                 if (-not (Test-TpmNoReparsePath -Path $entry.Item.Path)) { throw 'Rollback source failed the safety check.' }
                 $rollbackManifest=Get-TpmDirectoryManifest -Path $entry.Item.Path -ProgressLabel 'Owned-state rollback verification'
                 if (-not $rollbackManifest.Readable -or -not $rollbackManifest.Exists -or
@@ -2314,6 +2372,7 @@ function New-TpmWorkflowStatusContext {
         UserAction       = 'Nothing needed from you'
         Completed        = @()
         Failure          = $null
+        AcknowledgedFailure = $null
         TransactionPresentation = $null
         TransactionPresentationRequired = $false
         FooterBounds     = $null
@@ -2429,9 +2488,12 @@ function Publish-TpmWorkflowStatusEvent {
     }
     Apply-TpmWorkflowStatusEvent -Context $Context -StatusEvent $statusEvent
     $statusEvent.StateAfter = $Context.State
-    if ($EventKind -in @('WorkflowCompleted','WorkflowAborted')) {
+    # A support package diagnoses the last product workflow, so a support workflow never replaces it here or in the saved record.
+    if ($EventKind -in @('WorkflowCompleted','WorkflowAborted') -and [string]$Context.WorkflowKey -ne 'SupportPackage') {
         $script:LatestTpmWorkflowResult = Get-TpmWorkflowStatusSnapshot -Context $Context
-        if ([string]$Context.WorkflowKey -ne 'SupportPackage') { Save-TpmLastWorkflowRecord -Snapshot $script:LatestTpmWorkflowResult }
+        # The player acknowledged the failure before the workflow stopped, so the live context no longer holds it; the kept result does.
+        if ($EventKind -eq 'WorkflowAborted' -and $null -eq $script:LatestTpmWorkflowResult.Failure) { $script:LatestTpmWorkflowResult.Failure = $Context.AcknowledgedFailure }
+        Save-TpmLastWorkflowRecord -Snapshot $script:LatestTpmWorkflowResult
     }
     if ($Context.EventSink) { [void](& $Context.EventSink $statusEvent) }
     Write-Log ("Workflow event: {0} workflow={1} step={2} state={3} summary={4}" -f $EventKind, $Context.WorkflowKey, $statusEvent.StepId, $statusEvent.StateAfter, $statusEvent.Summary)
@@ -2713,7 +2775,7 @@ function Apply-TpmWorkflowStatusEvent {
         }
         'StepStarted' {
             if ($Context.Lifecycle -notin @('Running','WaitingForUser') -or $Context.ActiveStepId) { throw 'Workflow cannot start a step from its current state.' }
-            $Context.Lifecycle = 'Running'; $Context.State = 'Working'; $Context.ActiveStepId = $StatusEvent.StepId; $Context.ActiveStepNumber = $StatusEvent.StepNumber; $Context.Attempt = $StatusEvent.Attempt; $Context.Activity = $StatusEvent.Activity; $Context.UserAction = 'Nothing needed from you'
+            $Context.Lifecycle = 'Running'; $Context.State = 'Working'; $Context.ActiveStepId = $StatusEvent.StepId; $Context.ActiveStepNumber = $StatusEvent.StepNumber; $Context.Attempt = $StatusEvent.Attempt; $Context.Activity = $StatusEvent.Activity; $Context.UserAction = 'Nothing needed from you'; $Context.AcknowledgedFailure = $null
         }
         'ActivityUpdated' { if ($Context.Lifecycle -notin @('Running','WaitingForUser')) { throw 'Workflow activity cannot update from its current state.' }; $Context.Activity = $StatusEvent.Activity }
         'WaitingStarted' { if ($Context.Failure) { throw 'Workflow cannot wait while a failure is awaiting acknowledgment.' }; if ($Context.Lifecycle -notin @('Running','Created')) { throw 'Workflow cannot enter waiting state from its current state.' }; $Context.Lifecycle = 'WaitingForUser'; $Context.State = 'Waiting for you'; $Context.UserAction = $StatusEvent.UserAction }
@@ -2727,8 +2789,8 @@ function Apply-TpmWorkflowStatusEvent {
             $Context.State = 'Skipped'; $Context.Completed = @(@($Context.Completed) + [pscustomobject]@{ Summary = $StatusEvent.Summary; Outcome = 'Skipped' } | Select-Object -Last 3); $Context.ActiveStepId = $null; $Context.ActiveStepNumber = $null; $Context.NextStep = $StatusEvent.NextStep
         }
         'FailureRaised' { $Context.Lifecycle = 'NeedsAttention'; $Context.State = 'Needs attention'; $Context.Failure = [pscustomobject]@{ FailureId = $StatusEvent.FailureId; Message = $StatusEvent.Summary; DataSafety = $StatusEvent.DataSafety; RecoveryActions = @($StatusEvent.RecoveryActions) } }
-        'FailureAcknowledged' { if (-not $Context.Failure -or $Context.Failure.FailureId -ne $StatusEvent.FailureId) { throw 'Workflow failure acknowledgment does not match the active failure.' }; $Context.Failure = $null; $Context.Lifecycle = 'Running'; $Context.State = 'Working' }
-        'RetryStarted' { $Context.Lifecycle = 'Running'; $Context.State = 'Working'; $Context.Attempt = $StatusEvent.Attempt; $Context.Activity = $StatusEvent.Activity }
+        'FailureAcknowledged' { if (-not $Context.Failure -or $Context.Failure.FailureId -ne $StatusEvent.FailureId) { throw 'Workflow failure acknowledgment does not match the active failure.' }; $Context.AcknowledgedFailure = $Context.Failure; $Context.Failure = $null; $Context.Lifecycle = 'Running'; $Context.State = 'Working' }
+        'RetryStarted' { $Context.Lifecycle = 'Running'; $Context.State = 'Working'; $Context.Attempt = $StatusEvent.Attempt; $Context.Activity = $StatusEvent.Activity; $Context.AcknowledgedFailure = $null }
         'WorkflowCompleted' { if ($Context.Failure) { throw 'Workflow cannot complete while a failure is awaiting acknowledgment.' }; $Context.Lifecycle = 'Finished'; $Context.State = 'Finished'; $Context.ActiveStepId = $null; $Context.ActiveStepNumber = $null; $Context.Activity = $null; $Context.NextStep = $null }
         'WorkflowAborted' { $Context.Lifecycle = 'Aborted'; $Context.State = 'Skipped'; $Context.ActiveStepId = $null; $Context.ActiveStepNumber = $null }
         'WorkflowClosed' { if ($Context.Failure) { throw 'Workflow cannot close while a failure is awaiting acknowledgment.' }; $Context.Lifecycle = 'Closed'; $Context.Closed = $true }
@@ -2836,7 +2898,7 @@ function Get-PostgresInstallFailureView {
     if ($InstallerRan) {
         return [pscustomobject]@{
             Screen = 'PostgreSQL did not finish installing. Parts of it may now be on this PC. Your games and game settings were not changed.'
-            Next = 'Next: open View Log, then choose PostgreSQL setup again. If setup then lists PostgreSQL items it found, read the warning on that screen before you delete anything.'
+            Next = 'Next: open View Log, then choose 12) Postgres setup again. If setup then lists PostgreSQL items it found, read the warning on that screen before you delete anything.'
             Message = 'PostgreSQL did not finish installing.'
             DataSafety = 'Your games and game settings were not changed. Parts of PostgreSQL may be left on this PC.'
             ResumeMessage = 'PostgreSQL did not finish installing. Parts of it may now be on this PC.'
@@ -2844,7 +2906,7 @@ function Get-PostgresInstallFailureView {
     }
     return [pscustomobject]@{
         Screen = 'PostgreSQL was not installed. Nothing was changed.'
-        Next = 'Next: read the message above, fix that, then choose PostgreSQL setup again.'
+        Next = 'Next: read the message above, fix that, then choose 12) Postgres setup again.'
         Message = 'PostgreSQL was not installed.'
         DataSafety = 'Nothing was changed.'
         ResumeMessage = 'PostgreSQL was not installed. Nothing was changed.'
@@ -2853,16 +2915,16 @@ function Get-PostgresInstallFailureView {
 
 function Get-PostgresRecoveryActions {
     param([Parameter(Mandatory)][string]$FailureId)
-    $retryLabel = 'Fix the problem shown above, then choose PostgreSQL setup again.'
+    $retryLabel = 'Fix the problem shown above, then choose 12) Postgres setup again.'
     switch ($FailureId) {
-        'postgres-scan' { $retryLabel = 'Fix or restore the game settings file that could not be read, then choose PostgreSQL setup again.' }
-        'postgres-install-handoff' { $retryLabel = 'Click Yes when Windows asks for permission, then choose PostgreSQL setup again.' }
-        'postgres-service-state' { $retryLabel = 'Make sure PostgreSQL is installed and running, then choose PostgreSQL setup again.' }
-        'postgres-install-failed' { $retryLabel = 'Open View Log, then choose PostgreSQL setup again.' }
+        'postgres-scan' { $retryLabel = 'Fix or restore the game settings file that could not be read, then choose 12) Postgres setup again.' }
+        'postgres-install-handoff' { $retryLabel = 'Click Yes when Windows asks for permission, then choose 12) Postgres setup again.' }
+        'postgres-service-state' { $retryLabel = 'Make sure PostgreSQL is installed and running, then choose 12) Postgres setup again.' }
+        'postgres-install-failed' { $retryLabel = 'Open View Log, then choose 12) Postgres setup again.' }
         'postgres-backup-unverified' { $retryLabel = 'Fix the problem shown above, then try the safety backup again.' }
-        'postgres-profile-recovery' { $retryLabel = 'Open View Log to see what went wrong, then choose PostgreSQL setup again.' }
-        'postgres-profile-errors' { $retryLabel = 'Open View Log to see what went wrong, then choose PostgreSQL setup again.' }
-        'postgres-service-restore' { $retryLabel = 'Put PostgreSQL back to running or stopped the way it was (Windows Services), then choose PostgreSQL setup again.' }
+        'postgres-profile-recovery' { $retryLabel = 'Open View Log to see what went wrong, then choose 12) Postgres setup again.' }
+        'postgres-profile-errors' { $retryLabel = 'Open View Log to see what went wrong, then choose 12) Postgres setup again.' }
+        'postgres-service-restore' { $retryLabel = 'Put PostgreSQL back to running or stopped the way it was (Windows Services), then choose 12) Postgres setup again.' }
         'postgres-manual-recovery' { $retryLabel = 'Ask for help before you change anything. PostgreSQL''s login settings need to be put right first.' }
     }
     return @(
@@ -3659,6 +3721,7 @@ function Copy-TpmSupportTextFile {
         [Parameter(Mandatory)][string]$DestinationName,
         [int64]$MaximumBytes = 5242880,
         [switch]$KeepNewest,
+        [System.Collections.Generic.List[string]]$PartialReasons = $null,
         [ValidateSet('Current','Ambient','Stale')][string]$EvidenceClass = 'Current'
     )
     if (-not (Test-Path -LiteralPath $SourcePath -PathType Leaf)) {
@@ -3691,6 +3754,7 @@ function Copy-TpmSupportTextFile {
         $content = Test-TpmSupportTextContent -Bytes $bytes
         if (-not $content.Safe) {
             Add-TpmSupportRecord -Records $Records -Source $SourceLabel -Status RejectedUnsafeContent -Detail ('Diagnostic content rejected: ' + $content.Reason) -EvidenceClass $EvidenceClass
+            if ($null -ne $PartialReasons) { [void]$PartialReasons.Add(('{0} was found but left out because it is not plain text.' -f $SourceLabel)) }
             return
         }
         $redacted = Redact-TpmSupportText -Text $content.Text
@@ -3710,6 +3774,8 @@ function Copy-TpmSupportTextFile {
     } catch {
         $status = if ($_.Exception.Message -match 'exceeded the safe size limit') { 'IntentionallyExcluded' } elseif ($_.Exception.Message -match 'identity|reparse|escaped|root') { 'RejectedUnsafeContent' } else { 'CollectionFailed' }
         Add-TpmSupportRecord -Records $Records -Source $SourceLabel -Status $status -Detail 'The allowlisted diagnostic could not be read or redacted safely.' -EvidenceClass $EvidenceClass
+        # A file that is there but not in the ZIP makes the package partial. A failed read is already counted as partial.
+        if ($null -ne $PartialReasons -and $status -ne 'CollectionFailed') { [void]$PartialReasons.Add(('{0} was found but left out because {1}.' -f $SourceLabel, $(if ($status -eq 'IntentionallyExcluded') { 'it is over the size limit' } else { 'it could not be read safely' }))) }
     }
 }
 function Get-TpmSupportProfileSnapshotText {
@@ -4129,7 +4195,7 @@ function Get-TpmSupportTeknoParrotRunVersions {
                 elseif ($run.Version -eq 'not recorded' -and $message -match '^TeknoParrot update check: (?:FirstRun|Updated), version .*? -> (?<version>\d+(?:\.\d+){1,3}),') { $run.Version = $Matches['version'] }
             }
         }
-    } catch { throw 'The collected TPM logs could not be checked for TeknoParrot versions.' }
+    } catch { throw 'The collected TeknoParrot Manager logs could not be checked for TeknoParrot versions.' }
     return [ordered]@{ SchemaVersion = 1; Runs = $runs.ToArray() }
 }
 
@@ -4174,25 +4240,71 @@ function Get-TpmSupportSystemFacts {
         [ordered]@{ Items = $rows.ToArray() }
     }
     $facts['PostgreSql'] = Invoke-TpmSupportProbe {
-        $services = @(Get-CimInstance -ClassName Win32_Service -Filter "Name LIKE 'postgresql%'" -OperationTimeoutSec 10 -ErrorAction Stop)
-        if ($services.Count -eq 0) { return [ordered]@{ Found = $false; Note = 'No PostgreSQL Windows service was found.' } }
-        $rows = @($services | ForEach-Object {
+        $services = @{}
+        $cimError = $null
+        try {
+            foreach ($service in @(Get-CimInstance -ClassName Win32_Service -Filter "Name LIKE 'postgresql%' OR Name LIKE 'pgsql-%' OR DisplayName LIKE 'PostgreSQL%'" -OperationTimeoutSec 10 -ErrorAction Stop)) {
+                $services[[string]$service.Name] = $service
+            }
+        } catch { $cimError = $_ }
+        if ($services.Count -eq 0) {
+            foreach ($service in @(Get-Service -Name 'postgresql*', 'pgsql-*' -ErrorAction SilentlyContinue)) {
+                $services[[string]$service.Name] = [pscustomobject]@{ Name = $service.Name; State = $service.Status; PathName = '' }
+            }
+            if ($services.Count -eq 0) {
+                if ($cimError) { throw $cimError }
+                return [ordered]@{ Found = $false; Note = 'No PostgreSQL Windows service was found.' }
+            }
+        }
+        $rows = @(foreach ($service in ($services.Values | Sort-Object Name)) {
+            $name = [string]$service.Name
             $version = 'not available'
-            $exe = [regex]::Match([string]$_.PathName, '^"?([^"]*?postgres\.exe)')
-            if ($exe.Success) { try { $version = [string][System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe.Groups[1].Value).ProductVersion } catch { $version = 'not available' } }
-            [ordered]@{ ServiceName = [string]$_.Name; Status = [string]$_.State; Version = $version }
+            $folder = ''
+            if ($name -match '^(?:postgresql-(?:x(?:64|86)-)?|pgsql-)(\d+(?:\.\d+)*)\z') { $version = $Matches[1] }
+            # The Windows service normally runs pg_ctl, not postgres. Read only the executable path, never its arguments.
+            $command = [regex]::Match([string]$service.PathName, '(?i)^\s*(?:"([A-Z]:\\[^":]+\\bin\\(?:pg_ctl|postgres)\.exe)"|([A-Z]:\\(?:(?!\.exe(?:\s|\z))[^":])+?\\bin\\(?:pg_ctl|postgres)\.exe)(?=\s|\z))')
+            if ($command.Success) {
+                $exe = $command.Groups[1].Value + $command.Groups[2].Value
+                $folder = [IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName($exe))
+            } elseif ($version -ne 'not available') {
+                # Match only this service's version, not a different side-by-side installation.
+                $roots = if ($name -like 'pgsql-*' -or $name -like 'postgresql-x86-*') {
+                    @(${env:ProgramFiles(x86)}, $env:ProgramW6432, $env:ProgramFiles)
+                } else { @($env:ProgramW6432, $env:ProgramFiles, ${env:ProgramFiles(x86)}) }
+                foreach ($root in ($roots | Where-Object { $_ } | Select-Object -Unique)) {
+                    $candidate = Join-Path $root "PostgreSQL\$version"
+                    if ((Test-TpmNoReparsePath -Path $candidate) -and (Test-Path -LiteralPath $candidate -PathType Container)) { $folder = $candidate; break }
+                }
+            }
+            if ($folder) {
+                $server = Join-Path $folder 'bin\postgres.exe'
+                if (Test-TpmNoReparsePath -Path $server) {
+                    try {
+                        $productVersion = [string][Diagnostics.FileVersionInfo]::GetVersionInfo($server).ProductVersion
+                        if ($productVersion -match '^\d+(?:\.\d+)*(?=\s|\z)') { $version = $Matches[0] }
+                    } catch { } # The service still proves PostgreSQL exists without client tools or readable file metadata.
+                }
+            }
+            # TPM can only install the legacy service; the name alone does not prove who installed it.
+            [ordered]@{
+                ServiceName = (Redact-TpmSupportText -Text $name).Text
+                Status = [string]$service.State
+                Version = $version
+                InstallFolder = if ($folder) { (Redact-TpmSupportText -Text $folder).Text } else { 'not available' }
+                Ownership = if ($name -ieq 'pgsql-8.3') { 'Unknown' } else { 'Pre-existing' }
+            }
         })
         [ordered]@{ Found = $true; Services = $rows }
     }
     $facts['LaunchBox'] = Invoke-TpmSupportProbe {
-        if ([string]::IsNullOrWhiteSpace($LaunchBoxRoot) -or -not (Test-Path -LiteralPath $LaunchBoxRoot -PathType Container)) { return [ordered]@{ Found = $false; Note = 'TPM did not have a LaunchBox folder to look at.' } }
+        if ([string]::IsNullOrWhiteSpace($LaunchBoxRoot) -or -not (Test-Path -LiteralPath $LaunchBoxRoot -PathType Container)) { return [ordered]@{ Found = $false; Note = 'TeknoParrot Manager did not have a LaunchBox folder to look at.' } }
         $exe = @((Join-Path $LaunchBoxRoot 'LaunchBox.exe'), (Join-Path $LaunchBoxRoot 'Core\LaunchBox.exe') | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }) | Select-Object -First 1
         $version = 'not available'
         if ($exe) { $version = [string][System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductVersion }
         [ordered]@{ Found = $true; Version = $version }
     }
     $facts['TeknoParrot'] = Invoke-TpmSupportProbe {
-        if ([string]::IsNullOrWhiteSpace($TeknoParrotRoot)) { return [ordered]@{ Found = $false; Note = 'TPM did not have a TeknoParrot folder to look at.' } }
+        if ([string]::IsNullOrWhiteSpace($TeknoParrotRoot)) { return [ordered]@{ Found = $false; Note = 'TeknoParrot Manager did not have a TeknoParrot folder to look at.' } }
         if (-not (Test-TpmNoReparsePath -Path $TeknoParrotRoot)) { throw 'The TeknoParrot folder could not be checked safely.' }
         $exe = Join-Path $TeknoParrotRoot 'TeknoParrotUi.exe'
         $safeExe = Test-TpmNoReparsePath -Path $exe
@@ -4223,7 +4335,7 @@ function Get-TpmSupportSystemFacts {
     $facts['ControlsChoice'] = Invoke-TpmSupportProbe {
         $cabinetPath = (Get-TpmControlStatePath -StateRoot (Join-Path $ScriptRoot 'State\Controls')).Cabinet
         $cabinet = Read-TpmControlStateFile -Path $cabinetPath
-        if ($cabinet.Status -eq 'Missing') { return [ordered]@{ Recorded = $false; Note = 'TPM has not saved a Controls choice yet.' } }
+        if ($cabinet.Status -eq 'Missing') { return [ordered]@{ Recorded = $false; Note = 'TeknoParrot Manager has not saved a Controls choice yet.' } }
         if ($cabinet.Status -ne 'Ok') { return [ordered]@{ Recorded = $false; Note = 'The saved Controls choice could not be read.' } }
         [ordered]@{
             Recorded = $true; Players = [int]$cabinet.Data.Players; ButtonsPerPlayer = [int]$cabinet.Data.ButtonsPerPlayer
@@ -4274,7 +4386,7 @@ function Get-TpmSupportSystemFactLines {
     $f = $Facts['GameControllers']
     [void]$lines.Add('Game controllers: ' + $(if (& $failed $f) { & $why $f } elseif ($f.Count -eq 0) { 'none seen' } else { (@($f.Names | Select-Object -First 10) -join '; ') }))
     $f = $Facts['ControlsChoice']
-    [void]$lines.Add('Controls choice TPM saved: ' + $(if (& $failed $f) { & $why $f } elseif (-not $f.Recorded) { $f.Note } else { '{0} players, {1} buttons each, controller kinds: {2}' -f $f.Players, $f.ButtonsPerPlayer, (@($f.ControllerKinds) -join ', ') }))
+    [void]$lines.Add('Controls choice TeknoParrot Manager saved: ' + $(if (& $failed $f) { & $why $f } elseif (-not $f.Recorded) { $f.Note } else { '{0} players, {1} buttons each, controller kinds: {2}' -f $f.Players, $f.ButtonsPerPlayer, (@($f.ControllerKinds) -join ', ') }))
     foreach ($pair in @(@('TeknoParrot', 'TeknoParrot drive'), @('Games', 'Games drive'), @('Scratch', 'Temporary files drive'))) {
         $f = $Facts['Drives'][$pair[0]]
         [void]$lines.Add($pair[1] + ': ' + $(if (& $failed $f) { & $why $f } elseif ([string]::IsNullOrWhiteSpace([string]$f.Drive)) { '{0}, free space not available; network or mapped drive: {1}' -f $f.DriveType, (& $yesNo $f.IsNetworkOrMapped) } else { '{0} ({1}), free space {2} GB; network or mapped drive: {3}' -f $f.Drive, $f.DriveType, $f.FreeGB, (& $yesNo $f.IsNetworkOrMapped) }))
@@ -4291,7 +4403,7 @@ function Get-TpmSupportWindowsEventText {
     param([string[]]$GameExecutableNames = @(), [object[]]$Events = $null, [int]$Days = 7, [int]$MaximumEvents = 50)
     $providers = @('Application Error', '.NET Runtime', 'Windows Error Reporting', 'Application Hang')
     $lines = New-Object System.Collections.Generic.List[string]
-    [void]$lines.Add(('Windows Application events from the last {0} days that name TeknoParrot, TPM or one of your registered games.' -f $Days))
+    [void]$lines.Add(('Windows Application events from the last {0} days that name TeknoParrot, TeknoParrot Manager or one of your registered games.' -f $Days))
     [void]$lines.Add(('Newest first, at most {0} events. Each message is cut to 600 characters and cleaned of private details. No crash dumps or error report folders are included.' -f $MaximumEvents))
     [void]$lines.Add('')
     if ($null -eq $Events) {
@@ -4302,7 +4414,7 @@ function Get-TpmSupportWindowsEventText {
             if ([string]$_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') {
                 $reason = ((Redact-TpmSupportText -Text ([string]$_.Exception.Message)).Text -replace '\s+', ' ').Trim()
                 if ($reason.Length -gt 120) { $reason = $reason.Substring(0, 120) }
-                [void]$lines.Add('Not available: Windows would not give TPM the event list (' + $reason + ').')
+                [void]$lines.Add('Not available: Windows would not give TeknoParrot Manager the event list (' + $reason + ').')
                 return [pscustomobject]@{ Text = (($lines -join "`r`n") + "`r`n"); Count = 0; Detail = ('Windows events were not available: ' + $reason) }
             }
         }
@@ -4341,8 +4453,8 @@ function Get-TpmSupportWindowsEventText {
 function Get-TpmSupportOutsideGamesText {
     param([object[]]$Games = @())
     $lines = New-Object System.Collections.Generic.List[string]
-    [void]$lines.Add('Games with folders outside the Games folder')
-    [void]$lines.Add('TPM did not collect log files for these games. Nothing was copied from inside their folders. User names and network names are removed from paths.')
+    [void]$lines.Add('Games with folders TeknoParrot Manager did not look inside')
+    [void]$lines.Add('TeknoParrot Manager did not collect log files for these games. Nothing was copied from inside their folders. User names and network names are removed from paths.')
     foreach ($game in @($Games | Select-Object -First 200)) {
         [void]$lines.Add('')
         [void]$lines.Add('Game: ' + (Redact-TpmSupportText -Text ([string]$game.Label)).Text)
@@ -4360,6 +4472,7 @@ function Get-TpmSupportOutsideGamesText {
         [void]$lines.Add('  Registration: registered (a TeknoParrot profile for this game was found)')
         [void]$lines.Add('  Controls: ' + (Redact-TpmSupportText -Text ([string]$game.Controls)).Text)
         [void]$lines.Add('  Game folder: ' + $(if ($folder) { (Redact-TpmSupportText -Text $folder).Text } else { 'not available' }))
+        if ($game.NotSafe) { [void]$lines.Add('  Note: this folder is inside the Games folder, but TeknoParrot Manager could not read it safely (it may be a link, or not reachable).') }
     }
     if (@($Games).Count -gt 200) { [void]$lines.Add(''); [void]$lines.Add(('{0} more games are not listed here.' -f (@($Games).Count - 200))) }
     return (($lines -join "`r`n") + "`r`n")
@@ -4411,13 +4524,13 @@ function Get-TpmSupportManifestText {
     $actionItemsStale = @($Records | Where-Object { $_.Source -eq 'TPM:TeknoParrot-Manager-ActionItems.txt' -and $_.EvidenceClass -eq 'Stale' }).Count -gt 0
     $lines.Add('Action Required evidence status: ' + $(if ($actionItemsStale) { 'stale' } elseif ($actionItemsStamp) { 'current' } else { 'not present' })) | Out-Null
     if ($actionItemsStale) {
-        $lines.Add('WARNING: Action Required report is older than the latest TPM run and may not match this support package.') | Out-Null
-        $lines.Add('Action Required remediation: rerun the affected workflow, let TPM finish its report, then create a new support package.') | Out-Null
+        $lines.Add('WARNING: Action Required report is older than the latest TeknoParrot Manager run and may not match this support package.') | Out-Null
+        $lines.Add('Action Required remediation: rerun the affected workflow, let TeknoParrot Manager finish its report, then create a new support package.') | Out-Null
     }
     $currentEvidenceCount = @($Records | Where-Object EvidenceClass -eq 'Current').Count
     $staleEvidenceCount = @($Records | Where-Object EvidenceClass -eq 'Stale').Count
     $ambientEvidenceCount = @($Records | Where-Object EvidenceClass -eq 'Ambient').Count
-    $lines.Add('Evidence classes: Current = captured or generated by this TPM run; Stale = older than the time TPM was started AND older than the latest TPM log; Ambient = supplied or discovered without current-run provenance.') | Out-Null
+    $lines.Add('Evidence classes: Current = captured or generated by this TeknoParrot Manager run; Stale = older than the time TeknoParrot Manager was started AND older than the latest TeknoParrot Manager log; Ambient = supplied or discovered without current-run provenance.') | Out-Null
     $lines.Add(('Evidence class counts: Current={0}; Stale={1}; Ambient={2}' -f $currentEvidenceCount, $staleEvidenceCount, $ambientEvidenceCount)) | Out-Null
 $lines.Add('TPM version: ' + (Get-ManagerDisplayVersion)) | Out-Null
 $lines.Add('PowerShell: ' + $PSVersionTable.PSVersion.ToString()) | Out-Null
@@ -4425,7 +4538,7 @@ $lines.Add('OS: Windows ' + [Environment]::OSVersion.Version.ToString()) | Out-N
 $lines.Add('64-bit operating system: ' + [Environment]::Is64BitOperatingSystem) | Out-Null
 $safeAffectedGameSummary = (Redact-TpmSupportText -Text $AffectedGameSummary).Text
 $lines.Add('Affected game scope: ' + $safeAffectedGameSummary) | Out-Null
-$lines.Add($(if ($RegisteredGameCount -ge 0) { 'Games considered: {0} of {1} registered {2} (their log files and plugin lists were collected)' -f $GameCodes.Count, $RegisteredGameCount, $(if ($RegisteredGameCount -eq 1) { 'game' } else { 'games' }) } else { 'Games considered: ' + $GameCodes.Count })) | Out-Null
+$lines.Add($(if ($RegisteredGameCount -ge 0) { 'Games considered: {0} of {1} registered {2}' -f $GameCodes.Count, $RegisteredGameCount, $(if ($RegisteredGameCount -eq 1) { 'game' } else { 'games' }) } else { 'Games considered: ' + $GameCodes.Count })) | Out-Null
 if ($EvidenceLines.Count -gt 0) {
     $lines.Add('') | Out-Null
     $lines.Add('Registration, identity and inventory evidence:') | Out-Null
@@ -4475,14 +4588,14 @@ $lines.Add('- No game files, executables, DLL payloads, credentials, or emulator
 $lines.Add('- Missing optional diagnostics are not collection failures; they were left unchanged.') | Out-Null
 $lines.Add('What to do next:') | Out-Null
 $lines.Add('') | Out-Null
-$lines.Add('A missing game usually means no matching safe diagnostic file was present; it does not mean TPM ignored that game.') | Out-Null
+$lines.Add('A missing game usually means no matching safe diagnostic file was present; it does not mean TeknoParrot Manager ignored that game.') | Out-Null
 $lines.Add('This ZIP may still be useful for support when only partial evidence was collected.') | Out-Null
     $lines.Add('Diagnostic sources checked:') | Out-Null
-    $lines.Add('- TPM-owned allowlisted logs and reports in the TeknoParrotManager folder under your TeknoParrot folder') | Out-Null
+    $lines.Add('- Allowlisted TeknoParrot Manager logs and reports in the TeknoParrotManager folder under your TeknoParrot folder') | Out-Null
     $lines.Add('- TeknoParrot logs: the TeknoParrot and TeknoParrotUI folders and their Logs folders (text only, never crash dumps)') | Out-Null
     $lines.Add('- Log files in safely identified registered game folders, up to 3 folders deep, by known name: ReShade, dgVoodoo, BepInEx LogOutput, preloader, Player.log, output_log.txt, error.log, crash.log') | Out-Null
     $lines.Add('- Metadata-only inventories of allowlisted BepInEx and Unity plugin folders') | Out-Null
-    $lines.Add('- Windows Application events from the last 7 days that name TeknoParrot, TPM or a registered game (windows-events.txt; no crash dumps or error report folders)') | Out-Null
+    $lines.Add('- Windows Application events from the last 7 days that name TeknoParrot, TeknoParrot Manager or a registered game (windows-events.txt; no crash dumps or error report folders)') | Out-Null
     $lines.Add('- Facts about this PC: Windows, video card, runtimes, PostgreSQL, LaunchBox, controllers, drives, Windows Defender (metadata\system-facts.json)') | Out-Null
     $lines.Add('- Registration details for games stored outside the Games folder (nothing is copied from those folders)') | Out-Null
     $lines.Add('TeknoParrotUI troubleshooting intake: choose Troubleshooting -> Save information to a text file, then save it as TeknoParrot-Manager-TeknoParrotUI-Troubleshooting.txt in the Reports folder inside the TeknoParrotManager folder.') | Out-Null
@@ -4570,7 +4683,7 @@ function New-TpmSupportPackage {
         if ($latestWorkflowResult) { $latestWorkflowFromEarlierRun = ([string]$latestWorkflowResult.RunId -ne [string]$runId) }
     }
     $status = New-TpmWorkflowStatusContext -WorkflowKey 'SupportPackage' -Title 'Create support package' -Steps @(
-        @{ Id = 'tpm'; Label = 'Collect TPM diagnostics' }
+        @{ Id = 'tpm'; Label = 'Collect TeknoParrot Manager diagnostics' }
         @{ Id = 'tekno'; Label = 'Collect TeknoParrot diagnostics' }
         @{ Id = 'game'; Label = 'Check game-specific logs and metadata' }
         @{ Id = 'redact'; Label = 'Remove private information' }
@@ -4603,11 +4716,11 @@ function New-TpmSupportPackage {
     $activeProgressStarted = $null
     try {
         Start-TpmWorkflowStatus -Context $status
-        Start-TpmWorkflowStep -Context $status -StepId 'tpm' -Activity 'Collecting TPM logs and reports'
+        Start-TpmWorkflowStep -Context $status -StepId 'tpm' -Activity 'Collecting TeknoParrot Manager logs and reports'
         if ([string]::IsNullOrWhiteSpace($OutputRoot)) { $OutputRoot = Join-Path $ScriptRoot 'SupportPackages' }
         $expectedOutputRoot = [System.IO.Path]::GetFullPath((Join-Path $ScriptRoot 'SupportPackages')).TrimEnd('\','/')
         $requestedOutputRoot = [System.IO.Path]::GetFullPath($OutputRoot).TrimEnd('\','/')
-        if (-not [string]::Equals($expectedOutputRoot, $requestedOutputRoot, [System.StringComparison]::OrdinalIgnoreCase)) { throw 'Support package destination must be the TPM SupportPackages folder.' }
+        if (-not [string]::Equals($expectedOutputRoot, $requestedOutputRoot, [System.StringComparison]::OrdinalIgnoreCase)) { throw 'Support package destination must be the TeknoParrot Manager SupportPackages folder.' }
         if (-not (Test-Path -LiteralPath $OutputRoot -PathType Container)) { [void](New-Item -ItemType Directory -Path $OutputRoot -Force) }
         if (-not (Test-TpmNoReparsePath -Path $OutputRoot)) { throw 'Support package destination is reparse-backed or inaccessible.' }
         $stage = Join-Path ([System.IO.Path]::GetTempPath()) ('tpm-support-stage-' + [guid]::NewGuid().ToString('N'))
@@ -4629,11 +4742,11 @@ function New-TpmSupportPackage {
             $sourcePath = if (Test-Path -LiteralPath $preferredPath -PathType Leaf) { $preferredPath } else { Join-Path $ScriptRoot $name }
             $evidenceClass = 'Current'
             if (-not $isLogFile -and (Test-Path -LiteralPath $sourcePath -PathType Leaf) -and (Test-Path -LiteralPath $managerLogPath -PathType Leaf) -and ((Get-Item -LiteralPath $sourcePath).LastWriteTimeUtc -lt $runStartUtc) -and ((Get-Item -LiteralPath $sourcePath).LastWriteTimeUtc -lt (Get-Item -LiteralPath $managerLogPath).LastWriteTimeUtc)) { $evidenceClass = 'Stale' }
-            Copy-TpmSupportTextFile -Records $records -SourcePath $sourcePath -AllowedRoot $ScriptRoot -SourceLabel ('TPM:' + $name) -StageDirectory (Join-Path $stage 'diagnostics') -DestinationName (Get-TpmSupportDiagnosticName -Prefix ('tpm-{0:D2}-' -f $index) -Value (Get-TpmSupportSafeName $name)) -EvidenceClass $evidenceClass -KeepNewest:$isLogFile
+            Copy-TpmSupportTextFile -Records $records -SourcePath $sourcePath -AllowedRoot $ScriptRoot -SourceLabel ('TPM:' + $name) -StageDirectory (Join-Path $stage 'diagnostics') -DestinationName (Get-TpmSupportDiagnosticName -Prefix ('tpm-{0:D2}-' -f $index) -Value (Get-TpmSupportSafeName $name)) -EvidenceClass $evidenceClass -KeepNewest:$isLogFile -PartialReasons $partialReasons
         }
         $troubleshootingPath = Join-Path $ScriptRoot 'Reports\TeknoParrot-Manager-TeknoParrotUI-Troubleshooting.txt'
-        Copy-TpmSupportTextFile -Records $records -SourcePath $troubleshootingPath -AllowedRoot $ScriptRoot -SourceLabel 'TeknoParrotUI:Troubleshooting intake' -StageDirectory (Join-Path $stage 'diagnostics') -DestinationName 'tpui-troubleshooting.txt' -EvidenceClass Ambient
-        Complete-TpmWorkflowStep -Context $status -Summary 'TPM diagnostics checked' -NextStep 'TeknoParrot diagnostics'
+        Copy-TpmSupportTextFile -Records $records -SourcePath $troubleshootingPath -AllowedRoot $ScriptRoot -SourceLabel 'TeknoParrotUI:Troubleshooting intake' -StageDirectory (Join-Path $stage 'diagnostics') -DestinationName 'tpui-troubleshooting.txt' -EvidenceClass Ambient -PartialReasons $partialReasons
+        Complete-TpmWorkflowStep -Context $status -Summary 'TeknoParrot Manager diagnostics checked' -NextStep 'TeknoParrot diagnostics'
         Start-TpmWorkflowStep -Context $status -StepId 'tekno' -Activity 'Checking allowlisted TeknoParrot logs'
         if ([string]::IsNullOrWhiteSpace($TeknoParrotRoot)) {
             Add-TpmSupportRecord -Records $records -Source 'TeknoParrot root' -Status NotPresent -Detail 'No TeknoParrot root was available to inspect.' -EvidenceClass Ambient
@@ -4644,7 +4757,7 @@ function New-TpmSupportPackage {
             $index = 0
             foreach ($name in $tpNames) {
                 $index++
-                Copy-TpmSupportTextFile -Records $records -SourcePath (Join-Path $TeknoParrotRoot $name) -AllowedRoot $TeknoParrotRoot -SourceLabel ('TeknoParrot:' + $name) -StageDirectory (Join-Path $stage 'diagnostics') -DestinationName (Get-TpmSupportDiagnosticName -Prefix ('tekno-{0:D2}-' -f $index) -Value (Get-TpmSupportSafeName $name)) -EvidenceClass Ambient
+                Copy-TpmSupportTextFile -Records $records -SourcePath (Join-Path $TeknoParrotRoot $name) -AllowedRoot $TeknoParrotRoot -SourceLabel ('TeknoParrot:' + $name) -StageDirectory (Join-Path $stage 'diagnostics') -DestinationName (Get-TpmSupportDiagnosticName -Prefix ('tekno-{0:D2}-' -f $index) -Value (Get-TpmSupportSafeName $name)) -EvidenceClass Ambient -KeepNewest -PartialReasons $partialReasons
             }
             $tpLogNamePattern = '^(?:.+\.log|' + $knownLogNames + '|(?:TeknoParrot|ParrotPatcher)[A-Za-z0-9_. -]*Log[A-Za-z0-9_. -]*\.txt)$'
             foreach ($place in @(
@@ -4658,7 +4771,7 @@ function New-TpmSupportPackage {
                     $fromRoot = if ($place.Dir) { $place.Dir + '\' + $found } else { $found }
                     if ($tpNames -contains $fromRoot) { continue }
                     $index++
-                    Copy-TpmSupportTextFile -Records $records -SourcePath (Join-Path $TeknoParrotRoot $fromRoot) -AllowedRoot $TeknoParrotRoot -SourceLabel ('TeknoParrot:' + $fromRoot) -StageDirectory (Join-Path $stage 'diagnostics') -DestinationName (Get-TpmSupportDiagnosticName -Prefix ('tekno-{0:D2}-' -f $index) -Value (Get-TpmSupportSafeName $fromRoot)) -EvidenceClass Ambient
+                    Copy-TpmSupportTextFile -Records $records -SourcePath (Join-Path $TeknoParrotRoot $fromRoot) -AllowedRoot $TeknoParrotRoot -SourceLabel ('TeknoParrot:' + $fromRoot) -StageDirectory (Join-Path $stage 'diagnostics') -DestinationName (Get-TpmSupportDiagnosticName -Prefix ('tekno-{0:D2}-' -f $index) -Value (Get-TpmSupportSafeName $fromRoot)) -EvidenceClass Ambient -KeepNewest -PartialReasons $partialReasons
                 }
             }
         }
@@ -4742,7 +4855,8 @@ function New-TpmSupportPackage {
                         continue
                     }
                     $gameRoot = [System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath($gamePath))
-                    if ([string]::IsNullOrWhiteSpace($ApprovedGamesRoot) -or -not (Test-PathInside -child $gameRoot -parent $ApprovedGamesRoot) -or -not (Test-TpmNoReparsePath -Path $gameRoot)) {
+                    $insideGamesRoot = (-not [string]::IsNullOrWhiteSpace($ApprovedGamesRoot)) -and (Test-PathInside -child $gameRoot -parent $ApprovedGamesRoot)
+                    if (-not $insideGamesRoot -or -not (Test-TpmNoReparsePath -Path $gameRoot)) {
                         $rowDisposition = 'INTENTIONALLY_OMITTED'
                         $rowReason = 'Game folder was not inside the approved, non-reparse games root.'
                         $controlsText = 'not available'
@@ -4752,7 +4866,7 @@ function New-TpmSupportPackage {
                             $controlsText = '{0} of {1} controls have a button set' -f $bound, $buttons.Count
                             if ($ledgerProjection.CodeStates.ContainsKey($profileFile.BaseName)) { $controlsText += '; TPM controls record: ' + $ledgerProjection.CodeStates[$profileFile.BaseName] }
                         } catch { $controlsText = 'not available' }
-                        [void]$outsideGames.Add([pscustomobject]@{ Code = $code; Label = $game.Label; GamePath = $gamePath; Controls = $controlsText })
+                        [void]$outsideGames.Add([pscustomobject]@{ Code = $code; Label = $game.Label; GamePath = $gamePath; Controls = $controlsText; NotSafe = $insideGamesRoot })
                         Add-TpmSupportRecord -Records $records -Source $game.Source -Status IntentionallyExcluded -Detail 'Game folder was not inside the approved, non-reparse games root.'
                         continue
                     }
@@ -4766,7 +4880,7 @@ function New-TpmSupportPackage {
                         $rowReason = 'The redacted profile snapshot could not be written, so it is not in the package.'
                     }
                     foreach ($relative in @($fixedGameLogs + @(Get-TpmSupportLogCandidates -Root $gameRoot -NamePattern $knownGameLogPattern -MaxDepth 3 | Where-Object { $fixedGameLogs -notcontains $_ }))) {
-                        Copy-TpmSupportTextFile -Records $records -SourcePath (Join-Path $gameRoot $relative) -AllowedRoot $gameRoot -SourceLabel ($game.Source + ':' + $relative) -StageDirectory (Join-Path $stage 'diagnostics') -DestinationName ('game-' + $game.FileKey + '-' + (Get-TpmSupportSafeName $relative)) -EvidenceClass Ambient
+                        Copy-TpmSupportTextFile -Records $records -SourcePath (Join-Path $gameRoot $relative) -AllowedRoot $gameRoot -SourceLabel ($game.Source + ':' + $relative) -StageDirectory (Join-Path $stage 'diagnostics') -DestinationName ('game-' + $game.FileKey + '-' + (Get-TpmSupportSafeName $relative)) -EvidenceClass Ambient -KeepNewest -PartialReasons $partialReasons
                     }
                     Get-TpmSupportPluginInventory -GameRoot $gameRoot -GameCode $game.FileKey -GameSource $game.NameSource -Records $records -StageDirectory $stage
                 } catch {
@@ -4894,7 +5008,13 @@ function New-TpmSupportPackage {
         $registeredGameCount = if ($inventoryNote -eq '') { [int]$inventoryDoc.Discovered } else { -1 }
         if ($registeredGameCount -ge 0) {
             $registeredText = if ($registeredGameCount -eq 1) { '1 registered game' } else { '{0} registered games' -f $registeredGameCount }
-            [void]$evidenceLines.Add($(if ($outsideGames.Count -eq 0) { '{0}; none have game folders outside the Games folder.' -f $registeredText } elseif ($outsideGames.Count -eq 1) { '{0}; 1 has a game folder outside the Games folder, so its log files were not collected, but its registration details are included.' -f $registeredText } else { '{0}; {1} have game folders outside the Games folder, so their log files were not collected, but their registration details are included.' -f $registeredText, $outsideGames.Count }))
+            # A game counts as checked only when its game folder was compared with the Games folder. The rest (past the collection limit, an unreadable profile, a folder TPM could not read safely) is said, not guessed.
+            $outsideCount = @($outsideGames | Where-Object { -not $_.NotSafe }).Count
+            $noGamePathCount = @($inventoryRows | Where-Object { $_.ProfileFile -and $_.Disposition -eq 'NOT_PRESENT' }).Count
+            $notCheckedCount = $registeredGameCount - $collectedGames - $outsideCount - $noGamePathCount
+            $outsideLine = if ($outsideCount -eq 0) { $(if ($notCheckedCount -gt 0) { '{0}; none of the games that could be checked have game folders outside the Games folder.' } else { '{0}; none have game folders outside the Games folder.' }) -f $registeredText } elseif ($outsideCount -eq 1) { '{0}; 1 has a game folder outside the Games folder, so its log files were not collected, but its registration details are included.' -f $registeredText } else { '{0}; {1} have game folders outside the Games folder, so their log files were not collected, but their registration details are included.' -f $registeredText, $outsideCount }
+            if ($notCheckedCount -gt 0) { $outsideLine += ' {0} could not be checked (see metadata\profile-inventory.json).' -f $notCheckedCount }
+            [void]$evidenceLines.Add($outsideLine)
         }
         [void]$evidenceLines.Add('Product and workflow outcomes are reported only by the registration ledger and workflow-result.json; support collection failures never change them.')
         if ($partialReasons.Count -gt 0 -or @($records | Where-Object Status -eq 'CollectionFailed').Count -gt 0) { [void]$evidenceLines.Add('PARTIAL PACKAGE: some evidence could not be collected. See the records above and the lines below.') }
@@ -4906,22 +5026,29 @@ function New-TpmSupportPackage {
         $teknoHash = if ($teknoFact -and $teknoFact['ExeSha256']) { $teknoFact['ExeSha256'] } else { 'not available' }
         $manifest = Get-TpmSupportManifestText -Records $records -Errors $errors -GameCodes @($gameCodes) -AffectedGameSummary $AffectedGameSummary -RunId $runId -LatestWorkflowResult $latestWorkflowResult -SupportWorkflowSnapshot $supportWorkflowSnapshot -ActionItemsPath $actionItemsPath -ManagerLogPath $managerLogPath -EvidenceLines $evidenceLines.ToArray() -SystemFactLines $systemFactLines -RegisteredGameCount $registeredGameCount -TeknoParrotVersion $teknoVersion -TeknoParrotExeSha256 $teknoHash
         [System.IO.File]::WriteAllText((Join-Path $stage 'MANIFEST.txt'), $manifest, (New-Object System.Text.UTF8Encoding($false)))
+        # What the README says about the TPM logs follows what was really collected, not the previous log alone.
+        $currentLogIncluded = @($records | Where-Object { $_.Source -eq 'TPM:TeknoParrot-Manager.log' -and $_.Status -eq 'Collected' }).Count -gt 0
+        $previousLogRecord = @($records | Where-Object { $_.Source -eq 'TPM:TeknoParrot-Manager.previous.log' } | Select-Object -First 1)
+        $previousLogStatus = if ($previousLogRecord.Count -gt 0) { [string]$previousLogRecord[0].Status } else { '' }
+        $logCoverage = if ($previousLogStatus -eq 'Collected' -and $currentLogIncluded) { 'This package includes both (tpm-01 is the current log and the previous log is the last tpm file), so the last runs are covered.' }
+            elseif ($previousLogStatus -eq 'NotPresent' -and $currentLogIncluded) { 'No previous log existed yet, so this package includes only the current log (tpm-01).' }
+            else { '{0} {1}' -f $(if ($currentLogIncluded) { 'The current log is included (tpm-01).' } else { 'The current log is not included: it was missing or could not be read safely.' }), $(if ($previousLogStatus -eq 'Collected') { 'The previous log is included (it is the last tpm file).' } elseif ($previousLogStatus -eq 'NotPresent') { 'No previous log existed yet.' } else { 'The previous log is not included: it could not be read safely.' }) }
         $readme = @(
-            'TPM Support Package'
+            'TeknoParrot Manager Support Package'
             ('TeknoParrot version TPM found: ' + $teknoVersion)
             ('TPM version label: ' + $runtimeIdentity.ManagerVersionLabel)
             ''
             'diagnostics\'
-            'Contains the log files TPM, TeknoParrot and your games wrote, as text only, and the TeknoParrotUI intake file if you saved one. windows-events.txt is a short list of recent Windows error messages that name TeknoParrot, TPM or one of your games.'
-            $(if (@($records | Where-Object { $_.Source -eq 'TPM:TeknoParrot-Manager.previous.log' -and $_.Status -eq 'Collected' }).Count -gt 0) { 'The TPM log is kept under 5 MB. When it grows past that, TPM starts a new log and keeps the old one as TeknoParrot-Manager.previous.log. This package includes both (tpm-01 is the current log and the previous log is the last tpm file), so the last runs are covered. A very large log is cut to its newest 5 MB.' } else { 'The TPM log is kept under 5 MB. When it grows past that, TPM starts a new log and keeps the old one as TeknoParrot-Manager.previous.log. No previous log existed yet, so this package includes only the current log (tpm-01). A very large log is cut to its newest 5 MB.' })
-            'Current evidence was captured or generated by this TPM run. Ambient evidence was supplied or discovered without current-run provenance.'
-            'Each TPM report is labeled Current or Stale. A report is Stale only if it is older than the time TPM was started AND older than the latest TPM log. A report TPM wrote during this run stays Current. Rerun the affected workflow before sending the package if a report is Stale.'
+            'Contains the log files TeknoParrot Manager, TeknoParrot and your games wrote, as text only, and the TeknoParrotUI intake file if you saved one. windows-events.txt is a short list of recent Windows error messages that name TeknoParrot, TeknoParrot Manager or one of your games.'
+            ('The TeknoParrot Manager log is kept under 5 MB. When it grows past that, TeknoParrot Manager starts a new log and keeps the old one as TeknoParrot-Manager.previous.log. ' + $logCoverage + ' A very large log is cut to its newest 5 MB.')
+            'Current evidence was captured or generated by this TeknoParrot Manager run. Ambient evidence was supplied or discovered without current-run provenance.'
+            'Each TeknoParrot Manager report is labeled Current or Stale. A report is Stale only if it is older than the time TeknoParrot Manager was started AND older than the latest TeknoParrot Manager log. A report TeknoParrot Manager wrote during this run stays Current. Rerun the affected workflow before sending the package if a report is Stale.'
             'The TeknoParrotUI intake file must be saved as TeknoParrot-Manager-TeknoParrotUI-Troubleshooting.txt in the Reports folder inside the TeknoParrotManager folder.'
             ''
             'metadata\'
             'Contains cleaned game profile snapshots, plugin file lists, system-facts.json (facts about this PC) and, if some games live outside the Games folder, games-outside-games-folder.txt (their registration details only).'
             'userprofiles-health.json lists the XML check results for game profiles without copying the profile files.'
-            'teknoparrot-runs.json shows which TeknoParrot versions were recorded in the TPM logs. Older runs may have no version on record.'
+            'teknoparrot-runs.json shows which TeknoParrot versions were recorded in the TeknoParrot Manager logs. Older runs may have no version on record.'
             'Snapshots retain path, registration, controls, ReShade, PostgreSQL, and LaunchBox review fields without copying UserProfile XML.'
             'Plugin DLL payloads and game files are not copied into this package.'
             'Every game file starts with the full game name. The short game id stays in brackets so a file can be matched to its record.'
@@ -5049,7 +5176,7 @@ function Invoke-TpmSupportPackageFollowUp {
     )
     if (-not (Test-PathInside $PackagePath $SupportPackagesRoot) -or -not (Test-Path -LiteralPath $PackagePath -PathType Leaf)) {
         Write-Host '  The support ZIP is no longer in the support package folder. A security program may have moved it. Make the package again.' -ForegroundColor Yellow
-        return [pscustomobject]@{ Choice = 'B'; Succeeded = $false; Path = $SupportPackagesRoot; Error = 'The support package is no longer available in the TPM support package folder.' }
+        return [pscustomobject]@{ Choice = 'B'; Succeeded = $false; Path = $SupportPackagesRoot; Error = 'The support package is no longer available in the TeknoParrot Manager support package folder.' }
     }
     Write-Host ""
     Write-Host "  [O] Open the support package folder"
@@ -5072,7 +5199,8 @@ function Invoke-TpmSupportPackageFollowUp {
 function Write-TpmSupportPackageIntro {
     Write-Host ''
     Write-TpmText -Text 'This makes one ZIP file that you can send to support.'
-    Write-TpmText -Text 'It has your logs and reports. It leaves out game files, and we hide passwords and your Windows user name.' -Color DarkCyan
+    Write-TpmText -Text 'It has your logs and reports. It leaves out game files and hides passwords and Windows user folder paths.' -Color DarkCyan -BlankBefore
+    Write-TpmText -Text 'Other private words, like a computer name, can stay in. Look through the ZIP before you share it in public.' -Color Yellow -BlankBefore
     Write-TpmText -Text 'Optional: if TeknoParrotUI is the problem, save its info file first. Press D to see how.' -Color DarkCyan -BlankBefore
     Write-Host ''
     Write-TpmText -Text '1) Create Support Package'
@@ -5265,7 +5393,8 @@ function Read-PathWithBrowse {
     )
     $script:TpmPathBrowseCancelled = $false   # true only when the picker dialog was canceled (an empty typed answer is not a cancel)
     $raw = (Read-HostSafe "$Prompt (or type B to browse)")
-    if ($raw.Trim().ToUpperInvariant() -ne 'B') { return $raw }
+    # A pasted path often has quotes around it (Explorer's "Copy as path"). A path never has them, so every caller gets it without.
+    if ($raw.Trim().ToUpperInvariant() -ne 'B') { return $raw.Trim().Trim('"').Trim() }
     try {
         Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
         $initialDir = if ($InitialDirectory -and (Test-Path -LiteralPath $InitialDirectory)) { $InitialDirectory } else { '' }
@@ -5296,7 +5425,7 @@ function Read-PathWithBrowse {
     } catch {
         Write-Log "Read-PathWithBrowse: dialog failed -- $_"
         Write-Host "  Could not open the file browser -- type the path instead." -ForegroundColor Yellow
-        return (Read-HostSafe "  Path")
+        return (Read-HostSafe "  Path").Trim().Trim('"').Trim()
     }
 }
 
@@ -5321,13 +5450,14 @@ function Write-TpmFolderChoices {
 
 # First-run question: asks until the answer is a real TeknoParrot folder. A closed browse window or an
 # empty answer asks again; Q ends the program on purpose (nothing has been changed yet).
+# A path pasted with quotes (Explorer's "Copy as path") works like one typed without them.
 function Read-TpmTeknoParrotRoot {
     Write-Host ''
     Write-Host '  TeknoParrot folder' -ForegroundColor Cyan
     Write-Host '  The folder where TeknoParrot is installed. It has TeknoParrotUi.exe in it.' -ForegroundColor DarkCyan
     Write-TpmFolderChoices -Extra 'Type Q to quit'
     while ($true) {
-        $answer = ([string](Read-PathWithBrowse "  TeknoParrot folder")).Trim()
+        $answer = ([string](Read-PathWithBrowse "  TeknoParrot folder")).Trim().Trim('"').Trim()
         if ($answer.ToUpperInvariant() -eq 'Q') {
             Write-Host '  Nothing was changed. Run TeknoParrot Manager again when you are ready.' -ForegroundColor Yellow
             Write-Log 'First-run TeknoParrot folder question: the user chose to quit.'
@@ -5939,8 +6069,13 @@ function Update-TpmProfileToOwnGameFolder {
         $ledgerMapping = Start-TpmRegistrationMapping -Folder $FolderName -Code $code -Match 'profile-repoint' -IntendedPath $newExe -TemplatePath '' -DryRun $DryRun
         $gp.InnerText = $newExe
         $gp2 = $doc.GameProfile.SelectSingleNode('GamePath2')
-        if ($null -ne $gp2 -and -not [string]::IsNullOrWhiteSpace($gp2.InnerText) -and (Test-TpmPathInOtherGameFolder -Path $gp2.InnerText.Trim() -InstallFolder $InstallBase -DatEntry $entry -DatIndex $DatIndex)) { $gp2.InnerText = '' }
+        $oldPath2 = ''
+        if ($null -ne $gp2 -and -not [string]::IsNullOrWhiteSpace($gp2.InnerText) -and (Test-TpmPathInOtherGameFolder -Path $gp2.InnerText.Trim() -InstallFolder $InstallBase -DatEntry $entry -DatIndex $DatIndex)) { $oldPath2 = $gp2.InnerText.Trim(); $gp2.InnerText = '' }
         [void](Set-SecondaryExecutablePath $doc $newExe -ProfileCode $code)
+        # A second game file that was cleared and is still empty (no matching file in the new folder) must not pass silently: the game may not start.
+        $twoNode = $doc.GameProfile.SelectSingleNode('HasTwoExecutables')
+        $gp2After = $doc.GameProfile.SelectSingleNode('GamePath2')
+        $secondFileMissing = ($oldPath2 -ne '') -and ($null -ne $twoNode -and $twoNode.InnerText.Trim() -eq 'true') -and ($null -eq $gp2After -or [string]::IsNullOrWhiteSpace($gp2After.InnerText))
         if (-not $DryRun) { [void](Confirm-TpmRegistrationSafetyBackup -State $BackupState -UserProfilesDir $UserProfilesDir) }
         if (-not $DryRun) { $preWriteState = Get-TpmProfileWriteFingerprint -Path $profilePath }
         $writeAttempted = -not $DryRun
@@ -5954,8 +6089,9 @@ function Update-TpmProfileToOwnGameFolder {
         $GamePathIndex[$newExe] = $code
         # What the result screen says: the plain game name, and the old and new paths and the saved copy for Details.
         $backupRoot = if ($DryRun) { '' } else { [string](Get-TpmTransactionField -Object $BackupState['Backup'] -Name 'RootPath') }
-        [void]$RegistrationState.Repointed.Add([pscustomobject]@{ Code = $code; Game = $gameName; OldPath = $oldPath; NewPath = $newExe; BackupPath = $backupRoot })
+        [void]$RegistrationState.Repointed.Add([pscustomobject]@{ Code = $code; Game = $gameName; OldPath = $oldPath; NewPath = $newExe; BackupPath = $backupRoot; SecondFileMissing = $secondFileMissing })
         Write-Log ("Profile {0} pointed at {1} (another game's folder); now points at {2}." -f $code, $oldPath, $newExe)
+        if ($secondFileMissing) { Write-Log ("Profile {0}: its second game file ({1}) was in another game's folder and was cleared; no matching file was found in {2}." -f $code, $oldPath2, $folderFull) }
     } catch {
         $saveFailure = Resolve-TpmRegistrationSaveFailure -WriteAttempted $writeAttempted -PreState $preWriteState -Message $_.Exception.Message
         Complete-TpmRegistrationMapping -MappingId $ledgerMapping -Outcome FAILED -WriteAttempted $saveFailure.WriteAttempted -Reason $saveFailure.Reason
@@ -6613,7 +6749,7 @@ function Test-TpmStagingFolderCandidate {
         [pscustomobject]@{ Label = 'the TeknoParrot installation'; Path = $TeknoParrotRoot },
         [pscustomobject]@{ Label = 'the main ZIP source'; Path = $ZipSource },
         [pscustomobject]@{ Label = 'the supplementary ZIP source'; Path = $ZipSourceSupplementary },
-        [pscustomobject]@{ Label = 'the TPM program/package folder'; Path = $ProgramDirectory }
+        [pscustomobject]@{ Label = 'the TeknoParrot Manager program/package folder'; Path = $ProgramDirectory }
     )
     $overlap = Get-TpmProtectedOverlapReason $canonical $protected
     if ($overlap) {
@@ -6653,7 +6789,7 @@ function Test-TpmRepairSearchRoot {
     }
     $protected = @(
         [pscustomobject]@{ Label = 'the TeknoParrot installation'; Path = $TeknoParrotRoot },
-        [pscustomobject]@{ Label = 'the TPM program/package folder'; Path = $ProgramDirectory },
+        [pscustomobject]@{ Label = 'the TeknoParrot Manager program/package folder'; Path = $ProgramDirectory },
         [pscustomobject]@{ Label = 'the main ZIP source'; Path = $ZipSource },
         [pscustomobject]@{ Label = 'the supplementary ZIP source'; Path = $ZipSourceSupplementary }
     )
@@ -6731,6 +6867,8 @@ function Read-TpmStagingFolder {
     while ($true) {
         $prompt = if ($RecommendedPath) {
             '  Press Enter to use this location, or B to choose another'
+        } elseif ($AllowBack) {
+            '  Staging folder path (type B to browse, or Q to go back)'
         } else {
             '  Staging folder path (or type B to browse)'
         }
@@ -6756,7 +6894,7 @@ function Read-TpmStagingFolder {
         }
         if ($stagingCommand -eq 'Recovery' -or $stagingCommand -eq 'Reserved') {
             Write-Host '  That command is not available at this staging-folder prompt.' -ForegroundColor Yellow
-            Write-Host ('  Valid commands: Enter to accept the recommendation, B to browse{0}.' -f $(if ($AllowBack) { ', or Q to go back' } else { '' })) -ForegroundColor Yellow
+            Write-Host ('  Valid commands: {0}B to browse{1}.' -f $(if ($RecommendedPath) { 'Enter to accept the recommendation, ' } else { '' }), $(if ($AllowBack) { ', or Q to go back' } else { '' })) -ForegroundColor Yellow
             Write-Log ("Staging folder command rejected before path parsing: '{0}'" -f $raw.Trim())
             continue
         }
@@ -6769,12 +6907,15 @@ function Read-TpmStagingFolder {
             $raw = Read-PathWithBrowse '  Choose a staging folder' -InitialDirectory $initialDirectory
             # Canceling the picker is not the same as pressing Enter: ask again instead of taking the recommended folder.
             if ([string]::IsNullOrWhiteSpace($raw)) {
-                Write-Host ('  No folder was chosen. Press Enter to use the recommendation, type a path, B to browse again{0}.' -f $(if ($AllowBack) { ', or Q to go back' } else { '' })) -ForegroundColor Yellow
+                Write-Host ('  No folder was chosen. {0}, B to browse again{1}.' -f $(if ($RecommendedPath) { 'Press Enter to use the recommendation, type a path' } else { 'Type a path' }), $(if ($AllowBack) { ', or Q to go back' } else { '' })) -ForegroundColor Yellow
                 continue
             }
         }
         if ([string]::IsNullOrWhiteSpace($raw)) {
-            if ($RecommendedPath) { $raw = $RecommendedPath } else { continue }
+            if ($RecommendedPath) { $raw = $RecommendedPath } else {
+                Write-Host ('  No folder was typed. ' + $(if ($AllowBack) { 'Type a path, B to browse, or Q to go back.' } else { 'Type a path, or B to browse.' })) -ForegroundColor Yellow
+                continue
+            }
         }
 
         $check = Test-TpmStagingFolderCandidate -Candidate $raw `
@@ -7063,7 +7204,7 @@ function Invoke-TpmTransactionalPromote {
                 if (-not $current.Readable) { throw 'the path could not be read, so it is not proven to be the promoted file' }
                 if ($current.Exists) {
                     if ([string]::IsNullOrWhiteSpace([string]$record.Identity) -or $null -eq $record.State -or -not $record.State.Readable -or $null -eq $record.State.LastWriteTimeUtc) {
-                        throw 'TPM could not prove that it promoted this file'
+                        throw 'TeknoParrot Manager could not prove that it promoted this file'
                     }
                     if (([int]$record.State.Attributes -band 1) -ne 0) { Clear-TpmTreeReadOnly -Path $destPath }
                     # Identity, last write time and bytes are checked on the same handle that receives the delete
@@ -7077,7 +7218,7 @@ function Invoke-TpmTransactionalPromote {
         }
         foreach ($occupant in $unprovenOccupants) {
             Write-Log "Invoke-TpmTransactionalPromote: ROLLBACK left an unproven item untouched at '$occupant'"
-            [void]$rollbackErrors.Add("preserved '$occupant' (not removed) -- TPM could not prove that it created this item")
+            [void]$rollbackErrors.Add("preserved '$occupant' (not removed) -- TeknoParrot Manager could not prove that it created this item")
         }
         foreach ($name in $movedAside) {
             $activeProgressCurrent++
@@ -7154,14 +7295,15 @@ function Invoke-TpmTransactionalPromote {
 }
 
 # Stops BEFORE anything is changed when a file TPM would write has a path over 259 characters: Windows PowerShell 5.1 with long paths off cannot move, check or roll back files there, so a half-finished install could not be undone safely.
+# Message is the sentence that is thrown. A caller whose paths are not all game files (BepInEx also writes a safety copy) passes words that are true for it.
 function Assert-TpmWritePathsShortEnough {
-    param([string[]]$Paths)
+    param([string[]]$Paths, [string]$Message = 'The game folder path is too long (over 259 characters), so TeknoParrot Manager cannot install files there safely. Move the game to a shorter folder, then try again. Nothing was changed.')
     foreach ($path in @($Paths)) {
         if ([string]::IsNullOrWhiteSpace($path)) { continue }
         # String work, not GetDirectoryName: that call itself throws for a long path on Windows PowerShell 5.1.
         $cut = $path.LastIndexOf('\')
         if (-not (Test-TpmPathLengthAllowed -Length $path.Length) -or ($cut -gt 0 -and -not (Test-TpmPathLengthAllowed -Length $cut -Directory))) {
-            throw (New-TpmNoChangeException -Message 'The game folder path is too long (over 259 characters), so TeknoParrot Manager cannot install files there safely. Move the game to a shorter folder, then try again. Nothing was changed.' -Code 'PATH_TOO_LONG')
+            throw (New-TpmNoChangeException -Message $Message -Code 'PATH_TOO_LONG')
         }
     }
 }
@@ -8517,7 +8659,7 @@ function Invoke-TpmTransactionalFileBatch {
                         if ($changedItems -notcontains $record.ItemId) { [void]$changedItems.Add($record.ItemId) }
                     } elseif ($record.Operation -eq 'ADD' -and $afterPromotionFailure.Readable -and $afterPromotionFailure.Exists) {
                         # Someone else created the target after the boundary check. It is not TPM's file: leave it untouched and report it.
-                        [void]$warnings.Add('A file appeared at an install target while TPM was installing. TPM left it untouched and did not overwrite or remove it; see the technical details for the path.')
+                        [void]$warnings.Add('A file appeared at an install target while TeknoParrot Manager was installing. TeknoParrot Manager left it untouched and did not overwrite or remove it; see the technical details for the path.')
                         throw ("File transaction ADD target appeared before promotion and was left untouched: {0} ({1})" -f $record.DestinationPath,$promotionFailure.Exception.Message)
                     }
                     throw
@@ -8614,7 +8756,7 @@ function Invoke-TpmTransactionalFileBatch {
                     if ($current.Exists) {
                         # Only remove a file TPM can prove it promoted: the non-overwriting move succeeded, and the file ID and last write time recorded at promotion and the bytes are verified on the SAME handle that receives the delete disposition (Remove-TpmTreeOwnedFile), so neither a delete/recreate with identical bytes and mtime nor an in-place rewrite with identical bytes is removed. A competing writer's file is reported, never removed.
                         if ($null -eq $record.PromotedState -or [string]::IsNullOrWhiteSpace($record.PromotedIdentity) -or $null -eq $record.PromotedState.LastWriteTimeUtc) {
-                            throw "destination was not proven to be created by TPM and was left untouched: $($record.DestinationPath)"
+                            throw "destination was not proven to be created by TeknoParrot Manager and was left untouched: $($record.DestinationPath)"
                         }
                         if (([int]$record.PromotedState.Attributes -band 1) -ne 0) { Clear-TpmTreeReadOnly -Path $record.DestinationPath }
                         $removalExpectedHash = if ($record.ExpectedFinalHash) { [string]$record.ExpectedFinalHash } else { [string]$record.PromotedState.Sha256 }
@@ -8695,7 +8837,7 @@ function Invoke-TpmTransactionalFileBatch {
             if ($rollbackVerified) {
                 $requestedOutcome = 'ROLLED_BACK_VERIFIED'
                 $requestedState = 'UNCHANGED'
-                $requestedSummary = 'The change did not finish. TPM restored the files to how they were before. Nothing new remains.'
+                $requestedSummary = 'The change did not finish. TeknoParrot Manager restored the files to how they were before. Nothing new remains.'
                 $requestedReason = 'ROLLED_BACK'
                 $finalAttempted = $true
                 $finalPassed = $true
@@ -8703,7 +8845,7 @@ function Invoke-TpmTransactionalFileBatch {
             } else {
                 $requestedOutcome = 'ACTION_REQUIRED'
                 $requestedState = 'UNKNOWN'
-                $requestedSummary = 'TPM stopped before it could verify the final state and needs your attention. Do not retry blindly. Open Details for the next safe step.'
+                $requestedSummary = 'TeknoParrot Manager stopped before it could verify the final state and needs your attention. Do not retry blindly. Open Details for the next safe step.'
                 $requestedReason = 'ROLLBACK_UNVERIFIED'
                 $finalAttempted = $true
                 $finalPassed = $false
@@ -9371,7 +9513,8 @@ function Invoke-TpmCps3SupplementaryInstall {
         Write-TpmCompactExtractionProgress -Phase Checking -Label 'CPS3 file check' -Current $installable.Count -Total $installable.Count -StartedAt $started -Complete
         if ($needs.Count -eq 0) {
             $leftAsIs = ($lists.Conflicts.Count + $lists.PreservedExisting.Count) -gt 0
-            return (& $finish 'NO_OP' 'NO_CHANGES_NEEDED' $(if ($leftAsIs) { 'The CPS3 files that differ were left as they are. Nothing was changed.' } else { 'Nothing needed to be copied. Nothing was changed.' }))
+            if ($lists.Blocked.Count -gt 0) { try { Write-Log ('CPS3 supplementary: existing target(s) could not be checked: {0}' -f ($lists.Blocked -join ', ')) } catch { } }
+            return (& $finish 'NO_OP' 'NO_CHANGES_NEEDED' $(if ($lists.Blocked.Count -gt 0) { 'Some CPS3 files already in the TeknoCPS folder could not be checked, so they were left alone. Close TeknoParrot and any game, then try again. The log has the names. Nothing was changed.' } elseif ($leftAsIs) { 'The CPS3 files that differ were left as they are. Nothing was changed.' } else { 'Nothing needed to be copied. Nothing was changed.' }))
         }
 
         # 2. Inventory the WHOLE source before any destination write.
@@ -10124,13 +10267,14 @@ function Get-GameFiles {
     return $files.ToArray()
 }
 # Parses a number/range string (e.g. "1,3,5-7") into a sorted list of integers
-# bounded to [1, $max]. Handles reversed ranges (e.g. "7-3" is treated as "3-7").
+# bounded to [1, $max]. Handles reversed ranges (e.g. "7-3" is treated as "3-7"). A number named twice (e.g. "1-3,2-4") is listed once.
 # Warns and returns empty if the string contains characters outside the valid set
 # of digits, commas, hyphens, and whitespace -- this catches accidental letter
 # commands (e.g. typing "N" where a number was expected).
 function Expand-NumberList {
     param([string]$str, [int]$max)   # $str avoids shadowing the $input automatic variable
     $out = [System.Collections.Generic.List[int]]::new()
+    $seen = [System.Collections.Generic.HashSet[int]]::new()   # a number named twice is listed once
 
     # Short-circuit on empty or whitespace-only input -- nothing to parse.
     if ([string]::IsNullOrWhiteSpace($str)) { return ,@($out) }
@@ -10150,11 +10294,11 @@ function Expand-NumberList {
             $from = [int]$Matches[1]; $to = [int]$Matches[2]
             if ($from -gt $to) { $tmp = $from; $from = $to; $to = $tmp }   # handle "7-3"
             $to = [Math]::Min($to, $max)   # clamp upper bound before looping
-            for ($n = $from; $n -le $to; $n++) { if ($n -ge 1) { [void]$out.Add($n) } }
+            for ($n = $from; $n -le $to; $n++) { if ($n -ge 1 -and $seen.Add($n)) { [void]$out.Add($n) } }
         } elseif ($part -match '^\d+$') {
             if ($part.Length -gt 9) { continue }   # overflow guard
             $n = [int]$part
-            if ($n -ge 1 -and $n -le $max) { [void]$out.Add($n) }
+            if ($n -ge 1 -and $n -le $max -and $seen.Add($n)) { [void]$out.Add($n) }
         }
     }
     return ,@($out)
@@ -10219,6 +10363,13 @@ function Get-TpmImmediateZipSubdirectorySummary {
     return $hits.ToArray()
 }
 
+# A ZIP in the game ZIP folder that is not a game: the collection's own information files ("!TeknoParrot Collection ...") and the
+# Eggman DAT list that TeknoParrot Manager can save in that folder ("TeknoParrot Collection ... RomVault.zip"). Takes the name without ".zip".
+function Test-TpmCollectionArchiveName {
+    param([string]$Name)
+    return ($Name -like '!TeknoParrot Collection*' -or $Name -like 'TeknoParrot*Collection*RomVault*')
+}
+
 function Get-TpmTopLevelZipSourceFiles {
     param(
         [Parameter(Mandatory)][string]$ZipSource,
@@ -10234,7 +10385,7 @@ function Get-TpmTopLevelZipSourceFiles {
     try {
         Get-ChildItem -LiteralPath $ZipSource -Filter *.zip -ErrorAction SilentlyContinue | ForEach-Object {
             $current++
-            if (-not $ExcludeCollectionArchives -or $_.BaseName -notlike '!TeknoParrot Collection*') {
+            if (-not $ExcludeCollectionArchives -or -not (Test-TpmCollectionArchiveName $_.BaseName)) {
                 [void]$fileCandidates.Add($_)
             }
             Write-TpmCompactExtractionProgress -Phase Scanning -Label $ProgressLabel -Current $current -Total 0 -StartedAt $started
@@ -10265,6 +10416,7 @@ function Select-GamesInteractive {
             foreach ($sd in $subdirHits) {
                 Write-Host "    $($sd.Path)  ($($sd.Count) ZIPs)" -ForegroundColor DarkCyan
             }
+            Write-TpmText -Text 'To use one of them, close TeknoParrot Manager and start it again. Answer N to "Use these settings?", then give that folder when asked.' -Color Cyan
         }
         return ,@()   # comma forces real array semantics -- a bare "return @()" is
                       # unwrapped to $null by the pipeline, which the caller cannot
@@ -12273,7 +12425,7 @@ function Get-TpmReShadeEffectCatalog {
             NoticeFiles = @()
             RequiredIncludes = @('ReShadeUI.fxh', 'ReShade.fxh'); RequiredTextures = @()
             License = 'CC-BY-SA-4.0 (shader); CC-PDM-1.0 (ColorConversion.fxh, LinearWorkflow.fxh)'; Attribution = 'Jakub Maximilian Fober; ccritchfield (changes)'
-            SourceObligations = 'CC BY-SA 4.0: attribution is kept in the unmodified file header; any ADAPTATION must be shared under the same license. TPM does not adapt the file. License: https://creativecommons.org/licenses/by-sa/4.0/'
+            SourceObligations = 'CC BY-SA 4.0: attribution is kept in the unmodified file header; any ADAPTATION must be shared under the same license. TeknoParrot Manager does not adapt the file. License: https://creativecommons.org/licenses/by-sa/4.0/'
             AllowedHosts = @('raw.githubusercontent.com'); AllowedPathPrefix = '/Fubaxiusz/fubax-shaders/d902cc2e8216f10801019b02b09f7bd55449fd79/'; TechniqueName = 'FilmicAnamorphSharpen'
             PerformanceClass = 'UNMEASURED'; ResolutionSensitivity = 'UNMEASURED'; CompatibilityState = 'ADVISORY_UNMEASURED'; MeasuredEvidence = $false; FallbackBehavior = 'Original'
         }
@@ -14885,7 +15037,8 @@ function Get-TpmReShadeLicenseEvidenceTable {
         InactiveIncludes = @();
         Verified = @('Pinned bytes: 2 files fetched from their pinned commit matched on SHA-256 and byte length; 2 TPM-authored notice file(s) matched their pinned hash', 'In-file notice: 1 of 1 files that rely on their own notice carry a matching license notice in the file header', 'Include closure: 2 include statements checked; 2 resolve to deployed files (relative to the including file, then the effect search paths); 0 inactive under statically false conditions; 0 active and unresolved');
         NonDefects = @('No separate license text copy: the license rests on the notice embedded in the file, which is deployed byte for byte (a valid mechanism for MIT and BSD)', 'ReShade-provided headers are explicit deployed files, not assumed: ReShade.fxh resolves to the pinned crosire/reshade-shaders copy deployed as Shaders/TPM/ReShade.fxh; ReShadeUI.fxh resolves to the TPM-authored compatibility header deployed as Shaders/TPM/ReShadeUI.fxh (Shaders/TPM is on the effect search path and in the digest)') }
-    $table['Fubax.FilmicAnamorphSharpen'] = [pscustomobject]@{ PinDigest = 'D1F1C65777D8A70D2BBE46D5FF441ABF0EF7D08DBB62A66B95417C26DC0AFF25'; PinnedRows = 6; PinnedRowsVerified = 6; HeaderBasisFiles = 3; HeaderBasisVerified = 3; RepositoryBasisFiles = 0; RepositoryLicenseCopyVerified = $true; IncludeStatementsChecked = 4; IncludeStatementsResolved = 4; ActiveUnresolvedIncludes = @(); Method = $method; Reference = $reference;
+    # Fubax.FilmicAnamorphSharpen: digest re-pinned when the obligation sentence said TeknoParrot Manager instead of TPM (own notice text only; upstream pins unchanged).
+    $table['Fubax.FilmicAnamorphSharpen'] = [pscustomobject]@{ PinDigest = 'C8C400F85937A4C21C5DD8BDA52B91E2B0E9AABEE1C7DD689471F26D201F7E9F'; PinnedRows = 6; PinnedRowsVerified = 6; HeaderBasisFiles = 3; HeaderBasisVerified = 3; RepositoryBasisFiles = 0; RepositoryLicenseCopyVerified = $true; IncludeStatementsChecked = 4; IncludeStatementsResolved = 4; ActiveUnresolvedIncludes = @(); Method = $method; Reference = $reference;
         InactiveIncludes = @();
         Verified = @('Pinned bytes: 4 files fetched from their pinned commit matched on SHA-256 and byte length; 2 TPM-authored notice file(s) matched their pinned hash', 'In-file notice: 3 of 3 files that rely on their own notice carry a matching license notice in the file header', 'Include closure: 4 include statements checked; 4 resolve to deployed files (relative to the including file, then the effect search paths); 0 inactive under statically false conditions; 0 active and unresolved');
         NonDefects = @('No separate license text copy: the license rests on the notice embedded in the file, which is deployed byte for byte (a valid mechanism for MIT and BSD)', 'The CC license is identified by the URL in the file header (a valid mechanism); the file is deployed unmodified', 'ReShade-provided headers are explicit deployed files, not assumed: ReShade.fxh resolves to the pinned crosire/reshade-shaders copy deployed as Shaders/TPM/ReShade.fxh; ReShadeUI.fxh resolves to the TPM-authored compatibility header deployed as Shaders/TPM/ReShadeUI.fxh (Shaders/TPM is on the effect search path and in the digest)') }
@@ -15132,7 +15285,7 @@ function Acquire-TpmReShadeApprovedEffect {
             if (Test-TpmReShadeApprovedEffectFile -FileSpec $spec -Path $cachePath) { $source = $cachePath }
             elseif ($spec.InlineBytes) {
                 [IO.File]::WriteAllBytes($stagePath, [byte[]]$spec.InlineBytes)
-                if (-not (Test-TpmReShadeApprovedEffectFile -FileSpec $spec -Path $stagePath)) { throw "Integrity validation failed for TPM include $($spec.RelativePath)." }
+                if (-not (Test-TpmReShadeApprovedEffectFile -FileSpec $spec -Path $stagePath)) { throw "Integrity validation failed for TeknoParrot Manager include $($spec.RelativePath)." }
                 Copy-Item -LiteralPath $stagePath -Destination $cachePath -Force -ErrorAction Stop
                 $source = $stagePath
             } else {
@@ -15222,6 +15375,11 @@ function Get-TpmReShadeOwnershipClassification {
     }
     $liveRuntimeHash = (Get-FileHash -LiteralPath $HookPath -Algorithm SHA256 -ErrorAction SilentlyContinue).Hash
     if (-not $liveRuntimeHash -or $liveRuntimeHash -ine [string]$runtimeEntry.ExpectedSHA256) {
+        # A hook that is there but is not the file TeknoParrot Manager recorded (the player put their own ReShade there) is the player's: protected, never ours to replace unasked.
+        # A hook that cannot be read cannot be told from the player's, so it is never treated as ours: it is left alone and reported as not checked safely.
+        # Only the hook counts (ReShade rewrites ReShade.ini itself). A hook that is gone is not in the way of anything, so that game stays TeknoParrot Manager's own.
+        if ($hookExists -and -not $liveRuntimeHash) { return [pscustomobject]@{ Status = 'MalformedNeedsReview'; Detail = 'The ReShade file in the game folder could not be read, so TeknoParrot Manager cannot tell whose it is.' } }
+        if ($hookExists) { return [pscustomobject]@{ Status = 'UnknownUserOwnedConflict'; Detail = 'The ReShade file in the game folder is not the one TeknoParrot Manager recorded.' } }
         return [pscustomobject]@{ Status = 'TPMOwnedStaleOutdated'; Detail = 'TeknoParrot Manager-owned ReShade runtime hash differs from its recorded identity.' }
     }
     if ($CurrentRuntimeSHA256 -and [string]$runtimeEntry.ExpectedSHA256 -ine $CurrentRuntimeSHA256) {
@@ -15380,7 +15538,7 @@ function Set-TpmReShadeSetupWorkflowEnd {
     $reasonCode = [string](Get-TpmTransactionField -Object $Result -Name 'ReasonCode' -Default '')
     $nothingFailed = ($null -ne $Result -and $errorCount -eq 0 -and $unverifiedCount -eq 0 -and $reasonCode -eq 'SOME_GAMES_NOT_CHANGED')
     if (-not $nothingFailed) {
-        $dataSafety = if (@((Get-TpmTransactionField -Object $Result -Name 'UndoReceiptCheckItems' -Default @()) | Where-Object { $_ }).Count -gt 0) { 'TeknoParrot Manager did not claim success for every selected game. Skipped and failed games were left unchanged, except the games a failed rollback left half changed.' } else { 'TeknoParrot Manager did not claim success for every selected game; skipped and failed games were left unchanged.' }
+        $dataSafety = if (@((Get-TpmTransactionField -Object $Result -Name 'UndoReceiptCheckItems' -Default @()) | Where-Object { $_ }).Count -gt 0) { 'TeknoParrot Manager did not claim success for every selected game. Skipped and failed games were left unchanged, except the games a failed rollback left half changed.' } elseif ($unverifiedCount -gt 0) { 'TeknoParrot Manager did not claim success for every selected game. Skipped and failed games were left unchanged, except the games it could not confirm. Check those before you play.' } else { 'TeknoParrot Manager did not claim success for every selected game; skipped and failed games were left unchanged.' }
         [void](Set-TpmWorkflowFailure -Context $Context -FailureId 'reshade-incomplete' -Message $Summary -DataSafety $dataSafety -RecoveryActions @(@{ Id = 'Acknowledge'; Label = 'Return to menu' }))
         return $false
     }
@@ -15477,7 +15635,7 @@ function Show-TpmReShadeSetupResult {
     [void]$didLines.Add('Changed: verified ReShade deployments only.')
     [void]$didLines.Add('Not changed: protected games, games that could not be checked safely, games whose 32-bit or 64-bit type could not be read, and games that are not available.')
     if ($reShadeResult.ErrorCount -gt 0 -or $reShadeResult.UnverifiedCount -gt 0 -or $reShadeResult.NativeRestoreCount -gt 0) {
-        [void]$didLines.Add($(if (@((Get-TpmTransactionField -Object $Result -Name 'UndoReceiptCheckItems' -Default @()) | Where-Object { $_ }).Count -gt 0) { 'Data safety: TeknoParrot Manager did not claim success for every selected game. Skipped and failed games were left unchanged, except the games listed under Check before you play.' } else { 'Data safety: TeknoParrot Manager did not claim success for every selected game; skipped and failed games were left unchanged.' }))
+        [void]$didLines.Add($(if (@((Get-TpmTransactionField -Object $Result -Name 'UndoReceiptCheckItems' -Default @()) | Where-Object { $_ }).Count -gt 0) { 'Data safety: TeknoParrot Manager did not claim success for every selected game. Skipped and failed games were left unchanged, except the games listed under Check before you play.' } elseif ($reShadeResult.UnverifiedCount -gt 0 -or $reShadeResult.NativeRestoreCount -gt 0) { 'Data safety: TeknoParrot Manager did not claim success for every selected game. Skipped and failed games were left unchanged, except the games it could not confirm. Check those before you play.' } else { 'Data safety: TeknoParrot Manager did not claim success for every selected game; skipped and failed games were left unchanged.' }))
         [void]$didLines.Add('What to do next: review the games listed here, repair the listed issue, then run ReShade setup again.')
     }
     [void]$blocks.Add(@{ Heading = 'What TeknoParrot Manager did'; Lines = $didLines.ToArray() })
@@ -15533,7 +15691,7 @@ function Show-TpmReShadeSetupResult {
         Write-TpmText -Text ('Done: {0} applied to {1}.' -f $profileName, (Format-TpmGameCount -Count $reShadeResult.Deployed)) -Color Green -HangingIndent 6
         Write-TpmText -Text 'To open the ReShade effects menu, start a game and press the Home key.' -Color DarkGray
     } else {
-        Write-TpmText -Text $(if (@((Get-TpmTransactionField -Object $Result -Name 'UndoReceiptCheckItems' -Default @()) | Where-Object { $_ }).Count -gt 0) { 'No game was finished. Some games may be half changed: check them before you play (see Undo in Details).' } else { 'Nothing was changed.' }) -Color Yellow
+        Write-TpmText -Text $(if (@((Get-TpmTransactionField -Object $Result -Name 'UndoReceiptCheckItems' -Default @()) | Where-Object { $_ }).Count -gt 0) { 'No game was finished. Some games may be half changed: check them before you play (see Undo in Details).' } elseif ($reShadeResult.UnverifiedCount -gt 0) { 'No game was finished. Some games may have changed: check them before you play.' } else { 'Nothing was changed.' }) -Color Yellow
     }
     if ($reShadeResult.ErrorCount -gt 0) {
         Write-TpmText -Text ('Problem: {0} could not be changed. See the FAILED lines above, or the log.' -f (Format-TpmGameCount -Count $reShadeResult.ErrorCount)) -Color Red -HangingIndent 9 -BlankBefore
@@ -15719,15 +15877,15 @@ function Get-TpmReShadeRemovalScan {
             $base.ProtectedCount = @($base.ProtectedFiles).Count
             $base.ChangedCount = @($base.ChangedFiles).Count
             if ($safe.Count -gt 0) {
-                $base.Status='Removable'; $base.Detail=('{0} verified TPM-managed file(s); {1} protected file(s) preserved.' -f $safe.Count, $base.ProtectedCount); $base.RemovableFiles=$safe.ToArray(); $base.Reviewable=$true
+                $base.Status='Removable'; $base.Detail=('{0} verified TeknoParrot Manager-managed file(s); {1} protected file(s) preserved.' -f $safe.Count, $base.ProtectedCount); $base.RemovableFiles=$safe.ToArray(); $base.Reviewable=$true
             } elseif ($protectedBundled.Count -gt 0) {
                 $base.Status='ProtectedBundled'; $base.Detail=('{0} bundled or preinstalled ReShade file(s) preserved.' -f $protectedBundled.Count); $base.Reviewable=$true
             } elseif ($protectedAmbiguous.Count -gt 0) {
                 $base.Status='ProtectedAmbiguous'; $base.Detail=('{0} unowned, ambiguous, or out-of-target ReShade file(s) preserved.' -f $protectedAmbiguous.Count); $base.Reviewable=$true
             } elseif ($changed.Count -gt 0) {
-                $base.Status='Changed'; $base.Detail=('{0} TPM record(s) no longer match the live file.' -f $changed.Count); $base.Reviewable=$true
+                $base.Status='Changed'; $base.Detail=('{0} TeknoParrot Manager record(s) no longer match the live file.' -f $changed.Count); $base.Reviewable=$true
             } elseif (Test-Path -LiteralPath $hookPath -PathType Leaf) {
-                $base.Status='ProtectedAmbiguous'; $base.Detail='Existing ReShade hook has no verified TPM ownership record.'; $base.Reviewable=$true
+                $base.Status='ProtectedAmbiguous'; $base.Detail='Existing ReShade hook has no verified TeknoParrot Manager ownership record.'; $base.Reviewable=$true
             } elseif ($manifest) {
                 $base.Status='AlreadyClean'; $base.Detail='No removable ReShade files remain.'
             } else {
@@ -15861,7 +16019,7 @@ function Remove-TpmReShadeOwnedDeployment {
         }
         if (-not (Test-TpmNoReparsePath -Path $targetInfo.TargetDir)) { throw 'ReShade target could not be resolved safely before removal.' }
         $expectedOwnershipPath = Get-TpmReShadeProfileOwnershipPath -GameId ([string]$ScanRecord.GameId) -StateRoot $StateRoot
-        if ([IO.Path]::GetFullPath([string]$ScanRecord.OwnershipPath) -ine [IO.Path]::GetFullPath($expectedOwnershipPath)) { throw 'ReShade ownership manifest path is not the expected TPM deployment path.' }
+        if ([IO.Path]::GetFullPath([string]$ScanRecord.OwnershipPath) -ine [IO.Path]::GetFullPath($expectedOwnershipPath)) { throw 'ReShade ownership manifest path is not the expected TeknoParrot Manager deployment path.' }
         $activeProgressLabel = 'ReShade removal validation'
         $activeProgressStarted = Get-Date
         $activeProgressCurrent = 0
@@ -15979,7 +16137,7 @@ function Remove-TpmReShadeOwnedDeployment {
             }
         }
         $undoState = Complete-TpmReShadeUndoReceipt -Undo $undo
-        return [pscustomobject]@{ GameId=$ScanRecord.GameId; Status='Removed'; RemovedFiles=@($backups | ForEach-Object Source); BackupPath=$operationDir; Detail=('{0} verified TPM-managed file(s) removed.' -f $backups.Count); UndoReady=($undoState -ceq 'Ready'); UndoMissing=($undoState -ceq 'Missing') }
+        return [pscustomobject]@{ GameId=$ScanRecord.GameId; Status='Removed'; RemovedFiles=@($backups | ForEach-Object Source); BackupPath=$operationDir; Detail=('{0} verified TeknoParrot Manager-managed file(s) removed.' -f $backups.Count); UndoReady=($undoState -ceq 'Ready'); UndoMissing=($undoState -ceq 'Missing') }
     } catch {
         if ($activeProgressLabel -and $activeProgressStarted) { Write-TpmCompactExtractionProgress -Phase Checking -Label $activeProgressLabel -Current $activeProgressCurrent -Total $activeProgressTotal -StartedAt $activeProgressStarted -Complete -Outcome Error; $activeProgressLabel = $null }
         $rollbackErrors = New-Object System.Collections.Generic.List[string]
@@ -16134,10 +16292,10 @@ function Invoke-TpmReShadeRemoval {
         foreach ($entry in @($record.ChangedFiles)) { Write-Log ('ReShade removal preview KEEP changed: {0} -- {1} -- {2}' -f $record.GameId, $entry.Kind, $entry.DestinationPath) }
     }
     $statusLabels = [ordered]@{
-        Removable = 'verified TPM-owned files'
+        Removable = 'verified TeknoParrot Manager-owned files'
         ProtectedBundled = 'bundled/preinstalled files protected'
         ProtectedAmbiguous = 'unowned/ambiguous files protected'
-        Changed = 'changed TPM-owned files protected'
+        Changed = 'changed TeknoParrot Manager-owned files protected'
         MissingPath = 'missing saved path'
         MalformedMetadata = 'malformed metadata'
         AlreadyClean = 'already clean'
@@ -16219,7 +16377,8 @@ function Invoke-TpmReShadeRemoval {
     $missing = @($scan.Records | Where-Object Status -eq 'MissingPath').Count
     $bundled = @($scan.Records | Where-Object Status -eq 'ProtectedBundled').Count
     $ambiguous = @($scan.Records | Where-Object Status -eq 'ProtectedAmbiguous').Count
-    $changed = @($scan.Records | Where-Object Status -eq 'Changed').Count
+    # Every game where a changed file was kept counts here, also when other files of that game were removed.
+    $changed = @($scan.Records | Where-Object { [int]$_.ChangedCount -gt 0 }).Count
     $malformed = @($scan.Records | Where-Object Status -eq 'MalformedMetadata').Count
     Write-Host ''
     Write-Host ('  Removed effects from             : {0} game(s)' -f $removed) -ForegroundColor Green
@@ -17161,6 +17320,8 @@ function Install-TpmReShadeProfileDeployment {
         $effectivePreset = $null
         $presetSource = $null
         $presetContent = $null
+        $tutorialPresetPath = ''
+        $tutorialPresetText = $null
         if ($PerGamePresetPath -and (Test-Path -LiteralPath $PerGamePresetPath -PathType Leaf)) { $effectivePreset = $PerGamePresetPath; $presetSource = 'per-game' }
         elseif ($PresetPath -and (Test-Path -LiteralPath $PresetPath -PathType Leaf)) { $effectivePreset = $PresetPath; $presetSource = 'global' }
         if ($effectivePreset) {
@@ -17173,7 +17334,9 @@ function Install-TpmReShadeProfileDeployment {
             $priorIni = if ($prior) { @($prior.Files | Where-Object { [string]$_.RelativeSource -ieq 'ReShade.ini' -and $_.TPMManaged -eq $true })[0] } else { $null }
             if ($priorIni -and (Test-Path -LiteralPath ([string]$priorIni.DestinationPath) -PathType Leaf)) {
                 $presetSource = 'tutorial'
-                $presetContent = [IO.File]::ReadAllText([string]$priorIni.DestinationPath)
+                $tutorialPresetPath = [string]$priorIni.DestinationPath
+                $tutorialPresetText = [IO.File]::ReadAllText($tutorialPresetPath)
+                $presetContent = $tutorialPresetText
             } else {
                 $presetSource = 'tutorial'
                 $presetContent = ''
@@ -17231,8 +17394,24 @@ function Install-TpmReShadeProfileDeployment {
             if (-not (Test-PathInside ([string]$entry.DestinationPath) ([string]$targetInfo.TargetDir))) { throw 'SECURITY: profile destination escaped target folder.' }
             if (Test-Path -LiteralPath $entry.DestinationPath) {
                 $owned = $false
-                if ($prior) { foreach ($oldEntry in @($prior.Files)) { if ([string]$oldEntry.DestinationPath -eq [string]$entry.DestinationPath -and [string]$oldEntry.TPMManaged -eq 'True') { $owned = $true; break } } }
-                if (-not $owned -and -not $AllowUserOwnedOverwrite) { return [pscustomobject]@{ Succeeded = $false; State = 'COLLISION'; Reason = 'USER_OWNED_CONTENT_PRESERVED'; Error = "Existing file not managed by TeknoParrot Manager was preserved: $($entry.DestinationPath)" } }
+                $hasRecord = $false
+                if ($prior -and -not $AllowUserOwnedOverwrite) {
+                    foreach ($oldEntry in @($prior.Files)) {
+                        if ([string]$oldEntry.DestinationPath -ine [string]$entry.DestinationPath -or [string]$oldEntry.TPMManaged -ne 'True') { continue }
+                        $hasRecord = $true
+                        $live = Get-TpmFileState -Path ([string]$entry.DestinationPath)
+                        $owned = $live.Readable -and $live.Sha256 -and ($live.Sha256 -ieq [string]$oldEntry.ExpectedSHA256)
+                        # The tutorial update carries the player's text forward. Accept it only from the INI we just read.
+                        if (-not $owned -and $tutorialPresetPath -and $entry.Kind -eq 'ReShadePreset' -and
+                            $tutorialPresetPath -ieq [string]$entry.DestinationPath -and
+                            [IO.File]::ReadAllText($tutorialPresetPath) -ceq $tutorialPresetText) { $owned = $true }
+                        break
+                    }
+                }
+                if (-not $owned -and -not $AllowUserOwnedOverwrite) {
+                    $why = if ($hasRecord) { 'It changed after TeknoParrot Manager installed it, or could not be checked.' } else { 'TeknoParrot Manager cannot prove it installed this file.' }
+                    return [pscustomobject]@{ Succeeded = $false; State = 'COLLISION'; Reason = 'USER_OWNED_CONTENT_PRESERVED'; Error = ("Kept {0}. {1} To replace it, move it to a safe folder and run setup again." -f $entry.DestinationPath, $why) }
+                }
             }
         }
         $retained = @()
@@ -19088,10 +19267,15 @@ function Get-TpmReShadeLastCheckRows {
     $rows = New-Object 'System.Collections.Generic.List[string]'
     $readyAtCheck = [int](Get-TpmTransactionField -Object $Result -Name 'ReadyAtCheck' -Default 0)
     if ($readyAtCheck -gt 0) {
-        $dropped = @((Get-TpmTransactionField -Object $Result -Name 'DroppedAfterCheck' -Default @()) | Where-Object { $_ })
-        $failedReady = [Math]::Max(0, $readyAtCheck - $facts.Installed - $dropped.Count)
+        # A game the player chose to keep (Kind 'Kept') was not skipped at the last check: it is counted apart.
+        $droppedAll = @((Get-TpmTransactionField -Object $Result -Name 'DroppedAfterCheck' -Default @()) | Where-Object { $_ })
+        $keptNow = @($droppedAll | Where-Object { [string]$_.Kind -eq 'Kept' })
+        $dropped = @($droppedAll | Where-Object { [string]$_.Kind -ne 'Kept' })
+        $failedReady = [Math]::Max(0, $readyAtCheck - $facts.Installed - $droppedAll.Count)
         [void]$rows.Add(('First check, before you confirmed: {0} ready, {1} left out.' -f $readyAtCheck, [Math]::Max(0, $facts.Selected - $readyAtCheck)))
-        $lastCheckText = ('Of the {0} ready, {1} were set up and {2} were skipped at the last check, right before installing' -f $readyAtCheck, $facts.Installed, $dropped.Count)
+        $lastCheckText = ('Of the {0} ready, {1} were set up' -f $readyAtCheck, $facts.Installed)
+        if ($dropped.Count -gt 0 -or $keptNow.Count -eq 0) { $lastCheckText += (' and {0} were skipped at the last check, right before installing' -f $dropped.Count) }
+        if ($keptNow.Count -gt 0) { $lastCheckText += (', {0} kept the look you chose before' -f $keptNow.Count) }
         if ($failedReady -gt 0) { $lastCheckText += (', and {0} did not finish' -f $failedReady) }
         [void]$rows.Add($lastCheckText + '.')
         if ($dropped.Count -gt 0) {
@@ -19163,7 +19347,8 @@ function Get-TpmReShadeBulkDetailBlocks {
         $names = @((Get-TpmTransactionField -Object $Result -Name $set[1] -Default @()) | Where-Object { $_ } | ForEach-Object { [string]$_ })
         if ($names.Count -gt 0) { [void]$blocks.Add(@{ Heading = ('{0} ({1})' -f $set[0], $names.Count); Lines = @($names -join ', ') }) }
     }
-    $droppedAll = @((Get-TpmTransactionField -Object $Result -Name 'DroppedAfterCheck' -Default @()) | Where-Object { $_ })
+    # A game the player chose to keep is not listed as skipped at the last check; its own note is under "Notes for each game".
+    $droppedAll = @((Get-TpmTransactionField -Object $Result -Name 'DroppedAfterCheck' -Default @()) | Where-Object { $_ -and [string]$_.Kind -ne 'Kept' })
     if ($droppedAll.Count -gt 0) { [void]$blocks.Add(@{ Heading = ('Skipped at the last check ({0})' -f $droppedAll.Count); Lines = @($droppedAll | ForEach-Object { '{0}: {1}' -f [string]$_.Game, [string]$_.Reason }) }) }
     $declinedAll = @((Get-TpmTransactionField -Object $Result -Name 'DeclinedItems' -Default @()) | Where-Object { $_ })
     if ($declinedAll.Count -gt 0) { [void]$blocks.Add(@{ Heading = ('You chose No ({0})' -f $declinedAll.Count); Lines = @(($declinedAll | ForEach-Object { Get-TpmGameTitle -Code ([string]$_) }) -join ', ') }) }
@@ -19417,6 +19602,8 @@ function Invoke-ReShadeSetupLegacy {
         $dllChecks = @(Get-TpmReShadeDllCheck -Path $SourceDll -Label '64-bit')
         if ($dllChecks[0].Version) { $bVer = $dllChecks[0].Version }
     }
+    # A newer ReShade that was just downloaded stays in TeknoParrot Manager's own folder, so a cancel after that must not say that no file was changed.
+    $noChangeText = if ($updateResult.Updated) { 'Your games were not changed. The newer ReShade stays saved in TeknoParrot Manager''s own folder.' } else { 'No game files were changed.' }
 
     Enter-TpmReShadeInteractiveProgressHold
 
@@ -19440,7 +19627,7 @@ function Invoke-ReShadeSetupLegacy {
         Close-TpmReShadeProfileGallerySession -Session $gallerySession
     }
     if ($chooserResult.Cancelled -or -not $chooserResult.SelectedProfile) {
-        Write-TpmReShadeWrappedText -Text 'ReShade setup canceled. No files were changed.' -Color Yellow
+        Write-TpmReShadeWrappedText -Text ('ReShade setup canceled. ' + $noChangeText) -Color Yellow
         Write-Log 'ReShade setup: terminal profile chooser canceled before confirmation.'
         return [pscustomobject]@{ Succeeded = $false; Cancelled = $true; Deployed = 0; Errors = 0; Reason = 'PROFILE_SELECTION_CANCELLED' }
     }
@@ -19608,7 +19795,7 @@ function Invoke-ReShadeSetupLegacy {
                 if ($null -ne $nativeCrtPlan) { Show-TpmReShadeNativeDetails -Plan $nativeCrtPlan }
             }
         } while ($bulkChoice -eq 'D')
-        if ($bulkChoice -eq 'B') { Write-Host '  ReShade setup canceled. No files were changed.' -ForegroundColor Yellow; Write-Log 'ReShade setup: canceled at the apply-scope menu.'; return [pscustomobject]@{ Succeeded = $false; Cancelled = $true; Deployed = 0; Errors = 0; Reason = 'USER_CANCELLED' } }
+        if ($bulkChoice -eq 'B') { Write-Host ('  ReShade setup canceled. ' + $noChangeText) -ForegroundColor Yellow; Write-Log 'ReShade setup: canceled at the apply-scope menu.'; return [pscustomobject]@{ Succeeded = $false; Cancelled = $true; Deployed = 0; Errors = 0; Reason = 'USER_CANCELLED' } }
         $bulkApply = ($bulkChoice -eq 'Y')
     }
     $conflicts = @()
@@ -19648,7 +19835,7 @@ function Invoke-ReShadeSetupLegacy {
                 $conflictChoice = Read-TpmChoice -Prompt '  Choice, default A' -Choices @('A', 'K', 'S', 'B', 'D') -Default 'A'
                 if ($conflictChoice -eq 'D') { Write-Host '  A changes only TeknoParrot Manager-owned profiles; K leaves those game folders untouched.' -ForegroundColor DarkGray }
             } while ($conflictChoice -eq 'D')
-            if ($conflictChoice -eq 'B') { Write-Host '  ReShade setup canceled. No files were changed.' -ForegroundColor Yellow; Write-Log 'ReShade setup: canceled at the profile-conflict menu.'; return [pscustomobject]@{ Succeeded = $false; Cancelled = $true; Deployed = 0; Errors = 0; Reason = 'USER_CANCELLED' } }
+            if ($conflictChoice -eq 'B') { Write-Host ('  ReShade setup canceled. ' + $noChangeText) -ForegroundColor Yellow; Write-Log 'ReShade setup: canceled at the profile-conflict menu.'; return [pscustomobject]@{ Succeeded = $false; Cancelled = $true; Deployed = 0; Errors = 0; Reason = 'USER_CANCELLED' } }
             if ($conflictChoice -eq 'S') { $bulkApply = $false }
             if ($conflictChoice -eq 'K') { foreach ($conflict in $conflicts) { $keepSelections[$conflict.Game.BaseName] = $conflict.Previous } }
         }
@@ -19660,15 +19847,15 @@ function Invoke-ReShadeSetupLegacy {
         $askableNames = $split.Skip
         $askGames = $split.AskGames
         $notAskedGames = $split.NotAskedGames
-        # The one-by-one question is asked only when more than one game can be changed.
-        if ($askGames.Count -gt 1) {
+        # The player chose to pick games one by one (more than one game was selected), so every game that can be changed is asked about, even when only one can be.
+        if ($askGames.Count -gt 0 -and $selectedGames.Count -gt 1) {
             if ($notAskedGames.Count -gt 0) { Write-TpmText -Text ('Asking only about the {0} that can be changed. The other {1} will be left alone.' -f (Format-TpmGameCount -Count $askGames.Count), $notAskedGames.Count) -Color Yellow -BlankBefore }
             $oneByOne = Read-TpmReShadeOneByOneAnswers -Games $askGames
             $answers = $oneByOne.Answers
             $backedOut = $oneByOne.BackedOut
-            if ($backedOut) { Write-Host '  Back to the choices. No files were changed.' -ForegroundColor DarkGray; Write-Log 'ReShade setup: back to the apply-scope menu from the first one-by-one question.'; $scopeReopen = $true; continue }
+            if ($backedOut) { Write-Host ('  Back to the choices. ' + $noChangeText) -ForegroundColor DarkGray; Write-Log 'ReShade setup: back to the apply-scope menu from the first one-by-one question.'; $scopeReopen = $true; continue }
             $chosenGames = @($askGames | Where-Object { $answers[$_.BaseName] })
-            if ($chosenGames.Count -eq 0) { Write-Host '  ReShade setup canceled. No files were changed.' -ForegroundColor Yellow; Write-Log 'ReShade setup: canceled -- no game was chosen one by one.'; return [pscustomobject]@{ Succeeded = $false; Cancelled = $true; Deployed = 0; Errors = 0; Reason = 'USER_CANCELLED' } }
+            if ($chosenGames.Count -eq 0) { Write-Host ('  ReShade setup canceled. ' + $noChangeText) -ForegroundColor Yellow; Write-Log 'ReShade setup: canceled -- no game was chosen one by one.'; return [pscustomobject]@{ Succeeded = $false; Cancelled = $true; Deployed = 0; Errors = 0; Reason = 'USER_CANCELLED' } }
             $declinedGameIds = @($askGames | Where-Object { -not $answers[$_.BaseName] } | ForEach-Object { [string]$_.BaseName })
             $selectedGames = @($chosenGames) + @($notAskedGames)
         }
@@ -19697,7 +19884,7 @@ function Invoke-ReShadeSetupLegacy {
             $presetPath = $generatedPresetPath
         } catch {
             Write-Log "ReShade: failed to generate selected profile preset -- $_"
-            Write-Host "  Could not prepare the selected profile. No files were changed." -ForegroundColor Yellow
+            Write-Host ('  Could not prepare the selected profile. ' + $noChangeText) -ForegroundColor Yellow
             return [pscustomobject]@{ Succeeded = $false; Deployed = 0; Errors = 1; Reason = 'PRESET_GENERATION_FAILED' }
         }
     }
@@ -19757,8 +19944,10 @@ function Invoke-ReShadeSetupLegacy {
     # The progress counts the games that are being changed (the ones the check above found ready), not the whole library. The
     # checking passes above count every game; they have their own plainly named stage.
     $changeableIds = @{}
+    # The games the first check left alone (the ones the player was told would not be changed). They stay untouched for the whole run, even when one is ready by the time its turn comes.
+    $leftAloneIds = @{}
     foreach ($changeableRecord in @($preflightSummary.Records)) {
-        if ($changeableRecord.Status -eq 'Ready' -or ($Action -eq 'Adopt' -and $changeableRecord.Status -eq 'Protected')) { $changeableIds[([string]$changeableRecord.Id).ToLowerInvariant()] = $true }
+        if ($changeableRecord.Status -eq 'Ready' -or ($Action -eq 'Adopt' -and $changeableRecord.Status -eq 'Protected')) { $changeableIds[([string]$changeableRecord.Id).ToLowerInvariant()] = $true } else { $leftAloneIds[([string]$changeableRecord.Id).ToLowerInvariant()] = $true }
     }
     $deploymentTotal = @($selectedGames | Where-Object { $changeableIds.ContainsKey(([string]$_.BaseName).ToLowerInvariant()) }).Count
     $droppedAfterCheck = New-Object System.Collections.Generic.List[object]
@@ -19769,7 +19958,7 @@ function Invoke-ReShadeSetupLegacy {
         }
         # FIX85: the undo receipt of this game (from the deployment or the reapply), whether a failed rollback left the game half changed, and
         # the CRT setting turned off; the finally block below finishes the receipt whatever happens after the deployment.
-        $iterNoteStart = $detailNotes.Count; $iterProtectedStart = $protectedDetails.Count
+        $iterNoteStart = $detailNotes.Count; $iterProtectedStart = $protectedDetails.Count; $iterKeptStart = $keptProfile
         $gameUndo = $null; $undoMixed = $false; $undoNative = $null; $nativeCrtPlanned = $false
         try {
             $doc = Read-Xml $pf.FullName
@@ -19877,6 +20066,13 @@ function Invoke-ReShadeSetupLegacy {
                 Write-Log ('ReShade: protected {0} ({1}) -- {2} -- unchanged' -f $pf.BaseName, $protectedReasonCode, $ownershipClassification.Detail)
                 continue
             }
+            # A game the first check left alone is not written to, even when it is ready now (for example its drive is connected again): the player was told it would be left alone.
+            if ($leftAloneIds.ContainsKey(([string]$pf.BaseName).ToLowerInvariant())) {
+                $skipped++; [void]$skippedGameIds.Add($pf.BaseName)
+                [void]$detailNotes.Add(('{0}: left alone at the first check, so nothing was changed. It looks ready now. Run ReShade setup again to include it.' -f $gameLabel))
+                Write-Log ('ReShade: skipped {0}; the first check left it alone, so it was not changed even though it is ready now' -f $pf.BaseName)
+                continue
+            }
             if ($keepSelections.ContainsKey($pf.BaseName)) {
                 $keptProfile++
                 [void]$detailNotes.Add(('{0}: kept previous TeknoParrot Manager-managed profile {1} -- unchanged' -f $gameLabel, $keepSelections[$pf.BaseName].Profile.FriendlyName))
@@ -19945,7 +20141,7 @@ function Invoke-ReShadeSetupLegacy {
                 if ($profileDeployment.Reason -eq 'TUTORIAL_PROGRESS_FAILED') { $errors++; [void]$failedGameIds.Add($pf.BaseName); Write-Host ("    {0}: ReShade first-run tutorial mitigation was not fixed -- {1}" -f (Get-TpmGameTitle $pf.BaseName), $profileDeployment.Error) -ForegroundColor Yellow; Write-Log ("ReShade: TutorialProgress mitigation failed for {0} -- {1}" -f $pf.BaseName, $profileDeployment.Error); continue }
                 if ([string]$profileDeployment.State -eq 'ACTION_REQUIRED') {
                     [void]$unverifiedGameIds.Add($pf.BaseName)
-                    Write-Host ("    {0}: rollback did not complete -- the game folder may be inconsistent; check TeknoParrot-Manager.log before retrying" -f (Get-TpmGameTitle $pf.BaseName)) -ForegroundColor Red
+                    Write-Host ("    {0}: the change could not be fully undone, so some game files may be mixed. Do not try again; make a support package and ask for help." -f (Get-TpmGameTitle $pf.BaseName)) -ForegroundColor Red
                     Write-Log ("ReShade: rollback not verified for {0} -- {1}" -f $pf.BaseName, $profileDeployment.Error)
                     # The receipt still holds the files as they were before. The finally block finishes it, marked as needing a check.
                     $undoMixed = $true
@@ -20009,7 +20205,11 @@ function Invoke-ReShadeSetupLegacy {
             # A game the first check called ready that was not set up and did not fail is named here with its reason (the last note or protected note this game added).
             if ($changeableIds.ContainsKey(([string]$pf.BaseName).ToLowerInvariant()) -and -not $changedGameIds.Contains([string]$pf.BaseName) -and -not $failedGameIds.Contains([string]$pf.BaseName) -and -not $unverifiedGameIds.Contains([string]$pf.BaseName)) {
                 $dropKind = 'Skipped'
-                if ($protectedDetails.Count -gt $iterProtectedStart) {
+                if ($keptProfile -gt $iterKeptStart) {
+                    # The player chose [K] to keep the look this game already had (the keep branch above ran for it). That is not a skip at the last check; the result names it apart.
+                    $dropKind = 'Kept'
+                    $dropReason = 'You chose to keep the look this game already had.'
+                } elseif ($protectedDetails.Count -gt $iterProtectedStart) {
                     $dropKind = 'Protected'
                     $dropReason = 'ReShade files that TeknoParrot Manager did not install were found in the game folder, so nothing was changed.'
                 } elseif ($detailNotes.Count -gt $iterNoteStart) {
@@ -20018,7 +20218,8 @@ function Invoke-ReShadeSetupLegacy {
                     $dropReason = 'It was left unchanged at the last check. The log says why.'
                 }
                 [void]$droppedAfterCheck.Add([pscustomobject]@{ Game = (Get-TpmGameTitle $pf.BaseName); Id = [string]$pf.BaseName; Kind = $dropKind; Reason = $dropReason })
-                Write-Log ('ReShade: {0} was ready at the first check but skipped at the last check -- {1}' -f $pf.BaseName, $dropReason)
+                $lastCheckLog = if ($dropKind -eq 'Kept') { 'kept as you chose' } else { 'was ready at the first check but skipped at the last check' }
+                Write-Log ('ReShade: {0} {1} -- {2}' -f $pf.BaseName, $lastCheckLog, $dropReason)
             }
             if ($null -ne $gameUndo) {
                 $undoState = Add-TpmReShadeUndoGameResult -Groups $undoGames -Game ([string]$pf.BaseName) -Undo $gameUndo -NativeShader $undoNative -Mixed:$undoMixed
@@ -20044,9 +20245,10 @@ function Invoke-ReShadeSetupLegacy {
     if ($accounting.AdoptedReplaced -gt 0) { [void]$summaryDetails.Add(('Adopted/replaced existing ReShade: {0}' -f (Format-TpmGameCount -Count $accounting.AdoptedReplaced))) }
     if (-not $accounting.Complete) { throw 'ReShade accounting invariant failed: terminal outcomes did not equal selected games.' }
     Write-Log ("ReShade accounting: Selected={0} ChangedTpmManaged={1} AdoptedReplaced={2} ProtectedUnchanged={3} KeptPrevious={4} MissingPath={5} UnsafeOwnershipPath={6} Failed={7} SkippedCancelled={8}" -f $accounting.Selected, $accounting.ChangedTpmManaged, $accounting.AdoptedReplaced, $accounting.ProtectedUnchanged, $accounting.KeptPrevious, $accounting.MissingPath, $accounting.UnsafeOwnershipPath, $accounting.Failed, $accounting.SkippedCancelled)
-    [void]$summaryDetails.Add(('First check: {0} ready, {1} left out. Last check: {2} of the {0} ready games were skipped before installing.' -f $readyNow, ($selectedGames.Count - $readyNow), $droppedAfterCheck.Count))
+    $skippedAfterCheck = @($droppedAfterCheck | Where-Object { [string]$_.Kind -ne 'Kept' })
+    [void]$summaryDetails.Add(('First check: {0} ready, {1} left out. Last check: {2} of the {0} ready games were skipped before installing.' -f $readyNow, ($selectedGames.Count - $readyNow), $skippedAfterCheck.Count))
     if ($declinedGameIds.Count -gt 0) { [void]$summaryDetails.Add(('You chose No for: {0}' -f (Format-TpmNameList -Names @($declinedGameIds) -Limit 1000))) }
-    foreach ($drop in $droppedAfterCheck) { [void]$summaryDetails.Add(('Skipped at the last check: {0}: {1}' -f $drop.Game, $drop.Reason)) }
+    foreach ($drop in $skippedAfterCheck) { [void]$summaryDetails.Add(('Skipped at the last check: {0}: {1}' -f $drop.Game, $drop.Reason)) }
 
 
     # FIX72: these counters used to be printed one per line, zeros included. The screen now shows a short summary (Show-TpmReShadeSetupResult).
@@ -20408,6 +20610,14 @@ function Invoke-DgVoodoo2Setup {
                 DeploymentDetails = @()
             }
         }
+        if ($profiles.Count - $scanLeftOut -le 0) {
+            # Not one game could be checked, so nothing can be said about what the games need. That is not "no setup is needed".
+            Write-Host ""
+            Write-TpmText -Text 'No game could be checked, so TeknoParrot Manager cannot tell if any game needs dgVoodoo2.' -Color Yellow
+            Write-TpmText -Text 'Nothing was changed. Start each game once in TeknoParrot or register it again, then run dgVoodoo2 setup again.' -Color Yellow
+            Write-Log "dgVoodoo2 setup: no game could be checked (no game file is saved for any game); no changes made."
+            return [pscustomobject]@{ Succeeded = $false; Deployed = 0; Skipped = [int]$noSavedPath; MissingDevice = 0; MissingPath = 0; Errors = 0; Reason = 'NO_ELIGIBLE_GAMES'; PathReasonCounts = $scanPathReasons; SkipDetails = $skipDetails.ToArray(); DeploymentDetails = @() }
+        }
         Write-Host ""
         Write-Host "  No dgVoodoo2 setup is needed right now." -ForegroundColor Green
         if ($scanLeftOut -gt 0) {
@@ -20551,9 +20761,12 @@ function Invoke-DgVoodoo2Setup {
                 if ($apis -contains 'Glide3x') { $toDeploy += @($available | Where-Object { $_ -eq 'Glide3x.dll' }) }
                 $toDeploy = @($toDeploy | Select-Object -Unique)
                 if ($toDeploy.Count -eq 0) {
-                    Write-Host ("  WARN  {0}: detected [{1}] but none of those DLLs are in the source folder; deploying all available." -f (Get-TpmGameTitle $pf.BaseName),($apis -join ', ')) -ForegroundColor Yellow
-                    Write-Log "dgVoodoo2: $($pf.BaseName) -- detected [$($apis -join ', ')] but no matching DLLs found; deploying all available."
-                    $toDeploy = $available
+                    # Files for another kind of old graphics would not help this game, so none are added and the game is not called set up.
+                    $skipped++
+                    [void]$skipDetails.Add([pscustomobject]@{ Game=$pf.BaseName; ReasonCode='DLL_NOT_IN_SOURCE'; Reason='The dgVoodoo2 files this game needs are not in your dgVoodoo2 folder, so nothing was added.'; SavedPath=$gamePath; NextAction='Add the missing dgVoodoo2 files to your dgVoodoo2 folder, then run dgVoodoo2 setup again.'; Technical=('Detected [{0}] but none of those DLLs are in the source folder.' -f ($apis -join ', ')) })
+                    Write-Host ("  SKIP  {0} -- the dgVoodoo2 files it needs ({1}) are not in your dgVoodoo2 folder." -f (Get-TpmGameTitle $pf.BaseName),($apis -join ', ')) -ForegroundColor Yellow
+                    Write-Log "dgVoodoo2: skipped $($pf.BaseName) -- detected [$($apis -join ', ')] but no matching DLLs found in the source folder."
+                    continue
                 }
             }
             $boundaryCheck = Test-TpmGameMutationPath -GamePath $gamePath -RequireLeaf -ProtectedRoots $ProtectedRoots
@@ -20672,6 +20885,7 @@ function Invoke-DgVoodoo2Setup {
                 ConfigApplied=[bool]$confNote
                 Written=$wroteFiles
                 SharedWith=if (-not $wroteFiles -and $folderOwner -ne [string]$pf.BaseName) { $folderOwner } else { '' }
+                FolderKey=$folderKey
             })
         } catch {
             $failureCode = Get-TpmGameMutationFailureCode -ErrorRecord $_
@@ -20736,9 +20950,14 @@ function Invoke-DgVoodoo2Setup {
             }
             $deployed = $writtenPlans.Count
         }
+    } elseif ([string]$transactionResult.ReasonCode -eq 'PREFLIGHT_INCOMPLETE' -and ($skipped + $missingDevice + $missingPath) -gt 0) {
+        # The preflight only skipped games and no write was tried, so nothing failed: no red error and no error count. The skips are on the result screen.
+        Write-Log 'dgVoodoo2: nothing was written. Every selected game was skipped or already had every file.'
     } else {
         $errors++
-        foreach ($plan in @($plannedProfiles | Where-Object { $_.Written })) {
+        # A game that only shares its folder with a game whose files were planned is not "already done" when those files did not go in.
+        $writtenFolders = @($plannedProfiles | Where-Object { $_.Written } | ForEach-Object { [string]$_.FolderKey })
+        foreach ($plan in @($plannedProfiles | Where-Object { $_.Written -or ([string]$_.SharedWith -and ($writtenFolders -contains [string]$_.FolderKey)) })) {
             [void]$failedDetails.Add([pscustomobject]@{ Game = [string]$plan.Game; Reason = 'The files could not be copied and checked. Details and the log say whether this game was changed.'; Technical = [string]$transactionResult.ReasonCode })
         }
         Write-Host ("  ERROR: dgVoodoo2 file transaction did not complete ({0}). Review Details before retrying." -f $transactionResult.Outcome) -ForegroundColor Red
@@ -20785,10 +21004,20 @@ function Get-DgVoodoo2FailureGuidance {
         $missingDevice = [int]$Result.MissingDevice -gt 0
         $missingPath = [int]$Result.MissingPath -gt 0
     }
+    # Issue #547: every selected game was skipped before any copy, nothing failed, and the file step itself says nothing changed.
+    $transaction = Get-TpmTransactionField -Object $Result -Name 'TransactionResult' -Default $null
+    $skippedOnly = ($null -ne $Result -and [string](Get-TpmTransactionField -Object $Result -Name 'Reason' -Default '') -ceq 'PREFLIGHT_INCOMPLETE' -and
+        [int](Get-TpmTransactionField -Object $Result -Name 'Errors' -Default 1) -eq 0 -and [int](Get-TpmTransactionField -Object $Result -Name 'Deployed' -Default 1) -eq 0 -and
+        @(Get-TpmTransactionField -Object $Result -Name 'FailedDetails' -Default @() | Where-Object { $null -ne $_ }).Count -eq 0 -and
+        [string](Get-TpmTransactionField -Object $transaction -Name 'ProductState' -Default '') -ceq 'UNCHANGED')
+    $nothingChanged = ($skippedOnly -or [string](Get-TpmTransactionField -Object $Result -Name 'Reason' -Default '') -ceq 'NO_ELIGIBLE_GAMES')
     return [pscustomobject]@{
         DeviceMessage = if ($missingDevice) { 'The saved game drive or device is unavailable. Reconnect the game drive or device containing the affected games, then retry dgVoodoo2 setup.' } else { $null }
         MissingPathMessage = if ($missingPath) { 'Windows cannot find one or more saved game paths. Use 14) Library Health Check to repair them.' } else { $null }
         OfferHealthCheck = $missingPath
+        SkippedOnly = $skippedOnly
+        # A run that wrote nothing must not tell the player to doubt a rollback.
+        DataSafety = if ($nothingChanged) { 'Nothing was changed.' } else { 'TeknoParrot Manager did not claim a complete dgVoodoo2 deployment. Review the transaction result and log before retrying; do not assume failed operations were rolled back.' }
     }
 }
 
@@ -20830,7 +21059,7 @@ function Get-TpmDgVoodoo2ResultView {
     $notFinishedRows = @($outcomes | Where-Object { $_.Outcome -eq 'notfinished' })
     $nothingInstalled = ([bool](Get-TpmTransactionField -Object $Result -Name 'NoOp' -Default $false) -or $installed.Count -eq 0)
     $noneAdded = 'No game needed a new dgVoodoo2 file. Nothing was changed.'
-    if ($nothingInstalled -and ($failedRows.Count + $notFinishedRows.Count) -gt 0) { $noneAdded = 'dgVoodoo2 could not finish for every game you selected.' }
+    if ($nothingInstalled -and ($failedRows.Count + $notFinishedRows.Count) -gt 0) { $noneAdded = 'dgVoodoo2 could not finish for every game you selected.' } elseif ($nothingInstalled -and $skippedRows.Count -gt 0) { $noneAdded = 'No dgVoodoo2 file was added. Nothing was changed.' }
     $title = $noneAdded
     if (-not $nothingInstalled) { $title = ('dgVoodoo2 was added to {0}.' -f (Format-TpmGameCount -Count $installed.Count)) }
     $alreadyHad = @($alreadyRows | ForEach-Object { [string]$_.Game })
@@ -20859,6 +21088,7 @@ function Get-TpmDgVoodoo2ResultView {
     if ($nothingInstalled) { $next = 'Nothing else to do. Press B to go back.' }
     if ($driveSkips.Count -gt 0) { $next = Get-TpmDriveSkipNext }
     elseif (($failedRows.Count + $notFinishedRows.Count) -gt 0) { $next = 'Press D to see why, then run dgVoodoo2 setup again.' }
+    elseif ($nothingInstalled -and @($skippedGames | Where-Object { [string](Get-TpmTransactionField -Object $_ -Name 'ReasonCode' -Default '') -eq 'DLL_NOT_IN_SOURCE' }).Count -gt 0) { $next = 'Add the missing dgVoodoo2 files to your dgVoodoo2 folder, then run dgVoodoo2 setup again.' }
     # FIX110 (S-9): the DLLs are added only when missing, but a per-game dgVoodoo.conf preset replaces the one in the game folder.
     $notChanged = 'Existing dgVoodoo2 files were not replaced or removed.'
     $presetOverrides = [int](Get-TpmTransactionField -Object $Result -Name 'PresetOverrides' -Default 0)
@@ -21774,12 +22004,12 @@ function Write-PostgresBackupFailureAffectedGames {
 }
 function Get-TpmPostgresBackupFailureChoices {
     param([bool]$AuthFailure, [bool]$PasswordRejected, [bool]$EvidenceUnavailable)
-    # While the safety copy of the profiles is unverified, only choices that do not change anything (or that rebuild from scratch) are allowed.
+    # While the safety copy of the profiles is unverified, only choices that do not change anything are shown. The retry, the password test and the rebuild all need that copy, so offering them could only end in a refusal.
     $entries = @(
         @{ Key = 'P'; Show = ($AuthFailure -and -not $EvidenceUnavailable); Text = '[P] Enter and test a postgres password' }
         @{ Key = 'X'; Show = ($AuthFailure -and $PasswordRejected); Text = '[X] I do not know the password' }
         @{ Key = 'R'; Show = (-not $EvidenceUnavailable); Text = '[R] Check the problem and try the safety backup again' }
-        @{ Key = 'I'; Show = $true; Text = '[I] Reinitialize PostgreSQL data for these games' }
+        @{ Key = 'I'; Show = (-not $EvidenceUnavailable); Text = '[I] Reinitialize PostgreSQL data for these games' }
         @{ Key = 'D'; Show = $true; Text = '[D] Show details' }
         @{ Key = 'O'; Show = $true; Text = '[O] Open logs/support guidance' }
         @{ Key = 'B'; Show = $true; Text = '[B] Back to main menu' }
@@ -21791,7 +22021,7 @@ function Get-TpmPostgresBackupFailureChoices {
         Lines = @($shown | ForEach-Object { [string]$_.Text })
         Default = $default
         Prompt = ('  Choice, default {0}' -f $default)
-        Notice = $(if ($EvidenceUnavailable) { 'TeknoParrot Manager could not make a checked safety copy of your game profiles, so it cannot try the backup again or test a password now. Close any program that may be using the profile files, then start this setup again.' } else { '' })
+        Notice = $(if ($EvidenceUnavailable) { 'TeknoParrot Manager could not make a checked safety copy of your game profiles, so it cannot try the backup again, test a password or rebuild the game data now. Close any program that may be using the profile files, then start this setup again.' } else { '' })
     }
 }
 function Get-PostgresDiagnosisAffectedPairs {
@@ -23225,7 +23455,7 @@ function Get-PostgresManualRecoveryTechnicalDetail {
         return 'Another TeknoParrot Manager window is changing PostgreSQL right now. Nothing was changed here. Finish or close the other window, then try again.'
     }
     if ($markerState -and $markerState.State -eq 'Required' -and $markerState.LiveState -eq 'Changed') {
-        return ('The PostgreSQL file ' + $markerState.HbaPath + ' was changed after an unfinished TeknoParrot Manager password repair started, so TeknoParrot Manager will not overwrite it. To fix it: stop PostgreSQL; open that file and remove the line "host all postgres 127.0.0.1/32 trust" if it is there, or restore the file from ' + $markerState.BackupHbaPath + ' (expected SHA-256 ' + $markerState.OriginalSha256 + '). If you restored that copy, open PostgreSQL setup again while PostgreSQL is stopped; TeknoParrot Manager then removes its recovery marker. If you kept your own changes, delete the recovery marker ' + $markerState.MarkerPath + ' yourself. Then start PostgreSQL again.')
+        return ('The PostgreSQL file ' + $markerState.HbaPath + ' was changed after an unfinished TeknoParrot Manager password repair started, so TeknoParrot Manager will not overwrite it. To fix it: stop PostgreSQL; open that file and remove the line "host all postgres 127.0.0.1/32 trust" if it is there, or restore the file from ' + $markerState.BackupHbaPath + ' (expected SHA-256 ' + $markerState.OriginalSha256 + '). If you restored that copy, open 12) Postgres setup again while PostgreSQL is stopped; TeknoParrot Manager then removes its recovery marker. If you kept your own changes, delete the recovery marker ' + $markerState.MarkerPath + ' yourself. Then start PostgreSQL again.')
     }
     if ($markerState -and $markerState.State -eq 'Required') {
         return ('Stop the PostgreSQL service first. TeknoParrot Manager clears or restores the authentication file automatically once the service is Stopped. If it is not restored, restore ' + $markerState.HbaPath + ' from ' + $markerState.BackupHbaPath + ' (expected SHA-256 ' + $markerState.OriginalSha256 + '), then check again. Recovery marker: ' + $markerState.MarkerPath + '.')
@@ -23527,7 +23757,7 @@ function Get-PostgresResetFailureGuidance {
         'RecoveryServiceStart' {
             return [pscustomobject]@{
                 Stage = $Stage
-                Screen = 'Stopped while starting PostgreSQL again (stage RecoveryServiceStart). Next: open the Windows Services list, start the PostgreSQL service yourself, then run PostgreSQL setup again. View Log has more.'
+                Screen = 'Stopped while starting PostgreSQL again (stage RecoveryServiceStart). Next: open the Windows Services list, start the PostgreSQL service yourself, then run 12) Postgres setup again. View Log has more.'
                 Log = 'Postgres recovery stopped at stage RecoveryServiceStart: PostgreSQL was not started again.'
             }
         }
@@ -24397,7 +24627,8 @@ function Write-TpmBezelState {
 # bytes are not the PNG signature, or that is a .jpg (the bezel is saved as bezel.png), is counted in NotPng and not used.
 function Find-TpmBezelFiles {
     param([Parameter(Mandatory)][string]$Folder)
-    $root = [System.IO.Path]::GetFullPath($Folder).TrimEnd('\')
+    # A whole drive keeps its backslash ("D:\"): "D:" would mean that drive's current folder, not its top.
+    $root = Get-TpmFullFolderPath $Folder
     $files = New-Object System.Collections.Generic.List[object]
     $notPng = 0
     $pending = New-Object System.Collections.Generic.Stack[object]
@@ -24547,7 +24778,8 @@ function Invoke-TpmBezelApply {
         $sourceHash = (Get-TpmFileState -Path $row.Chosen.Path).Sha256
         $existing = Get-TpmFileState -Path $row.Game.Dest
         $backupPath = ''; $backupHash = ''
-        if ($state.Applied.ContainsKey($id)) { $backupPath = [string]$state.Applied[$id].BackupPath; $backupHash = [string]$state.Applied[$id].BackupSha256 }
+        # The saved original belongs to the folder it came from. A game that moved to another folder has none there.
+        if ($state.Applied.ContainsKey($id) -and [string]$state.Applied[$id].Destination -ieq [string]$row.Game.Dest) { $backupPath = [string]$state.Applied[$id].BackupPath; $backupHash = [string]$state.Applied[$id].BackupSha256 }
         if ($row.Status -eq 'UserBezel') {
             # The user's own file: a verified copy is made before anything is replaced; without it this game is left alone.
             $backupPath = Join-Path $paths.BackupRoot ('{0}-{1}.png' -f ($id -replace '[^\w\.-]', '_'), $stamp)
@@ -24596,11 +24828,18 @@ function Invoke-TpmBezelUndo {
     $undone = New-Object System.Collections.Generic.List[string]
     $leftAlone = New-Object System.Collections.Generic.List[string]
     $retryLater = New-Object System.Collections.Generic.List[string]
+    $savedOriginals = New-Object System.Collections.Generic.List[object]
     foreach ($id in @($state.Applied.Keys | Sort-Object)) {
         $record = $state.Applied[$id]
         $current = Get-TpmFileState -Path ([string]$record.Destination)
         if (-not $current.Exists -and -not $record.BackupPath) { [void]$undone.Add($id); continue }
-        if ($current.Exists -and $current.Sha256 -ine [string]$record.DeployedSha256) { [void]$leftAlone.Add($id); continue }
+        if ($current.Exists -and $record.BackupPath -and $current.Sha256 -ieq [string]$record.BackupSha256) { [void]$undone.Add($id); continue }   # the saved original is already back
+        if ($current.Exists -and $current.Sha256 -ine [string]$record.DeployedSha256) {
+            [void]$leftAlone.Add($id)
+            # The player's file stays as it is. A saved original is the only way back to the first bezel, so its record and path are kept.
+            if ($record.BackupPath) { [void]$retryLater.Add($id); [void]$savedOriginals.Add([pscustomobject]@{ Id = $id; Path = [string]$record.BackupPath }) }
+            continue
+        }
         $backup = if ($record.BackupPath) { Get-TpmFileState -Path ([string]$record.BackupPath) } else { $null }
         $restore = ($backup -and $backup.Exists -and $backup.Sha256 -ieq [string]$record.BackupSha256)
         if ($record.BackupPath -and -not $restore) { [void]$leftAlone.Add($id); [void]$retryLater.Add($id); continue }
@@ -24622,14 +24861,14 @@ function Invoke-TpmBezelUndo {
         # No file to put back (already gone, or changed by the user): only the records are cleared, except those kept for a retry.
         $outcome = 'SUCCEEDED'
         try { Write-TpmBezelState -State $newState -StateRoot $StateRoot } catch { Write-Log ('Bezels: the undo records could not be cleared: {0}' -f $_.Exception.Message); $outcome = 'FAILED_BEFORE_MUTATION' }
-        return [pscustomobject]@{ Outcome = $outcome; Undone = $undone.ToArray(); LeftAlone = $leftAlone.ToArray() }
+        return [pscustomobject]@{ Outcome = $outcome; Undone = $undone.ToArray(); LeftAlone = $leftAlone.ToArray(); SavedOriginals = $savedOriginals.ToArray() }
     }
     $commit = { Write-TpmBezelState -State $newState -StateRoot $StateRoot }
     $verify = { if ((Read-TpmBezelState -StateRoot $StateRoot).Applied.Count -ne $keptCount) { throw 'The bezel records were not cleared.' } }
     $batch = Invoke-TpmTransactionalFileBatch -WorkflowKey 'BezelSetup' -OperationKey 'Undo' -Operations $operations.ToArray() `
         -MetadataPaths @($paths.Path) -CommitAction $commit -PostCommitVerification $verify `
         -Summary 'The bezels were not undone.' -SuccessSummary 'The bezels were put back and checked.' -ReasonCode 'BEZEL_UNDO_FAILED'
-    return [pscustomobject]@{ Outcome = [string]$batch.Outcome; Undone = $undone.ToArray(); LeftAlone = $leftAlone.ToArray(); Batch = $batch }
+    return [pscustomobject]@{ Outcome = [string]$batch.Outcome; Undone = $undone.ToArray(); LeftAlone = $leftAlone.ToArray(); SavedOriginals = $savedOriginals.ToArray(); Batch = $batch }
 }
 
 function Write-TpmBezelPreview {
@@ -24672,6 +24911,7 @@ function Show-TpmBezelDetails {
 }
 
 # Lets the user pick one of the best bezels for a game (or none). Remembered, so the game is not asked about again.
+# Returns $null when the user kept things as they were, otherwise $true when the pick was saved and $false when it could not be.
 function Read-TpmBezelPick {
     param([Parameter(Mandatory)]$Row, [Parameter(Mandatory)]$State, [string]$StateRoot = '')
     Write-TpmText -Text ('Bezel for {0}:' -f $Row.Game.Name) -Color Cyan -BlankBefore
@@ -24679,10 +24919,10 @@ function Read-TpmBezelPick {
     foreach ($candidate in $Row.Ranked) { $i++; Write-TpmText -Text ('{0}) {1}' -f $i, $candidate.Bezel.Name) -Indent 4 }
     Write-TpmText -Text '0) No bezel for this game' -Indent 4
     $choice = Read-TpmChoice -Prompt '  Choice (K to keep as is, default K)' -Choices @(@('K', '0') + @(1..$Row.Ranked.Count | ForEach-Object { [string]$_ })) -Default 'K'
-    if ($choice -eq 'K') { return $false }
+    if ($choice -eq 'K') { return $null }
 
     $State.Picks[$Row.Game.ProfileId] = $(if ($choice -eq '0') { '' } else { [string]$Row.Ranked[[int]$choice - 1].Bezel.Name })
-    try { Write-TpmBezelState -State $State -StateRoot $StateRoot } catch { Write-Log ('Bezels: the pick could not be saved: {0}' -f $_.Exception.Message) }
+    try { Write-TpmBezelState -State $State -StateRoot $StateRoot } catch { Write-Log ('Bezels: the pick could not be saved: {0}' -f $_.Exception.Message); return $false }
     return $true
 }
 
@@ -24698,7 +24938,8 @@ function Invoke-TpmBezelUndoMenu {
     Write-Log ('Bezels: undo outcome={0} undone={1} leftAlone={2}' -f $result.Outcome, ($result.Undone -join ','), ($result.LeftAlone -join ','))
     if ($result.Outcome -in @('SUCCEEDED', 'NO_OP')) {
         Write-TpmText -Text ('Done. {0} put back and checked.' -f (Format-TpmCountNoun -Count $result.Undone.Count -Singular 'bezel')) -Color Green
-        if ($result.LeftAlone.Count -gt 0) { Write-TpmText -Text ('{0} left alone, because its file is not the one TeknoParrot Manager copied or its saved original could not be found. A bezel whose saved original could not be found stays in the list, so you can try Undo again.' -f (Format-TpmGameCount -Count $result.LeftAlone.Count)) -Color Yellow }
+        if ($result.LeftAlone.Count -gt 0) { Write-TpmText -Text ('{0} left alone, because its file is not the one TeknoParrot Manager copied or its saved original could not be found. A bezel stays in the list when its saved original could not be found, or when you changed its file and a saved original exists, so you can try Undo again.' -f (Format-TpmGameCount -Count $result.LeftAlone.Count)) -Color Yellow }
+        foreach ($saved in @($result.SavedOriginals)) { Write-TpmText -Text ('{0}: you changed this bezel file, so it was not replaced. Your saved original is here: {1}' -f $saved.Id, $saved.Path) -Color Yellow -Indent 4 }
     } else {
         Write-TpmText -Text 'The undo did not finish. Your files were put back as they were. The log says why.' -Color Yellow
     }
@@ -24713,7 +24954,7 @@ function Invoke-TpmBezelSetup {
     if ($action -eq 'U') { Invoke-TpmBezelUndoMenu -StateRoot $StateRoot; return }
 
     $state = Read-TpmBezelState -StateRoot $StateRoot
-    $remembered = $false
+    $remembered = $null   # $true: the last save worked; $false: it failed; $null: nothing was saved
     $folder = (Read-PathWithBrowse -Prompt $(if ($state.Folder) { "  Bezel folder (Enter for $($state.Folder))" } else { '  Bezel folder' }) -Mode Folder).Trim().Trim('"')
     if (-not $folder) { $folder = $state.Folder }
     if (-not $folder -or -not (Test-Path -LiteralPath $folder -PathType Container) -or -not (Test-TpmNoReparsePath -Path $folder)) {
@@ -24722,12 +24963,18 @@ function Invoke-TpmBezelSetup {
     $found = Find-TpmBezelFiles -Folder $folder
     if ($found.Files.Count -eq 0) { Write-TpmText -Text 'No .png bezel images were found in that folder. Nothing was changed.' -Color Yellow; return }
     $gameList = Get-TpmBezelGames -UserProfilesDir $UserProfilesDir -ProtectedRoots $ProtectedRoots
-    if ($gameList.Games.Count -eq 0) { Write-TpmText -Text 'No registered games were found. Nothing was changed.' -Color Yellow; return }
+    if ($gameList.Games.Count -eq 0) {
+        if ($gameList.Refused -gt 0) {
+            Write-Log ('Bezels: no game could be used; {0} refused' -f $gameList.Refused)
+            Write-TpmText -Text ('None of your registered games could be used ({0} skipped), so nothing was changed. Check that the drive with your games is connected and the game folders have not moved, then try again. The log says why each one was skipped.' -f (Format-TpmGameCount -Count $gameList.Refused)) -Color Yellow
+        } else { Write-TpmText -Text 'No registered games were found. Nothing was changed.' -Color Yellow }
+        return
+    }
     Write-TpmText -Text 'Matching your bezels to your games...' -Color DarkGray
     $candidates = Get-TpmBezelCandidates -Games $gameList.Games -Bezels $found.Files
     if ($state.Folder -ne [System.IO.Path]::GetFullPath($folder)) {
         $state.Folder = [System.IO.Path]::GetFullPath($folder)
-        try { Write-TpmBezelState -State $state -StateRoot $StateRoot; $remembered = $true } catch { Write-Log ('Bezels: the folder could not be saved: {0}' -f $_.Exception.Message) }
+        try { Write-TpmBezelState -State $state -StateRoot $StateRoot; $remembered = $true } catch { $remembered = $false; Write-Log ('Bezels: the folder could not be saved: {0}' -f $_.Exception.Message) }
     }
     Write-Log ('Bezels: folder has {0} bezels ({1} not real PNG files); {2} games checked; {3} refused' -f $found.Files.Count, $found.NotPng, $gameList.Games.Count, $gameList.Refused)
     while ($true) {
@@ -24736,11 +24983,14 @@ function Invoke-TpmBezelSetup {
         Write-TpmBezelPreview -Rows $rows -BezelCount $found.Files.Count -NotPng $found.NotPng
         Write-TpmText -Text 'A) Apply   a number) pick a different bezel for that game   D) Details   C) Cancel' -Color White -BlankBefore
         $choice = Read-TpmChoice -Prompt '  Choice (default C)' -Choices @(@('A', 'D', 'C') + @(1..[Math]::Max(1, $shown.Count) | ForEach-Object { [string]$_ })) -Default 'C'
-        if ($choice -eq 'C') { Write-TpmText -Text $(if ($remembered) { 'Canceled. No files were changed. Your bezel folder and picks stay remembered for next time.' } else { 'Canceled. No files were changed.' }) -Color DarkGray; return }
+        if ($choice -eq 'C') {
+            if ($remembered -eq $false) { Write-TpmText -Text 'Canceled. No files were changed. Your bezel folder or picks could not be saved. TeknoParrot Manager will ask for them again next time. The log says why.' -Color Yellow; return }
+            Write-TpmText -Text $(if ($remembered) { 'Canceled. No files were changed. Your bezel folder and picks stay remembered for next time.' } else { 'Canceled. No files were changed.' }) -Color DarkGray; return
+        }
         if ($choice -eq 'D') { Show-TpmBezelDetails -Rows $rows -NotPng $found.NotPng; continue }
         if ($choice -ne 'A') {
             $row = if ($shown.Count -ge [int]$choice) { $shown[[int]$choice - 1] } else { $null }
-            if ($row -and $row.Ranked.Count -gt 0) { if (Read-TpmBezelPick -Row $row -State $state -StateRoot $StateRoot) { $remembered = $true } }
+            if ($row -and $row.Ranked.Count -gt 0) { $saved = Read-TpmBezelPick -Row $row -State $state -StateRoot $StateRoot; if ($null -ne $saved) { $remembered = $saved } }
             continue
         }
         $replace = $false
@@ -26534,16 +26784,16 @@ function Invoke-TpmAutoSyncDirectoryTransaction {
                 $requestedSummary = if ($extraFilesNotKept) {
                     'This game was not updated. TeknoParrot Manager could not save the extra files in the old folder (for example ReShade files or saves), so it put the old folder back as it was.'
                 } elseif (-not [string]::IsNullOrWhiteSpace([string]$technical.ExtraFilesSavedTo)) {
-                    'The change did not finish. TPM restored the files to how they were before. The saved copies of the extra files stay in the Backups folder under AutoSyncReplaced; you can delete them.'
+                    'The change did not finish. TeknoParrot Manager restored the files to how they were before. The saved copies of the extra files stay in the Backups folder under AutoSyncReplaced; you can delete them.'
                 } else {
-                    'The change did not finish. TPM restored the files to how they were before. Nothing new remains.'
+                    'The change did not finish. TeknoParrot Manager restored the files to how they were before. Nothing new remains.'
                 }
                 $requestedReason = 'ROLLED_BACK'
                 $mutationCompleted = $false
             } else {
                 $requestedOutcome = 'ACTION_REQUIRED'
                 $requestedState = 'UNKNOWN'
-                $requestedSummary = 'TPM stopped before it could verify the final state and needs your attention. Do not retry blindly. Open Details for the next safe step.'
+                $requestedSummary = 'TeknoParrot Manager stopped before it could verify the final state and needs your attention. Do not retry blindly. Open Details for the next safe step.'
                 $requestedReason = 'ROLLBACK_UNVERIFIED'
                 $finalAttempted = $true
                 $finalPassed = $false
@@ -26594,7 +26844,7 @@ function Invoke-TpmAutoSyncDirectoryTransaction {
                 $requestedOutcome = 'FAILED_BEFORE_MUTATION'
                 $requestedState = 'UNCHANGED'
                 $requestedSummary = if ($requestedReason -eq 'AMBIGUOUS_EXTRACTION_ROOT' -and $VerifyRegisteredFolderOnly) {
-                    'The ZIP name and the saved TeknoParrot profile point to different folders. TPM could not verify the saved folder against the ZIP, so nothing changed. Check the game path in TeknoParrotUI and which ZIP you selected before trying again.'
+                    'The ZIP name and the saved TeknoParrot profile point to different folders. TeknoParrot Manager could not verify the saved folder against the ZIP, so nothing changed. Check the game path in TeknoParrotUI and which ZIP you selected before trying again.'
                 } elseif ($requestedReason -eq 'AMBIGUOUS_EXTRACTION_ROOT') {
                     'AutoSync refused an unproven extraction root. No game files or sync state were changed.'
                 } elseif ($NewTarget) {
@@ -26607,7 +26857,7 @@ function Invoke-TpmAutoSyncDirectoryTransaction {
             } else {
                 $requestedOutcome = 'ACTION_REQUIRED'
                 $requestedState = 'UNKNOWN'
-                $requestedSummary = 'TPM stopped before it could verify the final state and needs your attention. Do not retry blindly. Open Details for the next safe step.'
+                $requestedSummary = 'TeknoParrot Manager stopped before it could verify the final state and needs your attention. Do not retry blindly. Open Details for the next safe step.'
                 $requestedReason = if ($sentinelCleanupFailed) { 'SENTINEL_CLEANUP_FAILED' } else { 'PRESTATE_CHANGED' }
                 $unknownItems.Add($RawName)
                 $finalAttempted = $true
@@ -26945,6 +27195,7 @@ function Invoke-AutoSync {
             foreach ($sd in $subdirHits) {
                 Write-Host "    $($sd.Path)  ($($sd.Count) ZIPs)" -ForegroundColor DarkCyan
             }
+            Write-TpmText -Text 'To use one of them, close TeknoParrot Manager and start it again. Answer N to "Use these settings?", then give that folder when asked.' -Color Cyan
         }
         return @{ Synced = 0; SyncedNames = @(); UpToDate = 0; Failed = 0; Skipped = 0; UnsafePathSkipped = 0; WouldSync = 0; TransactionResults = @() }
     }
@@ -26954,6 +27205,8 @@ function Invoke-AutoSync {
     $synced = 0; $upToDate = 0; $failed = 0; $skipped = 0; $unsafePathSkipped = 0; $wouldSync = 0
     $failureNotes = New-Object System.Collections.Generic.List[string]
     $failedNames = New-Object System.Collections.Generic.List[string]
+    # RefusedNames: ZIPs TeknoParrot Manager left alone on purpose (counted in UnsafePathSkipped). FailedNames: only ZIPs whose unpack really failed (counted in Failed).
+    $refusedNames = New-Object System.Collections.Generic.List[string]
 
     if ($onlySync.Count -gt 0) {
         Write-Host "  Whitelist active: only extracting $($onlySync.Count) game(s) listed in onlySync." -ForegroundColor Cyan
@@ -27001,9 +27254,9 @@ function Invoke-AutoSync {
             Write-Log "AutoSync: skipped '$rawName' -- it is on your skip list."
             $skipped++; continue
         }
-        # Skip collection metadata files (changelog, game notes, readme).
-        # These start with "!TeknoParrot Collection" regardless of date suffix.
-        if ($rawName -like '!TeknoParrot Collection*') {
+        # Skip collection metadata files (changelog, game notes, readme) and the Eggman DAT list ZIP.
+        # The metadata names start with "!TeknoParrot Collection" regardless of date suffix.
+        if (Test-TpmCollectionArchiveName $rawName) {
             Write-Host "  Skipped (metadata)  : $rawName" -ForegroundColor DarkGray
             Write-Log "AutoSync: skipped '$rawName' -- collection information file, not a game."
             $skipped++; continue
@@ -27033,7 +27286,7 @@ function Invoke-AutoSync {
             Write-Host "  TeknoParrot Manager skipped '$rawName': the archive name is unsafe." -ForegroundColor Red
             Write-Log "AutoSync: skipped '$rawName' -- archive-derived path '$archiveNamePath' is outside install folder '$installFolder'"
             [void](Update-TpmRegistrationLedgerUnit -OperationId $ledgerOperationId -SourceName $rawName -State SKIPPED -Reason 'UNSAFE_ARCHIVE_NAME' -Extraction 'REFUSED')
-            $unsafePathSkipped++; $skipped++; continue
+            [void]$refusedNames.Add([string]$rawName); $unsafePathSkipped++; $skipped++; continue
         }
         # Preserve the ZIP-name marker for recovery; the transaction also checks
         # its marker beside the resolver-confirmed target.
@@ -27104,6 +27357,9 @@ function Invoke-AutoSync {
             } elseif ($storedPathFull -and
                       $storedPathFull.TrimEnd([char[]]"\/") -ine $matchedFolderFull.TrimEnd([char[]]"\/")) {
                 $rootRefusalReason = 'stored LocalPath conflicts with the resolved game root'
+            } elseif (-not (Test-TpmNoReparsePath -Path $matchedFolderFull)) {
+                # The transaction never writes through a link either. Refuse here, as the new-folder planner does, so the player is told it was refused on purpose.
+                $rootRefusalReason = 'the install folder or the game folder failed the path safety check'
             } else {
                 $targetDir = $matchedFolderFull
             }
@@ -27156,7 +27412,7 @@ function Invoke-AutoSync {
         if ($rootRefusalReason) {
             Write-Host "  TeknoParrot Manager skipped '$rawName': it could not confirm the game folder. No files or sync state for this ZIP were changed." -ForegroundColor Yellow
             Write-Log ("AutoSync: refused unproven extraction root for '{0}': {1}" -f $rawName, $rootRefusalReason)
-            [void]$failedNames.Add([string]$rawName)
+            [void]$refusedNames.Add([string]$rawName)
             [void]$failureNotes.Add(("'{0}': TeknoParrot Manager could not tell which game folder this ZIP belongs in, so nothing was changed. Check the game path in TeknoParrotUI and which ZIP you selected. Open View Log for the exact reason." -f $rawName))
             [void](Update-TpmRegistrationLedgerUnit -OperationId $ledgerOperationId -SourceName $rawName -State SKIPPED -Reason 'UNPROVEN_EXTRACTION_ROOT' -Extraction 'REFUSED')
             $unsafePathSkipped++; $skipped++; continue
@@ -27165,7 +27421,7 @@ function Invoke-AutoSync {
             Write-Host "  TeknoParrot Manager skipped '$rawName': the resolved folder is not an install-root child. No files or sync state for this ZIP were changed." -ForegroundColor Yellow
             Write-Log ("AutoSync: refused a nested target for '{0}': {1}" -f $rawName, $targetDir)
             [void](Update-TpmRegistrationLedgerUnit -OperationId $ledgerOperationId -SourceName $rawName -State SKIPPED -Reason 'NESTED_TARGET_REFUSED' -Extraction 'REFUSED')
-            $unsafePathSkipped++; $skipped++; continue
+            [void]$refusedNames.Add([string]$rawName); $unsafePathSkipped++; $skipped++; continue
         }
 
         if ($null -eq $stored) {
@@ -27240,7 +27496,6 @@ function Invoke-AutoSync {
             if (-not $archiveCheck.Matches) {
                 Write-Host "  TeknoParrot Manager skipped '$rawName': this ZIP is not the exact version the supplementary list describes ($($archiveCheck.Reason)). No files were extracted or changed." -ForegroundColor Yellow
                 Write-Log ("AutoSync: refused '{0}' -- the ZIP does not match the supplementary list: {1}" -f $rawName, $archiveCheck.Reason)
-                [void]$failedNames.Add([string]$rawName)
                 [void]$failureNotes.Add(("'{0}': the ZIP is not the exact version the supplementary list describes ({1}), so nothing was changed. Get the matching ZIP and run AutoSync again." -f $rawName, $archiveCheck.Reason))
                 [void](Update-TpmRegistrationLedgerUnit -OperationId $ledgerOperationId -SourceName $rawName -State SKIPPED -Reason 'ARCHIVE_DAT_MISMATCH' -Extraction 'REFUSED')
                 $skipped++; continue
@@ -27298,9 +27553,8 @@ function Invoke-AutoSync {
                 $failReasonText = if ($verifyRegisteredFolderOnly -and $txResult.ReasonCode -eq 'AMBIGUOUS_EXTRACTION_ROOT') {
                     [string]$txResult.Summary
                 } else { (Get-TpmPlainReason -Code ([string]$txResult.ReasonCode)).Text }
-                [void]$failedNames.Add([string]$rawName)
                 [void]$failureNotes.Add($(if ([string]$txResult.ReasonCode -eq 'STAGING_FAILED' -and [string](Get-TpmTransactionField -Object $failTechnical -Name 'Error') -match 'virus or potentially unwanted') { "'{0}' was blocked by Windows security while it was being unpacked, so it was not added. Your files are not damaged. To fix it: 1) Open Windows Security, then Virus & threat protection, then Protection history, and allow the item it blocked. 2) Run AutoSync again. The log has the details." -f $rawName } elseif ([string]$txResult.ReasonCode -eq 'STAGING_FAILED') { "'{0}' could not be unpacked. {1} Check that the ZIP opens, the drive has room and a virus scanner is not removing files, then run AutoSync again." -f $rawName, $failReasonText } else { "'{0}': {1}" -f $rawName, $failReasonText }))
-                if ($txResult.ReasonCode -eq 'AMBIGUOUS_EXTRACTION_ROOT') { $unsafePathSkipped++ } else { $failed++ }
+                if ($txResult.ReasonCode -eq 'AMBIGUOUS_EXTRACTION_ROOT') { [void]$refusedNames.Add([string]$rawName); $unsafePathSkipped++ } else { [void]$failedNames.Add([string]$rawName); $failed++ }
             }
         }
         if ($ledgerActive) {
@@ -27332,6 +27586,7 @@ function Invoke-AutoSync {
         TransactionResults = $transactionResults.ToArray()
         FailureNotes = $failureNotes.ToArray()
         FailedNames = $failedNames.ToArray()
+        RefusedNames = $refusedNames.ToArray()
         EvidenceStopped = (Test-TpmRegistrationLedgerStopped)
     }
 }
@@ -29453,7 +29708,7 @@ function Get-PostgresRecoveryHandoffMessage {
             if ($Result.Operation -eq 'Reinitialize') {
                 $text = 'The PostgreSQL data reset stopped in the administrator window because of an unexpected error (see View Log). Some selected game databases may already be reinitialized.'
             } elseif ($Result.Operation -eq 'Install') {
-                $text = 'PostgreSQL setup stopped in the administrator window because of an unexpected error (see View Log). Check View Log before you choose PostgreSQL setup again.'
+                $text = 'PostgreSQL setup stopped in the administrator window because of an unexpected error (see View Log). Check View Log before you choose 12) Postgres setup again.'
             } else {
                 $text = 'The administrator window stopped because of an unexpected error (see View Log). TeknoParrot Manager cannot confirm what was changed. Check View Log before you try again.'
             }
@@ -29462,7 +29717,7 @@ function Get-PostgresRecoveryHandoffMessage {
             if ($Result.StageReached -eq 'NotStarted') {
                 $text = 'The administrator window stopped before it started the PostgreSQL setup (see View Log). The PostgreSQL password was not changed.'
             } elseif ($Result.Operation -eq 'Install') {
-                $text = 'PostgreSQL setup did not finish in the administrator window (see View Log). Check View Log before you choose PostgreSQL setup again.'
+                $text = 'PostgreSQL setup did not finish in the administrator window (see View Log). Check View Log before you choose 12) Postgres setup again.'
             } elseif ($Result.Operation -eq 'Reinitialize') {
                 $text = 'The PostgreSQL data reset did not finish in the administrator window (see View Log). Some selected game databases may already be reinitialized. The PostgreSQL password was not changed.'
             } else {
@@ -29536,10 +29791,10 @@ function Exit-PostgresRecoveryResume {
     Write-Host ('  ' + $Message) -ForegroundColor Red
     Write-Host '  PostgreSQL setup did not finish. Open View Log to see how far it got.' -ForegroundColor Yellow
     if ($retryPath) {
-        Write-Host '  TeknoParrot Manager kept your place. Choose PostgreSQL setup again to carry on.' -ForegroundColor Yellow
+        Write-Host '  TeknoParrot Manager kept your place. Choose 12) Postgres setup again to carry on.' -ForegroundColor Yellow
         Write-Log 'Postgres recovery resume: stopped before completion; a fresh retry record was saved.'
     } else {
-        Write-Host '  TeknoParrot Manager could not keep a retry for this repair. Start PostgreSQL setup again if it is still needed.' -ForegroundColor Yellow
+        Write-Host '  TeknoParrot Manager could not keep a retry for this repair. Start 12) Postgres setup again if it is still needed.' -ForegroundColor Yellow
         Write-Log 'Postgres recovery resume: stopped before completion; no retry state was retained.'
     }
     # This function only runs inside the elevated protected-resume child.
@@ -29621,6 +29876,8 @@ function Start-PostgresRecoveryAsAdministrator {
     )
     $statePath = $null
     $attemptId = 1
+    # True once the administrator window was started (or may have been), so the caller can tell "it never ran" from "it ran but was not verified".
+    $script:PostgresAdminSetupMayHaveRun = $false
     $makeArguments = {
         param([string]$Token)
         $items = @('-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $ScriptPath, '-PostgresRecoveryResumeToken', $Token)
@@ -29693,6 +29950,7 @@ function Start-PostgresRecoveryAsAdministrator {
                 $lastRoundCancelled = $true
                 Write-Log 'Postgres recovery: user canceled the Windows elevation request.'
             } else {
+                $script:PostgresAdminSetupMayHaveRun = $true
                 $child = $childRun.Result
                 $exitCodeProperty = if ($null -ne $child) { $child.PSObject.Properties['ExitCode'] } else { $null }
                 if ($null -eq $exitCodeProperty) {
@@ -29717,7 +29975,10 @@ function Start-PostgresRecoveryAsAdministrator {
                         Write-Host '  PostgreSQL setup finished. One small temporary file could not be deleted. It is not needed any more, so you can delete it yourself:' -ForegroundColor Yellow
                         foreach ($leftoverFile in @($statePath, ($statePath + '.claim'))) { if (Test-Path -LiteralPath $leftoverFile -PathType Leaf) { Write-Host ('    ' + $leftoverFile) -ForegroundColor Yellow } }
                         Write-Log 'Postgres recovery: setup finished and was verified; the consumed one-time recovery file could not be deleted.'
+                    } else {
+                        Write-Host '  PostgreSQL setup finished in the administrator window.' -ForegroundColor Green
                     }
+                    Write-Host '  If a game does not work, open View Log to see the steps that ran.' -ForegroundColor DarkGray
                     return $true
                 }
                 if ($handoff.Valid -and $handoff.Result.Outcome -ne 'Completed') {
@@ -29746,6 +30007,7 @@ function Start-PostgresRecoveryAsAdministrator {
                 }
             }
         } catch {
+            $script:PostgresAdminSetupMayHaveRun = $true
             Write-Host '  Windows did not give TeknoParrot Manager permission to continue, or the result of the administrator window could not be checked.' -ForegroundColor Yellow
             Write-Log 'Postgres recovery: UAC approval was unavailable/declined or the child process result was unverifiable.'
         }
@@ -29774,13 +30036,13 @@ function Start-PostgresRecoveryAsAdministrator {
                 $adminHint = 'If your Windows account is not an administrator, close TeknoParrot Manager and start it again with "Run as administrator".'
                 if ($lastRoundCancelled) {
                     $stopCause = 'the last Windows permission box was canceled'
-                    $stopText = 'PostgreSQL setup did not start because the Windows permission box was canceled. Nothing was changed. Choose PostgreSQL setup again and click Yes when Windows asks. '
+                    $stopText = 'PostgreSQL setup did not start because the Windows permission box was canceled. Nothing was changed. Choose 12) Postgres setup again and click Yes when Windows asks. '
                 } elseif ($handoff -and $handoff.Valid -and $handoff.Result.Outcome -ne 'Completed') {
                     $stopCause = 'the administrator window reported a result and put the request back'
-                    $stopText = 'PostgreSQL setup did not finish. The reason is shown above. ' + $(if ($handoff.Result.PSObject.Properties['NothingElseChanged'] -and $handoff.Result.NothingElseChanged -eq $true) { 'Nothing was changed.' } else { 'Some things may already have been changed (see View Log).' }) + ' Fix that, then choose PostgreSQL setup again. '
+                    $stopText = 'PostgreSQL setup did not finish. The reason is shown above. ' + $(if ($handoff.Result.PSObject.Properties['NothingElseChanged'] -and $handoff.Result.NothingElseChanged -eq $true) { 'Nothing was changed.' } else { 'Some things may already have been changed (see View Log).' }) + ' Fix that, then choose 12) Postgres setup again. '
                 } else {
                     $stopCause = 'possibly a different Windows account approved the prompt'
-                    $stopText = 'PostgreSQL setup did not start. This usually happens when the Windows permission box is approved with a different account than the one running TeknoParrot Manager. Nothing was changed. Choose PostgreSQL setup again and approve the Windows box with the same account, without switching accounts. '
+                    $stopText = 'PostgreSQL setup did not start. This usually happens when the Windows permission box is approved with a different account than the one running TeknoParrot Manager. Nothing was changed. Choose 12) Postgres setup again and approve the Windows box with the same account, without switching accounts. '
                 }
                 Write-Host ('  ' + $stopText + $adminHint) -ForegroundColor Yellow
                 Write-Log ('Postgres recovery: the administrator window twice left the saved repair request unread (' + $stopCause + '); the request was removed and no further retry was offered.')
@@ -29793,7 +30055,7 @@ function Start-PostgresRecoveryAsAdministrator {
             $scriptChanged = (-not [string]::IsNullOrEmpty($scriptAtIssue) -and $scriptNow -ne $scriptAtIssue)
             if ($recordExpired -or $scriptChanged) {
                 [void](Remove-PostgresRecoveryState -Path $statePath -ClaimPath ($statePath + '.claim'))
-                Write-Host '  The saved repair request cannot be used any more. Nothing was changed. Choose PostgreSQL setup again.' -ForegroundColor Yellow
+                Write-Host '  The saved repair request cannot be used any more. Nothing was changed. Choose 12) Postgres setup again.' -ForegroundColor Yellow
                 Write-Log 'Postgres recovery: the unused repair request was expired or no longer matches this script; it was removed and no retry was offered.'
                 return $false
             }
@@ -29805,7 +30067,7 @@ function Start-PostgresRecoveryAsAdministrator {
             # retry cannot work. Never offer "Try again" for it.
             [void](Remove-PostgresRecoveryState -Path $statePath -ClaimPath ($statePath + '.claim'))
             if (-not ($handoff -and $handoff.Valid)) {
-                Write-Host '  TeknoParrot Manager used this repair request and cannot retry it. Check View Log to see which steps ran, then choose PostgreSQL setup again if it is still needed.' -ForegroundColor Yellow
+                Write-Host '  TeknoParrot Manager used this repair request and cannot retry it. Check View Log to see which steps ran, then choose 12) Postgres setup again if it is still needed.' -ForegroundColor Yellow
             }
             Write-Log 'Postgres recovery: the repair request was used and no fresh retry exists; no retry was offered.'
             return $false
@@ -29817,7 +30079,7 @@ function Start-PostgresRecoveryAsAdministrator {
         }
         if (-not (Test-Path -LiteralPath $statePath -PathType Leaf)) {
             [void](Remove-PostgresRecoveryState -Path $statePath -ClaimPath ($statePath + '.claim'))
-            Write-Host '  The repair request is no longer available, so TeknoParrot Manager did not retry. Choose PostgreSQL setup again if it is still needed.' -ForegroundColor Yellow
+            Write-Host '  The repair request is no longer available, so TeknoParrot Manager did not retry. Choose 12) Postgres setup again if it is still needed.' -ForegroundColor Yellow
             return $false
         }
     }
@@ -29923,7 +30185,7 @@ function Get-PostgresPasswordRecoveryLines {
             ('Step 4: Start the service. Run "{0}" -h 127.0.0.1 -p 5432 -U postgres -d postgres' -f $psqlPath)
             'Step 5: Type \password postgres and enter the new password twice. Then type \q.'
             'Step 6: Turn the safety check back on. Stop the service. Put your copy of pg_hba.conf back. Start the service.'
-            ('Step 7: Open PostgreSQL setup again, choose {0} and type the new password.' -f $EnterKey)
+            ('Step 7: Open 12) Postgres setup, choose {0} and type the new password.' -f $EnterKey)
             ('Step 8: Check the safety check is back on. Open {0}. The line "{1}" must be gone. If it is still there, repeat step 6.' -f $hbaPath, $trustLine)
         )
         Warning = 'Warning: Do step 6 straight away. While the trust line is there, any program on this PC can log in as postgres. If a step fails, still do step 6 first, then ask for help.'
@@ -30262,7 +30524,7 @@ function Show-PostgresPartialInstallRefusal {
     Write-Host "  If another program uses PostgreSQL 8.3 or the 'postgres' user, leave all of it in place." -ForegroundColor DarkGray
     Write-Host "  TeknoParrot Manager cannot install its own copy next to it." -ForegroundColor DarkGray
     Write-Host "  If you are sure they are leftovers of a PostgreSQL setup that did not finish, you can" -ForegroundColor DarkGray
-    Write-Host "  remove them yourself, then run PostgreSQL setup again:" -ForegroundColor DarkGray
+    Write-Host "  remove them yourself, then run 12) Postgres setup again:" -ForegroundColor DarkGray
     Write-Host "    1) Settings > Apps: uninstall PostgreSQL 8.3." -ForegroundColor DarkGray
     Write-Host "    2) Computer Management > Local Users and Groups > Users: remove the 'postgres' user." -ForegroundColor DarkGray
     Write-Host "    3) System Properties > Advanced > User Profiles: remove the 'postgres' profile." -ForegroundColor DarkGray
@@ -30454,7 +30716,7 @@ function Install-Postgres83 {
             Write-Host "  PostgreSQL 8.3 installed and running." -ForegroundColor Green
         } else {
             $installedStatusText = if ([string]::IsNullOrWhiteSpace($installedServiceStatus)) { 'unknown' } else { $installedServiceStatus }
-            Write-Host ("  PostgreSQL 8.3 was installed, but its Windows service is not running yet (state: {0}). If a later step cannot reach PostgreSQL, start the service and choose PostgreSQL setup again." -f $installedStatusText) -ForegroundColor Yellow
+            Write-Host ("  PostgreSQL 8.3 was installed, but its Windows service is not running yet (state: {0}). If a later step cannot reach PostgreSQL, start the service and choose 12) Postgres setup again." -f $installedStatusText) -ForegroundColor Yellow
         }
         Write-Log "Postgres install: succeeded."
         $OutSuperPasswordPlain.Value = $superPwPlain
@@ -30519,8 +30781,11 @@ function Get-PostgresBackupSelection {
     # The long-path check comes first (Windows PowerShell 5.1 with long paths off cannot see a game path over 259 characters through a plain path); the plain check stays second so a relative path is still judged as before.
     $availability = if ([string]::IsNullOrWhiteSpace($GamePath)) { 'Missing' } else { Get-TpmGameExeAvailability -GamePath $GamePath }
     if ($availability -eq 'PathTooLong') { return [pscustomobject]@{ Newest = $null; NewestHasTime = $false; CandidateCount = 0; PathTooLong = $true } }
-    if ($availability -eq 'Missing' -and ([string]::IsNullOrWhiteSpace($GamePath) -or -not (Test-Path -LiteralPath $GamePath -PathType Leaf))) {
-        return [pscustomobject]@{ Newest = $null; NewestHasTime = $false; CandidateCount = 0; PathTooLong = $false }
+    if ($availability -eq 'Missing') {
+        # A path with characters Windows does not allow (a quote, for example) makes Test-Path report "Illegal characters in path" on Windows PowerShell 5.1; that is simply "not found", the same answer Get-TpmGameExeAvailability gives.
+        $plainFound = $false
+        if (-not [string]::IsNullOrWhiteSpace($GamePath)) { try { $plainFound = Test-Path -LiteralPath $GamePath -PathType Leaf -ErrorAction Stop } catch { $plainFound = $false } }
+        if (-not $plainFound) { return [pscustomobject]@{ Newest = $null; NewestHasTime = $false; CandidateCount = 0; PathTooLong = $false } }
     }
     $timePattern = '^([01]\d|2[0-3])[0-5]\d'
     # Only real backup files compete: a '.backup' file, or a file with no extension. A note such as readme.txt is never picked and never counted.
@@ -30566,7 +30831,7 @@ function Get-PostgresSetupJournalPath {
 function ConvertFrom-PostgresSetupJournalText {
     param([Parameter(Mandatory)][AllowEmptyString()][string]$Text)
     $journal = $Text | ConvertFrom-Json -ErrorAction Stop
-    if ($null -eq $journal -or -not $journal.PSObject.Properties['Schema'] -or [string]$journal.Schema -cne 'TPM.PostgresSetupJournal.v1') { throw 'The setup journal schema is not recognized.' }
+    if ($null -eq $journal -or -not $journal.PSObject.Properties['Schema'] -or [string]$journal.Schema -cnotin @('TPM.PostgresSetupJournal.v1', 'TPM.PostgresSetupJournal.v2')) { throw 'The setup journal schema is not recognized.' }
     $entries = New-Object System.Collections.Generic.List[object]
     $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     $rawEntries = if ($journal.PSObject.Properties['Entries']) { @($journal.Entries | Where-Object { $null -ne $_ }) } else { @() }
@@ -30575,6 +30840,8 @@ function ConvertFrom-PostgresSetupJournalText {
         $stage = if ($entry.PSObject.Properties['Stage']) { [string]$entry.Stage } else { '' }
         if (-not (Test-SafePostgresDbName $name)) { throw 'The setup journal holds an unsafe database name.' }
         if ($stage -cnotin @('Creating', 'Created')) { throw 'The setup journal holds an unknown stage.' }
+        # Version 1 also wrote Creating for pre-existing empty databases. It cannot prove TPM created them.
+        if ([string]$journal.Schema -ceq 'TPM.PostgresSetupJournal.v1' -and $stage -ceq 'Creating') { throw 'An old setup note cannot prove TeknoParrot Manager created this database. It was left alone.' }
         if (-not $seen.Add($name)) { throw 'The setup journal lists a database twice.' }
         $updated = if ($entry.PSObject.Properties['UpdatedUtc']) { [string]$entry.UpdatedUtc } else { '' }
         [void]$entries.Add([pscustomobject]@{ Database = $name; Stage = $stage; UpdatedUtc = $updated })
@@ -30612,7 +30879,7 @@ function Save-PostgresSetupJournal {
         return
     }
     $document = [ordered]@{
-        Schema = 'TPM.PostgresSetupJournal.v1'
+        Schema = 'TPM.PostgresSetupJournal.v2'
         RunId = $RunId
         Entries = @($list | ForEach-Object { [ordered]@{ Database = [string]$_.Database; Stage = [string]$_.Stage; UpdatedUtc = [string]$_.UpdatedUtc } })
     }
@@ -30767,7 +31034,7 @@ function New-PostgresDatabaseFromBackup {
         }
         # FIX130 (S11): the caller's journal note is written (and on disk) after the verified-absent check and BEFORE createdb runs.
         # If it cannot be written nothing was created, so this is a failure before the mutation boundary.
-        if ($null -ne $BeforeCreate) {
+        if (-not $ExistingEmpty -and $null -ne $BeforeCreate) {
             $stage = 'SetupJournal'
             [void](& $BeforeCreate $DbName)
         }
@@ -30957,6 +31224,10 @@ function Get-TpmPostgresSetupOutcomeLine {
         if ($many) { return ('Ready: {0}. The databases were created from the games'' own backups and checked.' -f $list) }
         return ('Ready: {0}. The database was created from the game''s own backup and checked.' -f $list)
     }
+    if ($Outcome -eq 'RestoredIntoEmpty') {
+        if ($many) { return ('Ready: {0}. The databases were there but empty, so the games'' own backups were restored into them and checked.' -f $list) }
+        return ('Ready: {0}. The database was there but empty, so the game''s own backup was restored into it and checked.' -f $list)
+    }
     if ($Outcome -eq 'WaitingForFirstStart') {
         if ($many) { return ('Profile ready: {0}. TeknoParrot makes their databases itself the first time each game starts.' -f $list) }
         return ('Profile ready: {0}. TeknoParrot makes its database itself the first time the game starts.' -f $list)
@@ -30972,11 +31243,8 @@ function Get-TpmPostgresSetupOutcomeLine {
 function Get-TpmPostgresSetupGameDetail {
     param([Parameter(Mandatory)]$Game)
     $happened = 'The database was already there. TeknoParrot Manager left it untouched.'
-    if ($Game.Outcome -eq 'CreatedFromBackup') {
-        $happened = 'The database did not exist. TeknoParrot Manager created it and restored the backup that comes with the game.'
-        $emptyProperty = $Game.PSObject.Properties['ExistingEmpty']
-        if ($null -ne $emptyProperty -and [bool]$emptyProperty.Value) { $happened = 'The database was there but empty. TeknoParrot Manager restored the backup that comes with the game into it.' }
-    }
+    if ($Game.Outcome -eq 'CreatedFromBackup') { $happened = 'The database did not exist. TeknoParrot Manager created it and restored the backup that comes with the game.' }
+    if ($Game.Outcome -eq 'RestoredIntoEmpty') { $happened = 'The database was there but empty. TeknoParrot Manager restored the backup that comes with the game into it.' }
     if ($Game.Outcome -eq 'WaitingForFirstStart') {
         return [pscustomobject]@{
             Happened = 'The database does not exist yet and no starting database file came with the game. TeknoParrot Manager saved the connection settings in the profile and left the database to TeknoParrot (its "Automatically create Database" option).'
@@ -31045,11 +31313,11 @@ function Write-TpmPostgresSetupResult {
     # FIXDB27: when some games could not be made ready, first say how many are ready, then name the others (below the ready lines).
     $notReadyGames = @(Get-TpmTransactionField -Object $Result -Name 'NotReadyGames' -Default @() | Where-Object { $null -ne $_ })
     if ($notReadyGames.Count -gt 0) {
-        $readyCount = @($games | Where-Object { $_.Outcome -in @('CreatedFromBackup', 'AlreadyExisted') }).Count   # games waiting for their first start are not "checked and ready"
+        $readyCount = @($games | Where-Object { $_.Outcome -in @('CreatedFromBackup', 'RestoredIntoEmpty', 'AlreadyExisted') }).Count   # games waiting for their first start are not "checked and ready"
         $readyText = if ($readyCount -gt 0) { '{0} set up and checked, and ready.' -f (Format-TpmGameCount -Count $readyCount) } else { 'No game database was set up. Nothing was created.' }
         [void]$entries.Add(@{ Text = $readyText; Color = 'Green'; Indent = 4; Hanging = 2 })
     }
-    foreach ($kind in @('CreatedFromBackup', 'AlreadyExisted', 'WaitingForFirstStart')) {
+    foreach ($kind in @('CreatedFromBackup', 'RestoredIntoEmpty', 'AlreadyExisted', 'WaitingForFirstStart')) {
         $names = @($games | Where-Object { $_.Outcome -eq $kind } | ForEach-Object { Get-TpmPostgresSetupGameName -Game $_ })
         if ($names.Count -gt 0) { [void]$entries.Add(@{ Text = (Get-TpmPostgresSetupOutcomeLine -Outcome $kind -Names $names); Color = ''; Indent = 4; Hanging = 2 }) }
     }
@@ -31057,9 +31325,16 @@ function Write-TpmPostgresSetupResult {
         [void]$entries.Add(@{ Text = ('Own database: {0} and {1} both used the database name {2}. They keep their saved progress in the same tables, so {0} now has its own database, {3}. Nothing was deleted or overwritten.' -f (Get-TpmPostgresSetupGameName -Game $sharedGame), $sharedGame.SharesWith, $sharedGame.RenamedFrom, $sharedGame.DbName); Color = 'Cyan'; Indent = 4; Hanging = 2 })
     }
     if ($notReadyGames.Count -gt 0) {
-        $notReadyList = Join-TpmPostgresSetupNames -Names @($notReadyGames | ForEach-Object { Get-TpmPostgresSetupGameName -Game $_ })
-        $notReadyReason = if ($notReadyGames.Count -gt 1) { 'No starting database file came with these games, so their databases cannot be built.' } else { 'No starting database file came with this game, so its database cannot be built.' }
-        [void]$entries.Add(@{ Text = ('Could NOT be made ready: {0}. {1}' -f $notReadyList, $notReadyReason); Color = 'Yellow'; Indent = 4; Hanging = 2 })
+        # A game left out with no starting database file keeps the older wording; a game left out for another reason carries its own plain reason.
+        $noStartFileGames = @($notReadyGames | Where-Object { -not $_.Why })
+        if ($noStartFileGames.Count -gt 0) {
+            $notReadyList = Join-TpmPostgresSetupNames -Names @($noStartFileGames | ForEach-Object { Get-TpmPostgresSetupGameName -Game $_ })
+            $notReadyReason = if ($noStartFileGames.Count -gt 1) { 'No starting database file came with these games, so their databases cannot be built.' } else { 'No starting database file came with this game, so its database cannot be built.' }
+            [void]$entries.Add(@{ Text = ('Could NOT be made ready: {0}. {1}' -f $notReadyList, $notReadyReason); Color = 'Yellow'; Indent = 4; Hanging = 2 })
+        }
+        foreach ($leftOutGame in @($notReadyGames | Where-Object { $_.Why })) {
+            [void]$entries.Add(@{ Text = ('Could NOT be made ready: {0}. {1}' -f (Get-TpmPostgresSetupGameName -Game $leftOutGame), $leftOutGame.Why); Color = 'Yellow'; Indent = 4; Hanging = 2 })
+        }
     }
     $keptCount = @($Result.PassKeptProfiles).Count
     if ($keptCount -gt 0) {
@@ -31087,7 +31362,12 @@ function Write-TpmPostgresSetupResult {
     }
     Write-Host ''
     if ($notReadyGames.Count -gt 0) {
-        Write-TpmText -Text 'Next: put the pg_backup folder back for the games that are not ready, then run PostgreSQL setup again.' -Color DarkGray -Indent 2 -MaxWidth 0
+        if (@($notReadyGames | Where-Object { -not $_.Why }).Count -gt 0) {
+            Write-TpmText -Text 'Next: put the pg_backup folder back for the games that are not ready, then run 12) Postgres setup again.' -Color DarkGray -Indent 2 -MaxWidth 0
+        }
+        foreach ($nextStep in @($notReadyGames | Where-Object { $_.Next } | ForEach-Object { [string]$_.Next } | Select-Object -Unique)) {
+            Write-TpmText -Text ('Next: {0}' -f $nextStep) -Color DarkGray -Indent 2 -MaxWidth 0
+        }
     } elseif (@($games | Where-Object { $_.Outcome -eq 'WaitingForFirstStart' }).Count -gt 0) {
         Write-TpmText -Text 'Next: open TeknoParrot and start the game once. TeknoParrot makes the database of each profile-ready game itself.' -Color DarkGray -Indent 2 -MaxWidth 0
     } else {
@@ -31162,9 +31442,9 @@ function Get-PostgresNotReadyNextStep {
     param([AllowEmptyString()][string]$Text)
     if ($Text -notmatch ' is not ready: ') { return $null }
     if ($Text -match 'Found 0 tables') {
-        return 'The database for this game is empty. Run PostgreSQL setup again. If it is still empty, make sure the game''s pg_backup folder is still in the game folder, then run setup once more.'
+        return 'The database for this game is empty. Run 12) Postgres setup again. If it is still empty, make sure the game''s pg_backup folder is still in the game folder, then run setup once more.'
     }
-    return 'Open Details to see which game it is. Fix what it says, then run PostgreSQL setup again.'
+    return 'Open Details to see which game it is. Fix what it says, then run 12) Postgres setup again.'
 }
 
 # FIX44: one line per reason a PostgreSQL setup stopped (blocked profile, failed
@@ -31298,11 +31578,10 @@ function Invoke-PostgresGameSetupLocked {
         if ($Outcome -in @('SUCCEEDED','NO_OP')) {
             foreach ($plan in $preflightPlans) {
                 $label = Get-TpmGameDisplayLabel -ProfilePath $plan.Profile.FullName -Fallback $plan.Profile.BaseName
-                $gameOutcome = if ($plan.CreateMode -eq 'RestoreBundledBackup') { 'CreatedFromBackup' } elseif ($plan.PSObject.Properties['AwaitingFirstStart'] -and [bool]$plan.AwaitingFirstStart) { 'WaitingForFirstStart' } else { 'AlreadyExisted' }
+                $gameOutcome = if ($plan.CreateMode -eq 'RestoreBundledBackup') { if ($plan.PSObject.Properties['ExistingEmpty'] -and [bool]$plan.ExistingEmpty) { 'RestoredIntoEmpty' } else { 'CreatedFromBackup' } } elseif ($plan.PSObject.Properties['AwaitingFirstStart'] -and [bool]$plan.AwaitingFirstStart) { 'WaitingForFirstStart' } else { 'AlreadyExisted' }
                 $tableCount = if ($plan.PSObject.Properties['VerifiedTableCount']) { [int]$plan.VerifiedTableCount } else { 0 }
                 $constraintNames = if ($plan.PSObject.Properties['KnownRestoreConstraintNames']) { @($plan.KnownRestoreConstraintNames) } else { @() }
                 [void]$gameOutcomes.Add([pscustomobject]@{ Key = [string]$plan.Profile.BaseName; Name = [string]$label; DbName = [string]$plan.DbName; Outcome = $gameOutcome; AutoCreateUnknown = ($null -eq $plan.AutoCreate); TableCount = $tableCount; KnownConstraintNames = $constraintNames; KnownWarningCount = $(if ($plan.PSObject.Properties['KnownRestoreWarningCount']) { [int]$plan.KnownRestoreWarningCount } else { 0 }); RenamedFrom = $(if ($plan.PSObject.Properties['SharesWithLabel'] -and $plan.SharesWithLabel) { [string]$plan.OriginalDbName } else { '' }); SharesWith = $(if ($plan.PSObject.Properties['SharesWithLabel'] -and $plan.SharesWithLabel) { [string]$plan.SharesWithLabel } else { '' }) })
-                if ($plan.PSObject.Properties['ExistingEmpty'] -and [bool]$plan.ExistingEmpty) { $gameOutcomes[$gameOutcomes.Count - 1] | Add-Member -NotePropertyName ExistingEmpty -NotePropertyValue $true }
                 if ($plan.PSObject.Properties['SharesWithLabel'] -and $plan.SharesWithLabel) {
                     $Warnings += ('Own database for {0}: it and {1} both used the database name {2}. The two games keep their saved progress in the same tables, so one database cannot hold both. {0} now has its own database, {3}. {2} was not changed and nothing was deleted or overwritten.' -f $label, $plan.SharesWithLabel, $plan.OriginalDbName, $plan.DbName)
                 }
@@ -31338,10 +31617,12 @@ function Invoke-PostgresGameSetupLocked {
             $wasSucceeded = ($Outcome -eq 'SUCCEEDED')
             $Items += $excludedIds
             $SkippedItems += $excludedIds
+            $someHaveReason = (@($notReadyGames | Where-Object { $_.Why }).Count -gt 0)
+            $someHaveNoStartFile = (@($notReadyGames | Where-Object { -not $_.Why }).Count -gt 0)
             if ($preflightPlans.Count -gt 0) {
-                $Summary = 'Some games are ready, but some could not be made ready because no starting database file came with them. Open Details to see which.'
+                $Summary = if ($someHaveReason) { 'Some games are ready, but some could not be made ready. Open Details to see which and why.' } else { 'Some games are ready, but some could not be made ready because no starting database file came with them. Open Details to see which.' }
             } else {
-                $Summary = 'No game database was set up. No starting database file came with the games that need one, so nothing was created or changed. Open Details to see which.'
+                $Summary = if ($someHaveReason) { 'No game database was set up. Nothing was created or changed. Open Details to see which games and why.' } else { 'No game database was set up. No starting database file came with the games that need one, so nothing was created or changed. Open Details to see which.' }
             }
             if ($wasSucceeded) {
                 $Outcome = 'PARTIAL_APPLIED'
@@ -31353,9 +31634,15 @@ function Invoke-PostgresGameSetupLocked {
             $ReasonCode = 'POSTGRES_SOME_GAMES_NOT_READY'
             $MutationCompleted = $false
             foreach ($notReady in $notReadyGames) {
-                $Warnings += ('{0} [{1}] ({2}): not made ready. No starting database file came with this game, so its database cannot be built. Nothing was created or changed for it.' -f $notReady.Name, $notReady.Key, $notReady.DbName)
+                $notReadyWhy = if ($notReady.Why) { [string]$notReady.Why } else { 'No starting database file came with this game, so its database cannot be built.' }
+                $Warnings += ('{0} [{1}] ({2}): not made ready. {3} Nothing was created or changed for it.' -f $notReady.Name, $notReady.Key, $notReady.DbName, $notReadyWhy)
             }
-            $RecoveryActions += @{ Id = 'NoStartingFile'; Label = 'For each game that was not made ready, put the game''s pg_backup folder back, then run PostgreSQL setup again.' }
+            if ($someHaveNoStartFile) {
+                $RecoveryActions += @{ Id = 'NoStartingFile'; Label = 'For each game that was not made ready, put the game''s pg_backup folder back, then run 12) Postgres setup again.' }
+            }
+            foreach ($nextStep in @($notReadyGames | Where-Object { $_.Next } | ForEach-Object { [string]$_.Next } | Select-Object -Unique)) {
+                $RecoveryActions += @{ Id = 'SharedDatabaseName'; Label = $nextStep }
+            }
         }
         if (@($results.PassKeptProfiles).Count -gt 0) {
             $Warnings += ('Kept the existing PostgreSQL password or connection settings in {0} profile(s) because replacing them was not approved: {1}.' -f @($results.PassKeptProfiles).Count, (@($results.PassKeptProfiles | ForEach-Object { Get-TpmGameTitle -Code ([string]$_) }) -join ', '))
@@ -31441,7 +31728,7 @@ function Invoke-PostgresGameSetupLocked {
     if ($journalFound.Status -eq 'Unreadable') {
         $journalBlock = [pscustomobject]@{
             Code = 'POSTGRES_SETUP_JOURNAL_UNREADABLE'
-            Summary = 'PostgreSQL setup stopped before changing anything. TeknoParrot Manager found a note from an earlier setup that it cannot read, so it cannot tell what that setup left behind.'
+            Summary = 'PostgreSQL setup stopped before changing anything. TeknoParrot Manager found a note from an earlier setup that it cannot read or use safely.'
             Reason = ('The setup journal could not be read: {0}' -f (ConvertTo-PostgresRedactedText -Text ([string]$journalFound.Error) -Secrets @($SuperPasswordPlain)))
         }
     } else {
@@ -31539,7 +31826,17 @@ function Invoke-PostgresGameSetupLocked {
                 $sharesWithLabel = $null
                 if ($dbNameOwners.ContainsKey($dbName) -and $dbNameOwners[$dbName] -cne [string]$pf.BaseName) {
                     $otherProfileName = $dbNameOwners[$dbName]
-                    if ($keepAsIs) { throw ('The database name {0} is also used by the profile {1}, and this profile keeps its own PostgreSQL settings, so it cannot be given its own database. Change its database name in TeknoParrot, or let setup replace its settings.' -f $dbName, $otherProfileName) }
+                    if ($keepAsIs) {
+                        # Issue #576: this game keeps its own settings, so it cannot be given its own database. Leave only this game out (and, below,
+                        # the game that owns the shared name); the other games are set up as usual. Nothing is written for it.
+                        $excludedLabel = Get-TpmGameDisplayLabel -ProfilePath $pf.FullName -Fallback $pf.BaseName
+                        $otherLabel = Get-TpmGameDisplayLabel -ProfilePath (Join-Path $UserProfilesDir ($otherProfileName + '.xml')) -Fallback $otherProfileName
+                        [void]$excludedGames.Add([pscustomobject]@{ Key = [string]$pf.BaseName; Name = [string]$excludedLabel; DbName = [string]$dbName; OriginalDbName = [string]$dbName
+                            Why = ('It uses the same database name as {0}, and you chose to keep its own PostgreSQL settings, so TeknoParrot Manager cannot give it its own database.' -f $otherLabel)
+                            Next = ('Run 12) Postgres setup again and choose R to replace the saved settings, or give {0} its own database name in TeknoParrot.' -f $excludedLabel) })
+                        Write-Log ('Postgres setup: {0} [{1}] was left out: it keeps its own PostgreSQL settings and shares the database name {2} with {3}. Nothing was changed for it.' -f $excludedLabel, $pf.BaseName, $dbName, $otherProfileName)
+                        continue
+                    }
                     $ownDbName = $dbName + ($pf.BaseName -replace '[^A-Za-z0-9]', '')
                     if ($ownDbName.Length -gt 63) { $ownDbName = $ownDbName.Substring(0, 63) }
                     if (-not (Test-SafePostgresDbName $ownDbName) -or $usedDbNames.Contains($ownDbName)) { throw ('The database name {0} is also used by the profile {1}, and no free name could be made for this game.' -f $dbName, $otherProfileName) }
@@ -31624,11 +31921,11 @@ function Invoke-PostgresGameSetupLocked {
                         $gameExeState = Get-TpmGameExeAvailability -GamePath $gamePath
                         if ($gameExeState -eq 'Missing') {
                             if ($autoCreate -eq $false) { throw 'The profile needs database creation but its game executable is unavailable.' }
-                            throw ('The database {0} {1} and the game executable could not be found, so TeknoParrot Manager cannot tell whether the game ships a backup for it. Connect the drive that holds the game, then run PostgreSQL setup again.' -f $dbName, $dbMissingWords)
+                            throw ('The database {0} {1} and the game executable could not be found, so TeknoParrot Manager cannot tell whether the game ships a backup for it. Connect the drive that holds the game, then run 12) Postgres setup again.' -f $dbName, $dbMissingWords)
                         }
                         # Stop with a clear reason instead of creating an empty database when the backup files cannot be read.
                         if ($gameExeState -eq 'PathTooLong') {
-                            throw ('The game for the database {0} is in a folder path longer than 259 characters, so TeknoParrot Manager cannot read its backup files. Move the game to a shorter folder path, then run PostgreSQL setup again.' -f $dbName)
+                            throw ('The game for the database {0} is in a folder path longer than 259 characters, so TeknoParrot Manager cannot read its backup files. Move the game to a shorter folder path, then run 12) Postgres setup again.' -f $dbName)
                         }
                         if (-not $backupFile) {
                             # N18A/N18B: a game that ships several backups (identical dumps from different times) is restored from the newest one:
@@ -31724,13 +32021,25 @@ function Invoke-PostgresGameSetupLocked {
             }
         }
         # A left-out game keeps the database name in its profile. When another game in this run uses that name, the left-out game would open (and write
-        # into) the other game's database. It cannot be given its own database (it has no starting file), so setup stops here and changes nothing.
+        # into) the other game's database. A game left out with no starting file cannot be given its own database, so setup stops here and changes nothing.
+        # A game left out because it keeps its own settings (it carries a Why) leaves the other game out too, so one database is never shared by two games.
         foreach ($excludedGame in @($excludedGames.ToArray())) {
+            if ($excludedGame.Why) {
+                foreach ($sharingPlan in @($preflightPlans | Where-Object { [string]$_.DbName -ceq [string]$excludedGame.OriginalDbName })) {
+                    [void]$preflightPlans.Remove($sharingPlan)
+                    $sharingLabel = Get-TpmGameDisplayLabel -ProfilePath $sharingPlan.Profile.FullName -Fallback $sharingPlan.Profile.BaseName
+                    [void]$excludedGames.Add([pscustomobject]@{ Key = [string]$sharingPlan.Profile.BaseName; Name = [string]$sharingLabel; DbName = [string]$sharingPlan.DbName; OriginalDbName = [string]$sharingPlan.OriginalDbName
+                        Why = ('It uses the same database name as {0}, which could not be set up, so it was left out too. This keeps the two games'' saved progress apart.' -f $excludedGame.Name)
+                        Next = ('Fix {0} first, then run 12) Postgres setup again.' -f $excludedGame.Name) })
+                    Write-Log ('Postgres setup: {0} [{1}] was left out because {2} uses the same database name {3} and was left out.' -f $sharingLabel, $sharingPlan.Profile.BaseName, $excludedGame.Key, $sharingPlan.DbName)
+                }
+                continue
+            }
             $sharingPlans = @($preflightPlans | Where-Object { [string]$_.DbName -ceq [string]$excludedGame.OriginalDbName })
             if ($sharingPlans.Count -gt 0) {
                 $preflightBlocked = $true
                 $results.Errors++
-                & $addPreflightReason ([string]$excludedGame.Key) ([string]$excludedGame.Name) ('The database {0} is also used by {1}, which is ready to be set up. This game has no starting database file, so TeknoParrot Manager cannot give it its own database, and it must not run on the other game''s data. Nothing was changed. Put this game''s pg_backup folder back, then run PostgreSQL setup again.' -f $excludedGame.OriginalDbName, ((@($sharingPlans | ForEach-Object { Get-TpmGameDisplayLabel -ProfilePath $_.Profile.FullName -Fallback $_.Profile.BaseName })) -join ' and '))
+                & $addPreflightReason ([string]$excludedGame.Key) ([string]$excludedGame.Name) ('The database {0} is also used by {1}, which is ready to be set up. This game has no starting database file, so TeknoParrot Manager cannot give it its own database, and it must not run on the other game''s data. Nothing was changed. Put this game''s pg_backup folder back, then run 12) Postgres setup again.' -f $excludedGame.OriginalDbName, ((@($sharingPlans | ForEach-Object { Get-TpmGameDisplayLabel -ProfilePath $_.Profile.FullName -Fallback $_.Profile.BaseName })) -join ' and '))
             }
         }
         if ($profiles.Count -gt 0) {
@@ -31847,7 +32156,7 @@ function Invoke-PostgresGameSetupLocked {
                 -ReasonCode 'POSTGRES_GAME_DATABASE_NOT_READY' `
                 -TechnicalDetails ([pscustomobject]@{ Stage='GameReadiness'; Error=$notReadyText; FailureReasons=@($notReadyText) }) `
                 -Errors @($notReadyText) `
-                -RecoveryActions @(@{ Id='Review'; Label='Open Details, fix the problem it names, then run PostgreSQL setup again.' }))
+                -RecoveryActions @(@{ Id='Review'; Label='Open Details, fix the problem it names, then run 12) Postgres setup again.' }))
         }
         # FIX130 (S11): nothing is left for the journal to guard (no unfinished database); a leftover note is cleared here.
         if (@($journalFound.Entries).Count -gt 0) {
@@ -31922,6 +32231,7 @@ function Invoke-PostgresGameSetupLocked {
             -RecoveryActions @(@{ Id='Review'; Label='Review the protected recovery evidence, then retry.' }))
     }
     $createdDatabases = New-Object System.Collections.Generic.List[object]
+    $emptyShellSummary = 'Setup stopped. A game database that was empty before was left in place, but it may contain changes from the restore. Open Details and ask for help before trying again.'
     $attemptedProfileItems = New-Object System.Collections.Generic.List[string]
     $attemptedProfileSources = New-Object System.Collections.Generic.List[string]
     $completedProfileItems = New-Object System.Collections.Generic.List[string]
@@ -32046,7 +32356,7 @@ function Invoke-PostgresGameSetupLocked {
         if ($creationAttemptedWithoutOwnership -and -not $creationAttemptedAbsenceVerified) { $preMutationUnknown = $true }
         $failedDatabase = @($createdDatabases | Where-Object { $_.DbName -eq $dbName })
         if ((($CreationResult -and $CreationResult.DatabaseMayExist) -or $journalInFlight) -and $failedDatabase.Count -eq 0) {
-            [void]$createdDatabases.Add([pscustomobject]@{ DbName = $dbName; Encoding = $Plan.Encoding; BackupFile = $Plan.BackupFile })
+            [void]$createdDatabases.Add([pscustomobject]@{ DbName = $dbName; Encoding = $Plan.Encoding; BackupFile = $Plan.BackupFile; ExistingEmpty = [bool](Get-TpmTransactionField -Object $Plan -Name 'ExistingEmpty' -Default $false) })
         }
         $rollbackCandidates = @($createdDatabases.ToArray())
         if ($rollbackCandidates.Count -eq 0 -and -not $preMutationUnknown -and -not $creationAttemptedAbsenceVerified) {
@@ -32139,7 +32449,7 @@ function Invoke-PostgresGameSetupLocked {
         }
         $outcome = if ($rollbackVerified) { 'ROLLED_BACK_VERIFIED' } else { 'ACTION_REQUIRED' }
         $product = if ($rollbackVerified) { 'UNCHANGED' } else { 'UNKNOWN' }
-        $summary = if ($rollbackVerified) { 'Setup stopped. Everything was put back the way it was, and checked.' } else { 'Setup stopped, and TeknoParrot Manager could not check that your data is back as it was. Ask for help before you try again.' }
+        $summary = if (@($rollbackCandidates | Where-Object { $_.ExistingEmpty }).Count -gt 0) { $emptyShellSummary } elseif ($rollbackVerified) { 'Setup stopped. Everything was put back the way it was, and checked.' } else { 'Setup stopped, and TeknoParrot Manager could not check that your data is back as it was. Ask for help before you try again.' }
         $changedItems = @($rollbackCandidates | ForEach-Object { Get-PostgresSetupDatabaseItemId -DbName $_.DbName })
         foreach ($recoveredItem in @($journalRecoveryItems.ToArray())) { if ($changedItems -notcontains $recoveredItem) { $changedItems += $recoveredItem } }
         if ($CreationResult -and $CreationResult.MutationAttempted -and $dbItems.Count -gt 0 -and $changedItems -notcontains $dbItems[0]) { $changedItems += $dbItems }
@@ -32202,9 +32512,9 @@ function Invoke-PostgresGameSetupLocked {
                     if (-not $creationResult.Succeeded) {
                         throw [System.InvalidOperationException]::new('The PostgreSQL database creation and restore did not complete.')
                     }
-                    [void]$createdDatabases.Add([pscustomobject]@{ DbName = $plan.DbName; Encoding = $plan.Encoding; BackupFile = $plan.BackupFile; Mode = $plan.CreateMode })
+                    [void]$createdDatabases.Add([pscustomobject]@{ DbName = $plan.DbName; Encoding = $plan.Encoding; BackupFile = $plan.BackupFile; Mode = $plan.CreateMode; ExistingEmpty = [bool]$plan.ExistingEmpty })
                     # FIX130 (S11): the restore is verified finished; a crash after this point never makes a later run drop it.
-                    [void](& $journalMark ([string]$plan.DbName) 'Created')
+                    if (-not $plan.ExistingEmpty) { [void](& $journalMark ([string]$plan.DbName) 'Created') }
                     # FIX95 (S1): the known bundled-archive limitation is kept for the result screen's details.
                     $knownLimitation = @($creationResult.Commands | Where-Object { $_.PSObject.Properties['AcceptedWarnings'] } | ForEach-Object { [string]$_.AcceptedWarnings } | Select-Object -First 1)
                     if ($knownLimitation.Count -gt 0) { $plan | Add-Member -NotePropertyName KnownRestoreLimitation -NotePropertyValue $knownLimitation[0] -Force }
@@ -32217,7 +32527,8 @@ function Invoke-PostgresGameSetupLocked {
                     foreach ($sibling in $preflightPlans) { if ([string]::Equals([string]$sibling.DbName, [string]$plan.DbName, [System.StringComparison]::OrdinalIgnoreCase)) { $sibling.DbExists = $true } }
                     $dbState[$plan.DbName] = [pscustomobject]@{ Exists = $true; Verified = $true }
                     [void]$completedDatabaseItems.Add($dbItem)
-                    $results.DbCreated++
+                    # A restore into a database that was already there (empty) is not a database this run created.
+                    if (-not [bool]$plan.ExistingEmpty) { $results.DbCreated++ }
                 } catch {
                     $stoppedHere = Test-TpmErrorIsPipelineStop -ErrorRecord $_
                     $afterCreationText = if ($creationResult -and $creationResult.Succeeded) { ConvertTo-PostgresRedactedText -Text ([string]$_.Exception.Message) -Secrets @($SuperPasswordPlain) } else { '' }
@@ -32252,7 +32563,7 @@ function Invoke-PostgresGameSetupLocked {
                 if ($plan.Changed) {
                     # The setup took minutes; a profile saved by the user or TeknoParrot meanwhile must not be overwritten with the older copy read at the start.
                     if ((Get-FileHash -LiteralPath $plan.Profile.FullName -Algorithm SHA256 -ErrorAction Stop).Hash -ine [string]$plan.SourceHash) {
-                        throw ('The profile for {0} was changed while setup was running, so it was not overwritten. Run PostgreSQL setup again.' -f (Get-TpmGameTitle -Code ([string]$plan.Profile.BaseName)))
+                        throw ('The profile for {0} was changed while setup was running, so it was not overwritten. Run 12) Postgres setup again.' -f (Get-TpmGameTitle -Code ([string]$plan.Profile.BaseName)))
                     }
                     [void]$attemptedProfileItems.Add($profileItem)
                     [void]$attemptedProfileSources.Add([string]$plan.Profile.FullName)
@@ -32397,6 +32708,7 @@ function Invoke-PostgresGameSetupLocked {
         $outcome = if ($nothingChanged) { 'FAILED_BEFORE_MUTATION' } elseif ($combinedRollback.Verified) { 'ROLLED_BACK_VERIFIED' } else { 'ACTION_REQUIRED' }
         $product = if ($combinedRollback.Verified) { 'UNCHANGED' } else { 'UNKNOWN' }
         $summary = if ($nothingChanged) { 'Setup stopped before it changed anything. Run it again when the problem in Details is fixed.' } elseif ($combinedRollback.Verified -and $profileFailureError -like '* is not ready: *') { 'A game database is not ready, so setup put everything back the way it was, and checked. Open Details to see which game and why.' } elseif ($combinedRollback.Verified) { 'Setup stopped. Everything was put back the way it was, and checked.' } else { 'Setup stopped, and TeknoParrot Manager could not check that your data is back as it was. Ask for help before you try again.' }
+        if (@($createdDatabases.ToArray() | Where-Object { $_.ExistingEmpty }).Count -gt 0) { $summary = $emptyShellSummary }
         $terminalResult = (& $finish `
             -Outcome $outcome `
             -ProductState $product `
@@ -33093,7 +33405,7 @@ function Restore-FFBPluginDeploymentTransaction {
 
 
 function Remove-FFBPluginOwnedDeployment {
-    param([Parameter(Mandatory)][string]$CacheDir, [Parameter(Mandatory)][string]$ProfileCode, [string[]]$ProtectedRoots = @(), [string[]]$ReplaceChanged = @())
+    param([Parameter(Mandatory)][string]$CacheDir, [Parameter(Mandatory)][string]$ProfileCode, [string[]]$ProtectedRoots = @(), [string[]]$ReplaceChanged = @(), [string[]]$KeepPaths = @(), [System.Collections.Generic.List[string]]$UnexpectedKeep, [switch]$KeepChangedSettings)
     $entries = @(Read-FFBPluginOwnership -CacheDir $CacheDir)
     $script:FFBOwnedRemovalRecords = @()
     $remaining = New-Object System.Collections.Generic.List[object]
@@ -33111,11 +33423,16 @@ function Remove-FFBPluginOwnedDeployment {
             Write-Log ("FFBPlugin ownership: refused removal of {0}; its game folder {1} is inside the source folder {2}" -f $destination, $gameRoot, $holdingRoot)
             throw 'Not removed: the optional plugin file is inside your source folder. TeknoParrot Manager never changes your source folder. Move the game out of it, or fix the game folder in its profile.'
         }
+        if ($KeepPaths -icontains $destination) {
+            [void]$remaining.Add($entry)
+            continue
+        }
         if ([string]::IsNullOrWhiteSpace($gameRoot) -or
             -not (Test-Path -LiteralPath $destination -PathType Leaf) -or
             -not (Test-Path -LiteralPath $gameRoot -PathType Container) -or
             -not (Test-TpmNoReparsePath -Path $gameRoot) -or
             -not (Test-PathInside -child $destination -parent $gameRoot)) {
+            if ($null -ne $UnexpectedKeep -and (Test-Path -LiteralPath $destination)) { [void]$UnexpectedKeep.Add($destination) }
             [void]$remaining.Add($entry)
             continue
         }
@@ -33125,6 +33442,8 @@ function Remove-FFBPluginOwnedDeployment {
         if (-not $current.Readable -or ($current.Sha256 -ine [string]$entry.DeployedSha256 -and -not $replaceChangedFile)) {
             Write-Host ("    Kept {0}: it was changed after TeknoParrot Manager installed it." -f $destination) -ForegroundColor Yellow
             Write-Log "FFBPlugin ownership: refused removal of changed file $destination"
+            $keepSettings = $KeepChangedSettings -and $current.Readable -and ([IO.Path]::GetFileName($destination) -ieq 'FFBPlugin.ini')
+            if ($null -ne $UnexpectedKeep -and -not $keepSettings) { [void]$UnexpectedKeep.Add($destination) }
             [void]$remaining.Add($entry)
             continue
         }
@@ -33470,6 +33789,7 @@ function Invoke-FFBPluginSetup {
 
     $skippedNative = 0; $skippedCollision = 0; $skippedCurrent = 0; $skippedNoName = 0
     $skippedDllMissing = 0
+    $nativeCleaned = 0
     $skippedMissingPath = $missingPathGames.Count
     $skippedMissingDevice = $missingDeviceGames.Count
     $sourceFolderGames = New-Object System.Collections.Generic.List[string]
@@ -33683,8 +34003,11 @@ function Invoke-FFBPluginSetup {
         $nativeLost = [bool]($nativeSwitch -and $nativeEnabledSet.Contains($pf.BaseName))
         try {
             if ($plan.Mode -eq 'Native') {
-                [void](Remove-FFBPluginOwnedDeployment -CacheDir $CacheDir -ProfileCode $pf.BaseName -ProtectedRoots $ProtectedRoots)
+                $unexpectedKeep = New-Object 'System.Collections.Generic.List[string]'
+                $removed = Remove-FFBPluginOwnedDeployment -CacheDir $CacheDir -ProfileCode $pf.BaseName -ProtectedRoots $ProtectedRoots -UnexpectedKeep $unexpectedKeep -KeepChangedSettings
                 foreach ($removedItem in @($script:FFBOwnedRemovalRecords)) { [void]$nativeRemovedThisRun.Add($removedItem) }
+                if ($unexpectedKeep.Count -gt 0) { throw ('Kept {0}; it could not be removed safely. To finish cleanup, move it to a safe folder and run setup again.' -f $unexpectedKeep[0]) }
+                if ($removed) { $nativeCleaned++ }
                 # The removal rewrote the manifest on disk; keep the entries already planned earlier in this run.
                 $plannedDestinations = @($deploymentPlans | ForEach-Object { [string]$_.Destination })
                 $ownershipEntries = @(@(Read-FFBPluginOwnership -CacheDir $CacheDir) | Where-Object { $plannedDestinations -inotcontains [string]$_.Destination }) + @($deploymentPlans.ToArray())
@@ -33700,20 +34023,30 @@ function Invoke-FFBPluginSetup {
                 Write-FFBPluginOwnership -CacheDir $CacheDir -Entries (@(@(Read-FFBPluginOwnership -CacheDir $CacheDir) | Where-Object { $recognizedPaths -inotcontains [string]$_.Destination }) + $recognizedEntries)
                 Write-Log "FFBPlugin: recognized the old plugin file in $($pf.BaseName) by its fingerprint."
             }
+            $removedBefore = $nativeRemovedThisRun.Count
             if ($plan.NeedsRemoval) {
+                $unexpectedKeep = New-Object 'System.Collections.Generic.List[string]'
+                $keepPaths = @($plan.Files | Where-Object Action -eq 'Leave' | ForEach-Object Dest)
                 foreach ($ownerCode in @($plan.OwnerCodes)) {
-                    [void](Remove-FFBPluginOwnedDeployment -CacheDir $CacheDir -ProfileCode $ownerCode -ProtectedRoots $ProtectedRoots -ReplaceChanged $plan.ReplaceChanged)
+                    [void](Remove-FFBPluginOwnedDeployment -CacheDir $CacheDir -ProfileCode $ownerCode -ProtectedRoots $ProtectedRoots -ReplaceChanged $plan.ReplaceChanged -KeepPaths $keepPaths -UnexpectedKeep $unexpectedKeep)
                     foreach ($removedItem in @($script:FFBOwnedRemovalRecords)) { [void]$nativeRemovedThisRun.Add($removedItem) }
                 }
+                if ($unexpectedKeep.Count -gt 0) { throw ('Kept {0}; it could not be removed safely. To finish the update, move it to a safe folder and run setup again.' -f $unexpectedKeep[0]) }
                 $plannedDestinations = @($deploymentPlans | ForEach-Object { [string]$_.Destination })
                 $ownershipEntries = @(@(Read-FFBPluginOwnership -CacheDir $CacheDir) | Where-Object { $plannedDestinations -inotcontains [string]$_.Destination }) + @($deploymentPlans.ToArray())
             }
             $toPlace = @($plan.Files | Where-Object { $_.Action -in @('Add', 'Replace') })
             $stillThere = @($toPlace | Where-Object { Test-Path -LiteralPath $_.Dest })
             if ($stillThere.Count -gt 0) {
-                Write-Host ("    SKIP  {0}: an existing file was found, so it was not overwritten." -f $gameLabel) -ForegroundColor Yellow
                 Write-Log "FFBPlugin: skipped $($pf.BaseName) -- $([System.IO.Path]::GetFileName([string]$stillThere[0].Dest)) still occupied at $($plan.ExeDir)"
-                if ($nativeLost) { $errors++ } else { $skippedCollision++ }
+                if ($nativeRemovedThisRun.Count -gt $removedBefore) {
+                    # This game's own plugin files were already taken out, so stopping here would leave it half removed: it is an error and the removed files are put back.
+                    Write-Host ("    ERROR {0}: one of its plugin files was changed after TeknoParrot Manager installed it, so it was not replaced. TeknoParrot Manager stops here and puts back the files it took out." -f $gameLabel) -ForegroundColor Red
+                    $errors++
+                } else {
+                    Write-Host ("    SKIP  {0}: an existing file was found, so it was not overwritten." -f $gameLabel) -ForegroundColor Yellow
+                    if ($nativeLost) { $errors++ } else { $skippedCollision++ }
+                }
                 continue
             }
             $newEntries = New-Object System.Collections.Generic.List[object]
@@ -33759,6 +34092,7 @@ function Invoke-FFBPluginSetup {
             -Deployments $deploymentPlans.ToArray() -CacheDir $CacheDir `
             -OwnershipEntries $ownershipEntries
     }
+    $nativeRestore = $null
     $deployed = 0
     $transactionOk = ($transactionResult.Outcome -in @('SUCCEEDED','NO_OP') -or ($transactionResult.Outcome -eq 'CLEANUP_RESIDUE' -and [string]$transactionResult.UnderlyingOutcome -eq 'SUCCEEDED'))
     if ($transactionOk) {
@@ -33775,9 +34109,10 @@ function Invoke-FFBPluginSetup {
         }
     } else {
         if ($transactionResult.Outcome -ne 'FAILED_BEFORE_MUTATION' -or $errors -eq 0) { $errors++ }
-        Write-Host $(if ($transactionResult.Outcome -eq 'FAILED_BEFORE_MUTATION') { '  The optional plugin was not installed because a safety check failed before any game file was changed. See the messages above and TeknoParrot-Manager.log.' } else { '  The optional plugin file changes did not complete and were rolled back where possible. See TeknoParrot-Manager.log.' }) -ForegroundColor Yellow
         Write-Log ("FFBPlugin: file transaction outcome={0} reason={1}" -f $transactionResult.Outcome,$transactionResult.ReasonCode)
-        if ($nativeSwitch -or $nativeRemovedThisRun.Count -gt 0 -or $transactionResult.Outcome -eq 'ACTION_REQUIRED') {
+        # A stop in the checks can come after owned files were taken out or the overlap switch was made, so "before any change" is only true when neither happened.
+        $earlierChange = [bool]($nativeSwitch -or $nativeRemovedThisRun.Count -gt 0)
+        if ($earlierChange -or $transactionResult.Outcome -eq 'ACTION_REQUIRED') {
             $nativeRestore = Restore-FFBPluginDeploymentTransaction `
                 -Entries $deploymentPlans.ToArray() -RemovedItems $nativeRemovedThisRun.ToArray() -CacheDir $CacheDir `
                 -OwnershipSnapshot $ownershipSnapshot -UserProfilesDir $UserProfilesDir `
@@ -33788,6 +34123,26 @@ function Invoke-FFBPluginSetup {
                 Write-Log ("FFBPlugin: native rollback after file transaction failure was incomplete -- {0}" -f ($nativeRestore.Errors -join ' ;; '))
             }
         }
+        if ($earlierChange -and $transactionResult.Outcome -eq 'FAILED_BEFORE_MUTATION') {
+            $restored = [bool]$nativeRestore.Succeeded
+            $changedNames = @(@($nativeRemovedThisRun | ForEach-Object { 'FFB:' + $_.ProfileCode }) + @(if ($nativeSwitch) { $overlaps | ForEach-Object { 'FFB:' + $_.Profile.BaseName } }) | Select-Object -Unique)
+            $transactionResult = New-TpmFileBatchResult `
+                -WorkflowKey 'FFBPlugin' -OperationKey 'FileDeployment' `
+                -Outcome $(if ($restored) { 'ROLLED_BACK_VERIFIED' } else { 'ACTION_REQUIRED' }) `
+                -ProductState $(if ($restored) { 'UNCHANGED' } else { 'UNKNOWN' }) `
+                -Summary $(if ($restored) { 'The optional plugin was not installed, and the files and settings that were already changed were put back.' } else { 'The optional plugin was not installed, and some files or settings could not be put back.' }) `
+                -Items $changedNames -ChangedItems $changedNames -MutationStarted $true `
+                -UnknownItems @(if (-not $restored) { $changedNames }) `
+                -RollbackAttempted $true -RollbackCompleted $restored -RollbackVerified $restored `
+                -RollbackItems @(if ($restored) { $changedNames }) -RollbackFailedItems @(if (-not $restored) { $changedNames }) -RollbackErrors @($nativeRestore.Errors) `
+                -ReasonCode 'PREFLIGHT_FAILED' `
+                -TechnicalDetails ([pscustomobject]@{ Stage='Preflight'; Error='A selected plugin deployment failed its checks after files or settings had already been changed.' })
+        }
+        $stopText = if ($transactionResult.Outcome -eq 'FAILED_BEFORE_MUTATION') { '  The optional plugin was not installed because a safety check failed before any game file was changed. See the messages above and TeknoParrot-Manager.log.' }
+            elseif ($earlierChange -and $transactionResult.ReasonCode -ceq 'PREFLIGHT_FAILED' -and $transactionResult.Outcome -eq 'ROLLED_BACK_VERIFIED') { '  The optional plugin was not installed because a check failed. Files and settings that were already changed were put back. See the messages above and TeknoParrot-Manager.log.' }
+            elseif ($earlierChange -and $transactionResult.ReasonCode -ceq 'PREFLIGHT_FAILED') { '  The optional plugin was not installed because a check failed, and some files or settings could not be put back. See the messages above and TeknoParrot-Manager.log.' }
+            else { '  The optional plugin file changes did not complete and were rolled back where possible. See TeknoParrot-Manager.log.' }
+        Write-Host $stopText -ForegroundColor Yellow
     }
 
     Write-Host ""
@@ -33811,10 +34166,11 @@ function Invoke-FFBPluginSetup {
 
     $accounted = $skippedNative + $skippedCollision + $skippedCurrent + $skippedNoName + $skippedNoMatch + $skippedDllMissing + $skippedMissingPath + $skippedMissingDevice + $sourceFolderGames.Count + $errors + $deployed
     $accountingComplete = ($accounted -eq $profiles.Count)
-    $blockingSkips = $skippedDllMissing + $skippedMissingPath + $skippedMissingDevice + $sourceFolderGames.Count
+    # A game whose saved folder is missing, or whose drive is not connected, is listed on its own with the Library health check offer. When the plugin went into other games, that does not turn the run into a failure. When nothing was installed, it still does.
+    $blockingSkips = $skippedDllMissing + $sourceFolderGames.Count + $(if ($deployed -eq 0) { $skippedMissingPath + $skippedMissingDevice } else { 0 })
     $succeeded = ($transactionOk -and $errors -eq 0 -and $blockingSkips -eq 0 -and $accountingComplete)
     $reason = if (-not $transactionOk) { $transactionResult.ReasonCode } elseif (-not $accountingComplete) { 'ACCOUNTING_INCOMPLETE' } elseif ($errors -gt 0) { 'DEPLOYMENT_ERRORS' } elseif ($blockingSkips -gt 0) { 'BLOCKED_SKIPS' } elseif ($deployed -gt 0) { 'DEPLOYED' } elseif ($skippedNative -gt 0 -and $skippedNoMatch -eq 0) { 'NATIVE_PREFERRED' } elseif ($skippedNoMatch -gt 0 -and $skippedNative -eq 0) { 'NO_SUPPORTED_PLUGIN_TARGET' } else { 'NO_PLUGIN_CHANGES_NEEDED' }
-    $rollback = $null
+    $rollback = $nativeRestore
     if (-not [string]::IsNullOrWhiteSpace($EvidencePath)) {
         $evidence = [ordered]@{
             SchemaVersion = 1
@@ -33833,6 +34189,7 @@ function Invoke-FFBPluginSetup {
                 SkippedNoMatch = $skippedNoMatch; SkippedNoName = $skippedNoName; SkippedDllMissing = $skippedDllMissing
                 SkippedMissingPath = $skippedMissingPath; SkippedMissingDevice = $skippedMissingDevice; SkippedSourceFolder = $sourceFolderGames.Count
                 Errors = $errors; Accounted = $accounted; Selected = $profiles.Count
+                NativeRestoreAttempted = [bool]$nativeRestore; NativeRestoreSucceeded = $(if ($nativeRestore) { [bool]$nativeRestore.Succeeded } else { $null }); NativeRestoreErrors = $(if ($nativeRestore) { @($nativeRestore.Errors) } else { @() })
             }
         }
         try {
@@ -33874,6 +34231,8 @@ function Invoke-FFBPluginSetup {
         SkippedNoName = $skippedNoName
         SkippedDllMissing = $skippedDllMissing
         SkippedNative = $skippedNative
+        NativeCleaned = $nativeCleaned
+        NativeSwitched = if ($nativeSwitch) { @($overlaps | ForEach-Object { [string]$_.Profile.BaseName }) } else { @() }
         SkippedCollision = $skippedCollision
         SkippedCurrent = $skippedCurrent
         Accounted = $accounted
@@ -34459,12 +34818,18 @@ function Invoke-FFBBlasterSetup {
         $outcome='ACTION_REQUIRED'; $state='UNKNOWN'; $summary='FFB Blaster setup needs attention because the final profile state could not be verified.'; $passed=$false; $reason='PROFILE_FINAL_STATE_UNKNOWN'
     } elseif ($failed.Count -gt 0) {
         $outcome='PARTIAL_APPLIED'; $state='PARTIAL_KNOWN'; $summary='Some FFB Blaster profiles were updated, but the operation did not finish.'; $passed=$true; $reason='PROFILE_SAVE_PARTIAL'
+    } elseif ($unknown -gt 0) {
+        $outcome='PARTIAL_APPLIED'; $state='PARTIAL_KNOWN'; $summary='FFB Blaster was turned on for some games. Other games need a look first, so they were left as they were.'; $passed=$true; $reason='PROFILE_UPDATES_PARTIAL_REVIEW'
     } else {
         $outcome='SUCCEEDED'; $state='INTENDED'; $summary='FFB Blaster profiles were updated and verified.'; $passed=$true; $reason='PROFILE_UPDATES_VERIFIED'
     }
     Write-Log ("FFBBlaster: updated {0} profile(s); {1} could not be updated." -f $completed.Count, $failed.Count)
     if ($failed.Count -gt 0) { Write-Host ("  {0} updated, but {1} could not be updated. The log lists them." -f (Format-TpmGameCount -Count $completed.Count), (Format-TpmGameCount -Count $failed.Count)) -ForegroundColor Red }
-    return (New-TpmProfileTransactionResult -WorkflowKey 'FFBSetup' -OperationKey 'FFBBlaster' -Outcome $outcome -ProductState $state -Summary $summary -Items $supportedCodes.ToArray() -ChangedItems $allIds -CompletedItems $completed.ToArray() -FailedItems $failed.ToArray() -UnknownItems $unknownFinal.ToArray() -MutationStarted $true -Backup $backup -FinalPassed $passed -ReasonCode $reason -FinalChecks @('Every intended profile was read back after its write.'))
+    if ($unknown -gt 0 -and $plans.Count -gt 0) {
+        Write-Host ("  {0} could not be checked and were left as they were. The log names them." -f (Format-TpmGameCount -Count $unknown)) -ForegroundColor Yellow
+        Write-Log ("FFBBlaster: {0} profile(s) could not be checked and were left unchanged: {1}" -f $unknown, ($unknownNames -join ', '))
+    }
+    return (New-TpmProfileTransactionResult -WorkflowKey 'FFBSetup' -OperationKey 'FFBBlaster' -Outcome $outcome -ProductState $state -Summary $summary -Items $supportedCodes.ToArray() -ChangedItems $allIds -CompletedItems $completed.ToArray() -FailedItems $failed.ToArray() -UnattemptedItems $unknownNames.ToArray() -UnknownItems $unknownFinal.ToArray() -MutationStarted $true -Backup $backup -FinalPassed $passed -ReasonCode $reason -FinalChecks @('Every intended profile was read back after its write.'))
 }
 
 # FIX82: the Force feedback screens (menu 8). The intro is four short lines; the membership question (in Invoke-FFBBlasterSetup) is the
@@ -34479,8 +34844,8 @@ function Write-TpmFfbIntro {
 }
 
 function Get-TpmFfbNativeResultView {
-    param([Parameter(Mandatory)]$Result)
-    $done = @(Get-TpmTransactionField -Object (Get-TpmTransactionField -Object $Result -Name 'Mutation') -Name 'CompletedItems' -Default @() | Where-Object { $_ })
+    param([Parameter(Mandatory)]$Result, [string[]]$Without = @())
+    $done = @(Get-TpmTransactionField -Object (Get-TpmTransactionField -Object $Result -Name 'Mutation') -Name 'CompletedItems' -Default @() | Where-Object { $_ -and $Without -inotcontains [string]$_ })
     $folder = [string](Get-TpmTransactionField -Object (Get-TpmTransactionField -Object $Result -Name 'Backup') -Name 'RootPath' -Default '')
     $title = 'FFB Blaster setup is finished.'
     if ($done.Count -gt 0) { $title = ('FFB Blaster is now on for {0}.' -f (Format-TpmGameCount -Count $done.Count)) }
@@ -34503,14 +34868,18 @@ function Get-TpmFfbSetupEndingView {
     $done = New-Object System.Collections.Generic.List[string]
     $blocks = New-Object System.Collections.Generic.List[object]
     $anySet = $false
+    # A game the plugin step switched over from FFB Blaster to the plugin is not "on" any more.
+    $switchedOff = @(Get-TpmTransactionField -Object $Plugin -Name 'NativeSwitched' -Default @())
     if ($null -ne $NativeResult -and $null -ne $NativeResult.PSObject.Properties['Outcome']) {
-        $nativeGames = @(Get-TpmTransactionField -Object (Get-TpmTransactionField -Object $NativeResult -Name 'Mutation') -Name 'CompletedItems' -Default @() | Where-Object { $_ })
+        $nativeGames = @(Get-TpmTransactionField -Object (Get-TpmTransactionField -Object $NativeResult -Name 'Mutation') -Name 'CompletedItems' -Default @() | Where-Object { $_ -and $switchedOff -inotcontains [string]$_ })
         if ([string]$NativeResult.Outcome -eq 'SUCCEEDED' -and $nativeGames.Count -gt 0) {
             $anySet = $true
             [void]$done.Add(('FFB Blaster is on for {0}.' -f (Format-TpmGameCount -Count $nativeGames.Count)))
-            foreach ($block in @((Get-TpmFfbNativeResultView -Result $NativeResult).DetailBlocks)) { [void]$blocks.Add($block) }
+            foreach ($block in @((Get-TpmFfbNativeResultView -Result $NativeResult -Without $switchedOff).DetailBlocks)) { [void]$blocks.Add($block) }
         } elseif ([string](Get-TpmTransactionField -Object $NativeResult -Name 'ReasonCode' -Default '') -eq 'NO_MEMBERSHIP') {
             [void]$done.Add('FFB Blaster was skipped because you do not have the paid membership.')
+        } elseif ($switchedOff.Count -gt 0) {
+            [void]$done.Add(('FFB Blaster was switched off for {0}. You chose the free plugin instead.' -f (Format-TpmGameCount -Count $switchedOff.Count)))
         } else {
             [void]$done.Add('FFB Blaster: no game needed a change.')
         }
@@ -34531,6 +34900,8 @@ function Get-TpmFfbSetupEndingView {
         [void]$blocks.Add(@{ Heading = 'Free FFB plugin'; Lines = $pluginLines })
     } elseif ($null -ne $Plugin -and [int](Get-TpmTransactionField -Object $Plugin -Name 'SkippedCollision' -Default 0) -gt 0) {
         [void]$done.Add('The free FFB plugin was skipped for games that already have one of its files. Those files were left alone.')
+    } elseif ($null -ne $Plugin -and [int](Get-TpmTransactionField -Object $Plugin -Name 'NativeCleaned' -Default 0) -gt 0) {
+        [void]$done.Add(('The old free FFB plugin files were removed from {0}. FFB Blaster stays on.' -f (Format-TpmGameCount -Count ([int]$Plugin.NativeCleaned))))
     } else {
         [void]$done.Add('The free FFB plugin: no game needed a change.')
     }
@@ -35141,6 +35512,7 @@ function Get-TpmBepInExSkipWords {
         'ROLLBACK_FAILED' = @('A failed update could not be undone safely', 'Failed updates could not be undone safely')
         'MUTATION_BOUNDARY_FAILED' = @('The game folder changed while BepInEx was being added', 'The game folders changed while BepInEx was being added')
         'SOURCE_COLLECTION' = @('This game is inside your source folder, so TeknoParrot Manager left it alone', 'These games are inside your source folder, so TeknoParrot Manager left them alone')
+        'PATH_TOO_LONG' = @('This game is in a folder path that is too long to set up BepInEx safely, so TeknoParrot Manager left it alone', 'These games are in folder paths that are too long to set up BepInEx safely, so TeknoParrot Manager left them alone')
     }
     if ($words.ContainsKey($Code)) { return $words[$Code] }
     return @('This game could not be finished', 'These games could not be finished')
@@ -35319,6 +35691,7 @@ function Get-TpmBepInExFailureView {
     elseif ($pathIssue) { $next = 'Press H to fix the saved game paths, then press R to try again.' }
     elseif ($driveIssue) { $next = 'Plug in the drive for the game, then press R to try again. Or choose 14 (Library health check) in the main menu to repair these games.' }
     elseif ($counts.ContainsKey('SOURCE_COLLECTION')) { $next = 'Move the game out of your source folder, or fix the game folder in its profile. Then run BepInEx setup again.' }
+    elseif ($counts.ContainsKey('PATH_TOO_LONG')) { $next = 'Move the game to a shorter folder, then run BepInEx setup again.' }
     $view = @{
         Title = 'BepInEx could not finish for every game.'
         Status = $(if ($rollbackIssue -or $failed -gt 0 -or $errors -gt 0) { 'Problem' } else { 'Attention' })
@@ -35781,6 +36154,17 @@ function Read-BepInExRecoveryReceipt {
     finally { $reader.Dispose() }
 }
 
+# What New-BepInExUpdateBackup touches under payload\, as paths inside the game folder: the five names it looks for (even when a name is not there) and every file and folder of the BepInEx folder that is there now. A first-time install has no BepInEx folder, so only the five names come back. The names are the ones Get-BepInExRecoveryInventory and Copy-BepInExRecoveryInventory use.
+function Get-BepInExBackupRelativePaths {
+    param([Parameter(Mandatory)][string]$GameRoot)
+    $root = $GameRoot.TrimEnd('\', '/')
+    @('BepInEx', 'doorstop_config.ini', 'winhttp.dll', '.doorstop_version', 'changelog.txt')
+    $tree = Join-Path $root 'BepInEx'
+    if (Test-Path -LiteralPath $tree -PathType Container) {
+        Get-BepInExEnumeratedItems -Path $tree -Label 'BepInEx safety copy path check' | ForEach-Object { $_.FullName.Substring($root.Length + 1) }
+    }
+}
+
 function New-BepInExUpdateBackup {
     param([Parameter(Mandatory)][string]$GameRoot)
     $locks = New-Object System.Collections.Generic.List[System.IDisposable]
@@ -35844,7 +36228,7 @@ function Get-TpmTreeFileState {
         try {
             $existing = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
             $state.Kind = 'Other'
-            $state.Reason = if ($existing.PSIsContainer) { 'it is a folder, not a file' } else { 'it exists but Windows would not let TPM read it (it may be in use or protected)' }
+            $state.Reason = if ($existing.PSIsContainer) { 'it is a folder, not a file' } else { 'it exists but Windows would not let TeknoParrot Manager read it (it may be in use or protected)' }
         }
         catch [System.Management.Automation.ItemNotFoundException] { }
         catch { $state.Kind = 'Other'; $state.Reason = 'it could not be checked: ' + $_.Exception.Message }
@@ -36454,6 +36838,11 @@ function Invoke-BepInExUpdateCheckLegacy {
             $installedEvidence = Get-BepInExPeArchitectureEvidence -Path (Join-Path $candidate.ExeDir 'winhttp.dll')
             $installedArch = [string]$installedEvidence.Architecture
             $exeArch = [string]$exeEvidence.Architecture
+            if ($exeArch -notin @('x64','x86') -and -not ((Test-Path -LiteralPath (Join-Path $candidate.ExeDir 'BepInEx') -ErrorAction SilentlyContinue) -or (Test-Path -LiteralPath (Join-Path $candidate.ExeDir 'winhttp.dll') -PathType Leaf -ErrorAction SilentlyContinue))) {
+                # No BepInEx files here (no BepInEx folder, no winhttp.dll) and the game file is not a program BepInEx could be set up for: the game is left alone, not counted as skipped.
+                Write-Log ("BepInEx update check: {0} has no BepInEx files and its game file is not a readable x64 or x86 program ({1}); left alone." -f $candidate.Code, $exeEvidence.State)
+                continue
+            }
             if ($exeEvidence.State -eq 'UNSUPPORTED') {
                 $classification = Get-BepInExInspectionFailure -ErrorRecord ([System.Exception]::new($exeEvidence.Reason)) -ArchitectureState 'UNSUPPORTED'
                 $unsupportedArchitecture++
@@ -36624,6 +37013,13 @@ function Invoke-BepInExUpdateCheckLegacy {
             $stagingDir = New-TpmStagingDirectory -Label 'BepInEx'
             Expand-ZipFileSafe -ZipPath $zipPathForGame -DestDir $stagingDir -GameName $o.Label
             $relativeFiles = @(Get-BepInExStagedFiles -StagingDir $stagingDir -DestDir $o.ExeDir)
+            # A path over 259 characters is refused in plain words before the safety copy or any game file is written (Windows PowerShell 5.1 with long paths off cannot undo a half-finished install there). Measured: each package file in the game folder; the safety copy's inventory.json; and, under BepInEx_Backup_<32 hex>\payload\ (56 characters deeper than the game folder), the five names the safety copy looks for plus every file and folder of the BepInEx folder that is there now. A package file that is not in the game yet is not copied, so it is measured only in the game folder.
+            $backupRoot = Join-Path $o.ExeDir ('BepInEx_Backup_' + ('0' * 32))
+            Assert-TpmWritePathsShortEnough -Message 'The game folder path is too long for TeknoParrot Manager to set up BepInEx safely. Move the game to a shorter folder, then run BepInEx setup again. Nothing was changed.' -Paths @(
+                @($relativeFiles | ForEach-Object { Join-Path $o.ExeDir $_ })
+                Join-Path $backupRoot 'inventory.json'
+                @(Get-BepInExBackupRelativePaths -GameRoot $o.ExeDir | ForEach-Object { Join-Path $backupRoot ('payload\' + $_) })
+            )
             $boundaryCheck = Test-TpmGameMutationPath -GamePath $o.GamePath -RequireLeaf -ProtectedRoots $ProtectedRoots
             if (-not $boundaryCheck.Valid -or [string]$boundaryCheck.ResolvedPath -ine [string]$o.GamePath -or [string]$boundaryCheck.GameDirectory -ine [string]$o.ExeDir) { throw 'BepInEx mutation-boundary path identity changed before backup.' }
             if (-not (Test-BepInExGameRootSafe -GameRoot $o.ExeDir -ApprovedRoot $ApprovedGamesRoot) -or -not (Test-BepInExExistingTreeSafe -GameRoot $o.ExeDir)) { throw 'BepInEx root changed before backup.' }
@@ -36647,8 +37043,8 @@ function Invoke-BepInExUpdateCheckLegacy {
             if ($promotionSucceeded -and $_.Exception.Message -match '^TPM BEPINEX STAGING CLEANUP (FAILED|REFUSED)') {
                 [void]$changedItems.Add($o.Code)
                 $preserveStaging = $true
-                Write-Host ("    WARNING {0} -- update applied, but staging cleanup failed" -f $o.Label) -ForegroundColor Yellow
-                Write-Host '            ACTION REQUIRED: inspect the preserved staging evidence before retrying.' -ForegroundColor Yellow
+                Write-Host ("    WARNING {0} -- updated, but a temporary folder was left behind" -f $o.Label) -ForegroundColor Yellow
+                Write-Host '            Action needed: open Details before you try again.' -ForegroundColor Yellow
                 Write-Log "BepInEx: update applied for $($o.Code), but staging cleanup failed; action required; residue=$stagingDir; backup=$backupPath"
                 [void]$failureRecords.Add([pscustomobject]@{
                     Game = $o.Code
@@ -36689,7 +37085,7 @@ function Invoke-BepInExUpdateCheckLegacy {
                         $batchStopped = $true
                         Write-Host '  Several games failed for the same safety reason, so TeknoParrot Manager stopped the batch.' -ForegroundColor Yellow
                     }
-                    Write-Host ("    ERROR {0} -- transaction rollback could not be verified; preserved evidence requires manual inspection" -f $o.Label) -ForegroundColor Red
+                    Write-Host ("    ERROR {0} -- the update failed and the undo could not be checked. Do not try again; open Details." -f $o.Label) -ForegroundColor Red
                     Write-Log "BepInEx: rollback failed for $($o.Code); backup=$backupPath; detail=$failureMessage"
                     $updateErrors++
                 } elseif ($failureMessage -match 'CLEANUP FAILED') {
@@ -36712,7 +37108,7 @@ function Invoke-BepInExUpdateCheckLegacy {
                         EvidencePreserved = $true
                         NextAction = 'Close TeknoParrot and remove the validated staging residue after confirming the game files are intact.'
                     })
-                    Write-Host ("    ERROR {0} -- {1}; review Details before retrying" -f $o.Label, $(if ($promotionSucceeded -or $failureMessage -match 'CLEANUP FAILED AFTER VERIFIED PROMOTION') { 'update applied, but cleanup was not completed' } else { 'update was rolled back, but cleanup was not completed' })) -ForegroundColor Red
+                    Write-Host ("    ERROR {0} -- {1}; open Details before you try again" -f $o.Label, $(if ($promotionSucceeded -or $failureMessage -match 'CLEANUP FAILED AFTER VERIFIED PROMOTION') { 'updated, but a temporary folder was left behind' } else { 'not updated (undone), but a temporary folder was left behind' })) -ForegroundColor Red
                     $cleanupErrors++
                     Write-Log "BepInEx: cleanup failed for $($o.Code); residue=$stagingDir; detail=$failureMessage"
                 } elseif ($failureCode -eq 'DEVICE_UNAVAILABLE' -or $failureCode -eq 'GAME_PATH_MISSING') {
@@ -36750,6 +37146,24 @@ function Invoke-BepInExUpdateCheckLegacy {
                     })
                     Write-Host ("    Unchanged {0} -- the game path changed or became unavailable; nothing was changed" -f $o.Label) -ForegroundColor Yellow
                     Write-Log "BepInEx: mutation-boundary verification failed for $($o.Code); detail=$failureMessage"
+                } elseif ([string]$_.Exception.Data['TpmNoChange'] -ceq 'PATH_TOO_LONG') {
+                    [void]$skippedItems.Add($o.Code)
+                    if (-not $pathReasonCounts.ContainsKey('PATH_TOO_LONG')) { $pathReasonCounts['PATH_TOO_LONG'] = 0 }
+                    $pathReasonCounts['PATH_TOO_LONG']++
+                    [void]$failureRecords.Add([pscustomobject]@{
+                        Game = $o.Code
+                        GameLabel = $o.Label
+                        GameRoot = $o.ExeDir
+                        StagingPath = $null
+                        BackupPath = $null
+                        Operation = 'path length check'
+                        ReasonKey = 'PATH_TOO_LONG'
+                        Exception = $failureMessage
+                        EvidencePreserved = $false
+                        NextAction = 'Move the game to a shorter folder, then run BepInEx setup again.'
+                    })
+                    Write-Host ("    Unchanged {0} -- the game folder path is too long to set up BepInEx safely; nothing was changed" -f $o.Label) -ForegroundColor Yellow
+                    Write-Log "BepInEx: refused $($o.Code) before any change; the game folder path is too long; detail=$failureMessage"
                 } else {
                     [void]$failedItems.Add($o.Code)
                     [void]$failureRecords.Add([pscustomobject]@{
@@ -36811,8 +37225,8 @@ function Invoke-BepInExUpdateCheckLegacy {
 # See docs/AUTO_UPDATE.md for the full design. This mirrors the standalone
 # tools/Invoke-TpmAutoUpdate.ps1 helper's logic (same release asset pattern,
 # same content-validation checks, same read-only pre-check) but inlined here
-# as plain functions driven by the interactive Y/N confirmation flow the menu
-# requires instead of -CheckOnly/-Apply switches. TPM is NOT a single-file
+# as plain functions that install without a question (the player chose menu 16
+# or left the startup check on) instead of -CheckOnly/-Apply switches. TPM is NOT a single-file
 # runtime: it ships required modules under scripts\ plus tools and data, so
 # a multi-file release package (see Test-ManagerUpdatePackageIsSingleScript)
 # is installed whole, with a verified backup and a rollback, while a ZIP that
@@ -37183,24 +37597,6 @@ function Get-ManagerUpdateRelease {
     return $null
 }
 
-# First non-blank line of a release's markdown body, trimmed of the most
-# common markdown decoration and clamped to a short length -- a "brief
-# summary" for the startup notice, not a full changelog rendering.
-function Get-ManagerUpdateReleaseSummary {
-    param([string]$Body)
-
-    if ([string]::IsNullOrWhiteSpace($Body)) { return $null }
-
-    $firstLine = ($Body -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -First 1)
-    if (-not $firstLine) { return $null }
-
-    $firstLine = $firstLine.Trim() -replace '^#+\s*', '' -replace '^[-*]\s*', ''
-    if ($firstLine.Length -gt 150) {
-        $firstLine = $firstLine.Substring(0, 150).TrimEnd() + "..."
-    }
-    return $firstLine
-}
-
 function Assert-ManagerUpdateTargetWritable {
     param([Parameter(Mandatory)][string]$Path)
 
@@ -37467,7 +37863,9 @@ function Get-ManagerUpdateLeftInPlace {
 }
 
 # Staging folders of updates that did not finish. A running update holds a marker file open inside its folder, so a folder whose
-# marker can be opened (or that has no marker and is more than a minute old) belongs to an update that was cut off.
+# marker can be opened (or that has no marker and is more than a minute old) belongs to an update that was cut off. A folder that
+# also holds .tpm-update-superseded was passed over by a later update that installed the whole release and checked it: no mix of
+# old and new files is left, so it gets no notice. Neither kind of folder is ever deleted.
 function Get-TpmInterruptedUpdateFolders {
     param([Parameter(Mandatory)][string]$ProgramDir)
     foreach ($folder in @(Get-ChildItem -LiteralPath $ProgramDir -Directory -Filter 'tpm-update-staging-*' -Force -ErrorAction SilentlyContinue)) {
@@ -37482,24 +37880,27 @@ function Get-TpmInterruptedUpdateFolders {
         } elseif ($folder.CreationTimeUtc -gt (Get-Date).ToUniversalTime().AddMinutes(-1)) {
             $running = $true
         }
-        if (-not $running) { $folder.FullName }
+        if (-not $running -and -not (Test-Path -LiteralPath (Join-Path $folder.FullName '.tpm-update-superseded') -PathType Leaf)) { $folder.FullName }
     }
 }
 
 # At start: one short notice when an earlier update was cut off. Notice only: the folder is never removed here, because it can hold
-# the only copy of files that were moved aside. The log names the folders and the newest backup.
+# the only copy of files that were moved aside. The log names the folders and the backup to copy back.
 function Write-TpmInterruptedUpdateNotice {
     param([Parameter(Mandatory)][string]$ProgramDir)
     $folders = @(Get-TpmInterruptedUpdateFolders -ProgramDir $ProgramDir)
     if ($folders.Count -eq 0) { return }
-    $newest = @(Get-ChildItem -LiteralPath (Join-Path $ProgramDir 'UpdateBackups') -Directory -Filter 'TeknoParrotManager_*' -ErrorAction SilentlyContinue | Sort-Object -Property Name -Descending | Select-Object -First 1)
+    $allBackups = @(Get-ChildItem -LiteralPath (Join-Path $ProgramDir 'UpdateBackups') -Directory -Filter 'TeknoParrotManager_*' -ErrorAction SilentlyContinue)
     # Only a backup made by the cut-off update itself counts. Its folder is made after the staging folder (and before any installed file is replaced),
     # so an older backup (from an earlier, finished update) must not be offered as the way back: copying it would put an older version over this one.
     # With several leftover folders, the newest one is the update that was cut off last; use its start time and name that folder.
+    # Several backups can be newer than that start (a later update that was rolled back or failed makes its own). The OLDEST of them is the one
+    # made by the cut-off update: a newer one holds the files as they are now, so copying it back would change nothing.
     $newestFolder = @($folders | ForEach-Object { Get-Item -LiteralPath $_ -Force } | Sort-Object -Property CreationTimeUtc -Descending | Select-Object -First 1)[0]
     $cutOffStartUtc = $newestFolder.CreationTimeUtc
-    $newestPath = if ($newest.Count -gt 0 -and $newest[0].CreationTimeUtc -ge $cutOffStartUtc) { [string]$newest[0].FullName } else { '' }
-    Write-Log ("Interrupted update: found {0} unfinished update folder(s): {1}. Newest backup: {2}" -f $folders.Count, ($folders -join '; '), $(if ($newestPath) { $newestPath } else { 'none' }))
+    $cutOffBackup = @($allBackups | Where-Object { $_.CreationTimeUtc -ge $cutOffStartUtc } | Sort-Object -Property CreationTimeUtc, Name | Select-Object -First 1)
+    $newestPath = if ($cutOffBackup.Count -gt 0) { [string]$cutOffBackup[0].FullName } else { '' }
+    Write-Log ("Interrupted update: found {0} unfinished update folder(s): {1}. Backup to copy back: {2}" -f $folders.Count, ($folders -join '; '), $(if ($newestPath) { $newestPath } else { 'none' }))
     if ($Unattended) { return }
     Write-Host ''
     Write-Host '  An earlier update of TeknoParrot Manager did not finish.' -ForegroundColor Yellow
@@ -37512,9 +37913,9 @@ function Write-TpmInterruptedUpdateNotice {
     Write-Host '  Some files may be a mix of old and new versions.' -ForegroundColor Yellow
     Write-Host '  If the program works, you can keep using it.' -ForegroundColor Yellow
     Write-Host '  To go back to the old files: open the UpdateBackups folder next to this' -ForegroundColor Cyan
-    Write-Host '  program, open the newest TeknoParrotManager_ folder, and copy its files' -ForegroundColor Cyan
+    Write-Host '  program, open the TeknoParrotManager_ folder named below, and copy its files' -ForegroundColor Cyan
     Write-Host '  back over the program folder (same folder names).' -ForegroundColor Cyan
-    if ($newestPath) { Write-Host ('  Newest backup: {0}' -f $newestPath) -ForegroundColor DarkGray }
+    if ($newestPath) { Write-Host ('  Backup to copy back: {0}' -f $newestPath) -ForegroundColor DarkGray }
     Write-Host '  Or run the update again: choose 16 (Check for Updates).' -ForegroundColor Cyan
     Write-Host ('  TeknoParrot Manager keeps the folder {0} on purpose and never deletes it: it can hold your old files.' -f $newestFolder.Name) -ForegroundColor DarkGray
     Write-Host '  After you have put the old files back (or are sure you do not need them),' -ForegroundColor DarkGray
@@ -37629,11 +38030,11 @@ function New-TpmManagerUpdateTransactionResult {
 
 # Performs the shared backup/download/extract/validate/replace transaction for
 # an already approved release. Returns TPM.TransactionResult.v1 for every
-# outcome; callers must restart only after validating Outcome SUCCEEDED because
-# the in-memory code is stale after a verified replacement.
+# outcome. ProductState says what is on disk: INTENDED means the new files are
+# installed and the running code is stale (Complete-TpmManagerUpdate restarts TPM),
+# UNKNOWN means the files could not be proven.
 #
-# This function never prompts. Invoke-CheckForUpdates and
-# Invoke-StartupUpdateCheck own their distinct confirmation flows.
+# This function never prompts and prints no result lines of its own; Complete-TpmManagerUpdate shows the one result line.
 function Invoke-ManagerUpdateInstall {
     param(
         [Parameter(Mandatory)][string]$ScriptPath,
@@ -37692,7 +38093,7 @@ function Invoke-ManagerUpdateInstall {
         }
 
         $downloadedZipPath = Join-Path ([System.IO.Path]::GetTempPath()) ("tpm-update-" + [guid]::NewGuid().ToString('N') + '.zip')
-        if (-not (Invoke-TpmDownload -DownloadUrl $Release.DownloadUrl -DestinationPath $downloadedZipPath -ExpectedBytes $Release.SizeBytes -Label 'CheckForUpdates' -Version $Release.TagName)) {
+        if (-not (Invoke-TpmDownload -DownloadUrl $Release.DownloadUrl -DestinationPath $downloadedZipPath -ExpectedBytes $Release.SizeBytes -Label 'CheckForUpdates' -Version $Release.TagName -Quiet)) {
             $reasonCode = 'UPDATE_DOWNLOAD_FAILED'
             throw 'The approved update package could not be downloaded and verified.'
         }
@@ -37708,11 +38109,6 @@ function Invoke-ManagerUpdateInstall {
         if (-not $packageComposition.ScriptEntrySeen) {
             $reasonCode = 'UPDATE_PACKAGE_HAS_NO_SCRIPT'
             Write-Log ("CheckForUpdates: release {0} has no TeknoParrot-Manager.ps1 in its ZIP ({1} other file(s)); update refused before extraction." -f $Release.TagName, $packageComposition.ExtraEntryCount)
-            Write-Host ''
-            Write-Host '  There is no script in this release, so nothing was installed and your' -ForegroundColor Yellow
-            Write-Host '  current copy is unchanged. Try again later, or download the latest' -ForegroundColor Yellow
-            Write-Host '  release ZIP from' -ForegroundColor Yellow
-            Write-Host '    https://github.com/Jumpstile/teknoparrot-manager/releases' -ForegroundColor Cyan
             throw 'The release ZIP does not contain TeknoParrot-Manager.ps1; nothing was installed.'
         }
         $multiFile = -not $packageComposition.SingleScript
@@ -37788,17 +38184,16 @@ function Invoke-ManagerUpdateInstall {
             }
             if ($leftInPlace.Count -gt 0) {
                 Write-Log ("CheckForUpdates: {0} older file(s) are not in the new package and were left in place: {1}" -f $leftInPlace.Count, ($leftInPlace -join ', '))
-                Write-Host ("  {0} older file(s) are not part of this release. They are left where they are." -f $leftInPlace.Count) -ForegroundColor DarkGray
             }
         }
         try {
             $readOnlyCleared = [bool](Assert-ManagerUpdateTargetWritable -Path $ScriptPath)
         } catch {
             $reasonCode = 'UPDATE_TARGET_NOT_WRITABLE'
-            throw 'the TPM script could not be prepared safely for the approved update.'
+            throw 'the TeknoParrot Manager script could not be prepared safely for the approved update.'
         }
         if ($readOnlyCleared) {
-            Write-Host '  TeknoParrot Manager temporarily cleared file protection for this approved update.' -ForegroundColor DarkGray
+            Write-Log 'CheckForUpdates: temporarily cleared file protection on the script for this approved update.'
         }
         $backupPath = New-ManagerUpdateBackup -Path $ScriptPath
         $backupInfo = [pscustomobject]@{
@@ -37811,9 +38206,9 @@ function Invoke-ManagerUpdateInstall {
             FailureStage = 'BackupVerification'
             FailureCode = 'UPDATE_BACKUP_HASH_MISMATCH'
         }
-        if (-not $backupInfo.Created) { throw 'the TPM script backup could not be verified.' }
+        if (-not $backupInfo.Created) { throw 'the TeknoParrot Manager script backup could not be verified.' }
         $backupHash = (Get-FileHash -LiteralPath $backupPath -Algorithm SHA256 -ErrorAction Stop).Hash
-        if ($backupHash -ine [string]$preState.Sha256) { throw 'the TPM script backup hash did not match the captured pre-state.' }
+        if ($backupHash -ine [string]$preState.Sha256) { throw 'the TeknoParrot Manager script backup hash did not match the captured pre-state.' }
         $backupInfo.Verified = $true
         $backupInfo.FailureStage = $null
         $backupInfo.FailureCode = $null
@@ -37834,7 +38229,6 @@ function Invoke-ManagerUpdateInstall {
                 if ([bool](Assert-ManagerUpdateTargetWritable -Path $installedFile)) { [void]$readOnlyPaths.Add($installedFile) }
             }
             Write-Log ("CheckForUpdates: verified backup of {0} replaced file(s) at {1}" -f @($plan.Install | Where-Object { $_.Kind -eq 'Changed' }).Count, $backupDir)
-            Write-Host ("  Backed up {0} file(s) to {1}" -f @($plan.Install | Where-Object { $_.Kind -eq 'Changed' }).Count, $backupDir) -ForegroundColor DarkGray
             $installNames = @($plan.Install | ForEach-Object { $_.Path })
             # Runs inside the promotion: a thrown error here rolls every file back.
             $commitCheck = {
@@ -37896,8 +38290,7 @@ function Invoke-ManagerUpdateInstall {
         $outcome = 'SUCCEEDED'
         $productState = 'INTENDED'
         $reasonCode = 'UPDATE_INSTALLED_VERIFIED'
-        $summary = 'The update was installed and verified. Restart TeknoParrot Manager to use it.'
-        Write-Host '  Update installed and verified. Restart TeknoParrot Manager to use it.' -ForegroundColor Green
+        $summary = 'The update was installed and verified.'
         Write-Log "CheckForUpdates: verified update installation for $($Release.TagName)."
     } catch {
         $redactedError = [string]$_.Exception.Message
@@ -37934,7 +38327,7 @@ function Invoke-ManagerUpdateInstall {
                 $outcome = 'ACTION_REQUIRED'
                 $productState = 'UNKNOWN'
                 $reasonCode = 'UPDATE_ROLLBACK_UNVERIFIED'
-                $summary = 'The update needs attention because TeknoParrot Manager could not confirm that every file was put back. Your backup is in the UpdateBackups folder next to TeknoParrot Manager. Details shows the exact folder.'
+                $summary = 'The update needs attention. TeknoParrot Manager could not confirm which of its files are active.'
             }
         } elseif ($mutationStarted -and $backupInfo.Verified) {
             try {
@@ -37977,13 +38370,13 @@ function Invoke-ManagerUpdateInstall {
                 $outcome = 'ACTION_REQUIRED'
                 $productState = 'UNKNOWN'
                 $reasonCode = 'UPDATE_ROLLBACK_UNVERIFIED'
-                $summary = 'The update needs attention because TeknoParrot Manager could not verify which manager file is active.'
+                $summary = 'The update needs attention. TeknoParrot Manager could not confirm which of its files are active.'
             }
         } elseif ($mutationStarted) {
             $outcome = 'ACTION_REQUIRED'
             $productState = 'UNKNOWN'
             $reasonCode = 'UPDATE_POST_MUTATION_UNVERIFIED'
-            $summary = 'The update needs attention because TeknoParrot Manager could not verify which manager file is active.'
+            $summary = 'The update needs attention. TeknoParrot Manager could not confirm which of its files are active.'
         } else {
             $outcome = 'FAILED_BEFORE_MUTATION'
             $productState = 'UNCHANGED'
@@ -38030,6 +38423,20 @@ function Invoke-ManagerUpdateInstall {
                 }
             }
         }
+        # A verified install of the whole release leaves no mix of old and new files, so an update that was cut off earlier has nothing left to
+        # warn about. Its folder is kept (it can hold files that were moved aside); the marker only ends the "did not finish" notice. A
+        # rolled-back or single-script update proves nothing about what an earlier update left behind, so it marks nothing.
+        if ($outcome -eq 'SUCCEEDED' -and $multiFile) {
+            foreach ($cutOffFolder in @(Get-TpmInterruptedUpdateFolders -ProgramDir $programDir)) {
+                try {
+                    $supersededMarker = Join-Path $cutOffFolder '.tpm-update-superseded'
+                    Assert-TpmNoReparseWriteTarget -Path $supersededMarker -Operation 'manager update superseded marker'
+                    [System.IO.File]::WriteAllBytes($supersededMarker, [byte[]]@())
+                } catch {
+                    [void]$cleanupErrors.Add([string]$_.Exception.Message)
+                }
+            }
+        }
         foreach ($readOnlyPath in $readOnlyPaths) {
             if (Test-Path -LiteralPath $readOnlyPath -PathType Leaf) {
                 try { Set-ItemProperty -LiteralPath $readOnlyPath -Name IsReadOnly -Value $true -ErrorAction Stop } catch {
@@ -38056,7 +38463,7 @@ function Invoke-ManagerUpdateInstall {
     } elseif ($cleanupErrors.Count -gt 0 -and $outcome -eq 'SUCCEEDED') {
         # Cleanup could not be completed, so the result cannot be SUCCEEDED; ProductState stays INTENDED because the new file is installed, and callers restart on that.
         $outcome = 'ACTION_REQUIRED'
-        $summary = 'The update was installed and verified, but TeknoParrot Manager could not complete all cleanup checks. Restart TeknoParrot Manager to run the new version.'
+        $summary = 'The update was installed and verified, but TeknoParrot Manager could not complete all cleanup checks.'
         [void]$warnings.Add('TeknoParrot Manager update cleanup or file-protection restoration requires attention.')
     }
     $technical = [pscustomobject]@{
@@ -38087,13 +38494,175 @@ function Invoke-ManagerUpdateInstall {
         -Warnings $warnings.ToArray()
 }
 
-# The "Updating will:" list shown before the user confirms an update (menu and startup check).
-function Write-ManagerUpdatePlan {
-    Write-Host "  Updating will:" -ForegroundColor Cyan
-    Write-Host "    1) Download the update and check that it is the real file"
-    Write-Host "    2) Check what is inside it"
-    Write-Host "    3) Back up every file it replaces"
-    Write-Host "    4) Install it and check it. Then you restart TeknoParrot Manager yourself"
+# The Windows call that makes only this process ignore Ctrl+C (the new TPM it started still gets the key). Compiled once per session.
+# Returns the type, or $null when it cannot be compiled; the caller then waits exactly as before.
+function Get-TpmConsoleCtrlNative {
+    try {
+        if (-not ('TpmConsoleCtrlNative' -as [type])) {
+            Add-Type -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class TpmConsoleCtrlNative {
+    [DllImport("kernel32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool SetConsoleCtrlHandler(IntPtr handlerRoutine, [MarshalAs(UnmanagedType.Bool)] bool add);
+}
+'@
+        }
+        return [TpmConsoleCtrlNative]
+    } catch {
+        Write-Log "Restart: this window could not set Ctrl+C aside while it waits -- $($_.Exception.Message)"
+        return $null
+    }
+}
+
+# Starts a program in this same console window and waits for it. A function of its own so tests can replace it.
+# While it waits, this window ignores Ctrl+C, so it always logs and passes on the new copy's exit code. The new copy still gets
+# Ctrl+C. The setting is made AFTER the start because Windows copies it into programs started later. The wait stays one blocking
+# call on purpose: this window must never leave while the new copy still runs (unlike the administrator wait, which must stop).
+function Start-TpmChildAndWait {
+    param([Parameter(Mandatory)][string]$FilePath, [Parameter(Mandatory)][string]$Arguments)
+    $native = Get-TpmConsoleCtrlNative            # 1. compile BEFORE the start, so no gap opens after it
+    $psi = New-Object System.Diagnostics.ProcessStartInfo   # 2. unchanged
+    $psi.FileName = $FilePath
+    $psi.Arguments = $Arguments
+    $psi.UseShellExecute = $false   # same console window, nothing redirected
+    $p = [System.Diagnostics.Process]::Start($psi) # 3. start the new copy (it does NOT inherit the ignore setting)
+    $ignoring = $false
+    try {
+        if ($native) { $ignoring = [bool]$native::SetConsoleCtrlHandler([IntPtr]::Zero, $true) }   # 4. ignore, after the start
+        $p.WaitForExit()                           # 5. one blocking wait, no slices
+        return [int]$p.ExitCode                    # 6. the new copy's code
+    } finally {
+        if ($ignoring) { [void]$native::SetConsoleCtrlHandler([IntPtr]::Zero, $false) }   # 7. restore
+        $p.Dispose()
+    }
+}
+
+# After an installed update: starts the new TPM in this window with the same PowerShell, waits, and returns its exit code. Only
+# -DryRun can reach this point, so the arguments are fixed text, not rebuilt from what was passed. TPM_UPDATED_FROM tells the new
+# copy to skip its own update check on this one run; the new copy clears it at once.
+function Restart-TpmAfterUpdate {
+    param([Parameter(Mandatory)][string]$ScriptPath, [Parameter(Mandatory)][string]$FromVersion)
+    $hostExe = (Get-Process -Id $PID).Path
+    if (-not $hostExe) { $hostExe = Join-Path $PSHOME 'powershell.exe' }
+    $arguments = '-NoProfile -ExecutionPolicy Bypass -File "{0}"' -f $ScriptPath
+    if ($DryRun) { $arguments += ' -DryRun' }
+    $env:TPM_UPDATED_FROM = $FromVersion
+    Write-Log "Restart: starting the updated TPM after updating from $FromVersion."
+    try { $code = Start-TpmChildAndWait -FilePath $hostExe -Arguments $arguments }
+    catch {
+        Remove-Item -LiteralPath 'Env:\TPM_UPDATED_FROM' -ErrorAction SilentlyContinue
+        Write-Log "Restart: the updated TPM could not be started -- $($_.Exception.Message)"
+        Write-Host '  TeknoParrot Manager updated. Please start it again.' -ForegroundColor Yellow
+        return 0
+    }
+    Write-Log "Restart: the updated TPM finished with exit code $code."
+    return $code
+}
+
+# Installs an approved release after two cheap checks, so a start that cannot succeed does nothing and says nothing: TPM's own folder
+# must accept a new file (a read-only folder would fail after a full download, on every start), and no other TPM window may be updating.
+function Install-TpmManagerRelease {
+    param([Parameter(Mandatory)][string]$ScriptPath, [Parameter(Mandatory)][pscustomobject]$Release, [Parameter(Mandatory)][string]$TargetDisplay)
+    $probe = Join-Path ([System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath($ScriptPath))) ('.tpm-write-test-{0}.tmp' -f [guid]::NewGuid().ToString('N'))
+    try { [System.IO.File]::WriteAllBytes($probe, [byte[]]@()); [System.IO.File]::Delete($probe) }
+    catch {
+        $why = $_.Exception.Message
+        try { [System.IO.File]::Delete($probe) } catch { }
+        Write-Log "CheckForUpdates: TPM's own folder does not accept new files ($why); the update was skipped before downloading."
+        return New-TpmManagerUpdateTransactionResult `
+            -Outcome 'FAILED_BEFORE_MUTATION' -ProductState 'UNCHANGED' `
+            -Summary 'The update was not started because the TeknoParrot Manager folder is read-only. Your current TeknoParrot Manager was not changed.' `
+            -ReasonCode 'UPDATE_FOLDER_NOT_WRITABLE' -TechnicalDetails ([pscustomobject]@{ Stage = 'FolderWriteTest' })
+    }
+    $lock = $null
+    $gotLock = $false
+    try {
+        $lock = New-Object System.Threading.Mutex($false, 'Local\TeknoParrotManager-SelfUpdate')
+        $gotLock = $lock.WaitOne(0)
+    } catch [System.Threading.AbandonedMutexException] {
+        $gotLock = $true   # a TPM that was killed mid-update left it taken; it is ours now
+    } catch { }   # the lock cannot be opened (for example an elevated TPM window holds it): treated as taken
+    if (-not $gotLock) {
+        if ($lock) { $lock.Dispose() }
+        Write-Log 'CheckForUpdates: another TPM window is updating; this window did not start an update.'
+        return New-TpmManagerUpdateTransactionResult `
+            -Outcome 'FAILED_BEFORE_MUTATION' -ProductState 'UNCHANGED' `
+            -Summary 'The update was not started because another TeknoParrot Manager window is updating. Your current TeknoParrot Manager was not changed.' `
+            -ReasonCode 'UPDATE_ANOTHER_WINDOW_UPDATING' -TechnicalDetails ([pscustomobject]@{ Stage = 'UpdateLock' })
+    }
+    try {
+        Write-Host "  Updating TeknoParrot Manager to $TargetDisplay..."
+        $result = Invoke-TpmProgressGroup -Title 'Manager update install' -Action { Invoke-ManagerUpdateInstall -ScriptPath $ScriptPath -Release $Release }
+    } finally {
+        $lock.ReleaseMutex()
+        $lock.Dispose()
+    }
+    if (Test-TpmTransactionResult -Result $result) { $result | Add-Member -NotePropertyName TargetDisplay -NotePropertyValue $TargetDisplay -Force }
+    return $result
+}
+
+# Acts on the result of an update attempt for the startup check and menu 16. Returns $null when TPM carries on, or the exit code to
+# exit with. Decided by ProductState, not Outcome: INTENDED (the new files are installed, even if cleanup left something behind)
+# restarts; only UNKNOWN (files not proven) stops, so old code never keeps running over files that may be mixed. Nothing is asked.
+function Complete-TpmManagerUpdate {
+    param(
+        [Parameter(Mandatory)]$Result,
+        [Parameter(Mandatory)][ValidateSet('Startup', 'Menu')][string]$Caller,
+        [Parameter(Mandatory)][string]$ScriptPath,
+        [string]$TargetDisplay = ''
+    )
+    $label = if ($Caller -eq 'Menu') { 'CheckForUpdates' } else { 'StartupUpdateCheck' }
+    $couldNotUpdate = 'TeknoParrot Manager could not update this time. Your current version is unchanged.'
+    if (-not (Test-TpmTransactionResult -Result $Result)) {
+        if ($Caller -eq 'Menu') {
+            Write-Log 'CheckForUpdates: invalid transaction result; no restart.'
+            Write-Host "  $couldNotUpdate" -ForegroundColor Yellow
+        } else {
+            Write-Log 'StartupUpdateCheck: update flow did not return a valid transaction result; continuing without restart.'
+        }
+        return $null
+    }
+    $reason = [string](Get-TpmTransactionField -Object $Result -Name 'ReasonCode' -Default '')
+    $productState = [string](Get-TpmTransactionField -Object $Result -Name 'ProductState' -Default '')
+    if ($productState -eq 'INTENDED') {
+        if ($Result.Outcome -ne 'SUCCEEDED') { Write-Host ("  {0}" -f $Result.Summary) -ForegroundColor Yellow }
+        Write-Host ("  TeknoParrot Manager updated to {0}. Restarting." -f $TargetDisplay) -ForegroundColor Green
+        Write-Log "${label}: exiting after verified update -- not continuing in this session."
+        return (Restart-TpmAfterUpdate -ScriptPath $ScriptPath -FromVersion (Get-ManagerDisplayVersion))
+    }
+    if ($productState -eq 'UNKNOWN') {
+        # Stops here, so the player gets the way back: the backup of every replaced file sits in UpdateBackups next to the script.
+        Write-Host ("  {0}" -f $Result.Summary) -ForegroundColor Yellow
+        Write-Host '  Your backup is in the UpdateBackups folder:' -ForegroundColor Cyan
+        Write-Host ("  {0}" -f (Join-Path (Split-Path -Parent $ScriptPath) 'UpdateBackups')) -ForegroundColor Cyan
+        Write-Host '  If TeknoParrot Manager does not start, open the newest TeknoParrotManager_' -ForegroundColor Cyan
+        Write-Host '  folder inside UpdateBackups and copy its files back over the program folder' -ForegroundColor Cyan
+        Write-Host '  (same folder names), then start it again.' -ForegroundColor Cyan
+        Write-Log "${label}: transaction outcome=$($Result.Outcome); reason=$reason"
+        return 1
+    }
+    if ($Result.Outcome -eq 'NO_OP') {
+        if ($Caller -eq 'Menu') { Write-Log 'CheckForUpdates: complete, no restart needed.' }
+        return $null
+    }
+    # Nothing was installed and nothing changed. At startup nobody asked for the check, so these reasons are only logged; menu 16 says what happened.
+    $couldNotCheck = 'TeknoParrot Manager could not check for updates right now. Your current version is unchanged.'
+    $logOnlyAtStartup = @{
+        UPDATE_RELEASE_UNAVAILABLE = $couldNotCheck
+        UPDATE_RELEASE_VERSION_INVALID = $couldNotCheck
+        UPDATE_CURRENT_VERSION_INVALID = $couldNotCheck
+        UPDATE_FOLDER_NOT_WRITABLE = 'TeknoParrot Manager cannot update itself here because its folder is read-only. Move it to a folder you can write to.'
+        UPDATE_ANOTHER_WINDOW_UPDATING = 'Another TeknoParrot Manager window is updating right now. Try again in a minute.'
+    }
+    $quiet = $logOnlyAtStartup.ContainsKey($reason)
+    # A full drive has its own plain answer (what to do about it); the summary already says it.
+    $line = if ($quiet) { $logOnlyAtStartup[$reason] } elseif ($reason -eq 'UPDATE_NOT_ENOUGH_DISK_SPACE' -and -not [string]::IsNullOrWhiteSpace([string]$Result.Summary)) { [string]$Result.Summary } else { $couldNotUpdate }
+    if ($Caller -eq 'Menu' -or -not $quiet) { Write-Host "  $line" -ForegroundColor Yellow }
+    if ($Caller -eq 'Menu') { Write-Log 'CheckForUpdates: complete, no restart needed.' }
+    elseif ($Result.Outcome -eq 'ROLLED_BACK_VERIFIED') { Write-Log "StartupUpdateCheck: update was not installed and the old manager file was restored and verified; reason=$reason" }
+    else { Write-Log "StartupUpdateCheck: transaction outcome=$($Result.Outcome); reason=$reason" }
+    return $null
 }
 
 # The "no update" answer of Check for Updates in plain words. Equal versions: one sentence. A version newer than the
@@ -38101,14 +38670,13 @@ function Write-ManagerUpdatePlan {
 function Write-TpmUpToDateNotice {
     param([Parameter(Mandatory)][string]$CurrentDisplay, [Parameter(Mandatory)][string]$LatestDisplay, [Parameter(Mandatory)][int]$Comparison)
     Write-TpmText -Text ('You have the newest version ({0}).' -f $CurrentDisplay) -Color Green
-    Write-TpmText -Text 'No update needed.' -Color Green
     if ($Comparison -gt 0) { Write-TpmText -Text ('The latest public release is {0}, which is older.' -f $LatestDisplay) -Color DarkGray }
 }
 
 # Compares $ScriptVersion against the latest GitHub release and, if a newer
-# one exists, prints it and explains what updating will do before asking for
-# explicit Y/N confirmation. Returns TPM.TransactionResult.v1 for every
-# outcome; callers decide whether a restart is safe from the validated Outcome.
+# one exists, installs it: the player chose Check for Updates, so nothing more
+# is asked. Returns TPM.TransactionResult.v1 for every outcome;
+# Complete-TpmManagerUpdate decides what happens next.
 function Invoke-CheckForUpdates {
     param([Parameter(Mandatory)][string]$ScriptPath)
     $preState = Get-ManagerUpdatePreState -Path $ScriptPath
@@ -38126,7 +38694,6 @@ function Invoke-CheckForUpdates {
     }
     $release = Get-ManagerUpdateRelease
     if (-not $release) {
-        Write-Host "  Could not check for updates (GitHub was unreachable or returned no usable release). Whether a newer version exists is unknown; your current copy is unchanged." -ForegroundColor Yellow
         return New-TpmManagerUpdateTransactionResult `
             -Outcome 'FAILED_BEFORE_MUTATION' -ProductState 'UNCHANGED' `
             -Summary 'TeknoParrot Manager could not check for updates, so it is unknown whether a newer version exists. Your current TeknoParrot Manager is unchanged.' `
@@ -38155,22 +38722,7 @@ function Invoke-CheckForUpdates {
             -ReasonCode 'UPDATE_ALREADY_CURRENT' `
             -TechnicalDetails ([pscustomobject]@{ Stage='ReleaseComparison'; CurrentVersion=$localVersion; LatestVersion=$release.TagName })
     }
-    Write-Host ("  An update is available: $(Get-ManagerDisplayVersion) -> $latestDisplay") -ForegroundColor Yellow
-    Write-Host ""
-    Write-ManagerUpdatePlan
-    Write-Host ""
-    $ans = Read-TpmYesNo -Prompt "  Update to $latestDisplay now? (Y/N)"
-    if ($ans -ne "Y") {
-        Write-Host "  Skipped -- no changes made." -ForegroundColor DarkGray
-        return New-TpmManagerUpdateTransactionResult `
-            -Outcome 'NO_OP' -ProductState 'UNCHANGED' `
-            -Summary 'No update was installed. Your current TeknoParrot Manager is unchanged.' `
-            -PreState $preState -FinalAttempted:$true -FinalPassed:$true `
-            -FinalChecks @('The current manager script remained unchanged after the declined update.') `
-            -ReasonCode 'UPDATE_DECLINED' `
-            -TechnicalDetails ([pscustomobject]@{ Stage='Confirmation'; ReleaseTag=$release.TagName })
-    }
-    return Invoke-TpmProgressGroup -Title 'Manager update install' -Action { Invoke-ManagerUpdateInstall -ScriptPath $ScriptPath -Release $release }
+    return Install-TpmManagerRelease -ScriptPath $ScriptPath -Release $release -TargetDisplay $latestDisplay
 }
 
 # =============================================================================
@@ -38196,6 +38748,10 @@ $TpmGameRulesMaxBytes = 1048576
 $TpmGameRulesMaxSignatureBytes = 4096
 $TpmGameRulesTimeoutSec = 15
 $script:TpmGameRulesOverlay = $null
+# The emulator types file (TpmEmulatorTypesV1): a second signed file, same key and address, that adds or corrects plain rows of the emulator table.
+$TpmGameRulesTypesBundledVersion = 1      # the built-in table is version 1; the first published file is version 2
+$TpmGameRulesTypesMaxBytes = 65536
+$script:TpmGameRulesTypesOverlay = $null  # type -> row (hashtable), or $null
 
 function Get-TpmGameRulesDataRoot {
     $localAppData = [System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::LocalApplicationData)
@@ -38337,13 +38893,50 @@ function Test-TpmGameRulesDocument {
     return [pscustomobject]@{ Valid = $true; Error = ''; Document = $doc }
 }
 
+# Strict schema for the emulator types file. Same result shape as Test-TpmGameRulesDocument. Rejects the whole file on any unknown field,
+# wrong type, unsafe folder name or duplicate type. Rows can only name a folder list, NewEmulator, or SameAs: never a startup file.
+function Test-TpmGameRulesTypesDocument {
+    param([byte[]]$DataBytes)
+    $fail = { param([string]$Why) return [pscustomobject]@{ Valid = $false; Error = $Why; Document = $null } }
+    if ($null -eq $DataBytes -or $DataBytes.Length -eq 0 -or $DataBytes.Length -gt $script:TpmGameRulesTypesMaxBytes) { return (& $fail 'The file is empty or too large.') }
+    if ([regex]::IsMatch([System.Text.Encoding]::GetEncoding(28591).GetString($DataBytes), '[^\x09\x0A\x0D\x20-\x7E]')) { return (& $fail 'The file holds characters outside plain ASCII text.') }
+    $doc = $null
+    try { $doc = [System.Text.Encoding]::ASCII.GetString($DataBytes) | ConvertFrom-Json -ErrorAction Stop } catch { return (& $fail 'The file is not valid JSON.') }
+    if ($doc -isnot [pscustomobject]) { return (& $fail 'The file is not a JSON object.') }
+    $names = @($doc.PSObject.Properties.Name)
+    if ($names.Count -ne 3 -or @($names | Where-Object { $_ -cin @('Format', 'Version', 'EmulatorTypes') }).Count -ne 3) { return (& $fail 'The file has missing or unknown top-level fields.') }
+    if ($doc.Format -isnot [string] -or $doc.Format -cne 'TpmEmulatorTypesV1') { return (& $fail 'The file format name is not TpmEmulatorTypesV1.') }
+    if (($doc.Version -isnot [int] -and $doc.Version -isnot [long]) -or $doc.Version -lt 1 -or $doc.Version -gt 100000000) { return (& $fail 'The version is not a whole number from 1 to 100000000.') }
+    if ($doc.EmulatorTypes -isnot [object[]]) { return (& $fail 'EmulatorTypes must be a list.') }
+    if ($doc.EmulatorTypes.Count -gt 500) { return (& $fail 'The list is longer than 500 entries.') }
+    $typePattern = '^[A-Za-z][A-Za-z0-9_]{1,63}\z'
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]'
+    foreach ($row in $doc.EmulatorTypes) {
+        if ($row -isnot [pscustomobject]) { return (& $fail 'An EmulatorTypes entry is not an object.') }
+        $rowNames = @($row.PSObject.Properties.Name)
+        if ($rowNames -cnotcontains 'Type' -or @($rowNames | Where-Object { $_ -cnotin @('Type', 'Folders', 'NewEmulator', 'SameAs') }).Count -gt 0) { return (& $fail 'An EmulatorTypes entry has missing or unknown fields.') }
+        if ($row.Type -isnot [string] -or -not [regex]::IsMatch($row.Type, $typePattern)) { return (& $fail 'A type name is not a plain name.') }
+        if ($rowNames -ccontains 'Folders') {
+            if ($row.Folders -isnot [object[]] -or $row.Folders.Count -gt 3) { return (& $fail 'Folders must be a list of at most 3 names.') }
+            foreach ($folder in $row.Folders) { if ($folder -isnot [string] -or -not (Test-TpmPlainFolderName $folder)) { return (& $fail 'A folder name is not a plain folder name.') } }
+        }
+        if ($rowNames -ccontains 'NewEmulator' -and $row.NewEmulator -isnot [bool]) { return (& $fail 'NewEmulator must be true or false.') }
+        if ($rowNames -ccontains 'SameAs') {
+            if ($row.SameAs -isnot [string] -or -not [regex]::IsMatch($row.SameAs, $typePattern) -or $row.SameAs -ieq $row.Type) { return (& $fail 'SameAs is not another type name.') }
+            if ($rowNames -ccontains 'Folders' -or $rowNames -ccontains 'NewEmulator') { return (& $fail 'SameAs cannot be combined with Folders or NewEmulator.') }
+        }
+        if (-not $seen.Add($row.Type.ToLowerInvariant())) { return (& $fail 'A type is listed twice.') }
+    }
+    return [pscustomobject]@{ Valid = $true; Error = ''; Document = $doc }
+}
+
 # Signature first, then schema. Returns Ok, Error, Document.
 function Get-TpmVerifiedGameRules {
-    param([byte[]]$DataBytes, [byte[]]$SignatureBytes, [string]$PublicKeyXml)
+    param([byte[]]$DataBytes, [byte[]]$SignatureBytes, [string]$PublicKeyXml, [switch]$Types)
     if (-not (Test-TpmGameRulesSignature -DataBytes $DataBytes -SignatureBytes $SignatureBytes -PublicKeyXml $PublicKeyXml)) {
         return [pscustomobject]@{ Ok = $false; Error = 'The signature does not match the file.'; Document = $null }
     }
-    $checked = Test-TpmGameRulesDocument -DataBytes $DataBytes
+    $checked = if ($Types) { Test-TpmGameRulesTypesDocument -DataBytes $DataBytes } else { Test-TpmGameRulesDocument -DataBytes $DataBytes }
     return [pscustomobject]@{ Ok = [bool]$checked.Valid; Error = [string]$checked.Error; Document = $checked.Document }
 }
 
@@ -38358,6 +38951,21 @@ function Set-TpmGameRulesOverlay {
         [void]$gpu[[string]$row.Vendor].Add([string]$row.Profile)
     }
     $script:TpmGameRulesOverlay = [pscustomobject]@{ Version = [int64]$Document.Version; Games = $games; Gpu = $gpu }
+}
+
+# Null clears. Otherwise builds type -> plain row (EmulatorFolders / NewEmulator, or SameAs) for Get-TpmPrerequisiteTable.
+function Set-TpmGameRulesTypesOverlay {
+    param($Document)
+    if ($null -eq $Document) { $script:TpmGameRulesTypesOverlay = $null; return }
+    $rows = @{}
+    foreach ($row in $Document.EmulatorTypes) {
+        if ($row.PSObject.Properties['SameAs']) { $rows[[string]$row.Type] = @{ SameAs = [string]$row.SameAs }; continue }
+        $plain = @{ NewEmulator = [bool]($row.PSObject.Properties['NewEmulator'] -and $row.NewEmulator) }
+        $folders = if ($row.PSObject.Properties['Folders']) { @($row.Folders | ForEach-Object { [string]$_ }) } else { @() }
+        if ($folders.Count -gt 0) { $plain['EmulatorFolders'] = $folders }
+        $rows[[string]$row.Type] = $plain
+    }
+    $script:TpmGameRulesTypesOverlay = $rows
 }
 
 # Extra "does not work on this card maker" profile names from the update. Add-only: the caller unions them with the shipped list.
@@ -38385,17 +38993,62 @@ function Get-TpmGameRuleNote {
 
 # Reads the saved good copy and verifies it again every time (a changed cache file is just ignored). Returns the document or $null.
 function Read-TpmGameRulesCache {
-    param([string]$Root, [string]$PublicKeyXml, [int64]$BundledVersion)
-    $dataPath = Join-Path $Root 'game-rules.json'
-    $sigPath = Join-Path $Root 'game-rules.sig'
+    param([string]$Root, [string]$PublicKeyXml, [int64]$BundledVersion, [switch]$Types)
+    $stem = if ($Types) { 'emulator-types' } else { 'game-rules' }
+    $maxBytes = if ($Types) { $script:TpmGameRulesTypesMaxBytes } else { $script:TpmGameRulesMaxBytes }
+    $dataPath = Join-Path $Root ($stem + '.json')
+    $sigPath = Join-Path $Root ($stem + '.sig')
     if (-not (Test-Path -LiteralPath $dataPath -PathType Leaf) -or -not (Test-Path -LiteralPath $sigPath -PathType Leaf)) { return $null }
     try {
-        if ((Get-Item -LiteralPath $dataPath).Length -gt $script:TpmGameRulesMaxBytes -or (Get-Item -LiteralPath $sigPath).Length -gt $script:TpmGameRulesMaxSignatureBytes) { throw 'saved copy is too large' }
-        $verified = Get-TpmVerifiedGameRules -DataBytes ([System.IO.File]::ReadAllBytes($dataPath)) -SignatureBytes ([System.IO.File]::ReadAllBytes($sigPath)) -PublicKeyXml $PublicKeyXml
+        if ((Get-Item -LiteralPath $dataPath).Length -gt $maxBytes -or (Get-Item -LiteralPath $sigPath).Length -gt $script:TpmGameRulesMaxSignatureBytes) { throw 'saved copy is too large' }
+        $verified = Get-TpmVerifiedGameRules -DataBytes ([System.IO.File]::ReadAllBytes($dataPath)) -SignatureBytes ([System.IO.File]::ReadAllBytes($sigPath)) -PublicKeyXml $PublicKeyXml -Types:$Types
         if ($verified.Ok -and [int64]$verified.Document.Version -gt $BundledVersion) { return $verified.Document }
-        Write-Log ('GameRules: the saved copy was ignored ({0}).' -f $(if ($verified.Ok) { 'not newer than the shipped rules' } else { $verified.Error }))
-    } catch { Write-Log "GameRules: the saved copy could not be read -- $($_.Exception.Message)" }
+        Write-Log ('GameRules: the saved copy ({0}) was ignored ({1}).' -f $stem, $(if ($verified.Ok) { 'not newer than the shipped rules' } else { $verified.Error }))
+    } catch { Write-Log "GameRules: the saved copy ($stem) could not be read -- $($_.Exception.Message)" }
     return $null
+}
+
+# Saves a verified data file and its signature as the two fixed-name files <Stem>.json and <Stem>.sig in TPM's own folder. The pair only
+# works together, so the old pair is kept aside until both new files are in place and put back if that fails. Throws a plain message.
+function Save-TpmGameRulesPair {
+    param([string]$Root, [string]$Stem, [byte[]]$DataBytes, [byte[]]$SigBytes)
+    [void][System.IO.Directory]::CreateDirectory($Root)
+    $dataPath = Join-Path $Root ($Stem + '.json')
+    $sigPath = Join-Path $Root ($Stem + '.sig')
+    $tempData = Join-Path $Root ($Stem + '.json.' + [guid]::NewGuid().ToString('N') + '.tmp')
+    $tempSig = Join-Path $Root ($Stem + '.sig.' + [guid]::NewGuid().ToString('N') + '.tmp')
+    $prevData = Join-Path $Root ($Stem + '.json.' + [guid]::NewGuid().ToString('N') + '.prev')
+    $prevSig = Join-Path $Root ($Stem + '.sig.' + [guid]::NewGuid().ToString('N') + '.prev')
+    $hadPair = ((Test-Path -LiteralPath $dataPath -PathType Leaf) -and (Test-Path -LiteralPath $sigPath -PathType Leaf))
+    try {
+        [System.IO.File]::WriteAllBytes($tempData, $DataBytes)
+        [System.IO.File]::WriteAllBytes($tempSig, $SigBytes)
+        if ($hadPair) {
+            [System.IO.File]::Copy($dataPath, $prevData, $false)
+            [System.IO.File]::Copy($sigPath, $prevSig, $false)
+        }
+        try {
+            Move-Item -LiteralPath $tempData -Destination $dataPath -Force -ErrorAction Stop
+            Move-Item -LiteralPath $tempSig -Destination $sigPath -Force -ErrorAction Stop
+        } catch {
+            $moveError = $_.Exception.Message
+            $onDisk = 'Nothing was saved.'
+            if ($hadPair) {
+                try {
+                    Move-Item -LiteralPath $prevData -Destination $dataPath -Force -ErrorAction Stop
+                    Move-Item -LiteralPath $prevSig -Destination $sigPath -Force -ErrorAction Stop
+                    $onDisk = 'The rules saved before were put back.'
+                } catch {
+                    $onDisk = 'The rules saved before could not be put back, so the shipped rules are used at the next start until an update works.'
+                }
+            } else {
+                foreach ($half in @($dataPath, $sigPath)) { try { if (Test-Path -LiteralPath $half -PathType Leaf) { Remove-Item -LiteralPath $half -Force -ErrorAction Stop } } catch { } }
+            }
+            throw ('{0} {1}' -f $moveError, $onDisk)
+        }
+    } finally {
+        foreach ($temp in @($tempData, $tempSig, $prevData, $prevSig)) { try { if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue } } catch { } }
+    }
 }
 
 # The whole update. Never throws. Outcome: Updated | Current | Failed | Skipped. The rules in use only change on Updated.
@@ -38440,44 +39093,7 @@ function Invoke-TpmGameRulesUpdate {
         }
         # Save the verified bytes as two fixed-name files in TPM's own folder, then use them. A failed save keeps the old rules.
         try {
-            [void][System.IO.Directory]::CreateDirectory($Root)
-            $dataPath = Join-Path $Root 'game-rules.json'
-            $sigPath = Join-Path $Root 'game-rules.sig'
-            $tempData = Join-Path $Root ('game-rules.json.' + [guid]::NewGuid().ToString('N') + '.tmp')
-            $tempSig = Join-Path $Root ('game-rules.sig.' + [guid]::NewGuid().ToString('N') + '.tmp')
-            $prevData = Join-Path $Root ('game-rules.json.' + [guid]::NewGuid().ToString('N') + '.prev')
-            $prevSig = Join-Path $Root ('game-rules.sig.' + [guid]::NewGuid().ToString('N') + '.prev')
-            $hadPair = ((Test-Path -LiteralPath $dataPath -PathType Leaf) -and (Test-Path -LiteralPath $sigPath -PathType Leaf))
-            try {
-                [System.IO.File]::WriteAllBytes($tempData, $dataBytes)
-                [System.IO.File]::WriteAllBytes($tempSig, $sigBytes)
-                # The data and the signature only work as a pair, so the old pair is kept aside until both new files are in place.
-                if ($hadPair) {
-                    [System.IO.File]::Copy($dataPath, $prevData, $false)
-                    [System.IO.File]::Copy($sigPath, $prevSig, $false)
-                }
-                try {
-                    Move-Item -LiteralPath $tempData -Destination $dataPath -Force -ErrorAction Stop
-                    Move-Item -LiteralPath $tempSig -Destination $sigPath -Force -ErrorAction Stop
-                } catch {
-                    $moveError = $_.Exception.Message
-                    $onDisk = 'Nothing was saved.'
-                    if ($hadPair) {
-                        try {
-                            Move-Item -LiteralPath $prevData -Destination $dataPath -Force -ErrorAction Stop
-                            Move-Item -LiteralPath $prevSig -Destination $sigPath -Force -ErrorAction Stop
-                            $onDisk = 'The rules saved before were put back.'
-                        } catch {
-                            $onDisk = 'The rules saved before could not be put back, so the shipped rules are used at the next start until an update works.'
-                        }
-                    } else {
-                        foreach ($half in @($dataPath, $sigPath)) { try { if (Test-Path -LiteralPath $half -PathType Leaf) { Remove-Item -LiteralPath $half -Force -ErrorAction Stop } } catch { } }
-                    }
-                    throw ('{0} {1}' -f $moveError, $onDisk)
-                }
-            } finally {
-                foreach ($temp in @($tempData, $tempSig, $prevData, $prevSig)) { try { if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue } } catch { } }
-            }
+            Save-TpmGameRulesPair -Root $Root -Stem 'game-rules' -DataBytes $dataBytes -SigBytes $sigBytes
         } catch {
             Write-Log "GameRules: the new rules could not be saved, keeping version $inUse -- $($_.Exception.Message)"
             return (& $result 'Failed' $inUse ('The new rules could not be saved: ' + $_.Exception.Message))
@@ -38491,12 +39107,44 @@ function Invoke-TpmGameRulesUpdate {
     }
 }
 
+# The emulator types update. Never throws, returns nothing, prints nothing: every outcome is only logged. The table in use only changes on a verified,
+# higher-version file; any failure keeps the saved copy, or the built-in table when there is none. -CacheOnly loads the saved copy and makes no request.
+function Invoke-TpmGameRulesTypesUpdate {
+    param([string]$Root = '', [string]$PublicKeyXml = '', [string]$BaseUrl = '', [int64]$BundledVersion = -1, [switch]$CacheOnly)
+    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Get-TpmGameRulesDataRoot }
+    if ([string]::IsNullOrWhiteSpace($PublicKeyXml)) { $PublicKeyXml = [string]$script:TpmGameRulesPublicKeyXml }
+    if ([string]::IsNullOrWhiteSpace($BaseUrl)) { $BaseUrl = [string]$script:TpmGameRulesBaseUrl }
+    if ($BundledVersion -lt 0) { $BundledVersion = [int64]$script:TpmGameRulesTypesBundledVersion }
+    try {
+        Set-TpmGameRulesTypesOverlay -Document $null
+        if ([string]::IsNullOrWhiteSpace($PublicKeyXml) -or [string]::IsNullOrWhiteSpace($Root)) { return }
+        $inUse = $BundledVersion
+        $cached = Read-TpmGameRulesCache -Root $Root -PublicKeyXml $PublicKeyXml -BundledVersion $BundledVersion -Types
+        if ($null -ne $cached) { Set-TpmGameRulesTypesOverlay -Document $cached; $inUse = [int64]$cached.Version }
+        if ($CacheOnly) { return }
+        try {
+            $dataBytes = Get-TpmGameRulesBytes -Url ($BaseUrl + 'TpmEmulatorTypes.json') -MaxBytes $script:TpmGameRulesTypesMaxBytes -TimeoutSec $script:TpmGameRulesTimeoutSec -AllowNotFound
+            if ($null -eq $dataBytes) { Write-Log 'GameRules: no emulator types update has been published.'; return }
+            $sigBytes = Get-TpmGameRulesBytes -Url ($BaseUrl + 'TpmEmulatorTypes.json.sig') -MaxBytes $script:TpmGameRulesMaxSignatureBytes -TimeoutSec $script:TpmGameRulesTimeoutSec
+        } catch { Write-Log "GameRules: emulator types download failed, keeping version $inUse -- $($_.Exception.Message)"; return }
+        $verified = Get-TpmVerifiedGameRules -DataBytes $dataBytes -SignatureBytes $sigBytes -PublicKeyXml $PublicKeyXml -Types
+        if (-not $verified.Ok) { Write-Log "GameRules: the downloaded emulator types file was rejected, keeping version $inUse -- $($verified.Error)"; return }
+        $newVersion = [int64]$verified.Document.Version
+        if ($newVersion -le $inUse) { Write-Log "GameRules: the emulator types file (version $newVersion) is not newer than the one in use ($inUse)."; return }
+        try { Save-TpmGameRulesPair -Root $Root -Stem 'emulator-types' -DataBytes $dataBytes -SigBytes $sigBytes }
+        catch { Write-Log "GameRules: the new emulator types could not be saved, keeping version $inUse -- $($_.Exception.Message)"; return }
+        Set-TpmGameRulesTypesOverlay -Document $verified.Document
+        Write-Log "GameRules: emulator types updated from version $inUse to version $newVersion."
+    } catch { Write-Log "GameRules: unexpected problem with the emulator types, using the table already in use -- $($_.Exception.Message)" }
+}
+
 # Startup wrapper: opt-out check, one-time notice, the update, and the one-line result. Never throws.
 function Invoke-TpmGameRulesStartup {
     param([bool]$Enabled = $true, [string]$Root = '', [string]$PublicKeyXml = '', [string]$BaseUrl = '', [int64]$BundledVersion = -1)
     try {
         if (-not $Enabled) {
             Set-TpmGameRulesOverlay -Document $null
+            Set-TpmGameRulesTypesOverlay -Document $null
             Write-Log 'GameRules: the game rules update is turned off in the settings; only the shipped rules are used.'
             return $null
         }
@@ -38514,6 +39162,9 @@ function Invoke-TpmGameRulesStartup {
             } catch { Write-Log "GameRules: could not save the one-time notice marker -- $($_.Exception.Message)" }
         }
         $outcome = Invoke-TpmGameRulesUpdate -Root $Root -PublicKeyXml $PublicKeyXml -BaseUrl $BaseUrl -BundledVersion $BundledVersion
+        # The emulator types file (separate file, same key). Silent on every outcome. When the rules download just failed, only the saved copy is
+        # loaded, so an unreachable network costs one wait, not two.
+        Invoke-TpmGameRulesTypesUpdate -Root $Root -PublicKeyXml $PublicKeyXml -BaseUrl $BaseUrl -CacheOnly:($outcome.Outcome -eq 'Failed' -and [string]$outcome.Details -like 'The download failed*')
         if ($outcome.Outcome -eq 'Updated') {
             Write-Host ("  Game rules updated to version {0}." -f $outcome.Version) -ForegroundColor Green
         } elseif ($outcome.Outcome -eq 'Failed') {
@@ -38527,18 +39178,16 @@ function Invoke-TpmGameRulesStartup {
     }
 }
 
-# Quiet, opt-in (CheckForUpdatesOnStartup, default true) startup update
+# Quiet, opt-out (CheckForUpdatesOnStartup, default true) startup update
 # check. Uses a single short-timeout attempt (Get-ManagerUpdateRelease
 # -MaxAttempts 1 -TimeoutSec 5) so an unreachable GitHub cannot noticeably
 # delay launching the script -- unlike the menu option, nobody explicitly
-# asked for this check, so it must not be allowed to hang. Never prompts,
-# logs, or writes anything when already current. When a newer release
-# exists, shows current/latest/a one-line release summary and offers
-# Y (update now) / N (remind me later) / V (view full release notes, then
-# re-prompt). Shares Invoke-ManagerUpdateInstall with the menu option for
-# the actual backup-first install; never calls exit itself for the same
-# testability reason documented there -- the caller (top-level script code)
-# decides whether to exit after a successful install.
+# asked for this check, so it must not be allowed to hang. Never prompts and
+# prints nothing when already current or offline. When a newer release exists
+# it installs it by itself (Install-TpmManagerRelease, the same backup-first
+# install as the menu option); never calls exit itself -- the caller
+# (top-level script code) passes the result to Complete-TpmManagerUpdate,
+# which restarts TPM into the new version.
 function Invoke-StartupUpdateCheck {
     param([Parameter(Mandatory)][string]$ScriptPath)
     $preState = Get-ManagerUpdatePreState -Path $ScriptPath
@@ -38579,48 +39228,8 @@ function Invoke-StartupUpdateCheck {
             -TechnicalDetails ([pscustomobject]@{ Stage='StartupReleaseComparison'; CurrentVersion=$localVersion; LatestVersion=$release.TagName })
     }
     $latestDisplay = ConvertTo-ManagerDisplayVersionFromTag -VersionText $release.TagName
-    Write-Host ""
-    Write-Host "--------------------------------------------" -ForegroundColor Cyan
-    Write-Host " Update Available" -ForegroundColor Cyan
-    Write-Host "--------------------------------------------" -ForegroundColor Cyan
-    Write-Host ("  Current version : {0}" -f (Get-ManagerDisplayVersion)) -ForegroundColor Cyan
-    Write-Host ("  Latest version  : {0}" -f $latestDisplay) -ForegroundColor Cyan
-    if ($release.Name) { Write-Host ("  Release         : {0}" -f $release.Name) -ForegroundColor Cyan }
-    $releaseSummary = Get-ManagerUpdateReleaseSummary -Body $release.Body
-    if ($releaseSummary) {
-        Write-Host ""
-        Write-Host "  $releaseSummary" -ForegroundColor DarkGray
-    }
     Write-Log "StartupUpdateCheck: update available (v$ScriptVersion -> $($release.TagName))."
-    Write-Host ""
-    Write-ManagerUpdatePlan
-    Write-Host ""
-    Write-Host "  Y = Update now (starts right away)" -ForegroundColor Cyan
-    Write-Host "  N = Remind me later (keep this version for now)" -ForegroundColor Cyan
-    Write-Host "  V = View release notes (see what changed, then choose again)" -ForegroundColor Cyan
-    while ($true) {
-        $ans = Read-TpmChoice -Prompt "  Your choice (Y/N/V)" -Choices @('Y', 'N', 'V') -Default 'N'
-        if ($ans -eq 'V') {
-            Write-Host ""
-            if ($release.Body) { Write-Host $release.Body -ForegroundColor DarkGray } else { Write-Host '  No release notes were provided for this release.' -ForegroundColor DarkGray }
-            Write-Host ""
-            continue
-        }
-        if ($ans -eq 'Y') {
-            return Invoke-TpmProgressGroup -Title 'Manager update install' -Action { Invoke-ManagerUpdateInstall -ScriptPath $ScriptPath -Release $release }
-        }
-        if ($ans -eq 'N') {
-            Write-Host '  Continuing -- you can check again any time from the menu.' -ForegroundColor DarkGray
-            return New-TpmManagerUpdateTransactionResult `
-                -Outcome 'NO_OP' -ProductState 'UNCHANGED' `
-                -Summary 'No update was installed. Your current TeknoParrot Manager is unchanged.' `
-                -PreState $preState -FinalAttempted:$true -FinalPassed:$true `
-                -FinalChecks @('The current manager script remained unchanged after the startup reminder choice.') `
-                -ReasonCode 'UPDATE_REMIND_LATER' `
-                -TechnicalDetails ([pscustomobject]@{ Stage='StartupChoice'; ReleaseTag=$release.TagName })
-        }
-        Write-Host '  Invalid choice. Enter Y, N, or V.' -ForegroundColor Yellow
-    }
+    return Install-TpmManagerRelease -ScriptPath $ScriptPath -Release $release -TargetDisplay $latestDisplay
 }
 
 # =============================================================================
@@ -38961,7 +39570,7 @@ function Test-TpmAutoSyncZipSelected {
     # covers exactly the ZIPs that loop can act on.
     param([string]$RawName, $NoSync = @(), $OnlySync = @(), [string[]]$OnlyProfileCodes = @(), $DatIndex = $null)
     if (@($NoSync) -contains $RawName) { return $false }
-    if ($RawName -like '!TeknoParrot Collection*') { return $false }
+    if (Test-TpmCollectionArchiveName $RawName) { return $false }
     if (@($OnlySync).Count -gt 0 -and @($OnlySync) -notcontains $RawName) { return $false }
     if ($OnlyProfileCodes.Count -gt 0) {
         $entry = Get-DatEntryForZipName -RawZipName $RawName -DatIndex $DatIndex
@@ -39977,7 +40586,7 @@ function Invoke-TpmProfileSettingFixes {
     $title = if ($written.Changed.Count -gt 0) { 'Guide setting applied for {0}.' -f (Format-TpmGameCount -Count $written.Changed.Count) } else { 'The guide setting was not applied for any game.' }
     $needs = if ($written.Failed.Count -gt 0) { @('{0} could not be changed. See Details.' -f (Format-TpmGameCount -Count $written.Failed.Count)) } else { @() }
     $status = if ($written.Failed.Count -eq 0) { 'Ok' } elseif ($written.Changed.Count -eq 0) { 'Problem' } else { 'Attention' }
-    $next = if ($written.Changed.Count -gt 0) { 'To undo this, use Restore backup and pick the newest ProfileSettingFixes backup.' } else { '' }
+    $next = if ($written.Changed.Count -gt 0) { ('To undo this, use Restore backup and pick the newest copy named "{0}".' -f (Get-TpmSavedCopyKindText -Kind 'ProfileSettingFixes')) } else { '' }
     Write-TpmOutcome -Title $title -Status $status -Done $written.Changed -Needs $needs -Next $next -DetailBlocks $blocks.ToArray() -DetailsNote 'Guide settings.' -Unattended:$Unattended -DeferDetails
 }
 
@@ -40216,7 +40825,8 @@ function Register-GamesLegacy {
     $seenCodes      = @{}
 
     $codeClaimedBy  = @{}   # profile code -> folder name that already claimed it this run
-    # Snapshot of codes that already had a UserProfile BEFORE this run started.
+    # Snapshot of codes that already had a UserProfile with a game file saved BEFORE this run started. A profile with no game file yet
+    # is not in it: the first folder to claim it fills it, so a second folder that resolves to the same code is a real duplicate.
     # Needed to tell apart two genuinely different situations that both make
     # $seenCodes.ContainsKey($code) true: (1) the code was already registered
     # (by TeknoParrotUI or an earlier run) before this run touched anything --
@@ -40245,7 +40855,7 @@ function Register-GamesLegacy {
         foreach ($existingProfile in $preExistingFiles) {
             $profileScanCurrent++
             Write-TpmCompactExtractionProgress -Phase Checking -Label 'Existing profile index' -Current $profileScanCurrent -Total $preExistingFiles.Count -StartedAt $profileScanStarted
-            [void]$preExistingCodes.Add($existingProfile.BaseName)
+            if (-not (& $profileGamePathBlank $existingProfile.FullName)) { [void]$preExistingCodes.Add($existingProfile.BaseName) }
         }
         $profileScanCurrentDone = $true
     } finally {
@@ -41009,7 +41619,7 @@ function Register-GamesLegacy {
                 Write-Log "Register-Games: subFolderMap key '$sfCode' contains invalid characters -- skipped."
                 continue
             }
-            if ($preExistingCodes.Contains($sfCode) -or $seenCodes.ContainsKey($sfCode)) { continue }
+            if ((Test-Path -LiteralPath (Join-Path $userProfilesDir "$sfCode.xml")) -or $seenCodes.ContainsKey($sfCode)) { continue }
             $sfSubPath = [string]$subFolderMap[$sfCode]
             $sfScanDir = Join-Path $tpRootDir $sfSubPath
             if (-not (Test-Path -LiteralPath $sfScanDir)) { continue }
@@ -41074,8 +41684,8 @@ function Register-GamesLegacy {
 
     # The second profile the list names for a folder (GameProfile2), after the first one is registered or found.
     if ($datIndex.Count -gt 0 -and $gameProfilesDir -and -not (Test-TpmRegistrationLedgerStopped)) {
-        Register-TpmDatSecondProfiles -Registered $registered -Already $already -SeenCodes $seenCodes -ClaimedBy $codeClaimedBy -ExeFiles $exeFiles -InstallBase $installBase -DatIndex $datIndex -GameProfilesDir $gameProfilesDir -ProfileSet $profileSet -UserProfilesDir $userProfilesDir -DryRun $DryRun -MutationRecords $mutationRecords -BackupState $BackupState
-        Register-TpmTeknoChiTwins -Registered $registered -Already $already -SeenCodes $seenCodes -ClaimedBy $codeClaimedBy -GameProfilesDir $gameProfilesDir -UserProfilesDir $userProfilesDir -DryRun $DryRun -MutationRecords $mutationRecords -BackupState $BackupState
+        Register-TpmDatSecondProfiles -Registered $registered -Already $already -SeenCodes $seenCodes -ClaimedBy $codeClaimedBy -ExeFiles $exeFiles -InstallBase $installBase -DatIndex $datIndex -GameProfilesDir $gameProfilesDir -ProfileSet $profileSet -UserProfilesDir $userProfilesDir -DryRun $DryRun -MutationRecords $mutationRecords -BackupState $BackupState -ProfileGamePathBlank $profileGamePathBlank
+        Register-TpmTeknoChiTwins -Registered $registered -Already $already -SeenCodes $seenCodes -ClaimedBy $codeClaimedBy -GameProfilesDir $gameProfilesDir -UserProfilesDir $userProfilesDir -DryRun $DryRun -MutationRecords $mutationRecords -BackupState $BackupState -ProfileGamePathBlank $profileGamePathBlank
     }
     $unmatched = @($allExeFolders.Keys | Where-Object { -not $matchedFolders.ContainsKey($_) } | Sort-Object)
     $evidenceStopped = (-not $DryRun -and (Test-TpmRegistrationLedgerStopped))
@@ -41137,10 +41747,16 @@ function Invoke-ManualRegistrationChoices {
             $templatePath = Join-Path $GameProfilesDir ($code + ".xml")
             $userProfilePath = Join-Path $UserProfilesDir ($code + ".xml")
             if (-not (Test-Path -LiteralPath $templatePath -PathType Leaf)) { $decision.Reason='TEMPLATE_MISSING'; continue }
+            # A profile with no game file saved yet (TeknoParrot keeps one for a game that was added but not set up) is filled in, like the automatic
+            # passes do. A profile that cannot be read, or that already has a game file, is left alone.
+            $fillBlankProfile = $false
             if (Test-Path -LiteralPath $userProfilePath -PathType Leaf) {
-                $decision.Reason='EXISTING_PROFILE_PRESERVED'
-                Write-Host ("  UserProfile {0}.xml already exists -- it was not overwritten." -f $code) -ForegroundColor Yellow
-                continue
+                try { $existingGamePath = (Read-Xml $userProfilePath).GameProfile.SelectSingleNode('GamePath'); $fillBlankProfile = ($null -eq $existingGamePath -or [string]::IsNullOrWhiteSpace($existingGamePath.InnerText)) } catch { }
+                if (-not $fillBlankProfile) {
+                    $decision.Reason='EXISTING_PROFILE_PRESERVED'
+                    Write-Host ("  UserProfile {0}.xml already exists -- it was not overwritten." -f $code) -ForegroundColor Yellow
+                    continue
+                }
             }
             if (-not $DryRun) {
                 # Same lazily created registration safety backup as Register-Games.
@@ -41153,7 +41769,7 @@ function Invoke-ManualRegistrationChoices {
             if (-not $exeFullPath.StartsWith($installRoot + '\', [System.StringComparison]::OrdinalIgnoreCase) -or
                 -not (Test-Path -LiteralPath $exeFullPath -PathType Leaf) -or
                 -not (Test-BepInExNoReparsePath -Root $installRoot -Path $exeFullPath)) { throw 'The selected executable could not be safely verified inside the game folder.' }
-            $template = Read-Xml $templatePath
+            $template = Read-Xml $(if ($fillBlankProfile) { $userProfilePath } else { $templatePath })
             $gamePath = $template.GameProfile.SelectSingleNode("GamePath")
             if ($null -eq $gamePath) { $gamePath = $template.CreateElement("GamePath"); [void]$template.GameProfile.PrependChild($gamePath) }
             $gamePath.InnerText = $exeFullPath
@@ -41293,7 +41909,7 @@ function Get-TpmRepairFileFollowUpBlocks {
         @{
             Heading = if ($wrongVersion) { 'WRONG GAME VERSION FOUND' } else { 'EXTRACT THESE GAMES FIRST, THEN RE-RUN REPAIR' }
             Next = if ($wrongVersion) { 'Find the right version shown in Game Path Repair, then run repair again.' }
-                else { 'TPM did not find these game files in the folder it searched. Check that folder, then copy or extract the games if needed and run repair again.' }
+                else { 'TeknoParrot Manager did not find these game files in the folder it searched. Check that folder, then copy or extract the games if needed and run repair again.' }
             Codes = @($group.Group | Sort-Object Code | ForEach-Object Code)
         }
     }
@@ -41311,7 +41927,7 @@ function Get-TpmRepairDetailBlocks {
             [void]$lines.Add(('{0}{1}' -f (Get-TpmGameExactLabel -Code ([string]$report.Code) -Path ([string](Get-TpmTransactionField -Object $report -Name 'PreviousPath' -Default ''))), $why))
             [void]$lines.Add(('  Old saved path: {0}' -f (ConvertTo-TpmDisplayPath ([string]$report.PreviousPath))))
             $newPath = [string](Get-TpmTransactionField -Object $report -Name 'NewPath' -Default '')
-            if ($newPath) { [void]$lines.Add(('  New saved path: {0}' -f (ConvertTo-TpmDisplayPath $newPath))) }
+            if ($newPath) { [void]$lines.Add(('  {0}: {1}' -f $(if ([string]$report.Status -eq 'fixed') { 'New saved path' } else { 'Path found, not saved' }), (ConvertTo-TpmDisplayPath $newPath))) }
             if (Get-TpmTransactionField -Object $report -Name 'WrongVersion' -Default $false) {
                 foreach ($line in (Get-TpmRepairVersionLines -Report $report -InstallFolder $InstallFolder)) { [void]$lines.Add($line) }
             } else {
@@ -41347,7 +41963,10 @@ function Get-TpmFolderEditionMarks {
     $dir = ''
     try { if (-not [string]::IsNullOrWhiteSpace($Path)) { $dir = [System.IO.Path]::GetDirectoryName($Path.Trim()) } } catch { $dir = '' }
     $rootText = ([string]$Root).TrimEnd('\', '/')
-    if ($rootText -and $dir -and $dir.StartsWith($rootText + '\', [System.StringComparison]::OrdinalIgnoreCase)) { $dir = $dir.Substring($rootText.Length + 1) }
+    if ($rootText -and $dir) {
+        if ($dir.Equals($rootText, [System.StringComparison]::OrdinalIgnoreCase)) { $dir = '' }
+        elseif ($dir.StartsWith($rootText + '\', [System.StringComparison]::OrdinalIgnoreCase)) { $dir = $dir.Substring($rootText.Length + 1) }
+    }
     $parts = @(([string]$dir -split '[\\/]') | Where-Object { $_ -and $_ -notmatch ':$' })
     [array]::Reverse($parts)
     foreach ($part in $parts) {
@@ -41394,7 +42013,7 @@ function Get-TpmRepairVersionLines {
 # only when the registered side names nothing either.
 function Test-TpmSameEdition {
     [CmdletBinding()] [OutputType([bool])] param([string]$OldPath, [string]$NewPath, [string]$InstallFolder = '', [string]$Title = '')
-    $old = Get-TpmFolderEditionMarks -Path $OldPath
+    $old = Get-TpmFolderEditionMarks -Path $OldPath -Root $InstallFolder
     $new = Get-TpmFolderEditionMarks -Path $NewPath -Root $InstallFolder
     $fromTitle = Get-TpmEditionMarks -Text $Title
     foreach ($kind in @('Version', 'Year', 'Round')) {
@@ -41498,7 +42117,7 @@ function Remove-TpmGameRegistrations {
     return [pscustomobject]@{ Removed = $removed.ToArray(); Failed = $failed.ToArray(); Backup = $backup }
 }
 
-# The one list of games every later all-games step uses (ReShade, GPU Compatibility Fix, dgVoodoo2, controls). Built after registration and
+# The one list of games every later all-games step uses (ReShade, GPU fix, dgVoodoo2, controls). Built after registration and
 # path repair: a game whose saved game file is valid is eligible. A game with no valid game file (unresolved), on a drive that is not
 # connected, on the Ignore list or skipped for this run is left out, with the reason. Steps that ask for -EligibleOnly drop the left-out games
 # instead of checking every registration again.
@@ -41545,7 +42164,7 @@ function Write-TpmExcludedGamesSummary {
     $list = Get-Variable -Name TpmValidatedGameList -Scope Script -ValueOnly -ErrorAction SilentlyContinue
     if ($null -eq $list -or $list.Excluded.Count -eq 0) { return }
     Write-Host ''
-    Write-TpmText -Text ('{0} left out of the next steps (ReShade, GPU Compatibility Fix, dgVoodoo2, BepInEx, FFB plugin and controls), so they are not checked again:' -f (Format-TpmGameCount -Count $list.Excluded.Count)) -Color Yellow
+    Write-TpmText -Text ('{0} left out of the next steps (ReShade, GPU fix, dgVoodoo2, BepInEx, FFB plugin and controls), so they are not checked again:' -f (Format-TpmGameCount -Count $list.Excluded.Count)) -Color Yellow
     $reasonText = @{
         drive = 'on a drive that is not connected{0}. Connect the drive and run TeknoParrot Manager again'
         unresolved = 'whose game file could not be found. Use the Library health check (14) to point them at the right folder'
@@ -41959,9 +42578,11 @@ function Repair-GamePathsLegacy {
                 if (-not $pick -or $claimedPaths.ContainsKey(([string]$pick).ToLowerInvariant()) -or ($reviewed -and [string]$pick -ine [string]$reviewed.NewPath)) {
                     $ambiguousReason = if ($hits.Count -eq 1) { 'a file with this name was found, but its folder names do not match the old saved path' }
                         else { 'several game files fit and the old folder names do not show which one is right' }
+                    # A file another game already took is remembered, so the repair conflict check can block that game too.
+                    $takenPath = if ($pick -and $claimedPaths.ContainsKey(([string]$pick).ToLowerInvariant())) { [string]$pick } else { '' }
                     [void]$reports.Add([pscustomobject]@{
                         Code = $f.BaseName; Status = "ambiguous"; Outcome = 'STILL BROKEN'
-                        Exe = $exeName; PreviousPath = $curPath; Reason = $ambiguousReason; CandidatePaths = @($hits)
+                        Exe = $exeName; PreviousPath = $curPath; Reason = $ambiguousReason; CandidatePaths = @($hits); PickedPath = $takenPath
                     })
                     continue
                 }
@@ -42490,6 +43111,7 @@ function Invoke-LibraryHealthCheck {
     $postgresDatabaseProblems = New-Object System.Collections.Generic.List[string]
     $postgresDatabaseSkipped = New-Object System.Collections.Generic.List[string]
     $postgresAwaitingFirstStart = New-Object System.Collections.Generic.List[string]
+    $postgresDatabaseNoStartFile = New-Object System.Collections.Generic.List[string]
     if ($postgresConfiguredChecks.Count -gt 0) {
         if ($postgresServiceExists -eq $false) { $postgresDatabaseCheck = 'SkippedNotInstalled' }
         elseif ($postgresStatus -ne 'Running') { $postgresDatabaseCheck = 'SkippedNotRunning' }
@@ -42513,11 +43135,15 @@ function Invoke-LibraryHealthCheck {
                     Write-Log ('HealthCheck: database of {0} is not made yet; TeknoParrot creates it the first time the game starts.' -f $databaseCheck.Label)
                     continue
                 }
+                $setupCannotMake = $false
                 $why = if ([string]$readiness.Error -match 'does not exist') {
                     $missingGamePathNode = $databaseCheck.Doc.GameProfile.SelectSingleNode('GamePath')
-                    if (-not (Get-PostgresBackupSelection -GamePath $(if ($missingGamePathNode) { ([string]$missingGamePathNode.InnerText).Trim() } else { '' })).Newest) { 'its database is missing and no starting database file came with the game, so Postgres setup cannot make it' } else { 'its database is missing' }
+                    $missingGamePath = if ($missingGamePathNode) { ([string]$missingGamePathNode.InnerText).Trim() } else { '' }
+                    # The test Postgres setup makes before it leaves a game out: the game file is there and, counting the alternate backups folder too, no starting database file is.
+                    if ((Get-TpmGameExeAvailability -GamePath $missingGamePath) -eq 'Available' -and -not (Get-PostgresBackupSelection -GamePath $missingGamePath -IncludeAlternate).Newest) { $setupCannotMake = $true; 'its database is missing and no starting database file came with the game, so Postgres setup cannot make it' } else { 'its database is missing' }
                 } elseif ([string]$readiness.Error -match '^Found 0 tables') { 'its database has no tables' } else { 'the game cannot connect to its database with its own settings' }
                 [void]$postgresDatabaseProblems.Add(('{0}: {1}' -f $databaseCheck.Label, $why))
+                if ($setupCannotMake) { [void]$postgresDatabaseNoStartFile.Add([string]$databaseCheck.Label) }
                 Write-Log ('HealthCheck: database problem for {0}: {1}' -f $databaseCheck.Label, $readiness.Error)
             }
         }
@@ -42563,6 +43189,7 @@ function Invoke-LibraryHealthCheck {
     $postgresConfiguredLabelsResult = @()
     $postgresAutoCreateResult = @()
     $postgresAwaitingFirstStartResult = @()
+    $postgresDatabaseNoStartFileResult = @()
     if ($postgresInventoryComplete) {
         $postgresNeededResult = @($postgresNeeded.ToArray())
         $postgresNeededLabelsResult = @($postgresNeededLabels.ToArray())
@@ -42571,6 +43198,7 @@ function Invoke-LibraryHealthCheck {
         $postgresAutoCreateResult = @($postgresAutoCreateLabels.ToArray())
         $postgresAwaitingFirstStartResult = @($postgresAwaitingFirstStart.ToArray())
         $postgresDatabaseProblemsResult = @($postgresDatabaseProblems.ToArray())
+        $postgresDatabaseNoStartFileResult = @($postgresDatabaseNoStartFile.ToArray())
     }
     Write-Log ("HealthCheck: inventory={0} total={1} valid={2} broken={3} empty={4} gpuFixNeeded={5} ffbBlasterNeeded={6} dgVoodoo2Needed={7} reShadeCount={8} bepInExCount={9}" -f `
         $postgresInventoryStatus, $profiles.Count, $valid.Count, $broken.Count, $empty.Count, $gpuFixNeeded.Count, $ffbBlasterNeeded.Count, $dgVoodoo2Needed.Count, $reShadeCount, $bepInExCount)
@@ -42607,6 +43235,7 @@ function Invoke-LibraryHealthCheck {
         PostgresCapabilityUnknown = @(if ($postgresInventoryComplete) { $postgresCapabilityUnknownLabels.ToArray() })
         PostgresGoldenTee2020 = @(if ($postgresInventoryComplete) { $postgresGoldenTee2020Lines.ToArray() })
         PostgresDatabaseProblems = $postgresDatabaseProblemsResult
+        PostgresDatabaseNoStartFile = $postgresDatabaseNoStartFileResult
         PostgresDatabaseCheck = $postgresDatabaseCheck
         PostgresDatabaseNotChecked = @($postgresDatabaseSkipped.ToArray())
         PostgresServiceExists = $postgresServiceExists
@@ -42651,7 +43280,7 @@ function New-TpmLibraryHealthRow {
     return [pscustomobject]@{ Area = $Area; Text = $Text; Color = $Color }
 }
 
-# The status rows of the default view. Text starts with OK, Needs attention, Not checked or Could not check. Only a problem
+# The status rows of the default view. Text starts with OK, Needs attention, Note, Not checked or Could not check. Only a problem
 # says how many games. An area that does not apply (PostgreSQL when no game uses a database) has no row.
 function Get-TpmLibraryHealthRows {
     param([Parameter(Mandatory)]$Result)
@@ -42689,6 +43318,9 @@ function Get-TpmLibraryHealthRows {
             $row = New-TpmLibraryHealthRow -Area $area.Area -Text 'Could not check' -Color 'Yellow'
         } elseif ($area.NeedsVendor -and [string]::IsNullOrWhiteSpace($vendor)) {
             $row = New-TpmLibraryHealthRow -Area $area.Area -Text 'Not checked - GPU not detected' -Color 'DarkGray'
+        } elseif ($area.Needed.Count -gt 0 -and $area.Area -eq 'Force feedback') {
+            # FFB Blaster only works with a paid membership, which cannot be checked here, and a game that uses the free plugin has it off on purpose. So this is a note, never a warning.
+            $row = New-TpmLibraryHealthRow -Area $area.Area -Text ('Note - FFB Blaster is off for {0}. Paid members: use menu 9' -f (Format-TpmGameCount -Count $area.Needed.Count)) -Color 'DarkGray'
         } elseif ($area.Needed.Count -gt 0) {
             $row = New-TpmLibraryHealthRow -Area $area.Area -Text ('Needs attention - {0}' -f (Format-TpmGameCount -Count $area.Needed.Count)) -Color 'Yellow'
         } elseif ($checkFailed -gt 0) {
@@ -42725,7 +43357,7 @@ function Get-TpmLibraryHealthRows {
         $cannotCheck = [int]$controlCoverageRow.Unknown + [int]$controlCoverageRow.Unsupported
         $coverageText = 'Note - {0} of {1} games have every required control the game lists set up (not tested in a game)' -f $controlCoverageRow.Complete, $controlCoverageRow.Total
         if ($notSet -gt 0) { $coverageText += '; {0} {1} some or all missing' -f (Format-TpmGameCount -Count $notSet), $(if ($notSet -eq 1) { 'has' } else { 'have' }) }
-        if ($cannotCheck -gt 0) { $coverageText += '; TPM cannot check {0}' -f (Format-TpmGameCount -Count $cannotCheck) }
+        if ($cannotCheck -gt 0) { $coverageText += '; TeknoParrot Manager cannot check {0}' -f (Format-TpmGameCount -Count $cannotCheck) }
         [void]$rows.Add((New-TpmLibraryHealthRow -Area 'Controls' -Text ($coverageText + '. Choose D for the list') -Color $(if ($notSet -gt 0) { 'Yellow' } else { 'DarkGray' })))
     }
     if ([bool](Get-TpmTransactionField -Object $Result -Name 'ControlsCheckFailed' -Default $false)) { [void]$rows.Add((New-TpmLibraryHealthRow -Area 'Controls' -Text 'Could not check' -Color 'Yellow')) }
@@ -42761,6 +43393,12 @@ function Get-TpmLibraryHealthPrerequisiteRow {
     return (New-TpmLibraryHealthRow -Area 'Game startup files' -Text 'OK' -Color 'Green')
 }
 
+# How many game database problems Postgres setup can act on. Setup leaves out a game whose database is missing and that has no starting database file, so such a game is not counted.
+function Get-TpmLibraryHealthSetupFixableCount {
+    param([Parameter(Mandatory)]$Result)
+    return [Math]::Max(0, @(Get-TpmTransactionField -Object $Result -Name 'PostgresDatabaseProblems' -Default @()).Count - @(Get-TpmTransactionField -Object $Result -Name 'PostgresDatabaseNoStartFile' -Default @()).Count)
+}
+
 # The PostgreSQL row, or $null when no game uses a database and nothing about PostgreSQL is wrong.
 function Get-TpmLibraryHealthPostgresRow {
     param([Parameter(Mandatory)]$Result)
@@ -42772,7 +43410,8 @@ function Get-TpmLibraryHealthPostgresRow {
     }
     if (@(Get-TpmTransactionField -Object $Result -Name 'PostgresDatabaseProblems' -Default @()).Count -gt 0) {
         $problemCount = @($Result.PostgresDatabaseProblems).Count
-        return (New-TpmLibraryHealthRow -Area 'PostgreSQL' -Text ('Problem - {0} {1} database that is not ready. Run Postgres setup (menu 12)' -f (Format-TpmGameCount -Count $problemCount), $(if ($problemCount -eq 1) { 'has a' } else { 'have a' })) -Color 'Yellow')
+        $problemNext = if ((Get-TpmLibraryHealthSetupFixableCount -Result $Result) -gt 0) { 'Run Postgres setup (menu 12)' } else { 'Postgres setup cannot make {0}. Choose D to see what to do' -f $(if ($problemCount -eq 1) { 'it' } else { 'them' }) }
+        return (New-TpmLibraryHealthRow -Area 'PostgreSQL' -Text ('Problem - {0} {1} database that is not ready. {2}' -f (Format-TpmGameCount -Count $problemCount), $(if ($problemCount -eq 1) { 'has a' } else { 'have a' }), $problemNext) -Color 'Yellow')
     }
     if (@(Get-TpmTransactionField -Object $Result -Name 'PostgresSharedDatabases' -Default @()).Count -gt 0) {
         return (New-TpmLibraryHealthRow -Area 'PostgreSQL' -Text 'Needs attention - some games use the same database. Run Postgres setup (menu 12)' -Color 'Yellow')
@@ -42883,7 +43522,7 @@ function Get-TpmLibraryHealthDetailBlocks {
     } elseif ($unavailable) {
         [void]$lines.Add('Status: Unavailable - the FFB field definitions could not be read. This is NOT a clean result.')
     } else {
-        [void]$lines.Add(('Profile support still needed: {0}' -f (Format-TpmNameList -Names @($Result.FfbBlasterNeeded) -Max 1000 -WhenEmpty 'none')))
+        [void]$lines.Add(('Games with FFB Blaster off: {0}' -f (Format-TpmNameList -Names @($Result.FfbBlasterNeeded) -Max 1000 -WhenEmpty 'none')))
     }
     [void]$lines.Add('Force feedback plugin was not checked because network access is needed.')
     [void]$blocks.Add(@{ Heading = 'Force feedback'; Lines = $lines.ToArray() })
@@ -42925,7 +43564,8 @@ function Get-TpmLibraryHealthDetailBlocks {
             elseif ($databaseCheck -eq 'Done' -and $databaseProblems.Count -eq 0) { [void]$lines.Add('Database check: the databases that could be checked are there, open with the game''s own settings and have tables.') }
             elseif ($databaseCheck -eq 'Done') {
                 foreach ($databaseProblem in $databaseProblems) { [void]$lines.Add(('Problem - {0}' -f $databaseProblem)) }
-                [void]$lines.Add('Postgres setup (menu 12) creates and checks these databases. This scan only looked and changed nothing.')
+                if ((Get-TpmLibraryHealthSetupFixableCount -Result $Result) -gt 0) { [void]$lines.Add('Postgres setup (menu 12) creates and checks these databases. This scan only looked and changed nothing.') }
+                if (@(Get-TpmTransactionField -Object $Result -Name 'PostgresDatabaseNoStartFile' -Default @()).Count -gt 0) { [void]$lines.Add('Postgres setup cannot make a database when no starting database file came with the game. Put the game''s pg_backup folder back, then run Postgres setup (menu 12).') }
             }
             elseif ($databaseCheck -eq 'SkippedNotInstalled') { [void]$lines.Add('Database check: skipped, because PostgreSQL is not installed. Run Postgres setup (menu 12).') }
             elseif ($databaseCheck -eq 'SkippedNotRunning') { [void]$lines.Add('Database check: skipped, because PostgreSQL is not running.') }
@@ -43088,7 +43728,7 @@ function Write-TpmLibraryHealthActionMenu {
     } else {
         $emptyCount = @($Result.Empty).Count
         if ($emptyCount -gt 0) {
-            Write-TpmText -Text ('{0} {1} no saved path yet. Use Register to choose one.' -f (Format-TpmGameCount -Count $emptyCount), $(if ($emptyCount -eq 1) { 'has' } else { 'have' })) -Color Yellow
+            Write-TpmText -Text ('{0} {1} no saved path yet. Use Register only to choose one.' -f (Format-TpmGameCount -Count $emptyCount), $(if ($emptyCount -eq 1) { 'has' } else { 'have' })) -Color Yellow
         } elseif (@(Get-TpmTransactionField -Object $Result -Name 'DriveUnavailable' -Default @()).Count -gt 0) {
             Write-TpmLibraryHealthDriveNotice -Result $Result -OfferChoices
         } else {
@@ -43102,8 +43742,13 @@ function Write-TpmLibraryHealthActionMenu {
         if ($databaseProblemNames.Count -gt 0 -and @($Result.PostgresNeeded).Count -eq 0) {
             Write-Host ''
             Write-TpmText -Text ('{0} {1} a database that is not ready: {2}.' -f (Format-TpmGameCount -Count $databaseProblemNames.Count), $(if ($databaseProblemNames.Count -eq 1) { 'has' } else { 'have' }), (Format-TpmNameList -Names $databaseProblemNames -Max 5)) -Color Yellow
-            Write-TpmText -Text 'Postgres setup (menu 12) creates and checks it.' -Color DarkGray
-            Write-TpmText -Text '[P] Set up PostgreSQL for these games' -Color White -HangingIndent 4
+            if ((Get-TpmLibraryHealthSetupFixableCount -Result $Result) -gt 0) {
+                Write-TpmText -Text 'Postgres setup (menu 12) creates and checks it.' -Color DarkGray
+                Write-TpmText -Text '[P] Set up PostgreSQL for these games' -Color White -HangingIndent 4
+            }
+            if (@(Get-TpmTransactionField -Object $Result -Name 'PostgresDatabaseNoStartFile' -Default @()).Count -gt 0) {
+                Write-TpmText -Text 'If no starting database file came with a game, put its pg_backup folder back, then run Postgres setup (menu 12).' -Color DarkGray
+            }
         }
         $postgresCount = @($Result.PostgresNeeded).Count
         if ($postgresCount -gt 0) {
@@ -43149,7 +43794,7 @@ function Show-LibraryHealthNextActions {
     # Games on a drive that is not connected can be pointed at a new folder with R or S (when no game needs a path first).
     $offerDriveRepair = ($Result.DiscoveryComplete -and -not $hasBroken -and $driveGames.Count -gt 0 -and @($Result.Empty).Count -eq 0)
     $allowedChoices = if ($Result.DiscoveryComplete) { @('6', '7', '8', '9', '10', 'D', 'B') } else { @('D', 'B') }
-    if ($Result.PostgresInventoryStatus -eq 'Complete' -and (@($Result.PostgresNeeded).Count -gt 0 -or @(Get-TpmTransactionField -Object $Result -Name 'PostgresDatabaseProblems' -Default @()).Count -gt 0)) { $allowedChoices += 'P' }
+    if ($Result.PostgresInventoryStatus -eq 'Complete' -and (@($Result.PostgresNeeded).Count -gt 0 -or (Get-TpmLibraryHealthSetupFixableCount -Result $Result) -gt 0)) { $allowedChoices += 'P' }
     if ($Result.DiscoveryComplete -and -not $hasBroken -and @(Get-TpmTransactionField -Object $Result -Name 'PrerequisiteMissing' -Default @()).Count -gt 0) { $allowedChoices += 'F' }
     if ($offerDriveRepair) { $allowedChoices += @('R', 'S') }
 
@@ -43422,7 +44067,7 @@ function Register-TpmDatSecondProfiles {
         [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$ExeFiles, [Parameter(Mandatory)][string]$InstallBase,
         [Parameter(Mandatory)][hashtable]$DatIndex, [Parameter(Mandatory)][string]$GameProfilesDir,
         [System.Collections.Generic.HashSet[string]]$ProfileSet = $null, [Parameter(Mandatory)][string]$UserProfilesDir,
-        [bool]$DryRun = $false, [Parameter(Mandatory)]$MutationRecords, $BackupState = $null
+        [bool]$DryRun = $false, [Parameter(Mandatory)]$MutationRecords, $BackupState = $null, [scriptblock]$ProfileGamePathBlank = $null
     )
     $folderNames = New-Object System.Collections.Generic.List[string]
     foreach ($exeFile in $ExeFiles) {
@@ -43466,7 +44111,9 @@ function Register-TpmDatSecondProfiles {
         $SeenCodes[$second] = $true
         $ClaimedBy[$second] = $folderName
         $userProfile = Join-Path $UserProfilesDir ($second + '.xml')
-        if (Test-Path -LiteralPath $userProfile) {
+        # A second profile whose GamePath is blank is not registered yet: its game file is filled in like the first profile's.
+        $fillBlank = ($null -ne $ProfileGamePathBlank -and (Test-Path -LiteralPath $userProfile) -and [bool](& $ProfileGamePathBlank $userProfile))
+        if ((Test-Path -LiteralPath $userProfile) -and -not $fillBlank) {
             if ($Already -notcontains $second) { [void]$Already.Add($second) }
             Backfill-SecondaryExecutablePath $userProfile $DryRun -RegistrationState $MutationRecords -BackupState $BackupState -UserProfilesDir $UserProfilesDir -Folder $folderName
             continue
@@ -43474,7 +44121,7 @@ function Register-TpmDatSecondProfiles {
         $writeAttempted = $false; $ledgerMapping = $null; $preWriteState = $null
         try {
             $ledgerMapping = Start-TpmRegistrationMapping -Folder $folderName -Code $second -Match 'dat-second-profile' -IntendedPath $gameFile -TemplatePath $templatePath -DryRun $DryRun
-            Set-TpmRegistrationGamePath -TemplatePath $templatePath -ExePath $gameFile -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $UserProfilesDir -MutationRecords $MutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$writeAttempted)
+            Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlank) { $userProfile } else { $templatePath }) -ExePath $gameFile -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $UserProfilesDir -MutationRecords $MutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$writeAttempted)
             Complete-TpmRegistrationMapping -MappingId $ledgerMapping -Outcome VERIFIED
             [void]$Registered.Add([pscustomobject]@{ Code = $second; GamePath = $gameFile; DatMatch = $true; SecondProfile = $true })
             Write-Log "Registered (dat/second profile) $second -> $gameFile"
@@ -43522,7 +44169,11 @@ function Test-TpmKnownTwinPair {
 function Get-TpmRepairFolderConflicts {
     param([object[]]$Reports = @())
     $groups = @{}
-    foreach ($report in @($Reports | Where-Object { $_.Status -eq 'candidate' -and [string]$_.NewPath })) {
+    foreach ($report in @($Reports | ForEach-Object {
+        # A candidate claims its new path; an ambiguous report claims the file another game already took.
+        $claimed = if ($_.Status -eq 'candidate') { [string]$_.NewPath } elseif ($_.Status -eq 'ambiguous' -and $_.PSObject.Properties['PickedPath']) { [string]$_.PickedPath } else { '' }
+        if ($claimed) { [pscustomobject]@{ Code = [string]$_.Code; NewPath = $claimed } }
+    })) {
         $folder = [string](Get-TpmGameFolderName -GamePath ([string]$report.NewPath))
         if (-not $folder) { $folder = [System.IO.Path]::GetDirectoryName([string]$report.NewPath) }
         $key = $folder.ToLowerInvariant()
@@ -43544,14 +44195,14 @@ function Get-TpmRepairFolderConflicts {
 # game file of its own, and the game list names only the older profile code. So once the player's game is registered under the older
 # profile, its TeknoChi twin gets the SAME game file. The table pairs each TeknoChi profile with its older code(s) by game name and
 # by the older profile's game file name. Where two older versions share one twin (export and Japan versions), only the version the
-# player's own game registered is used: when both are registered, or neither, nothing is written. A twin the player already has is
-# left untouched. Games with no older profile (Ghost Squad, MJ2, MJ3, MJ3 Evolution, Quest of D) are not in the table: no game file
-# is invented for them.
+# player's own game registered is used: when both are registered, or neither, nothing is written. An existing twin is only filled
+# in if it has no game file yet. Games with no older profile (Ghost Squad, MJ2, MJ3, MJ3 Evolution, Quest of D) are not in the table:
+# no game file is invented for them.
 function Register-TpmTeknoChiTwins {
     param(
         [Parameter(Mandatory)]$Registered, [Parameter(Mandatory)]$Already, [Parameter(Mandatory)][hashtable]$SeenCodes, [Parameter(Mandatory)][hashtable]$ClaimedBy,
         [Parameter(Mandatory)][string]$GameProfilesDir, [Parameter(Mandatory)][string]$UserProfilesDir,
-        [bool]$DryRun = $false, [Parameter(Mandatory)]$MutationRecords, $BackupState = $null
+        [bool]$DryRun = $false, [Parameter(Mandatory)]$MutationRecords, $BackupState = $null, [scriptblock]$ProfileGamePathBlank = $null
     )
     $twins = Get-TpmTeknoChiTwinTable
     foreach ($twin in $twins.Keys) {
@@ -43559,7 +44210,12 @@ function Register-TpmTeknoChiTwins {
         $templatePath = Join-Path $GameProfilesDir ($twin + '.xml')
         if (-not (Test-Path -LiteralPath $templatePath -PathType Leaf)) { continue }
         $userProfile = Join-Path $UserProfilesDir ($twin + '.xml')
-        if ((Test-Path -LiteralPath $userProfile) -or $SeenCodes.ContainsKey($twin)) { continue }
+        if ($SeenCodes.ContainsKey($twin)) { continue }
+        $fillBlank = $false
+        if (Test-Path -LiteralPath $userProfile) {
+            $fillBlank = $null -ne $ProfileGamePathBlank -and (Test-TpmNoReparsePath -Path $userProfile) -and [bool](& $ProfileGamePathBlank $userProfile)
+            if (-not $fillBlank) { continue }
+        }
         $found = New-Object System.Collections.Generic.List[object]
         foreach ($older in $twins[$twin]) {
             $path = ''
@@ -43585,7 +44241,7 @@ function Register-TpmTeknoChiTwins {
         $writeAttempted = $false; $ledgerMapping = $null; $preWriteState = $null
         try {
             $ledgerMapping = Start-TpmRegistrationMapping -Folder $folderName -Code $twin -Match 'teknochi-twin' -IntendedPath $gameFile -TemplatePath $templatePath -DryRun $DryRun
-            Set-TpmRegistrationGamePath -TemplatePath $templatePath -ExePath $gameFile -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $UserProfilesDir -MutationRecords $MutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$writeAttempted)
+            Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlank) { $userProfile } else { $templatePath }) -ExePath $gameFile -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $UserProfilesDir -MutationRecords $MutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$writeAttempted)
             Complete-TpmRegistrationMapping -MappingId $ledgerMapping -Outcome VERIFIED
             [void]$Registered.Add([pscustomobject]@{ Code = $twin; GamePath = $gameFile; DatMatch = $true; SecondProfile = $true })
             Write-Log "Registered (teknochi twin of $older) $twin -> $gameFile"
@@ -44000,7 +44656,7 @@ $EmulatorBiosRequirements = @{
         Preinstall       = @{ SourceZipPattern = '^\[NVRAM\] TeknoS11 preinstalled game files'; StateDir = 'TeknoS11\state'; CabinetDir = 'cabinet-1' }
     }
     # The other game types: no startup file is known for them. The row says which emulator folder they run from, so a missing
-    # folder is reported, and a type that is not in this table at all is reported as unknown. A type with no EmulatorFolders is
+    # folder is reported, and a type that is not in this table at all is checked by the folder its metadata platform names, or one named like the type (Get-TpmDefaultTypeRequirement). A type with no EmulatorFolders is
     # one whose folder is not known (new, no evidence yet): it is known but not checked. The emulator folder is looked for on
     # disk (tpcache.json is not used: it has no entry for 17 types and says "not installed" for all). Dolphin runs from
     # CrediarDolphin and TeknoMacaw runs from the TeknoParrot folder itself. A row with no EmulatorFolders is not checked.
@@ -44019,7 +44675,7 @@ $EmulatorBiosRequirements = @{
     'TeknoCobra'   = @{ EmulatorFolders = @('TeknoCobra') }
     'TeknoCoJag'   = @{ EmulatorFolders = @('TeknoCoJag') }
     'TeknoCPS'     = @{ EmulatorFolders = @('TeknoCPS') }
-    'TeknoDOS'     = @{ }    # new DOS and Virtuality games: no emulator folder has been seen; not checked until there is evidence
+    'TeknoDOS'     = @{ EmulatorFolders = @('TeknoDOS') }    # folder confirmed in TeknoParrot 1.0.0.2349
     'TeknoEagle'   = @{ EmulatorFolders = @('TeknoEagle') }
     'TeknoFL'      = @{ EmulatorFolders = @('TeknoFL') }
     'TeknoG3D'     = @{ EmulatorFolders = @('TeknoG3D') }
@@ -44040,7 +44696,7 @@ $EmulatorBiosRequirements = @{
     'TeknoParrot'  = @{ EmulatorFolders = @('TeknoParrot') }
     'TeknoPNet'    = @{ EmulatorFolders = @('TeknoPNet') }
     'TeknoPsikyo'  = @{ EmulatorFolders = @('TeknoPsikyo') }
-    'TeknoRender0' = @{ }
+    'TeknoRender0' = @{ EmulatorFolders = @('TeknoRender0') }    # folder confirmed in TeknoParrot 1.0.0.2349
     'TeknoS21'     = @{ EmulatorFolders = @('TeknoS21') }
     'TeknoS22'     = @{ EmulatorFolders = @('TeknoS22') }
     'TeknoS23'     = @{ EmulatorFolders = @('TeknoS23') }
@@ -44057,6 +44713,8 @@ $EmulatorBiosRequirements = @{
     'TeknoZeus'    = @{ EmulatorFolders = @('TeknoZeus') }
     # NewEmulator: a newer TeknoParrot module with its own folder. Game profiles for it but no folder means the player's TeknoParrot is out of date.
     'TeknoZR107'   = @{ EmulatorFolders = @('TeknoZR107'); NewEmulator = $true }
+    'TeknoDrMicro' = @{ EmulatorFolders = @('TeknoDrMicro'); NewEmulator = $true }
+    'TeknosArcade' = @{ EmulatorFolders = @('TeknoAppoooh'); NewEmulator = $true }    # TeknoParrot calls the type TeknosArcade and its folder TeknoAppoooh.
 }
 
 # The table above, or an empty table when a caller (a test) has not defined it. A row with SameAs is replaced by a copy of the row it names.
@@ -44064,11 +44722,43 @@ function Get-TpmPrerequisiteTable {
     $variable = Get-Variable -Name 'EmulatorBiosRequirements' -ErrorAction SilentlyContinue
     if ($null -eq $variable -or $null -eq $variable.Value) { return @{} }
     $table = $variable.Value
+    # Rows from the signed emulator types file (Invoke-TpmGameRulesTypesUpdate). A row that names startup files, firmware or saved data is never replaced by data; only plain rows (folder, NewEmulator, SameAs) are.
+    $overlay = Get-Variable -Name 'TpmGameRulesTypesOverlay' -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+    if ($overlay -is [hashtable] -and $overlay.Count -gt 0) {
+        $built = $table
+        $table = $table.Clone()
+        foreach ($type in @($overlay.Keys)) {
+            $old = if ($built.ContainsKey($type)) { $built[$type] } else { $null }
+            if ($old -is [System.Collections.IDictionary] -and @($old.Keys | Where-Object { $_ -cnotin @('EmulatorFolders', 'NewEmulator', 'SameAs') }).Count -gt 0) { continue }
+            if ($overlay[$type].ContainsKey('SameAs') -and -not $built.ContainsKey([string]$overlay[$type]['SameAs'])) { continue }
+            $table[$type] = $overlay[$type]
+        }
+    }
     $aliases = @($table.Keys | Where-Object { $table[$_] -is [System.Collections.IDictionary] -and $table[$_].Contains('SameAs') -and $table.ContainsKey([string]$table[$_]['SameAs']) })
     if ($aliases.Count -eq 0) { return $table }
     $table = $table.Clone()
     foreach ($type in $aliases) { $table[$type] = $table[[string]$table[$type]['SameAs']] }
     return $table
+}
+
+# One plain folder name: letters, digits, "_", "-" and "." only; starts with a letter or digit; does not end in a dot (Windows would drop it);
+# no "..", at most 64 characters, not a Windows device name. Used for the folder of a type that is not in the table and for the types file.
+function Test-TpmPlainFolderName {
+    param([AllowNull()][string]$Name)
+    if ([string]::IsNullOrEmpty($Name) -or $Name.Length -gt 64 -or $Name.Contains('..')) { return $false }
+    if ($Name -cnotmatch '^[A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9_-])?\z') { return $false }
+    return ($Name -inotmatch '^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\..*)?\z')
+}
+
+# The row used for a game type that is not in the table: it runs from the folder its metadata platform names, or from a folder named
+# like the type. NewEmulator makes a missing folder read "update TeknoParrot", exactly like the TeknoZR107 and TeknoDrMicro rows.
+# No startup file is known, so none is checked. Without a usable folder name the row has no EmulatorFolders (known, not checked).
+function Get-TpmDefaultTypeRequirement {
+    param([Parameter(Mandatory)][string]$EmulatorType, [string]$Platform = '')
+    $folders = @(@($Platform, $EmulatorType) | Where-Object { Test-TpmPlainFolderName $_ } | Select-Object -Unique)
+    $row = @{ NewEmulator = $true }
+    if ($folders.Count -gt 0) { $row['EmulatorFolders'] = $folders }
+    return $row
 }
 
 # The files one table entry needs: @{ Name; RelativeDir } for each.
@@ -45343,9 +46033,9 @@ function Invoke-TpmPrerequisiteReview {
                     } else {
                         Write-Host '  Your own file with the same name was kept, as you chose. Nothing was changed.' -ForegroundColor Green
                     }
-                    Write-Host '  The game may not start until that file is the right one. Run this step again and answer Y to replace it.' -ForegroundColor DarkCyan
+                    Write-Host '  The game may not start until that file is the right one. To use the right file, move your own file out of that folder, then run this step again and answer Y.' -ForegroundColor DarkCyan
                 } else {
-                    Write-Host ('  The files were not all copied. {0}' -f [string]$install.Summary) -ForegroundColor Yellow
+                    Write-Host ('  The files were not all copied.{0}' -f $(if ([string]$install.Outcome -in @('SUCCEEDED', 'NO_OP')) { '' } else { ' ' + [string]$install.Summary })) -ForegroundColor Yellow
                     Write-Host '  Next step: open View Log from the main menu to see what stopped it.' -ForegroundColor DarkCyan
                 }
                 foreach ($line in @(Get-TpmPrerequisiteReportLines -Warning $warning -Plan $outcome.Plan -SearchFolders $SearchFolders -Install $install)) {
@@ -45444,7 +46134,7 @@ function Test-TpmS11SavedFilesPresent {
 }
 
 # Read-only look at the registered profiles for the Library health check. One read per profile.
-#   Unknown          game types that are not in the table (one entry per type, with its games): flagged, never ignored
+#   (a type that is not in the table is checked by the folder its metadata platform names, or one named like the type)
 #   NotAvailable     games the profile marks DevOnly (development only): TeknoParrot has not released them yet. TeknoChi games are the exception: they ship in this release
 #   EmulatorMissing  games whose type is known but whose emulator folder is not in the TeknoParrot folder (looked for on disk)
 #   NeedsManualExe   games with no executable name, no setup file and no game path: the player must pick the game file
@@ -45452,9 +46142,10 @@ function Test-TpmS11SavedFilesPresent {
 function Get-TpmGameTypeReport {
     param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Profiles, [string]$TeknoParrotRoot = '')
     $table = Get-TpmPrerequisiteTable
-    $unknown = @{}
+    $rowOf = @{}
     $emulatorMissing = @{}
     $folderChecked = @{}
+    $folderNotChecked = @{}
     $notAvailable = New-Object System.Collections.Generic.List[string]
     $manualExe = New-Object System.Collections.Generic.List[string]
     $s11NoSaved = New-Object System.Collections.Generic.List[string]
@@ -45474,19 +46165,26 @@ function Get-TpmGameTypeReport {
             # The TeknoChi games are part of the release even though their profiles say development only, so they are never "not available yet".
             $devOnly = [bool]($devNode -and $devNode.InnerText.Trim() -ieq 'true' -and $type -ine 'TeknoChi')
             if ($table.Count -gt 0 -and $type) {
-                if (-not $table.ContainsKey($type)) {
-                    if (-not $unknown.ContainsKey($type)) { $unknown[$type] = New-Object System.Collections.Generic.List[string] }
-                    [void]$unknown[$type].Add($label)
-                    Write-Log ("GameTypes: {0} has the game type '{1}', which TeknoParrot Manager does not know." -f $code, $type)
-                } elseif ($devOnly) {
+                if (-not $rowOf.ContainsKey($type)) {
+                    if ($table.ContainsKey($type)) { $rowOf[$type] = $table[$type] }
+                    else {
+                        $platform = if ($TeknoParrotRoot) { [string](Get-TpmTeknoParrotMetadataFacts -TpRoot $TeknoParrotRoot -ProfileCode $code).Platform } else { '' }
+                        $rowOf[$type] = Get-TpmDefaultTypeRequirement -EmulatorType $type -Platform $platform
+                        Write-Log ("GameTypes: the game type '{0}' (for example {1}) is not in the table; checking the TeknoParrot folder named by its platform '{2}' instead." -f $type, $code, $platform)
+                    }
+                }
+                $requirement = $rowOf[$type]
+                if ($devOnly) {
                     [void]$notAvailable.Add($label)
                     Write-Log ("GameTypes: {0} ({1}) is marked development only, so it is not available yet." -f $code, $type)
-                } elseif ($TeknoParrotRoot -and ($table[$type].Contains('EmulatorFolders') -or $type -ieq 'Pcsx2x6')) {
-                    if (-not $folderChecked.ContainsKey($type)) { $folderChecked[$type] = [bool](Resolve-TpmPrerequisiteEmulatorDir -EmulatorType $type -Requirement $table[$type] -TeknoParrotRoot $TeknoParrotRoot) }
+                } elseif ($TeknoParrotRoot -and ($requirement.Contains('EmulatorFolders') -or $type -ieq 'Pcsx2x6')) {
+                    if (-not $folderChecked.ContainsKey($type)) { $folderChecked[$type] = [bool](Resolve-TpmPrerequisiteEmulatorDir -EmulatorType $type -Requirement $requirement -TeknoParrotRoot $TeknoParrotRoot) }
                     if (-not $folderChecked[$type]) {
                         if (-not $emulatorMissing.ContainsKey($type)) { $emulatorMissing[$type] = New-Object System.Collections.Generic.List[string] }
                         [void]$emulatorMissing[$type].Add($label)
                     }
+                } else {
+                    $folderNotChecked[$type] = $true
                 }
             }
             if ($devOnly) { continue }
@@ -45509,10 +46207,12 @@ function Get-TpmGameTypeReport {
     }
     return [pscustomobject]@{
         Checked         = ($table.Count -gt 0)
+        TeknoParrotFolderSet = [bool]$TeknoParrotRoot
+        EmulatorTypesChecked = @($folderChecked.Keys | Sort-Object)
+        EmulatorTypesNotChecked = @($folderNotChecked.Keys | Sort-Object)
         Failed          = $failed
-        Unknown         = @($unknown.Keys | Sort-Object | ForEach-Object { [pscustomobject]@{ Type = [string]$_; Games = @($unknown[$_].ToArray()) } })
         NotAvailable    = @($notAvailable.ToArray())
-        EmulatorMissing = @($emulatorMissing.Keys | Sort-Object | ForEach-Object { [pscustomobject]@{ Type = [string]$_; NeedsUpdate = [bool]$table[$_]['NewEmulator']; Games = @($emulatorMissing[$_].ToArray()) } })
+        EmulatorMissing = @($emulatorMissing.Keys | Sort-Object | ForEach-Object { [pscustomobject]@{ Type = [string]$_; NeedsUpdate = [bool]$rowOf[$_]['NewEmulator']; Games = @($emulatorMissing[$_].ToArray()) } })
         NeedsManualExe  = @($manualExe.ToArray())
         S11Games        = $s11Games
         S11NoSavedFiles = @($s11NoSaved.ToArray())
@@ -45525,12 +46225,10 @@ function Get-TpmGameTypeRows {
     $rows = New-Object System.Collections.Generic.List[object]
     if (-not [bool]$Report.Checked) { return @() }
     if ([int]$Report.Failed -gt 0) { return @(New-TpmLibraryHealthRow -Area 'Game types' -Text 'Could not check' -Color 'Yellow') }
-    $unknownCount = @($Report.Unknown | ForEach-Object { @($_.Games) }).Count
     $missingCount = @($Report.EmulatorMissing | Where-Object { -not $_.NeedsUpdate } | ForEach-Object { @($_.Games) }).Count
     $updateCount = @($Report.EmulatorMissing | Where-Object { $_.NeedsUpdate } | ForEach-Object { @($_.Games) }).Count
     $notAvailableCount = @($Report.NotAvailable).Count
     $parts = New-Object System.Collections.Generic.List[string]
-    if ($unknownCount -gt 0) { [void]$parts.Add(('{0} {1} a game type that TeknoParrot Manager does not know' -f (Format-TpmGameCount -Count $unknownCount), $(if ($unknownCount -eq 1) { 'has' } else { 'have' }))) }
     if ($notAvailableCount -gt 0) { [void]$parts.Add(('{0} {1} not available yet' -f (Format-TpmGameCount -Count $notAvailableCount), $(if ($notAvailableCount -eq 1) { 'is' } else { 'are' }))) }
     if ($updateCount -gt 0) { [void]$parts.Add(('TeknoParrot needs an update for {0}: update TeknoParrot, then run the health check again' -f (Format-TpmGameCount -Count $updateCount))) }
     if ($missingCount -gt 0) { [void]$parts.Add(('the emulator for {0} is not in your TeknoParrot folder' -f (Format-TpmGameCount -Count $missingCount))) }
@@ -45558,10 +46256,6 @@ function Get-TpmGameTypeDetailBlocks {
     if ([int]$Report.Failed -gt 0) {
         [void]$lines.Add(('Status: {0} game profile(s) could not be read, so this check is not complete. The log says why.' -f $Report.Failed))
     }
-    foreach ($entry in @($Report.Unknown)) {
-        [void]$lines.Add(('Unknown game type {0}: {1}' -f $entry.Type, (Format-TpmNameList -Names @($entry.Games) -Max 1000)))
-    }
-    if (@($Report.Unknown).Count -gt 0) { [void]$lines.Add('TeknoParrot Manager does not know these types yet, so it cannot check their files. The games may still run.') }
     if (@($Report.NotAvailable).Count -gt 0) {
         [void]$lines.Add(('Not available yet: {0}' -f (Format-TpmNameList -Names @($Report.NotAvailable) -Max 1000)))
         [void]$lines.Add('TeknoParrot lists these as development only, so they cannot be played yet.')
@@ -45578,7 +46272,17 @@ function Get-TpmGameTypeDetailBlocks {
         [void]$lines.Add(('TeknoS11 arcade games with no saved setup files: {0}' -f (Format-TpmNameList -Names @($Report.S11NoSavedFiles) -Max 1000)))
         [void]$lines.Add('The saved-files set holds files for about two thirds of these games. A game it has no files for starts without them.')
     }
-    if ($lines.Count -eq 0) { [void]$lines.Add('Every registered game has a known game type, and its emulator is in your TeknoParrot folder.') }
+    if ($lines.Count -eq 0) { [void]$lines.Add('Every registered game has a known game type.') }
+    # Which game types had their emulator folder looked for, and which did not, and why. These two lines are shown whatever else the block says.
+    $checkedTypes = @(Get-TpmTransactionField -Object $Report -Name 'EmulatorTypesChecked' -Default @())
+    $notCheckedTypes = @(Get-TpmTransactionField -Object $Report -Name 'EmulatorTypesNotChecked' -Default @())
+    if ($checkedTypes.Count -gt 0) {
+        [void]$lines.Add(('Emulator folder checked for game types: {0}.{1}' -f (Join-TpmPostgresSetupNames -Names $checkedTypes), $(if (@($Report.EmulatorMissing).Count -eq 0 -and [int]$Report.Failed -eq 0) { ' No emulator folder is missing.' } else { '' })))
+    }
+    if ($notCheckedTypes.Count -gt 0) {
+        $notCheckedWhy = if ([bool](Get-TpmTransactionField -Object $Report -Name 'TeknoParrotFolderSet' -Default $true)) { 'TeknoParrot Manager knows no emulator folder for {0}.' -f $(if ($notCheckedTypes.Count -eq 1) { 'it' } else { 'them' }) } else { 'No TeknoParrot folder is set.' }
+        [void]$lines.Add(('Emulator folder not checked for game types: {0}. {1}' -f (Join-TpmPostgresSetupNames -Names $notCheckedTypes), $notCheckedWhy))
+    }
     return @(@{ Heading = 'Game types'; Lines = $lines.ToArray() })
 }
 
@@ -45845,7 +46549,11 @@ function Invoke-TpmS11PreinstallOffer {
             Write-Log 'System 11 saved files: offer declined.'
             return $null
         }
-    } elseif ($null -eq $plan) {
+    } else {
+        if ($null -ne $plan) {
+            Write-Log ('System 11 saved files: the set in the collection could not be used: {0}' -f $plan.Error)
+            Write-Host '  The saved-files set in your collection could not be used.' -ForegroundColor Yellow
+        }
         $chosen = ''
         if ((Read-TpmYesNo -Prompt '  Do you have the saved-files set? (Y/N, default N)' -Default 'N') -ne 'Y') {
             Write-Host "  Skipped. Nothing was changed." -ForegroundColor DarkGray
@@ -46326,9 +47034,11 @@ function Get-CompatibilityWarnings {
         }
     }
     $readyKinds = @($startupFileStates.Keys | Where-Object { $startupFileStates[$_] -gt 0 })
-    $startupFilesLine = if ($readyKinds.Count -eq 1 -and $readyKinds[0] -eq 'Chihiro') {
+    # "All there" is true only when no kind of startup file is missing, also in the line that names only Chihiro (issue #616).
+    $noKindMissing = @($startupFileStates.Keys | Where-Object { $startupFileStates[$_] -lt 0 }).Count -eq 0
+    $startupFilesLine = if ($readyKinds.Count -eq 1 -and $readyKinds[0] -eq 'Chihiro' -and $noKindMissing) {
         'Startup files for your Sega Chihiro games: all there.'
-    } elseif ($readyKinds.Count -gt 0) {
+    } elseif ($readyKinds.Count -gt 0 -and $noKindMissing) {
         $readyGameCount = 0
         foreach ($kind in $readyKinds) { $readyGameCount += $startupFileStates[$kind] }
         'Startup files for your games that need them: all there ({0} ready).' -f $readyGameCount
@@ -46596,16 +47306,16 @@ function New-TpmBaseline {
 function Test-TpmBaseline {
     param($Baseline)
     $problems = New-Object System.Collections.Generic.List[string]
-    if ($null -eq $Baseline -or [string]$Baseline.Schema -ne 'TpmControllerBaseline/v1') { return @('The layout file is not one TPM wrote.') }
-    if (-not (Get-TpmBaselinePresets).Contains([string]$Baseline.Preset)) { [void]$problems.Add('The layout names a starting layout TPM does not know.') }
+    if ($null -eq $Baseline -or [string]$Baseline.Schema -ne 'TpmControllerBaseline/v1') { return @('The layout file is not one TeknoParrot Manager wrote.') }
+    if (-not (Get-TpmBaselinePresets).Contains([string]$Baseline.Preset)) { [void]$problems.Add('The layout names a starting layout TeknoParrot Manager does not know.') }
     $buttons = Get-TpmPadButtons
     $slots = Get-TpmBaselineSlots
     $used = @{}
     foreach ($key in @($Baseline.Slots.Keys)) {
         $value = [string]$Baseline.Slots[$key]
-        if (-not $slots.Contains($key)) { [void]$problems.Add("The layout has a control TPM does not know: $key."); continue }
+        if (-not $slots.Contains($key)) { [void]$problems.Add("The layout has a control TeknoParrot Manager does not know: $key."); continue }
         if ($value -eq '') { continue }
-        if (-not $buttons.Contains($value)) { [void]$problems.Add("The layout uses a pad button TPM does not know: $value."); continue }
+        if (-not $buttons.Contains($value)) { [void]$problems.Add("The layout uses a pad button TeknoParrot Manager does not know: $value."); continue }
         if ($used.ContainsKey($value)) { [void]$problems.Add(('{0} is used for both {1} and {2}.' -f (Get-TpmPadDisplayName -Preset ([string]$Baseline.Preset) -PadName $value), $used[$value], $slots[$key])) } else { $used[$value] = $slots[$key] }
     }
     return @($problems)
@@ -46662,7 +47372,7 @@ function Get-TpmBaselineSummaryLines {
     param([Parameter(Mandatory)]$Baseline, $Cabinet = $null)
     $title = (Get-TpmBaselinePresets)[[string]$Baseline.Preset].Title
     if ([string]$Baseline.Preset -eq 'LearnedArcade') {
-        $learnedLines = @('Your controller layout: ' + $title, 'TPM can remember keyboard keys and trackball moves here. This screen does not change your game controls or switch them to XInput.')
+        $learnedLines = @('Your controller layout: ' + $title, 'TeknoParrot Manager can remember keyboard keys and trackball moves here. This screen does not change your game controls or switch them to XInput.')
         if ($null -ne $Cabinet) { $learnedLines += @(Get-TpmLearnedControlLines -Cabinet $Cabinet) }
         return $learnedLines
     }
@@ -46672,30 +47382,30 @@ function Get-TpmBaselineSummaryLines {
     foreach ($row in $layout) { [void]$lines.Add(('{0}  ->  {1}' -f $row.Slot, $row.Label)) }
     $empty = @((Get-TpmBaselineSlots).Keys | Where-Object { $Baseline.Slots.Contains($_) -and [string]::IsNullOrEmpty([string]$Baseline.Slots[$_]) } | ForEach-Object { (Get-TpmBaselineSlots)[$_] })
     if ($empty.Count -gt 0) { [void]$lines.Add('Left empty on purpose: ' + ($empty -join ', ') + '. A stick click should not open a test menu.') }
-    if ([string]$Baseline.Slots['P1Button7'] -eq 'L3') { [void]$lines.Add('Button 7 and Button 8 use the left and right stick clicks (L3 and R3). In a game that has Button 7 or 8, TPM leaves its Volume Up and Volume Down for you to set.') }
-    else { [void]$lines.Add('Volume up and down use the left and right stick clicks, unless a game already uses them.') }
+    if ([string]$Baseline.Slots['P1Button7'] -eq 'L3') { [void]$lines.Add('Button 7 and Button 8 use the left and right stick clicks (L3 and R3). In a game that has Button 7 or 8, TeknoParrot Manager leaves its Volume Up and Volume Down for you to set.') }
+    else { [void]$lines.Add('Volume up and down use the left and right stick clicks when the game lists them as its own buttons. Emulator volume keys stay as they are.') }
     return @($lines)
 }
 
 # Where the layout comes from, in plain words. Shown behind Details and written to the log.
 function Get-TpmBaselineLayoutSource {
-    return 'TPM''s built-in layouts (Xbox, PlayStation, Nintendo, arcade stick) with any change you made. Buttons use the standard Xbox button codes. Coin on Back, Start on Start, and the six action buttons follow the common arcade-to-gamepad layout used by public emulator guides. The 8-button arcade stick adds Button 7 and Button 8 on the left and right stick clicks. No data was copied from another program.'
+    return 'TeknoParrot Manager''s built-in layouts (Xbox, PlayStation, Nintendo, arcade stick) with any change you made. Buttons use the standard Xbox button codes. Coin on Back, Start on Start, and the six action buttons follow the common arcade-to-gamepad layout used by public emulator guides. The 8-button arcade stick adds Button 7 and Button 8 on the left and right stick clicks. No data was copied from another program.'
 }
 
 # Plain words for each reason a game is left alone.
 function Get-TpmBaselineReasonText {
     param([string]$ReasonCode)
     switch ($ReasonCode) {
-        'NoTemplate'   { return 'TPM could not find TeknoParrot''s own file for this game, so it cannot tell which controls the game needs.' }
+        'NoTemplate'   { return 'TeknoParrot Manager could not find TeknoParrot''s own file for this game, so it cannot tell which controls the game needs.' }
         'Stale'        { return 'This game''s saved settings are for a different version of the game file than TeknoParrot has now. Open the game once in TeknoParrotUI, then try again.' }
-        'InputApi'     { return 'This game''s saved input type is not one TeknoParrot lists for it, so TPM cannot check it. Open the game once in TeknoParrotUI and pick an input type, then try again.' }
+        'InputApi'     { return 'This game''s saved input type is not one TeknoParrot lists for it, so TeknoParrot Manager cannot check it. Open the game once in TeknoParrotUI and pick an input type, then try again.' }
         'FieldMissing' { return 'A control the game needs is missing from its saved settings. Open the game once in TeknoParrotUI, then try again.' }
         'Changed'      { return 'The game''s files changed after the preview, so nothing was saved. Run it again.' }
-        'NoXbox'       { return 'TeknoParrot does not offer a controller (XInput) input type for this game, so TPM cannot set its controls. Set them in TeknoParrotUI if the game allows it.' }
+        'NoXbox'       { return 'TeknoParrot does not offer a controller (XInput) input type for this game, so TeknoParrot Manager cannot set its controls. Set them in TeknoParrotUI if the game allows it.' }
         'Unreadable'   { return 'The settings file for this game could not be read.' }
-        'NoControls'   { return 'TPM does not recognize the names this game uses for its player 1 controls, so it cannot tell which controls the game needs. Set its controls in TeknoParrotUI.' }
-        'NoControlList' { return 'TeknoParrot''s own file for this game lists no controller settings, so TPM cannot set its controls. Set them in TeknoParrotUI if the game offers any.' }
-        'OwnUnreadable' { return 'TPM could not read the list of controls you set by hand, so it left this game alone.' }
+        'NoControls'   { return 'TeknoParrot Manager does not recognize the names this game uses for its player 1 controls, so it cannot tell which controls the game needs. Set its controls in TeknoParrotUI.' }
+        'NoControlList' { return 'TeknoParrot''s own file for this game lists no controller settings, so TeknoParrot Manager cannot set its controls. Set them in TeknoParrotUI if the game offers any.' }
+        'OwnUnreadable' { return 'TeknoParrot Manager could not read the list of controls you set by hand, so it left this game alone.' }
         default        { return '' }
     }
 }
@@ -46716,8 +47426,16 @@ function ConvertTo-TpmRawKeyboardKey {
         '^(?:Numpad\s*)([0-9])$' { return ('NumPad' + $Matches[1]) }
         '^(Up|Down|Left|Right)(?: ?arrow)?$' { return [Globalization.CultureInfo]::InvariantCulture.TextInfo.ToTitleCase($Matches[1].ToLowerInvariant()) }
         default {
-            foreach ($name in @('Space','Tab','Enter','Escape','Back','Delete','Insert','Home','End','PageUp','PageDown','LeftCtrl','RightCtrl','LeftAlt','RightAlt','LeftShift','RightShift')) {
-                if ($Key -eq $name -or ($Key -replace ' ', '') -eq $name) { return $name }
+            switch ($Key -replace ' ', '') {
+                { $_ -in @('LeftCtrl', 'LControlKey') } { return 'LControlKey' }
+                { $_ -in @('RightCtrl', 'RControlKey') } { return 'RControlKey' }
+                { $_ -in @('LeftAlt', 'LMenu') } { return 'LMenu' }
+                { $_ -in @('RightAlt', 'RMenu') } { return 'RMenu' }
+                { $_ -in @('LeftShift', 'LShiftKey') } { return 'LShiftKey' }
+                { $_ -in @('RightShift', 'RShiftKey') } { return 'RShiftKey' }
+            }
+            foreach ($name in @('Space','Tab','Enter','Escape','Back','Delete','Insert','Home','End','PageUp','PageDown')) {
+                if (($Key -replace ' ', '') -eq $name) { return $name }
             }
             if ($Key -eq 'Backspace') { return 'Back' }
         }
@@ -46740,37 +47458,43 @@ function Get-TpmLearnedGameLines {
     $paths = @($doc.SelectNodes("/GameProfile/JoystickButtons/JoystickButtons/$keyboard/DevicePath") | ForEach-Object { $_.InnerText } | Select-Object -Unique)
     $apiField = 'ConfigValues/FieldInformation[CategoryName="General" and FieldName="Input API"]'
     $reason = if ($Policy -eq 'Keep') { 'You chose to keep your game settings.' }
+        elseif ($api -cin @('DirectInput', 'XInput', 'MergedInput') -and $Template.Doc.GameProfile.SelectSingleNode("$apiField/FieldOptions/string[.='RawInput']")) { "This game uses $api, so TeknoParrot Manager cannot add your learned keys. To use them, set Input API to RawInput in TeknoParrotUI, then run Controls 1 again." }
         elseif ($api -cne 'RawInput' -or $doc.GameProfile.SelectNodes('ConfigValues/FieldInformation[FieldName="Input API"]').Count -ne 1 -or
             $doc.GameProfile.SelectNodes("$apiField/FieldValue").Count -ne 1 -or
-            -not $Template.Doc.GameProfile.SelectSingleNode("$apiField/FieldOptions/string[.='RawInput']")) { 'This game does not use a confirmed RawInput setting.' }
+            -not $Template.Doc.GameProfile.SelectSingleNode("$apiField/FieldOptions/string[.='RawInput']")) { 'This game does not use a confirmed RawInput setting. Open its control settings in TeknoParrotUI and set the controls there.' }
         elseif (Get-TpmOwnControl -Own $Own -Game $Plan.Code -Control 'InputType') { 'You chose to keep this game on its own controls.' }
-        elseif ($paths.Count -ne 1 -or [string]::IsNullOrWhiteSpace($paths[0])) { 'TPM could not tell which keyboard this game uses. Set a keyboard key in TeknoParrotUI, then try again.' }
+        elseif ($paths.Count -ne 1 -or [string]::IsNullOrWhiteSpace($paths[0])) { 'TeknoParrot Manager could not tell which keyboard this game uses. Set a keyboard key in TeknoParrotUI, then try again.' }
     $Plan.Reason = [string]$reason
     $lines = New-Object 'System.Collections.Generic.List[string]'
+    # The cabinet has one Service button, so its key goes to every Service control of the game (Service1, Service2, ...) that is a service button.
+    $sourceOf = { param([string]$Id) if ($Id -cmatch '^Service\d*\|None$') { 'Service1|None' } else { $Id } }
     foreach ($control in $defined) {
         $id = Get-ButtonKey $control
         $label = Get-TpmNodeText -Node $control -Name 'ButtonName'
         if (-not $label) { $label = if ($id) { $id } else { 'Unnamed control' } }
         $slots = @($nodes | Where-Object { $id -and (Get-ButtonKey $_) -ceq $id })
         if ($slots.Count -ne 1 -or @($defined | Where-Object { (Get-ButtonKey $_) -ceq $id }).Count -ne 1) {
-            $lines.Add("${label}: kept. TPM could not match one control.")
+            $lines.Add("${label}: kept. TeknoParrot Manager could not match one control.")
             continue
         }
         $node = $slots[0]
         $old = $node.SelectSingleNode("$keyboard/KeyboardKey")
-        $key = if ($id -cin $Keys.Keys) { ConvertTo-TpmRawKeyboardKey $Keys[$id] }
+        $source = & $sourceOf $id
+        $key = if ($source -cin $Keys.Keys) { ConvertTo-TpmRawKeyboardKey $Keys[$source] }
         $mapping = $id -replace '\|None$', ''
         $why = if ($reason) { $reason }
             elseif ($id -cnotlike '*|None') { 'This control is an analog axis.' }
+            elseif ($source -cne $id -and $label -notmatch 'service') { 'This is not a Service button, so the Service key was not used.' }
             elseif (-not $key) { 'No supported learned key.' }
             elseif ($node.SelectNodes('ButtonName').Count -ne 1 -or $node.SelectNodes('InputMapping').Count -ne 1 -or
                 $node.SelectNodes('AnalogType').Count -gt 1 -or $node.SelectNodes('BindNameRi').Count -gt 1 -or $node.SelectSingleNode('BindNameRi[* or @*]') -or
-                $node.SelectSingleNode('HideWithRawInput[.="true"]') -or $control.SelectSingleNode('HideWithRawInput[.="true"]')) { 'TPM does not recognize this control.' }
+                $node.SelectSingleNode('HideWithRawInput[.="true"]') -or $control.SelectSingleNode('HideWithRawInput[.="true"]')) { 'TeknoParrot Manager does not recognize this control.' }
             elseif ($mapping -cmatch 'Button(Up|Down|Left|Right)$' -and -not (Test-TpmDirectionName $label)) { 'This is not a plain joystick direction.' }
             elseif (Get-TpmOwnControl -Own $Own -Game $Plan.Code -Control $mapping) { 'You set this control by hand.' }
         $action = if (-not $why) {
             if (-not $node.SelectSingleNode('*[not(self::ButtonName or self::InputMapping or self::AnalogType or self::HideWithDirectInput or self::HideWithXInput or self::HideWithRawInput or ((self::BindName or self::BindNameXi or self::BindNameRi) and normalize-space()=""))]')) { 'Add' }
-            elseif ($Policy -eq 'Replace' -and $old -and (ConvertTo-TpmRawKeyboardKey $old.InnerText) -ceq $old.InnerText -and $old.InnerText -cne $key -and
+            elseif ($Policy -eq 'Replace' -and $old -and $old.InnerText -cne $key -and
+                ((ConvertTo-TpmRawKeyboardKey $old.InnerText) -ceq $old.InnerText -or $old.InnerText -cmatch '^(?:Left|Right)(?:Ctrl|Alt|Shift)\z') -and
                 $node.SelectNodes('RawInputButton').Count -eq 1 -and
                 $node.SelectSingleNode('BindNameRi') -and $node.SelectSingleNode('BindNameRi').InnerText -ceq (' ' + $old.InnerText)) { 'Replace' }
         }
@@ -46780,11 +47504,11 @@ function Get-TpmLearnedGameLines {
         } elseif ($active -and $node.SelectSingleNode($active)) {
             $lines.Add("${label}: keep current setting.")
         } else {
-            if (-not $why) { $why = 'TPM cannot safely change this control.' }
+            if (-not $why) { $why = 'TeknoParrot Manager cannot safely change this control.' }
             $lines.Add("${label}: not set. $why")
         }
     }
-    $ids = @($defined | ForEach-Object { Get-ButtonKey $_ })
+    $ids = @($defined | ForEach-Object { & $sourceOf (Get-ButtonKey $_) })
     foreach ($id in $Keys.Keys | Sort-Object) {
         if ($id -cnotin $ids) { $lines.Add(('{0}: not in this game.' -f ($id -replace '\|None$', ''))) }
     }
@@ -46804,18 +47528,13 @@ function Get-TpmBaselineGamePlan {
     }
     $refuse = { param($Status, $ReasonCode) $plan.Status = $Status; $plan.ReasonCode = $ReasonCode; $plan.Reason = Get-TpmBaselineReasonText $ReasonCode; return $plan }
     $userSha = ''
-    if ($null -ne $LearnedKeys) {
-        try {
-            if (-not (Test-TpmNoReparsePath -Path $ProfilePath)) { return $plan }
-            $userSha = (Get-FileHash -LiteralPath $ProfilePath -Algorithm SHA256 -ErrorAction Stop).Hash
-        } catch { return $plan }
-    }
-    try { $doc = Read-Xml $ProfilePath; if ($null -eq $doc.GameProfile) { return $plan } } catch { return $plan }
-    if ($null -ne $LearnedKeys) {
-        try {
-            if ((Get-FileHash -LiteralPath $ProfilePath -ErrorAction Stop).Hash -ne $userSha) { return (& $refuse 'Refused' 'Changed') }
-        } catch { return $plan }
-    }
+    try {
+        if (-not (Test-TpmNoReparsePath -Path $ProfilePath)) { return $plan }
+        $userSha = (Get-FileHash -LiteralPath $ProfilePath -Algorithm SHA256 -ErrorAction Stop).Hash
+        $doc = Read-Xml $ProfilePath
+        if ($doc.DocumentElement.Name -cne 'GameProfile' -or $doc.DocumentElement.NamespaceURI) { return $plan }
+        if ((Get-FileHash -LiteralPath $ProfilePath -Algorithm SHA256 -ErrorAction Stop).Hash -ne $userSha) { return (& $refuse 'Refused' 'Changed') }
+    } catch { return $plan }
     $plan.Doc = $doc
     $plan.Title = Get-TpmGameTitle -Code $code
     $template = Read-TpmGameTemplate -Code $code -GameProfilesDir $GameProfilesDir
@@ -46869,7 +47588,10 @@ function Get-TpmBaselineGamePlan {
         $isButton = $xi.SelectSingleNode('IsButton'); $buttonCode = $xi.SelectSingleNode('ButtonCode')
         $xiIndex = $xi.SelectSingleNode('XInputIndex')
         $onPadOne = ($null -eq $xiIndex -or [string]::IsNullOrWhiteSpace($xiIndex.InnerText) -or $xiIndex.InnerText.Trim() -eq '0')
-        if ($onPadOne -and $null -ne $isButton -and $null -ne $buttonCode -and $isButton.InnerText.Trim() -ieq 'true') { $used[$buttonCode.InnerText.Trim()] = $true }
+        if ($onPadOne -and $null -ne $isButton -and $null -ne $buttonCode -and $isButton.InnerText.Trim() -in @('true', '1')) {
+            $codeValue = $buttonCode.InnerText.Trim() -as [int]
+            if ($null -ne $codeValue) { $used[[string]($codeValue -band 0xffff)] = $true }
+        }
     }
     $controls = @{}
     foreach ($control in @($resolved.Contract.SemanticControls)) { $controls[[string]$control.ControlId] = $control }
@@ -46925,7 +47647,6 @@ function Get-TpmBaselineGamePlan {
     if ($problem) { return (& $refuse 'Refused' $problem) }
     $plan.Status = if ($plan.AddCount -eq 0 -and -not $plan.NeedsApiChange) { 'NoChange' } else { 'Ready' }
     $plan.ReasonCode = ''; $plan.Reason = ''
-    $userSha = (Get-FileHash -LiteralPath $ProfilePath -Algorithm SHA256).Hash
     $plan.Signature = '{0}|{1}|{2}|{3}' -f $userSha, $template.Sha256, (@($rows | Where-Object Action -eq 'Add' | ForEach-Object { '{0}={1}' -f $_.Mapping, $_.Code }) -join ','), $plan.NeedsApiChange
     return $plan
 }
@@ -46940,20 +47661,22 @@ function Get-TpmBaselinePlanLines {
     $skipped = @($Plan.Rows | Where-Object Action -eq 'Skipped' | ForEach-Object { $_.Meaning })
     if ($skipped.Count -gt 0) { [void]$lines.Add('Not set, because its pad button is already used by another control in this game: ' + ($skipped -join ', ') + '.') }
     $ambiguous = @($Plan.Rows | Where-Object Action -eq 'Ambiguous' | ForEach-Object { $_.Meaning })
-    if ($ambiguous.Count -gt 0) { [void]$lines.Add('Not set, because the game does not call them a plain direction (TPM does not guess): ' + ($ambiguous -join ', ') + '.') }
+    if ($ambiguous.Count -gt 0) { [void]$lines.Add('Not set, because the game does not call them a plain direction (TeknoParrot Manager does not guess): ' + ($ambiguous -join ', ') + '.') }
     if ($Plan.NeedsApiChange) { [void]$lines.Add('The game''s input type is switched to XInput. It may stop using an arcade encoder.') }
-    if (@($Plan.StillNeeds).Count -gt 0) { [void]$lines.Add('Still needs you in TeknoParrotUI (TPM does not guess these): ' + (@($Plan.StillNeeds) -join ', ') + '.') }
+    if (@($Plan.StillNeeds).Count -gt 0) { [void]$lines.Add('Still needs you in TeknoParrotUI (TeknoParrot Manager does not guess these): ' + (@($Plan.StillNeeds) -join ', ') + '.') }
     return @($lines)
 }
 
-# Adds one Xbox binding to a button node, in the order TeknoParrot writes its children.
+# Adds one Xbox binding to a button node, in the order TeknoParrot writes its children. XInputIndex is the controller number (0 = first pad, 1 = second).
 function Add-TpmXInputBinding {
-    param([Parameter(Mandatory)]$Doc, [Parameter(Mandatory)]$ButtonNode, [Parameter(Mandatory)][int]$Code)
+    param([Parameter(Mandatory)]$Doc, [Parameter(Mandatory)]$ButtonNode, [Parameter(Mandatory)][ValidateRange(0, 65535)][int]$Code, [string]$XInputIndex = '0')
+    # XInput flags are unsigned, but the TeknoParrot serializer stores ButtonCode as Int16.
+    $wireCode = if ($Code -gt [int16]::MaxValue) { $Code - 65536 } else { $Code }
     $xi = $Doc.CreateElement('XInputButton')
     foreach ($pair in @(
         @('IsLeftThumbX','false'), @('IsRightThumbX','false'), @('IsLeftThumbY','false'), @('IsRightThumbY','false'),
         @('IsAxisMinus','false'), @('IsLeftTrigger','false'), @('IsRightTrigger','false'),
-        @('ButtonCode',[string]$Code), @('IsButton','true'), @('ButtonIndex','0'), @('XInputIndex','0'))) {
+        @('ButtonCode',[Xml.XmlConvert]::ToString([int16]$wireCode)), @('IsButton','true'), @('ButtonIndex','0'), @('XInputIndex',$XInputIndex))) {
         $e = $Doc.CreateElement($pair[0]); $e.InnerText = $pair[1]; [void]$xi.AppendChild($e)
     }
     $raw = $ButtonNode.SelectSingleNode('RawInputButton')
@@ -46961,6 +47684,22 @@ function Add-TpmXInputBinding {
     if ($null -ne $raw) { [void]$ButtonNode.InsertBefore($xi, $raw) }
     elseif ($null -ne $dir) { [void]$ButtonNode.InsertAfter($xi, $dir) }
     else { [void]$ButtonNode.InsertAfter($xi, $ButtonNode.SelectSingleNode('ButtonName')) }
+}
+
+# Apply the XML scalar types used by TeknoParrot to the binding block we write, including bindings carried forward.
+function Assert-TpmXInputProfile {
+    param([Parameter(Mandatory)][Xml.XmlDocument]$Doc)
+    if ($Doc.DocumentElement.Name -cne 'GameProfile' -or $Doc.DocumentElement.NamespaceURI) { throw 'This is not a TeknoParrot game settings file.' }
+    foreach ($binding in $Doc.SelectNodes('/GameProfile/JoystickButtons/JoystickButtons/XInputButton')) {
+        foreach ($field in $binding.ChildNodes) {
+            if ($field.NodeType -ne [Xml.XmlNodeType]::Element -or $field.NamespaceURI) { continue }
+            switch -CaseSensitive ($field.Name) {
+                'ButtonCode' { [void][Xml.XmlConvert]::ToInt16($field.InnerText) }
+                { $_ -cin @('ButtonIndex', 'XInputIndex') } { [void][Xml.XmlConvert]::ToInt32($field.InnerText) }
+                { $_ -cin @('IsLeftThumbX', 'IsRightThumbX', 'IsLeftThumbY', 'IsRightThumbY', 'IsAxisMinus', 'IsLeftTrigger', 'IsRightTrigger', 'IsButton') } { [void][Xml.XmlConvert]::ToBoolean($field.InnerText) }
+            }
+        }
+    }
 }
 
 # Compares a saved profile with what the plan promised. Returns '' when it matches, otherwise the problem in plain words.
@@ -46977,7 +47716,7 @@ function Test-TpmBaselineWritten {
             continue
         }
         $xi = $nodes[$i].SelectSingleNode('XInputButton')
-        if ($null -eq $xi -or $xi.SelectSingleNode('ButtonCode').InnerText.Trim() -ne [string]$added[$i].Code -or $xi.SelectSingleNode('XInputIndex').InnerText.Trim() -ne '0') { return ('{0} did not read back as saved.' -f $added[$i].Meaning) }
+        if ($null -eq $xi -or (([Xml.XmlConvert]::ToInt16($xi.SelectSingleNode('ButtonCode').InnerText)) -band 0xffff) -ne [int]$added[$i].Code -or $xi.SelectSingleNode('XInputIndex').InnerText.Trim() -ne '0') { return ('{0} did not read back as saved.' -f $added[$i].Meaning) }
         $copy = $nodes[$i].CloneNode($true)
         [void]$copy.RemoveChild($copy.SelectSingleNode('XInputButton'))
         if ($copy.OuterXml -ne $BeforeXml[$i]) { return ('{0} changed more than its controller setting.' -f $added[$i].Meaning) }
@@ -47060,10 +47799,10 @@ function Invoke-TpmBaselineApply {
     $staged = @{ Sha = '' }
     $backupFile = $null
     $beforeSha = ($plan.Signature -split '\|', 2)[0]
+    $invalidControllerMessage = 'The controller settings are not in a format TeknoParrotUI can read. Your game settings were left alone.'
     try {
-        if ($null -ne $LearnedKeys -and
-            ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($ProfilePath)) -ine [IO.Path]::GetFullPath($UserProfilesDir).TrimEnd('\','/') -or
-                -not (Test-TpmNoReparsePath -Path $ProfilePath))) { throw 'This game settings file is not safe to change.' }
+        if ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($ProfilePath)) -ine [IO.Path]::GetFullPath($UserProfilesDir).TrimEnd('\','/') -or
+            -not (Test-TpmNoReparsePath -Path $ProfilePath)) { throw 'This game settings file is not safe to change.' }
         # One backup covers a whole batch: the first write makes it, later writes reuse it.
         if ($null -ne $BackupState -and $null -ne $BackupState.Backup) { $result.Backup = $BackupState.Backup }
         else {
@@ -47071,59 +47810,77 @@ function Invoke-TpmBaselineApply {
             if ($null -ne $BackupState) { $BackupState.Backup = $result.Backup }
         }
         if (-not $result.Backup.Verified) { throw 'The safety backup could not be verified.' }
+        $backupFile = Join-Path $result.Backup.Path ([IO.Path]::GetFileName($ProfilePath))
+        if (-not (Test-TpmNoReparsePath -Path $backupFile) -or (Get-FileHash -LiteralPath $backupFile -ErrorAction Stop).Hash -ne $beforeSha) {
+            throw 'The saved copy does not match the game settings. Try again.'
+        }
         if ($null -ne $LearnedKeys) {
-            $backupFile = Join-Path $result.Backup.Path ([IO.Path]::GetFileName($ProfilePath))
-            if (-not (Test-TpmNoReparsePath -Path $backupFile) -or (Get-FileHash -LiteralPath $backupFile -ErrorAction Stop).Hash -ne $beforeSha) {
-                throw 'The saved copy does not match the game settings. Try again.'
-            }
             Set-TpmLearnedGameXml -Doc $doc -Rows $plan.Rows
             Save-Xml -doc $doc -path $ProfilePath -RequireExisting -Validate {
                 param([string]$StagedPath)
-                if ((Read-Xml $StagedPath).DocumentElement.OuterXml -cne $doc.DocumentElement.OuterXml) { throw 'TPM could not check the new keys.' }
+                $verifiedDoc = Read-Xml $StagedPath
+                try { Assert-TpmXInputProfile -Doc $verifiedDoc }
+                catch { throw $invalidControllerMessage }
+                if ($verifiedDoc.DocumentElement.OuterXml -cne $doc.DocumentElement.OuterXml) { throw 'TeknoParrot Manager could not check the new keys.' }
                 if ((Get-FileHash -LiteralPath $plan.TemplatePath -ErrorAction Stop).Hash -ine $plan.TemplateSha256 -or
                     (Get-FileHash -LiteralPath $ProfilePath -ErrorAction Stop).Hash -ine $beforeSha) { throw (Get-TpmBaselineReasonText 'Changed') }
                 if (Get-Process -Name 'TeknoParrotUi' -ErrorAction Ignore) { throw 'Close TeknoParrotUI before saving keys.' }
                 $staged.Sha = (Get-FileHash -LiteralPath $StagedPath -ErrorAction Stop).Hash
             }
             try {
-                if (-not (Test-TpmLearnedGameReadBack -ProfilePath $ProfilePath -ExpectedDoc $doc)) { throw 'Read-back mismatch.' }
+                if (-not (Test-TpmLearnedGameReadBack -ProfilePath $ProfilePath -ExpectedDoc $doc) -or
+                    (Get-FileHash -LiteralPath $ProfilePath -ErrorAction Stop).Hash -ne $staged.Sha) { throw 'Read-back mismatch.' }
             } catch {
                 $restored = $staged.Sha -and (Restore-TpmLearnedGameBackup -Path $ProfilePath -BackupFile $backupFile -BeforeSha $beforeSha -WrittenSha $staged.Sha)
                 $result.Status = 'Failed'; $result.Added = 0
-                $result.Reason = if ($restored) { 'The new keys did not read back. TPM put the old settings back.' }
-                    else { 'The new keys did not read back. TPM could not safely put the old settings back. Your saved copy is still available.' }
+                $result.Reason = if ($restored) { 'The new keys did not read back. TeknoParrot Manager put the old settings back.' }
+                    else { 'The new keys did not read back. TeknoParrot Manager could not safely put the old settings back. Your saved copy is still available.' }
                 return $result
             }
         } else {
             $beforeXml = @(Get-ButtonNodes $doc | ForEach-Object { $_.OuterXml })
             foreach ($row in @($plan.Rows | Where-Object Action -eq 'Add')) { Add-TpmXInputBinding -Doc $doc -ButtonNode $row.Node -Code $row.Code }
             if ($plan.NeedsApiChange -and -not (Set-ProfileInputApi $doc 'XInput')) { throw 'The Input API could not be set.' }
-            Save-Xml -doc $doc -path $ProfilePath -Validate {
+            Save-Xml -doc $doc -path $ProfilePath -RequireExisting -Validate {
                 param([string]$StagedPath)
-                $problem = Test-TpmBaselineWritten -Doc (Read-Xml $StagedPath) -Plan $plan -BeforeXml $beforeXml
+                $verifiedDoc = Read-Xml $StagedPath
+                try { Assert-TpmXInputProfile -Doc $verifiedDoc }
+                catch { throw $invalidControllerMessage }
+                $problem = Test-TpmBaselineWritten -Doc $verifiedDoc -Plan $plan -BeforeXml $beforeXml
                 if ($problem) { throw ('The new game settings could not be checked. ' + $problem) }
                 if ((Get-FileHash -LiteralPath $plan.TemplatePath -Algorithm SHA256 -ErrorAction Stop).Hash -ine $plan.TemplateSha256) {
-                    throw 'TeknoParrot''s game file changed while TPM was working.'
+                    throw 'TeknoParrot''s game file changed while TeknoParrot Manager was working.'
                 }
                 if ((Get-FileHash -LiteralPath $ProfilePath -Algorithm SHA256 -ErrorAction Stop).Hash -ine $beforeSha) {
-                    throw 'Your game settings changed while TPM was working. Try again.'
+                    throw 'Your game settings changed while TeknoParrot Manager was working. Try again.'
                 }
                 if (Get-Process -Name 'TeknoParrotUi' -ErrorAction Ignore) {
                     throw 'Close TeknoParrotUI before setting up your controller layout.'
                 }
+                $staged.Sha = (Get-FileHash -LiteralPath $StagedPath -ErrorAction Stop).Hash
+            }
+            try {
+                Assert-TpmXInputProfile -Doc (Read-Xml $ProfilePath)
+                if ((Get-FileHash -LiteralPath $ProfilePath -ErrorAction Stop).Hash -ne $staged.Sha) { throw 'Read-back mismatch.' }
+            } catch {
+                $restored = Restore-TpmLearnedGameBackup -Path $ProfilePath -BackupFile $backupFile -BeforeSha $beforeSha -WrittenSha $staged.Sha
+                $result.Status = 'Failed'; $result.Added = 0; $result.ApiChanged = $false
+                $result.Reason = if ($restored) { 'The new controller settings could not be checked. TeknoParrot Manager put the old settings back.' }
+                    else { 'The new controller settings could not be checked. TeknoParrot Manager could not safely put the old settings back. Your saved copy is still available.' }
+                return $result
             }
         }
         $result.Status = 'Changed'; $result.Verified = $true
     } catch {
         $result.Status = 'Failed'; $result.Added = 0; $result.ApiChanged = $false
         $message = $_.Exception.Message
-        $result.Reason = if ($null -eq $LearnedKeys -or $message -eq 'Close TeknoParrotUI before saving keys.') { $message }
+        $result.Reason = if ($null -eq $LearnedKeys -or $message -in @('Close TeknoParrotUI before saving keys.', $invalidControllerMessage)) { $message }
             elseif ($staged.Sha -and -not (Test-Path -LiteralPath $ProfilePath -PathType Leaf)) {
                 $backupName = [IO.Path]::GetFileName([string]$result.Backup.Path)
                 $label = (Get-TpmUserProfilesBackupInfo -Name $backupName).Text
                 "The game settings file is missing. In Restore backup, look for $label. Restoring it replaces all game settings."
             }
-            else { 'TPM could not safely save this game. Close TeknoParrotUI and try again.' }
+            else { 'TeknoParrot Manager could not safely save this game. Close TeknoParrotUI and try again.' }
     }
     return $result
 }
@@ -47225,7 +47982,7 @@ function Get-TpmBaselineChooserNotes {
     [void]$notes.Add('PlayStation and Nintendo controllers work here only when something shows them to Windows as an XInput controller. XInput is the standard mode most pads use, including PlayStation and Nintendo pads through Windows.')
     if ($XboxPadFound) { [void]$notes.Add('An arcade stick can use choice 4 (6 buttons) or choice 6 (8 buttons) only while it is switched to its XInput mode.') }
     [void]$notes.Add('Choice 6 adds Button 7 on L3 and Button 8 on R3 (the left and right stick clicks). A game that has no Button 7 or 8 is left alone for them.')
-    [void]$notes.Add('If your arcade encoder is in keyboard or DirectInput mode, choose 5. TPM does not change the mode.')
+    [void]$notes.Add('If your arcade encoder is in keyboard or DirectInput mode, choose 5. TeknoParrot Manager does not change the mode.')
     return @($notes)
 }
 
@@ -47243,7 +48000,7 @@ function Get-TpmBaselinePresetForEvidence {
 function Get-TpmBaselineDetectedLine {
     param([Parameter(Mandatory)][string]$Preset, [Parameter(Mandatory)][string]$Title)
     $what = if ($Preset -eq 'Xbox') { 'a standard (XInput) gamepad' } else { 'an arcade stick or encoder' }
-    return ('TPM found {0}, so "{1}" is already selected. Press Enter to use it, or pick another number.' -f $what, $Title)
+    return ('TeknoParrot Manager found {0}, so "{1}" is already selected. Press Enter to use it, or pick another number.' -f $what, $Title)
 }
 
 function Invoke-TpmLearnedArcadeScreen {
@@ -47252,8 +48009,8 @@ function Invoke-TpmLearnedArcadeScreen {
     while ($true) {
         $cabinet = Read-TpmCabinetState -StateRoot $stateRoot
         foreach ($line in (Get-TpmBaselineSummaryLines -Baseline $Baseline -Cabinet $cabinet)) { Write-TpmText -Text $line -Indent 4 }
-        Write-TpmText -Text 'For DirectInput buttons that do not send keys, set them in TeknoParrotUI. TPM keeps those game settings.' -Color DarkCyan
-        Write-TpmText -Text 'TPM saves each change when you say yes. Back does not undo saved changes.' -Color DarkCyan
+        Write-TpmText -Text 'For DirectInput buttons that do not send keys, set them in TeknoParrotUI. TeknoParrot Manager keeps those game settings.' -Color DarkCyan
+        Write-TpmText -Text 'TeknoParrot Manager saves each change when you say yes. Back does not undo saved changes.' -Color DarkCyan
         foreach ($admin in @('Test', 'Service')) {
             if (-not (Get-TpmCabinetKey -State $cabinet -Control $admin)) {
                 Write-TpmText -Text "Still need to learn $admin. Press L to learn all, or C to pick this button." -Color Yellow
@@ -47278,7 +48035,7 @@ function Invoke-TpmLearnedArcadeScreen {
             continue
         }
         if (-not (Test-TpmKeyPressAvailable)) {
-            Write-TpmText -Text 'Open TPM in a normal console window so it can see your key presses.' -Color Yellow
+            Write-TpmText -Text 'Open TeknoParrot Manager in a normal console window so it can see your key presses.' -Color Yellow
             continue
         }
         $control = $controls[$index]
@@ -47295,7 +48052,7 @@ function Invoke-TpmBaselineChooseScreen {
     param([Parameter(Mandatory)][string]$StateDir, $Current = $null)
     Write-Host ''
     Write-TpmText -Text 'Choose your controller layout' -Color Cyan
-    Write-TpmText -Text 'You choose this once. TPM uses it for every game you set up, and you can change it at any time. Nothing in your games changes now.' -Color DarkCyan
+    Write-TpmText -Text 'You choose this once. TeknoParrot Manager uses it for every game you set up, and you can change it at any time. Nothing in your games changes now.' -Color DarkCyan
     $presets = Get-TpmBaselinePresets
     $keys = @($presets.Keys)
     $default = '1'
@@ -47387,6 +48144,19 @@ function Get-TpmBaselineBatchDetailBlocks {
     return $blocks.ToArray()
 }
 
+# True when the six keys every game shares (Test, Service, Coin 1, Start 1, Coin 2, Start 2) are saved, are key names TPM can write,
+# and no two are the same. Then the game preview does not need to ask about them.
+function Test-TpmSharedCabinetKeysReady {
+    param([Parameter(Mandatory)]$State, [string[]]$Controls = @('Test','Service','Coin1','P1ButtonStart','Coin2','P2ButtonStart'))
+    $seen = @{}
+    foreach ($control in $Controls) {
+        $key = ConvertTo-TpmRawKeyboardKey (Get-TpmCabinetKey -State $State -Control $control)
+        if (-not $key -or $seen.ContainsKey($key)) { return $false }
+        $seen[$key] = $true
+    }
+    return $true
+}
+
 function Read-TpmSharedCabinetKeys {
     param($Cabinet, [switch]$Change)
     $controls = @('Test','Service','Coin1','P1ButtonStart','Coin2','P2ButtonStart')
@@ -47394,12 +48164,10 @@ function Read-TpmSharedCabinetKeys {
     $defaults = @('F12','F1','5','1','6','2')
     $keys = @{}
     $used = @{}
-    $ask = $Change -or -not $Cabinet.SharedKeysConfirmed
+    $ask = $Change -or -not $Cabinet.SharedKeysConfirmed -or -not (Test-TpmSharedCabinetKeysReady -State $Cabinet -Controls $controls)
     for ($i = 0; $i -lt $controls.Count; $i++) {
         $saved = Get-TpmCabinetKey -State $Cabinet -Control $controls[$i]
-        $key = ConvertTo-TpmRawKeyboardKey $saved
-        if (-not $key -or $used.ContainsKey($key)) { $ask = $true }
-        if ($key) { $used[$key] = $true; $defaults[$i] = $saved }
+        if (ConvertTo-TpmRawKeyboardKey $saved) { $defaults[$i] = $saved }
         $keys[$controls[$i]] = @{ Key = $saved; Source = 'Cabinet' }
     }
     if (-not $ask) { return @{ Keys = $keys; Changed = $false } }
@@ -47410,7 +48178,7 @@ function Read-TpmSharedCabinetKeys {
         while ($true) {
             $answer = Read-HostSafe -Prompt ('  {0} [{1}]' -f $labels[$i], $defaults[$i]) -Default $defaults[$i]
             $key = ConvertTo-TpmRawKeyboardKey $answer
-            if (-not $key) { Write-TpmText -Text 'TPM does not know that key. Type a key name such as F12 or 5.' -Color Yellow; continue }
+            if (-not $key) { Write-TpmText -Text 'TeknoParrot Manager does not know that key. Type a key name such as F12 or 5.' -Color Yellow; continue }
             if ($used.ContainsKey($key)) { Write-TpmText -Text 'That key is already used above. Choose a different key.' -Color Yellow; continue }
             $used[$key] = $true
             $keys[$controls[$i]] = @{ Key = $answer; Source = 'Cabinet' }
@@ -47430,15 +48198,15 @@ function Show-TpmLearnedGamePreview {
     if ($choice -notin @('2', '3', '4')) { Write-TpmText -Text 'No game settings changed.' -Color DarkGray; return }
     $stateRoot = Join-Path $StateDir 'Controls'
     $cabinet = Read-TpmCabinetState -StateRoot $stateRoot
-    if ($cabinet.FileStatus -eq 'Unreadable') { Write-TpmText -Text 'TPM could not read your cabinet settings. Nothing changed.' -Color Yellow; return }
+    if ($cabinet.FileStatus -eq 'Unreadable') { Write-TpmText -Text 'TeknoParrot Manager could not read your cabinet settings. Nothing changed.' -Color Yellow; return }
     $shared = Read-TpmSharedCabinetKeys -Cabinet $cabinet -Change:($choice -eq '4')
     if ($shared.Changed) {
-        if ((Read-TpmYesNo -Prompt '  Save your cabinet keys in TPM? (Y/N)' -Default 'N') -ne 'Y') { return }
+        if ((Read-TpmYesNo -Prompt '  Save your cabinet keys in TeknoParrot Manager? (Y/N)' -Default 'N') -ne 'Y') { Write-TpmText -Text 'Your keys were not saved. No game was changed.' -Color DarkGray; return }
         try {
             Set-TpmCabinetKeys -State $cabinet -Keys $shared.Keys
             $cabinet.SharedKeysConfirmed = $true
             Save-TpmCabinetState -State $cabinet -StateRoot $stateRoot
-        } catch { Write-TpmText -Text 'TPM could not save your cabinet keys. No game settings changed.' -Color Yellow; return }
+        } catch { Write-TpmText -Text 'TeknoParrot Manager could not save your cabinet keys. No game settings changed.' -Color Yellow; return }
     }
     if ($choice -eq '4') { Write-TpmText -Text 'Cabinet keys saved. No game settings changed.' -Color Green; return }
     $keys = @{}
@@ -47455,10 +48223,14 @@ function Show-TpmLearnedGamePreview {
     $preview = Invoke-TpmBaselineBatch @argsForGames
     Write-TpmText -Text 'Preview. No game settings have changed.' -Color Cyan
     $signatures = @{}
+    $unsetByPath = @{}
     $blocks = @(foreach ($result in $preview.Results) {
         if ($result.Status -eq 'WouldChange') { $signatures[$result.Path] = $result.Signature }
         $changes = @($result.StillNeeds | Where-Object { $_ -match ': (add|change) ' })
-        Write-TpmText -Text ('{0}: {1}' -f $result.Title, $(if ($changes.Count) { $changes -join ' ' } elseif ($result.Reason) { $result.Reason } else { 'No keys to change.' })) -Indent 2
+        $unset = @($result.StillNeeds | Where-Object { $_ -match ': not set\. TeknoParrot Manager cannot safely change this control\.$' } | ForEach-Object { $_ -replace ': not set\..*$', '' })
+        $said = $(if ($changes.Count) { $changes -join ' ' } elseif ($result.Reason) { $result.Reason } else { 'No keys to change.' })
+        if ($unset.Count -and -not $result.Reason) { $said += (' Not set: {0}. Open Details to see why.' -f ($unset -join ', ')); $unsetByPath[$result.Path] = $unset -join ', ' }
+        Write-TpmText -Text ('{0}: {1}' -f $result.Title, $said) -Indent 2
         @{ Heading = $result.Title; Lines = @(if ($result.StillNeeds.Count) { $result.StillNeeds } else { $result.Reason }) }
     })
     if (-not $signatures.Count) {
@@ -47472,7 +48244,10 @@ function Show-TpmLearnedGamePreview {
     $argsForGames.ProfilePaths = @($argsForGames.ProfilePaths | Where-Object { $signatures.ContainsKey($_) })
     $done = Invoke-TpmBaselineBatch @argsForGames -DryRun $false -Signatures $signatures
     foreach ($result in $done.Results) {
-        if ($result.Status -eq 'Changed') { Write-TpmText -Text "$($result.Title): keys saved and checked." -Color Green }
+        if ($result.Status -eq 'Changed') {
+            $note = if ($unsetByPath.ContainsKey($result.Path)) { ' Not set: {0}.' -f $unsetByPath[$result.Path] }
+            Write-TpmText -Text "$($result.Title): keys saved and checked.$note" -Color Green
+        }
         else {
             $reason = if ($result.Reason) { $result.Reason } else { 'The game no longer matches the preview.' }
             Write-TpmText -Text "$($result.Title): keys not confirmed. $reason" -Color Yellow
@@ -47511,10 +48286,14 @@ function Invoke-TpmBaselineScreen {
     $mode = Read-TpmChoice -Prompt '  Choose 1, 2 or 3 (Enter = 2, all my games)' -Choices @('1', '2', '3') -Default '2'
     $backupState = @{ Backup = $null }
     if ($mode -eq '1') {
-        $typed = [string](Read-HostSafe '  Type part of the game name (or press Enter to go back)')
-        if ([string]::IsNullOrWhiteSpace($typed)) { return }
-        $found = @(Find-TpmBaselineProfiles -UserProfilesDir $UserProfilesDir -Text $typed)
-        if ($found.Count -eq 0) { Write-TpmText -Text 'No game matched that. Try fewer letters.' -Color Yellow; return }
+        $found = @()
+        while ($true) {
+            $typed = [string](Read-HostSafe '  Type part of the game name (or press Enter to go back)')
+            if ([string]::IsNullOrWhiteSpace($typed)) { return }
+            $found = @(Find-TpmBaselineProfiles -UserProfilesDir $UserProfilesDir -Text $typed)
+            if ($found.Count -gt 0) { break }
+            Write-TpmText -Text 'No game matched that. Try fewer letters.' -Color Yellow
+        }
         $titles = @($found | ForEach-Object { Get-TpmGameTitle -Code $_.BaseName })
         $index = Read-TpmNumberedListChoice -Rows $titles -Prompt '  Which game? (number, or B to go back)' -Heading 'These games matched:'
         if ($index -lt 0) { return }
@@ -47538,7 +48317,13 @@ function Invoke-TpmBaselineScreen {
         $r = $preview.Results[0]
         Write-Log ('Baseline preview: {0}: status={1} add={2} keep={3} reason={4}' -f $title, $r.Status, $r.Added, $r.Kept, $r.ReasonCode)
         if ($r.Status -eq 'Unreadable' -or $r.Status -eq 'Unsupported' -or $r.Status -eq 'Refused') { Write-TpmText -Text ($r.Reason + ' Nothing was changed.') -Color Yellow; return }
-        if ($r.Status -eq 'NoChange') { Write-TpmText -Text 'This game is already set up with your layout.' -Color Green; return }
+        if ($r.Status -eq 'NoChange') {
+            if ([int]$r.Skipped -eq 0) { Write-TpmText -Text 'This game is already set up with your layout.' -Color Green; return }
+            # A control was left out because its pad button is already used: the game is not set up, so say what still needs the player.
+            Write-TpmText -Text 'Nothing could be set for this game, so nothing was changed.' -Color Yellow
+            foreach ($line in (Get-TpmBaselinePlanLines -Plan $r.Plan)) { Write-TpmText -Text $line -Indent 4 }
+            return
+        }
         Write-TpmText -Text ('Ready to set up {0} buttons.' -f $r.Added) -Color DarkCyan
         foreach ($line in (Get-TpmBaselinePlanLines -Plan $r.Plan)) { Write-TpmText -Text $line -Indent 4 }
         Write-TpmText -Text 'A saved copy of your game settings is made first.' -Color DarkCyan
@@ -47551,7 +48336,7 @@ function Invoke-TpmBaselineScreen {
             Write-TpmText -Text ('The controller layout was not set up. ' + $d.Reason) -Color Yellow
             return [pscustomobject]@{ TpmBaselineResult = $true; GamesChanged = 0; GamesFailed = [int]$done.Failed }
         }
-        Write-TpmText -Text ('Done. {0} is set up with your layout. TPM checked the new settings before putting them in place. Next: make sure the controller is on, then start the game.' -f $title) -Color Green
+        Write-TpmText -Text ('Done. {0} is set up with your layout. TeknoParrot Manager checked the new settings before putting them in place. Next: make sure the controller is on, then start the game.' -f $title) -Color Green
         $undone = Invoke-TpmBaselineUndoPrompt -UserProfilesDir $UserProfilesDir -Backup $done.Backup
         [pscustomobject]@{ TpmBaselineResult = $true; GamesChanged = $(if ($undone) { 0 } else { 1 }); GamesFailed = [int]$done.Failed }
         return
@@ -47596,7 +48381,7 @@ function Invoke-TpmBaselineScreen {
     Write-Log ('Baseline: backup={0}. Layout source: {1}' -f $(if ($done.Backup) { $done.Backup.Path }), (Get-TpmBaselineLayoutSource))
     $undone = $false
     if ($done.Changed -gt 0) {
-        Write-TpmText -Text 'TPM checked the new settings before putting them in place. TPM has not tested any game with a real controller.' -Color DarkCyan
+        Write-TpmText -Text 'TeknoParrot Manager checked the files it changed, but did not test the games. If TeknoParrotUI asks to delete a game settings file, choose No to keep your settings.' -Color DarkCyan
         $undone = Invoke-TpmBaselineUndoPrompt -UserProfilesDir $UserProfilesDir -Backup $done.Backup
     }
     [pscustomobject]@{ TpmBaselineResult = $true; GamesChanged = $(if ($undone) { 0 } else { [int]$done.Changed }); GamesFailed = [int]$done.Failed }
@@ -47623,7 +48408,7 @@ function Invoke-TpmAutoSyncLayoutStep {
         return $result
     }
     if ([string]$baseline.Preset -eq 'LearnedArcade') {
-        Write-TpmText -Text 'TPM keeps your game settings in this run. Saving learned keys needs your approval.' -Color DarkGray
+        Write-TpmText -Text 'TeknoParrot Manager keeps your game settings in this run. Saving learned keys needs your approval.' -Color DarkGray
         Write-Log 'AutoSync controls: learned arcade layout selected; no game was changed.'
         return $result
     }
@@ -47675,7 +48460,7 @@ function Get-TpmOwnControl {
 function Set-TpmOwnControl {
     param([Parameter(Mandatory)][string]$Game, [Parameter(Mandatory)][string]$Control, [Parameter(Mandatory)][ValidateSet('Pad', 'Key', 'InputType')][string]$Kind, [string]$Value = '', [string]$Previous = '', [string]$StateRoot = '')
     $own = Read-TpmOwnControls -StateRoot $StateRoot
-    if ($own.Status -eq 'Unreadable') { throw 'TPM could not read the list of controls you set by hand.' }
+    if ($own.Status -eq 'Unreadable') { throw 'TeknoParrot Manager could not read the list of controls you set by hand.' }
     $old = Get-TpmOwnControl -Own $own -Game $Game -Control $Control
     if ($null -ne $old) { $Previous = [string]$old.Previous }
     $rest = @($own.Items | Where-Object { -not ([string]$_.Game -ieq $Game -and [string]$_.Control -ceq $Control) })
@@ -47687,7 +48472,7 @@ function Set-TpmOwnControl {
 function Remove-TpmOwnControl {
     param([Parameter(Mandatory)][string]$Game, [Parameter(Mandatory)][string]$Control, [string]$StateRoot = '')
     $own = Read-TpmOwnControls -StateRoot $StateRoot
-    if ($own.Status -eq 'Unreadable') { throw 'TPM could not read the list of controls you set by hand.' }
+    if ($own.Status -eq 'Unreadable') { throw 'TeknoParrot Manager could not read the list of controls you set by hand.' }
     $rest = @($own.Items | Where-Object { -not ([string]$_.Game -ieq $Game -and [string]$_.Control -ceq $Control) })
     Save-TpmControlStateFile -Path (Get-TpmControlStatePath -StateRoot $StateRoot).Own -Data ([pscustomobject]@{ Version = 1; Items = @($rest) })
 }
@@ -47701,7 +48486,7 @@ function Get-TpmOwnKeptText {
 function Get-TpmPadNameFromCode {
     param([Parameter(Mandatory)][int]$Code)
     $buttons = Get-TpmPadButtons
-    foreach ($name in $buttons.Keys) { if ([int]$buttons[$name] -eq $Code) { return [string]$name } }
+    foreach ($name in $buttons.Keys) { if ([int]$buttons[$name] -eq ($Code -band 0xffff)) { return [string]$name } }
     return ''
 }
 
@@ -47713,7 +48498,7 @@ function Get-TpmBindingWords {
     if ($null -ne $xi) {
         $code = $xi.SelectSingleNode('ButtonCode'); $isButton = $xi.SelectSingleNode('IsButton')
         $name = ''
-        if ($null -ne $code -and $null -ne $isButton -and $isButton.InnerText.Trim() -ieq 'true') { $name = Get-TpmPadNameFromCode -Code ([int]$code.InnerText.Trim()) }
+        if ($null -ne $code -and $null -ne $isButton -and $isButton.InnerText.Trim() -in @('true', '1')) { $name = Get-TpmPadNameFromCode -Code ([int]$code.InnerText.Trim()) }
         [void]$parts.Add($(if ($name) { 'pad button ' + (Get-TpmPadDisplayName -Preset $Preset -PadName $name) } else { 'a controller trigger or stick' }))
     }
     $di = $ButtonNode.SelectSingleNode('DirectInputButton')
@@ -47743,15 +48528,18 @@ function Set-TpmManualPadBinding {
     $node = $node[0]
     $index = [array]::IndexOf($nodes, $node)
     $xi = $node.SelectSingleNode('XInputButton')
-    $current = -1
+    $current = -1; $padIndex = '0'
     if ($null -ne $xi) {
         $isButton = $xi.SelectSingleNode('IsButton'); $buttonCode = $xi.SelectSingleNode('ButtonCode')
-        if ($null -eq $isButton -or $null -eq $buttonCode -or $isButton.InnerText.Trim() -ine 'true') { $result.Reason = 'This control uses a controller trigger or stick. TPM does not change those. Use TeknoParrotUI.'; return $result }
-        $current = [int]$buttonCode.InnerText.Trim()
+        if ($null -eq $isButton -or $null -eq $buttonCode -or $isButton.InnerText.Trim() -notin @('true', '1')) { $result.Reason = 'This control uses a controller trigger or stick. TeknoParrot Manager does not change those. Use TeknoParrotUI.'; return $result }
+        $current = ([int]$buttonCode.InnerText.Trim()) -band 0xffff
+        # The new button stays on the controller the old one was on (a player 2 button stays on pad 2).
+        $oldPad = $xi.SelectSingleNode('XInputIndex')
+        if ($null -ne $oldPad -and -not [string]::IsNullOrWhiteSpace($oldPad.InnerText)) { $padIndex = $oldPad.InnerText.Trim() }
     }
     $api = [string](Get-ProfileInputApi $doc)
     $needApi = ($SwitchApi -and $Code -ge 0 -and $api -ne 'XInput' -and $api -ne 'MergedInput')
-    if ($current -eq $Code -and -not $needApi) { $result.Status = 'NoChange' }
+    if ($current -eq $Code -and -not $needApi -and ($null -eq $xi -or [int]$buttonCode.InnerText.Trim() -le [int16]::MaxValue)) { $result.Status = 'NoChange' }
     else {
         $original = [System.IO.File]::ReadAllBytes($ProfilePath)
         try {
@@ -47761,7 +48549,7 @@ function Set-TpmManualPadBinding {
             $restXml = $node.CloneNode($true)
             if ($null -ne $restXml.SelectSingleNode('XInputButton')) { [void]$restXml.RemoveChild($restXml.SelectSingleNode('XInputButton')) }
             if ($null -ne $xi) { [void]$node.RemoveChild($xi) }
-            if ($Code -ge 0) { Add-TpmXInputBinding -Doc $doc -ButtonNode $node -Code $Code }
+            if ($Code -ge 0) { Add-TpmXInputBinding -Doc $doc -ButtonNode $node -Code $Code -XInputIndex $padIndex }
             if ($needApi -and -not (Set-ProfileInputApi $doc 'XInput')) { throw 'The input type could not be switched to XInput.' }
             Save-XmlMaybe $doc $ProfilePath $false
             $back = Read-Xml $ProfilePath
@@ -47771,8 +48559,8 @@ function Set-TpmManualPadBinding {
             for ($i = 0; -not $problem -and $i -lt $backNodes.Count; $i++) {
                 if ($i -ne $index) { if ($backNodes[$i].OuterXml -ne $beforeXml[$i]) { $problem = 'A control that should not change was changed.' }; continue }
                 $backXi = $backNodes[$i].SelectSingleNode('XInputButton')
-                $readCode = $(if ($null -eq $backXi) { -1 } else { [int]$backXi.SelectSingleNode('ButtonCode').InnerText.Trim() })
-                if ($readCode -ne $Code) { $problem = 'The control did not read back as saved.' }
+                $readCode = if ($null -eq $backXi) { -1 } else { ([Xml.XmlConvert]::ToInt16($backXi.SelectSingleNode('ButtonCode').InnerText)) -band 0xffff }
+                if ($readCode -ne $Code -or ($Code -ge 0 -and $backXi.SelectSingleNode('XInputIndex').InnerText.Trim() -ne $padIndex)) { $problem = 'The control did not read back as saved.' }
                 $copy = $backNodes[$i].CloneNode($true)
                 if ($null -ne $copy.SelectSingleNode('XInputButton')) { [void]$copy.RemoveChild($copy.SelectSingleNode('XInputButton')) }
                 if (-not $problem -and $copy.OuterXml -ne $restXml.OuterXml) { $problem = 'The control changed more than its controller setting.' }
@@ -47790,7 +48578,7 @@ function Set-TpmManualPadBinding {
     }
     if ($Mark) {
         try { Set-TpmOwnControl -Game $game -Control $Mapping -Kind Pad -Value ([string]$Code) -Previous ([string]$current) -StateRoot $StateRoot }
-        catch { $result.Reason = 'The change was made, but TPM could not remember it as your own choice, so a later layout run may change it again.' }
+        catch { $result.Reason = 'The change was made, but TeknoParrot Manager could not remember it as your own choice, so a later layout run may change it again.' }
     }
     return $result
 }
@@ -47816,8 +48604,8 @@ function Set-TpmManualKey {
     param([Parameter(Mandatory)][string]$Control, [string]$Label = '', [scriptblock]$ReadKey = $null, [switch]$Clear, [switch]$PutBack, [string]$StateRoot = '', [switch]$ConfirmSave)
     $result = [pscustomobject]@{ Status = 'Failed'; Reason = ''; Key = '' }
     $cabinet = Read-TpmCabinetState -StateRoot $StateRoot
-    if ($cabinet.FileStatus -eq 'Unreadable') { $result.Reason = 'TPM could not read its saved keys, so nothing was changed.'; return $result }
-    if ($ConfirmSave -and (Read-TpmOwnControls -StateRoot $StateRoot).Status -eq 'Unreadable') { $result.Reason = 'TPM could not read the list of controls you set by hand, so nothing was changed.'; return $result }
+    if ($cabinet.FileStatus -eq 'Unreadable') { $result.Reason = 'TeknoParrot Manager could not read its saved keys, so nothing was changed.'; return $result }
+    if ($ConfirmSave -and (Read-TpmOwnControls -StateRoot $StateRoot).Status -eq 'Unreadable') { $result.Reason = 'TeknoParrot Manager could not read the list of controls you set by hand, so nothing was changed.'; return $result }
     $old = Get-TpmCabinetKey -State $cabinet -Control $Control
     $key = ''
     if ($PutBack) {
@@ -47834,6 +48622,10 @@ function Set-TpmManualKey {
         }
         if ($ConfirmSave -and (Read-TpmYesNo -Prompt ('  Save {0} for {1}? (Y/N)' -f $key, $Label) -Default 'N') -ne 'Y') { $result.Status = 'Cancelled'; return $result }
     }
+    # What the saved-keys file holds before this change. A failure puts back exactly this, and only when this change replaced the file.
+    $keysPath = (Get-TpmControlStatePath -StateRoot $StateRoot).Cabinet
+    $textBefore = $(if (Test-Path -LiteralPath $keysPath -PathType Leaf) { [System.IO.File]::ReadAllText($keysPath) } else { $null })
+    $fileBefore = Read-TpmControlStateFile -Path $keysPath
     try {
         if ($key -eq '') { Remove-TpmCabinetKey -State $cabinet -Control $Control } else { Set-TpmCabinetKeys -State $cabinet -Keys @{ $Control = @{ Key = $key; Source = 'PressedByHand' } } }
         Save-TpmCabinetState -State $cabinet -StateRoot $StateRoot
@@ -47843,7 +48635,13 @@ function Set-TpmManualKey {
         $result.Status = 'Changed'; $result.Key = $key
     } catch {
         $result.Reason = ('The key could not be saved. ' + $_.Exception.Message)
-        try { [void](Restore-TpmCabinetBackup -StateRoot $StateRoot) } catch { }
+        try {
+            $textNow = $(if (Test-Path -LiteralPath $keysPath -PathType Leaf) { [System.IO.File]::ReadAllText($keysPath) } else { $null })
+            if ($textNow -cne $textBefore) {
+                if ($fileBefore.Status -eq 'Ok') { Save-TpmControlStateFile -Path $keysPath -Data $fileBefore.Data }
+                elseif ($fileBefore.Status -eq 'Missing') { Remove-Item -LiteralPath $keysPath -Force -ErrorAction Stop }
+            }
+        } catch { $result.Reason += ' TeknoParrot Manager could not put your earlier saved keys back.' }
     }
     return $result
 }
@@ -47854,7 +48652,7 @@ function Invoke-TpmChangeControlScreen {
     param([Parameter(Mandatory)][string]$UserProfilesDir, [string]$StateRoot = '', [string]$BaselineStateDir = '')
     Write-Host ''
     Write-TpmText -Text 'Change a control by hand' -Color Cyan
-    Write-TpmText -Text 'Pick a game, then one control, then the button or key you want. TPM remembers it as your own choice and keeps it when you set up games again. A saved copy of your game settings is made first. B or Esc goes back and changes nothing.' -Color DarkCyan
+    Write-TpmText -Text 'Pick a game, then one control, then the button or key you want. TeknoParrot Manager remembers it as your own choice and keeps it when you set up games again. A saved copy of your game settings is made first. B or Esc goes back and changes nothing.' -Color DarkCyan
     $game = Read-TpmControlsGamePick -UserProfilesDir $UserProfilesDir
     if ($null -eq $game) { return }
     $path = Join-Path $UserProfilesDir ($game.Code + '.xml')
@@ -47862,17 +48660,19 @@ function Invoke-TpmChangeControlScreen {
     $preset = 'Xbox'; $layout = @()
     if ($BaselineStateDir) { $baseline = Read-TpmBaseline -StateDir $BaselineStateDir; if ($null -ne $baseline) { $preset = [string]$baseline.Preset; $layout = @(Get-TpmBaselineLayout -Baseline $baseline) } }
     $padButtons = Get-TpmPadButtons
+    # The pad a control is on (0 = first pad). A new pad button is saved on the pad the control is already on, so only another control on that pad can be using the same button.
+    $padOf = { param($buttonNode) $padNode = $buttonNode.SelectSingleNode('XInputButton/XInputIndex'); if ($null -eq $padNode -or [string]::IsNullOrWhiteSpace($padNode.InnerText)) { '0' } else { $padNode.InnerText.Trim() } }
     $keyIds = @(Get-TpmCabinetControlList -Players 4 -Buttons 8 | ForEach-Object { [string]$_.Control })
     while ($true) {
         try { $doc = Read-Xml $path } catch { Write-TpmText -Text (Get-TpmBaselineReasonText 'Unreadable') -Color Yellow; return }
         $own = Read-TpmOwnControls -StateRoot $StateRoot
-        if ($own.Status -eq 'Unreadable') { Write-TpmText -Text 'TPM could not read the list of controls you set by hand, so it changes nothing now.' -Color Yellow; return }
+        if ($own.Status -eq 'Unreadable') { Write-TpmText -Text 'TeknoParrot Manager could not read the list of controls you set by hand, so it changes nothing now.' -Color Yellow; return }
         $cabinet = Read-TpmCabinetState -StateRoot $StateRoot
         $api = [string](Get-ProfileInputApi $doc)
         $keepInput = Get-TpmOwnControl -Own $own -Game $game.Code -Control 'InputType'
         $nodes = @(Get-ButtonNodes $doc | Where-Object { (Get-ButtonKey $_) -like '*|None' })
         $rows = New-Object System.Collections.Generic.List[string]
-        [void]$rows.Add(('Input type of this game: {0}{1}' -f $(if ($api) { $api } else { 'not set' }), $(if ($keepInput) { ' (your choice: TPM keeps it)' } else { '' })))
+        [void]$rows.Add(('Input type of this game: {0}{1}' -f $(if ($api) { $api } else { 'not set' }), $(if ($keepInput) { ' (your choice: TeknoParrot Manager keeps it)' } else { '' })))
         foreach ($node in $nodes) {
             $mapping = (Get-ButtonKey $node) -replace '\|None$', ''
             $nameNode = $node.SelectSingleNode('ButtonName')
@@ -47885,13 +48685,13 @@ function Invoke-TpmChangeControlScreen {
         $index = Read-TpmNumberedListChoice -Rows $rows.ToArray() -Prompt '  Which one do you want to change? (number, or B to go back)' -Heading ('{0}: what each control is set to now' -f $title) -Visible $rows.Count
         if ($index -lt 0) { return }
         if ($index -eq 0) {
-            Write-TpmText -Text 'L = Keep this game''s input type as it is (TPM will not switch it to XInput)' -Indent 4
-            if ($keepInput) { Write-TpmText -Text 'T = Put TPM''s choice back (TPM may switch it when you set up games)' -Indent 4 }
+            Write-TpmText -Text 'L = Keep this game''s input type as it is (TeknoParrot Manager will not switch it to XInput)' -Indent 4
+            if ($keepInput) { Write-TpmText -Text 'T = Put TeknoParrot Manager''s choice back (TeknoParrot Manager may switch it when you set up games)' -Indent 4 }
             Write-TpmText -Text 'B = Back' -Indent 4
             $do = Read-TpmChoice -Prompt $(if ($keepInput) { '  Choose L, T or B' } else { '  Choose L or B' }) -Choices $(if ($keepInput) { @('L', 'T', 'B') } else { @('L', 'B') }) -Default 'B'
             try {
-                if ($do -eq 'L') { Set-TpmOwnControl -Game $game.Code -Control 'InputType' -Kind InputType -Value 'Leave' -StateRoot $StateRoot; Write-TpmText -Text 'Saved. TPM will not switch this game''s input type.' -Color Green }
-                elseif ($do -eq 'T') { Remove-TpmOwnControl -Game $game.Code -Control 'InputType' -StateRoot $StateRoot; Write-TpmText -Text 'Done. TPM''s choice applies to this game again.' -Color Green }
+                if ($do -eq 'L') { Set-TpmOwnControl -Game $game.Code -Control 'InputType' -Kind InputType -Value 'Leave' -StateRoot $StateRoot; Write-TpmText -Text 'Saved. TeknoParrot Manager will not switch this game''s input type.' -Color Green }
+                elseif ($do -eq 'T') { Remove-TpmOwnControl -Game $game.Code -Control 'InputType' -StateRoot $StateRoot; Write-TpmText -Text 'Done. TeknoParrot Manager''s choice applies to this game again.' -Color Green }
             } catch { Write-TpmText -Text 'That could not be saved, so nothing changed.' -Color Yellow }
             continue
         }
@@ -47905,16 +48705,16 @@ function Invoke-TpmChangeControlScreen {
         Write-TpmText -Text 'X = choose a pad button from a list' -Indent 4
         Write-TpmText -Text 'C = clear the pad button (no button)' -Indent 4
         $choices = @('X', 'C')
-        if ($isKeyControl) { Write-TpmText -Text 'K = press the key your cabinet or keyboard sends for it (TPM remembers it for your guides)' -Indent 4; $choices += 'K' }
-        if ($hasMark) { Write-TpmText -Text 'T = put TPM''s choice back' -Indent 4; $choices += 'T' }
+        if ($isKeyControl) { Write-TpmText -Text 'K = press the key your cabinet or keyboard sends for it (TeknoParrot Manager remembers it for your guides)' -Indent 4; $choices += 'K' }
+        if ($hasMark) { Write-TpmText -Text 'T = put TeknoParrot Manager''s choice back' -Indent 4; $choices += 'T' }
         Write-TpmText -Text 'B = Back' -Indent 4
         $do = Read-TpmChoice -Prompt ('  Choose {0} or B' -f ($choices -join ', ')) -Choices ($choices + 'B') -Default 'B'
         if ($do -eq 'B') { continue }
         try {
             if ($do -eq 'K') {
-                if (-not (Test-TpmKeyPressAvailable)) { Write-TpmText -Text 'This needs a normal console window where TPM can see key presses, so it cannot run here.' -Color Yellow; continue }
+                if (-not (Test-TpmKeyPressAvailable)) { Write-TpmText -Text 'This needs a normal console window where TeknoParrot Manager can see key presses, so it cannot run here.' -Color Yellow; continue }
                 $r = Set-TpmManualKey -Control $mapping -Label $name -ReadKey { Read-TpmLearnKey } -StateRoot $StateRoot
-                if ($r.Status -eq 'Changed') { Write-Log ('Controls: {0}: the player set the key for {1} by hand.' -f $game.Code, $mapping); Write-TpmText -Text ('Saved. TPM remembers {0} for {1} and will keep it. Next: pick another control, or press B.' -f $r.Key, $name) -Color Green }
+                if ($r.Status -eq 'Changed') { Write-Log ('Controls: {0}: the player set the key for {1} by hand.' -f $game.Code, $mapping); Write-TpmText -Text ('Saved. TeknoParrot Manager remembers {0} for {1} and will keep it. Next: pick another control, or press B.' -f $r.Key, $name) -Color Green }
                 elseif ($r.Status -eq 'Cancelled') { Write-TpmText -Text 'Nothing was pressed, or you pressed Esc, so nothing changed.' -Color DarkGray }
                 else { Write-TpmText -Text $r.Reason -Color Yellow }
                 continue
@@ -47932,7 +48732,13 @@ function Invoke-TpmChangeControlScreen {
                     $padIndex = Read-TpmNumberedListChoice -Rows $padRows -Prompt ('  Which pad button for {0}? (number, or B to go back)' -f $name) -Heading 'Pad buttons:' -Visible $padRows.Count
                     if ($padIndex -lt 0) { Write-TpmText -Text 'Nothing changed.' -Color DarkGray; continue }
                     $code = [int]@($padButtons.Values)[$padIndex]
-                    $other = @($nodes | Where-Object { $_ -ne $node -and $null -ne $_.SelectSingleNode('XInputButton/ButtonCode') -and $null -ne $_.SelectSingleNode('XInputButton/IsButton') -and ([string]$_.SelectSingleNode('XInputButton/IsButton').InnerText).Trim() -ieq 'true' -and (([string]$_.SelectSingleNode('XInputButton/ButtonCode').InnerText).Trim() -as [int]) -eq $code } | Select-Object -First 1)
+                    $thisPad = & $padOf $node
+                    $other = @($nodes | Where-Object {
+                        if ($_ -ne $node -and (Get-TpmNodeText -Node $_ -Name 'XInputButton/IsButton') -in @('true', '1') -and (& $padOf $_) -eq $thisPad) {
+                            $existing = (Get-TpmNodeText -Node $_ -Name 'XInputButton/ButtonCode') -as [int]
+                            $null -ne $existing -and ($existing -band 0xffff) -eq $code
+                        }
+                    } | Select-Object -First 1)
                     if ($other.Count -gt 0) {
                         $otherNameNode = $other[0].SelectSingleNode('ButtonName')
                         $otherName = if ($null -ne $otherNameNode -and -not [string]::IsNullOrWhiteSpace($otherNameNode.InnerText)) { $otherNameNode.InnerText.Trim() } else { 'another control' }
@@ -47952,9 +48758,9 @@ function Invoke-TpmChangeControlScreen {
             Write-Log ('Controls: {0}: {1}: by hand: status={2} backup={3}' -f $game.Code, $mapping, $r.Status, $(if ($r.Backup) { [string]$r.Backup.Path } else { '' }))
             if ($r.Status -eq 'Failed') { Write-TpmText -Text ('The change was not made, so your game settings were left as they were. ' + $r.Reason) -Color Yellow }
             elseif ($r.Reason) { Write-TpmText -Text $r.Reason -Color Yellow }
-            elseif ($do -eq 'T') { Write-TpmText -Text 'Done. TPM''s choice is back for this control. Next: pick another control, or press B.' -Color Green }
-            elseif ($r.Status -eq 'NoChange') { Write-TpmText -Text 'It was already set that way. TPM keeps it as your choice.' -Color Green }
-            else { Write-TpmText -Text 'Saved and read back to check it. Next: pick another control, or press B. TPM keeps what you set when you set up games again.' -Color Green }
+            elseif ($do -eq 'T') { Write-TpmText -Text 'Done. TeknoParrot Manager''s choice is back for this control. Next: pick another control, or press B.' -Color Green }
+            elseif ($r.Status -eq 'NoChange') { Write-TpmText -Text 'It was already set that way. TeknoParrot Manager keeps it as your choice.' -Color Green }
+            else { Write-TpmText -Text 'Saved and read back to check it. Next: pick another control, or press B. TeknoParrot Manager keeps what you set when you set up games again.' -Color Green }
         } catch {
             Write-Log ('Controls: the by-hand change could not be made: {0}' -f $_.Exception.Message)
             Write-TpmText -Text 'That could not be done, so nothing was changed.' -Color Yellow
@@ -48011,7 +48817,7 @@ function Invoke-DeviceSurvey {
     if (@($questions | Where-Object { $null -eq (Get-TpmCabinetDeviceAnswer -State $cabinet -Class $_.Class) }).Count -eq 0) {
         $newlyFound = @($questions | Where-Object { $sure -contains $_.Class -and (Get-TpmCabinetDeviceAnswer -State $cabinet -Class $_.Class) -eq $false })
         if ($newlyFound.Count -gt 0) {
-            Write-TpmText -Text ' A controller was found that you said you do not have, so TPM asks again.' -Color Yellow
+            Write-TpmText -Text ' A controller was found that you said you do not have, so TeknoParrot Manager asks again.' -Color Yellow
         } else {
             Write-TpmText -Text ' You answered these before:' -Color DarkCyan
             foreach ($item in $questions) {
@@ -48028,11 +48834,12 @@ function Invoke-DeviceSurvey {
     # One-screen shortcut: when a controller is clearly connected (High confidence),
     # offer to use just that, so the user answers one question instead of seven.
     # The shortcut would treat every other device as not owned, so it is offered only when no other device is saved as owned.
+    # Those other answers are saved as No with it, so the next run asks to keep the answers instead of asking this question again.
     $otherOwned = @($questions | Where-Object { $_.Class -ne 'XboxStylePad' -and (Get-TpmCabinetDeviceAnswer -State $cabinet -Class $_.Class) -eq $true })
     if (-not $kept -and $sure -contains 'XboxStylePad' -and $otherOwned.Count -eq 0) {
         Write-Host " Found: a gamepad that Windows sees as a standard (XInput) controller." -ForegroundColor Green
         $quick = ((Read-TpmYesNo -Prompt "   Use this controller for all games? (Y = yes, N = answer the questions)" -Default 'Y') -eq 'Y')
-        if ($quick) { $answers['XboxStylePad'] = $true; $toSave = @('XboxStylePad') }
+        if ($quick) { $answers['XboxStylePad'] = $true }
     }
     if (-not $kept -and -not $quick) {
         # An arcade keyboard encoder looks like a keyboard to Windows, so say what we found and let the player confirm below.
@@ -48051,11 +48858,11 @@ function Invoke-DeviceSurvey {
             Save-TpmCabinetState -State $cabinet -StateRoot $StateRoot
         } catch {
             Write-Log ('Device survey: the answers could not be saved: {0}' -f $_.Exception.Message)
-            Write-TpmText -Text ' Your answers could not be saved this time, so TPM will ask again next time.' -Color Yellow
+            Write-TpmText -Text ' Your answers could not be saved this time, so TeknoParrot Manager will ask again next time.' -Color Yellow
         }
     }
     Write-Host ""
-    Write-TpmText -Text ' TPM uses your answers in your control guides and your cabinet summary.' -Color DarkCyan
+    Write-TpmText -Text ' TeknoParrot Manager uses your answers in your control guides and your cabinet summary.' -Color DarkCyan
     Write-Log ("Device survey: detected classes={0} status={1}" -f ((@($evidence.DeviceObservations | ForEach-Object { "$($_.DeviceClass)/$($_.Confidence)" })) -join ","), $evidence.EvidenceStatus)
     Write-Log ("Device survey: answers asked or kept={0}" -f @($questions).Count)
 }
@@ -48370,7 +49177,7 @@ function Get-TpmLearnedControlGroups {
 function Get-TpmLearnedControlLines {
     param([Parameter(Mandatory)]$Cabinet)
     $lines = New-Object System.Collections.Generic.List[string]
-    [void]$lines.Add('What TPM has saved for your arcade controls:')
+    [void]$lines.Add('What TeknoParrot Manager has saved for your arcade controls:')
     foreach ($group in @(Get-TpmLearnedControlGroups -Cabinet $Cabinet)) {
         [void]$lines.Add([string]$group.Title)
         foreach ($row in @($group.Rows)) { [void]$lines.Add(('  {0}: {1}' -f $row.Label, $row.Value)) }
@@ -48470,7 +49277,7 @@ function Read-TpmTrackballDevice {
         if ((Read-TpmYesNo -Prompt ('  Is this your trackball: {0}? (Y/N)' -f $devices[0].Name) -Default 'N') -eq 'Y') { return $devices[0] }
         return $null
     }
-    $index = Read-TpmNumberedListChoice -Rows @($devices | ForEach-Object { $_.Name }) -Prompt '  Which one is your trackball? (number, or B if none of them)' -Heading 'TPM found these mice and trackballs:'
+    $index = Read-TpmNumberedListChoice -Rows @($devices | ForEach-Object { $_.Name }) -Prompt '  Which one is your trackball? (number, or B if none of them)' -Heading 'TeknoParrot Manager found these mice and trackballs:'
     if ($index -lt 0) { return $null }
     return $devices[$index]
 }
@@ -48551,7 +49358,7 @@ function Set-TpmTrackballBinding {
     if ([string]::IsNullOrWhiteSpace($DevicePath) -or [string]::IsNullOrWhiteSpace($DeviceName)) { $result.Reason = 'No trackball device was given.'; return $result }
     try { $doc = Read-Xml $ProfilePath; if ($null -eq $doc.GameProfile) { throw 'empty' } } catch { $result.Reason = Get-TpmBaselineReasonText 'Unreadable'; return $result }
     $node = Get-TpmTrackballNode -Doc $doc
-    if ($null -eq $node) { $result.Status = 'NoShape'; $result.Reason = 'This game has no trackball control TPM knows how to fill in.'; return $result }
+    if ($null -eq $node) { $result.Status = 'NoShape'; $result.Reason = 'This game has no trackball control TeknoParrot Manager knows how to fill in.'; return $result }
     $raw = $node.SelectSingleNode('RawInputButton')
     if ($null -ne $raw) {
         $same = ((Get-TpmNodeText -Node $raw -Name 'DevicePath') -ceq $DevicePath) -and ((Get-TpmNodeText -Node $node -Name 'BindName') -ceq $DeviceName) -and ((Get-TpmNodeText -Node $node -Name 'BindNameRi') -ceq $DeviceName)
@@ -48610,24 +49417,24 @@ function Invoke-TpmTrackballGameStep {
     param([Parameter(Mandatory)][string]$UserProfilesDir, $Device = $null)
     $lists = Get-TpmTrackballGameLists -Games @((Get-TpmControlsAllGames -UserProfilesDir $UserProfilesDir).Games)
     $join = { param($names) ((@($names | Select-Object -First 15)) -join ', ') + $(if (@($names).Count -gt 15) { ' and {0} more' -f (@($names).Count - 15) } else { '' }) + '.' }
-    if ($lists.Manual.Count -gt 0) { Write-TpmText -Text ('These games use a trackball but TPM cannot fill in their trackball control. Set them up by hand: ' + (& $join $lists.Manual)) -Color Yellow -BlankBefore }
+    if ($lists.Manual.Count -gt 0) { Write-TpmText -Text ('These games use a trackball but TeknoParrot Manager cannot fill in their trackball control. Set them up by hand: ' + (& $join $lists.Manual)) -Color Yellow -BlankBefore }
     if ($lists.Supported.Count -eq 0) { return }
     if ($null -eq $Device -or [string]::IsNullOrWhiteSpace([string]$Device.Path)) {
         Write-TpmText -Text ('These games can use a trackball. Set it in TeknoParrotUI: ' + (& $join $lists.Supported)) -Color DarkCyan
-        Write-TpmText -Text 'TPM could not tell which device is your trackball, so it changed none of these games.' -Color Yellow
+        Write-TpmText -Text 'TeknoParrot Manager could not tell which device is your trackball, so it changed none of these games.' -Color Yellow
         return
     }
     $targets = @($lists.Writable | Where-Object { -not $_.Bound -and $_.Code })
     $bound = @($lists.Writable | Where-Object { $_.Bound -and $_.Code })
     $replace = $false
     if ($bound.Count -gt 0) {
-        Write-TpmText -Text ('These games already have a trackball set. TPM keeps them unless you say so: ' + (& $join @($bound | ForEach-Object { $_.Title }))) -Color DarkCyan -BlankBefore
+        Write-TpmText -Text ('These games already have a trackball set. TeknoParrot Manager keeps them unless you say so: ' + (& $join @($bound | ForEach-Object { $_.Title }))) -Color DarkCyan -BlankBefore
         if ((Read-TpmYesNo -Prompt '  Replace the trackball in those games too? (Y/N)' -Default 'N') -eq 'Y') { $replace = $true; $targets = @($targets + $bound) }
     }
-    if ($targets.Count -eq 0) { Write-TpmText -Text 'TPM changed none of these games.' -Color DarkGray; return }
+    if ($targets.Count -eq 0) { Write-TpmText -Text 'TeknoParrot Manager changed none of these games.' -Color DarkGray; return }
     Write-TpmText -Text ('These games will get your trackball ({0}): {1}' -f $Device.Name, (& $join @($targets | ForEach-Object { $_.Title }))) -Color Cyan -BlankBefore
     Write-TpmText -Text 'Only the trackball control in each game file changes. A saved copy of your game settings is made first. This has not been verified with a real trackball.' -Color DarkCyan
-    if ((Read-TpmYesNo -Prompt '  Put your trackball in these games? (Y/N)' -Default 'N') -ne 'Y') { Write-TpmText -Text 'TPM changed none of these games.' -Color DarkGray; return }
+    if ((Read-TpmYesNo -Prompt '  Put your trackball in these games? (Y/N)' -Default 'N') -ne 'Y') { Write-TpmText -Text 'TeknoParrot Manager changed none of these games.' -Color DarkGray; return }
     $state = @{ Backup = $null }
     $changed = 0; $failed = New-Object System.Collections.Generic.List[string]
     foreach ($target in $targets) {
@@ -48645,25 +49452,25 @@ function Invoke-TpmTrackballGameStep {
 function Invoke-TpmTrackballLearning {
     param([string]$StateRoot = '', [string]$UserProfilesDir = '', [ValidateSet('X', 'Y')][string[]]$Axes = @('X', 'Y'))
     $cabinet = Read-TpmCabinetState -StateRoot $StateRoot
-    if ($cabinet.FileStatus -eq 'Unreadable') { Write-TpmText -Text 'TPM could not read its saved answers, so it does not change them now.' -Color Yellow; return }
+    if ($cabinet.FileStatus -eq 'Unreadable') { Write-TpmText -Text 'TeknoParrot Manager could not read its saved answers, so it does not change them now.' -Color Yellow; return }
     Write-Host ''
     Write-TpmText -Text 'Learn my trackball' -Color Cyan
     $savedX = Get-TpmCabinetTrackball -State $cabinet -Axis 'X'; $savedY = Get-TpmCabinetTrackball -State $cabinet -Axis 'Y'
-    if ($null -ne $savedX -or $null -ne $savedY) { Write-TpmText -Text 'TPM already has a saved trackball. Learning again updates the directions you choose. A copy of the old file is kept.' -Color DarkCyan }
+    if ($null -ne $savedX -or $null -ne $savedY) { Write-TpmText -Text 'TeknoParrot Manager already has a saved trackball. Learning again updates the directions you choose. A copy of the old file is kept.' -Color DarkCyan }
     if ((Read-TpmYesNo -Prompt '  Does your cabinet have a trackball? Learn it now? (Y/N)' -Default 'N') -ne 'Y') { return }
-    Write-TpmText -Text 'A trackball shows up to Windows as a mouse. TPM watches how the pointer moves, then asks which device it is. This has not been verified with a real trackball.' -Color DarkCyan
-    if ($UserProfilesDir) { Write-TpmText -Text 'TPM can put the trackball in games that use it. You see the games first and say Y.' -Color DarkCyan }
+    Write-TpmText -Text 'A trackball shows up to Windows as a mouse. TeknoParrot Manager watches how the pointer moves, then asks which device it is. This has not been verified with a real trackball.' -Color DarkCyan
+    if ($UserProfilesDir) { Write-TpmText -Text 'TeknoParrot Manager can put the trackball in games that use it. You see the games first and say Y.' -Color DarkCyan }
     $result = Invoke-TpmLearnTrackballAxes -ReadMove { Read-TpmMouseMove } -Axes $Axes
     if ($result.Learned.Count -eq 0) { Write-TpmText -Text 'No trackball movement was learned, so nothing was saved.' -Color Yellow; return }
     $device = (@(Get-TpmPointingDeviceNames) -join '; ')
     $picked = Read-TpmTrackballDevice
-    if ($null -eq $picked) { Write-TpmText -Text 'TPM could not tell which device is your trackball, so no game file will be changed.' -Color Yellow }
+    if ($null -eq $picked) { Write-TpmText -Text 'TeknoParrot Manager could not tell which device is your trackball, so no game file will be changed.' -Color Yellow }
     if ((Read-TpmYesNo -Prompt '  Save this trackball? (Y/N)' -Default 'Y') -ne 'Y') { Write-TpmText -Text 'Not saved.' -Color DarkGray; return }
     try {
         foreach ($axis in $result.Learned) { Set-TpmCabinetTrackball -State $cabinet -Axis $axis -Device $device -DeviceName $(if ($null -ne $picked) { [string]$picked.Name } else { '' }) }
         Save-TpmCabinetState -State $cabinet -StateRoot $StateRoot
         Write-Log ('Controls: learned the trackball direction(s) {0}.' -f ($result.Learned -join ', '))
-        Write-TpmText -Text 'Saved. TPM kept every key you saved before.' -Color Green
+        Write-TpmText -Text 'Saved. TeknoParrot Manager kept every key you saved before.' -Color Green
     } catch {
         Write-Log ('Controls: the trackball could not be saved: {0}' -f $_.Exception.Message)
         Write-TpmText -Text 'The trackball could not be saved.' -Color Yellow
@@ -48671,7 +49478,7 @@ function Invoke-TpmTrackballLearning {
     }
     if ($UserProfilesDir) {
         try { Invoke-TpmTrackballGameStep -UserProfilesDir $UserProfilesDir -Device $picked }
-        catch { Write-Log ('Controls: the trackball game step failed: {0}' -f $_.Exception.Message); Write-TpmText -Text 'TPM could not finish the trackball game step. Check your games in TeknoParrotUI.' -Color Yellow }
+        catch { Write-Log ('Controls: the trackball game step failed: {0}' -f $_.Exception.Message); Write-TpmText -Text 'TeknoParrot Manager could not finish the trackball game step. Check your games in TeknoParrotUI.' -Color Yellow }
     }
 }
 
@@ -48861,7 +49668,7 @@ function Read-TpmControlConfigFile {
     param([Parameter(Mandatory)][string]$Path)
     $leaf = [System.IO.Path]::GetFileName($Path)
     $result = { param($found, $format, $message, $items, $controls) [pscustomobject]@{ Found = [bool]$found; Format = [string]$format; Source = $leaf; Message = [string]$message; Items = @($items); Controls = @($controls); Players = 0; Disagreements = @() } }
-    $unreadable = ('TPM could not read {0}, so it was skipped. You can press your buttons instead.' -f $leaf)
+    $unreadable = ('TeknoParrot Manager could not read {0}, so it was skipped. You can press your buttons instead.' -f $leaf)
     try {
         $extension = [System.IO.Path]::GetExtension($Path).ToLowerInvariant()
         if ($extension -notin @('.ipc', '.xml', '.cfg')) { return (& $result $false '' $unreadable @() @()) }
@@ -48900,7 +49707,7 @@ function Read-TpmControlConfigFile {
             }
             $named = @($inputs | Where-Object { $_.Verified })
             if ($named.Count -eq 0) { return (& $result $false '' $unreadable @() @()) }
-            $message = ('Found your WinIPAC file ({0}). It says your encoder sends these keys: {1}. It does not say which button is which, so you still press your buttons. {2} other inputs in it are not something TPM can read.' -f $leaf, ((@($named | ForEach-Object { $_.Key } | Select-Object -Unique)) -join ', '), ($inputs.Count - $named.Count))
+            $message = ('Found your WinIPAC file ({0}). It says your encoder sends these keys: {1}. It does not say which button is which, so you still press your buttons. {2} other inputs in it are not something TeknoParrot Manager can read.' -f $leaf, ((@($named | ForEach-Object { $_.Key } | Select-Object -Unique)) -join ', '), ($inputs.Count - $named.Count))
             return (& $result $true 'WinIPAC' $message @($inputs.ToArray()) @())
         }
         # RetroArch autoconfig: input_player1_start = "num1"  and  input_player1_a_btn = "0"
@@ -48924,7 +49731,7 @@ function Read-TpmControlConfigFile {
             if ($controlName) { [void]$controls.Add([pscustomobject]@{ Control = $controlName; InputCodes = @($code) }) }
         }
         if ($items.Count -eq 0) { return (& $result $false '' $unreadable @() @()) }
-        $message = ('Found your RetroArch controller file ({0}). TPM can use {1} of its {2} controls (Start, Coin and the joystick directions). It cannot tell where your action buttons sit, so you press those yourself.' -f $leaf, $controls.Count, $items.Count)
+        $message = ('Found your RetroArch controller file ({0}). TeknoParrot Manager can use {1} of its {2} controls (Start, Coin and the joystick directions). It cannot tell where your action buttons sit, so you press those yourself.' -f $leaf, $controls.Count, $items.Count)
         return (& $result $true 'RetroArch' $message @($items.ToArray()) @($controls.ToArray()))
     } catch {
         return (& $result $false '' $unreadable @() @())
@@ -49000,7 +49807,7 @@ function Get-TpmCabinetFileSuggestions {
                 continue
             }
             if (@($unsure | Where-Object { $_.Id -eq $id }).Count -gt 0) { continue }
-            if (-not $name) { [void]$unsure.Add([pscustomobject]@{ Id = $id; Code = [string]$item.InputCodes[0]; Why = 'TPM does not know that key name' }); continue }
+            if (-not $name) { [void]$unsure.Add([pscustomobject]@{ Id = $id; Code = [string]$item.InputCodes[0]; Why = 'TeknoParrot Manager does not know that key name' }); continue }
             if ($users.ContainsKey($name)) { [void]$unsure.Add([pscustomobject]@{ Id = $id; Code = [string]$item.InputCodes[0]; Why = ('{0} is also used for {1}' -f $name, $wanted[$users[$name]]) }); continue }
             $keys[$id] = @{ Key = $name; Source = $source.Source; From = $source.From }
             $users[$name] = $id
@@ -49012,11 +49819,11 @@ function Get-TpmCabinetFileSuggestions {
             $id = Get-TpmCabinetControlIdFromLedName -Name ([string]$d.Control)
             if (-not $id -or -not $keys.Contains($id)) { continue }
             $gameDiffers++
-            [void]$details.Add(('{0}: your games use {1}. TPM chose {2}.' -f $wanted[$id], $d.Text, $keys[$id].Key))
+            [void]$details.Add(('{0}: your games use {1}. TeknoParrot Manager chose {2}.' -f $wanted[$id], $d.Text, $keys[$id].Key))
         }
     }
-    if ($gameDiffers -gt 0) { [void]$notes.Add(('Your games do not all agree on the key for {0} {1}. TPM chose the most common one.' -f $gameDiffers, $(if ($gameDiffers -eq 1) { 'control' } else { 'controls' }))) }
-    if ($sourceDiffers -gt 0) { [void]$notes.Add(('Your files use different keys for {0} {1}. TPM used the first source listed.' -f $sourceDiffers, $(if ($sourceDiffers -eq 1) { 'control' } else { 'controls' }))) }
+    if ($gameDiffers -gt 0) { [void]$notes.Add(('Your games do not all agree on the key for {0} {1}. TeknoParrot Manager chose the most common one.' -f $gameDiffers, $(if ($gameDiffers -eq 1) { 'control' } else { 'controls' }))) }
+    if ($sourceDiffers -gt 0) { [void]$notes.Add(('Your files use different keys for {0} {1}. TeknoParrot Manager used the first source listed.' -f $sourceDiffers, $(if ($sourceDiffers -eq 1) { 'control' } else { 'controls' }))) }
     $players = [int](@($sources | ForEach-Object { $_.Read.Players } | Measure-Object -Maximum).Maximum)
     $ids = @($keys.Keys)
     if ($players -lt 1 -and $ids.Count -gt 0) { $players = [int](@($ids | ForEach-Object { if ($_ -match '^(?:P|Coin)(\d)') { [int]$Matches[1] } else { 0 } } | Measure-Object -Maximum).Maximum) }
@@ -49132,7 +49939,7 @@ function Invoke-TpmLearnKeys {
             if ($press -isnot [string] -and $null -ne $press) { $also = @($press.Also | Where-Object { $_ }); $isHeld = [bool]$press.Held }
             if ($also.Count -gt 0) {
                 $together[[string]$control.Control] = $also
-                Write-TpmText -Text ('Pressing this also sent {0}. TPM kept {1}. Some encoders do this on purpose. Two buttons on one wire can do it too.' -f ($also -join ' and '), $key) -Color Yellow -Indent 4
+                Write-TpmText -Text ('Pressing this also sent {0}. TeknoParrot Manager kept {1}. Some encoders do this on purpose. Two buttons on one wire can do it too.' -f ($also -join ' and '), $key) -Color Yellow -Indent 4
             }
             if ($isHeld) {
                 [void]$held.Add([string]$control.Label)
@@ -49159,16 +49966,16 @@ function Get-TpmCabinetSummaryLines {
     $lines = New-Object System.Collections.Generic.List[string]
     $have = @(Get-TpmDeviceKinds | Where-Object { (Get-TpmCabinetDeviceAnswer -State $State -Class $_.Class) -eq $true } | ForEach-Object { $_.Label })
     $answered = @(Get-TpmDeviceKinds | Where-Object { $null -ne (Get-TpmCabinetDeviceAnswer -State $State -Class $_.Class) }).Count
-    if ($answered -eq 0) { [void]$lines.Add('You have not told TPM which controls you have yet.') }
-    elseif ($have.Count -eq 0) { [void]$lines.Add('You told TPM you have none of the listed controls.') }
-    else { [void]$lines.Add('You told TPM you have: ' + ($have -join ', ') + '.') }
+    if ($answered -eq 0) { [void]$lines.Add('You have not told TeknoParrot Manager which controls you have yet.') }
+    elseif ($have.Count -eq 0) { [void]$lines.Add('You told TeknoParrot Manager you have none of the listed controls.') }
+    else { [void]$lines.Add('You told TeknoParrot Manager you have: ' + ($have -join ', ') + '.') }
     $keyCount = @($State.Keys.PSObject.Properties).Count
     if ($keyCount -gt 0) {
-        $text = ('TPM knows the key for {0} of your arcade controls' -f $keyCount)
+        $text = ('TeknoParrot Manager knows the key for {0} of your arcade controls' -f $keyCount)
         if ($State.Players -gt 0) { $text += (' ({0} {1}, {2} {3} each)' -f $State.Players, $(if ($State.Players -eq 1) { 'player' } else { 'players' }), $State.ButtonsPerPlayer, $(if ($State.ButtonsPerPlayer -eq 1) { 'button' } else { 'buttons' })) }
         [void]$lines.Add($text + '.')
     } else {
-        [void]$lines.Add('TPM has not learned which key each arcade control sends.')
+        [void]$lines.Add('TeknoParrot Manager has not learned which key each arcade control sends.')
     }
     return @($lines.ToArray())
 }
@@ -49192,19 +49999,21 @@ function Get-TpmStandardArcadeKeys {
     return $keys
 }
 
-# Asks the player to press player 1 Start and player 1 button 1, and passes only when both send the key the standard layout says.
-# A guess about the layout is never kept on its own: a changed encoder fails this check. Reason: NoCheck, NothingPressed or Different.
+# Asks the player to press player 1 Start and player 1 button 1 (the ones the proposed layout names; the caller passes the whole standard layout, so both
+# are asked even when their own keys are already saved), and passes only when every button it asked for sends the key the standard layout says.
+# Checked is how many buttons it asked for. A guess about the layout is never kept on its own: a changed encoder fails this check.
+# Reason: NoCheck, NothingPressed or Different.
 function Test-TpmStandardKeysSpotCheck {
     param([Parameter(Mandatory)]$Proposed, [Parameter(Mandatory)][object[]]$Controls, [Parameter(Mandatory)][scriptblock]$ReadKey)
     $checks = @($Controls | Where-Object { $_.Control -in @('P1ButtonStart', 'P1Button1') -and $Proposed.Contains([string]$_.Control) })
-    if ($checks.Count -eq 0) { return [pscustomobject]@{ Passed = $false; Reason = 'NoCheck'; Got = '' } }
+    if ($checks.Count -eq 0) { return [pscustomobject]@{ Passed = $false; Reason = 'NoCheck'; Got = ''; Checked = 0 } }
     foreach ($check in $checks) {
         Write-TpmText -Text ('To check, press {0}.' -f $check.Label) -Color Cyan
         $key = Get-TpmPressKey -Press (& $ReadKey)
-        if ($key -eq '' -or $key -eq 'Escape') { return [pscustomobject]@{ Passed = $false; Reason = 'NothingPressed'; Got = '' } }
-        if ($key -ne [string]$Proposed[[string]$check.Control]) { return [pscustomobject]@{ Passed = $false; Reason = 'Different'; Got = $key } }
+        if ($key -eq '' -or $key -eq 'Escape') { return [pscustomobject]@{ Passed = $false; Reason = 'NothingPressed'; Got = ''; Checked = $checks.Count } }
+        if ($key -ne [string]$Proposed[[string]$check.Control]) { return [pscustomobject]@{ Passed = $false; Reason = 'Different'; Got = $key; Checked = $checks.Count } }
     }
-    return [pscustomobject]@{ Passed = $true; Reason = ''; Got = '' }
+    return [pscustomobject]@{ Passed = $true; Reason = ''; Got = ''; Checked = $checks.Count }
 }
 
 # How many arcade encoders detection can see right now at Medium or High confidence; -1 when detection could not look.
@@ -49220,7 +50029,7 @@ function Get-TpmEncoderChangeNotice {
     param([Parameter(Mandatory)]$Cabinet, [Parameter(Mandatory)][int]$EncodersNow)
     $then = [int]$Cabinet.EncodersWhenLearned
     if (@($Cabinet.Keys.PSObject.Properties).Count -eq 0 -or $then -lt 0 -or $EncodersNow -lt 0 -or $then -eq $EncodersNow) { return '' }
-    return ('When you taught TPM your buttons it could see {0} arcade encoder{1}. Now it sees {2}. If you changed your encoder, learn your buttons again.' -f $then, $(if ($then -eq 1) { '' } else { 's' }), $EncodersNow)
+    return ('When you taught TeknoParrot Manager your buttons it could see {0} arcade encoder{1}. Now it sees {2}. If you changed your encoder, learn your buttons again.' -f $then, $(if ($then -eq 1) { '' } else { 's' }), $EncodersNow)
 }
 
 # The one-way salt for controller fingerprints. It lives in the Controls state folder, is made once, and never leaves the PC.
@@ -49264,7 +50073,7 @@ function Get-TpmControllerSetNotice {
     param([Parameter(Mandatory)]$Cabinet, $Evidence)
     $result = { param($State, $Text, $Color) [pscustomobject]@{ State = $State; Text = $Text; Color = $Color } }
     if (@($Cabinet.Keys.PSObject.Properties).Count -eq 0) { return & $result 'NoKeys' '' 'DarkGray' }
-    $cannot = 'TPM could not look at your controllers, so it cannot tell if they changed since you taught it your keys.'
+    $cannot = 'TeknoParrot Manager could not look at your controllers, so it cannot tell if they changed since you taught it your keys.'
     if ($null -eq $Evidence -or [string]$Evidence.EvidenceStatus -ne 'Observed') { return & $result 'CouldNotCheck' $cannot 'DarkGray' }
     $then = $Cabinet.EncoderFingerprints
     if ($null -eq $then) {
@@ -49275,16 +50084,16 @@ function Get-TpmControllerSetNotice {
     if ($null -eq $now) { return & $result 'CouldNotCheck' $cannot 'DarkGray' }
     $thenIds = @($then | ForEach-Object { [string]$_.Fingerprint })
     $nowIds = @($now | ForEach-Object { [string]$_.Fingerprint })
-    if ($thenIds.Count -eq 0 -and $nowIds.Count -eq 0) { return & $result 'CouldNotCheck' 'TPM does not recognize your arcade encoder by itself, so it cannot tell if you changed it.' 'DarkGray' }
+    if ($thenIds.Count -eq 0 -and $nowIds.Count -eq 0) { return & $result 'CouldNotCheck' 'TeknoParrot Manager does not recognize your arcade encoder by itself, so it cannot tell if you changed it.' 'DarkGray' }
     $added = @($nowIds | Where-Object { $thenIds -notcontains $_ })
     $removed = @($thenIds | Where-Object { $nowIds -notcontains $_ })
     $learnAgain = ' If you changed your controller, learn your buttons again. Your saved keys were not changed.'
     if ($added.Count -eq 0 -and $removed.Count -eq 0) {
-        return & $result 'Same' ('TPM sees the same arcade encoder{0} as when you taught it your keys.' -f $(if ($nowIds.Count -eq 1) { '' } else { 's' })) 'Green'
+        return & $result 'Same' ('TeknoParrot Manager sees the same arcade encoder{0} as when you taught it your keys.' -f $(if ($nowIds.Count -eq 1) { '' } else { 's' })) 'Green'
     }
-    if ($removed.Count -eq 0) { return & $result 'Added' ('A new arcade encoder is plugged in that was not there when you taught TPM your keys.' + $learnAgain) 'Yellow' }
-    if ($added.Count -eq 0) { return & $result 'Removed' ('An arcade encoder that was plugged in when you taught TPM your keys is not plugged in now.' + $learnAgain) 'Yellow' }
-    return & $result 'Changed' ('Your arcade encoders are different from when you taught TPM your keys.' + $learnAgain) 'Yellow'
+    if ($removed.Count -eq 0) { return & $result 'Added' ('A new arcade encoder is plugged in that was not there when you taught TeknoParrot Manager your keys.' + $learnAgain) 'Yellow' }
+    if ($added.Count -eq 0) { return & $result 'Removed' ('An arcade encoder that was plugged in when you taught TeknoParrot Manager your keys is not plugged in now.' + $learnAgain) 'Yellow' }
+    return & $result 'Changed' ('Your arcade encoders are different from when you taught TeknoParrot Manager your keys.' + $learnAgain) 'Yellow'
 }
 
 # The screen that learns the arcade buttons. Nothing is saved until the player says Y at the end.
@@ -49292,9 +50101,9 @@ function Invoke-TpmButtonLearning {
     param([string]$StateRoot = '', [string[]]$ConfigPath = @())
     Write-Host ''
     Write-TpmText -Text 'Learn my arcade buttons' -Color Cyan
-    Write-TpmText -Text 'TPM asks you to press each control on your cabinet and remembers the key it sends. No game file is changed.' -Color DarkCyan
+    Write-TpmText -Text 'TeknoParrot Manager asks you to press each control on your cabinet and remembers the key it sends. No game file is changed.' -Color DarkCyan
     if (-not (Test-TpmKeyPressAvailable)) {
-        Write-TpmText -Text 'This needs a normal console window where TPM can see key presses, so it cannot run here.' -Color Yellow
+        Write-TpmText -Text 'This needs a normal console window where TeknoParrot Manager can see key presses, so it cannot run here.' -Color Yellow
         return
     }
     $cabinet = Read-TpmCabinetState -StateRoot $StateRoot
@@ -49304,11 +50113,11 @@ function Invoke-TpmButtonLearning {
     $fromFiles = $null
     $configFiles = @(Get-TpmControlConfigFiles -LaunchBoxRoot $launchBoxRoot -ExtraPath $ConfigPath)
     if ((Get-TpmLedBlinkyFolderProblem -Path $ledRoot) -eq '' -or @(Get-TpmMameCfgFiles -LaunchBoxRoot $launchBoxRoot).Count -gt 0 -or $configFiles.Count -gt 0) {
-        Write-TpmText -Text 'TPM found button files on this PC that may already say which key each control sends.' -Color DarkCyan -BlankBefore
-        if ((Read-TpmYesNo -Prompt '  Read my cabinet files first? TPM only reads them. (Y/N)' -Default 'Y') -eq 'Y') {
+        Write-TpmText -Text 'TeknoParrot Manager found button files on this PC that may already say which key each control sends.' -Color DarkCyan -BlankBefore
+        if ((Read-TpmYesNo -Prompt '  Read my cabinet files first? TeknoParrot Manager only reads them. (Y/N)' -Default 'Y') -eq 'Y') {
             $fromFiles = Get-TpmCabinetFileSuggestions -LedRoot $ledRoot -LaunchBoxRoot $launchBoxRoot -ConfigFiles $configFiles
             foreach ($configRead in @($fromFiles.ConfigReads)) { Write-TpmText -Text $configRead.Message -Color DarkCyan -Indent 2 }
-            if ($fromFiles.Keys.Count -eq 0) { Write-TpmText -Text 'TPM could not get any keys from those files, so you will press the buttons yourself.' -Color Yellow; $fromFiles = $null }
+            if ($fromFiles.Keys.Count -eq 0) { Write-TpmText -Text 'TeknoParrot Manager could not get any keys from those files, so you will press the buttons yourself.' -Color Yellow; $fromFiles = $null }
         }
     }
     $defaultPlayers = $(if ($null -ne $fromFiles -and $fromFiles.Players -ge 1) { [string]$fromFiles.Players } elseif ($cabinet.Players -ge 1 -and $cabinet.Players -le 4) { [string]$cabinet.Players } else { '2' })
@@ -49318,7 +50127,7 @@ function Invoke-TpmButtonLearning {
     $controls = @(Get-TpmCabinetControlList -Players $players -Buttons $buttons)
     # Controls the player set by hand are never asked again or replaced: a key set by hand is kept, a key cleared by hand stays cleared.
     $own = Read-TpmOwnControls -StateRoot $StateRoot
-    if ($own.Status -eq 'Unreadable') { Write-TpmText -Text 'TPM could not read the list of controls you set by hand, so it changes no key now. Nothing was saved.' -Color Yellow; return }
+    if ($own.Status -eq 'Unreadable') { Write-TpmText -Text 'TeknoParrot Manager could not read the list of controls you set by hand, so it changes no key now. Nothing was saved.' -Color Yellow; return }
     $ownKeys = @($own.Items | Where-Object { [string]$_.Kind -eq 'Key' })
     $ownCleared = @($ownKeys | Where-Object { [string]$_.Value -eq '' } | ForEach-Object { [string]$_.Control })
     $ownIds = @($ownKeys | ForEach-Object { [string]$_.Control })
@@ -49329,7 +50138,7 @@ function Invoke-TpmButtonLearning {
     foreach ($control in $controls) { $labels[[string]$control.Control] = [string]$control.Label }
 
     # Before anything is pressed: is a button already stuck down, or are keys arriving on their own?
-    Write-TpmText -Text 'First TPM checks that no button is stuck. Keep your hands off the cabinet for 2 seconds.' -Color DarkCyan -BlankBefore
+    Write-TpmText -Text 'First TeknoParrot Manager checks that no button is stuck. Keep your hands off the cabinet for 2 seconds.' -Color DarkCyan -BlankBefore
     $onTheirOwn = @(Get-TpmKeysPressedOnTheirOwn)
     if ($onTheirOwn.Count -gt 0) {
         Write-TpmText -Text ('Keys are arriving with nobody pressing a button: ' + ($onTheirOwn -join ', ') + '. A button may be stuck down, or two wires may touch.') -Color Yellow
@@ -49345,7 +50154,7 @@ function Invoke-TpmButtonLearning {
         if (-not [string]::IsNullOrWhiteSpace($savedKey)) { $savedKeys[[string]$control.Control] = $savedKey }
     }
     if ($savedKeys.Count -gt 0) {
-        Write-TpmText -Text ('TPM already has the key for {0} of these {1} controls from last time.' -f $savedKeys.Count, $controls.Count) -Color DarkCyan -BlankBefore
+        Write-TpmText -Text ('TeknoParrot Manager already has the key for {0} of these {1} controls from last time.' -f $savedKeys.Count, $controls.Count) -Color DarkCyan -BlankBefore
         if ((Read-TpmYesNo -Prompt '  Keep those and only ask for the others? (Y = yes, N = press every control again)' -Default 'Y') -eq 'Y') {
             foreach ($id in $savedKeys.Keys) { $keys[$id] = @{ Key = $savedKeys[$id]; Source = 'Saved' }; $keptIds[$id] = $true }
         }
@@ -49368,11 +50177,11 @@ function Invoke-TpmButtonLearning {
         }
         $showDetails = { foreach ($line in @($fromFiles.Details)) { Write-TpmText -Text $line -Color DarkGray -Indent 4 }; foreach ($item in @($fromFiles.Unsure)) { Write-TpmText -Text ('Not suggested: {0} ({1}): {2}.' -f $labels[$item.Id], $item.Code, $item.Why) -Color DarkGray -Indent 4 } }
         while ($offer.Count -gt 0) {
-            Write-TpmText -Text ('TPM can suggest the key for {0} of these {1} controls:' -f $offer.Count, $openControls.Count) -Color DarkCyan -BlankBefore
+            Write-TpmText -Text ('TeknoParrot Manager can suggest the key for {0} of these {1} controls:' -f $offer.Count, $openControls.Count) -Color DarkCyan -BlankBefore
             $row = 0
             foreach ($id in $offer.Keys) { $row++; Write-TpmText -Text ('{0,2}  {1}  {2}  from {3}' -f $row, ([string]$labels[$id]).PadRight(26), ([string]$offer[$id].Key).PadRight(12), $offer[$id].From) -Color DarkGray -Indent 2 }
             foreach ($note in @($fromFiles.Notes)) { Write-TpmText -Text $note -Color Yellow }
-            if ($notSure.Count -gt 0) { Write-TpmText -Text ('TPM is not sure about: {0}. You will press those.' -f ($notSure -join ', ')) -Color Yellow }
+            if ($notSure.Count -gt 0) { Write-TpmText -Text ('TeknoParrot Manager is not sure about: {0}. You will press those.' -f ($notSure -join ', ')) -Color Yellow }
             $answer = Read-TpmChoice -Prompt '  Use these keys? (Y = all, N = none, C = change one so I press it, D = details)' -Choices @('Y', 'N', 'C', 'D') -Default 'Y'
             if ($answer -eq 'D') { & $showDetails; continue }
             if ($answer -eq 'C') {
@@ -49405,17 +50214,18 @@ function Invoke-TpmButtonLearning {
         if (-not $keys.Contains($id) -and $standard.Contains($id) -and $taken -notcontains $standard[$id]) { $standardOffer[$id] = $standard[$id] }
     }
     if ($standardOffer.Count -gt 0) {
-        Write-TpmText -Text ('Many arcade encoders ship with the standard arcade keys that MAME and Ultimarc I-PAC boards use. If yours was never changed, TPM can use them for {0} controls.' -f $standardOffer.Count) -Color DarkCyan -BlankBefore
+        Write-TpmText -Text ('Many arcade encoders ship with the standard arcade keys that MAME and Ultimarc I-PAC boards use. If yours was never changed, TeknoParrot Manager can use them for {0} controls. It checks with a button press first.' -f $standardOffer.Count) -Color DarkCyan -BlankBefore
         $showStandard = { foreach ($id in $standardOffer.Keys) { Write-TpmText -Text ('{0} = {1}' -f $labels[$id], $standardOffer[$id]) -Color DarkGray -Indent 4 } }
-        if ((Read-TpmYesNo -Prompt '  Try the standard keys? TPM checks two buttons first. (Y/N, D = show the keys)' -Default 'N' -DetailsAction $showStandard) -eq 'Y') {
-            $check = Test-TpmStandardKeysSpotCheck -Proposed $standardOffer -Controls $controls -ReadKey { Read-TpmLearnKey }
+        if ((Read-TpmYesNo -Prompt '  Try the standard keys? (Y/N, D = show the keys)' -Default 'N' -DetailsAction $showStandard) -eq 'Y') {
+            # The two check buttons are pressed against the whole standard layout, even when their own keys are already saved, so the check always asks.
+            $check = Test-TpmStandardKeysSpotCheck -Proposed $standard -Controls $controls -ReadKey { Read-TpmLearnKey }
             if ($check.Passed) {
                 foreach ($id in $standardOffer.Keys) { $keys[$id] = @{ Key = $standardOffer[$id]; Source = 'StandardArcadeKeys' } }
-                Write-TpmText -Text 'Both buttons sent the standard keys, so TPM will use them.' -Color Green
+                Write-TpmText -Text $(if ($check.Checked -ge 2) { 'Both buttons sent the standard keys, so TeknoParrot Manager will use them.' } else { 'The button you pressed sent the standard key, so TeknoParrot Manager will use the standard keys.' }) -Color Green
             } elseif ($check.Reason -eq 'Different') {
                 Write-TpmText -Text ('That button sent {0}, not the standard key. Your encoder is not set to the standard keys, so you will press each control yourself.' -f $check.Got) -Color Yellow
             } else {
-                Write-TpmText -Text 'TPM did not see the check button, so it will not use the standard keys. You will press each control yourself.' -Color Yellow
+                Write-TpmText -Text 'TeknoParrot Manager did not see the check button, so it will not use the standard keys. You will press each control yourself.' -Color Yellow
             }
         }
     }
@@ -49423,11 +50233,14 @@ function Invoke-TpmButtonLearning {
     foreach ($id in $keys.Keys) { $known[$id] = $keys[$id].Key }
     $remaining = @($controls | Where-Object { -not $keys.Contains([string]$_.Control) })
     $skipped = @()
+    $notAsked = @()
     if ($remaining.Count -gt 0) {
-        Write-TpmText -Text 'Turn your cabinet on. When TPM names a control, press it once. Press Esc to skip one that your cabinet does not have.' -Color DarkCyan -BlankBefore
+        Write-TpmText -Text 'Turn your cabinet on. When TeknoParrot Manager names a control, press it once. Press Esc to skip one that your cabinet does not have.' -Color DarkCyan -BlankBefore
         $result = Invoke-TpmLearnKeys -Controls $remaining -ReadKey { Read-TpmLearnKey } -Known $known
         foreach ($id in $result.Keys.Keys) { $keys[$id] = @{ Key = $result.Keys[$id]; Source = 'PressedByPlayer' } }
         $skipped = @($result.Skipped)
+        # The player stopped partway: the controls after that point were never asked, so their saved keys stay.
+        if ($result.Stopped) { $notAsked = @($remaining | Where-Object { -not $result.Keys.Contains([string]$_.Control) -and $skipped -notcontains [string]$_.Label } | ForEach-Object { [string]$_.Control }) }
     }
     Write-Host ''
     if ($keys.Count -eq 0) { Write-TpmText -Text 'No key was learned, so nothing was saved.' -Color Yellow; return }
@@ -49441,7 +50254,7 @@ function Invoke-TpmButtonLearning {
         Write-TpmText -Text 'No new key was learned. The keys you saved before are kept.' -Color Yellow
         return
     }
-    Write-TpmText -Text ('TPM learned the key for {0} of {1} controls.' -f $keys.Count, $controls.Count) -Color Green
+    Write-TpmText -Text ('TeknoParrot Manager learned the key for {0} of {1} controls.' -f $keys.Count, $controls.Count) -Color Green
     if ($skipped.Count -gt 0) { Write-TpmText -Text ('Skipped: ' + ($skipped -join ', ') + '.') -Color DarkGray }
     if ((Read-TpmYesNo -Prompt '  Save this? (Keys you saved before for these controls are replaced. A copy of the old file is kept.) (Y/N)' -Default 'Y') -ne 'Y') {
         Write-TpmText -Text 'Not saved.' -Color DarkGray
@@ -49452,16 +50265,19 @@ function Invoke-TpmButtonLearning {
         foreach ($id in $keys.Keys) { if (-not $keptIds.ContainsKey($id)) { $newKeys[$id] = $keys[$id] } }
         Set-TpmCabinetKeys -State $cabinet -Keys $newKeys -Players $players -ButtonsPerPlayer $buttons
         # A control the player was asked to press again and skipped is one the cabinet does not have: its old saved key goes too.
-        foreach ($id in $savedKeys.Keys) { if (-not $keptIds.ContainsKey($id) -and -not $keys.Contains($id)) { Remove-TpmCabinetKey -State $cabinet -Control $id } }
+        foreach ($id in $savedKeys.Keys) { if (-not $keptIds.ContainsKey($id) -and -not $keys.Contains($id) -and $notAsked -notcontains $id) { Remove-TpmCabinetKey -State $cabinet -Control $id } }
+        # The six shared keys are now saved, known and all different, so the game preview does not ask for them again.
+        if (Test-TpmSharedCabinetKeysReady -State $cabinet) { $cabinet.SharedKeysConfirmed = $true }
         $seen = Get-TpmControllerEvidence -Salt (Get-TpmControllerSalt -StateRoot $StateRoot -Create)
         $cabinet.EncodersWhenLearned = (Get-TpmEncoderCount -Evidence $seen)
         $cabinet.EncoderFingerprints = (Get-TpmEncoderFingerprints -Evidence $seen)
         Save-TpmCabinetState -State $cabinet -StateRoot $StateRoot
         Write-Log ('Controls: learned {0} of {1} arcade controls ({2} players, {3} buttons each).' -f $keys.Count, $controls.Count, $players, $buttons)
-        Write-TpmText -Text 'Saved. TPM will not ask you to press these again.' -Color Green
+        Write-TpmText -Text 'Saved. TeknoParrot Manager will not ask you to press these again.' -Color Green
+        Write-TpmText -Text 'No game uses these keys yet. To use them: choose Controls 2, pick My learned arcade controls, then choose Controls 1.' -Color DarkCyan
     } catch {
         Write-Log ('Controls: the learned keys could not be saved: {0}' -f $_.Exception.Message)
-        Write-TpmText -Text 'The keys could not be saved, so TPM will ask again next time.' -Color Yellow
+        Write-TpmText -Text 'The keys could not be saved, so TeknoParrot Manager will ask again next time.' -Color Yellow
     }
 }
 
@@ -49573,15 +50389,15 @@ function Get-TpmVerificationLines {
         'Current' {
             $when = [datetime]::MinValue
             $text = $(if ([datetime]::TryParse([string]$Verification.Evidence.ObservedAt, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind, [ref]$when)) { ' on ' + (Format-TpmFriendlyTime -WhenUtc $when.ToUniversalTime()) } else { '' })
-            [void]$lines.Add('You told TPM' + $text + ' that you played this game and its controls worked.')
+            [void]$lines.Add('You told TeknoParrot Manager' + $text + ' that you played this game and its controls worked.')
         }
-        'Stale' { [void]$lines.Add(([string]$Verification.Reason + ' Play it again to be sure, then tell TPM.')) }
-        'Unreadable' { [void]$lines.Add('TPM could not read its saved test records, so it cannot say if this game was tested.') }
-        default { [void]$lines.Add('TPM has no record that you played this game with these controls.') }
+        'Stale' { [void]$lines.Add(([string]$Verification.Reason + ' Play it again to be sure, then tell TeknoParrot Manager.')) }
+        'Unreadable' { [void]$lines.Add('TeknoParrot Manager could not read its saved test records, so it cannot say if this game was tested.') }
+        default { [void]$lines.Add('TeknoParrot Manager has no record that you played this game with these controls.') }
     }
     if ($Verification.Calibration -eq 'Needed') { [void]$lines.Add('Still to do: calibrate the wheel, gun or other analog controls for this game.') }
     if ($Verification.FirstRun -eq 'Needed') { [void]$lines.Add('Still to do: the first-run Test or Service menu step for this game.') }
-    elseif ($Verification.FirstRun -eq 'Unknown') { [void]$lines.Add('TPM does not know if this game needs a first-run Test or Service menu step.') }
+    elseif ($Verification.FirstRun -eq 'Unknown') { [void]$lines.Add('TeknoParrot Manager does not know if this game needs a first-run Test or Service menu step.') }
     return @($lines.ToArray())
 }
 
@@ -49652,7 +50468,7 @@ function Get-TpmCabinetFitLines {
     $needButtons = [int](@($pad | Where-Object { $_.Kind -eq 'Button' } | ForEach-Object { [int]$_.Number } | Measure-Object -Maximum).Maximum)
     if ($needPlayers -gt 0) {
         if ($Cabinet.Players -le 0) {
-            [void]$lines.Add('TPM does not know how many players and buttons your cabinet has yet. Choose "Learn my arcade buttons" so it can check this game.')
+            [void]$lines.Add('TeknoParrot Manager does not know how many players and buttons your cabinet has yet. Choose "Learn my arcade buttons" so it can check this game.')
         } else {
             $short = $false
             if ($needPlayers -gt $Cabinet.Players) { [void]$lines.Add(('This game has controls for {0}. Your cabinet has {1}.' -f (& $plural $needPlayers 'player'), (& $plural $Cabinet.Players 'player'))); $short = $true }
@@ -49669,8 +50485,8 @@ function Get-TpmCabinetFitLines {
     foreach ($class in $needed) {
         $label = @(Get-TpmDeviceKinds | Where-Object { $_.Class -eq $class })[0].Label
         $answer = Get-TpmCabinetDeviceAnswer -State $Cabinet -Class $class
-        if ($answer -eq $false) { [void]$lines.Add(('This game needs {0}. You told TPM you do not have that.' -f $label)); [void]$missing.Add($class) }
-        elseif ($null -eq $answer) { [void]$lines.Add(('TPM does not know if you have {0} yet. Choose "Tell TPM which controls I have".' -f $label)) }
+        if ($answer -eq $false) { [void]$lines.Add(('This game needs {0}. You told TeknoParrot Manager you do not have that.' -f $label)); [void]$missing.Add($class) }
+        elseif ($null -eq $answer) { [void]$lines.Add(('TeknoParrot Manager does not know if you have {0} yet. Choose "Tell TeknoParrot Manager which controls I have".' -f $label)) }
     }
     $has = { param($class) (Get-TpmCabinetDeviceAnswer -State $Cabinet -Class $class) -eq $true }
     if ($missing.Contains('Wheel') -and (& $has 'XboxStylePad')) { [void]$lines.Add('Your gamepad can steer this game with its stick and triggers.') }
@@ -49679,7 +50495,7 @@ function Get-TpmCabinetFitLines {
         elseif (& $has 'XboxStylePad') { [void]$lines.Add('Without a light gun you can aim with your gamepad''s right stick.') }
     }
     # Windows may not show every guitar. A Wii remote in a guitar shell is the known way around it, so say it only for a game that needs a guitar.
-    if ($needed.Contains('Guitar') -and -not (& $has 'Guitar')) { [void]$lines.Add('A guitar controller can also be a Wii remote inside a guitar shell, such as the one that came with Guitar Hero for the Wii. Under "Tell TPM which controls I have", mark it as a guitar.') }
+    if ($needed.Contains('Guitar') -and -not (& $has 'Guitar')) { [void]$lines.Add('A guitar controller can also be a Wii remote inside a guitar shell, such as the one that came with Guitar Hero for the Wii. Under "Tell TeknoParrot Manager which controls I have", mark it as a guitar.') }
     return @($lines.ToArray())
 }
 
@@ -49728,12 +50544,12 @@ function Get-TpmGameControlGuide {
     if ($needs) { [void]$lines.Add($needs) }
     $fit = @(Get-TpmCabinetFitLines -ProfileControls $profileControls -Cabinet $Cabinet)
     foreach ($line in $fit) { [void]$lines.Add($line) }
-    if ($rows.Count -eq 0) { [void]$lines.Add('This game does not list any controls TPM can read.') }
-    elseif ($suggested -gt 0) { [void]$lines.Add(('TPM can suggest a key for {0} of the {1} controls below.' -f $suggested, $rows.Count)) }
-    if ($notSure.Count -gt 0) { [void]$lines.Add('TPM is not sure what to suggest for: ' + (@($notSure | Select-Object -First 6) -join ', ') + $(if ($notSure.Count -gt 6) { (' and {0} more' -f ($notSure.Count - 6)) } else { '' }) + '.') }
+    if ($rows.Count -eq 0) { [void]$lines.Add('This game does not list any controls TeknoParrot Manager can read.') }
+    elseif ($suggested -gt 0) { [void]$lines.Add(('TeknoParrot Manager can suggest a key for {0} of the {1} controls below.' -f $suggested, $rows.Count)) }
+    if ($notSure.Count -gt 0) { [void]$lines.Add('TeknoParrot Manager is not sure what to suggest for: ' + (@($notSure | Select-Object -First 6) -join ', ') + $(if ($notSure.Count -gt 6) { (' and {0} more' -f ($notSure.Count - 6)) } else { '' }) + '.') }
     if ($null -ne $Verification) { foreach ($line in @(Get-TpmVerificationLines -Verification $Verification)) { [void]$lines.Add($line) } }
-    [void]$lines.Add('"Key" is what you taught TPM. "Set up" means the game has a setting for it. TPM has not pressed any of them for you.')
-    if ($showLight) { [void]$lines.Add('"Light" is the color your own LEDBlinky file gives that control. TPM does not change any lights.') }
+    [void]$lines.Add('"Key" is what you taught TeknoParrot Manager. "Set up" means the game has a setting for it. TeknoParrot Manager has not pressed any of them for you.')
+    if ($showLight) { [void]$lines.Add('"Light" is the color your own LEDBlinky file gives that control. TeknoParrot Manager does not change any lights.') }
     $columns = @('What it does', 'Your control', 'In the game', 'TeknoParrot name')
     if ($showLight) { $columns += 'Light' }
     $devices = @()
@@ -50072,7 +50888,7 @@ function ConvertTo-TpmGuideSectionHtml {
             try {
                 $Context.N = [int]$Context.N + 1
                 [void]$html.AppendLine((Get-TpmGuideDeviceSvg -Device $device -IdPrefix ('tpmsvg' + $Context.N)))
-            } catch { [void]$html.AppendLine('<p>TPM could not draw this picture, so here is the list.</p>') }
+            } catch { [void]$html.AppendLine('<p>TeknoParrot Manager could not draw this picture, so here is the list.</p>') }
             [void]$html.AppendLine('<ol>')
             foreach ($item in @($device.Items)) {
                 $parts = @(@([string]$item.Where, $(if ($item.ColorText) { 'Light: ' + $item.ColorText } else { '' }), [string]$item.Key) | Where-Object { $_ })
@@ -50115,14 +50931,15 @@ function ConvertTo-TpmGuideHtml {
 
 # The cabinet keys plus one sheet for every game: each game on its own page, with the picture of the controls it uses.
 function Get-TpmCabinetGamesGuide {
-    param([Parameter(Mandatory)]$Cabinet, [Parameter(Mandatory)][object[]]$Games, $Baseline = $null, [string]$LedRoot = '')
+    param([Parameter(Mandatory)]$Cabinet, [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Games, $Baseline = $null, [string]$LedRoot = '')
     $guide = Get-TpmCabinetGuide -Cabinet $Cabinet
     $sections = New-Object System.Collections.Generic.List[object]
     foreach ($game in @($Games)) {
         $colors = Get-TpmLedControlColors -Root $LedRoot -Code $game.Code
         [void]$sections.Add((Get-TpmGameControlGuide -Doc $game.Doc -Title $game.Title -Cabinet $Cabinet -LedColors $colors -Baseline $Baseline))
     }
-    return [pscustomobject]@{ Title = 'My cabinet: controls for every game'; Lines = @(@($guide.Lines) + ('This page has one sheet for each of your {0} games. Each game starts on its own page when you print it.' -f $sections.Count)); Columns = $guide.Columns; Rows = $guide.Rows; Sections = @($sections.ToArray()) }
+    $sheetLine = $(if ($sections.Count -eq 0) { 'You have no registered games yet, so there are no game sheets to print.' } else { 'This page has one sheet for each of your {0} games. Each game starts on its own page when you print it.' -f $sections.Count })
+    return [pscustomobject]@{ Title = 'My cabinet: controls for every game'; Lines = @(@($guide.Lines) + $sheetLine); Columns = $guide.Columns; Rows = $guide.Rows; Sections = @($sections.ToArray()) }
 }
 
 function Write-TpmGuideOnScreen {
@@ -50189,11 +51006,15 @@ function Invoke-TpmGuideOffer {
 # Asks for part of a game name and returns the chosen registered game ({ Code; Title; Doc }), or $null to go back.
 function Read-TpmControlsGamePick {
     param([Parameter(Mandatory)][string]$UserProfilesDir)
-    $typed = [string](Read-HostSafe '  Type part of the game name (or press Enter to go back)')
-    $needle = ([regex]::Replace($typed, '\s+', '')).ToLowerInvariant()
-    if ($needle.Length -lt 2) { return $null }
-    $found = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Game search' -EnumerationErrorAction SilentlyContinue | Where-Object { Test-TpmGameNameContains -Code $_.BaseName -Needle $needle } | Sort-Object BaseName | Select-Object -First 8)
-    if ($found.Count -eq 0) { Write-TpmText -Text 'No game matched that. Try fewer letters.' -Color Yellow; return $null }
+    $found = @()
+    while ($true) {
+        $typed = [string](Read-HostSafe '  Type part of the game name (or press Enter to go back)')
+        $needle = ([regex]::Replace($typed, '\s+', '')).ToLowerInvariant()
+        if ($needle.Length -lt 2) { return $null }
+        $found = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Game search' -EnumerationErrorAction SilentlyContinue | Where-Object { Test-TpmGameNameContains -Code $_.BaseName -Needle $needle } | Sort-Object BaseName | Select-Object -First 8)
+        if ($found.Count -gt 0) { break }
+        Write-TpmText -Text 'No game matched that. Try fewer letters.' -Color Yellow
+    }
     $games = @($found | ForEach-Object {
         try { $doc = Read-Xml $_.FullName; [pscustomobject]@{ Code = $_.BaseName; Doc = $doc; Title = (Get-TpmGameTitle -Code $_.BaseName) } } catch { $null }
     } | Where-Object { $_ })
@@ -50207,8 +51028,8 @@ function Read-TpmControlsGamePick {
 function Invoke-TpmGameCheckScreen {
     param([Parameter(Mandatory)][string]$UserProfilesDir, [string]$StateRoot = '')
     Write-Host ''
-    Write-TpmText -Text 'Tell TPM how a game played' -Color Cyan
-    Write-TpmText -Text 'TPM cannot press your buttons. Only you can say a game worked, and TPM keeps that until the game''s controls change.' -Color DarkCyan
+    Write-TpmText -Text 'Tell TeknoParrot Manager how a game played' -Color Cyan
+    Write-TpmText -Text 'TeknoParrot Manager cannot press your buttons. Only you can say a game worked, and TeknoParrot Manager keeps that until the game''s controls change.' -Color DarkCyan
     $game = Read-TpmControlsGamePick -UserProfilesDir $UserProfilesDir
     if ($null -eq $game) { return }
     $state = Get-TpmControlVerificationState -Code $game.Code -Doc $game.Doc -StateRoot $StateRoot
@@ -50217,7 +51038,7 @@ function Invoke-TpmGameCheckScreen {
     foreach ($line in @(Get-TpmVerificationLines -Verification $state)) { Write-TpmText -Text $line -Color DarkCyan }
     Write-Host ''
     Write-TpmText -Text 'W = It worked: I played it and every control I tried reacted correctly' -Indent 4
-    Write-TpmText -Text 'N = Something did not work (TPM forgets that it worked)' -Indent 4
+    Write-TpmText -Text 'N = Something did not work (TeknoParrot Manager forgets that it worked)' -Indent 4
     Write-TpmText -Text 'S = Record a setup step: the first-run Test or Service menu, or calibration' -Indent 4
     Write-TpmText -Text 'B = Back' -Indent 4
     $choice = Read-TpmChoice -Prompt '  Choose W, N, S or B' -Choices @('W', 'N', 'S', 'B') -Default 'B'
@@ -50228,19 +51049,19 @@ function Invoke-TpmGameCheckScreen {
                 Write-Log ('Controls: {0}: the player recorded that the controls worked (profile revision {1}).' -f $game.Code, (Get-TpmControlProfileIdentity -Doc $game.Doc).Revision)
                 $after = Get-TpmControlVerificationState -Code $game.Code -Doc $game.Doc -StateRoot $StateRoot
                 if (@($after.Outstanding).Count -gt 0) {
-                    Write-TpmText -Text 'Saved. TPM still does not call this game verified, because a setup step is left:' -Color Yellow
+                    Write-TpmText -Text 'Saved. TeknoParrot Manager still does not call this game verified, because a setup step is left:' -Color Yellow
                     foreach ($line in @(Get-TpmVerificationLines -Verification $after | Where-Object { $_ -like 'Still to do*' })) { Write-TpmText -Text $line -Color Yellow -Indent 4 }
                 } else {
-                    Write-TpmText -Text 'Saved. TPM counts this game''s controls as verified until you change them.' -Color Green
+                    Write-TpmText -Text 'Saved. TeknoParrot Manager counts this game''s controls as verified until you change them.' -Color Green
                 }
             }
             'N' {
                 if ($state.Status -in @('Current', 'Stale')) {
                     Remove-TpmGameVerification -Code $game.Code -StateRoot $StateRoot
                     Write-Log ('Controls: {0}: the player revoked the verification.' -f $game.Code)
-                    Write-TpmText -Text 'TPM forgot that this game worked. Open TeknoParrot to check its controls.' -Color Green
+                    Write-TpmText -Text 'TeknoParrot Manager forgot that this game worked. Open TeknoParrot to check its controls.' -Color Green
                 } else {
-                    Write-TpmText -Text 'TPM did not count this game as verified, so nothing changed. Open TeknoParrot to check its controls.' -Color Green
+                    Write-TpmText -Text 'TeknoParrot Manager did not count this game as verified, so nothing changed. Open TeknoParrot to check its controls.' -Color Green
                 }
             }
             'S' {
@@ -50271,28 +51092,28 @@ function Invoke-TpmDeviceKindScreen {
     $kinds = @(Get-TpmDeviceKinds)
     $evidence = Get-TpmControllerEvidence
     $details = @([pscustomobject]@{ Heading = 'Details'; Lines = @(
-        'TPM only reads the device names and types that Windows already lists. It opens no pairing and starts no game.',
-        'A Wii remote shows up only after Windows has paired it. TPM never pairs it for you.',
-        'Guitars, drums, dance pads and microphones often show up as plain game controllers, or not at all. TPM does not guess which one they are.',
+        'TeknoParrot Manager only reads the device names and types that Windows already lists. It opens no pairing and starts no game.',
+        'A Wii remote shows up only after Windows has paired it. TeknoParrot Manager never pairs it for you.',
+        'Guitars, drums, dance pads and microphones often show up as plain game controllers, or not at all. TeknoParrot Manager does not guess which one they are.',
         'Your choice is saved in the same file as your other answers about your controls.') })
     while ($true) {
         $cabinet = Read-TpmCabinetState -StateRoot $StateRoot
         Write-Host ''
-        Write-TpmText -Text 'Tell TPM what each device is' -Color Cyan
-        Write-TpmText -Text 'Say what you have, even if TPM could not see it. Your choice is kept. TPM never changes it by itself.' -Color DarkCyan
-        if ([string]$evidence.EvidenceStatus -ne 'Observed') { Write-TpmText -Text 'TPM could not look at your devices right now. You can still choose below.' -Color DarkGray }
+        Write-TpmText -Text 'Tell TeknoParrot Manager what each device is' -Color Cyan
+        Write-TpmText -Text 'Say what you have, even if TeknoParrot Manager could not see it. Your choice is kept. TeknoParrot Manager never changes it by itself.' -Color DarkCyan
+        if ([string]$evidence.EvidenceStatus -ne 'Observed') { Write-TpmText -Text 'TeknoParrot Manager could not look at your devices right now. You can still choose below.' -Color DarkGray }
         Write-Host ''
         for ($i = 0; $i -lt $kinds.Count; $i++) {
             $kindClass = [string]$kinds[$i].Class
             $answer = Get-TpmCabinetDeviceAnswer -State $cabinet -Class $kindClass
             $state = $(if ($answer -eq $true) { 'you have one' } elseif ($answer -eq $false) { 'you do not have one' } else { 'not told yet' })
             $seen = @($evidence.DeviceObservations | Where-Object { $_.DeviceClass -eq $kindClass } | Select-Object -First 1)
-            $note = $(if ($seen.Count -eq 0) { '' } elseif ($seen[0].Confidence -eq 'High') { ' (TPM sees one)' } else { ' (TPM may see one)' })
+            $note = $(if ($seen.Count -eq 0) { '' } elseif ($seen[0].Confidence -eq 'High') { ' (TeknoParrot Manager sees one)' } else { ' (TeknoParrot Manager may see one)' })
             $prefix = '{0} = ' -f ($i + 1)
             Write-TpmText -Text ($prefix + ($kinds[$i].Label -replace '^an? ', '') + ': ' + $state + $note) -Indent 4 -HangingIndent $prefix.Length
         }
         Write-Host ''
-        Write-TpmText -Text 'Some guitars and drums do not show up in Windows. If TPM does not see yours, choose it here. A Wii remote inside a guitar shell, such as the one that came with Guitar Hero for the Wii, works too: TPM may see the Wii remote, and you mark it as a guitar.' -Color DarkCyan
+        Write-TpmText -Text 'Some guitars and drums do not show up in Windows. If TeknoParrot Manager does not see yours, choose it here. A Wii remote inside a guitar shell, such as the one that came with Guitar Hero for the Wii, works too: TeknoParrot Manager may see the Wii remote, and you mark it as a guitar.' -Color DarkCyan
         $numbers = @(1..$kinds.Count | ForEach-Object { [string]$_ })
         $picked = Read-TpmChoice -Prompt '  Choose a number, D for details, or B to finish' -Choices (@($numbers) + @('D', 'B')) -Default 'B'
         if ($picked -eq 'B') { return }
@@ -50301,7 +51122,7 @@ function Invoke-TpmDeviceKindScreen {
         Write-TpmText -Text ('Your choice for {0}:' -f $chosen.Label) -Color Cyan
         Write-TpmText -Text 'Y = I have this' -Indent 4
         Write-TpmText -Text 'N = I do not have this' -Indent 4
-        Write-TpmText -Text 'C = Clear my choice (TPM goes back to not knowing)' -Indent 4
+        Write-TpmText -Text 'C = Clear my choice (TeknoParrot Manager goes back to not knowing)' -Indent 4
         Write-TpmText -Text 'B = Back' -Indent 4
         $what = Read-TpmChoice -Prompt '  Choose Y, N, C or B' -Choices @('Y', 'N', 'C', 'B') -Default 'B'
         if ($what -eq 'B') { continue }
@@ -50330,15 +51151,15 @@ function Invoke-TpmControlsScreen {
         foreach ($line in @(Get-TpmCabinetSummaryLines -State $cabinet)) { Write-TpmText -Text $line -Color DarkCyan }
         $setNotice = Get-TpmControllerSetNotice -Cabinet $cabinet -Evidence $evidence
         if ($setNotice.Text) { Write-TpmText -Text $setNotice.Text -Color $setNotice.Color }
-        if ($cabinet.FileStatus -eq 'Unreadable') { Write-TpmText -Text 'TPM could not read its saved answers. A copy is kept before anything new is saved.' -Color Yellow }
+        if ($cabinet.FileStatus -eq 'Unreadable') { Write-TpmText -Text 'TeknoParrot Manager could not read its saved answers. A copy is kept before anything new is saved.' -Color Yellow }
         $backup = Read-TpmControlStateFile -Path ((Get-TpmControlStatePath -StateRoot $StateRoot).Cabinet + '.bak')
         Write-Host ''
-        Write-TpmText -Text '1 = Tell TPM which controls I have' -Indent 4
+        Write-TpmText -Text '1 = Tell TeknoParrot Manager which controls I have' -Indent 4
         Write-TpmText -Text '2 = Learn my arcade buttons (I press each one)' -Indent 4
         Write-TpmText -Text '3 = Show or print the controls of one game' -Indent 4
-        Write-TpmText -Text '4 = Tell TPM how a game played' -Indent 4
+        Write-TpmText -Text '4 = Tell TeknoParrot Manager how a game played' -Indent 4
         Write-TpmText -Text '5 = Show or print my cabinet controls' -Indent 4
-        if ($backup.Status -eq 'Ok') { Write-TpmText -Text '6 = Undo my last save (put back what TPM knew before it)' -Indent 4 }
+        if ($backup.Status -eq 'Ok') { Write-TpmText -Text '6 = Undo my last save (put back what TeknoParrot Manager knew before it)' -Indent 4 }
         Write-TpmText -Text 'B = Back' -Indent 4
         $picked = $(if ($backup.Status -eq 'Ok') { Read-TpmChoice -Prompt '  Choose 1, 2, 3, 4, 5, 6 or B' -Choices @('1', '2', '3', '4', '5', '6', 'B') -Default 'B' } else { Read-TpmChoice -Prompt '  Choose 1, 2, 3, 4, 5 or B' -Choices @('1', '2', '3', '4', '5', 'B') -Default 'B' })
         switch ($picked) {
@@ -50367,10 +51188,10 @@ function Invoke-TpmControlsScreen {
             '6' {
                 $before = 0
                 if ($backup.Status -eq 'Ok' -and $null -ne $backup.Data.PSObject.Properties['Keys'] -and $null -ne $backup.Data.Keys) { $before = @($backup.Data.Keys.PSObject.Properties).Count }
-                Write-TpmText -Text ('Before your last save TPM knew the key for {0} controls. Now it knows {1}.' -f $before, @($cabinet.Keys.PSObject.Properties).Count) -Color DarkCyan
+                Write-TpmText -Text ('Before your last save TeknoParrot Manager knew the key for {0} controls. Now it knows {1}.' -f $before, @($cabinet.Keys.PSObject.Properties).Count) -Color DarkCyan
                 if ((Read-TpmYesNo -Prompt '  Put the older answers back? Your current answers are kept as a copy, so this can be undone too. (Y/N)' -Default 'N') -eq 'Y') {
                     try {
-                        if (Restore-TpmCabinetBackup -StateRoot $StateRoot) { Write-Log 'Controls: the player put back the answers saved before the last save.'; Write-TpmText -Text 'Done. TPM has its older answers again.' -Color Green }
+                        if (Restore-TpmCabinetBackup -StateRoot $StateRoot) { Write-Log 'Controls: the player put back the answers saved before the last save.'; Write-TpmText -Text 'Done. TeknoParrot Manager has its older answers again.' -Color Green }
                         else { Write-TpmText -Text 'The older answers could not be read, so nothing changed.' -Color Yellow }
                     } catch {
                         Write-Log ('Controls: the older answers could not be put back: {0}' -f $_.Exception.Message)
@@ -50441,6 +51262,7 @@ function Get-TpmSavedCopyKindText {
         AutoSync = 'Before syncing games'
         FFBOverlapSwitch = 'Before the force feedback switch'
         ControlByHand = 'Before you changed a control by hand'
+        ProfileSettingFixes = 'Before applying the guide setting'
     }
     if (-not [string]::IsNullOrWhiteSpace($Kind) -and $words.ContainsKey($Kind)) { return [string]$words[$Kind] }
     return 'Saved copy'
@@ -50762,7 +51584,7 @@ function Invoke-RestoreBackupLegacy {
         if ($entry.IsDirectory -or $relative -match '[\\/]' -or [System.IO.Path]::GetExtension($relative) -ine '.xml') { continue }
         if (-not (Test-TpmRestorableProfileXml -Path (Join-Path $selected.FullName $relative) -ExpectedSha256 $entry.Sha256)) {
             $name = Get-TpmSupportSafeName -Value $relative
-            $summary = "This saved copy has a game settings file TPM could not check: $name. Choose another copy. No game settings were changed."
+            $summary = "This saved copy has a game settings file TeknoParrot Manager could not check: $name. Choose another copy. No game settings were changed."
             Write-TpmRestoreStatusLine -Text $summary -Color Yellow -Wrap:$AlreadyConfirmed
             Write-Log ("Restore: stopped before replacing game settings because '{0}' could not be checked as a game profile." -f $name)
             return (New-TpmRestoreBackupLegacyResult -Outcome 'FAILED_BEFORE_MUTATION' -ReasonCode 'BACKUP_PROFILE_INVALID' -Summary $summary -FinalCheck 'A game profile in the backup failed its XML check before any live profile was changed.' -Name $selected.Name)
@@ -51586,7 +52408,7 @@ function Restore-TpmRestorePointGame {
         }
     }
     if (-not (Test-TpmRestorableProfileXml -Path $source -ExpectedSha256 $expectedSha)) {
-        return (New-TpmResetRestoreResult -Outcome 'FAILED_BEFORE_MUTATION' -ReasonCode 'BACKUP_PROFILE_INVALID' -Summary 'Nothing was changed. TPM could not check the saved game settings file. Choose another restore point.')
+        return (New-TpmResetRestoreResult -Outcome 'FAILED_BEFORE_MUTATION' -ReasonCode 'BACKUP_PROFILE_INVALID' -Summary 'Nothing was changed. TeknoParrot Manager could not check the saved game settings file. Choose another restore point.')
     }
     $stageProbe = New-TpmVerifiedFileSwapStagePath -TargetPath $target
     if (-not (Test-TpmPathLengthAllowed -Length $stageProbe.Length)) {
@@ -52282,7 +53104,8 @@ function Get-TpmResultCountsLine {
 }
 
 # Where the backup of a step is: the full path of the folder, in plain words. The backup folder of a transaction result is read from it;
-# folders a step knows about itself are added with -ExtraPaths. Returns '' when the step made no backup (nothing is claimed then).
+# folders a step knows about itself are added with -ExtraPaths. Only a folder that is there right now is named (a file batch that finished
+# has already removed its own rollback folder). Returns '' when the step made no backup or none of its folders is left (nothing is claimed then).
 function Get-TpmBackupFolderLine {
     param($Result = $null, [string[]]$ExtraPaths = @(), [string]$What = 'your files')
     $paths = New-Object System.Collections.Generic.List[string]
@@ -52290,6 +53113,9 @@ function Get-TpmBackupFolderLine {
     $nested = [string](Get-TpmTransactionField -Object (Get-TpmTransactionField -Object (Get-TpmTransactionField -Object $Result -Name 'TransactionResult') -Name 'Backup') -Name 'RootPath' -Default '')
     foreach ($candidate in (@($own, $nested) + @($ExtraPaths))) {
         if ([string]::IsNullOrWhiteSpace($candidate)) { continue }
+        $isThere = $false
+        try { $isThere = Test-Path -LiteralPath $candidate.Trim() -PathType Container -ErrorAction Stop } catch { $isThere = $false }
+        if (-not $isThere) { continue }
         if (-not $paths.Contains($candidate.Trim())) { [void]$paths.Add($candidate.Trim()) }
     }
     if ($paths.Count -eq 0) { return '' }
@@ -52585,7 +53411,7 @@ function Get-TpmPlainReasonTable {
         'REBUILD_BACKUP_MISSING' = 'The backup needed to rebuild the database was not found, so nothing was changed.'
         'POSTGRES_PREFLIGHT_FAILED' = 'PostgreSQL was not ready for this change, so nothing was changed.'
         'POSTGRES_GAME_DATABASE_NOT_READY' = 'A game database could not be opened with the game''s own settings, so nothing was changed.'
-        'POSTGRES_SOME_GAMES_NOT_READY' = 'Some games could not be made ready because no starting database file came with them.'
+        'POSTGRES_SOME_GAMES_NOT_READY' = 'Some games could not be made ready. Open Details to see why.'
         'POSTGRES_DATABASE_ROLLBACK_VERIFIED' = 'A database step failed, but everything was put back and checked.'
         'POSTGRES_DATABASE_ROLLBACK_UNVERIFIED' = 'A database step failed and TeknoParrot Manager could not confirm that everything was put back.'
         'POSTGRES_DATABASE_STATE_UNKNOWN' = 'A database step failed and the state of the database could not be confirmed.'
@@ -52595,6 +53421,7 @@ function Get-TpmPlainReasonTable {
         'BACKUP_EMPTY' = 'The chosen backup is empty, so nothing was restored.'
         'BACKUP_UNREADABLE' = 'The chosen backup could not be read, so nothing was restored.'
         'BACKUP_VERIFICATION_FAILED' = 'The chosen backup did not pass its check, so nothing was restored.'
+        'BACKUP_PROFILE_INVALID' = 'A saved game settings file did not pass its check, so nothing was restored. Choose another backup or restore point.'
         'BACKUP_FAILED' = 'A safety backup could not be made, so nothing was changed.'
         'USER_CANCELLED' = 'You canceled, so nothing was changed.'
         'USER_DECLINED' = 'You chose not to continue, so nothing was changed.'
@@ -54296,7 +55123,7 @@ function Resolve-TpmLaunchBoxBackupLocation {
         $selected = $ownedPath
         if ($LaunchBoxRoot -and (Test-PathInside -child $ownedPath -parent $LaunchBoxRoot)) {
             $selected = Get-TpmLaunchBoxFallbackBackupRoot -LaunchBoxRoot $LaunchBoxRoot
-            if (Test-PathInside -child $selected -parent $LaunchBoxRoot) { throw 'The per-user LaunchBox backup folder is inside the LaunchBox library; TPM will not keep safety backups there.' }
+            if (Test-PathInside -child $selected -parent $LaunchBoxRoot) { throw 'The per-user LaunchBox backup folder is inside the LaunchBox library; TeknoParrot Manager will not keep safety backups there.' }
             $usesFallback = $true
         }
     }
@@ -54402,7 +55229,7 @@ function Get-TpmLaunchBoxSplicedBytes {
         $encoding = New-Object System.Text.UTF8Encoding -ArgumentList @($false,$true)
     }
     try { $text = $encoding.GetString($bytes,$bomLength,$bytes.Length - $bomLength) }
-    catch { throw 'This LaunchBox XML file is not valid UTF-8/UTF-16 text; TPM will not edit it because that could change existing bytes.' }
+    catch { throw 'This LaunchBox XML file is not valid UTF-8/UTF-16 text; TeknoParrot Manager will not edit it because that could change existing bytes.' }
     $children = $Document.DocumentElement.ChildNodes
     if ($BaseChildCount -lt 0 -or $children.Count -le $BaseChildCount) { throw 'No added LaunchBox entries were found to stage.' }
     $added = New-Object System.Text.StringBuilder
@@ -55797,10 +56624,10 @@ function Get-OrCreateLaunchBoxEmulator {
     if ($emulatorMatches.Count -eq 1) {
         $id = Get-XmlChildText $emulatorMatches[0] 'ID'
         $guid = [guid]::Empty
-        if (-not [guid]::TryParse($id,[ref]$guid) -or $guid -eq [guid]::Empty) { throw 'Existing TeknoParrot emulator identity is invalid; TPM will not edit it.' }
+        if (-not [guid]::TryParse($id,[ref]$guid) -or $guid -eq [guid]::Empty) { throw 'Existing TeknoParrot emulator identity is invalid; TeknoParrot Manager will not edit it.' }
         if (@($emulatorsDoc.SelectNodes('/LaunchBox/Emulator') | Where-Object { (Get-XmlChildText $_ 'ID') -eq $id }).Count -ne 1) { throw 'Duplicate LaunchBox emulator identity requires manual resolution.' }
         $existingPath = Get-XmlChildText $emulatorMatches[0] 'ApplicationPath'
-        if (-not $existingPath -or -not (Test-TpmLaunchBoxSamePath -Root $lbRoot -Left $existingPath -Right (Join-Path $tpRoot 'TeknoParrotUi.exe'))) { throw 'Existing TeknoParrot emulator points elsewhere; change it in LaunchBox, not TPM.' }
+        if (-not $existingPath -or -not (Test-TpmLaunchBoxSamePath -Root $lbRoot -Left $existingPath -Right (Join-Path $tpRoot 'TeknoParrotUi.exe'))) { throw 'Existing TeknoParrot emulator points elsewhere; change it in LaunchBox, not TeknoParrot Manager.' }
         return $id
     }
     $id = [guid]::NewGuid().ToString()
@@ -56150,7 +56977,7 @@ function Get-TpmProfileGameKind {
 
 # What stops each game from starting, in plain words with the next step: a game file that is not found, startup files (firmware) that
 # are missing, BepInEx that the profile needs and the game folder does not have. Profile code (lower case) -> list of lines. Reads files
-# only: nothing is run and no database is contacted. A game whose profile cannot be read is left out, not called broken.
+# only: nothing is run and no database is contacted. A game whose profile cannot be read (damaged, locked, or not a game profile at all) is not called ready: it gets a line that says so.
 function Get-TpmSetupProblems {
     [CmdletBinding()] param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$ProfileFiles, [string]$TpRoot = '')
     $problems = @{}
@@ -56163,14 +56990,17 @@ function Get-TpmSetupProblems {
     foreach ($file in $ProfileFiles) {
         try {
             $doc = Read-Xml $file.FullName
-            if ($null -eq $doc.GameProfile) { continue }
+            if ($null -eq $doc.GameProfile) { throw 'The file is not a game profile.' }
             $gamePath = (Get-XmlChildText $doc.GameProfile 'GamePath').Trim()
             if (-not $gamePath -or -not [System.IO.File]::Exists((ConvertTo-TpmAutoSyncLongPath -Path $gamePath))) {
                 & $add $file.BaseName 'The game file was not found. Run Library health check (menu 14) to repair its path.'
             } elseif ((Get-XmlChildText $doc.GameProfile 'RequiresBepInEx').Trim() -ieq 'true' -and -not (Get-BepInExInstalledVersion -ExeDir ([System.IO.Path]::GetDirectoryName($gamePath)))) {
                 & $add $file.BaseName 'Needs BepInEx in the game folder. Use the BepInEx step in TeknoParrot Manager.'
             }
-        } catch { Write-Log ('LaunchBox setup check: could not read the profile {0}: {1}' -f $file.Name, $_.Exception.Message) }
+        } catch {
+            Write-Log ('LaunchBox setup check: could not read the profile {0}: {1}' -f $file.Name, $_.Exception.Message)
+            & $add $file.BaseName 'The TeknoParrot profile for this game could not be read. Close TeknoParrot and try again. Library health check (menu 14) shows which profile files cannot be read.'
+        }
     }
     if ($TpRoot -and @($ProfileFiles).Count -gt 0) {
         try {
@@ -56467,6 +57297,7 @@ function New-TpmLaunchBoxIdLinkPlan {
     )
     $plans = New-Object System.Collections.Generic.List[object]
     $items = New-Object System.Collections.Generic.List[object]
+    $checked = 0
     $datByCode = Get-TpmDatEntriesByCode -DatIndex $DatIndex
     foreach ($name in $PlatformNames) {
         $safe = Get-SafeLaunchBoxPlatformFileName $name
@@ -56480,6 +57311,7 @@ function New-TpmLaunchBoxIdLinkPlan {
         $filePlan = [pscustomobject]@{ RelativePath = $rel; Before = $state; Document = $doc; OriginalXml = $doc.OuterXml; BaseChildCount = $doc.DocumentElement.ChildNodes.Count; Source = $null; SourceHash = $null; Changed = $false; Delete = $false; AfterHash = $null; FullRewrite = $true }
         foreach ($game in @($doc.SelectNodes('/LaunchBox/Game'))) {
             if ((Get-XmlChildText $game 'Emulator') -ne $EmulatorId) { continue }
+            $checked++
             $currentId = (Get-XmlChildText $game 'DatabaseID').Trim()
             if ($currentId -and $currentId -ne '0') { continue }
             $gameId = Get-XmlChildText $game 'ID'
@@ -56514,7 +57346,7 @@ function New-TpmLaunchBoxIdLinkPlan {
         $filePlan.Changed = $filePlan.OriginalXml -cne $filePlan.Document.OuterXml
         [void]$plans.Add($filePlan)
     }
-    return [pscustomobject]@{ Plans = $plans.ToArray(); Items = $items.ToArray() }
+    return [pscustomobject]@{ Plans = $plans.ToArray(); Items = $items.ToArray(); GamesChecked = $checked }
 }
 
 # Plain preview lines. Pure: plan in, strings out.
@@ -56544,7 +57376,11 @@ function Format-TpmLaunchBoxIdLinkTitle {
     if ($Summary) { return ('Link {0} for art and details.' -f (Format-TpmGameCount -Count ($certain + $chosen))) }
     $none = @($items | Where-Object { $_.Status -eq 'NoMatch' }).Count
     $notGame = @($items | Where-Object { $_.Status -eq 'NotGame' }).Count
-    if ($items.Count -eq 0) { return 'Every TeknoParrot game in LaunchBox already has a Games Database ID. Nothing to do.' }
+    if ($items.Count -eq 0) {
+        # No TeknoParrot game was looked at (no platform file, or none of its games is TeknoParrot's): that is not "every game has an ID".
+        if ([int]$Plan.GamesChecked -eq 0) { return 'Nothing could be checked. No TeknoParrot games were found in LaunchBox. Add them first, then try again.' }
+        return 'Every TeknoParrot game in LaunchBox already has a Games Database ID. Nothing to do.'
+    }
     $parts = New-Object System.Collections.Generic.List[string]
     if ($certain -gt 0) { [void]$parts.Add(('{0} sure {1}' -f $certain, $(if ($certain -eq 1) { 'match' } else { 'matches' }))) }
     if ($unsure -gt 0) { [void]$parts.Add(('{0} not sure, for you to choose' -f $unsure)) }
@@ -56913,9 +57749,9 @@ function Restore-TpmLaunchBoxPlayerFields {
 # Versions: several regions or versions of one game become ONE LaunchBox game with a version picker. LaunchBox keeps the extra versions as
 # AdditionalApplication entries of the game (the "Play ... version" choices). Two games are the same game only when they have the same
 # Games Database ID: the ID LaunchBox already holds for the entry, or a certain match of the shared matching engine. The default version
-# follows the region the user chose in Region setup. Keeping in step: entries whose profile is gone are removed, moved ones get their new
-# path, old TPM titles are made clean. Both touch only games TPM added (the TeknoParrot emulator). Backup, read-back and
-# rollback come from the existing LaunchBox file transaction; Restore is the undo.
+# follows the region the user chose in Region setup. Keeping in step: moved profiles get their new path and old TPM titles are
+# made clean. A shared emulator ID does not prove who added an entry, so entries with missing profiles are kept. Backup, read-back
+# and rollback come from the existing LaunchBox file transaction; Restore is the undo.
 # Public functions: ConvertTo-TpmRegionKey, Get-TpmPreferredRegion, New-TpmLaunchBoxGroupPlan, Format-TpmLaunchBoxGroupLine,
 #   Format-TpmLaunchBoxGroupTitle, New-TpmLaunchBoxSyncPlan, Format-TpmLaunchBoxSyncLine, Format-TpmLaunchBoxSyncTitle,
 #   Invoke-TpmLaunchBoxLibraryChange. Screen layer after the END marker: Invoke-TpmLaunchBoxChangeStep.
@@ -57042,10 +57878,8 @@ function Format-TpmLaunchBoxGroupTitle {
     return ('Grouped the versions of {0}.{1}' -f (Format-TpmGameCount -Count $groups), $note)
 }
 
-# Issue #423: keep LaunchBox in step with the library. Looks only at games TPM added. Reads the LaunchBox library and the
-# TeknoParrot profiles and plans: remove entries whose profile is gone (never for a missing game file: that is a disconnected drive),
-# fix the profile path of entries whose TeknoParrot folder moved, and give back the clean title where the title is still one of the
-# TPM's own earlier names. A title the owner typed, or one that carries a Games Database ID, is never touched. Writes nothing.
+# Issue #423: keep LaunchBox in step with the library. Fixes moved profile paths and cleans titles that match old TPM names.
+# A title the owner typed or a title with a Games Database ID is left alone. Sync does not remove entries. Writes nothing.
 function New-TpmLaunchBoxSyncPlan {
     param(
         [Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string]$LbRoot, [Parameter(Mandatory)][string]$EmulatorId,
@@ -57055,7 +57889,7 @@ function New-TpmLaunchBoxSyncPlan {
     foreach ($file in @(Get-ChildItem -LiteralPath $UserProfilesDir -Filter '*.xml' -File -ErrorAction Stop)) { $profileFiles[$file.Name.ToLowerInvariant()] = $file.FullName }
     if ($profileFiles.Count -eq 0) { throw 'No game profiles were found in the TeknoParrot folder, so nothing can be compared. Nothing was changed.' }
     $plans = New-Object System.Collections.Generic.List[object]
-    $removed = New-Object System.Collections.Generic.List[object]
+    $kept = New-Object System.Collections.Generic.List[string]
     $moved = New-Object System.Collections.Generic.List[object]
     $renamed = New-Object System.Collections.Generic.List[object]
     $blocked = ''
@@ -57072,13 +57906,13 @@ function New-TpmLaunchBoxSyncPlan {
         Assert-TpmLaunchBoxState $path $state
         $filePlan = [pscustomobject]@{ RelativePath = $rel; Before = $state; Document = $doc; OriginalXml = $doc.OuterXml; BaseChildCount = $doc.DocumentElement.ChildNodes.Count; Source = $null; SourceHash = $null; Changed = $false; Delete = $false; AfterHash = $null; FullRewrite = $true }
         $managed = @($doc.SelectNodes('/LaunchBox/Game') | Where-Object { (Get-XmlChildText $_ 'Emulator') -eq $EmulatorId })
-        $goneGames = New-Object System.Collections.Generic.List[object]
-        # Most games with no profile at all looks like a wrong or half-restored folder. Then nothing in this file is touched (no removal,
-        # no moved path, no rename), because every comparison would be against the wrong folder.
-        $missingProfile = @($managed | Where-Object { $f = [System.IO.Path]::GetFileName((Get-XmlChildText $_ 'ApplicationPath')); $f -and $f -like '*.xml' -and -not $profileFiles.ContainsKey($f.ToLowerInvariant()) })
-        if ($missingProfile.Count -gt 0 -and $managed.Count -ge 6 -and ($missingProfile.Count * 2) -gt $managed.Count) {
+        # More than half of the games that point at a profile have no profile in this folder: that looks like a wrong or half-restored
+        # folder, whatever the size of the file. Do not move or rename anything in that file.
+        $profileBased = @($managed | Where-Object { $f = [System.IO.Path]::GetFileName((Get-XmlChildText $_ 'ApplicationPath')); $f -and $f -like '*.xml' })
+        $missingProfile = @($profileBased | Where-Object { -not $profileFiles.ContainsKey([System.IO.Path]::GetFileName((Get-XmlChildText $_ 'ApplicationPath')).ToLowerInvariant()) })
+        if (($missingProfile.Count * 2) -gt $profileBased.Count) {
             [void]$blockedNames.Add($name)
-            $blocked = ('Most of the games in the {0} platform file have no profile in this TeknoParrot folder. That looks like the wrong folder, so that file was not checked and was not changed.' -f ($blockedNames -join ' and '))
+            $blocked = ('Most or all of the games in the {0} platform file have no profile in this TeknoParrot folder. This might be the wrong folder, so TeknoParrot Manager did not check that file and did not change it. If you removed those games on purpose, delete their old entries in LaunchBox yourself.' -f ($blockedNames -join ' and '))
             [void]$plans.Add($filePlan)
             continue
         }
@@ -57088,7 +57922,7 @@ function New-TpmLaunchBoxSyncPlan {
             if (-not $fileName -or $fileName -notlike '*.xml') { continue }
             $title = Get-XmlChildText $game 'Title'
             $profileFile = $profileFiles[$fileName.ToLowerInvariant()]
-            if (-not $profileFile) { [void]$goneGames.Add($game); continue }
+            if (-not $profileFile) { [void]$kept.Add($title); continue }
             $expected = Get-RelativePath $LbRoot $profileFile
             if (-not (Test-TpmLaunchBoxSamePath -Root $LbRoot -Left $application -Right $expected)) {
                 Set-XmlChildText $game 'ApplicationPath' $expected
@@ -57108,41 +57942,30 @@ function New-TpmLaunchBoxSyncPlan {
                 [void]$renamed.Add([pscustomobject]@{ Old = $title; New = $subject.DisplayTitle })
             }
         }
-        # Versions of grouped games: a version whose profile is gone is removed; one whose folder moved gets its path fixed.
+        # Versions of grouped games: keep versions whose profile is gone and fix moved profile paths.
         foreach ($app in @($doc.SelectNodes('/LaunchBox/AdditionalApplication') | Where-Object { (Get-XmlChildText $_ 'EmulatorId') -eq $EmulatorId })) {
             $application = Get-XmlChildText $app 'ApplicationPath'
             $fileName = [System.IO.Path]::GetFileName($application)
             if (-not $fileName -or $fileName -notlike '*.xml') { continue }
             $profileFile = $profileFiles[$fileName.ToLowerInvariant()]
-            if (-not $profileFile) {
-                [void]$removed.Add([pscustomobject]@{ Title = (Get-XmlChildText $app 'Name'); Kind = 'Version' })
-                [void]$doc.DocumentElement.RemoveChild($app)
-                continue
-            }
+            if (-not $profileFile) { [void]$kept.Add((Get-XmlChildText $app 'Name')); continue }
             $expected = Get-RelativePath $LbRoot $profileFile
             if (-not (Test-TpmLaunchBoxSamePath -Root $LbRoot -Left $application -Right $expected)) {
                 Set-XmlChildText $app 'ApplicationPath' $expected
                 [void]$moved.Add([pscustomobject]@{ Title = (Get-XmlChildText $app 'Name'); Old = $application; New = $expected })
             }
         }
-        # A game whose profile is gone is removed, unless it still has working versions.
-        foreach ($game in $goneGames) {
-            $id = Get-XmlChildText $game 'ID'
-            if (@($doc.SelectNodes('/LaunchBox/AdditionalApplication') | Where-Object { (Get-XmlChildText $_ 'GameID') -eq $id }).Count -gt 0) { continue }
-            [void]$removed.Add([pscustomobject]@{ Title = (Get-XmlChildText $game 'Title'); Kind = 'Game' })
-            [void]$doc.DocumentElement.RemoveChild($game)
-        }
         $filePlan.Changed = $filePlan.OriginalXml -cne $filePlan.Document.OuterXml
         [void]$plans.Add($filePlan)
     }
-    return [pscustomobject]@{ Plans = $plans.ToArray(); Removed = $removed.ToArray(); Moved = $moved.ToArray(); Renamed = $renamed.ToArray(); Blocked = $blocked }
+    return [pscustomobject]@{ Plans = $plans.ToArray(); Kept = $kept.ToArray(); Moved = $moved.ToArray(); Renamed = $renamed.ToArray(); Blocked = $blocked }
 }
 
 # The preview lines for the Details view and the log. Pure: plan in, strings out.
 function Format-TpmLaunchBoxSyncLine {
     param([Parameter(Mandatory)]$Plan)
     $lines = New-Object System.Collections.Generic.List[string]
-    foreach ($item in @($Plan.Removed)) { [void]$lines.Add(('Remove {0}: its TeknoParrot profile is gone.' -f $item.Title)) }
+    foreach ($title in @($Plan.Kept)) { [void]$lines.Add(('Kept {0}: no TeknoParrot profile was found. To remove it, use LaunchBox.' -f $title)) }
     foreach ($item in @($Plan.Moved)) { [void]$lines.Add(('Move {0}: the profile is now at {1}.' -f $item.Title, $item.New)) }
     foreach ($item in @($Plan.Renamed)) { [void]$lines.Add(('Rename {0} to {1}.' -f $item.Old, $item.New)) }
     if ($Plan.Blocked) { [void]$lines.Add([string]$Plan.Blocked) }
@@ -57152,18 +57975,18 @@ function Format-TpmLaunchBoxSyncLine {
 # The one plain title line.
 function Format-TpmLaunchBoxSyncTitle {
     param([Parameter(Mandatory)]$Plan, [switch]$Preview, [switch]$Summary)
-    $removed = @($Plan.Removed).Count; $moved = @($Plan.Moved).Count; $renamed = @($Plan.Renamed).Count
-    if ($Summary) { return ('Remove {0}, fix the location for {1}, and rename {2}.' -f (Format-TpmGameCount -Count $removed), (Format-TpmGameCount -Count $moved), (Format-TpmGameCount -Count $renamed)) }
-    # The held-back sentence is printed once, with the detail lines, so it is not repeated here.
-    $held = [bool]$Plan.Blocked
-    if (($removed + $moved + $renamed) -eq 0) {
-        if ($held) { return 'Nothing to change in the platform files that were checked.' }
+    $moved = @($Plan.Moved).Count; $renamed = @($Plan.Renamed).Count
+    if ($Summary) {
+        return ('Fix the location for {0} and rename {1}. No entries will be removed.' -f (Format-TpmGameCount -Count $moved), (Format-TpmGameCount -Count $renamed))
+    }
+    if (($moved + $renamed) -eq 0) {
+        if ($Plan.Blocked) { return 'Nothing to change in the platform files that were checked.' }
+        if (@($Plan.Kept).Count -gt 0) { return 'No changes to make. Entries without a TeknoParrot profile were kept. Open Details to see which ones.' }
         return 'LaunchBox already matches your library. Nothing to change.'
     }
-    $parts = '{0} removed, {1} moved, {2} renamed' -f $removed, $moved, $renamed
+    $parts = '{0} moved, {1} renamed' -f $moved, $renamed
     if ($Preview) { return ('Preview: {0}. Nothing was changed.' -f $parts) }
-    if ($held) { return ('LaunchBox was updated: {0}.' -f $parts) }
-    return ('LaunchBox now matches your library: {0}.' -f $parts)
+    return ('LaunchBox was updated: {0}. No entries were removed.' -f $parts)
 }
 
 # One run of a library change ('Group' or 'Sync'): -PlanOnly reads everything and changes nothing; otherwise the files are written
@@ -57321,12 +58144,12 @@ function Invoke-TpmLaunchBoxChangeStep {
     $platformChoice = Read-TpmChoice -Prompt '  Platform: 1 Arcade, 2 TeknoParrot, 3 Both, B back' -Choices @('1', '2', '3', 'B') -Default '2'
     if ($platformChoice -eq 'B') { return }
     $platforms = switch ($platformChoice) { '1' { @('Arcade') } '2' { @('TeknoParrot') } '3' { @('Arcade', 'TeknoParrot') } }
-    $intro = if ($Kind -eq 'Group') { 'Regions and versions of the same game become one game with a version picker. The default version follows the region you chose in Region setup.' } else { 'Games you removed from TeknoParrot are removed from LaunchBox, moved games get their new location, and old TPM names are made clean. A game whose game file is only missing (for example an unplugged drive) is never removed.' }
+    $intro = if ($Kind -eq 'Group') { 'Regions and versions of the same game become one game with a version picker. The default version follows the region you chose in Region setup.' } else { 'Moved profiles get their new location and old TeknoParrot Manager names are made clean. Entries without a TeknoParrot profile stay in LaunchBox. Open Details to see them.' }
     Write-TpmText -Text ('First TeknoParrot Manager only reads your LaunchBox files. ' + $intro) -Color DarkCyan
     $plan = Invoke-TpmLaunchBoxLibraryChange -Kind $Kind -UserProfilesDir $UserProfilesDir -LbRoot $root -PlatformNames $platforms -TpRoot $TpRoot -DatIndex $DatIndex -PlanOnly
     if (-not (Confirm-TpmLaunchBoxChange -Result $plan -Kind $Kind)) { return }
     $written = Invoke-TpmLaunchBoxLibraryChange -Kind $Kind -UserProfilesDir $UserProfilesDir -LbRoot $root -PlatformNames $platforms -TpRoot $TpRoot -DatIndex $DatIndex
-    if ($written.PSObject.Properties['ChangePlan']) {
+    if ($written.PSObject.Properties['ChangePlan'] -and $written.Outcome -in @('SAVED', 'NO_CHANGES')) {
         $title = if ($Kind -eq 'Group') { Format-TpmLaunchBoxGroupTitle -Plan $written.ChangePlan } else { Format-TpmLaunchBoxSyncTitle -Plan $written.ChangePlan }
         $lines = if ($Kind -eq 'Group') { @(Format-TpmLaunchBoxGroupLine -Plan $written.ChangePlan) } else { @(Format-TpmLaunchBoxSyncLine -Plan $written.ChangePlan) }
         $written | Add-Member -NotePropertyName PlainTitle -NotePropertyValue $title -Force
@@ -57565,7 +58388,7 @@ function Invoke-RestoreLaunchBoxBackup {
             if ($delete) {
                 # A file TPM created is removed only while its bytes still match what TPM wrote and the user agrees. Otherwise it stays untouched and is reported; the other members are still restored.
                 if ($record.CreatedHash -notmatch '^[A-Fa-f0-9]{64}$' -or $before.Hash -ne $record.CreatedHash) {
-                    $kept += [pscustomobject]@{ Path=$record.RelativePath; Reason='it changed after TPM created it (LaunchBox or the user modified it); TPM never deletes a changed file' }
+                    $kept += [pscustomobject]@{ Path=$record.RelativePath; Reason='it changed after TeknoParrot Manager created it (LaunchBox or the user modified it); TeknoParrot Manager never deletes a changed file' }
                     continue
                 }
                 if ((Read-TpmYesNo -Prompt ("Remove the file {0}? TeknoParrot Manager added it earlier and you have not changed it. (Y/N)" -f $record.RelativePath) -Default 'N') -ne 'Y') {
@@ -57584,9 +58407,9 @@ function Invoke-RestoreLaunchBoxBackup {
             $result.KeptFiles = @($kept)
             foreach ($file in $kept) { if ($file.Path -notin $result.UnrecoveredPaths) { $result.UnrecoveredPaths += $file.Path } }
             if ($result.Outcome -eq 'SAVED') {
-                $result.Summary = 'LaunchBox restore is PARTIAL: {0} snapshot member(s) were restored and read back, but {1} TPM-created file(s) were left in place and need review.' -f @($result.ChangedPaths).Count,$kept.Count
+                $result.Summary = 'LaunchBox restore is PARTIAL: {0} snapshot member(s) were restored and read back, but {1} TeknoParrot Manager-created file(s) were left in place and need review.' -f @($result.ChangedPaths).Count,$kept.Count
             } elseif ($result.Outcome -eq 'NO_CHANGES') {
-                $result.Summary = 'LaunchBox restore is PARTIAL: no other snapshot member needed restoring, and {0} TPM-created file(s) were left in place and need review.' -f $kept.Count
+                $result.Summary = 'LaunchBox restore is PARTIAL: no other snapshot member needed restoring, and {0} TeknoParrot Manager-created file(s) were left in place and need review.' -f $kept.Count
             }
             if ($result.Outcome -ne 'PARTIAL') { $result.Outcome = 'PARTIAL'; $result.Succeeded = $false; $result.NoOp = $false }
         }
@@ -57795,7 +58618,7 @@ function Write-TpmLaunchBoxOffer {
     Write-TpmText -Text '[A] Add missing games (backed up).' -Color White
     Write-TpmText -Text '[G] Fill in game details and make playlists (backed up).' -Color White -BlankBefore
     Write-TpmText -Text '[V] Group regions and versions of a game into one (backed up).' -Color White
-    Write-TpmText -Text '[S] Keep LaunchBox in step with TeknoParrot: removed, moved, renamed games (backed up).' -Color White -BlankBefore
+    Write-TpmText -Text '[S] Keep LaunchBox in step with TeknoParrot: moved and renamed games (backed up).' -Color White -BlankBefore
     Write-TpmText -Text '[L] Link games for art and details (backed up).' -Color White -BlankBefore
     Write-TpmText -Text '[C] Fill in players and controllers for Big Box (backed up).' -Color White
     Write-TpmText -Text '[F] Import file only. No changes.' -Color White -BlankBefore
@@ -58405,7 +59228,7 @@ function Invoke-TpmLaunchBoxMediaStep {
         return
     }
     Write-TpmText -Text 'Nothing is downloaded. Pictures are only copied from the folder you pick.' -Color DarkCyan
-    $folder = Read-HostSafe '  Folder with your pictures (Enter to go back)'
+    $folder = ([string](Read-HostSafe '  Folder with your pictures (Enter to go back)')).Trim('"').Trim()
     if (-not $folder) { return }
     $kindChoice = Read-TpmChoice -Prompt '  Picture type: 1 Clear logos, 2 Box front, B back' -Choices @('1', '2', 'B') -Default '1'
     if ($kindChoice -eq 'B') { return }
@@ -59778,8 +60601,8 @@ function Invoke-PostgresRestoreTransaction {
 }
 
 # PostgreSQL setup can create databases before it writes the corresponding
-# UserProfile XML. If a later profile write fails, restore the absent
-# pre-state for every database created by that setup pass.
+# UserProfile XML. If setup fails, restore the absent pre-state only for databases this setup created.
+# A pre-existing database is never dropped, even if the restore may have left changes in it.
 function Restore-PostgresSetupCreatedDatabases {
     param(
         [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Databases,
@@ -59796,6 +60619,9 @@ function Restore-PostgresSetupCreatedDatabases {
         $current++
         Write-TpmCompactExtractionProgress -Phase Repairing -Label 'PostgreSQL database rollback' -Current $current -Total $databaseItems.Count -StartedAt $started
         try {
+            if (Get-TpmTransactionField -Object $database -Name 'ExistingEmpty' -Default $false) {
+                throw 'The database already existed, so it was left in place. It may contain changes from the restore.'
+            }
             $log = New-Object System.Collections.Generic.List[object]
             $dropReceipt = Invoke-Postgres83DropDatabaseVerified -DbName $database.DbName -SuperPasswordPlain $SuperPasswordPlain -CommandLog $log -AllowExistingDrop $true
             [void]$receipts.Add($dropReceipt)
@@ -60696,13 +61522,13 @@ function New-TpmActionRequiredReportText {
     $registrationFailedCodes = @(@(Get-TpmTransactionField -Object $Result -Name 'FailedItems' -Default @()) + @(Get-TpmTransactionField -Object $Result -Name 'UnknownItems' -Default @()) | ForEach-Object { [string]$_ } | Where-Object { $_ } | Select-Object -Unique)
     if ($registrationFailedCodes.Count -gt 0) {
         [void]$builder.AppendLine(""); [void]$builder.AppendLine("GAMES THAT COULD NOT BE REGISTERED")
-        [void]$builder.AppendLine("Close TeknoParrotUI, then run Register Games again. If a game fails again, open View Log or make a support package.")
+        [void]$builder.AppendLine("Close TeknoParrotUI, then choose Register only again. If a game fails again, open View Log or make a support package.")
         [void]$builder.AppendLine("----------------------------------------------------------")
         foreach ($failedCode in ($registrationFailedCodes | Sort-Object)) { [void]$builder.AppendLine("  $failedCode") }
     }
     if (@($unmatched).Count -gt 0) {
         [void]$builder.AppendLine(""); [void]$builder.AppendLine("GAME FOLDERS NOT MATCHED TO A TEKNOPARROT PROFILE (not registered)")
-        [void]$builder.AppendLine("Make sure TeknoParrot is up to date and TeknoParrotUI has been opened once (TPM does not update or open it), then run Register only again.")
+        [void]$builder.AppendLine("Make sure TeknoParrot is up to date and TeknoParrotUI has been opened once (TeknoParrot Manager does not update or open it), then run Register only again.")
         [void]$builder.AppendLine("If they still do not match, they may be games TeknoParrot does not support yet, utilities/launchers, or games whose main file is named differently from what TeknoParrot expects.")
         [void]$builder.AppendLine("If you are sure TeknoParrot supports a game, add it in TeknoParrotUI yourself.")
         [void]$builder.AppendLine("----------------------------------------------------------")
@@ -60834,6 +61660,23 @@ function Write-TpmActionRequiredReport {
 # (Write-TpmOutcome, D) and are always in the log. Nothing here decides what the run does: every input
 # is a value the run already had.
 
+# Plain words for ZIPs that AutoSync left alone on purpose, because it could not be sure which game folder they belong in.
+# Nothing was unpacked for them and running AutoSync again will not change that, so this is never worded like a failed unpack
+# (a real failed unpack keeps its own wording). The caller adds its own lead-in ("AutoSync: "). Names are optional.
+# A preview says "would", because it changes nothing.
+function Get-TpmUnpackRefusedText {
+    param([int]$Count, [string[]]$Names = @(), [switch]$Preview)
+    $one = ($Count -eq 1)
+    $nameList = Format-TpmNameList -Names $Names -Limit 3
+    $namePart = if ($nameList) { ' (' + $nameList + ')' } else { '' }
+    $changed = if ($Preview) { 'would not be changed' } elseif ($one) { 'was not changed' } else { 'were not changed' }
+    $sure = if ($Preview) { if ($one) { 'it is' } else { 'they are' } } elseif ($one) { 'it was' } else { 'they were' }
+    $unpacked = if ($Preview) { 'Nothing would be unpacked' } else { 'Nothing was unpacked' }
+    $folder = if ($one) { 'folder' } else { 'folders' }
+    $them = if ($one) { 'it' } else { 'them' }
+    return ('{0} {1} on purpose, because TeknoParrot Manager could not be sure {2} the right {3}{4}. {5} for {6}. Use Register only from the main menu or pick the {3} by hand, then try again.' -f (Format-TpmCountNoun -Count $Count -Singular 'game folder'), $changed, $sure, $folder, $namePart, $unpacked, $them)
+}
+
 # The recap after registration: a title, up to three short facts, the items that need attention (only when there
 # are some) and the Details blocks. Returns @{ Title; Status; Done; Needs; DetailBlocks }.
 function Get-TpmRegistrationRecap {
@@ -60862,7 +61705,9 @@ function Get-TpmRegistrationRecap {
         [string]$ControlsStatusPath = '',
         [object[]]$Repointed = @(),
         [object[]]$RepointFailed = @(),
-        [string[]]$RegistrationFailed = @()
+        [string[]]$RegistrationFailed = @(),
+        [int]$ExtractionRefused = 0,
+        [string[]]$RefusedNames = @()
     )
     $title = if ($Preview) {
         if ($NewlyRegistered -gt 0) { ('Preview: {0} would be registered.' -f (Format-TpmGameCount -Count $NewlyRegistered)) } else { 'Preview: no new games would be registered.' }
@@ -60882,19 +61727,24 @@ function Get-TpmRegistrationRecap {
     if ($Preview -and $ControlsLayoutWouldSetUp -gt 0) { [void]$done.Add(('{0} would be set up with your controller layout.' -f (Format-TpmGameCount -Count $ControlsLayoutWouldSetUp))) }
     $needs = New-Object System.Collections.Generic.List[string]
     if ($ExtractionProblems -gt 0) { [void]$needs.Add(('{0} could not be unpacked, so those games are not set up. The log has the reason.' -f (Format-TpmCountNoun -Count $ExtractionProblems -Singular 'ZIP file'))) }
+    if ($ExtractionRefused -gt 0) { [void]$needs.Add((Get-TpmUnpackRefusedText -Count $ExtractionRefused -Names $RefusedNames -Preview:$Preview)) }
     foreach ($runProblem in $RunProblems) { [void]$needs.Add($runProblem) }
     if ($ManualNeeded -gt 0) { [void]$needs.Add(('{0} {1} to be added by hand in TeknoParrotUI.' -f (Format-TpmGameCount -Count $ManualNeeded), $(if ($ManualNeeded -eq 1) { 'needs' } else { 'need' }))) }
     if ($NotInTeknoParrot -gt 0) { [void]$needs.Add($(if ($NotInTeknoParrot -eq 1) { '1 game folder was not recognized by TeknoParrot.' } else { ('{0} game folders were not recognized by TeknoParrot.' -f $NotInTeknoParrot) })) }
-    if (@($RegistrationFailed).Count -gt 0) { [void]$needs.Add(('{0} could not be registered: {1}. Close TeknoParrotUI, then run Register Games again. The ACTION REQUIRED list and the log have the reason.' -f (Format-TpmGameCount -Count @($RegistrationFailed).Count), (Format-TpmNameList -Names @($RegistrationFailed) -Limit 3))) }
+    if (@($RegistrationFailed).Count -gt 0) { [void]$needs.Add(('{0} could not be registered: {1}. Close TeknoParrotUI, then choose Register only again. The ACTION REQUIRED list and the log have the reason.' -f (Format-TpmGameCount -Count @($RegistrationFailed).Count), (Format-TpmNameList -Names @($RegistrationFailed) -Limit 3))) }
     if ($ControlsNeedAttention -gt 0) { [void]$needs.Add(('{0} still {1} set up.' -f (Format-TpmGameCount -Count $ControlsNeedAttention), $(if ($ControlsNeedAttention -eq 1) { 'needs its controls' } else { 'need their controls' }))) }
     # A profile that could not be pointed at its own folder: plainly what to do next. A failed write that could not be proven undone is not called "unchanged".
     $repointUnchanged = @(@($RepointFailed | Where-Object { -not $_.WriteAttempted }) | ForEach-Object { [string]$_.Game })
     $repointUnsure = @(@($RepointFailed | Where-Object { $_.WriteAttempted }) | ForEach-Object { [string]$_.Game })
-    if ($repointUnchanged.Count -eq 1) { [void]$needs.Add(('Could not point {0} at its own folder. Nothing was changed for that game. Close TeknoParrotUI, then run Register Games again. The log has the reason.' -f (Get-TpmGameTitle $repointUnchanged[0]))) }
-    elseif ($repointUnchanged.Count -gt 1) { [void]$needs.Add(('Could not point {0} at their own folders: {1}. Nothing was changed for them. Close TeknoParrotUI, then run Register Games again. The log has the reason.' -f (Format-TpmGameCount -Count $repointUnchanged.Count), (Format-TpmNameList -Names $repointUnchanged -Limit 3))) }
+    if ($repointUnchanged.Count -eq 1) { [void]$needs.Add(('Could not point {0} at its own folder. Nothing was changed for that game. Close TeknoParrotUI, then choose Register only again. The log has the reason.' -f (Get-TpmGameTitle $repointUnchanged[0]))) }
+    elseif ($repointUnchanged.Count -gt 1) { [void]$needs.Add(('Could not point {0} at their own folders: {1}. Nothing was changed for them. Close TeknoParrotUI, then choose Register only again. The log has the reason.' -f (Format-TpmGameCount -Count $repointUnchanged.Count), (Format-TpmNameList -Names $repointUnchanged -Limit 3))) }
     if ($repointUnsure.Count -eq 1) { [void]$needs.Add(('Could not confirm that {0} was pointed at its own folder. Open its settings in TeknoParrotUI and check its game path. A saved copy of your profiles was made first. The log has the reason.' -f (Get-TpmGameTitle $repointUnsure[0]))) }
     elseif ($repointUnsure.Count -gt 1) { [void]$needs.Add(('Could not confirm that {0} were pointed at their own folders: {1}. Open their settings in TeknoParrotUI and check their game paths. A saved copy of your profiles was made first. The log has the reason.' -f (Format-TpmGameCount -Count $repointUnsure.Count), (Format-TpmNameList -Names $repointUnsure -Limit 3))) }
     $listedBelow = $needs.Count
+    # A second game file that pointed into another game's folder and has no match in the new one: the game may not start, so say so. It is not in the ACTION REQUIRED list, so it comes after the count above.
+    $secondMissing = @(@($Repointed | Where-Object { $_.SecondFileMissing }) | ForEach-Object { [string]$_.Game })
+    if ($secondMissing.Count -eq 1) { [void]$needs.Add(('{0} needs a second game file, but none was found in its new folder, so that setting {1} cleared. Open its settings in TeknoParrotUI and choose the second game file. The log has the old one.' -f (Get-TpmGameTitle $secondMissing[0]), $(if ($Preview) { 'would be' } else { 'was' }))) }
+    elseif ($secondMissing.Count -gt 1) { [void]$needs.Add(('{0} need a second game file, but none was found in their new folders, so those settings {1} cleared: {2}. Open their settings in TeknoParrotUI and choose the second game file for each. The log has the old ones.' -f (Format-TpmGameCount -Count $secondMissing.Count), $(if ($Preview) { 'would be' } else { 'were' }), (Format-TpmNameList -Names $secondMissing -Limit 3))) }
     if ($ControlsLayoutFailed -gt 0) { [void]$needs.Add(('{0} could not be set up with your controller layout. They were left as they were. The log has the reason.' -f (Format-TpmGameCount -Count $ControlsLayoutFailed))) }
     if ($ControlsStatusFailed) { [void]$needs.Add('The controls status file could not be saved. The log has the reason.') }
 
@@ -61937,7 +62787,7 @@ function Get-TpmControlCoverageWhyText {
     param([string]$Why)
     switch ($Why) {
         'NoGameFile'       { return 'TeknoParrot''s own file for this game was not found' }
-        'NoControls'       { return 'TPM does not recognize the names this game uses for its player 1 controls' }
+        'NoControls'       { return 'TeknoParrot Manager does not recognize the names this game uses for its player 1 controls' }
         'NoControlList'    { return 'TeknoParrot''s own file for this game lists no controller settings' }
         'DifferentVersion' { return 'its saved settings are for a different version of the game file than TeknoParrot has now. Open it once in TeknoParrotUI' }
         'Unreadable'       { return 'its settings file could not be read' }
@@ -61955,18 +62805,18 @@ function Get-TpmControlCoverageLines {
         'Complete'    { [void]$lines.Add('Every control this game needs is set up.') }
         'Partial'     { [void]$lines.Add('Some controls this game needs are not set up yet.') }
         'Missing'     { [void]$lines.Add('The controls this game needs are not set up yet.') }
-        'Unsupported' { [void]$lines.Add('This game uses an input type TPM cannot check.') }
+        'Unsupported' { [void]$lines.Add('This game uses an input type TeknoParrot Manager cannot check.') }
         default {
             $whyText = Get-TpmControlCoverageWhyText -Why ([string]$Inventory.Why)
-            [void]$lines.Add($(if ($whyText) { 'TPM cannot tell which controls this game needs: ' + $whyText + '.' } else { 'TPM cannot tell which controls this game needs.' }))
+            [void]$lines.Add($(if ($whyText) { 'TeknoParrot Manager cannot tell which controls this game needs: ' + $whyText + '.' } else { 'TeknoParrot Manager cannot tell which controls this game needs.' }))
         }
     }
     $missing = @($Inventory.MissingControls)
     if ($missing.Count -gt 0) { [void]$lines.Add('Still needed: ' + ($missing -join ', ') + '.') }
     $optional = @($Inventory.OptionalMissingControls)
-    if ($optional.Count -gt 0) { [void]$lines.Add('Not set up, and TPM cannot tell if the game needs them: ' + ($optional -join ', ') + '.') }
-    if ([string]$Inventory.Confidence -eq 'Medium') { [void]$lines.Add('TPM read this list from TeknoParrot''s own file for the game. A person has not checked it.') }
-    [void]$lines.Add('TPM has not tested them in a game, so it cannot say the game is ready.')
+    if ($optional.Count -gt 0) { [void]$lines.Add('Not set up, and TeknoParrot Manager cannot tell if the game needs them: ' + ($optional -join ', ') + '.') }
+    if ([string]$Inventory.Confidence -eq 'Medium') { [void]$lines.Add('TeknoParrot Manager read this list from TeknoParrot''s own file for the game. A person has not checked it.') }
+    [void]$lines.Add('TeknoParrot Manager has not tested them in a game, so it cannot say the game is ready.')
     return @($lines)
 }
 
@@ -62121,8 +62971,8 @@ function Get-TpmControlCoverageAuditSummary {
     if ($Audit.Partial -gt 0) { [void]$done.Add(('Games with some of their controls set up: {0}.' -f $Audit.Partial)) }
     if ($Audit.Missing -gt 0) { [void]$done.Add(('Games with none of their controls set up: {0}.' -f $Audit.Missing)) }
     $needs = New-Object System.Collections.Generic.List[string]
-    if ($Audit.Unknown -gt 0) { [void]$needs.Add(('Games TPM cannot check: {0}. Details say why for each one.' -f $Audit.Unknown)) }
-    if ($Audit.Unsupported -gt 0) { [void]$needs.Add(('Games that use an input type TPM cannot check: {0}.' -f $Audit.Unsupported)) }
+    if ($Audit.Unknown -gt 0) { [void]$needs.Add(('Games TeknoParrot Manager cannot check: {0}. Details say why for each one.' -f $Audit.Unknown)) }
+    if ($Audit.Unsupported -gt 0) { [void]$needs.Add(('Games that use an input type TeknoParrot Manager cannot check: {0}.' -f $Audit.Unsupported)) }
 
     $blocks = New-Object System.Collections.Generic.List[object]
     $listOf = {
@@ -62132,9 +62982,9 @@ function Get-TpmControlCoverageAuditSummary {
     }
     & $listOf 'Partial' 'Some controls missing' { param($r) '{0}: still needed: {1}.' -f $r.Title, ($r.Missing -join ', ') }
     & $listOf 'Missing' 'No controls set up' { param($r) '{0}: still needed: {1}.' -f $r.Title, ($r.Missing -join ', ') }
-    & $listOf 'Unknown' 'TPM cannot tell' { param($r) $w = Get-TpmControlCoverageWhyText -Why $r.Why; '{0}: {1}.' -f $r.Title, $(if ($w) { $w } else { 'no information' }) }
-    & $listOf 'Unsupported' 'Input type TPM cannot check' { param($r) $r.Title }
-    $note = 'TPM has not tested any game with a real controller. "Set up" means the buttons the game lists have a setting. It does not mean the game works. For most games the list of controls comes from TeknoParrot''s own game file, and a person has not checked it.'
+    & $listOf 'Unknown' 'TeknoParrot Manager cannot tell' { param($r) $w = Get-TpmControlCoverageWhyText -Why $r.Why; '{0}: {1}.' -f $r.Title, $(if ($w) { $w } else { 'no information' }) }
+    & $listOf 'Unsupported' 'Input type TeknoParrot Manager cannot check' { param($r) $r.Title }
+    $note = 'TeknoParrot Manager has not tested any game with a real controller. "Set up" means the buttons the game lists have a setting. It does not mean the game works. For most games the list of controls comes from TeknoParrot''s own game file, and a person has not checked it.'
     $attention = ($Audit.Partial + $Audit.Missing + $Audit.Unknown + $Audit.Unsupported) -gt 0
     return [pscustomobject]@{
         Title = 'Controls check. Nothing was changed.'; Status = $(if ($attention) { 'Attention' } else { 'Ok' }); Done = $done.ToArray(); Needs = $needs.ToArray()
@@ -62367,16 +63217,16 @@ function Get-TpmMappingEvidenceReviewLines {
         FieldNotInGame   = 'the list sets a control the game does not have'
         SemanticDisagreement = 'a label in the list names a different control than the one it is on'
         StaleIdentity    = 'the game file changed since the last check of this same list'
-        UnknownTarget    = 'the list uses a button name TPM does not know'
+        UnknownTarget    = 'the list uses a button name TeknoParrot Manager does not know'
         Collision        = 'two game actions share one controller button'
         ProfileUnreadable = 'the game file could not be read'
     }
     foreach ($code in $words.Keys) {
         if ($s.WithheldByReason.Contains($code)) { [void]$lines.Add(('  Held back, {0}: {1}' -f $words[$code], $s.WithheldByReason[$code])) }
     }
-    if ($s.SpellingFixed -gt 0) { [void]$lines.Add(('Spelling mistakes in the list that TPM corrected: {0}.' -f $s.SpellingFixed)) }
-    if (@($Review.Source.UnreadLines).Count -gt 0) { [void]$lines.Add(('Lines in the list TPM could not read: {0}.' -f @($Review.Source.UnreadLines).Count)) }
-    [void]$lines.Add('This list comes from outside. TPM does not trust it, has not tested it, and has not used it in any game.')
+    if ($s.SpellingFixed -gt 0) { [void]$lines.Add(('Spelling mistakes in the list that TeknoParrot Manager corrected: {0}.' -f $s.SpellingFixed)) }
+    if (@($Review.Source.UnreadLines).Count -gt 0) { [void]$lines.Add(('Lines in the list TeknoParrot Manager could not read: {0}.' -f @($Review.Source.UnreadLines).Count)) }
+    [void]$lines.Add('This list comes from outside. TeknoParrot Manager does not trust it, has not tested it, and has not used it in any game.')
     return @($lines)
 }
 
@@ -62716,31 +63566,22 @@ if (Test-Path -LiteralPath $configPath) {
     } catch { Write-Log "Config: could not read the update-check preference -- $_" }
 }
 
-# Quiet, opt-out startup update check (CheckForUpdatesOnStartup, default
-# true). Never runs in -Unattended mode -- there is no way to show an
-# interactive Y/N/V prompt there, and Unattended is meant to be fast and
-# non-interactive. See Invoke-StartupUpdateCheck's own comment for how it
-# stays from meaningfully delaying startup when GitHub is unreachable.
+# Startup update check (CheckForUpdatesOnStartup, default true). Never runs in -Unattended mode or in the elevated PostgreSQL resume.
+# It installs a newer release by itself (nothing is asked) and restarts TPM into it. Skipped on the one run an update just started,
+# and when TPM runs from a temporary folder (opened from inside a ZIP): an update there would only change a throwaway copy and
+# repeat on every start.
+$runningFromTemp = $PSScriptRoot.StartsWith([System.IO.Path]::GetTempPath(), [System.StringComparison]::OrdinalIgnoreCase)
 if ($checkForUpdatesOnStartup -and -not $Unattended -and -not $isPostgresRecoveryResume) {
-    $scriptSelfPathForStartupCheck = Join-Path $PSScriptRoot "TeknoParrot-Manager.ps1"
-    $startupUpdateResult = Invoke-StartupUpdateCheck -ScriptPath $scriptSelfPathForStartupCheck
-    if (-not (Test-TpmTransactionResult -Result $startupUpdateResult)) {
-        Write-Log 'StartupUpdateCheck: update flow did not return a valid transaction result; continuing without restart.'
-    } elseif ($startupUpdateResult.Outcome -eq 'SUCCEEDED' -or [bool](Get-TpmTransactionField -Object $startupUpdateResult -Name 'UpdateInstalled' -Default $false)) {
-        Write-Host ""
-        if ($startupUpdateResult.Outcome -ne 'SUCCEEDED') { Write-Host ("  {0}" -f $startupUpdateResult.Summary) -ForegroundColor Yellow }
-        Write-Host "  Restart TeknoParrot Manager now to run the verified update." -ForegroundColor Yellow
-        [void](Read-HostSafe "  Press Enter to exit")
-        Write-Log "StartupUpdateCheck: exiting after verified update -- not continuing in this session."
-        exit 0
-    } elseif ($startupUpdateResult.Outcome -eq 'ROLLED_BACK_VERIFIED') {
-        Write-Host "  The update did not install. Your old version of TeknoParrot Manager is still in place and is starting now. You can try again later with 'Check for Updates' in the menu." -ForegroundColor Yellow
-        Write-Log "StartupUpdateCheck: update was not installed and the old manager file was restored and verified; reason=$($startupUpdateResult.ReasonCode)"
-    } elseif ($startupUpdateResult.Outcome -ne 'NO_OP') {
-        Write-Host ("  {0}" -f $startupUpdateResult.Summary) -ForegroundColor Yellow
-        Write-Log "StartupUpdateCheck: transaction outcome=$($startupUpdateResult.Outcome); reason=$($startupUpdateResult.ReasonCode)"
+    if ($script:TpmUpdatedFrom) {
+        Write-Log "StartupUpdateCheck: skipped -- this run started right after an update from $($script:TpmUpdatedFrom)."
+    } elseif ($runningFromTemp) {
+        Write-Log 'StartupUpdateCheck: skipped -- TPM is running from a temporary folder.'
+    } else {
+        $scriptSelfPathForStartupCheck = Join-Path $PSScriptRoot "TeknoParrot-Manager.ps1"
+        $startupUpdateResult = Invoke-StartupUpdateCheck -ScriptPath $scriptSelfPathForStartupCheck
+        $startupUpdateExitCode = Complete-TpmManagerUpdate -Result $startupUpdateResult -Caller Startup -ScriptPath $scriptSelfPathForStartupCheck -TargetDisplay (Get-TpmTransactionField -Object $startupUpdateResult -Name 'TargetDisplay' -Default '')
+        if ($null -ne $startupUpdateExitCode) { exit $startupUpdateExitCode }
     }
-    if ([string](Get-TpmTransactionField -Object $startupUpdateResult -Name 'ReasonCode' -Default '') -ne 'UPDATE_ALREADY_CURRENT') { Write-Host "" }
 }
 
 # Game rules update (data only, signed, opt-out with GameRulesUpdate=false). Never changes anything in game folders; any failure keeps the shipped rules.
@@ -63158,7 +63999,8 @@ if (-not $eggmanDatZip -and -not $datFilePath -and -not $Unattended -and -not $i
     # Instead of a blocking Y/N here, TPM watches this run's actual match
     # results and, if any game had an uncertain match, prints a targeted
     # recommendation to set this up afterward -- see the post-run summary.
-    if ($eggmanDatZip -or $datFilePath) {
+    # Only a loose .dat gets the later recommendation (same condition as the post-run offer); a saved Eggman ZIP already holds both lists.
+    if ($datFilePath -and -not $eggmanDatZip) {
         Write-Host "  An extra version-info file (supplementary dat) can be added later if" -ForegroundColor DarkCyan
         Write-Host "  any games end up with an uncertain match -- TeknoParrot Manager will recommend it then." -ForegroundColor DarkCyan
     }
@@ -63269,6 +64111,7 @@ try {
 }
 if (-not (Test-TpmOwnedMigrationStartupAllowed -MigrationResult $migration)) {
     Write-Host '  Startup stopped because owned-state migration needs review before normal workflows can continue.' -ForegroundColor Red
+    Write-Log ('ERROR: Startup stopped because owned-state migration needs review -- {0}: {1}' -f [string](Get-TpmTransactionField -Object $migration -Name 'ReasonCode' -Default 'unknown'), [string](Get-TpmTransactionField -Object $migration -Name 'Summary' -Default 'no summary was recorded'))
     $migrationPreState = Get-TpmTransactionField -Object $migration -Name 'PreState' -Default $null
     $migrationBackup = Get-TpmTransactionField -Object $migration -Name 'Backup' -Default $null
     $migrationRollback = Get-TpmTransactionField -Object $migration -Name 'Rollback' -Default $null
@@ -63653,7 +64496,7 @@ function Wait-TpmForFirstTeknoParrotProfile {
     }
     Write-Host '  No TeknoParrot profile appeared. Open TeknoParrot once so' -ForegroundColor Yellow
     Write-Host '  it makes its profiles, then run TeknoParrot Manager again.' -ForegroundColor Yellow
-    Write-Host '  Games cannot be registered until then.' -ForegroundColor Yellow
+    Write-Host '  TeknoParrot Manager will go on, but it cannot register games until then.' -ForegroundColor Yellow
     Write-Log 'No TeknoParrot profile appeared within the wait; registration continues with no profile list.'
     return $false
 }
@@ -63739,7 +64582,7 @@ function Get-MainMenuSections {
             [pscustomobject]@{ Number = 7; Mode = 'DgVoodoo2Setup'; Label = 'dgVoodoo2 setup'; ShortDesc = 'Fix some old DX8/Glide game crashes.'; FullDesc = @('Fix some old DX8, DirectDraw, and Glide game', 'crashes or black screens.') }
             [pscustomobject]@{ Number = 8; Mode = 'GpuFixSetup'; Label = 'GPU fix setup'; ShortDesc = 'Auto-detect GPU, apply matching compatibility fix.'; FullDesc = @('Auto-detect your GPU (AMD / NVIDIA / Intel) and', 'apply the matching compatibility fix to every', 'registered game that has one.') }
             [pscustomobject]@{ Number = 9; Mode = 'FFBSetup'; Label = 'Force feedback (FFB) setup'; ShortDesc = 'Wheel/stick rumble and force feedback.'; FullDesc = @('Wheel/stick rumble and force feedback.', "Covers TeknoParrot's built-in FFB Blaster (needs a", 'paid membership) and a free third-party plugin.') }
-            [pscustomobject]@{ Number = 10; Mode = 'BepInExUpdate'; Label = 'BepInEx setup'; ShortDesc = 'Install or update BepInEx (a game modding framework).'; FullDesc = @('BepInEx is a modding framework some games use', 'for extra features and fixes. TPM can install or', 'update it after you approve; repair-reset is', 'unavailable. Unsafe folders and failed downloads', 'make no changes.') }
+            [pscustomobject]@{ Number = 10; Mode = 'BepInExUpdate'; Label = 'BepInEx setup'; ShortDesc = 'Install or update BepInEx (a game modding framework).'; FullDesc = @('BepInEx is a modding framework some games use', 'for extra features and fixes. TeknoParrot Manager can install or', 'update it after you approve; repair-reset is', 'unavailable. Unsafe folders and failed downloads', 'make no changes.') }
             [pscustomobject]@{ Number = 11; Mode = 'RegionSetup'; Label = 'Region setup'; ShortDesc = 'Choose the country your games start in.'; FullDesc = @('Pick a country (like USA or Europe) and set it', 'on the games that offer it. You can pick which', 'games, and go back to Auto at any time.') }
         )
     }
@@ -63747,8 +64590,8 @@ function Get-MainMenuSections {
         Header = 'Game Requirements (only for some games)'
         Column = 'Right'
         Items  = @(
-            [pscustomobject]@{ Number = 12; Mode = 'PostgresSetup'; Label = 'Postgres setup'; ShortDesc = 'PostgreSQL for games set to Existing PostgreSQL.'; FullDesc = @('For games set to Existing PostgreSQL.', 'Installs/configures local PostgreSQL 8.3 for', 'every Golden Tee Live game (also 2020),', 'every PGA Tour game, Power Putt Live,', 'Silver Strike Bowling Live, Target Toss Pro', 'and Orange County Choppers.', 'Games on Internal storage (the new default)', 'need no database install and are skipped.', 'A missing game database is made from the', 'game''s own backup. A game that ships none is', 'left to TeknoParrot to make on first start.', "Administrator is required if PostgreSQL isn't", 'installed yet.') }
-            [pscustomobject]@{ Number = 13; Mode = 'RequiredPatch'; Label = 'Required game patches'; ShortDesc = 'Find and safely install supported required fixes from your local ZIPs.'; FullDesc = @('Find required patches for supported exact', 'game builds using your local Main or', 'Supplementary ZIP files. TPM validates the', 'game, backs up, applies, and verifies files.', 'A verified patch is not gameplay proof.') }
+            [pscustomobject]@{ Number = 12; Mode = 'PostgresSetup'; Label = 'Postgres setup'; ShortDesc = 'PostgreSQL for games set to Existing PostgreSQL.'; FullDesc = @('For games set to Existing PostgreSQL.', 'Installs/configures local PostgreSQL 8.3 for', 'every Golden Tee Live game (also 2020),', 'every PGA Tour game, Power Putt Live,', 'Silver Strike Bowling Live, Target Toss Pro', 'and Orange County Choppers.', 'Games on Internal storage (the new default)', 'need no database install and are skipped.', 'A missing game database is made from the', 'game''s own backup. With no backup, a game', 'whose profile has "Automatically create', 'Database" set to 1 is left to TeknoParrot to', 'make on first start. Any other game is left', 'out and shown as not ready.', "Administrator is required if PostgreSQL isn't", 'installed yet.') }
+            [pscustomobject]@{ Number = 13; Mode = 'RequiredPatch'; Label = 'Required game patches'; ShortDesc = 'Find and safely install supported required fixes from your local ZIPs.'; FullDesc = @('Find required patches for supported exact', 'game builds using your local Main or', 'Supplementary ZIP files. TeknoParrot Manager validates the', 'game, backs up, applies, and verifies files.', 'A verified patch is not gameplay proof.') }
         )
     }
     [pscustomobject]@{
@@ -63763,8 +64606,8 @@ function Get-MainMenuSections {
         Header = 'Application'
         Column = 'Right'
         Items  = @(
-            [pscustomobject]@{ Number = 16; Mode = 'CheckForUpdates'; Label = 'Check for Updates'; ShortDesc = 'Manual check against the latest GitHub release.'; FullDesc = @('Manual check against the latest', 'GitHub release. Nothing is downloaded or changed', 'without your explicit confirmation.') }
-            [pscustomobject]@{ Number = 17; Mode = 'Support'; Label = 'Create Support Package'; ShortDesc = 'Gather safe logs and reports into one ZIP.'; FullDesc = @('Gather safe TPM, TeknoParrot, and game diagnostics', 'into one ZIP you can send when asking for help.') }
+            [pscustomobject]@{ Number = 16; Mode = 'CheckForUpdates'; Label = 'Check for Updates'; ShortDesc = 'Check the latest GitHub release and install it.'; FullDesc = @('Check the latest GitHub release and install', 'a newer version by itself. TeknoParrot Manager', 'backs up its own files first and restarts itself', 'when done.') }
+            [pscustomobject]@{ Number = 17; Mode = 'Support'; Label = 'Create Support Package'; ShortDesc = 'Gather safe logs and reports into one ZIP.'; FullDesc = @('Gather safe TeknoParrot Manager, TeknoParrot, and game diagnostics', 'into one ZIP you can send when asking for help.') }
             [pscustomobject]@{ Number = 18; Mode = 'Exit'; Label = 'Exit'; ShortDesc = ''; FullDesc = @() }
         )
     }
@@ -64057,7 +64900,7 @@ function Limit-MainMenuBodyRowsToBudget {
     return @($BodyRows[$start..($BodyRows.Count - 1)])
 }
 
-# Single-line banner ("TeknoParrot Manager v1.0 RC9.5") with no frame and no
+# Single-line banner ("TeknoParrot Manager v1.0 RC9.6") with no frame and no
 # blank separator, for viewports too short for the normal framed banner (5-6
 # rows) to leave any room for menu content -- see
 # Get-MainMenuEmergencyCompactRows.
@@ -64797,7 +65640,7 @@ $mode = $null
     $menuTier = Get-ConsoleLayoutTier -Width $consoleWidth -Height $consoleHeight
     if ($Unattended) {
         Write-Host "  [Unattended] Mode must be set before starting." -ForegroundColor Red
-        Write-Log "ERROR: Unattended mode -- reached menu loop."; exit 1
+        Write-Log "ERROR: Unattended mode -- Mode must be set before starting (UnattendedMode in the saved settings must be HealthCheck)."; exit 1
     }
     $screen = Show-MainMenu -Tier $menuTier -Width $consoleWidth -Height $consoleHeight -Notice $menuNotice -ReturnScreen
     if (-not $screen.PromptAllowed) {
@@ -65198,7 +66041,7 @@ $mode = $null
             [void](Read-HostSafe '  Press Enter to return to the main menu')
             continue
         }
-        if ($healthChoice -eq 'P' -and $healthResult.PostgresInventoryStatus -eq 'Complete' -and (@($healthResult.PostgresNeeded).Count -gt 0 -or @(Get-TpmTransactionField -Object $healthResult -Name 'PostgresDatabaseProblems' -Default @()).Count -gt 0)) {
+        if ($healthChoice -eq 'P' -and $healthResult.PostgresInventoryStatus -eq 'Complete' -and (@($healthResult.PostgresNeeded).Count -gt 0 -or (Get-TpmLibraryHealthSetupFixableCount -Result $healthResult) -gt 0)) {
             $pendingApplyMode = 'PostgresSetup'
             $pendingApplyForce = $false
             continue
@@ -65223,8 +66066,7 @@ $mode = $null
         Write-Host "  own settings before setup says it is ready." -ForegroundColor DarkGray
         Write-Host "  Every Golden Tee Live game (Golden Tee Live 2020 too) and every PGA Tour" -ForegroundColor DarkGray
         Write-Host "  game is covered, as are the other IT games with a database." -ForegroundColor DarkGray
-        Write-Host "  A game with no backup makes its own database the first time it starts" -ForegroundColor DarkGray
-        Write-Host "  (TeknoParrot does this)." -ForegroundColor DarkGray
+        Write-TpmText -Text 'A game with no backup depends on its profile. If the profile has "Automatically create Database" set to 1, TeknoParrot makes the database the first time the game starts. Any other game with no backup is left out and shown as not ready.' -Color DarkGray -Indent 2
         foreach ($choiceLine in (Get-TpmDatabaseChoiceLines)) { Write-Host ('  ' + $choiceLine) -ForegroundColor DarkGray }
         $postgresStatus = New-TpmWorkflowStatusContext -WorkflowKey 'PostgresSetup' -Title 'PostgreSQL setup' -Steps @(
             @{ Id = 'scan'; Label = 'Check which games need PostgreSQL' }
@@ -65323,14 +66165,19 @@ $mode = $null
             # The elevated child may have saved a credential; never write an older one back later.
             [void](Sync-PostgresSavedCredentialFromConfig)
             if ($elevated) {
+                # The administrator window finished the whole setup and its result was shown above. No step is active while TeknoParrot Manager
+                # waits for Windows, and only an active step can be completed, so the last step is started first. Then back to the main menu.
+                [void](Start-TpmWorkflowStep -Context $postgresStatus -StepId 'profiles' -Activity 'Finishing PostgreSQL setup in the administrator window')
                 [void](Complete-TpmWorkflowStep -Context $postgresStatus -Outcome Fixed -Summary 'PostgreSQL installation continued automatically')
                 [void](Complete-TpmWorkflowStatus -Context $postgresStatus -Summary 'PostgreSQL installation finished')
                 [void](Close-TpmWorkflowStatus -Context $postgresStatus)
-                exit 0
+                [void](Read-HostSafe "  Press Enter to return to menu")
+                continue
             }
             Write-Log 'Postgres setup: automatic installation handoff did not complete.'
             # FIX39: a reported result was already shown; keep one prompt before the main menu.
-            if (-not $handoffReport) {
+            # When every Windows permission box was canceled, the administrator setup never ran: the lines above already said so, and nothing may have changed.
+            if (-not $handoffReport -and $script:PostgresAdminSetupMayHaveRun) {
                 [void](Set-TpmWorkflowFailure -Context $postgresStatus -FailureId 'postgres-install-handoff' -Message 'Install not verified; see View Log.' -DataSafety 'Install not verified; changes may exist. View Log before retry.' -RecoveryActions (Get-PostgresRecoveryActions -FailureId 'postgres-install-handoff'))
                 [void](Read-HostSafe '  Press Enter to acknowledge this message')
                 [void](Acknowledge-TpmWorkflowFailure -Context $postgresStatus -FailureId 'postgres-install-handoff')
@@ -65462,6 +66309,7 @@ $mode = $null
             }
             $returnToMainMenu = $false
             $postgresHandoffReported = $false
+            $postgresElevatedFinished = $false
             while (-not $pgBackup.Succeeded) {
                 [void](Set-TpmWorkflowWaiting -Context $postgresStatus -Message 'PostgreSQL needs attention before TeknoParrot Manager can make a safety backup.' -UserAction 'Choose a PostgreSQL recovery option')
                 $authFailure = @($pgBackup.FailureDiagnoses | Where-Object { $_.Category -eq 'PasswordAuthenticationFailed' }).Count -gt 0
@@ -65499,7 +66347,12 @@ $mode = $null
                         -ScriptPath (Join-Path $PSScriptRoot 'TeknoParrot-Manager.ps1') -TpRoot $tpRoot `
                         -SuperPasswordPlain $superPwPlain -RecoveryBackup $recoveryBackup
                     if ($choiceResult.Outcome -in @('Completed', 'Stopped') -or [bool](Get-TpmTransactionField -Object $choiceResult -Name 'DatabaseMayHaveChanged' -Default $false)) { $postgresChangedThisRun = $true }
-                    if ($choiceResult.Outcome -eq 'Elevated') { exit 0 }
+                    if ($choiceResult.Outcome -eq 'Elevated') {
+                        # The administrator window rebuilt the databases and finished the rest of the setup; its result was shown above.
+                        $postgresElevatedFinished = $true
+                        $returnToMainMenu = $true
+                        break
+                    }
                     if ($choiceResult.Outcome -eq 'Stopped') {
                         # FIX39: the administrator window's result was shown; return to the main menu.
                         $postgresHandoffReported = $true
@@ -65619,14 +66472,17 @@ $mode = $null
                 }
             }
             if ($returnToMainMenu) {
-                if ($postgresHandoffReported) {
+                if ($postgresElevatedFinished) {
+                    [void](Complete-TpmWorkflowStep -Context $postgresStatus -Outcome Fixed -Summary 'PostgreSQL rebuild continued automatically')
+                    [void](Complete-TpmWorkflowStatus -Context $postgresStatus -Summary 'PostgreSQL rebuild finished')
+                } elseif ($postgresHandoffReported) {
                     [void](Stop-TpmWorkflowStatus -Context $postgresStatus -Reason 'PostgreSQL repair stopped in the administrator window')
                 } else {
                     Write-Log 'Postgres setup: user selected Back; no backup retry or profile mutation was attempted.'
                     [void](Stop-TpmWorkflowStatus -Context $postgresStatus -Reason 'PostgreSQL setup left by user')
                 }
                 [void](Close-TpmWorkflowStatus -Context $postgresStatus)
-                if ($postgresHandoffReported -and -not $isPostgresRecoveryResume) {
+                if (($postgresHandoffReported -or $postgresElevatedFinished) -and -not $isPostgresRecoveryResume) {
                     [void](Read-HostSafe '  Press Enter to return to menu')
                 }
                 continue
@@ -65675,7 +66531,7 @@ $mode = $null
                 if ($isPostgresRecoveryResume) {
                     # A retry cannot answer this question, so the child keeps no retry.
                     $postgresResumeState | Add-Member -NotePropertyName NoRetry -NotePropertyValue $true -Force
-                    Exit-PostgresRecoveryResume -Message ('{0} game profile(s) already have their own PostgreSQL password or connection settings. TeknoParrot Manager did not change them. Choose PostgreSQL setup again from the main menu to decide whether to replace them.' -f $passConflicts.Count)
+                    Exit-PostgresRecoveryResume -Message ('{0} game profile(s) already have their own PostgreSQL password or connection settings. TeknoParrot Manager did not change them. Choose 12) Postgres setup again from the main menu to decide whether to replace them.' -f $passConflicts.Count)
                 } else {
                     Write-Host '  TeknoParrot Manager can write the local postgres password into these profiles. Do this only if these games use the PostgreSQL server on this PC as the postgres user.' -ForegroundColor Yellow
                     Write-Host '  If the PostgreSQL password was changed recently, a profile that still has the old password needs R, or that game cannot connect.' -ForegroundColor Yellow
@@ -65793,45 +66649,11 @@ $mode = $null
         Write-Host "--------------------------------------------" -ForegroundColor Cyan
         Write-Host " Check for Updates" -ForegroundColor Cyan
         Write-Host "--------------------------------------------" -ForegroundColor Cyan
-        $updateStatus = New-TpmWorkflowStatusContext -WorkflowKey 'CheckForUpdates' -Title 'Update check' -Steps @(
-            @{ Id = 'query'; Label = 'Check for a newer TPM release' }
-            @{ Id = 'apply'; Label = 'Back up, download, and validate the update' }
-            @{ Id = 'verify'; Label = 'Verify the installed update' }
-        )
-        [void](Start-TpmWorkflowStatus -Context $updateStatus)
-        [void](Start-TpmWorkflowStep -Context $updateStatus -StepId 'query' -Activity 'Checking for a newer release')
-        [void](Complete-TpmWorkflowStep -Context $updateStatus -Summary 'Release check finished' -NextStep 'Apply only after approval')
         $scriptSelfPath = Join-Path $PSScriptRoot "TeknoParrot-Manager.ps1"
         $updateResult = Invoke-CheckForUpdates -ScriptPath $scriptSelfPath
-        if (-not (Test-TpmTransactionResult -Result $updateResult)) {
-            [void](Start-TpmWorkflowStep -Context $updateStatus -StepId 'apply' -Activity 'Handling the update result')
-            [void](Complete-TpmWorkflowStep -Context $updateStatus -Outcome Skipped -Summary 'The update check did not return a valid verified result')
-            [void](Complete-TpmWorkflowStatus -Context $updateStatus -Summary 'The update was not installed because its result could not be verified')
-            [void](Close-TpmWorkflowStatus -Context $updateStatus)
-            Write-Log 'CheckForUpdates: invalid transaction result; no restart.'
-        } elseif ($updateResult.Outcome -eq 'SUCCEEDED' -or [bool](Get-TpmTransactionField -Object $updateResult -Name 'UpdateInstalled' -Default $false)) {
-            [void](Start-TpmWorkflowStep -Context $updateStatus -StepId 'apply' -Activity 'Applying the approved update')
-            [void](Complete-TpmWorkflowStep -Context $updateStatus -Outcome Fixed -Summary 'Update installed and verified' -NextStep 'Restart TPM')
-            [void](Start-TpmWorkflowStep -Context $updateStatus -StepId 'verify' -Activity 'Verifying the installed update')
-            [void](Complete-TpmWorkflowStep -Context $updateStatus -Summary 'Update verified')
-            [void](Complete-TpmWorkflowStatus -Context $updateStatus -Summary 'Update installed and verified')
-            [void](Close-TpmWorkflowStatus -Context $updateStatus)
-        } else {
-            [void](Start-TpmWorkflowStep -Context $updateStatus -StepId 'apply' -Activity 'Handling the update result')
-            $updateSummary = if ($updateResult.Summary) { [string]$updateResult.Summary } else { 'No update was installed.' }
-            [void](Complete-TpmWorkflowStep -Context $updateStatus -Outcome Skipped -Summary $updateSummary)
-            [void](Complete-TpmWorkflowStatus -Context $updateStatus -Summary $updateSummary)
-            [void](Close-TpmWorkflowStatus -Context $updateStatus)
-        }
-        if ($updateResult -and ($updateResult.Outcome -eq 'SUCCEEDED' -or [bool](Get-TpmTransactionField -Object $updateResult -Name 'UpdateInstalled' -Default $false))) {
-            Write-Host ""
-            if ($updateResult.Outcome -ne 'SUCCEEDED') { Write-Host ("  {0}" -f $updateResult.Summary) -ForegroundColor Yellow }
-            Write-Host "  Restart TeknoParrot Manager now to run the verified update." -ForegroundColor Yellow
-            [void](Read-HostSafe "  Press Enter to exit")
-            Write-Log "CheckForUpdates: exiting after verified update -- not continuing in this session."
-            exit 0
-        }
-        Write-Log "CheckForUpdates: complete, no restart needed."
+        $updateExitCode = Complete-TpmManagerUpdate -Result $updateResult -Caller Menu -ScriptPath $scriptSelfPath -TargetDisplay (Get-TpmTransactionField -Object $updateResult -Name 'TargetDisplay' -Default '')
+        if ($null -ne $updateExitCode) { exit $updateExitCode }
+        # The main menu clears the screen when it redraws, so one pause keeps the result line readable.
         [void](Read-HostSafe "  Press Enter to return to menu")
         continue
     }
@@ -65876,7 +66698,7 @@ $mode = $null
         Write-TpmText -Text '1 = set up games with my controller layout (Xbox, PlayStation, Nintendo or arcade stick)' -Indent 4
         Write-TpmText -Text '2 = choose or change my controller layout' -Indent 4
         Write-TpmText -Text '3 = check which games have all their controls (changes nothing)' -Indent 4
-        Write-TpmText -Text '4 = my controls: learn my buttons, print a control guide, tell TPM a game worked' -Indent 4
+        Write-TpmText -Text '4 = my controls: learn my buttons, print a control guide, tell TeknoParrot Manager a game worked' -Indent 4
         Write-TpmText -Text '5 = change one control by hand (any game, any button)' -Indent 4
         $controlsChoice = Read-TpmChoice -Prompt '  Choose 1, 2, 3, 4 or 5' -Choices @('1', '2', '3', '4', '5') -Default '3'
         if ($controlsChoice -eq '4') {
@@ -66146,13 +66968,16 @@ $mode = $null
             continue
         }
         if (-not ($dgResult -and $dgResult.Succeeded)) {
-            $dgSummary = if ($dgResult) {
+            $dgGuidance = Get-DgVoodoo2FailureGuidance -Result $dgResult
+            $dgSummary = if ($dgGuidance.SkippedOnly) {
+                'No dgVoodoo2 file was added. Nothing was changed.'
+            } elseif ($dgResult) {
                 "dgVoodoo2 setup was partial or blocked: {0} deployed, {1} skipped, {2} unavailable-device skip(s), {3} missing-path skip(s), {4} error(s)." -f $dgResult.Deployed, $dgResult.Skipped, $dgResult.MissingDevice, $dgResult.MissingPath, $dgResult.Errors
             } else {
                 'dgVoodoo2 setup did not return a verified result.'
             }
-            [void](Set-TpmWorkflowFailure -Context $dgStatus -FailureId 'dgv-deployment-failed' -Message $dgSummary -DataSafety 'TPM did not claim a complete dgVoodoo2 deployment. Review the transaction result and log before retrying; do not assume failed operations were rolled back.' -RecoveryActions @(@{ Id = 'Acknowledge'; Label = 'Return to menu' }))
-            $dgGuidance = Get-DgVoodoo2FailureGuidance -Result $dgResult
+            # Issue #547: a run that only skipped games and changed nothing is not a failure.
+            if (-not $dgGuidance.SkippedOnly) { [void](Set-TpmWorkflowFailure -Context $dgStatus -FailureId 'dgv-deployment-failed' -Message $dgSummary -DataSafety $dgGuidance.DataSafety -RecoveryActions @(@{ Id = 'Acknowledge'; Label = 'Return to menu' })) }
             if ($dgResult -and $dgResult.PSObject.Properties['PickedGames']) {
                 # The result screen names every game that was selected and how it came out; the technical lines go to the log.
                 Write-Log ('dgVoodoo2 result: {0} Reason: {1}' -f $dgSummary, $dgResult.Reason)
@@ -66182,8 +67007,12 @@ $mode = $null
             } else {
                 [void](Read-HostSafe '  Press Enter to acknowledge the dgVoodoo2 result')
             }
-            [void](Acknowledge-TpmWorkflowFailure -Context $dgStatus -FailureId 'dgv-deployment-failed')
-            [void](Stop-TpmWorkflowStatus -Context $dgStatus -Reason 'dgVoodoo2 setup completed with skips or errors')
+            if ($dgGuidance.SkippedOnly) {
+                [void](Stop-TpmWorkflowStatus -Context $dgStatus -Reason $dgSummary)
+            } else {
+                [void](Acknowledge-TpmWorkflowFailure -Context $dgStatus -FailureId 'dgv-deployment-failed')
+                [void](Stop-TpmWorkflowStatus -Context $dgStatus -Reason 'dgVoodoo2 setup completed with skips or errors')
+            }
             [void](Close-TpmWorkflowStatus -Context $dgStatus)
             continue
         }
@@ -66218,15 +67047,15 @@ $mode = $null
     if ($mode -eq "GpuFixSetup") {
         Write-Host ""
         Write-Host "--------------------------------------------" -ForegroundColor Cyan
-        Write-Host " GPU Compatibility Fix Setup" -ForegroundColor Cyan
+        Write-Host " GPU fix setup" -ForegroundColor Cyan
         Write-Host "--------------------------------------------" -ForegroundColor Cyan
         Write-Host ""
         Write-TpmText -Text 'This checks your games and applies the right graphics card fix to each game that has one.' -BlankBefore
         Write-TpmText -Text 'It is safe to run again, for example after you change your graphics card or driver.'
-        $gpuResult = Invoke-TpmProgressGroup -Title 'GPU compatibility fix' -Action { Invoke-GpuFixSetup -UserProfilesDir $userProfilesDir `
+        $gpuResult = Invoke-TpmProgressGroup -Title 'GPU fix setup' -Action { Invoke-GpuFixSetup -UserProfilesDir $userProfilesDir `
                            -TpRoot $tpRoot }
         if ($null -eq $gpuResult -or @($gpuResult.PSTypeNames) -notcontains 'TPM.TransactionResult.v1') {
-            Write-Host "GPU Compatibility Fix did not return a result. No success was claimed." -ForegroundColor Yellow
+            Write-Host "GPU fix setup did not return a result. No success was claimed." -ForegroundColor Yellow
             [void](Read-HostSafe 'Press Enter to return to the main menu')
             continue
         }
@@ -66256,9 +67085,9 @@ $mode = $null
                 $pendingApplyForce = $false
                 $gpuResultChoice = 'B'
             } elseif ($gpuResultChoice -eq 'R') {
-                $gpuResult = Invoke-TpmProgressGroup -Title 'GPU compatibility fix (retry)' -Action { Invoke-GpuFixSetup -UserProfilesDir $userProfilesDir -TpRoot $tpRoot }
+                $gpuResult = Invoke-TpmProgressGroup -Title 'GPU fix setup (retry)' -Action { Invoke-GpuFixSetup -UserProfilesDir $userProfilesDir -TpRoot $tpRoot }
                 if ($null -eq $gpuResult -or @($gpuResult.PSTypeNames) -notcontains 'TPM.TransactionResult.v1') {
-                    Write-Host "GPU Compatibility Fix did not return a result. No success was claimed." -ForegroundColor Yellow
+                    Write-Host "GPU fix setup did not return a result. No success was claimed." -ForegroundColor Yellow
                     [void](Read-HostSafe 'Press Enter to return to the main menu')
                     $gpuResultChoice = 'B'
                 } else {
@@ -66672,8 +67501,9 @@ $mode = $null
         # Register only never creates the staging folder (an empty new folder
         # has nothing to register). Explain and offer to choose an existing one.
         $registerFolderReady = $true
+        $registerFolderTyped = $false
         while (-not (Test-Path -LiteralPath $gamesInstallFolder -PathType Container)) {
-            Write-Host ""; Write-Host "The games folder TeknoParrot Manager recommended does not exist yet."
+            Write-Host ""; Write-Host $(if ($registerFolderTyped) { 'The folder you typed does not exist.' } else { 'The games folder TeknoParrot Manager recommended does not exist yet.' })
             Write-Host "  Register only registers games that are already in this folder; it does not create it." -ForegroundColor Yellow
             Write-Host "  AutoSync creates the folder the first time it extracts a game." -ForegroundColor DarkCyan
             Write-Log "ERROR: install folder not found."
@@ -66687,6 +67517,7 @@ $mode = $null
                 -ZipSourceSupplementary $zipSourceSupplementary -ProgramDirectory $PSScriptRoot
             if ($null -eq $pickedFolder) { $registerFolderReady = $false; break }
             $gamesInstallFolder = $pickedFolder
+            $registerFolderTyped = $true
             if (Test-Path -LiteralPath $gamesInstallFolder -PathType Container) {
                 if (Save-Config) { Write-Log "Config: staging folder updated to $gamesInstallFolder for Register only" }
             }
@@ -66770,7 +67601,7 @@ if ($mode -eq "AutoSync") {
     Write-Host "--------------------------------------------" -ForegroundColor Cyan
     Write-Host " AutoSync: Extracting Games" -ForegroundColor Cyan
     Write-Host "--------------------------------------------" -ForegroundColor Cyan
-    Write-Host " New and changed games are extracted; unchanged games skipped." -ForegroundColor DarkCyan
+    Write-TpmText -Text 'New games are extracted. A game that already has a folder is not shown in the game list, even if its ZIP changed. To replace a game with its changed ZIP, open Restore backup in the main menu and choose 5 (Rebuild one game from its ZIP).' -Color DarkCyan -Indent 1
     Write-Host " Local games are never deleted automatically." -ForegroundColor DarkCyan
     if ($retroBat) { Write-Host " RetroBat mode: folders extracted as GameName.teknoparrot" -ForegroundColor Cyan }
     Write-Host ""
@@ -66984,10 +67815,16 @@ if ($registrationFolders.Count -gt 0) {
     Write-Log 'Registration scan skipped in preview: AutoSync preview extracts nothing, so there are no verified registration targets.'
 } elseif ($skipAutoSyncRegistration) {
     $zipsNotUnpacked = 0
-    foreach ($skipRun in @($sync, $syncSupp)) { if ($skipRun) { $zipsNotUnpacked += [int]$skipRun.Failed + [int]$skipRun.UnsafePathSkipped } }
-    if ($zipsNotUnpacked -gt 0) {
-        Write-Host ('No game was unpacked, so nothing was registered. {0} could not be unpacked.' -f (Format-TpmCountNoun -Count $zipsNotUnpacked -Singular 'ZIP file')) -ForegroundColor Yellow
-        Write-Host 'Next: open View Log to see why, then run AutoSync again.' -ForegroundColor Yellow
+    $zipsRefused = 0
+    # A refused sync-state file returns Failed=1 for the whole run: it is not a ZIP that failed to unpack (the message at the end of the run says what to do).
+    foreach ($skipRun in @($sync, $syncSupp)) { if ($skipRun) { $zipsNotUnpacked += [int]$skipRun.Failed - [int][bool]$skipRun.StateRefused; $zipsRefused += [int]$skipRun.UnsafePathSkipped } }
+    if ($zipsNotUnpacked -gt 0 -or $zipsRefused -gt 0) {
+        # A ZIP refused on purpose is not a failed unpack: it gets its own plain sentence and no "run AutoSync again".
+        $noGameText = 'No game was unpacked, so nothing was registered.'
+        if ($zipsNotUnpacked -gt 0) { $noGameText += (' {0} could not be unpacked.' -f (Format-TpmCountNoun -Count $zipsNotUnpacked -Singular 'ZIP file')) }
+        Write-Host $noGameText -ForegroundColor Yellow
+        if ($zipsNotUnpacked -gt 0) { Write-Host 'Next: open View Log to see why, then run AutoSync again.' -ForegroundColor Yellow }
+        if ($zipsRefused -gt 0) { Write-Host (Get-TpmUnpackRefusedText -Count $zipsRefused) -ForegroundColor Yellow }
     } else {
         Write-Host 'Nothing new was extracted, so registration was skipped.' -ForegroundColor DarkCyan
         Write-Host 'To register games already extracted, choose Register only.' -ForegroundColor DarkCyan
@@ -67225,8 +68062,11 @@ if (@($result.PSTypeNames) -contains 'TPM.TransactionResult.v1' -and $result.Out
 }
 $registrationFailedGames = @(@(Get-TpmTransactionField -Object $result -Name 'FailedItems' -Default @()) + @(Get-TpmTransactionField -Object $result -Name 'UnknownItems' -Default @()) | ForEach-Object { [string]$_ } | Where-Object { $_ } | Select-Object -Unique)
 # A ZIP that failed or was refused is never a green run: it goes into the same ACTION REQUIRED list and the recap.
+# A ZIP refused on purpose is counted apart from a failed unpack: running AutoSync again does not help it.
 $extractionProblems = 0
+$extractionRefused = 0
 $failedGameNames = New-Object System.Collections.Generic.List[string]
+$refusedGameNames = New-Object System.Collections.Generic.List[string]
 $syncStateStopped = $false
 $evidenceRefused = $false
 $evidenceStopped = $false
@@ -67237,8 +68077,10 @@ foreach ($autoSyncRun in @($sync, $syncSupp)) {
         if ($runStateStopped) { $syncStateStopped = $true }
         if ([bool]$autoSyncRun.EvidenceRefused) { $evidenceRefused = $true }
         if ([bool]$autoSyncRun.EvidenceStopped) { $evidenceStopped = $true }
-        $extractionProblems += [int]$autoSyncRun.Failed - [int]$runStateStopped + [int]$autoSyncRun.UnsafePathSkipped
+        $extractionProblems += [int]$autoSyncRun.Failed - [int]$runStateStopped
+        $extractionRefused += [int]$autoSyncRun.UnsafePathSkipped
         foreach ($failedGameName in @($autoSyncRun.FailedNames)) { if ($failedGameName) { [void]$failedGameNames.Add([string]$failedGameName) } }
+        foreach ($refusedGameName in @($autoSyncRun.RefusedNames)) { if ($refusedGameName) { [void]$refusedGameNames.Add([string]$refusedGameName) } }
     }
 }
 if ($mode -eq 'AutoSync') {
@@ -67258,6 +68100,10 @@ if ($extractionProblems -gt 0) {
     $unpackMessage = if ($dryRunActive) { 'AutoSync preview: {0} could not be checked{1}, so the preview is incomplete. Open the log to see why, then run the preview again.' } else { 'AutoSync: {0} could not be unpacked{1}, so those games are not set up. Run AutoSync again; if it happens again, open the log for the full reason.' }
     $failedListText = Format-TpmNameList -Names $failedGameNames.ToArray() -Limit 3
     [void]$runLevelMessages.Add(($unpackMessage -f (Format-TpmCountNoun -Count $extractionProblems -Singular 'ZIP file'), $(if ($failedListText) { ' (' + $failedListText + ')' } else { '' })))
+}
+if ($extractionRefused -gt 0) {
+    $refusedLead = if ($dryRunActive) { 'AutoSync preview: ' } else { 'AutoSync: ' }
+    [void]$runLevelMessages.Add($refusedLead + (Get-TpmUnpackRefusedText -Count $extractionRefused -Names $refusedGameNames.ToArray() -Preview:([bool]$dryRunActive)))
 }
 foreach ($registrationMessage in $runLevelMessages) {
     [void]$registrationFollowUp.Add($registrationMessage)
@@ -67474,7 +68320,7 @@ $registrationRepointed = @(Get-TpmTransactionField -Object $registrationMutation
 $registrationRepointFailed = @(@(Get-TpmTransactionField -Object $registrationMutations -Name 'Failures' -Default @()) | Where-Object { $_.Reason -eq 'PROFILE_REPOINT_NOT_VERIFIED' -and -not (Get-TpmTransactionField -Object $_ -Name 'ResolvedByVerifiedMapping' -Default $false) })
 $registrationRecap = Get-TpmRegistrationRecap -AutoSyncRan ($mode -eq "AutoSync") -ZipsExtracted ([int]$(if ($sync) { $sync.Synced } else { 0 }) + [int]$(if ($syncSupp) { $syncSupp.Synced } else { 0 })) `
     -NewlyRegistered $result.Registered.Count -AlreadyPresent $result.Already.Count -DatAction $eggmanDatActionThisRun `
-    -ThumbnailsRequested ($doThumb -eq "Y") -ThumbnailsFailed $thumbnailsFailed -ThumbnailsDownloaded $thumbnailsDownloaded -ManualNeeded $manualRegData.Count -ExtractionProblems $extractionProblems -NotInTeknoParrot $result.Unmatched.Count `
+    -ThumbnailsRequested ($doThumb -eq "Y") -ThumbnailsFailed $thumbnailsFailed -ThumbnailsDownloaded $thumbnailsDownloaded -ManualNeeded $manualRegData.Count -ExtractionProblems $extractionProblems -ExtractionRefused $extractionRefused -RefusedNames $refusedGameNames.ToArray() -NotInTeknoParrot $result.Unmatched.Count `
     -ControlsLayoutSetUp $layoutStep.GamesChanged -ControlsLayoutWouldSetUp $layoutStep.GamesWouldChange -ControlsLayoutFailed $layoutStep.GamesFailed `
     -ControlsNeedAttention $controlReadinessItems.Count -Preview $dryRunActive -ControlsStatusFailed $csFailed -RunProblems $runStopMessages.ToArray() `
     -BackupPath $(if ($dryRunActive) { '' } else { [string]$backupPath }) -LogPath ([string]$logPath) `
@@ -67950,7 +68796,7 @@ function Save-TpmLedMyColors {
 function Set-TpmLedMyColor {
     param([Parameter(Mandatory)]$Mine, [Parameter(Mandatory)][string]$Kind, [string]$Color = '', [string]$GameKey = '')
     $known = @(Get-TpmLedKinds | Where-Object { $_.Kind -ieq $Kind.Trim() } | ForEach-Object { $_.Kind })
-    if ($known.Count -eq 0) { throw ('"{0}" is not a kind of control TPM can color.' -f $Kind) }
+    if ($known.Count -eq 0) { throw ('"{0}" is not a kind of control TeknoParrot Manager can color.' -f $Kind) }
     $kindName = $known[0]
     $name = ''
     if ($Color.Trim()) {
@@ -68498,7 +69344,7 @@ function Invoke-TpmLedChangeColor {
     }
     $names = @(Get-TpmLedColorNames)
     foreach ($i in 0..($names.Count - 1)) { Write-TpmText -Text ('  {0,2}. {1}' -f ($i + 1), $names[$i]) -Color White }
-    Write-TpmText -Text "   R. Put back TPM's color" -Color White
+    Write-TpmText -Text "   R. Put back TeknoParrot Manager's color" -Color White
     $answer = Read-HostSafe '  Color number or name (Enter to go back)' -Default ''
     if (-not $answer) { return }
     $index = 0
@@ -68506,7 +69352,7 @@ function Invoke-TpmLedChangeColor {
     try {
         Set-TpmLedMyColor -Mine $mine -Kind $kind -Color $color -GameKey $gameKey
         Save-TpmLedMyColors -Mine $mine -StateRoot $StateRoot
-        Write-TpmText -Text $(if ($color) { 'Saved. The preview below shows the new color. Nothing was added to LEDBlinky.' } else { "TPM's color is back. Nothing was added to LEDBlinky." }) -Color DarkCyan
+        Write-TpmText -Text $(if ($color) { 'Saved. The preview below shows the new color. Nothing was added to LEDBlinky.' } else { "TeknoParrot Manager's color is back. Nothing was added to LEDBlinky." }) -Color DarkCyan
     } catch {
         Write-Log "LEDBlinky: color choice not saved -- $_"
         Write-TpmText -Text ('{0} Nothing was changed.' -f $_.Exception.Message) -Color Yellow
@@ -68947,20 +69793,20 @@ $autoGpuResult = $null
 if ($doGpuFix -eq "Y") {
     Write-Host ""
     Write-Host "--------------------------------------------" -ForegroundColor Cyan
-    Write-Host " GPU Compatibility Fix Setup" -ForegroundColor Cyan
+    Write-Host " GPU fix setup" -ForegroundColor Cyan
     Write-Host "--------------------------------------------" -ForegroundColor Cyan
-    $autoGpuResult = Invoke-TpmProgressGroup -Title 'GPU compatibility fix' -Action { Invoke-GpuFixSetup -UserProfilesDir $userProfilesDir `
+    $autoGpuResult = Invoke-TpmProgressGroup -Title 'GPU fix setup' -Action { Invoke-GpuFixSetup -UserProfilesDir $userProfilesDir `
                        -TpRoot $tpRoot }
     if ($null -eq $autoGpuResult -or @($autoGpuResult.PSTypeNames) -notcontains 'TPM.TransactionResult.v1') {
-        Write-Host "GPU Compatibility Fix did not return a result. No success was claimed." -ForegroundColor Yellow
+        Write-Host "GPU fix setup did not return a result. No success was claimed." -ForegroundColor Yellow
     } elseif ([bool]$autoGpuResult.Cancelled) {
-        Write-Host "GPU Compatibility Fix canceled before profile changes; no success was claimed." -ForegroundColor DarkGray
+        Write-Host "GPU fix setup canceled before profile changes; no success was claimed." -ForegroundColor DarkGray
     } elseif ($autoGpuResult.Outcome -notin @('SUCCEEDED', 'NO_OP')) {
         # The same result screen the menu uses: the counts (selected, changed, skipped, failed), the drive letter, and D for details.
         $autoGpuView = Get-TpmGpuFixResultView -Result $autoGpuResult
         $autoGpuView.Next = if ([int](Get-TpmTransactionField -Object $autoGpuResult -Name 'MissingDevice' -Default 0) -gt 0 -or [int](Get-TpmTransactionField -Object $autoGpuResult -Name 'MissingPath' -Default 0) -gt 0) {
-            (Get-TpmDriveSkipNext) + ' Then run GPU Compatibility Fix again from the main menu.'
-        } else { 'Run GPU Compatibility Fix again from the main menu if you want to retry.' }
+            (Get-TpmDriveSkipNext) + ' Then run 8) GPU fix setup again from the main menu.'
+        } else { 'Run 8) GPU fix setup again from the main menu if you want to retry.' }
         Write-TpmOutcome @autoGpuView
         if ([int](Get-TpmTransactionField -Object $autoGpuResult -Name 'MissingDevice' -Default 0) -gt 0) {
             [void]$onboardingFollowUp.Add('Drive not connected: the GPU fix skipped games on a drive that is not connected. ' + (Get-TpmDriveSkipNext))
@@ -68970,7 +69816,7 @@ if ($doGpuFix -eq "Y") {
 if ($doGpuFix -ne 'Y') {
     $onboardingGpuSummary = if ($crosshairBlocksLaterSetup) { 'GPU compatibility: not offered because Crosshair setup did not finish; no profile fields were changed by this step.' } else { 'GPU compatibility: skipped by choice, preview or unattended mode; no profile fields were changed by this step.' }
 } elseif ($autoGpuResult -and $autoGpuResult.Cancelled) {
-    $onboardingGpuSummary = 'GPU compatibility: canceled before profile changes; no success was claimed. Run GPU Compatibility Fix from the menu if still wanted.'
+    $onboardingGpuSummary = 'GPU compatibility: canceled before profile changes; no success was claimed. Run 8) GPU fix setup from the main menu if still wanted.'
     [void]$onboardingFollowUp.Add($onboardingGpuSummary)
 } elseif (-not $autoGpuResult -or @($autoGpuResult.PSTypeNames) -notcontains 'TPM.TransactionResult.v1' -or $autoGpuResult.Outcome -notin @('SUCCEEDED','NO_OP')) {
     $gpuCountsLine = if ($autoGpuResult) { Get-TpmResultCountsLine -Result $autoGpuResult -Picked @(Get-TpmTransactionField -Object $autoGpuResult -Name 'SelectedItems' -Default @()) -AlreadyWord 'already set up or needed no fix' } else { '' }
@@ -69035,12 +69881,12 @@ function Get-TpmThirdPartyNoteLines {
                 $checkRoot = if ($driveRoot) { [IO.Path]::GetPathRoot($gamePath) } else { [IO.Path]::GetDirectoryName($gamePath) }
                 $where = if ($driveRoot) { 'on drive ' + $checkRoot.TrimEnd('\') } else { 'in the game folder' }
                 $check = Test-TpmRequiredPatchPrerequisites -Entry ([pscustomobject]@{ Prerequisites = @($item.Checks) }) -GameRoot $checkRoot
-                if ($check.Satisfied) { [void]$lines.Add("TPM looked $where and found it.") }
-                else { [void]$lines.Add("TPM looked $where and did not find it. " + (@($check.Guidance) -join ' ')) }
+                if ($check.Satisfied) { [void]$lines.Add("TeknoParrot Manager looked $where and found it.") }
+                else { [void]$lines.Add("TeknoParrot Manager looked $where and did not find it. " + (@($check.Guidance) -join ' ')) }
             }
         } catch { Write-Log ('Third-party checks: {0} could not be checked -- {1}' -f $Code, $_.Exception.Message) }
     }
-    if (-not [string]::IsNullOrWhiteSpace([string]$item.GuideLink)) { [void]$lines.Add('Guide link (TPM does not open it): ' + [string]$item.GuideLink) }
+    if (-not [string]::IsNullOrWhiteSpace([string]$item.GuideLink)) { [void]$lines.Add('Guide link (TeknoParrot Manager does not open it): ' + [string]$item.GuideLink) }
     return $lines.ToArray()
 }
 
@@ -69378,7 +70224,7 @@ if ($hasAnyAction) {
                     foreach ($componentDetailLine in $componentDetailLines) { Write-Host ("    " + $componentDetailLine) -ForegroundColor DarkGray }
                 }
             } else {
-                Write-Host "  Technical details are in the log and the saved action report." -ForegroundColor DarkGray
+                Write-Host $(if ($dryRunActive) { "  Technical details are in the log." } else { "  Technical details are in the log and the saved action report." }) -ForegroundColor DarkGray
             }
             Write-Host ""
         }

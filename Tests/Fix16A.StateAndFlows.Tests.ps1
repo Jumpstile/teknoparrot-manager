@@ -1201,15 +1201,22 @@ Describe 'Backup-LaunchBoxFiles staging parent cleanup (Finding L)' {
 }
 
 Describe 'Top-level FIX16A flows' {
-    It 'Finding D: first-run staging text no longer promises folder creation and Register only re-validates a chosen existing folder (structural)' {
-        $script:fix16SourceText.Contains('will create the accepted folder') | Should -BeFalse
+    It 'explains when AutoSync creates a staging folder and that Register only does not' {
+        $branch = Get-Fix16TopLevelNodes -Type ([System.Management.Automation.Language.IfStatementAst]) | Where-Object {
+            $_.Clauses[0].Item1.Extent.Text -eq '-not $gamesInstallFolder' -and $_.Extent.Text.Contains('Read-TpmStagingFolder')
+        } | Select-Object -First 1
+        function Get-TpmSafeStagingFolderDefault { $null }
+        function Write-TpmFolderChoices {}
+        function Read-TpmStagingFolder {}
+        Mock Write-Host {}
+        $gamesInstallFolder = ''
+        $Unattended = $false
+        & ([scriptblock]::Create($branch.Extent.Text))
+        Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -like '*AutoSync creates it when it first extracts a game.' }
+        Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -like '*Register only does not create it:*' }
+    }
 
-        $firstRunIfs = @(Get-Fix16TopLevelNodes -Type ([System.Management.Automation.Language.IfStatementAst]) | Where-Object {
-            $_.Clauses[0].Item1.Extent.Text -eq '-not $gamesInstallFolder' -and
-                (@(Get-Fix16StringValues -Root $_.Clauses[0].Item2) -match 'AutoSync creates it when it first extracts a game').Count -gt 0
-        })
-        $firstRunIfs.Count | Should -Be 1
-        (@(Get-Fix16StringValues -Root $firstRunIfs[0].Clauses[0].Item2) -match 'Register only does not create it').Count | Should -BeGreaterThan 0
+    It 'Register only re-validates a chosen existing folder (structural)' {
 
         # The Register only re-ask loop sits inside the top-level main menu
         # `while ($true)` loop, whose body also contains the R) string. Keep

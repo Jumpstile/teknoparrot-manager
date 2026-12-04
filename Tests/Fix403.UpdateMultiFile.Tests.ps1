@@ -110,6 +110,19 @@ BeforeAll {
     }
 
     function Get-F403Text { param([string]$Path) return [System.IO.File]::ReadAllText($Path) }
+
+    # What the player sees when the update stops because the files could not be proven (Complete-TpmManagerUpdate, ProductState UNKNOWN).
+    function Get-F403UnknownScreen {
+        param([Parameter(Mandatory)][string]$App)
+        return @(
+            '  The update needs attention. TeknoParrot Manager could not confirm which of its files are active.'
+            '  Your backup is in the UpdateBackups folder:'
+            ('  ' + (Join-Path $App 'UpdateBackups'))
+            '  If TeknoParrot Manager does not start, open the newest TeknoParrotManager_'
+            '  folder inside UpdateBackups and copy its files back over the program folder'
+            '  (same folder names), then start it again.'
+        )
+    }
 }
 
 AfterAll {
@@ -250,12 +263,17 @@ Describe 'Check for Updates installs a multi-file release (FIX403)' {
         $script:f403ZipToServe = New-F403Zip -Path (Join-Path $TestDrive ('rel-' + [guid]::NewGuid().ToString('N') + '.zip')) -Entries (New-F403PackageEntries)
         $before = Get-F403Tree -App $program.App
         Mock Get-TpmCps3FreeBytes { return [int64]10 }
+        $script:f403Screen = New-Object System.Collections.Generic.List[string]
+        Mock Write-Host { [void]$script:f403Screen.Add([string]$Object) }
 
         $result = Invoke-ManagerUpdateInstall -ScriptPath $program.Script -Release (New-F403Release)
 
         $result.Outcome | Should -BeExactly 'FAILED_BEFORE_MUTATION'
         $result.ReasonCode | Should -BeExactly 'UPDATE_NOT_ENOUGH_DISK_SPACE'
         $result.Summary | Should -Match 'not enough free space'
+        # What the player sees on menu 16 must say what to do about a full drive, not the general "could not update" line.
+        (Complete-TpmManagerUpdate -Result $result -Caller Menu -ScriptPath $program.Script) | Should -BeNullOrEmpty
+        ($script:f403Screen -join ' ') | Should -Match 'Free up some space and try again\.'
         Get-F403Tree -App $program.App | Should -BeExactly $before
         Test-Path -LiteralPath (Join-Path $program.App 'UpdateBackups') | Should -BeFalse
     }
@@ -370,6 +388,99 @@ Describe 'Check for Updates installs a multi-file release (FIX403)' {
         Test-Path -LiteralPath (Join-Path $program.App 'UpdateBackups') | Should -BeFalse
         @(Get-ChildItem -LiteralPath $program.App -Force -Filter 'tpm-update-staging-*').Count | Should -Be 0
     }
+
+    It 'an update that is rolled back does not end the notice about an earlier update that was cut off' {
+        # Mutation: also mark the old folder after ROLLED_BACK_VERIFIED -> the files an earlier update left mixed lose their warning and the way back.
+        $program = New-F403Program
+        $script:f403ZipToServe = New-F403Zip -Path (Join-Path $TestDrive ('rel-' + [guid]::NewGuid().ToString('N') + '.zip')) -Entries (New-F403PackageEntries)
+        $cutOff = Join-Path $program.App ('tpm-update-staging-' + [guid]::NewGuid().ToString('N'))
+        [void][System.IO.Directory]::CreateDirectory($cutOff)
+        [System.IO.File]::WriteAllText((Join-Path $cutOff '.tpm-update-running'), '')
+        [System.IO.Directory]::SetCreationTimeUtc($cutOff, [datetime]::UtcNow.AddMinutes(-10))
+        # The cut-off update made its own backup after its staging folder; the rolled-back run below makes a newer one that holds the files as they are now.
+        $cutOffBackup = Join-Path $program.App 'UpdateBackups\TeknoParrotManager_2026-01-01_10-00-00'
+        [void][System.IO.Directory]::CreateDirectory($cutOffBackup)
+        [System.IO.Directory]::SetCreationTimeUtc($cutOffBackup, [datetime]::UtcNow.AddMinutes(-5))
+        Mock Move-Item {
+            $target = [string]$Destination
+            if ($target -like '*\data\new.json' -and (@($LiteralPath) -join ';') -notlike '*.tpm-rollback-backup*') { throw 'Simulated: the third file could not be put in place.' }
+            [System.IO.File]::Move([string]@($LiteralPath)[0], $target)
+        }
+        $script:f403Notice = New-Object System.Collections.Generic.List[string]
+        $script:Unattended = $false
+        Mock Write-Host { [void]$script:f403Notice.Add([string]$Object) }
+
+        $result = Invoke-ManagerUpdateInstall -ScriptPath $program.Script -Release (New-F403Release)
+        $result.Outcome | Should -BeExactly 'ROLLED_BACK_VERIFIED'
+        Write-TpmInterruptedUpdateNotice -ProgramDir $program.App
+
+        ($script:f403Notice -join "`n") | Should -Match 'An earlier update of TeknoParrot Manager did not finish\.'
+        # Mutation: name the newest backup -> the rolled-back run's folder, which holds the current files, so "go back" would change nothing.
+        $rolledBackRunFolders = @(Get-ChildItem -LiteralPath (Join-Path $program.App 'UpdateBackups') -Directory | Where-Object { $_.FullName -ne $cutOffBackup })
+        $rolledBackRunFolders.Count | Should -BeGreaterThan 0
+        ($script:f403Notice -join "`n") | Should -Match ([regex]::Escape('Backup to copy back: ' + $cutOffBackup))
+        # Mutation: say "the newest" folder again while the Backup to copy back line names the oldest backup made after the cut-off -> the sentence and the named folder disagree.
+        ($script:f403Notice -join "`n") | Should -Match 'open the TeknoParrotManager_ folder named below'
+        ($script:f403Notice -join "`n") | Should -Not -Match 'open the newest'
+        foreach ($other in $rolledBackRunFolders) { ($script:f403Notice -join "`n") | Should -Not -Match ([regex]::Escape($other.Name)) }
+        Test-Path -LiteralPath (Join-Path $cutOff '.tpm-update-superseded') | Should -BeFalse
+    }
+
+    It 'when the rollback of a multi-file update cannot be proven, the screen names the UpdateBackups folder that holds the old files and says how to copy them back' {
+        # Mutation: print only the Summary again, or leave the folder out -> an error exit with no way back; keep saying "Details shows the exact folder" -> a choice that is not there.
+        $program = New-F403Program
+        $script:f403ZipToServe = New-F403Zip -Path (Join-Path $TestDrive ('rel-' + [guid]::NewGuid().ToString('N') + '.zip')) -Entries (New-F403PackageEntries)
+        # The third file cannot be put in place, and the original module cannot be put back either.
+        Mock Move-Item {
+            $source = (@($LiteralPath) -join ';')
+            $target = [string]$Destination
+            if ($target -like '*\data\new.json' -and $source -notlike '*.tpm-rollback-backup*') { throw 'Simulated: the third file could not be put in place.' }
+            if ($target -like '*\scripts\Module.psm1' -and $source -like '*.tpm-rollback-backup*') { throw 'Simulated: the original module could not be put back.' }
+            [System.IO.File]::Move([string]@($LiteralPath)[0], $target)
+        }
+        Mock Start-TpmChildAndWait { throw 'The new copy must not start.' }
+        $script:f403Screen = New-Object System.Collections.Generic.List[string]
+        Mock Write-Host { [void]$script:f403Screen.Add([string]$Object) }
+
+        $result = Invoke-ManagerUpdateInstall -ScriptPath $program.Script -Release (New-F403Release)
+        $result.Outcome | Should -BeExactly 'ACTION_REQUIRED'
+        $result.ProductState | Should -BeExactly 'UNKNOWN'
+        $result.ReasonCode | Should -BeExactly 'UPDATE_ROLLBACK_UNVERIFIED'
+        (Complete-TpmManagerUpdate -Result $result -Caller Menu -ScriptPath $program.Script) | Should -Be 1
+
+        @($script:f403Screen) | Should -BeExactly (Get-F403UnknownScreen -App $program.App)
+        # The folder the screen names really holds the old files.
+        $newest = @(Get-ChildItem -LiteralPath (Join-Path $program.App 'UpdateBackups') -Directory | Sort-Object -Property Name -Descending)[0]
+        Get-F403Text (Join-Path $newest.FullName 'TeknoParrot-Manager.ps1') | Should -BeExactly $script:f403OldMain
+        Get-F403Text (Join-Path $newest.FullName 'scripts\Module.psm1') | Should -BeExactly 'old module'
+    }
+
+    It 'when the old manager file cannot be proven after a single-script update, the screen says the same and names the same folder' {
+        # Mutation: give this ending its own shorter text (no folder, no next step).
+        $program = New-F403Program
+        $script:f403ZipToServe = New-F403Zip -Path (Join-Path $TestDrive ('rel-' + [guid]::NewGuid().ToString('N') + '.zip')) -Entries @([pscustomobject]@{ Name = 'TeknoParrot-Manager.ps1'; Text = $script:f403NewMain })
+        # The manager file cannot be read back after it was replaced, nor after it was put back: the files are not proven.
+        $script:f403RealPreState = ${function:Get-ManagerUpdatePreState}
+        $script:f403PreStateCalls = 0
+        Mock Get-ManagerUpdatePreState {
+            $script:f403PreStateCalls++
+            if ($script:f403PreStateCalls -eq 1) { return (& $script:f403RealPreState @PesterBoundParameters) }
+            return [pscustomobject]@{ Captured = $false; CaptureMethod = 'Simulated.'; CapturedUtc = ''; Items = @('manager-script'); EvidenceRoot = $null; CaptureError = 'Simulated: the file cannot be read.'; Path = $Path; Sha256 = $null; Length = 0; Version = $null; IsReadOnly = $false }
+        }
+        Mock Start-TpmChildAndWait { throw 'The new copy must not start.' }
+        $script:f403Screen = New-Object System.Collections.Generic.List[string]
+        Mock Write-Host { [void]$script:f403Screen.Add([string]$Object) }
+
+        $result = Invoke-ManagerUpdateInstall -ScriptPath $program.Script -Release (New-F403Release)
+        $result.ProductState | Should -BeExactly 'UNKNOWN'
+        $result.ReasonCode | Should -BeExactly 'UPDATE_ROLLBACK_UNVERIFIED'
+        (Complete-TpmManagerUpdate -Result $result -Caller Startup -ScriptPath $program.Script) | Should -Be 1
+
+        @($script:f403Screen) | Should -BeExactly (Get-F403UnknownScreen -App $program.App)
+        $backups = @(Get-ChildItem -LiteralPath (Join-Path $program.App 'UpdateBackups') -Recurse -File)
+        $backups.Count | Should -Be 1
+        Get-F403Text $backups[0].FullName | Should -BeExactly $script:f403OldMain
+    }
 }
 
 Describe 'An update that was cut off is noticed at the next start (FIX403)' {
@@ -419,7 +530,7 @@ Describe 'An update that was cut off is noticed at the next start (FIX403)' {
         $text | Should -Not -Match 'TeknoParrotManager_2026'
         $text | Should -Not -Match 'mix of old and new'
         $text | Should -Not -Match 'copy its files'
-        @($script:f403NoticeLog | Where-Object { $_ -like 'Interrupted update:*Newest backup: none' }).Count | Should -Be 1
+        @($script:f403NoticeLog | Where-Object { $_ -like 'Interrupted update:*Backup to copy back: none' }).Count | Should -Be 1
         Get-F403Text (Join-Path $staging 'part.txt') | Should -BeExactly 'kept'
     }
 

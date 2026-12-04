@@ -352,11 +352,6 @@ Describe 'FIX96 B2: the setup flow skips games inside a source folder and says s
         Mock Read-TpmChoice { return 'Y' }
         Mock Read-TpmYesNo { return 'N' }
         Mock Get-TpmReShadeChooserOptions { [pscustomobject]@{ Restore = [pscustomobject]@{ Found = $false; Valid = $false }; Remembered = [pscustomobject]@{ Found = $false; Valid = $false } } }
-        Mock Get-TpmReShadeApplyPreflight {
-            param($SelectedGames)
-            $records = @($SelectedGames | ForEach-Object { [pscustomobject]@{ Game = $_.BaseName; Status = 'Ready'; Detail = '' } })
-            [pscustomobject]@{ Total = $records.Count; Ready = $records.Count; Protected = 0; MissingPath = 0; Unsafe = 0; Failed = 0; Records = $records }
-        }
         Mock Get-ExeArchitecture { 'x64' }
         Mock Get-TpmReShadeProfileOwnershipPath { Join-Path $script:f96Root ($GameId + '.ownership.json') }
         Mock Get-ReShadeTargetInfo { param($ExeDir) [pscustomobject]@{ TargetDir = $ExeDir; DllName = 'dxgi.dll' } }
@@ -389,6 +384,7 @@ Describe 'FIX96 B2: the setup flow skips games inside a source folder and says s
         foreach ($name in $script:f96Names) { (Get-F96Bytes (Join-Path $script:f96Profiles ($name + '.xml'))) | Should -BeExactly $before[$name] -Because 'the profile registration stays untouched' }
         (Get-F96Text @($result.UnsafeDetails)) | Should -Match 'inside the source folder'
         (Get-F96Text @($result.DetailNotes)) | Should -Match 'SOURCE_COLLECTION: 2'
+        (Get-F96Text @($result.DetailNotes)) | Should -Match 'ReShade check: 1 ready, 0 already have ReShade, 0 with a missing game file, 2 that cannot be changed'
     }
 
     It 'installs normally when no source folder is configured' {
@@ -409,6 +405,27 @@ Describe 'FIX96 B2: the setup flow skips games inside a source folder and says s
         Should -Invoke Install-TpmReShadeProfileDeployment -Times 2 -Exactly
         Should -Invoke Install-TpmReShadeProfileDeployment -Times 0 -Exactly -ParameterFilter { $GamePath -like '*GameB*' }
         (Get-F96Text @($result.DetailNotes)) | Should -Match ([regex]::Escape('32-bit game -- the 32-bit ReShade file (ReShade32.dll) was not found -- skipped'))
+    }
+
+    It 'never installs into a game the first check left alone, even when it is ready by the time its turn comes: <Action>' -ForEach @(
+        @{ Action = 'Select' }
+        @{ Action = 'Adopt' }
+    ) {
+        # Mutation: take the left-alone check out of the deployment loop in Invoke-ReShadeSetupLegacy -> GameB is installed (or its own ReShade files are replaced) although the player was told it would be left alone.
+        # GameB is left alone at the first check (as if its drive were not connected). Its files are fine by the time its turn comes.
+        Mock Get-TpmReShadeApplyPreflight {
+            param($SelectedGames)
+            $records = @($SelectedGames | ForEach-Object { [pscustomobject]@{ Game = $_.BaseName; Id = $_.BaseName; Status = $(if ($_.BaseName -ceq 'GameB') { 'Unsafe' } else { 'Ready' }); Detail = 'its drive was not connected' } })
+            [pscustomobject]@{ Total = $records.Count; Ready = 2; Protected = 0; MissingPath = 0; Unsafe = 1; Failed = 0; Records = $records }
+        }
+        $result = Invoke-ReShadeSetupLegacy -Action $Action -UserProfilesDir $script:f96Profiles -SourceDll $script:f96SourceDll -ZipSource '' -ZipSourceSupplementary ''
+        @($result.ChangedItems) | Should -Be @('GameA', 'GameC')
+        @($result.SkippedItems) | Should -Be @('GameB')
+        $result.Deployed | Should -Be 2
+        $result.Accounting.Complete | Should -BeTrue
+        Should -Invoke Install-TpmReShadeProfileDeployment -Times 2 -Exactly
+        Should -Invoke Install-TpmReShadeProfileDeployment -Times 0 -Exactly -ParameterFilter { $GamePath -like '*GameB*' }
+        (Get-F96Text @($result.DetailNotes)) | Should -Match 'left alone at the first check'
     }
 }
 

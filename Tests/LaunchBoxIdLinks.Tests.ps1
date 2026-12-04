@@ -142,7 +142,7 @@ Describe 'LaunchBox Games Database links for TeknoParrot games' {
     }
 
     It 'says so when there is nothing to link' {
-        $empty = [pscustomobject]@{ Plans = @(); Items = @() }
+        $empty = [pscustomobject]@{ Plans = @(); Items = @(); GamesChecked = 2 }
         Format-TpmLaunchBoxIdLinkTitle -Plan $empty | Should -Match 'already has a Games Database ID'
     }
 }

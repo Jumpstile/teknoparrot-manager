@@ -17,6 +17,11 @@ BeforeAll {
     }
     [void](Get-TpmSupportNativeType)
     function Write-Log { param([string]$msg) }
+    # The question before installing is written with the product's text helpers; these stand-ins only record the sentences.
+    function Write-TpmText { param([AllowEmptyString()][string]$Text, [string]$Color, [int]$HangingIndent, [switch]$BlankBefore, [switch]$BlankAfter) [void]$script:MaSaid.Add($Text) }
+    function Format-TpmNameList { param([string[]]$Names) return ($Names -join ', ') }
+    function Format-TpmCountNoun { param([int]$Count, [string]$Singular) return ('{0} {1}' -f $Count, $Singular) }
+    function Format-TpmGameCount { param([int]$Count) return ('{0} game' -f $Count) }
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
 
@@ -146,14 +151,46 @@ Describe 'ddraw.dll goes in and the other DLLs are renamed aside in one plan' {
         @(Get-MaRuns $case).Count | Should -Be 1
     }
 
-    It 'refuses (and changes nothing) when ddraw.dll is already there but other DLLs still are too' {
+    It 'renames only the other DLLs when ddraw.dll is already there, and undo renames them back and keeps that ddraw.dll' {
+        # Mutation: leave the "files already match" rows in the plan -> it is refused as a mixed state and the player's other DLLs are never renamed.
+        # Mutation: undo still demands a copied file in the saved copy -> the renames can never be undone.
+        # Mutation: drop the "files already match" rows even when a copied file is also on the rename list -> the patch file itself is renamed away and reported as installed.
         $case = New-MaCase 'mixed'
         [IO.File]::WriteAllBytes((Join-Path $case.Game 'ddraw.dll'), $case.Ddraw)
         $inputs = Get-MaStagedInputs $case
-        (Get-TpmPatchPlan @inputs).Status | Should -BeExactly 'Unavailable'
-        { Invoke-TpmCatalogPatch @inputs -Confirm:$false } | Should -Throw
-        (Get-MaDisk $case 'a.dll') | Should -Be (Get-MaBytes 'dll a')
-        Test-Path -LiteralPath (Join-Path $case.Game 'a.dll.tpm-off') | Should -BeFalse
+        (Get-TpmPatchPlan @inputs).Status | Should -BeExactly 'Ready'
+        $applied = Invoke-TpmCatalogPatch @inputs -Confirm:$false
+        $applied.Status | Should -BeExactly 'Applied'
+        foreach ($pair in @(@('a.dll', 'dll a'), @('B.DLL', 'dll b'))) {
+            Test-Path -LiteralPath (Join-Path $case.Game $pair[0]) | Should -BeFalse
+            (Get-MaDisk $case ($pair[0] + '.tpm-off')) | Should -Be (Get-MaBytes $pair[1])
+        }
+        (Get-MaDisk $case 'ddraw.dll') | Should -Be $case.Ddraw
+        $receipt = Read-MaReceipt $applied.RecoveryDirectory
+        @($receipt.Operations).Count | Should -Be 2
+        @($receipt.Operations | Where-Object Type -CEQ 'MoveAside').Count | Should -Be 2
+        (Invoke-TpmCatalogPatch @inputs -Confirm:$false).Status | Should -BeExactly 'AlreadyApplied'
+        @(Get-MaRuns $case).Count | Should -Be 1
+        (Undo-TpmCatalogPatch @inputs -RecoveryDirectory $applied.RecoveryDirectory -Confirm:$false).Status | Should -BeExactly 'Restored'
+        foreach ($pair in @(@('a.dll', 'dll a'), @('B.DLL', 'dll b'))) {
+            (Get-MaDisk $case $pair[0]) | Should -Be (Get-MaBytes $pair[1])
+            Test-Path -LiteralPath (Join-Path $case.Game ($pair[0] + '.tpm-off')) | Should -BeFalse
+        }
+        (Get-MaDisk $case 'ddraw.dll') | Should -Be $case.Ddraw
+        (Read-MaReceipt $applied.RecoveryDirectory).State | Should -BeExactly 'Restored'
+        # The end of the same rule: a recipe that copies a DLL but leaves it off its keep list would rename its own patch file. That is still refused, and nothing changes.
+        $self = New-MaCase 'selfrename'
+        [IO.File]::WriteAllBytes((Join-Path $self.Game 'ddraw.dll'), $self.Ddraw)
+        $contradiction = $self.Entry | ConvertTo-Json -Depth 8 | ConvertFrom-Json
+        $contradiction.Operations[0].MoveAsideOtherDlls = @('iDmacDrv32.dll')
+        $selfInputs = Get-MaStagedInputs $self
+        $selfInputs.CatalogContent = [pscustomobject]@{ Schema = 3; Entries = @($contradiction) } | ConvertTo-Json -Depth 8
+        $selfInputs.CatalogSha256 = Get-TpmPatchTextSha256 $selfInputs.CatalogContent
+        $selfPlan = Get-TpmPatchPlan @selfInputs
+        $selfPlan.Status | Should -BeExactly 'Unavailable'
+        $selfPlan.Reason | Should -BeExactly 'Duplicate target/payload.'
+        (Get-MaDisk $self 'ddraw.dll') | Should -Be $self.Ddraw
+        Test-Path -LiteralPath (Join-Path $self.Game 'ddraw.dll.tpm-off') | Should -BeFalse
     }
 }
 
@@ -348,5 +385,28 @@ Describe 'The patch menu check lets the ddraw.dll plan install' {
         $applied.Status | Should -BeExactly 'Applied'
         (Get-MaDisk $case 'ddraw.dll') | Should -Be $case.Ddraw
         Test-Path -LiteralPath (Join-Path $case.Game 'a.dll.tpm-off') | Should -BeTrue
+    }
+}
+
+Describe 'The question before installing says only what will really happen' {
+    BeforeEach { $script:MaSaid = New-Object 'System.Collections.Generic.List[string]' }
+
+    It 'says the DLLs are only renamed when ddraw.dll is already there, and "also" renamed when it is copied too' {
+        # Mutation: always print the "will also rename" sentence -> a player whose ddraw.dll is already in place is told about a copy that does not happen.
+        # Mutation: always print the "only rename" sentence -> a player whose ddraw.dll is about to be copied is not told about it.
+        $placed = New-MaCase 'say-placed'
+        [IO.File]::WriteAllBytes((Join-Path $placed.Game 'ddraw.dll'), $placed.Ddraw)
+        $placedInputs = Get-MaStagedInputs $placed
+        Write-TpmRequiredPatchPlan -Candidates @([pscustomobject]@{ Entry = $placed.Entry; Plan = (Get-TpmPatchPlan @placedInputs) })
+        $text = $script:MaSaid -join "`n"
+        $text | Should -Match 'The patch files are already in the game folder\. TeknoParrot Manager will only add \.tpm-off to the names of the other DLL files, so the game does not use them\. Nothing is deleted, and undo renames them back\.'
+        $text | Should -Not -Match 'will also rename'
+        $script:MaSaid.Clear()
+        $fresh = New-MaCase 'say-fresh'
+        $freshInputs = Get-MaStagedInputs $fresh
+        Write-TpmRequiredPatchPlan -Candidates @([pscustomobject]@{ Entry = $fresh.Entry; Plan = (Get-TpmPatchPlan @freshInputs) })
+        $text = $script:MaSaid -join "`n"
+        $text | Should -Match 'TeknoParrot Manager will also rename the other DLL files in the game folder by adding \.tpm-off to their names'
+        $text | Should -Not -Match 'already in the game folder'
     }
 }
