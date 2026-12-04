@@ -510,11 +510,19 @@ Describe 'Strict user release package contents' {
         { & $builder -OutputPath $noGit -SourceRoot $root } | Should -Throw '*PACKAGE_SOURCE_COMMIT_UNKNOWN*'
         Test-Path -LiteralPath $noGit | Should -BeFalse
 
+        function Invoke-PackageFixtureGit {
+            # Git can warn on stderr and still succeed, notably when staging LF files with autocrlf enabled.
+            $ErrorActionPreference = 'Continue'
+            $PSNativeCommandUseErrorActionPreference = $false
+            & git -C $root @args 2>$null
+            if ($LASTEXITCODE -ne 0) { throw ("Fixture git {0} failed with exit code {1}" -f ($args -join ' '), $LASTEXITCODE) }
+        }
+
         try {
-            & git -C $root init -q 2>$null
-            & git -C $root add -A 2>$null
-            & git -C $root -c user.name=Tester -c user.email=tester@example.invalid commit -q -m fixture 2>$null
-            $head = [string](@(& git -C $root rev-parse HEAD 2>$null)[0])
+            Invoke-PackageFixtureGit init -q
+            Invoke-PackageFixtureGit add -A
+            Invoke-PackageFixtureGit -c user.name=Tester -c user.email=tester@example.invalid commit -q -m fixture
+            $head = Invoke-PackageFixtureGit rev-parse HEAD
             $head | Should -Match '^[0-9a-f]{40}$'
             $clean = Join-Path $TestDrive 'git clean checkout.zip'
             (& $builder -OutputPath $clean -SourceRoot $root).Valid | Should -BeTrue
@@ -529,6 +537,11 @@ Describe 'Strict user release package contents' {
             $dirty = Join-Path $TestDrive 'git dirty checkout.zip'
             { & $builder -OutputPath $dirty -SourceRoot $root } | Should -Throw '*PACKAGE_SOURCE_TREE_DIRTY*'
             Test-Path -LiteralPath $dirty | Should -BeFalse
+
+            [IO.File]::WriteAllText((Join-Path $root '.git/index'), 'invalid git index')
+            $gitError = Join-Path $TestDrive 'git status failed.zip'
+            { & $builder -OutputPath $gitError -SourceRoot $root } | Should -Throw '*PACKAGE_SOURCE_COMMIT_UNKNOWN: git could not read the state*'
+            Test-Path -LiteralPath $gitError | Should -BeFalse
         } finally {
             # Git writes its object files read-only; Pester cannot remove the test folder until that is cleared.
             Get-ChildItem -LiteralPath (Join-Path $root '.git') -Recurse -Force -File -ErrorAction SilentlyContinue | ForEach-Object { $_.IsReadOnly = $false }
