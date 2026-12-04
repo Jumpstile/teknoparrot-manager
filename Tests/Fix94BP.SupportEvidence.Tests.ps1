@@ -82,6 +82,11 @@ Describe 'Support package system facts (R94BP item 1)' {
     BeforeEach {
         Mock Write-Log {}
         Mock Get-WinEvent { throw [System.Exception]::new('no events here') }
+        Mock Get-TpmSupportRegistryValue { if ($Name -eq 'ProductName') { 'Fixture Windows' } else { 0 } }
+        Mock Test-Path { $false } -ParameterFilter { $LiteralPath -like 'HKLM:*' }
+        Mock Get-Service { }
+        Mock Get-MpComputerStatus { }
+        Mock Test-TpmNoReparsePath { $false } -ParameterFilter { $Path -like 'C:\Program Files*\PostgreSQL\*' }
     }
     It 'writes system-facts.json and a plain manifest section from real probes and fake machine answers' {
         Mock Get-CimInstance {
@@ -103,6 +108,9 @@ Describe 'Support package system facts (R94BP item 1)' {
         $facts.VideoCards.Items[0].Model | Should -Be 'Fixture GPU 9000'
         $facts.VideoCards.Items[0].DriverVersion | Should -Be '31.0.1.2'
         $facts.PostgreSql.Found | Should -BeTrue
+        $facts.PostgreSql.Services[0].Version | Should -Be '16'
+        $facts.PostgreSql.Services[0].InstallFolder | Should -BeExactly 'C:\Program Files\PostgreSQL\16'
+        $facts.PostgreSql.Services[0].Ownership | Should -BeExactly 'Pre-existing'
         $facts.PostgreSql.Services[0].ServiceName | Should -Be 'postgresql-x64-16'
         $facts.PostgreSql.Services[0].Status | Should -Be 'Running'
         $facts.GameControllers.Names | Should -Contain 'Fixture Arcade Joystick'
@@ -122,6 +130,42 @@ Describe 'Support package system facts (R94BP item 1)' {
         $manifest | Should -Match 'About this PC'
         $manifest | Should -Match 'Video card: Fixture GPU 9000 \(driver 31\.0\.1\.2\)'
         $manifest | Should -Match 'Windows Defender real-time protection on: yes'
+    }
+
+    It 'reports a running legacy PostgreSQL service and its default folder' {
+        Mock Get-CimInstance {
+            if ($ClassName -eq 'Win32_Service' -and $Filter -match "Name LIKE 'pgsql-%'") {
+                [pscustomobject]@{ Name = 'pgsql-8.3'; State = 'Running'; PathName = 'C:\Program Files (x86)\PostgreSQL\8.3\bin\pg_ctl.exe runservice' }
+            }
+        }
+        $pg = (Get-TpmSupportSystemFacts -ScriptRoot $TestDrive).PostgreSql
+        $pg.Found | Should -BeTrue
+        $pg.Services[0].ServiceName | Should -BeExactly 'pgsql-8.3'
+        $pg.Services[0].Status | Should -BeExactly 'Running'
+        $pg.Services[0].Version | Should -BeExactly '8.3'
+        $pg.Services[0].InstallFolder | Should -BeExactly 'C:\Program Files (x86)\PostgreSQL\8.3'
+        $pg.Services[0].Ownership | Should -BeExactly 'Unknown'
+    }
+
+    It 'finds a running default installation when CIM omits it and client tools are absent' {
+        Mock Get-CimInstance { }
+        Mock Get-Service {
+            if ($Name -contains 'postgresql*') { [pscustomobject]@{ Name = 'postgresql-x64-16'; Status = 'Running' } }
+        }
+        $saved = $env:ProgramW6432
+        try {
+            $env:ProgramW6432 = Join-Path $TestDrive 'Program Files'
+            $folder = Join-Path $env:ProgramW6432 'PostgreSQL\16'
+            [void][IO.Directory]::CreateDirectory((Join-Path $env:ProgramW6432 'PostgreSQL\17'))
+            (Get-TpmSupportSystemFacts -ScriptRoot $TestDrive).PostgreSql.Services[0].InstallFolder | Should -BeExactly 'not available'
+            [void][IO.Directory]::CreateDirectory($folder)
+            $pg = (Get-TpmSupportSystemFacts -ScriptRoot $TestDrive).PostgreSql
+            $pg.Found | Should -BeTrue
+            $pg.Services[0].ServiceName | Should -BeExactly 'postgresql-x64-16'
+            $pg.Services[0].Status | Should -BeExactly 'Running'
+            $pg.Services[0].Version | Should -BeExactly '16'
+            $pg.Services[0].InstallFolder | Should -BeExactly '<user-profile>'
+        } finally { $env:ProgramW6432 = $saved }
     }
 
     It 'exports installation identity and selected setup facts without copying settings or catalog files' {

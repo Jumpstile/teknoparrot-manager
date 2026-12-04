@@ -4240,13 +4240,59 @@ function Get-TpmSupportSystemFacts {
         [ordered]@{ Items = $rows.ToArray() }
     }
     $facts['PostgreSql'] = Invoke-TpmSupportProbe {
-        $services = @(Get-CimInstance -ClassName Win32_Service -Filter "Name LIKE 'postgresql%'" -OperationTimeoutSec 10 -ErrorAction Stop)
-        if ($services.Count -eq 0) { return [ordered]@{ Found = $false; Note = 'No PostgreSQL Windows service was found.' } }
-        $rows = @($services | ForEach-Object {
+        $services = @{}
+        $cimError = $null
+        try {
+            foreach ($service in @(Get-CimInstance -ClassName Win32_Service -Filter "Name LIKE 'postgresql%' OR Name LIKE 'pgsql-%' OR DisplayName LIKE 'PostgreSQL%'" -OperationTimeoutSec 10 -ErrorAction Stop)) {
+                $services[[string]$service.Name] = $service
+            }
+        } catch { $cimError = $_ }
+        if ($services.Count -eq 0) {
+            foreach ($service in @(Get-Service -Name 'postgresql*', 'pgsql-*' -ErrorAction SilentlyContinue)) {
+                $services[[string]$service.Name] = [pscustomobject]@{ Name = $service.Name; State = $service.Status; PathName = '' }
+            }
+            if ($services.Count -eq 0) {
+                if ($cimError) { throw $cimError }
+                return [ordered]@{ Found = $false; Note = 'No PostgreSQL Windows service was found.' }
+            }
+        }
+        $rows = @(foreach ($service in ($services.Values | Sort-Object Name)) {
+            $name = [string]$service.Name
             $version = 'not available'
-            $exe = [regex]::Match([string]$_.PathName, '^"?([^"]*?postgres\.exe)')
-            if ($exe.Success) { try { $version = [string][System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe.Groups[1].Value).ProductVersion } catch { $version = 'not available' } }
-            [ordered]@{ ServiceName = [string]$_.Name; Status = [string]$_.State; Version = $version }
+            $folder = ''
+            if ($name -match '^(?:postgresql-(?:x(?:64|86)-)?|pgsql-)(\d+(?:\.\d+)*)\z') { $version = $Matches[1] }
+            # The Windows service normally runs pg_ctl, not postgres. Read only the executable path, never its arguments.
+            $command = [regex]::Match([string]$service.PathName, '(?i)^\s*(?:"([A-Z]:\\[^":]+\\bin\\(?:pg_ctl|postgres)\.exe)"|([A-Z]:\\(?:(?!\.exe(?:\s|\z))[^":])+?\\bin\\(?:pg_ctl|postgres)\.exe)(?=\s|\z))')
+            if ($command.Success) {
+                $exe = $command.Groups[1].Value + $command.Groups[2].Value
+                $folder = [IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName($exe))
+            } elseif ($version -ne 'not available') {
+                # Match only this service's version, not a different side-by-side installation.
+                $roots = if ($name -like 'pgsql-*' -or $name -like 'postgresql-x86-*') {
+                    @(${env:ProgramFiles(x86)}, $env:ProgramW6432, $env:ProgramFiles)
+                } else { @($env:ProgramW6432, $env:ProgramFiles, ${env:ProgramFiles(x86)}) }
+                foreach ($root in ($roots | Where-Object { $_ } | Select-Object -Unique)) {
+                    $candidate = Join-Path $root "PostgreSQL\$version"
+                    if ((Test-TpmNoReparsePath -Path $candidate) -and (Test-Path -LiteralPath $candidate -PathType Container)) { $folder = $candidate; break }
+                }
+            }
+            if ($folder) {
+                $server = Join-Path $folder 'bin\postgres.exe'
+                if (Test-TpmNoReparsePath -Path $server) {
+                    try {
+                        $productVersion = [string][Diagnostics.FileVersionInfo]::GetVersionInfo($server).ProductVersion
+                        if ($productVersion -match '^\d+(?:\.\d+)*(?=\s|\z)') { $version = $Matches[0] }
+                    } catch { } # The service still proves PostgreSQL exists without client tools or readable file metadata.
+                }
+            }
+            # TPM can only install the legacy service; the name alone does not prove who installed it.
+            [ordered]@{
+                ServiceName = (Redact-TpmSupportText -Text $name).Text
+                Status = [string]$service.State
+                Version = $version
+                InstallFolder = if ($folder) { (Redact-TpmSupportText -Text $folder).Text } else { 'not available' }
+                Ownership = if ($name -ieq 'pgsql-8.3') { 'Unknown' } else { 'Pre-existing' }
+            }
         })
         [ordered]@{ Found = $true; Services = $rows }
     }
@@ -47380,8 +47426,16 @@ function ConvertTo-TpmRawKeyboardKey {
         '^(?:Numpad\s*)([0-9])$' { return ('NumPad' + $Matches[1]) }
         '^(Up|Down|Left|Right)(?: ?arrow)?$' { return [Globalization.CultureInfo]::InvariantCulture.TextInfo.ToTitleCase($Matches[1].ToLowerInvariant()) }
         default {
-            foreach ($name in @('Space','Tab','Enter','Escape','Back','Delete','Insert','Home','End','PageUp','PageDown','LeftCtrl','RightCtrl','LeftAlt','RightAlt','LeftShift','RightShift')) {
-                if ($Key -eq $name -or ($Key -replace ' ', '') -eq $name) { return $name }
+            switch ($Key -replace ' ', '') {
+                { $_ -in @('LeftCtrl', 'LControlKey') } { return 'LControlKey' }
+                { $_ -in @('RightCtrl', 'RControlKey') } { return 'RControlKey' }
+                { $_ -in @('LeftAlt', 'LMenu') } { return 'LMenu' }
+                { $_ -in @('RightAlt', 'RMenu') } { return 'RMenu' }
+                { $_ -in @('LeftShift', 'LShiftKey') } { return 'LShiftKey' }
+                { $_ -in @('RightShift', 'RShiftKey') } { return 'RShiftKey' }
+            }
+            foreach ($name in @('Space','Tab','Enter','Escape','Back','Delete','Insert','Home','End','PageUp','PageDown')) {
+                if (($Key -replace ' ', '') -eq $name) { return $name }
             }
             if ($Key -eq 'Backspace') { return 'Back' }
         }
@@ -47439,7 +47493,8 @@ function Get-TpmLearnedGameLines {
             elseif (Get-TpmOwnControl -Own $Own -Game $Plan.Code -Control $mapping) { 'You set this control by hand.' }
         $action = if (-not $why) {
             if (-not $node.SelectSingleNode('*[not(self::ButtonName or self::InputMapping or self::AnalogType or self::HideWithDirectInput or self::HideWithXInput or self::HideWithRawInput or ((self::BindName or self::BindNameXi or self::BindNameRi) and normalize-space()=""))]')) { 'Add' }
-            elseif ($Policy -eq 'Replace' -and $old -and (ConvertTo-TpmRawKeyboardKey $old.InnerText) -ceq $old.InnerText -and $old.InnerText -cne $key -and
+            elseif ($Policy -eq 'Replace' -and $old -and $old.InnerText -cne $key -and
+                ((ConvertTo-TpmRawKeyboardKey $old.InnerText) -ceq $old.InnerText -or $old.InnerText -cmatch '^(?:Left|Right)(?:Ctrl|Alt|Shift)\z') -and
                 $node.SelectNodes('RawInputButton').Count -eq 1 -and
                 $node.SelectSingleNode('BindNameRi') -and $node.SelectSingleNode('BindNameRi').InnerText -ceq (' ' + $old.InnerText)) { 'Replace' }
         }
@@ -47473,18 +47528,13 @@ function Get-TpmBaselineGamePlan {
     }
     $refuse = { param($Status, $ReasonCode) $plan.Status = $Status; $plan.ReasonCode = $ReasonCode; $plan.Reason = Get-TpmBaselineReasonText $ReasonCode; return $plan }
     $userSha = ''
-    if ($null -ne $LearnedKeys) {
-        try {
-            if (-not (Test-TpmNoReparsePath -Path $ProfilePath)) { return $plan }
-            $userSha = (Get-FileHash -LiteralPath $ProfilePath -Algorithm SHA256 -ErrorAction Stop).Hash
-        } catch { return $plan }
-    }
-    try { $doc = Read-Xml $ProfilePath; if ($null -eq $doc.GameProfile) { return $plan } } catch { return $plan }
-    if ($null -ne $LearnedKeys) {
-        try {
-            if ((Get-FileHash -LiteralPath $ProfilePath -ErrorAction Stop).Hash -ne $userSha) { return (& $refuse 'Refused' 'Changed') }
-        } catch { return $plan }
-    }
+    try {
+        if (-not (Test-TpmNoReparsePath -Path $ProfilePath)) { return $plan }
+        $userSha = (Get-FileHash -LiteralPath $ProfilePath -Algorithm SHA256 -ErrorAction Stop).Hash
+        $doc = Read-Xml $ProfilePath
+        if ($doc.DocumentElement.Name -cne 'GameProfile' -or $doc.DocumentElement.NamespaceURI) { return $plan }
+        if ((Get-FileHash -LiteralPath $ProfilePath -Algorithm SHA256 -ErrorAction Stop).Hash -ne $userSha) { return (& $refuse 'Refused' 'Changed') }
+    } catch { return $plan }
     $plan.Doc = $doc
     $plan.Title = Get-TpmGameTitle -Code $code
     $template = Read-TpmGameTemplate -Code $code -GameProfilesDir $GameProfilesDir
@@ -47538,7 +47588,10 @@ function Get-TpmBaselineGamePlan {
         $isButton = $xi.SelectSingleNode('IsButton'); $buttonCode = $xi.SelectSingleNode('ButtonCode')
         $xiIndex = $xi.SelectSingleNode('XInputIndex')
         $onPadOne = ($null -eq $xiIndex -or [string]::IsNullOrWhiteSpace($xiIndex.InnerText) -or $xiIndex.InnerText.Trim() -eq '0')
-        if ($onPadOne -and $null -ne $isButton -and $null -ne $buttonCode -and $isButton.InnerText.Trim() -ieq 'true') { $used[$buttonCode.InnerText.Trim()] = $true }
+        if ($onPadOne -and $null -ne $isButton -and $null -ne $buttonCode -and $isButton.InnerText.Trim() -in @('true', '1')) {
+            $codeValue = $buttonCode.InnerText.Trim() -as [int]
+            if ($null -ne $codeValue) { $used[[string]($codeValue -band 0xffff)] = $true }
+        }
     }
     $controls = @{}
     foreach ($control in @($resolved.Contract.SemanticControls)) { $controls[[string]$control.ControlId] = $control }
@@ -47594,7 +47647,6 @@ function Get-TpmBaselineGamePlan {
     if ($problem) { return (& $refuse 'Refused' $problem) }
     $plan.Status = if ($plan.AddCount -eq 0 -and -not $plan.NeedsApiChange) { 'NoChange' } else { 'Ready' }
     $plan.ReasonCode = ''; $plan.Reason = ''
-    $userSha = (Get-FileHash -LiteralPath $ProfilePath -Algorithm SHA256).Hash
     $plan.Signature = '{0}|{1}|{2}|{3}' -f $userSha, $template.Sha256, (@($rows | Where-Object Action -eq 'Add' | ForEach-Object { '{0}={1}' -f $_.Mapping, $_.Code }) -join ','), $plan.NeedsApiChange
     return $plan
 }
@@ -47617,12 +47669,14 @@ function Get-TpmBaselinePlanLines {
 
 # Adds one Xbox binding to a button node, in the order TeknoParrot writes its children. XInputIndex is the controller number (0 = first pad, 1 = second).
 function Add-TpmXInputBinding {
-    param([Parameter(Mandatory)]$Doc, [Parameter(Mandatory)]$ButtonNode, [Parameter(Mandatory)][int]$Code, [string]$XInputIndex = '0')
+    param([Parameter(Mandatory)]$Doc, [Parameter(Mandatory)]$ButtonNode, [Parameter(Mandatory)][ValidateRange(0, 65535)][int]$Code, [string]$XInputIndex = '0')
+    # XInput flags are unsigned, but the TeknoParrot serializer stores ButtonCode as Int16.
+    $wireCode = if ($Code -gt [int16]::MaxValue) { $Code - 65536 } else { $Code }
     $xi = $Doc.CreateElement('XInputButton')
     foreach ($pair in @(
         @('IsLeftThumbX','false'), @('IsRightThumbX','false'), @('IsLeftThumbY','false'), @('IsRightThumbY','false'),
         @('IsAxisMinus','false'), @('IsLeftTrigger','false'), @('IsRightTrigger','false'),
-        @('ButtonCode',[string]$Code), @('IsButton','true'), @('ButtonIndex','0'), @('XInputIndex',$XInputIndex))) {
+        @('ButtonCode',[Xml.XmlConvert]::ToString([int16]$wireCode)), @('IsButton','true'), @('ButtonIndex','0'), @('XInputIndex',$XInputIndex))) {
         $e = $Doc.CreateElement($pair[0]); $e.InnerText = $pair[1]; [void]$xi.AppendChild($e)
     }
     $raw = $ButtonNode.SelectSingleNode('RawInputButton')
@@ -47630,6 +47684,22 @@ function Add-TpmXInputBinding {
     if ($null -ne $raw) { [void]$ButtonNode.InsertBefore($xi, $raw) }
     elseif ($null -ne $dir) { [void]$ButtonNode.InsertAfter($xi, $dir) }
     else { [void]$ButtonNode.InsertAfter($xi, $ButtonNode.SelectSingleNode('ButtonName')) }
+}
+
+# Apply the XML scalar types used by TeknoParrot to the binding block we write, including bindings carried forward.
+function Assert-TpmXInputProfile {
+    param([Parameter(Mandatory)][Xml.XmlDocument]$Doc)
+    if ($Doc.DocumentElement.Name -cne 'GameProfile' -or $Doc.DocumentElement.NamespaceURI) { throw 'This is not a TeknoParrot game settings file.' }
+    foreach ($binding in $Doc.SelectNodes('/GameProfile/JoystickButtons/JoystickButtons/XInputButton')) {
+        foreach ($field in $binding.ChildNodes) {
+            if ($field.NodeType -ne [Xml.XmlNodeType]::Element -or $field.NamespaceURI) { continue }
+            switch -CaseSensitive ($field.Name) {
+                'ButtonCode' { [void][Xml.XmlConvert]::ToInt16($field.InnerText) }
+                { $_ -cin @('ButtonIndex', 'XInputIndex') } { [void][Xml.XmlConvert]::ToInt32($field.InnerText) }
+                { $_ -cin @('IsLeftThumbX', 'IsRightThumbX', 'IsLeftThumbY', 'IsRightThumbY', 'IsAxisMinus', 'IsLeftTrigger', 'IsRightTrigger', 'IsButton') } { [void][Xml.XmlConvert]::ToBoolean($field.InnerText) }
+            }
+        }
+    }
 }
 
 # Compares a saved profile with what the plan promised. Returns '' when it matches, otherwise the problem in plain words.
@@ -47646,7 +47716,7 @@ function Test-TpmBaselineWritten {
             continue
         }
         $xi = $nodes[$i].SelectSingleNode('XInputButton')
-        if ($null -eq $xi -or $xi.SelectSingleNode('ButtonCode').InnerText.Trim() -ne [string]$added[$i].Code -or $xi.SelectSingleNode('XInputIndex').InnerText.Trim() -ne '0') { return ('{0} did not read back as saved.' -f $added[$i].Meaning) }
+        if ($null -eq $xi -or (([Xml.XmlConvert]::ToInt16($xi.SelectSingleNode('ButtonCode').InnerText)) -band 0xffff) -ne [int]$added[$i].Code -or $xi.SelectSingleNode('XInputIndex').InnerText.Trim() -ne '0') { return ('{0} did not read back as saved.' -f $added[$i].Meaning) }
         $copy = $nodes[$i].CloneNode($true)
         [void]$copy.RemoveChild($copy.SelectSingleNode('XInputButton'))
         if ($copy.OuterXml -ne $BeforeXml[$i]) { return ('{0} changed more than its controller setting.' -f $added[$i].Meaning) }
@@ -47729,10 +47799,10 @@ function Invoke-TpmBaselineApply {
     $staged = @{ Sha = '' }
     $backupFile = $null
     $beforeSha = ($plan.Signature -split '\|', 2)[0]
+    $invalidControllerMessage = 'The controller settings are not in a format TeknoParrotUI can read. Your game settings were left alone.'
     try {
-        if ($null -ne $LearnedKeys -and
-            ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($ProfilePath)) -ine [IO.Path]::GetFullPath($UserProfilesDir).TrimEnd('\','/') -or
-                -not (Test-TpmNoReparsePath -Path $ProfilePath))) { throw 'This game settings file is not safe to change.' }
+        if ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($ProfilePath)) -ine [IO.Path]::GetFullPath($UserProfilesDir).TrimEnd('\','/') -or
+            -not (Test-TpmNoReparsePath -Path $ProfilePath)) { throw 'This game settings file is not safe to change.' }
         # One backup covers a whole batch: the first write makes it, later writes reuse it.
         if ($null -ne $BackupState -and $null -ne $BackupState.Backup) { $result.Backup = $BackupState.Backup }
         else {
@@ -47740,22 +47810,26 @@ function Invoke-TpmBaselineApply {
             if ($null -ne $BackupState) { $BackupState.Backup = $result.Backup }
         }
         if (-not $result.Backup.Verified) { throw 'The safety backup could not be verified.' }
+        $backupFile = Join-Path $result.Backup.Path ([IO.Path]::GetFileName($ProfilePath))
+        if (-not (Test-TpmNoReparsePath -Path $backupFile) -or (Get-FileHash -LiteralPath $backupFile -ErrorAction Stop).Hash -ne $beforeSha) {
+            throw 'The saved copy does not match the game settings. Try again.'
+        }
         if ($null -ne $LearnedKeys) {
-            $backupFile = Join-Path $result.Backup.Path ([IO.Path]::GetFileName($ProfilePath))
-            if (-not (Test-TpmNoReparsePath -Path $backupFile) -or (Get-FileHash -LiteralPath $backupFile -ErrorAction Stop).Hash -ne $beforeSha) {
-                throw 'The saved copy does not match the game settings. Try again.'
-            }
             Set-TpmLearnedGameXml -Doc $doc -Rows $plan.Rows
             Save-Xml -doc $doc -path $ProfilePath -RequireExisting -Validate {
                 param([string]$StagedPath)
-                if ((Read-Xml $StagedPath).DocumentElement.OuterXml -cne $doc.DocumentElement.OuterXml) { throw 'TeknoParrot Manager could not check the new keys.' }
+                $verifiedDoc = Read-Xml $StagedPath
+                try { Assert-TpmXInputProfile -Doc $verifiedDoc }
+                catch { throw $invalidControllerMessage }
+                if ($verifiedDoc.DocumentElement.OuterXml -cne $doc.DocumentElement.OuterXml) { throw 'TeknoParrot Manager could not check the new keys.' }
                 if ((Get-FileHash -LiteralPath $plan.TemplatePath -ErrorAction Stop).Hash -ine $plan.TemplateSha256 -or
                     (Get-FileHash -LiteralPath $ProfilePath -ErrorAction Stop).Hash -ine $beforeSha) { throw (Get-TpmBaselineReasonText 'Changed') }
                 if (Get-Process -Name 'TeknoParrotUi' -ErrorAction Ignore) { throw 'Close TeknoParrotUI before saving keys.' }
                 $staged.Sha = (Get-FileHash -LiteralPath $StagedPath -ErrorAction Stop).Hash
             }
             try {
-                if (-not (Test-TpmLearnedGameReadBack -ProfilePath $ProfilePath -ExpectedDoc $doc)) { throw 'Read-back mismatch.' }
+                if (-not (Test-TpmLearnedGameReadBack -ProfilePath $ProfilePath -ExpectedDoc $doc) -or
+                    (Get-FileHash -LiteralPath $ProfilePath -ErrorAction Stop).Hash -ne $staged.Sha) { throw 'Read-back mismatch.' }
             } catch {
                 $restored = $staged.Sha -and (Restore-TpmLearnedGameBackup -Path $ProfilePath -BackupFile $backupFile -BeforeSha $beforeSha -WrittenSha $staged.Sha)
                 $result.Status = 'Failed'; $result.Added = 0
@@ -47767,9 +47841,12 @@ function Invoke-TpmBaselineApply {
             $beforeXml = @(Get-ButtonNodes $doc | ForEach-Object { $_.OuterXml })
             foreach ($row in @($plan.Rows | Where-Object Action -eq 'Add')) { Add-TpmXInputBinding -Doc $doc -ButtonNode $row.Node -Code $row.Code }
             if ($plan.NeedsApiChange -and -not (Set-ProfileInputApi $doc 'XInput')) { throw 'The Input API could not be set.' }
-            Save-Xml -doc $doc -path $ProfilePath -Validate {
+            Save-Xml -doc $doc -path $ProfilePath -RequireExisting -Validate {
                 param([string]$StagedPath)
-                $problem = Test-TpmBaselineWritten -Doc (Read-Xml $StagedPath) -Plan $plan -BeforeXml $beforeXml
+                $verifiedDoc = Read-Xml $StagedPath
+                try { Assert-TpmXInputProfile -Doc $verifiedDoc }
+                catch { throw $invalidControllerMessage }
+                $problem = Test-TpmBaselineWritten -Doc $verifiedDoc -Plan $plan -BeforeXml $beforeXml
                 if ($problem) { throw ('The new game settings could not be checked. ' + $problem) }
                 if ((Get-FileHash -LiteralPath $plan.TemplatePath -Algorithm SHA256 -ErrorAction Stop).Hash -ine $plan.TemplateSha256) {
                     throw 'TeknoParrot''s game file changed while TeknoParrot Manager was working.'
@@ -47780,13 +47857,24 @@ function Invoke-TpmBaselineApply {
                 if (Get-Process -Name 'TeknoParrotUi' -ErrorAction Ignore) {
                     throw 'Close TeknoParrotUI before setting up your controller layout.'
                 }
+                $staged.Sha = (Get-FileHash -LiteralPath $StagedPath -ErrorAction Stop).Hash
+            }
+            try {
+                Assert-TpmXInputProfile -Doc (Read-Xml $ProfilePath)
+                if ((Get-FileHash -LiteralPath $ProfilePath -ErrorAction Stop).Hash -ne $staged.Sha) { throw 'Read-back mismatch.' }
+            } catch {
+                $restored = Restore-TpmLearnedGameBackup -Path $ProfilePath -BackupFile $backupFile -BeforeSha $beforeSha -WrittenSha $staged.Sha
+                $result.Status = 'Failed'; $result.Added = 0; $result.ApiChanged = $false
+                $result.Reason = if ($restored) { 'The new controller settings could not be checked. TeknoParrot Manager put the old settings back.' }
+                    else { 'The new controller settings could not be checked. TeknoParrot Manager could not safely put the old settings back. Your saved copy is still available.' }
+                return $result
             }
         }
         $result.Status = 'Changed'; $result.Verified = $true
     } catch {
         $result.Status = 'Failed'; $result.Added = 0; $result.ApiChanged = $false
         $message = $_.Exception.Message
-        $result.Reason = if ($null -eq $LearnedKeys -or $message -eq 'Close TeknoParrotUI before saving keys.') { $message }
+        $result.Reason = if ($null -eq $LearnedKeys -or $message -in @('Close TeknoParrotUI before saving keys.', $invalidControllerMessage)) { $message }
             elseif ($staged.Sha -and -not (Test-Path -LiteralPath $ProfilePath -PathType Leaf)) {
                 $backupName = [IO.Path]::GetFileName([string]$result.Backup.Path)
                 $label = (Get-TpmUserProfilesBackupInfo -Name $backupName).Text
@@ -48293,7 +48381,7 @@ function Invoke-TpmBaselineScreen {
     Write-Log ('Baseline: backup={0}. Layout source: {1}' -f $(if ($done.Backup) { $done.Backup.Path }), (Get-TpmBaselineLayoutSource))
     $undone = $false
     if ($done.Changed -gt 0) {
-        Write-TpmText -Text 'TeknoParrot Manager checked the new settings before putting them in place. TeknoParrot Manager has not tested any game with a real controller.' -Color DarkCyan
+        Write-TpmText -Text 'TeknoParrot Manager checked the files it changed, but did not test the games. If TeknoParrotUI asks to delete a game settings file, choose No to keep your settings.' -Color DarkCyan
         $undone = Invoke-TpmBaselineUndoPrompt -UserProfilesDir $UserProfilesDir -Backup $done.Backup
     }
     [pscustomobject]@{ TpmBaselineResult = $true; GamesChanged = $(if ($undone) { 0 } else { [int]$done.Changed }); GamesFailed = [int]$done.Failed }
@@ -48398,7 +48486,7 @@ function Get-TpmOwnKeptText {
 function Get-TpmPadNameFromCode {
     param([Parameter(Mandatory)][int]$Code)
     $buttons = Get-TpmPadButtons
-    foreach ($name in $buttons.Keys) { if ([int]$buttons[$name] -eq $Code) { return [string]$name } }
+    foreach ($name in $buttons.Keys) { if ([int]$buttons[$name] -eq ($Code -band 0xffff)) { return [string]$name } }
     return ''
 }
 
@@ -48410,7 +48498,7 @@ function Get-TpmBindingWords {
     if ($null -ne $xi) {
         $code = $xi.SelectSingleNode('ButtonCode'); $isButton = $xi.SelectSingleNode('IsButton')
         $name = ''
-        if ($null -ne $code -and $null -ne $isButton -and $isButton.InnerText.Trim() -ieq 'true') { $name = Get-TpmPadNameFromCode -Code ([int]$code.InnerText.Trim()) }
+        if ($null -ne $code -and $null -ne $isButton -and $isButton.InnerText.Trim() -in @('true', '1')) { $name = Get-TpmPadNameFromCode -Code ([int]$code.InnerText.Trim()) }
         [void]$parts.Add($(if ($name) { 'pad button ' + (Get-TpmPadDisplayName -Preset $Preset -PadName $name) } else { 'a controller trigger or stick' }))
     }
     $di = $ButtonNode.SelectSingleNode('DirectInputButton')
@@ -48443,15 +48531,15 @@ function Set-TpmManualPadBinding {
     $current = -1; $padIndex = '0'
     if ($null -ne $xi) {
         $isButton = $xi.SelectSingleNode('IsButton'); $buttonCode = $xi.SelectSingleNode('ButtonCode')
-        if ($null -eq $isButton -or $null -eq $buttonCode -or $isButton.InnerText.Trim() -ine 'true') { $result.Reason = 'This control uses a controller trigger or stick. TeknoParrot Manager does not change those. Use TeknoParrotUI.'; return $result }
-        $current = [int]$buttonCode.InnerText.Trim()
+        if ($null -eq $isButton -or $null -eq $buttonCode -or $isButton.InnerText.Trim() -notin @('true', '1')) { $result.Reason = 'This control uses a controller trigger or stick. TeknoParrot Manager does not change those. Use TeknoParrotUI.'; return $result }
+        $current = ([int]$buttonCode.InnerText.Trim()) -band 0xffff
         # The new button stays on the controller the old one was on (a player 2 button stays on pad 2).
         $oldPad = $xi.SelectSingleNode('XInputIndex')
         if ($null -ne $oldPad -and -not [string]::IsNullOrWhiteSpace($oldPad.InnerText)) { $padIndex = $oldPad.InnerText.Trim() }
     }
     $api = [string](Get-ProfileInputApi $doc)
     $needApi = ($SwitchApi -and $Code -ge 0 -and $api -ne 'XInput' -and $api -ne 'MergedInput')
-    if ($current -eq $Code -and -not $needApi) { $result.Status = 'NoChange' }
+    if ($current -eq $Code -and -not $needApi -and ($null -eq $xi -or [int]$buttonCode.InnerText.Trim() -le [int16]::MaxValue)) { $result.Status = 'NoChange' }
     else {
         $original = [System.IO.File]::ReadAllBytes($ProfilePath)
         try {
@@ -48471,7 +48559,7 @@ function Set-TpmManualPadBinding {
             for ($i = 0; -not $problem -and $i -lt $backNodes.Count; $i++) {
                 if ($i -ne $index) { if ($backNodes[$i].OuterXml -ne $beforeXml[$i]) { $problem = 'A control that should not change was changed.' }; continue }
                 $backXi = $backNodes[$i].SelectSingleNode('XInputButton')
-                $readCode = $(if ($null -eq $backXi) { -1 } else { [int]$backXi.SelectSingleNode('ButtonCode').InnerText.Trim() })
+                $readCode = if ($null -eq $backXi) { -1 } else { ([Xml.XmlConvert]::ToInt16($backXi.SelectSingleNode('ButtonCode').InnerText)) -band 0xffff }
                 if ($readCode -ne $Code -or ($Code -ge 0 -and $backXi.SelectSingleNode('XInputIndex').InnerText.Trim() -ne $padIndex)) { $problem = 'The control did not read back as saved.' }
                 $copy = $backNodes[$i].CloneNode($true)
                 if ($null -ne $copy.SelectSingleNode('XInputButton')) { [void]$copy.RemoveChild($copy.SelectSingleNode('XInputButton')) }
@@ -48645,7 +48733,12 @@ function Invoke-TpmChangeControlScreen {
                     if ($padIndex -lt 0) { Write-TpmText -Text 'Nothing changed.' -Color DarkGray; continue }
                     $code = [int]@($padButtons.Values)[$padIndex]
                     $thisPad = & $padOf $node
-                    $other = @($nodes | Where-Object { $_ -ne $node -and $null -ne $_.SelectSingleNode('XInputButton/ButtonCode') -and $null -ne $_.SelectSingleNode('XInputButton/IsButton') -and ([string]$_.SelectSingleNode('XInputButton/IsButton').InnerText).Trim() -ieq 'true' -and (([string]$_.SelectSingleNode('XInputButton/ButtonCode').InnerText).Trim() -as [int]) -eq $code -and (& $padOf $_) -eq $thisPad } | Select-Object -First 1)
+                    $other = @($nodes | Where-Object {
+                        if ($_ -ne $node -and (Get-TpmNodeText -Node $_ -Name 'XInputButton/IsButton') -in @('true', '1') -and (& $padOf $_) -eq $thisPad) {
+                            $existing = (Get-TpmNodeText -Node $_ -Name 'XInputButton/ButtonCode') -as [int]
+                            $null -ne $existing -and ($existing -band 0xffff) -eq $code
+                        }
+                    } | Select-Object -First 1)
                     if ($other.Count -gt 0) {
                         $otherNameNode = $other[0].SelectSingleNode('ButtonName')
                         $otherName = if ($null -ne $otherNameNode -and -not [string]::IsNullOrWhiteSpace($otherNameNode.InnerText)) { $otherNameNode.InnerText.Trim() } else { 'another control' }

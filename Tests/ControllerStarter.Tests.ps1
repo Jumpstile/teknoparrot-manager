@@ -306,6 +306,32 @@ Describe 'Controller layout apply' {
         [Convert]::ToBase64String([IO.File]::ReadAllBytes($path)) | Should -BeExactly $before
     }
 
+    It 'saves the TeknoParrot RawInput enum name for <Key> and repairs its old spelling on Replace' -TestCases @(
+        @{ Key = 'LeftCtrl'; Wire = 'LControlKey' }
+        @{ Key = 'RightCtrl'; Wire = 'RControlKey' }
+        @{ Key = 'LeftAlt'; Wire = 'LMenu' }
+        @{ Key = 'RightAlt'; Wire = 'RMenu' }
+        @{ Key = 'LeftShift'; Wire = 'LShiftKey' }
+        @{ Key = 'RightShift'; Wire = 'RShiftKey' }
+    ) {
+        param($Key, $Wire)
+        $path = New-CtlKeyboardGame $script:Dir $script:Game 'GameModifier'
+        $argsForGame = @{ UserProfilesDir = $script:Dir; ProfilePath = $path; GameProfilesDir = $script:Game
+            StateRoot = $script:Root; Layout = @(); LearnedPolicy = 'Fill'; LearnedKeys = @{ 'Test|None' = $Key } }
+        $preview = Invoke-TpmBaselineApply @argsForGame
+        (Invoke-TpmBaselineApply @argsForGame -ExpectedSignature $preview.Signature -DryRun $false).Status | Should -Be 'Changed'
+        (Get-CtlNode (Read-Xml $path) 'Test').SelectSingleNode('RawInputButton/KeyboardKey').InnerText | Should -BeExactly $Wire
+
+        $legacy = (Read-Xml $path).SelectSingleNode('/GameProfile/JoystickButtons/JoystickButtons[InputMapping="Test"]')
+        $legacy.SelectSingleNode('RawInputButton/KeyboardKey').InnerText = [string]$Key
+        $legacy.SelectSingleNode('BindNameRi').InnerText = ' ' + $Key
+        $legacy.OwnerDocument.Save($path)
+        $argsForGame.LearnedPolicy = 'Replace'
+        $preview = Invoke-TpmBaselineApply @argsForGame
+        (Invoke-TpmBaselineApply @argsForGame -ExpectedSignature $preview.Signature -DryRun $false).Status | Should -Be 'Changed'
+        (Get-CtlNode (Read-Xml $path) 'Test').SelectSingleNode('RawInputButton/KeyboardKey').InnerText | Should -BeExactly $Wire
+    }
+
     It 'registration leaves learned-key game files byte for byte in <Mode>' -ForEach @(
         @{ Mode = 'preview'; DryRun = $true; Unattended = $false }
         @{ Mode = 'unattended mode'; DryRun = $false; Unattended = $true }
@@ -575,6 +601,11 @@ Describe 'Controller layout apply' {
         $doc = Read-Xml $path
         (Get-CtlNode $doc 'P1Button1').XInputButton.ButtonCode | Should -Be '16384'
         (Get-CtlNode $doc 'Test').XInputButton.ButtonCode | Should -Be '64'
+        $y = Get-CtlCode $doc 'P1Button2'
+        $y | Should -BeExactly '-32768'
+        $serializer = [Xml.Serialization.XmlSerializer]::new([int16])
+        $reader = [IO.StringReader]::new("<short>$y</short>")
+        try { $serializer.Deserialize($reader) | Should -Be ([int16]::MinValue) } finally { $reader.Dispose() }
     }
 
     It 'the 8-button arcade stick fills Button 7 and Button 8 (L3 and R3) in a game that has them' {
@@ -880,6 +911,41 @@ Describe 'Controller layout apply' {
         $r.Status | Should -Be 'Failed'
         $r.Verified | Should -BeFalse
         [System.IO.File]::ReadAllBytes($path) | Should -Be $before
+    }
+
+    It 'does not replace a profile with an invalid typed XInput field: <Field>' -TestCases @(
+        @{ Field = 'ButtonCode'; Value = '32768' }
+        @{ Field = 'ButtonIndex'; Value = '' }
+        @{ Field = 'XInputIndex'; Value = 'first' }
+        @{ Field = 'IsButton'; Value = 'maybe' }
+    ) {
+        param($Field, $Value)
+        [void](New-CtlTemplate -Dir $script:Game -Name 'Invalid')
+        $path = New-CtlProfile -Dir $script:Dir -Name 'Invalid'
+        $xml = Read-Xml $path
+        $xml.SelectSingleNode("//XInputButton/$Field").InnerText = [string]$Value
+        $xml.Save($path)
+        $before = [IO.File]::ReadAllBytes($path)
+        $result = Invoke-CtlApply -Path $path
+        $result.Status | Should -Be 'Failed'
+        $result.Verified | Should -BeFalse
+        $result.Reason | Should -Match 'Your game settings were left alone'
+        [IO.File]::ReadAllBytes($path) | Should -Be $before
+    }
+
+    It 'automatically restores the exact backup when the published file fails its typed check' {
+        [void](New-CtlTemplate -Dir $script:Game -Name 'LiveRead')
+        $path = New-CtlProfile -Dir $script:Dir -Name 'LiveRead'
+        $before = [IO.File]::ReadAllBytes($path)
+        $script:CtlTypedChecks = 0
+        Mock Assert-TpmXInputProfile {
+            $script:CtlTypedChecks++
+            if ($script:CtlTypedChecks -gt 1) { throw 'Published profile failed the typed check.' }
+        }
+        $result = Invoke-CtlApply -Path $path
+        $result.Status | Should -Be 'Failed'
+        $result.Reason | Should -Match 'put the old settings back'
+        [IO.File]::ReadAllBytes($path) | Should -Be $before
     }
 
     It 'the read-back check catches a button that changed when it should not have' {

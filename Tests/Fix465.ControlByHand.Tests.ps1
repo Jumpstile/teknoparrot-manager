@@ -61,16 +61,16 @@ Describe 'Change a control by hand: pad buttons' {
     }
 
     It 'a button set by hand survives a later layout run, and the run says so' {
-        # Mutation: make the layout plan ignore the saved list -> Missile is not Y (32768) and the line is missing.
+        # Y stays signed in the profile even though the pad API represents it as 32768.
         $set = Set-TpmManualPadBinding -UserProfilesDir $script:Dir -ProfilePath $script:Path -Mapping 'P1Button2' -Code 32768 -SwitchApi $true -StateRoot $script:State
         $set.Status | Should -Be 'Changed'
         $set.Backup.Verified | Should -BeTrue
-        (Get-CbhNode (Read-Xml $script:Path) 'P1Button2').XInputButton.ButtonCode | Should -Be '32768'
+        (Get-CbhNode (Read-Xml $script:Path) 'P1Button2').XInputButton.ButtonCode | Should -Be '-32768'
         $run = Invoke-CbhApply
         $run.Status | Should -Be 'Changed'
         $run.Own | Should -Be 1
         $doc = Read-Xml $script:Path
-        (Get-CbhNode $doc 'P1Button2').XInputButton.ButtonCode | Should -Be '32768'
+        (Get-CbhNode $doc 'P1Button2').XInputButton.ButtonCode | Should -Be '-32768'
         (Get-CbhNode $doc 'P1ButtonStart').XInputButton.ButtonCode | Should -Be '16'
         ((Get-TpmBaselinePlanLines -Plan $run.Plan) -join ' ') | Should -Match 'Kept your own setting for 1 control\.'
     }
@@ -91,7 +91,7 @@ Describe 'Change a control by hand: pad buttons' {
         $set = Set-TpmManualPadBinding -UserProfilesDir $script:Dir -ProfilePath $script:Path -Mapping 'Coin1' -Code 32768 -StateRoot $script:State
         $set.Status | Should -Be 'Changed'
         $binding = (Get-CbhNode (Read-Xml $script:Path) 'Coin1').XInputButton
-        $binding.ButtonCode | Should -Be '32768'
+        $binding.ButtonCode | Should -Be '-32768'
         $binding.XInputIndex | Should -Be '1'
     }
 
