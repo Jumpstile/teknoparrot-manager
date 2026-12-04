@@ -15,7 +15,7 @@ on:
     types: [created, edited]
   issues:
     types: [opened, edited]
-  pull_request_target:
+  pull_request:
     types: [opened, edited]
 
 permissions:
