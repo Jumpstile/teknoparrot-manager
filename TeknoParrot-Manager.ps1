@@ -48539,6 +48539,7 @@ function Show-TpmLearnedGameDetails {
     param([string]$UserProfilesDir, [string]$GameProfilesDir, [string]$StateDir)
     $stateRoot = Join-Path $StateDir 'Controls'
     $cabinet = Read-TpmCabinetState -StateRoot $stateRoot
+    if ($cabinet.FileStatus -eq 'Unreadable') { Write-TpmWarning -Text 'TeknoParrot Manager could not read your cabinet settings. Nothing changed.' -Code 'CONTROLS' -ReasonCode 'CABINET_UNREADABLE'; return }
     $keys = Get-TpmLearnedKeyMap -Cabinet $cabinet
     if ($keys.Count -eq 0) { Write-TpmText -Text 'TeknoParrot Manager has no saved keys yet, so no game could change. Choose Learn my arcade buttons first.' -Color Yellow; return }
     $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Controller layout game list' -EnumerationErrorAction SilentlyContinue -EligibleOnly | Sort-Object BaseName)
