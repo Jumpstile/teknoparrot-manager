@@ -27646,6 +27646,7 @@ function Build-DatIndexFromStream {
         # One file per game, so the check of a player's archive needs no more memory than the game list itself.
         [hashtable]$LaunchFileSink = $null
     )
+    $script:TpmDatSchemaRefused = ''
     $index    = @{}
     $settings = New-Object System.Xml.XmlReaderSettings
     $settings.IgnoreWhitespace = $true
@@ -27710,6 +27711,7 @@ function Build-DatIndexFromStream {
                             Write-Log ('DAT: the file says TPUISchemaVersion {0}; TPM knows versions 0 and 1. The file was not read.' -f $schemaVersionText)
                             Write-Host ('  This game list (DAT) is in a newer format than this version of TeknoParrot Manager understands (format {0}).' -f $schemaVersionText) -ForegroundColor Yellow
                             Write-TpmText -Text 'It was not used, to avoid wrong results. Look for an update of TeknoParrot Manager.' -Color Yellow
+                            $script:TpmDatSchemaRefused = $schemaVersionText    # the callers then do not add a second, untrue "no entries found" line
                             $progressCurrentCompleted = $true
                             return @{}
                         }
@@ -27818,6 +27820,7 @@ function Build-DatIndexFromStream {
 function Build-DatIndexFromZip {
     param([string]$zipPath, [string]$entryPattern = '*Collection*_RomVault*.dat', [hashtable]$EmuRomSink = $null, [switch]$Quiet, [string[]]$CaptureGameNames = @(), [switch]$StopWhenCaptured, [hashtable]$LaunchFileSink = $null)
     $za = $null
+    $script:TpmDatSchemaRefused = ''
     try {
         $za    = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
         $entry = @($za.Entries | Where-Object { $_.FullName -like $entryPattern })[0]
@@ -27845,6 +27848,7 @@ function Build-DatIndexFromZip {
 # Returns normalized-name -> { ProfileCode, Executable } hashtable.
 function Build-DatIndex {
     param([string]$datPath, [hashtable]$EmuRomSink = $null, [switch]$Quiet, [string[]]$CaptureGameNames = @(), [switch]$StopWhenCaptured, [hashtable]$LaunchFileSink = $null)
+    $script:TpmDatSchemaRefused = ''
     try {
         $fs = [System.IO.File]::OpenRead($datPath)
         try   { return Build-DatIndexFromStream $fs -EmuRomSink $EmuRomSink -CaptureGameNames $CaptureGameNames -StopWhenCaptured:$StopWhenCaptured -LaunchFileSink $LaunchFileSink }
@@ -64426,7 +64430,7 @@ if ($eggmanDatZip) {
             Write-Host ("  Collection dat: {0} games indexed." -f $datIndex.Count) -ForegroundColor DarkGray
             Write-Log "DatIndex (ZIP): $($datIndex.Count) entries from $eggmanDatZip"
         } else {
-            Write-Host "  Collection dat: no entries found -- check ZIP contains a *Collection*_RomVault*.dat entry." -ForegroundColor Yellow
+            if (-not $script:TpmDatSchemaRefused) { Write-Host "  Collection dat: no entries found -- check ZIP contains a *Collection*_RomVault*.dat entry." -ForegroundColor Yellow }
             Write-Log "DatIndex (ZIP): 0 entries from $eggmanDatZip."
         }
         if ($includeSupplementary) {
@@ -64436,7 +64440,7 @@ if ($eggmanDatZip) {
                 Write-Host ("  Supplementary dat: {0} entries indexed (override collection)." -f $suppIndex.Count) -ForegroundColor DarkGray
                 Write-Log "SuppIndex (ZIP): $($suppIndex.Count) entries from $eggmanDatZip"
             } else {
-                Write-Host "  Supplementary dat: no entries found." -ForegroundColor Yellow
+                if (-not $script:TpmDatSchemaRefused) { Write-Host "  Supplementary dat: no entries found." -ForegroundColor Yellow }
                 Write-Log "SuppIndex (ZIP): 0 entries from $eggmanDatZip."
             }
         }
@@ -64459,7 +64463,7 @@ if ($eggmanDatZip) {
             Write-Host ("  Collection dat: {0} games indexed." -f $datIndex.Count) -ForegroundColor DarkGray
             Write-Log "DatIndex: $($datIndex.Count) entries from $datFilePath"
         } else {
-            Write-Host "  Collection dat: no entries found -- check that the file has <GameProfile> elements." -ForegroundColor Yellow
+            if (-not $script:TpmDatSchemaRefused) { Write-Host "  Collection dat: no entries found -- check that the file has <GameProfile> elements." -ForegroundColor Yellow }
             Write-Log "DatIndex: 0 entries from $datFilePath -- file parsed but no valid game entries found."
         }
         if ($supplementaryDatPath) {
@@ -64470,7 +64474,7 @@ if ($eggmanDatZip) {
                     Write-Host ("  Supplementary dat: {0} entries indexed (override collection)." -f $suppIndex.Count) -ForegroundColor DarkGray
                     Write-Log "SuppIndex: $($suppIndex.Count) entries from $supplementaryDatPath"
                 } else {
-                    Write-Host "  Supplementary dat: no entries found." -ForegroundColor Yellow
+                    if (-not $script:TpmDatSchemaRefused) { Write-Host "  Supplementary dat: no entries found." -ForegroundColor Yellow }
                     Write-Log "SuppIndex: 0 entries from $supplementaryDatPath."
                 }
             } else {
