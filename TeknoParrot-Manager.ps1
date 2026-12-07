@@ -41462,6 +41462,9 @@ function Register-GamesLegacy {
     # an empty <ExecutableName> (BladeStrangers, LuigisMansion, PokkenTournament,
     # etc.) that never entered $profileIndex and have no dat entry.
     if ($gameProfilesDir -and $profileSet -and $profileSet.Count -gt 0) {
+        # A profile with an empty ExecutableName and two near-identical exes in its folder: the exe the guide names for it. Without this the
+        # movie-fixed copy could be picked and the title movie fix would then refuse the game.
+        $pass3ExecutableFallback = @{ 'ShiningForceCrossExlesia' = 'project_f-ringedge-release.exe' }
         $normCodeList = @(foreach ($code in $profileSet) {
             $n = Get-NormalizedGameKey $code
             if ($n) { [pscustomobject]@{ Code = $code; Norm = $n } }
@@ -41552,7 +41555,11 @@ function Register-GamesLegacy {
                 $_.FullName.StartsWith($folderFull + '\')
             })
             $exeToUse = $null
-            foreach ($prio in @('.exe', '.elf', '', '.xbe', '.dll')) {
+            if ($pass3ExecutableFallback.ContainsKey([string]$bestCode)) {
+                $fallbackHit = @($candidates | Where-Object { $_.DirectoryName -ieq $folderFull -and $_.Name -ieq $pass3ExecutableFallback[[string]$bestCode] })[0]
+                if ($fallbackHit) { $exeToUse = $fallbackHit.FullName }
+            }
+            foreach ($prio in $(if ($exeToUse) { @() } else { @('.exe', '.elf', '', '.xbe', '.dll') })) {
                 $hit = @($candidates | Where-Object { $_.Extension.ToLowerInvariant() -eq $prio })[0]
                 if ($hit) { $exeToUse = $hit.FullName; break }
             }

@@ -139,6 +139,34 @@
       ]
     },
     {
+      "Id": "shining-force-cross-exlesia-title-movie-self-executable",
+      "ProfileId": "ShiningForceCrossExlesia",
+      "BuildName": "Shining Force - Cross Exlesia Zenith Ver. 2.0 (3.10.00 Ver. D)(2015-01-23)(JPN)[Sega RingEdge][TP]",
+      "Executable": "project_f-ringedge-release.exe",
+      "ExecutableSha256": "0DE30BABFC41E780D0B1D468C8A3E6A7EA26ECDD9225D7868E287B01993C9D90",
+      "SourceUrl": "",
+      "SourceRevision": "",
+      "SourceRole": "Main",
+      "SourceSet": "Shining Force - Cross Exlesia Zenith Ver. 2.0 (3.10.00 Ver. D)(2015-01-23)(JPN)[Sega RingEdge][TP].zip",
+      "SourceEntry": "project_f-ringedge-release.moviefix.exe",
+      "SourceSize": 31271424,
+      "SourceSha1": "DF991C1B2345431AABF3A76265CF6285BF6397B8",
+      "SourceSha256": "6990543469204CDDB062C7C963BBA929BD6E2ABB7DC5F273A1061DEB7C6D6DE4",
+      "ExclusiveGroup": "",
+      "AllowExecutableSelfPatch": true,
+      "Prerequisites": [],
+      "Operations": [
+        {
+          "Type": "ReplaceFile",
+          "Target": "project_f-ringedge-release.exe",
+          "BeforeSha256": "0DE30BABFC41E780D0B1D468C8A3E6A7EA26ECDD9225D7868E287B01993C9D90",
+          "AfterSha256": "6990543469204CDDB062C7C963BBA929BD6E2ABB7DC5F273A1061DEB7C6D6DE4",
+          "Payload": "payload/project_f-ringedge-release.exe",
+          "PayloadSha256": "6990543469204CDDB062C7C963BBA929BD6E2ABB7DC5F273A1061DEB7C6D6DE4"
+        }
+      ]
+    },
+    {
       "Id": "blazblue-continuum-shift-ii-idmac-driver-restore",
       "ProfileId": "BlazBlueContinuumShift2",
       "BuildName": "BlazBlue Continuum Shift II (2010)[Taito NESiCAxLive][TP]",

@@ -1,4 +1,4 @@
-$script:TpmRequiredPatchCatalogSha256 = '94C3AD77EC67DFDB1A9B12BCCF295683320A5861B47174FF39A9A316567E3E70'
+$script:TpmRequiredPatchCatalogSha256 = '5D2903D197B473D05CA6F5607CB37B0A118D4C167A8CA8FF6D25C364498E8742'
 # Largest single patch file the engine will stage, back up or replace (512 MiB). Files are always streamed and hashed in 64 KiB blocks, never read whole into memory.
 $script:TpmPatchMaxBytes = 536870912
 # Largest receipt.json any reader accepts (256 KiB). One limit for every reader, so a long receipt is never skipped by one and read by another.
@@ -2718,7 +2718,7 @@ function Test-TpmRequiredPatchProgramHashOptional {
 
 # Optional patches (the game works without them) are never installed by "all my registered games"; the player picks them with M.
 # Each one has a short plain sentence that goes with the "not installed" line.
-function Get-TpmTitleMovieRecipeIds { return @('shining-force-cross-elysion-title-movie-self-executable') }
+function Get-TpmTitleMovieRecipeIds { return @('shining-force-cross-elysion-title-movie-self-executable', 'shining-force-cross-exlesia-title-movie-self-executable') }
 function Get-TpmRequiredPatchOptionalNotes {
     $notes = [ordered]@{ 'lost-land-adventure-shader-reload-off' = 'Use it only if the game crashes.' }
     foreach ($titleMovieId in @(Get-TpmTitleMovieRecipeIds)) { $notes[$titleMovieId] = 'The title movie fix is optional.' }

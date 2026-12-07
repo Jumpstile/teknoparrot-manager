@@ -5149,18 +5149,18 @@
       "Profile": "ShiningForceCrossExlesia",
       "Game": "Shining Force: Cross Exlesia",
       "Loader": "TeknoParrot",
-      "Disposition": "not-supported",
+      "Disposition": "tpm-applies-patch",
       "Also": [
         "tpm-warns",
         "guided"
       ],
       "Signals": [
-        "broken",
+        "recipe",
         "gpu-warning",
         "notes",
         "gpu-text"
       ],
-      "Reason": "The guide lists this game as broken. TPM can register it but cannot make it work."
+      "Reason": "TPM can apply the guide's title-movie fix. Your game files must match the Zenith Ver. 2.0 set."
     },
     {
       "Profile": "ShiningForceCrossRaid",

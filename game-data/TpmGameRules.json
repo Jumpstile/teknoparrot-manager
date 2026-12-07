@@ -1,6 +1,6 @@
 {
     "Format":  "TpmGameRulesV1",
-    "Version":  2,
+    "Version":  3,
     "Games":  [
                   {
                       "Profile":  "AfterDark2",
@@ -828,6 +828,11 @@
                       "Reason":  "Needs your own account or card. TPM does not store personal values."
                   },
                   {
+                      "Profile":  "KemonoFriends3",
+                      "Disposition":  "register-only",
+                      "Reason":  "Nothing beyond registration is needed. The profile names no startup file, patch, third-party item or first-run step. Owner decision."
+                  },
+                  {
                       "Profile":  "KeyOfAvalon",
                       "Disposition":  "needs-own-archive",
                       "Reason":  "The guide names 8 extra archives the player must own. Game Notes lists them. Nothing is downloaded."
@@ -1391,11 +1396,6 @@
                       "Profile":  "Shigami3",
                       "Disposition":  "needs-own-archive",
                       "Reason":  "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
-                  },
-                  {
-                      "Profile":  "ShiningForceCrossExlesia",
-                      "Disposition":  "not-supported",
-                      "Reason":  "The guide lists this game as broken. TPM can register it but cannot make it work."
                   },
                   {
                       "Profile":  "Showdown",
