@@ -246,7 +246,7 @@ Describe 'Controller layout apply' {
         function script:Invoke-CtlApply { param([string]$Path, [bool]$DryRun = $false, [string]$Signature = '', $Layout = $script:Layout) Invoke-TpmBaselineApply -UserProfilesDir $script:Dir -ProfilePath $Path -GameProfilesDir $script:Game -Layout $Layout -DryRun $DryRun -ExpectedSignature $Signature }
     }
 
-    It 'the learned arcade layout leaves a DirectInput game exactly as it is, with no Xbox switch and no changed bindings' {
+    It 'the learned keys leave a DirectInput game exactly as it is, with a refused or kept result for every control and no Xbox switch' {
         [void](New-CtlTemplate -Dir $script:Game -Name 'GameL')
         $path = New-CtlProfile -Dir $script:Dir -Name 'GameL'
         $before = [System.IO.File]::ReadAllBytes($path)
@@ -256,11 +256,20 @@ Describe 'Controller layout apply' {
         $plan.Status | Should -Be 'NoChange'
         $r = Invoke-CtlApply -Path $path -Layout $layout
         $r.Status | Should -Be 'NoChange'
+        $learned = @{ UserProfilesDir = $script:Dir; ProfilePath = $path; GameProfilesDir = $script:Game; StateRoot = $script:Root; Layout = @(); LearnedPolicy = 'Fill'
+            LearnedKeys = @{ 'Test|None' = 'F12'; 'P1Button2|None' = 'B' } }
+        $preview = Invoke-TpmBaselineApply @learned
+        $result = Invoke-TpmBaselineApply @learned -ExpectedSignature $preview.Signature -DryRun $false
+        $result.Status | Should -Be 'Refused'
+        # Gun Trigger already holds a DirectInput button, so it is kept; the others are refused. None is changed.
+        (@($result.Slots | Where-Object { $_.Label -eq 'Gun Trigger' })[0]).Outcome | Should -Be 'Kept'
+        (@($result.Slots | Where-Object { $_.Label -eq 'Test' })[0]).Outcome | Should -Be 'Refused'
+        @($result.Slots | Where-Object Outcome -in @('Changed', 'Planned')).Count | Should -Be 0
         [System.Convert]::ToBase64String([System.IO.File]::ReadAllBytes($path)) | Should -Be ([System.Convert]::ToBase64String($before))
         (Get-ProfileInputApi (Read-Xml $path)) | Should -Be 'DirectInput'
     }
 
-    It 'reports missing shared controls and leaves an unverified RawInput game alone' {
+    It 'reports a plain reason for every control and leaves an unverified RawInput game alone' {
         [void](New-CtlTemplate -Dir $script:Game -Name 'GameUnverified')
         $path = New-CtlProfile -Dir $script:Dir -Name 'GameUnverified' -Api RawInput
         $before = [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
@@ -270,8 +279,16 @@ Describe 'Controller layout apply' {
             $preview = Invoke-TpmBaselineApply @argsForGame -LearnedPolicy $policy
             $result = Invoke-TpmBaselineApply @argsForGame -LearnedPolicy $policy -ExpectedSignature $preview.Signature -DryRun $false
             $result.Status | Should -Be $(if ($policy -eq 'Keep') { 'NoChange' } else { 'Refused' })
-            if ($policy -ne 'Keep') { $preview.Reason | Should -Match 'set the controls there' }
             $result.StillNeeds | Should -Contain 'Service1: not in this game.'
+            # Every control has one result with a reason. A game TPM cannot confirm is "refused", a game the player keeps is "kept".
+            $slots = @($result.Slots | Where-Object Outcome -ne 'Absent')
+            $slots.Count | Should -Be 7
+            foreach ($slot in $slots) { $slot.Reason | Should -Not -BeNullOrEmpty }
+            if ($policy -eq 'Keep') { @($slots | Where-Object Outcome -ne 'Kept').Count | Should -Be 0; $result.Reason | Should -Be 'You chose to keep your game settings.' }
+            else {
+                $result.Reason | Should -Match 'does not use a confirmed RawInput setting'
+                @($slots | Where-Object Outcome -eq 'Refused').Count | Should -BeGreaterThan 0
+            }
             [Convert]::ToBase64String([IO.File]::ReadAllBytes($path)) | Should -BeExactly $before
         }
     }

@@ -93,7 +93,7 @@ Describe 'Controller screens and cabinet sheets' {
         Mock Read-TpmChoice { if ($Prompt -match 'players') { '1' } elseif ($Prompt -match 'action buttons') { '1' } else { $Default } }
         Mock Read-TpmYesNo { 'Y' }
         $script:n = 0
-        Mock Read-TpmLearnKey { $script:n++; 'F' + (($script:n % 12) + 1) }
+        Mock Read-TpmLearnKey { $script:n++; 'F' + (($script:n % 24) + 1) }
         Invoke-TpmButtonLearning -StateRoot $script:Root
         ($script:said -join ' ') | Should -Match 'No game uses these keys yet'
     }
