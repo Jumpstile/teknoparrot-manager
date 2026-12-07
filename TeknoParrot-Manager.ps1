@@ -10402,6 +10402,18 @@ function Get-TpmTopLevelZipSourceFiles {
     return $files
 }
 
+# The picker hides games that already have a folder. The screen says how many; the log names each one (up to 200), so a game that is
+# "missing" from the list can be found (issue 641). Rows: Name, Folder.
+function Write-TpmPickerHiddenGames {
+    param([AllowEmptyCollection()][object[]]$Rows = @())
+    if ($Rows.Count -eq 0) { return }
+    Write-Host ("  {0} game(s) are already installed and are not shown. To add them to TeknoParrot, choose Register only." -f $Rows.Count) -ForegroundColor DarkGray
+    foreach ($row in @($Rows | Select-Object -First 200)) {
+        Write-Log ("Picker: hid '{0}' -- already extracted at {1}" -f $row.Name, $row.Folder)
+    }
+    if ($Rows.Count -gt 200) { Write-Log ("Picker: (+{0} more hidden games not listed)" -f ($Rows.Count - 200)) }
+}
+
 function Select-GamesInteractive {
     param([string]$zipSource, [string]$installFolder, [hashtable]$datIndex = $null, [string]$userProfilesDir = '', [switch]$SelectAll)
 
@@ -10433,6 +10445,7 @@ function Select-GamesInteractive {
     # Split the ZIP list into already-extracted (non-empty folder exists) and
     # not-yet-extracted. The picker only shows the not-yet-extracted ones.
     $alreadyExtracted = @()
+    $hiddenRows       = New-Object System.Collections.Generic.List[object]
     $toExtract        = @()
     $classificationStarted = Get-Date
     $classificationCurrent = 0
@@ -10442,7 +10455,7 @@ function Select-GamesInteractive {
             $classificationCurrent++
             Write-TpmCompactExtractionProgress -Phase Scanning -Label 'AutoSync ZIP classification' -Current $classificationCurrent -Total $all.Count -StartedAt $classificationStarted
             $existingPath = Resolve-ExtractedGameFolder -RawZipName $zip.BaseName -InstallFolder $installFolder -FolderMap $normalizedFolderMap -DatIndex $datIndex -UserProfilesDir $userProfilesDir
-            if ($existingPath) { $alreadyExtracted += $zip } else { $toExtract += $zip }
+            if ($existingPath) { $alreadyExtracted += $zip; [void]$hiddenRows.Add([pscustomobject]@{ Name = [string]$zip.BaseName; Folder = [string]$existingPath }) } else { $toExtract += $zip }
         }
         $classificationCurrentDone = $true
     } finally {
@@ -10450,9 +10463,7 @@ function Select-GamesInteractive {
     }
 
     Write-Host ""
-    if ($alreadyExtracted.Count -gt 0) {
-        Write-Host ("  {0} game(s) already extracted -- not shown." -f $alreadyExtracted.Count) -ForegroundColor DarkGray
-    }
+    Write-TpmPickerHiddenGames -Rows $hiddenRows.ToArray()
     if ($toExtract.Count -eq 0) {
         Write-Host "  All games in this ZIP folder are already extracted. Nothing left to extract." -ForegroundColor Green
         Write-Host "  To register games that are already extracted, choose Register only from the main menu." -ForegroundColor DarkCyan
@@ -10632,6 +10643,7 @@ function Select-GamesInteractiveCombined {
     # Split each source into already-extracted and available. Track which source owns each entry.
     $sourceMap   = @{}
     $alreadyMain = 0; $alreadySupp = 0
+    $hiddenRows = New-Object System.Collections.Generic.List[object]
     $toExtractMain = @(); $toExtractSupp = @()
     $classificationTotal = $allMain.Count + $allSupp.Count
     $classificationCurrent = 0
@@ -10642,7 +10654,7 @@ function Select-GamesInteractiveCombined {
             $classificationCurrent++
             Write-TpmCompactExtractionProgress -Phase Scanning -Label 'AutoSync main ZIP classification' -Current $classificationCurrent -Total $classificationTotal -StartedAt $classificationStarted
             $existing = Resolve-ExtractedGameFolder -RawZipName $zip.BaseName -InstallFolder $installFolder -FolderMap $normalizedFolderMap -DatIndex $datIndex -UserProfilesDir $userProfilesDir
-            if ($existing) { $alreadyMain++ } else { $toExtractMain += $zip; $sourceMap[$zip.BaseName] = 'Main' }
+            if ($existing) { $alreadyMain++; [void]$hiddenRows.Add([pscustomobject]@{ Name = [string]$zip.BaseName; Folder = [string]$existing }) } else { $toExtractMain += $zip; $sourceMap[$zip.BaseName] = 'Main' }
         }
         # Supp iterates after Main -- if the same BaseName appears in both sources,
         # 'Supp' overwrites 'Main' in $sourceMap (supplementary takes precedence).
@@ -10650,7 +10662,7 @@ function Select-GamesInteractiveCombined {
             $classificationCurrent++
             Write-TpmCompactExtractionProgress -Phase Scanning -Label 'AutoSync supplementary ZIP classification' -Current $classificationCurrent -Total $classificationTotal -StartedAt $classificationStarted
             $existing = Resolve-ExtractedGameFolder -RawZipName $zip.BaseName -InstallFolder $installFolder -FolderMap $normalizedFolderMap -DatIndex $datIndex -UserProfilesDir $userProfilesDir
-            if ($existing) { $alreadySupp++ } else { $toExtractSupp += $zip; $sourceMap[$zip.BaseName] = 'Supp' }
+            if ($existing) { $alreadySupp++; [void]$hiddenRows.Add([pscustomobject]@{ Name = [string]$zip.BaseName; Folder = [string]$existing }) } else { $toExtractSupp += $zip; $sourceMap[$zip.BaseName] = 'Supp' }
         }
         $classificationCurrentDone = $true
     } finally {
@@ -10663,9 +10675,7 @@ function Select-GamesInteractiveCombined {
     $shownSupp = @($all | Where-Object { $sourceMap[$_.BaseName] -eq 'Supp' }).Count
 
     Write-Host ""
-    if (($alreadyMain + $alreadySupp) -gt 0) {
-        Write-Host ("  {0} game(s) already extracted -- not shown." -f ($alreadyMain + $alreadySupp)) -ForegroundColor DarkGray
-    }
+    Write-TpmPickerHiddenGames -Rows $hiddenRows.ToArray()
     if ($all.Count -eq 0) {
         if (@($allMain).Count + @($allSupp).Count -eq 0) {
             Write-Host "  The ZIP folders had no game ZIPs to extract." -ForegroundColor Yellow
@@ -27224,7 +27234,9 @@ function Invoke-AutoSync {
           $noSync = @(), $onlySync = @(), [string[]]$OnlyProfileCodes = @(), [bool]$retroBat = $false, [bool]$DryRun = $false,
           [hashtable]$datIndex = $null, [string]$userProfilesDir = '',
           [bool]$RebuildInvalidState = $false, [string]$InvalidStatePreservedCopy = '',
-          [hashtable]$FolderChoice = @{})
+          [hashtable]$FolderChoice = @{},
+          # Where $onlySync came from: 'Overrides' (the only-these-games list in the overrides file) or 'Picker' (the player chose this time). Only the log text differs.
+          [string]$OnlySyncSource = 'Picker')
 
     $syncState = @{}
     $stateCheck = Test-TpmAutoSyncStateFile -Path $syncStatePath
@@ -27323,7 +27335,8 @@ function Invoke-AutoSync {
         }
         # If a raw-name whitelist is active, skip anything not on it.
         if ($onlySync.Count -gt 0 -and $onlySync -notcontains $rawName) {
-            Write-Log "AutoSync: skipped '$rawName' -- it is not on your only-these-games list."
+            if ($OnlySyncSource -eq 'Overrides') { Write-Log "AutoSync: skipped '$rawName' -- it is not on your only-these-games list." }
+            else { Write-Log "AutoSync: skipped '$rawName' -- you did not pick it this time." }
             $notPicked++
             continue
         }
@@ -67779,6 +67792,7 @@ if ($mode -eq "AutoSync") {
     # Otherwise run the interactive picker. When the supplementary source is valid,
     # both libraries are presented in a single combined list (Select-GamesInteractiveCombined).
     $combinedPickerRan = $false
+    $onlySyncSource = if ($autoSyncSelection -or ($onlySyncList.Count -eq 0 -and -not ($null -ne $autoSyncTargetGames -and @($autoSyncTargetGames).Count -gt 0))) { 'Picker' } else { 'Overrides' }
     if ($null -ne $autoSyncTargetGames -and @($autoSyncTargetGames).Count -gt 0) {
         $onlySyncList = @()
         $onlySyncListSupp = if ($suppValid) { @() } else { $null }
@@ -67854,7 +67868,7 @@ if ($mode -eq "AutoSync") {
             $autoSyncRun = Invoke-AutoSync -zipSource $zipSource -installFolder $gamesInstallFolder `
                     -syncStatePath $syncStatePath -noSync $noSyncList -onlySync $onlySyncList -OnlyProfileCodes ([string[]]$autoSyncTargetGames) -retroBat $retroBat -DryRun $dryRunActive `
                     -datIndex $datIndex -userProfilesDir $userProfilesDir `
-                    -RebuildInvalidState $autoSyncRebuildInvalidState -InvalidStatePreservedCopy $autoSyncInvalidStateCopy
+                    -RebuildInvalidState $autoSyncRebuildInvalidState -InvalidStatePreservedCopy $autoSyncInvalidStateCopy -OnlySyncSource $onlySyncSource
             # Failed extractions close the bar as Error, not Final.
             $syncOutcome = if ($null -eq $autoSyncRun -or [int]$autoSyncRun.Failed -gt 0 -or [int]$autoSyncRun.UnsafePathSkipped -gt 0 -or [bool]$autoSyncRun.EvidenceRefused -or [bool]$autoSyncRun.EvidenceStopped) { 'ACTION_REQUIRED' } elseif ([int]$autoSyncRun.Synced -gt 0 -or ($dryRunActive -and [int]$autoSyncRun.WouldSync -gt 0)) { 'SUCCEEDED' } else { 'NO_OP' }
             [pscustomobject]@{ Outcome = $syncOutcome; Succeeded = ($null -ne $autoSyncRun -and [int]$autoSyncRun.Failed -eq 0 -and [int]$autoSyncRun.UnsafePathSkipped -eq 0 -and -not [bool]$autoSyncRun.EvidenceRefused -and -not [bool]$autoSyncRun.EvidenceStopped); Result = $autoSyncRun }
@@ -67884,7 +67898,7 @@ if ($mode -eq "AutoSync") {
                 $suppRun = Invoke-AutoSync -zipSource $zipSourceSupplementary -installFolder $gamesInstallFolder `
                             -syncStatePath $syncStatePath -noSync $noSyncList -onlySync $onlySyncListSupp -OnlyProfileCodes ([string[]]$autoSyncTargetGames) -retroBat $retroBat -DryRun $dryRunActive `
                             -datIndex $datIndex -userProfilesDir $userProfilesDir `
-                            -RebuildInvalidState $autoSyncRebuildInvalidState -InvalidStatePreservedCopy $autoSyncInvalidStateCopy
+                            -RebuildInvalidState $autoSyncRebuildInvalidState -InvalidStatePreservedCopy $autoSyncInvalidStateCopy -OnlySyncSource $onlySyncSource
                 # Failed extractions close the bar as Error, not Final.
                 $suppOutcome = if ($null -eq $suppRun -or [int]$suppRun.Failed -gt 0 -or [int]$suppRun.UnsafePathSkipped -gt 0 -or [bool]$suppRun.EvidenceRefused -or [bool]$suppRun.EvidenceStopped) { 'ACTION_REQUIRED' } elseif ([int]$suppRun.Synced -gt 0 -or ($dryRunActive -and [int]$suppRun.WouldSync -gt 0)) { 'SUCCEEDED' } else { 'NO_OP' }
                 [pscustomobject]@{ Outcome = $suppOutcome; Succeeded = ($null -ne $suppRun -and [int]$suppRun.Failed -eq 0 -and [int]$suppRun.UnsafePathSkipped -eq 0 -and -not [bool]$suppRun.EvidenceRefused -and -not [bool]$suppRun.EvidenceStopped); Result = $suppRun }
