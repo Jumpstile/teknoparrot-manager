@@ -88,7 +88,7 @@ Describe 'Use your learned keys in your games (#633)' {
         Show-TpmLearnedGamePreview -UserProfilesDir $script:Dir -GameProfilesDir $script:Game -StateDir $script:Root
         $text = $script:said -join "`n"
         $text | Should -Match '1 game could get your keys in empty controls\. 0 games left alone\.'
-        $text | Should -Match 'Cabinet keys saved\. No game settings changed\.'
+        $text | Should -Match 'Your cabinet keys are confirmed\. They will not be asked again\.'
         Get-LsHash $script:game1 | Should -BeExactly $before
     }
 
@@ -178,5 +178,64 @@ Describe 'A used key never traps the learning loop (#635)' {
         $dup.Keys['P1Button1'] | Should -Be 'Z'
         $dup.Skipped | Should -Contain 'the card button'
         ($script:said -join "`n") | Should -Match 'That key \(Z\) is already used for Player 1 button 1\.'
+    }
+}
+
+Describe 'A one-player cabinet is not asked for keys it does not have (#583)' {
+    BeforeEach {
+        $script:Root = Join-Path $TestDrive ('r-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
+        $script:Dir = Join-Path $script:Root 'UserProfiles'
+        $script:Game = Join-Path $script:Root 'GameProfiles'
+        [void][IO.Directory]::CreateDirectory($script:Dir)
+        [void][IO.Directory]::CreateDirectory($script:Game)
+        $script:said = New-Object System.Collections.Generic.List[string]
+        $script:asked = New-Object System.Collections.Generic.List[string]
+        Mock Write-TpmText { [void]$script:said.Add([string]$Text) }
+        Mock Write-Log {}
+        Mock Get-Process {} -ParameterFilter { $Name -eq 'TeknoParrotUi' }
+        $script:game1 = New-LsGame $script:Dir $script:Game 'GameOne'
+        Mock Get-TpmRegisteredProfileFilesWithDiscoveryProgress { Get-Item -LiteralPath $script:game1 }
+        Mock Read-TpmChoice { '2' }
+        Mock Read-HostSafe { [void]$script:asked.Add([string]$Prompt); $Default }
+        Mock Read-TpmYesNo { [void]$script:asked.Add([string]$Prompt); 'N' }
+    }
+
+    It 'a saved and confirmed one-player cabinet is ready, and a two-player one needs Coin 2 and Start 2 too' {
+        # Mutation: check all six keys for every cabinet -> the one-player cabinet is never ready.
+        Save-LsCabinet -Root $script:Root -Keys @{ Test = 'F12'; Service = 'F1'; Coin1 = '5'; P1ButtonStart = '1' } -Players 1 -Confirmed $true
+        Test-TpmSharedCabinetKeysReady -State (Read-TpmCabinetState -StateRoot (Join-Path $script:Root 'Controls')) | Should -BeTrue
+        Save-LsCabinet -Root $script:Root -Keys @{ Test = 'F12'; Service = 'F1'; Coin1 = '5'; P1ButtonStart = '1' } -Players 2 -Confirmed $true
+        Test-TpmSharedCabinetKeysReady -State (Read-TpmCabinetState -StateRoot (Join-Path $script:Root 'Controls')) | Should -BeFalse
+    }
+
+    It 'the game preview does not ask for cabinet keys, and never for Coin 2, when a one-player cabinet is saved and confirmed' {
+        Save-LsCabinet -Root $script:Root -Keys @{ Test = 'F12'; Service = 'F1'; Coin1 = '5'; P1ButtonStart = '1' } -Players 1 -Confirmed $true
+        Show-TpmLearnedGamePreview -UserProfilesDir $script:Dir -GameProfilesDir $script:Game -StateDir $script:Root
+        ($script:said -join "`n") | Should -Not -Match 'Your cabinet keys'
+        ($script:asked -join "`n") | Should -Not -Match 'Coin 2|Start 2|Test \[|cabinet keys'
+    }
+
+    It 'asks the four one-player keys once, and when none changed it confirms them without a Yes or No question' {
+        Save-LsCabinet -Root $script:Root -Keys @{ Test = 'F12'; Service = 'F1'; Coin1 = '5'; P1ButtonStart = '1' } -Players 1
+        Show-TpmLearnedGamePreview -UserProfilesDir $script:Dir -GameProfilesDir $script:Game -StateDir $script:Root
+        (@($script:asked | Where-Object { $_ -match '^\s+(Test|Service|Coin \d|Start \d) \[' }) -join '|') | Should -Match '^\s+Test \[F12\]\|\s+Service \[F1\]\|\s+Coin 1 \[5\]\|\s+Start 1 \[1\]$'
+        ($script:asked -join "`n") | Should -Not -Match 'Save your cabinet keys'
+        ($script:said -join "`n") | Should -Match 'Your cabinet keys are confirmed\. They will not be asked again\.'
+        (Read-TpmCabinetState -StateRoot (Join-Path $script:Root 'Controls')).SharedKeysConfirmed | Should -BeTrue
+        # The next time nothing is asked at all.
+        $script:asked.Clear()
+        Show-TpmLearnedGamePreview -UserProfilesDir $script:Dir -GameProfilesDir $script:Game -StateDir $script:Root
+        ($script:asked -join "`n") | Should -Not -Match 'Test \['
+    }
+
+    It 'a changed key still asks Save your cabinet keys, and Enter keeps the old keys' {
+        Save-LsCabinet -Root $script:Root -Keys @{ Test = 'F12'; Service = 'F1'; Coin1 = '5'; P1ButtonStart = '1' } -Players 1
+        Mock Read-HostSafe { if ($Prompt -match 'Test \[') { 'F11' } else { $Default } }
+        Show-TpmLearnedGamePreview -UserProfilesDir $script:Dir -GameProfilesDir $script:Game -StateDir $script:Root
+        ($script:asked -join "`n") | Should -Match 'Save your cabinet keys'
+        ($script:said -join "`n") | Should -Match 'Your keys were not saved\. No game was changed\.'
+        $after = Read-TpmCabinetState -StateRoot (Join-Path $script:Root 'Controls')
+        Get-TpmCabinetKey -State $after -Control 'Test' | Should -Be 'F12'
+        $after.SharedKeysConfirmed | Should -BeFalse
     }
 }

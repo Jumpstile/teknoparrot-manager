@@ -48447,10 +48447,27 @@ function Get-TpmBaselineBatchDetailBlocks {
     return $blocks.ToArray()
 }
 
-# True when the six keys every game shares (Test, Service, Coin 1, Start 1, Coin 2, Start 2) are saved, are key names TPM can write,
-# and no two are the same. Then the game preview does not need to ask about them.
+# The keys every game shares, for this cabinet: Test, Service, Coin 1 and Start 1, and for two or more players also Coin 2 and Start 2.
+# A one-player cabinet has no Coin 2 or Start 2, so TPM never asks for them (Players 0 = not told yet, treated as two players).
+function Get-TpmSharedCabinetKeyList {
+    param([Parameter(Mandatory)]$Cabinet)
+    $all = @(
+        [pscustomobject]@{ Control = 'Test'; Label = 'Test'; Default = 'F12' }
+        [pscustomobject]@{ Control = 'Service'; Label = 'Service'; Default = 'F1' }
+        [pscustomobject]@{ Control = 'Coin1'; Label = 'Coin 1'; Default = '5' }
+        [pscustomobject]@{ Control = 'P1ButtonStart'; Label = 'Start 1'; Default = '1' }
+        [pscustomobject]@{ Control = 'Coin2'; Label = 'Coin 2'; Default = '6' }
+        [pscustomobject]@{ Control = 'P2ButtonStart'; Label = 'Start 2'; Default = '2' }
+    )
+    if ([int]$Cabinet.Players -eq 1) { return @($all | Select-Object -First 4) }
+    return $all
+}
+
+# True when the keys every game shares (see Get-TpmSharedCabinetKeyList) are saved, are key names TPM can write, and no two are the
+# same. Then the game preview does not need to ask about them.
 function Test-TpmSharedCabinetKeysReady {
-    param([Parameter(Mandatory)]$State, [string[]]$Controls = @('Test','Service','Coin1','P1ButtonStart','Coin2','P2ButtonStart'))
+    param([Parameter(Mandatory)]$State, [string[]]$Controls)
+    if (-not $PSBoundParameters.ContainsKey('Controls')) { $Controls = @(Get-TpmSharedCabinetKeyList -Cabinet $State | ForEach-Object { [string]$_.Control }) }
     $seen = @{}
     foreach ($control in $Controls) {
         $key = ConvertTo-TpmRawKeyboardKey (Get-TpmCabinetKey -State $State -Control $control)
@@ -48460,35 +48477,40 @@ function Test-TpmSharedCabinetKeysReady {
     return $true
 }
 
+# Asks for the shared keys unless they are saved, confirmed and unchanged. Returns Keys, Changed (an answer differs from what was
+# saved, so the caller asks before saving) and Confirmed (every answer matched the saved key, so there is nothing to save).
 function Read-TpmSharedCabinetKeys {
     param($Cabinet, [switch]$Change)
-    $controls = @('Test','Service','Coin1','P1ButtonStart','Coin2','P2ButtonStart')
-    $labels = @('Test','Service','Coin 1','Start 1','Coin 2','Start 2')
-    $defaults = @('F12','F1','5','1','6','2')
+    $list = @(Get-TpmSharedCabinetKeyList -Cabinet $Cabinet)
+    $controls = @($list | ForEach-Object { [string]$_.Control })
+    $defaults = @($list | ForEach-Object { [string]$_.Default })
     $keys = @{}
     $used = @{}
     $ask = $Change -or -not $Cabinet.SharedKeysConfirmed -or -not (Test-TpmSharedCabinetKeysReady -State $Cabinet -Controls $controls)
+    $unchanged = $true
     for ($i = 0; $i -lt $controls.Count; $i++) {
         $saved = Get-TpmCabinetKey -State $Cabinet -Control $controls[$i]
         if (ConvertTo-TpmRawKeyboardKey $saved) { $defaults[$i] = $saved }
         $keys[$controls[$i]] = @{ Key = $saved; Source = 'Cabinet' }
     }
-    if (-not $ask) { return @{ Keys = $keys; Changed = $false } }
+    if (-not $ask) { return @{ Keys = $keys; Changed = $false; Confirmed = $false } }
     Write-TpmText -Text 'Your cabinet keys' -Color Cyan
     Write-TpmText -Text 'These keys are shared by your games. Press Enter to keep the key shown.'
     $used.Clear()
     for ($i = 0; $i -lt $controls.Count; $i++) {
         while ($true) {
-            $answer = Read-HostSafe -Prompt ('  {0} [{1}]' -f $labels[$i], $defaults[$i]) -Default $defaults[$i]
+            $answer = Read-HostSafe -Prompt ('  {0} [{1}]' -f $list[$i].Label, $defaults[$i]) -Default $defaults[$i]
             $key = ConvertTo-TpmRawKeyboardKey $answer
             if (-not $key) { Write-TpmText -Text 'TeknoParrot Manager does not know that key. Type a key name such as F12 or 5.' -Color Yellow; continue }
             if ($used.ContainsKey($key)) { Write-TpmText -Text 'That key is already used above. Choose a different key.' -Color Yellow; continue }
             $used[$key] = $true
+            $savedKey = ConvertTo-TpmRawKeyboardKey (Get-TpmCabinetKey -State $Cabinet -Control $controls[$i])
+            if (-not $savedKey -or $savedKey -cne $key) { $unchanged = $false }
             $keys[$controls[$i]] = @{ Key = $answer; Source = 'Cabinet' }
             break
         }
     }
-    return @{ Keys = $keys; Changed = $true }
+    return @{ Keys = $keys; Changed = (-not $unchanged); Confirmed = $unchanged }
 }
 
 # The key for every cabinet control TPM has saved, as the game planner wants it (mapping|None -> key name).
@@ -48546,7 +48568,14 @@ function Show-TpmLearnedGamePreview {
     $cabinet = Read-TpmCabinetState -StateRoot $stateRoot
     if ($cabinet.FileStatus -eq 'Unreadable') { Write-TpmWarning -Text 'TeknoParrot Manager could not read your cabinet settings. Nothing changed.' -Code 'CONTROLS' -ReasonCode 'CABINET_UNREADABLE'; return }
     $shared = Read-TpmSharedCabinetKeys -Cabinet $cabinet -Change:($choice -eq '4')
-    if ($shared.Changed) {
+    if ($shared.Confirmed) {
+        # Every answer matches the saved key: nothing to ask or save except that the player has now seen them.
+        try {
+            if (-not $cabinet.SharedKeysConfirmed) { $cabinet.SharedKeysConfirmed = $true; Save-TpmCabinetState -State $cabinet -StateRoot $stateRoot }
+        } catch { Write-TpmWarning -Text 'TeknoParrot Manager could not save your cabinet keys. No game settings changed.' -Code 'CONTROLS' -ReasonCode 'CABINET_SAVE_FAILED'; return }
+        Write-TpmText -Text 'Your cabinet keys are confirmed. They will not be asked again.' -Color Green
+    }
+    elseif ($shared.Changed) {
         if ((Read-TpmYesNo -Prompt '  Save your cabinet keys in TeknoParrot Manager? (Y/N)' -Default 'N') -ne 'Y') { Write-TpmText -Text 'Your keys were not saved. No game was changed.' -Color DarkGray; return }
         try {
             Set-TpmCabinetKeys -State $cabinet -Keys $shared.Keys
@@ -48554,7 +48583,7 @@ function Show-TpmLearnedGamePreview {
             Save-TpmCabinetState -State $cabinet -StateRoot $stateRoot
         } catch { Write-TpmWarning -Text 'TeknoParrot Manager could not save your cabinet keys. No game settings changed.' -Code 'CONTROLS' -ReasonCode 'CABINET_SAVE_FAILED'; return }
     }
-    if ($choice -eq '4') { Write-TpmText -Text 'Cabinet keys saved. No game settings changed.' -Color Green; return }
+    if ($choice -eq '4') { if (-not $shared.Confirmed) { Write-TpmText -Text 'Cabinet keys saved. No game settings changed.' -Color Green }; return }
     $keys = Get-TpmLearnedKeyMap -Cabinet $cabinet
     $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Controller layout game list' -EnumerationErrorAction SilentlyContinue -EligibleOnly | Sort-Object BaseName)
     if ($files.Count -eq 0) { Write-TpmWarning -Text 'No registered games were found.' -Code 'CONTROLS' -ReasonCode 'NO_GAMES'; return }
