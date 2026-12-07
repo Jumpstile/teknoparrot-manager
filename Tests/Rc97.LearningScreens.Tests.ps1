@@ -315,3 +315,52 @@ Describe 'Learned arcade controls screen and trackball (#508)' {
         @(Get-TpmGameTrackballPaths -UserProfilesDir $script:Root) | Should -Be @($script:otherPath)
     }
 }
+
+Describe 'Every learning screen says the right next step (#517, #633)' {
+    BeforeEach {
+        $script:Root = Join-Path $TestDrive ('r-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
+        [void][IO.Directory]::CreateDirectory($script:Root)
+        $script:said = New-Object System.Collections.Generic.List[string]
+        Mock Write-TpmText { [void]$script:said.Add([string]$Text) }
+        Mock Write-Host {}
+        Mock Write-Log {}
+        Mock Test-TpmKeyPressAvailable { $true }
+        Mock Get-TpmKeysPressedOnTheirOwn { @() }
+        Mock Get-TpmLedBlinkyKeyMap { [pscustomobject]@{ Found = $false; Controls = @() } }
+        Mock Get-TpmControlConfigFiles { @() }
+        Mock Get-TpmControllerEvidence { $null }
+        Mock Get-TpmControllerSalt { '' }
+        Mock Read-TpmChoice { if ($Prompt -match 'players') { '1' } elseif ($Prompt -match 'action buttons') { '1' } else { $Default } }
+        Mock Read-TpmYesNo { if ($Prompt -match 'standard keys') { 'N' } else { 'Y' } }
+        $script:n = 0
+        Mock Read-TpmLearnKey { $script:n++; 'F' + (($script:n % 24) + 1) }
+    }
+
+    It 'prints the next step the caller gave instead of the Controls 2 sentence, and the old sentence when none was given' {
+        # Mutation: always print the old sentence -> AutoSync tells the player to go back to Controls 2 although the preview follows.
+        $next = 'Next: press K to keep this layout. TeknoParrot Manager then shows which games can use your keys. No game changes until you say yes.'
+        Invoke-TpmButtonLearning -StateRoot $script:Root -NextStep $next
+        $text = $script:said -join "`n"
+        $text | Should -Match 'Saved\. TeknoParrot Manager will not ask you to press these again\.'
+        $text | Should -Match ([regex]::Escape($next))
+        $text | Should -Not -Match 'choose Controls 2'
+        $script:said.Clear()
+        $script:n = 0
+        Invoke-TpmButtonLearning -StateRoot (Join-Path $script:Root 'second')
+        ($script:said -join "`n") | Should -Match 'No game uses these keys yet\. To use them: choose Controls 2, pick My learned arcade controls, then choose Controls 1\.'
+    }
+
+    It 'the learned screen hands its next step to the learning, and Controls 1 and AutoSync give the preview wording' {
+        $answers = New-Object System.Collections.Generic.Queue[string]
+        foreach ($a in @('L', 'B')) { $answers.Enqueue($a) }
+        Mock Read-TpmChoice { $answers.Dequeue() }
+        Mock Invoke-TpmButtonLearning {}
+        Mock Invoke-TpmTrackballLearning {}
+        [void](Invoke-TpmLearnedArcadeScreen -StateDir $script:Root -Baseline (New-TpmBaseline -Preset 'LearnedArcade') -NextStep 'Next: test words')
+        Should -Invoke Invoke-TpmButtonLearning -Times 1 -Exactly -ParameterFilter { $NextStep -ceq 'Next: test words' }
+        Save-TpmBaseline -StateDir $script:Root -Baseline (New-TpmBaseline -Preset 'LearnedArcade')
+        Mock Invoke-TpmLearnedArcadeScreen { $false }
+        Invoke-TpmBaselineScreen -UserProfilesDir (Join-Path $script:Root 'UserProfiles') -GameProfilesDir (Join-Path $script:Root 'GameProfiles') -StateDir $script:Root
+        Should -Invoke Invoke-TpmLearnedArcadeScreen -Times 1 -Exactly -ParameterFilter { $NextStep -ceq 'Next: press K to keep this layout. TeknoParrot Manager then shows which games can use your keys. No game changes until you say yes.' -and $UserProfilesDir -like '*UserProfiles' }
+    }
+}

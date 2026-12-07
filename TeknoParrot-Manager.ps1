@@ -48307,7 +48307,7 @@ function Get-TpmBaselineDetectedLine {
 }
 
 function Invoke-TpmLearnedArcadeScreen {
-    param([Parameter(Mandatory)][string]$StateDir, [Parameter(Mandatory)]$Baseline, [string]$UserProfilesDir = '')
+    param([Parameter(Mandatory)][string]$StateDir, [Parameter(Mandatory)]$Baseline, [string]$UserProfilesDir = '', [string]$NextStep = '')
     $stateRoot = Join-Path $StateDir 'Controls'
     while ($true) {
         $cabinet = Read-TpmCabinetState -StateRoot $stateRoot
@@ -48322,7 +48322,7 @@ function Invoke-TpmLearnedArcadeScreen {
         $choice = Read-TpmChoice -Prompt '  L = learn all controls, C = change one control, K = keep this layout, B = back' -Choices @('L', 'C', 'K', 'B') -Default 'K'
         if ($choice -in @('K', 'B')) { return ($choice -eq 'K') }
         if ($choice -eq 'L') {
-            Invoke-TpmButtonLearning -StateRoot $stateRoot
+            Invoke-TpmButtonLearning -StateRoot $stateRoot -NextStep $NextStep
             Invoke-TpmTrackballLearning -StateRoot $stateRoot -UserProfilesDir $UserProfilesDir
             continue
         }
@@ -48352,7 +48352,7 @@ function Invoke-TpmLearnedArcadeScreen {
 # Asks once for the layout, shows it, and lets the user change single buttons. Saves it and returns it, or $null when the
 # user goes back. A connected Xbox-style controller only pre-selects the Xbox choice; the answer is always the user's.
 function Invoke-TpmBaselineChooseScreen {
-    param([Parameter(Mandatory)][string]$StateDir, $Current = $null, [string]$UserProfilesDir = '')
+    param([Parameter(Mandatory)][string]$StateDir, $Current = $null, [string]$UserProfilesDir = '', [string]$NextStep = '')
     Write-Host ''
     Write-TpmText -Text 'Choose your controller layout' -Color Cyan
     Write-TpmText -Text 'You choose this once. TeknoParrot Manager uses it for every game you set up, and you can change it at any time. Nothing in your games changes now.' -Color DarkCyan
@@ -48383,7 +48383,7 @@ function Invoke-TpmBaselineChooseScreen {
         $baseline = New-TpmBaseline -Preset $keys[[int]$pick - 1]
         if ($null -ne $Current -and [string]$Current.Preset -eq $baseline.Preset) { $baseline = $Current }
         if ($baseline.Preset -eq 'LearnedArcade') {
-            if (Invoke-TpmLearnedArcadeScreen -StateDir $StateDir -Baseline $baseline -UserProfilesDir $UserProfilesDir) { break chooseLayout }
+            if (Invoke-TpmLearnedArcadeScreen -StateDir $StateDir -Baseline $baseline -UserProfilesDir $UserProfilesDir -NextStep $NextStep) { break chooseLayout }
             continue chooseLayout
         }
         while ($true) {
@@ -48655,12 +48655,14 @@ function Invoke-TpmBaselineScreen {
     Write-Host ''
     Write-TpmText -Text 'Set up games with my controller layout' -Color Cyan
     $baseline = Read-TpmBaseline -StateDir $StateDir
+    # The game preview follows at once from here, so learning does not send the player back to the Controls menu.
+    $nextStep = 'Next: press K to keep this layout. TeknoParrot Manager then shows which games can use your keys. No game changes until you say yes.'
     if ($null -ne $baseline -and $baseline.Preset -eq 'LearnedArcade') {
-        if (-not (Invoke-TpmLearnedArcadeScreen -StateDir $StateDir -Baseline $baseline -UserProfilesDir $UserProfilesDir)) { return }
+        if (-not (Invoke-TpmLearnedArcadeScreen -StateDir $StateDir -Baseline $baseline -UserProfilesDir $UserProfilesDir -NextStep $nextStep)) { return }
     }
     if ($null -eq $baseline) {
         Write-TpmText -Text 'You have not chosen a controller layout yet.' -Color DarkCyan
-        $baseline = Invoke-TpmBaselineChooseScreen -StateDir $StateDir -UserProfilesDir $UserProfilesDir
+        $baseline = Invoke-TpmBaselineChooseScreen -StateDir $StateDir -UserProfilesDir $UserProfilesDir -NextStep $nextStep
         if ($null -eq $baseline) { return }
     }
     if ($baseline.Preset -eq 'LearnedArcade') {
@@ -50605,7 +50607,7 @@ function Get-TpmControllerSetNotice {
 
 # The screen that learns the arcade buttons. Nothing is saved until the player says Y at the end.
 function Invoke-TpmButtonLearning {
-    param([string]$StateRoot = '', [string[]]$ConfigPath = @())
+    param([string]$StateRoot = '', [string[]]$ConfigPath = @(), [string]$NextStep = '')
     Write-Host ''
     Write-TpmText -Text 'Learn my arcade buttons' -Color Cyan
     Write-TpmText -Text 'TeknoParrot Manager asks you to press each control on your cabinet and remembers the key it sends. No game file is changed.' -Color DarkCyan
@@ -50781,7 +50783,7 @@ function Invoke-TpmButtonLearning {
         Save-TpmCabinetState -State $cabinet -StateRoot $StateRoot
         Write-Log ('Controls: learned {0} of {1} arcade controls ({2} players, {3} buttons each).' -f $keys.Count, $controls.Count, $players, $buttons)
         Write-TpmText -Text 'Saved. TeknoParrot Manager will not ask you to press these again.' -Color Green
-        Write-TpmText -Text 'No game uses these keys yet. To use them: choose Controls 2, pick My learned arcade controls, then choose Controls 1.' -Color DarkCyan
+        Write-TpmText -Text $(if ($NextStep) { $NextStep } else { 'No game uses these keys yet. To use them: choose Controls 2, pick My learned arcade controls, then choose Controls 1.' }) -Color DarkCyan
     } catch {
         Write-Log ('Controls: the learned keys could not be saved: {0}' -f $_.Exception.Message)
         Write-TpmText -Text 'The keys could not be saved, so TeknoParrot Manager will ask again next time.' -Color Yellow
@@ -67224,7 +67226,7 @@ $mode = $null
         } else {
             $baselineStateDir = [string]$script:TpmOwnedLayout.State
             if ($controlsChoice -eq '1') { [void](Invoke-TpmBaselineScreen -UserProfilesDir $userProfilesDir -GameProfilesDir $gameProfilesDir -StateDir $baselineStateDir) }
-            elseif ($controlsChoice -eq '2') { [void](Invoke-TpmBaselineChooseScreen -StateDir $baselineStateDir -Current (Read-TpmBaseline -StateDir $baselineStateDir) -UserProfilesDir $userProfilesDir) }
+            elseif ($controlsChoice -eq '2') { [void](Invoke-TpmBaselineChooseScreen -StateDir $baselineStateDir -Current (Read-TpmBaseline -StateDir $baselineStateDir) -UserProfilesDir $userProfilesDir -NextStep 'Next: press K to keep this layout. Then choose 1 in the Controls menu to use your keys in your games.') }
             elseif ($controlsChoice -eq '5') { Invoke-TpmChangeControlScreen -UserProfilesDir $userProfilesDir -BaselineStateDir $baselineStateDir }
             else { Invoke-TpmControlAuditScreen -UserProfilesDir $userProfilesDir -GameProfilesDir $gameProfilesDir }
         }
