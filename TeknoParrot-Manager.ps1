@@ -4874,7 +4874,7 @@ function Copy-TpmSupportControlState {
 # One row per game the controls check read: what it decided, how many control entries are set, and the Input API.
 # CountRule says which rule made the numbers, so a reader never mixes "entries with a key" and "controls that mean something" (#631).
 function Get-TpmSupportControlsEvidence {
-    param($AuditRows = @(), $ControlDetails = @{}, [bool]$AuditRan = $false)
+    param($AuditRows = @(), $ControlDetails = @{}, [bool]$AuditRan = $false, $LastApply = @{})
     $games = New-Object System.Collections.Generic.List[object]
     foreach ($row in @($AuditRows | Sort-Object { [string]$_.Code })) {
         $detail = $ControlDetails[[string]$row.Code]
@@ -4883,7 +4883,7 @@ function Get-TpmSupportControlsEvidence {
             WhyText = (Get-TpmControlCoverageWhyText -Why ([string]$row.Why))
             Set = $(if ($detail) { $detail.Set } else { $null }); Total = $(if ($detail) { $detail.Total } else { $null })
             Missing = @($row.Missing); OptionalMissing = @($row.OptionalMissing)
-            InputApi = $(if ($detail) { $detail.InputApi } else { '' }); LastApply = $null
+            InputApi = $(if ($detail) { $detail.InputApi } else { '' }); LastApply = $LastApply[[string]$row.Code]
         })
     }
     return [ordered]@{
@@ -5718,7 +5718,16 @@ function New-TpmSupportPackage {
         $result.RegistrationLedger = $ledgerProjection.Ledger
         if ([string]$ledgerRead.Status -notin @('Ok','Missing')) { [void]$partialReasons.Add(('Registration ledger could not be collected: {0} ({1}).' -f $ledgerRead.Status, $ledgerRead.Message)) }
         Copy-TpmSupportControlState -ScriptRoot $ScriptRoot -StageDirectory $stage -Records $records -PartialReasons $partialReasons
-        $controlsDoc = Get-TpmSupportControlsEvidence -AuditRows @($auditRows.Values) -ControlDetails $controlDetails -AuditRan $auditRan
+        $changeDoc = Invoke-TpmSupportProbe { Get-TpmSupportChangeRecords -StateDirectory (Join-Path $ScriptRoot 'State') }
+        $lastApply = @{}
+        if ($changeDoc -is [System.Collections.IDictionary] -and $changeDoc.Contains('Records')) {
+            foreach ($changeRecord in @($changeDoc['Records'])) {
+                if ([string]$changeRecord.Step -eq 'ControlsApply' -and [string]$changeRecord.Code -and -not $lastApply.ContainsKey([string]$changeRecord.Code)) {
+                    $lastApply[[string]$changeRecord.Code] = [ordered]@{ Time = $changeRecord.Time; Result = $changeRecord.Result; Reason = $changeRecord.Reason; TeknoParrotUiRunning = $changeRecord.TeknoParrotUiRunning }
+                }
+            }
+        }
+        $controlsDoc = Get-TpmSupportControlsEvidence -AuditRows @($auditRows.Values) -ControlDetails $controlDetails -AuditRan $auditRan -LastApply $lastApply
         $controlsDoc['KeyboardTables'] = @($mustEvidence.Values | Sort-Object Code | ForEach-Object { [ordered]@{ Code = $_.Code; Rows = @(Get-TpmSupportKeyboardRows -Entries $_.Entries) } })
         $keyNumberRows = @($keyPairs.Keys | ForEach-Object { $pairParts = $_ -split '\|', 2; [pscustomobject]@{ BindNameDi = $pairParts[0]; Button = $pairParts[1]; Count = $keyPairs[$_] } } | Sort-Object @{ Expression = 'Count'; Descending = $true }, BindNameDi, Button)
         $controlsDoc['KeyboardKeyNumbers'] = [ordered]@{ Rows = @($keyNumberRows | Select-Object -First 512); TotalDistinctPairs = $keyNumberRows.Count; Capped = ($keyNumberRows.Count -gt 512) }
@@ -5737,6 +5746,7 @@ function New-TpmSupportPackage {
             @{ Name = 'folder-compare.json'; Object = $folderCompareDoc },
             @{ Name = 'library-discovery.json'; Object = $libraryDoc },
             @{ Name = 'controls-evidence.json'; Object = $controlsDoc },
+            @{ Name = 'change-records.json'; Object = $changeDoc },
             @{ Name = 'userprofiles-health.json'; Object = $profileHealth },
             @{ Name = 'registration-ledger.json'; Object = $ledgerProjection.Ledger },
             @{ Name = 'fatal-record.json'; Object = $ledgerProjection.Fatal },
@@ -40801,6 +40811,69 @@ function Get-TpmSupportLedgerProjection {
         Ledger = [ordered]@{ SchemaVersion = 1; Status = [string]$Read.Status; Message = (Redact-TpmSupportText -Text ([string]$Read.Message)).Text; Bytes = $Read.Bytes; Sha256 = [string]$Read.Sha256; Sequence = $sequence; Operations = $operations.ToArray() }
         Fatal = [ordered]@{ SchemaVersion = 1; Status = [string]$Read.Status; Fatals = $fatals.ToArray() }
         Transactions = [ordered]@{ SchemaVersion = 1; Status = [string]$Read.Status; Operations = $transactions.ToArray() }
+    }
+}
+
+# Before and after facts of one file for a change record: whether it exists, its size and time, and its SHA-256 when it is 2 MB or less.
+function Get-TpmChangeFileState {
+    param([Parameter(Mandatory)][string]$Path)
+    try {
+        if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return [ordered]@{ Exists = $false } }
+        $item = Get-Item -LiteralPath $Path -Force
+        return [ordered]@{
+            Exists = $true; Size = $item.Length; LastWriteUtc = $item.LastWriteTimeUtc.ToString('o')
+            Sha256 = $(if ($item.Length -le 2097152) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash } else { 'not computed: over 2 MB' })
+        }
+    } catch { return [ordered]@{ Exists = 'unknown' } }
+}
+
+# One line in State\TPM-ChangeRecords.jsonl for a step that changed, or refused to change, a game or profile file (#639 part 9).
+# It is evidence, not part of the change: a failure to record is one log line and the real step goes on. At 1 MB the file becomes
+# TPM-ChangeRecords.previous.jsonl and one older copy is kept.
+function Add-TpmChangeRecord {
+    param(
+        [Parameter(Mandatory)][string]$Step, [string]$Code = '', $Files = @(),
+        [Parameter(Mandatory)][ValidateSet('Changed', 'Unchanged', 'Refused', 'Failed', 'RolledBack')][string]$Result,
+        [string]$Reason = '', $TeknoParrotUiRunning = $null, [string]$Choice = '', [string]$StateDirectory = ''
+    )
+    try {
+        $directory = if ($StateDirectory) { $StateDirectory } elseif ($script:TpmOwnedLayout -and -not [string]::IsNullOrWhiteSpace([string]$script:TpmOwnedLayout.State)) { [string]$script:TpmOwnedLayout.State } else { '' }
+        if (-not $directory) { return }
+        [void][System.IO.Directory]::CreateDirectory($directory)
+        $path = Join-Path $directory 'TPM-ChangeRecords.jsonl'
+        if ((Test-Path -LiteralPath $path -PathType Leaf) -and (Get-Item -LiteralPath $path).Length -ge 1MB) { Move-Item -LiteralPath $path -Destination (Join-Path $directory 'TPM-ChangeRecords.previous.jsonl') -Force }
+        $record = [ordered]@{ Time = [datetime]::UtcNow.ToString('o'); RunId = (Get-TpmSessionRunId); Step = $Step; Code = $Code; Result = $Result; Reason = $Reason; TeknoParrotUiRunning = $TeknoParrotUiRunning; Choice = $Choice; Files = @($Files) }
+        [System.IO.File]::AppendAllText($path, (($record | ConvertTo-Json -Depth 6 -Compress) + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+    } catch {
+        try { Write-Log ('Change record could not be written: ' + $_.Exception.Message) } catch { }
+    }
+}
+
+# The newest change records from both files, newest first, for the support package. At most 200 records and 256 KB; when the records
+# do not fit, the oldest are left out and Truncated says so. Text is redacted when the file is written.
+function Get-TpmSupportChangeRecords {
+    param([Parameter(Mandatory)][string]$StateDirectory, [int]$Maximum = 200, [int]$MaximumBytes = 262144)
+    $records = New-Object System.Collections.Generic.List[object]
+    $unreadable = 0
+    foreach ($name in @('TPM-ChangeRecords.previous.jsonl', 'TPM-ChangeRecords.jsonl')) {
+        $path = Join-Path $StateDirectory $name
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+        foreach ($line in [System.IO.File]::ReadLines($path)) {
+            if ([string]::IsNullOrWhiteSpace($line)) { continue }
+            try { [void]$records.Add(($line | ConvertFrom-Json)) } catch { $unreadable++ }
+        }
+    }
+    $newest = @($records.ToArray())
+    [array]::Reverse($newest)
+    $kept = @($newest | Select-Object -First $Maximum)
+    $truncated = ($newest.Count -gt $kept.Count)
+    while ($kept.Count -gt 1 -and (ConvertTo-Json -InputObject $kept -Depth 10).Length -gt $MaximumBytes) {
+        $kept = @($kept | Select-Object -First ([Math]::Max(1, [Math]::Min($kept.Count - 1, [int][Math]::Floor($kept.Count * 0.9)))))
+        $truncated = $true
+    }
+    return [ordered]@{
+        SchemaVersion = 1; Count = $kept.Count; Truncated = $truncated; UnreadableLines = $unreadable; Records = $kept
+        Note = $(if ($newest.Count -eq 0) { 'No step has recorded a change or a refusal yet.' } else { '' })
     }
 }
 
