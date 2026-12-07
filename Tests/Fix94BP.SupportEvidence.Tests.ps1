@@ -101,7 +101,7 @@ Describe 'Support package system facts (R94BP item 1)' {
         Write-SupportText (Join-Path $f.Tp 'Downloaded.exe') 'MZ not a real program'
         Set-Content -LiteralPath (Join-Path $f.Tp 'Downloaded.exe') -Stream 'Zone.Identifier' -Value "[ZoneTransfer]`r`nZoneId=3"
         Write-SupportText (Join-Path $f.Tp 'Clean.dll') 'plain'
-        $r = New-TpmSupportPackage -ScriptRoot $f.Script -TeknoParrotRoot $f.Tp -ApprovedGamesRoot $f.Games -OutputRoot $f.Output
+        $r = New-TpmSupportPackage -ScriptRoot $f.Script -TeknoParrotRoot $f.Tp -ApprovedGamesRoot $f.Games -OutputRoot $f.Output -ComputerName 'TESTPC01' -UserName 'TesterAnna'
         $r.Succeeded | Should -BeTrue
         $facts = (Get-SupportZipText $r.PackagePath 'metadata/system-facts.json') | ConvertFrom-Json
         $facts.Windows.Is64BitOperatingSystem | Should -Be ([Environment]::Is64BitOperatingSystem)
@@ -454,7 +454,7 @@ Describe 'Support package games outside the Games folder (R94BP item 5)' {
         [void](Add-SupportGame $f 'INSIDE')
         $outside = Join-Path $f.Root 'Elsewhere\OUT1'
         Write-SupportText (Join-Path $outside 'BepInEx\LogOutput.log') 'OUTSIDE FOLDER SECRET LOG'
-        Write-SupportText (Join-Path $f.Profiles 'OUT1.xml') ('<GameProfile><GamePath>' + (Join-Path $outside 'game.exe') + '</GamePath><JoystickButtons><JoystickButtons><ButtonName>Fire</ButtonName><InputMapping>Button1</InputMapping></JoystickButtons><JoystickButtons><ButtonName>Start</ButtonName><InputMapping></InputMapping></JoystickButtons></JoystickButtons></GameProfile>')
+        Write-SupportText (Join-Path $f.Profiles 'OUT1.xml') ('<GameProfile><GamePath>' + (Join-Path $outside 'game.exe') + '</GamePath><JoystickButtons><JoystickButtons><ButtonName>Fire</ButtonName><InputMapping>Button1</InputMapping><XInputButton><Button>A</Button></XInputButton></JoystickButtons><JoystickButtons><ButtonName>Start</ButtonName><InputMapping>Button2</InputMapping></JoystickButtons></JoystickButtons></GameProfile>')
         Write-SupportText (Join-Path $f.Profiles 'OUT2.xml') '<GameProfile><GamePath>C:\Users\Bob\Games\Gone\game.exe</GamePath></GameProfile>'
         $r = New-TpmSupportPackage -ScriptRoot $f.Script -TeknoParrotRoot $f.Tp -UserProfilesDir $f.Profiles -ApprovedGamesRoot $f.Games -OutputRoot $f.Output
         $r.Succeeded | Should -BeTrue

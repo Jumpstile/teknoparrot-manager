@@ -3199,7 +3199,7 @@ function ConvertTo-TpmSupportRedactedObject {
         foreach ($item in $Object) { [void]$items.Add((ConvertTo-TpmSupportRedactedObject -Object $item -Depth ($Depth - 1))) }
         return ,$items.ToArray()
     }
-    if ($Object -is [pscustomobject]) {
+    if ($Object -is [System.Management.Automation.PSCustomObject]) {
         $copy = [ordered]@{}
         foreach ($property in $Object.PSObject.Properties) { $copy[$property.Name] = ConvertTo-TpmSupportRedactedObject -Object $property.Value -Depth ($Depth - 1) }
         return $copy
@@ -4822,6 +4822,172 @@ function Get-TpmSupportControlsEvidence {
     }
 }
 
+# Every control entry of a profile as plain values (#639 parts 2 and 3). A control with no RawInput, DirectInput or XInput child is an empty slot.
+function Get-TpmSupportControlEntries {
+    param($Document)
+    $entries = New-Object System.Collections.Generic.List[object]
+    if ($null -eq $Document) { return $entries.ToArray() }
+    $text = { param($node, [string]$path) $found = $node.SelectSingleNode($path); if ($found) { ([string]$found.InnerText).Trim() } else { '' } }
+    foreach ($button in @(Get-ButtonNodes $Document)) {
+        $guid = & $text $button 'DirectInputButton/JoystickGuid'
+        if (-not $guid) { $guid = & $text $button 'JoystickGuid' }
+        [void]$entries.Add([pscustomobject]@{
+            ButtonName = (& $text $button 'ButtonName'); InputMapping = (& $text $button 'InputMapping'); AnalogType = (& $text $button 'AnalogType')
+            BindName = (& $text $button 'BindName'); BindNameDi = (& $text $button 'BindNameDi'); Button = (& $text $button 'DirectInputButton/Button')
+            JoystickGuid = $guid; RawInput = ($null -ne $button.SelectSingleNode('RawInputButton')); XInput = ($null -ne $button.SelectSingleNode('XInputButton'))
+            Bound = [bool](Test-ButtonIsBound $button)
+        })
+    }
+    return $entries.ToArray()
+}
+
+# Keyboard keys a profile uses: the control, the key name, the DirectInput button number, and Conflict when one player has the same key on two controls (#632).
+function Get-TpmSupportKeyboardRows {
+    param($Entries)
+    $rows = New-Object System.Collections.Generic.List[object]
+    foreach ($entry in @($Entries)) {
+        if ($entry.JoystickGuid -ine '6f1d2b61-d5a0-11cf-bfc7-444553540000' -and $entry.BindName -notlike 'Keyboard*') { continue }
+        $player = ''
+        if ($entry.ButtonName -match '^(?:Player\s*|P)(\d)\b' -or $entry.InputMapping -match '^P(\d)') { $player = $Matches[1] }
+        [void]$rows.Add([pscustomobject]@{ Control = $entry.ButtonName; BindName = $entry.BindName; BindNameDi = $entry.BindNameDi; Button = $entry.Button; Player = $player; Conflict = $false })
+    }
+    foreach ($group in @($rows | Group-Object { '{0}|{1}' -f $_.Player, $(if ($_.BindNameDi) { $_.BindNameDi } else { $_.BindName }) })) {
+        if ($group.Count -gt 1) { foreach ($member in $group.Group) { $member.Conflict = $true } }
+    }
+    return $rows.ToArray()
+}
+
+# True only when another program holds the file open without sharing it. Opens for reading and closes at once; never writes.
+function Test-TpmSupportFileLocked {
+    param([Parameter(Mandatory)][string]$Path)
+    try { $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::None); $stream.Dispose(); return $false }
+    catch [System.IO.IOException] { return (($_.Exception.HResult -band 0xFFFF) -in @(32, 33)) }
+    catch { return $false }
+}
+
+# A readable copy of a profile XML for a person: every text value and attribute through the redactor, the TeknoParrot Online ID and
+# any password-like field emptied. Device paths, device GUIDs and key names stay, because they show which device a key is bound to.
+function Save-TpmSupportRedactedXml {
+    param([Parameter(Mandatory)][System.Xml.XmlDocument]$Document, [Parameter(Mandatory)][string]$Path)
+    $count = 0
+    foreach ($node in @($Document.SelectNodes('//text()'))) {
+        $redacted = Redact-TpmSupportText -Text ([string]$node.Value)
+        if ($redacted.Text -ne [string]$node.Value) { $node.Value = $redacted.Text; $count++ }
+    }
+    foreach ($attribute in @($Document.SelectNodes('//@*'))) {
+        $redacted = Redact-TpmSupportText -Text ([string]$attribute.Value)
+        if ($redacted.Text -ne [string]$attribute.Value) { $attribute.Value = $redacted.Text; $count++ }
+    }
+    foreach ($onlineId in @($Document.SelectNodes('//OnlineID'))) { if ($onlineId.InnerText) { $onlineId.InnerText = '<redacted>'; $count++ } }
+    foreach ($field in @($Document.SelectNodes('//FieldInformation'))) {
+        $category = $field.SelectSingleNode('CategoryName'); $fieldName = $field.SelectSingleNode('FieldName'); $fieldValue = $field.SelectSingleNode('FieldValue')
+        $label = ('{0} {1}' -f $(if ($category) { $category.InnerText } else { '' }), $(if ($fieldName) { $fieldName.InnerText } else { '' }))
+        if ($fieldValue -and $fieldValue.InnerText -and $label -match '(?i)pass(word)?|secret|token|credential|api.?key|connection.?string') { $fieldValue.InnerText = '<redacted>'; $count++ }
+    }
+    $settings = New-Object System.Xml.XmlWriterSettings
+    $settings.Indent = $true
+    $settings.IndentChars = '  '
+    $settings.OmitXmlDeclaration = $true
+    $writer = New-Object System.IO.StringWriter
+    $xmlWriter = [System.Xml.XmlWriter]::Create($writer, $settings)
+    try { $Document.Save($xmlWriter) } finally { $xmlWriter.Dispose() }
+    [System.IO.File]::WriteAllText($Path, $writer.ToString() + "`r`n", (New-Object System.Text.UTF8Encoding($false)))
+    return $count
+}
+
+# Evidence folder for one game that needs attention (#639 parts 2, 3): its saved and TeknoParrot profile files (private values removed,
+# as .xml.txt so a person can open them), every control entry with its key, and facts about both files and the game's files.
+function Write-TpmSupportGameEvidence {
+    param(
+        [Parameter(Mandatory)][string]$Code, [Parameter(Mandatory)]$Game, [string]$UserProfilesDir = '', [string]$GameProfilesDir = '', [string]$ApprovedGamesRoot = '',
+        [Parameter(Mandatory)][string]$StageDirectory, [Parameter(Mandatory)]$Records, [System.Collections.Generic.List[string]]$PartialReasons = $null,
+        $SharedFolderWith = @(), [int64]$MaximumXmlBytes = 262144
+    )
+    $relative = 'metadata\games\' + $Game.FileKey
+    $folder = Join-Path $StageDirectory $relative
+    [void][System.IO.Directory]::CreateDirectory($folder)
+    $fileFacts = [ordered]@{}
+    $docs = @{}
+    foreach ($kind in @(@{ Name = 'userprofile'; Dir = $UserProfilesDir; Label = 'saved profile' }, @{ Name = 'gameprofile'; Dir = $GameProfilesDir; Label = 'TeknoParrot profile' })) {
+        $fact = [ordered]@{ Exists = $false }
+        $path = if ($kind.Dir) { Join-Path $kind.Dir ($Code + '.xml') } else { '' }
+        if ($path -and (Test-Path -LiteralPath $path -PathType Leaf)) {
+            $item = Get-Item -LiteralPath $path -Force
+            $fact = [ordered]@{
+                Exists = $true; Size = $item.Length; LastWriteTimeUtc = $item.LastWriteTimeUtc.ToString('o'); Attributes = $item.Attributes.ToString()
+                LockedByOtherProgram = $(if (Test-TpmNoReparsePath -Path $path) { Test-TpmSupportFileLocked -Path $path } else { 'not checked' })
+                OtherFilesWithThisCode = @(Get-ChildItem -LiteralPath $kind.Dir -Filter ($Code + '*.xml*') -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ine ($Code + '.xml') } | Select-Object -First 50 | ForEach-Object { $_.Name })
+            }
+            $source = '{0}:{1} XML' -f $Game.Source, $kind.Label
+            try {
+                $doc = Read-TpmSupportXmlFile -Path $path -AllowedRoot $kind.Dir -MaximumBytes $MaximumXmlBytes
+                $docs[$kind.Name] = $doc
+                $redactions = Save-TpmSupportRedactedXml -Document $doc.CloneNode($true) -Path (Join-Path $folder ($kind.Name + '.xml.txt'))
+                Add-TpmSupportRecord -Records $Records -Source $source -Status Collected -Destination ($relative + '\' + $kind.Name + '.xml.txt') -Detail 'Profile file with private values removed.' -Redactions $redactions
+            } catch {
+                $tooBig = ($_.Exception.Message -match 'exceeded the safe size limit')
+                Add-TpmSupportRecord -Records $Records -Source $source -Status $(if ($tooBig) { 'IntentionallyExcluded' } else { 'CollectionFailed' }) -Detail $(if ($tooBig) { 'The profile file is over 256 KB.' } else { 'The profile file could not be read safely.' })
+                if ($null -ne $PartialReasons) { [void]$PartialReasons.Add(('The {0} of {1} was left out because {2}.' -f $kind.Label, $Game.Label, $(if ($tooBig) { 'it is over 256 KB' } else { 'it could not be read safely' }))) }
+            }
+        }
+        $fileFacts[$kind.Name] = $fact
+    }
+    $userEntries = @(Get-TpmSupportControlEntries -Document $docs['userprofile'])
+    $shippedEntries = @(Get-TpmSupportControlEntries -Document $docs['gameprofile'])
+    $inputApi = ''
+    foreach ($apiDoc in @($docs['userprofile'], $docs['gameprofile'])) { if (-not $inputApi -and $apiDoc) { $inputApi = [string](Get-ProfileInputApi $apiDoc) } }
+    $describe = {
+        param($entry)
+        if ($null -eq $entry) { return 'not in this file' }
+        'bind "{0}"; DirectInput "{1}" button {2}; device {3}; RawInput {4}; XInput {5}; empty slot {6}' -f $entry.BindName, $entry.BindNameDi, $(if ($entry.Button) { $entry.Button } else { '-' }), $(if ($entry.JoystickGuid) { $entry.JoystickGuid } else { '-' }), $(if ($entry.RawInput) { 'yes' } else { 'no' }), $(if ($entry.XInput) { 'yes' } else { 'no' }), $(if ($entry.Bound) { 'no' } else { 'yes' })
+    }
+    $keyed = [ordered]@{}
+    foreach ($side in @(@{ Name = 'saved'; Entries = $userEntries }, @{ Name = 'shipped'; Entries = $shippedEntries })) {
+        $seen = @{}
+        foreach ($entry in $side.Entries) {
+            $base = '{0} ({1}, {2})' -f $entry.ButtonName, $entry.InputMapping, $(if ($entry.AnalogType) { $entry.AnalogType } else { 'no analog type' })
+            $seen[$base] = 1 + [int]$seen[$base]
+            $key = if ($seen[$base] -gt 1) { '{0} #{1}' -f $base, $seen[$base] } else { $base }
+            if (-not $keyed.Contains($key)) { $keyed[$key] = @{ saved = $null; shipped = $null } }
+            $keyed[$key][$side.Name] = $entry
+        }
+    }
+    $lines = New-Object System.Collections.Generic.List[string]
+    [void]$lines.Add(('Input API: {0}' -f $(if ($inputApi) { $inputApi } else { 'not recorded' })))
+    [void]$lines.Add(('Control entries: {0} in the saved profile, {1} in the TeknoParrot profile.' -f $userEntries.Count, $shippedEntries.Count))
+    foreach ($key in $keyed.Keys) { [void]$lines.Add(('{0} | saved: {1} | shipped: {2}' -f $key, (& $describe $keyed[$key].saved), (& $describe $keyed[$key].shipped))) }
+    [System.IO.File]::WriteAllText((Join-Path $folder 'controls.txt'), ((Redact-TpmSupportText -Text ($lines -join "`r`n")).Text + "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
+    Add-TpmSupportRecord -Records $Records -Source ($Game.Source + ':control entries') -Status Collected -Destination ($relative + '\controls.txt') -Detail 'Every control entry and its key.'
+    $pathFacts = [ordered]@{}
+    foreach ($field in @('GamePath', 'GamePath2')) {
+        $node = if ($docs['userprofile']) { $docs['userprofile'].SelectSingleNode('/GameProfile/' + $field) } else { $null }
+        $raw = if ($node) { ([string]$node.InnerText).Trim() } else { '' }
+        $pathFact = [ordered]@{ Path = (Redact-TpmSupportText -Text $raw).Text; IsSet = ($raw -ne ''); Exists = $null; Is64Bit = $null; InsideGamesFolder = $null }
+        if ($raw) {
+            try {
+                $full = [System.IO.Path]::GetFullPath($raw)
+                $pathFact.Exists = (Test-Path -LiteralPath $full -PathType Leaf)
+                $pathFact.InsideGamesFolder = [bool]($ApprovedGamesRoot -and (Test-PathInside -child $full -parent $ApprovedGamesRoot))
+                if ($pathFact.Exists -and $full -like '*.exe' -and (Test-TpmNoReparsePath -Path $full)) {
+                    $architecture = Get-ExeArchitecture -ExePath $full
+                    $pathFact.Is64Bit = $(if ($architecture) { [string]$architecture } else { 'not recognized' })
+                }
+            } catch { $pathFact.Exists = 'could not be checked' }
+        }
+        $pathFacts[$field] = $pathFact
+    }
+    $profileIs64 = if ($docs['userprofile']) { $docs['userprofile'].SelectSingleNode('/GameProfile/Is64Bit') } else { $null }
+    $evidence = [ordered]@{
+        SchemaVersion = 1; Code = $Code; Files = $fileFacts; GameFiles = $pathFacts
+        ProfileSaysIs64Bit = $(if ($profileIs64) { [string]$profileIs64.InnerText } else { 'not recorded' })
+        SharedFolderWith = @($SharedFolderWith | Where-Object { $_ }); WrongFolderRule = $(if (@($SharedFolderWith | Where-Object { $_ }).Count -gt 0) { 'shared-folder' } else { 'none found' })
+        DatCheck = 'not run: no game list loaded'
+    }
+    Write-TpmSupportMetadataJson -StageDirectory $StageDirectory -Name ('games\' + $Game.FileKey + '\profile-evidence.json') -Object $evidence
+    Add-TpmSupportRecord -Records $Records -Source ($Game.Source + ':file and folder facts') -Status Collected -Destination ($relative + '\profile-evidence.json') -Detail 'Facts about the profile files and the game files.'
+    return [pscustomobject]@{ Code = $Code; Folder = $relative; Entries = $userEntries; Document = $docs['userprofile']; Evidence = $evidence }
+}
+
 function New-TpmSupportPackage {
     param(
         [Parameter(Mandatory)][string]$ScriptRoot,
@@ -4869,6 +5035,8 @@ function New-TpmSupportPackage {
     $auditRows = @{}
     $auditRan = $false
     $controlDetails = @{}
+    $mustEvidence = @{}
+    $keyPairs = @{}
     $stage = $null
     $zipTemp = $null
     $packagePath = $null
@@ -5012,9 +5180,11 @@ function New-TpmSupportPackage {
                     $scanDoc = Read-TpmSupportXmlFile -Path $profileFile.FullName -AllowedRoot $UserProfilesDir
                     $scanPath = $scanDoc.SelectSingleNode('/GameProfile/GamePath')
                     if ($scanPath) { [void]$sharedFolderEntries.Add([pscustomobject]@{ Code = [string]$profileFile.BaseName; GamePath = [string]$scanPath.InnerText }) }
-                    if ($auditRan) {
-                        $scanButtons = @(Get-ButtonNodes $scanDoc)
-                        $controlDetails[[string]$profileFile.BaseName] = [pscustomobject]@{ Total = $scanButtons.Count; Set = @($scanButtons | Where-Object { Test-ButtonIsBound $_ }).Count; InputApi = [string](Get-ProfileInputApi $scanDoc) }
+                    $scanEntries = @(Get-TpmSupportControlEntries -Document $scanDoc)
+                    if ($auditRan) { $controlDetails[[string]$profileFile.BaseName] = [pscustomobject]@{ Total = $scanEntries.Count; Set = @($scanEntries | Where-Object { $_.Bound }).Count; InputApi = [string](Get-ProfileInputApi $scanDoc) } }
+                    foreach ($keyRow in @(Get-TpmSupportKeyboardRows -Entries $scanEntries)) {
+                        $pairKey = '{0}|{1}' -f $keyRow.BindNameDi, $keyRow.Button
+                        $keyPairs[$pairKey] = 1 + [int]$keyPairs[$pairKey]
                     }
                 } catch { }
             }
@@ -5088,7 +5258,7 @@ function New-TpmSupportPackage {
                         $controlsText = 'not available'
                         try {
                             $buttons = @(Get-ButtonNodes $doc)
-                            $bound = @($buttons | Where-Object { $mapNode = $_.SelectSingleNode('InputMapping'); $mapNode -and -not [string]::IsNullOrWhiteSpace($mapNode.InnerText) }).Count
+                            $bound = @($buttons | Where-Object { Test-ButtonIsBound $_ }).Count
                             $controlsText = '{0} of {1} controls have a button set' -f $bound, $buttons.Count
                             if ($ledgerProjection.CodeStates.ContainsKey($profileFile.BaseName)) { $controlsText += '; TPM controls record: ' + $ledgerProjection.CodeStates[$profileFile.BaseName] }
                         } catch { $controlsText = 'not available' }
@@ -5135,6 +5305,26 @@ function New-TpmSupportPackage {
                     })
                 }
             }
+            if ($mustList.Count -gt 0) {
+                $activeProgressLabel = 'Support check of games that need attention'
+                $activeProgressPhase = 'Checking'
+                $activeProgressCurrent = 0
+                $activeProgressTotal = $mustList.Count
+                $activeProgressStarted = Get-Date
+                foreach ($mustItem in $mustList) {
+                    $activeProgressCurrent++
+                    Write-TpmCompactExtractionProgress -Phase $activeProgressPhase -Label $activeProgressLabel -Current $activeProgressCurrent -Total $activeProgressTotal -StartedAt $activeProgressStarted
+                    $mustGame = Get-TpmSupportGameName -Code $mustItem.Code -TpRoot $TeknoParrotRoot
+                    try {
+                        $mustEvidence[$mustItem.Code] = Write-TpmSupportGameEvidence -Code $mustItem.Code -Game $mustGame -UserProfilesDir $UserProfilesDir -GameProfilesDir $gameProfilesDir -ApprovedGamesRoot $ApprovedGamesRoot -StageDirectory $stage -Records $records -PartialReasons $partialReasons -SharedFolderWith $(if ($sharedFolders.ContainsKey($mustItem.Code)) { $sharedFolders[$mustItem.Code] } else { @() })
+                    } catch {
+                        Add-TpmSupportRecord -Records $records -Source $mustGame.Source -Status CollectionFailed -Detail 'The evidence for this game that needs attention could not be written.'
+                        [void]$partialReasons.Add(('The evidence for {0} could not be written.' -f $mustGame.Label))
+                    }
+                }
+                Write-TpmCompactExtractionProgress -Phase $activeProgressPhase -Label $activeProgressLabel -Current $activeProgressCurrent -Total $activeProgressTotal -StartedAt $activeProgressStarted -Complete
+                $activeProgressLabel = $null
+            }
         }
         if ($outsideGames.Count -gt 0) {
             try {
@@ -5149,7 +5339,7 @@ function New-TpmSupportPackage {
         foreach ($dispositionName in @('SNAPSHOT_INCLUDED','UNSAFE','UNREADABLE_OR_MALFORMED','NOT_PRESENT','INTENTIONALLY_OMITTED')) {
             $dispositionCounts[$dispositionName] = @($inventoryRows | Where-Object { $_.Disposition -eq $dispositionName }).Count
         }
-        $mustCollectedCount = @($mustList | Where-Object { $mustCode = $_.Code; @($inventoryRows | Where-Object { $_.Code -eq $mustCode -and $_.Disposition -eq 'SNAPSHOT_INCLUDED' }).Count -gt 0 }).Count
+        $mustCollectedCount = $mustEvidence.Count
         $inventoryDoc = [ordered]@{
             SchemaVersion = 1; RunId = $runId; Applicable = ($inventoryNote -eq ''); Note = $inventoryNote
             EnumerationComplete = ($inventoryNote -eq '' -and -not $enumerationFailure); EnumerationFailure = $enumerationFailure
@@ -5211,11 +5401,14 @@ function New-TpmSupportPackage {
         if ([string]$ledgerRead.Status -notin @('Ok','Missing')) { [void]$partialReasons.Add(('Registration ledger could not be collected: {0} ({1}).' -f $ledgerRead.Status, $ledgerRead.Message)) }
         Copy-TpmSupportControlState -ScriptRoot $ScriptRoot -StageDirectory $stage -Records $records -PartialReasons $partialReasons
         $controlsDoc = Get-TpmSupportControlsEvidence -AuditRows @($auditRows.Values) -ControlDetails $controlDetails -AuditRan $auditRan
+        $controlsDoc['KeyboardTables'] = @($mustEvidence.Values | Sort-Object Code | ForEach-Object { [ordered]@{ Code = $_.Code; Rows = @(Get-TpmSupportKeyboardRows -Entries $_.Entries) } })
+        $keyNumberRows = @($keyPairs.Keys | ForEach-Object { $pairParts = $_ -split '\|', 2; [pscustomobject]@{ BindNameDi = $pairParts[0]; Button = $pairParts[1]; Count = $keyPairs[$_] } } | Sort-Object @{ Expression = 'Count'; Descending = $true }, BindNameDi, Button)
+        $controlsDoc['KeyboardKeyNumbers'] = [ordered]@{ Rows = @($keyNumberRows | Select-Object -First 512); TotalDistinctPairs = $keyNumberRows.Count; Capped = ($keyNumberRows.Count -gt 512) }
         $mustDoc = [ordered]@{
             SchemaVersion = 1
             ControlsAudit = $(if ($auditRan) { 'run' } else { 'not run: no TeknoParrot GameProfiles folder' })
             Count = $mustList.Count
-            Games = @($mustList | ForEach-Object { [ordered]@{ Code = $_.Code; Title = (Get-TpmSupportGameName -Code $_.Code -TpRoot $TeknoParrotRoot).Title; Reasons = @($_.Reasons) } })
+            Games = @($mustList | ForEach-Object { [ordered]@{ Code = $_.Code; Title = (Get-TpmSupportGameName -Code $_.Code -TpRoot $TeknoParrotRoot).Title; Reasons = @($_.Reasons); EvidenceFolder = $(if ($mustEvidence.ContainsKey($_.Code)) { $mustEvidence[$_.Code].Folder } else { '' }) } })
         }
         foreach ($metadataItem in @(
             @{ Name = 'runtime-identity.json'; Object = (Get-TpmSupportIdentityProjection -Identity $runtimeIdentity) },
