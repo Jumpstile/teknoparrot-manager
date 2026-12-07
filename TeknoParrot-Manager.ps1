@@ -49395,7 +49395,7 @@ function Read-TpmButtonArrangement {
     $answers = Get-TpmCabinetArrangement -State $Cabinet
     $saved = $false
     foreach ($item in @($pending.Values)) {
-        $prefix = [regex]::Escape(($item.Mapping -replace '[A-Z]\|None$', ''))
+        $prefix = [regex]::Escape($item.Mapping.Substring(0, $item.Mapping.Length - '|None'.Length - 1))
         $taken = @($answers.Keys | Where-Object { $_ -cmatch ('^' + $prefix + '[A-Z]\|None$') } | ForEach-Object { $answers[$_] })
         $free = @($learned | Where-Object { "P1Button$_" -cnotin $taken })
         if ($free.Count -eq 0) { continue }
