@@ -197,11 +197,11 @@ Describe 'DirectInput keyboard writer' {
 
     It 'says plainly when a key has no known DirectInput number, writes nothing for that control and still writes the rest' {
         $path = New-DiGame -Dir $script:Dir -GameDir $script:Game -Name 'Toshinden2' -Controls @(@('Start', 'P1ButtonStart', 'empty'), @('Service', 'Service1', 'empty'))
-        $result = Invoke-DiApply -Path $path -Keys @{ 'P1ButtonStart|None' = '1'; 'Service1|None' = 'F1' } -Save
+        $result = Invoke-DiApply -Path $path -Keys @{ 'P1ButtonStart|None' = '1'; 'Service1|None' = 'F12' } -Save
         $result.Status | Should -Be 'Changed'
         $service = @($result.Slots | Where-Object Label -eq 'Service')[0]
         $service.Outcome | Should -Be 'Unknown'
-        $service.Reason | Should -Match "F1 could not be added to Service: TeknoParrot Manager does not know this key's number in DirectInput games yet\."
+        $service.Reason | Should -Match "F12 could not be added to Service: TeknoParrot Manager does not know this key's number in DirectInput games yet\."
         Get-DiSlot $path 'Service1' | Should -BeExactly 'ButtonName=Service|InputMapping=Service1|AnalogType=None'
         Get-DiSlot $path 'P1ButtonStart' | Should -Match 'DI\.Button=49'
     }

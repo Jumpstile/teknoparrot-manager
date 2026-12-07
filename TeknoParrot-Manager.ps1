@@ -47583,7 +47583,8 @@ function Get-TpmDirectInputKeyboardGuid { return '6f1d2b61-d5a0-11cf-bfc7-444553
 
 # DirectInput keyboard keys as TeknoParrotUI saves them, by RawInput key name: Button is the number saved, Name is the text after "Keyboard Button ".
 # Button = scan code + 47 for the gap-free low range (Escape, digits, letters, Tab, Enter, Ctrl, Shift, Alt, Space); the arrows do not follow it, so they are listed.
-# Checked against 330 TeknoParrotUI profiles (the 25 keys seen there) and TeknoParrot's own key list (Escape, L, P). No function keys: their numbers are not confirmed.
+# Checked against 330 TeknoParrotUI profiles (the 25 keys seen there) and TeknoParrot's own key list (Escape, L, P, F1 to F10; the list has no gap from Escape to F10).
+# F11 and F12 are left out: they come after a gap in that list, so their numbers are not confirmed.
 function Get-TpmDirectInputKeyTable {
     $table = [ordered]@{}
     $add = { param([string]$Raw, [int]$Scan, [string]$Name) $table[$Raw] = [pscustomobject]@{ Button = $Scan + 47; Name = $Name } }
@@ -47600,6 +47601,7 @@ function Get-TpmDirectInputKeyTable {
     & $add 'LShiftKey' 42 'LeftShift'
     & $add 'LMenu' 56 'LeftAlt'
     & $add 'Space' 57 'Space'
+    for ($fKey = 1; $fKey -le 10; $fKey++) { & $add ('F' + $fKey) (58 + $fKey) ('F' + $fKey) }
     $table['Up'] = [pscustomobject]@{ Button = 152; Name = '105' }
     $table['Down'] = [pscustomobject]@{ Button = 157; Name = '110' }
     $table['Left'] = [pscustomobject]@{ Button = 154; Name = '107' }
