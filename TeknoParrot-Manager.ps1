@@ -10366,6 +10366,35 @@ function Get-TpmImmediateZipSubdirectorySummary {
     return $hits.ToArray()
 }
 
+# Issue 527: the saved game ZIP folder has no game ZIPs in it, but folders inside it do. Asks which one to use and returns its path, or $null to keep
+# the saved folder. Nothing is asked (and $null comes back) when the folder holds a game ZIP, cannot be read, or has no folder with ZIPs inside it.
+function Read-TpmZipSubfolderChoice {
+    param([Parameter(Mandatory)][string]$ZipSource)
+    try {
+        # A quick look that stops at the first game ZIP, so a normal ZIP folder costs one short directory read.
+        foreach ($zipPath in [System.IO.Directory]::EnumerateFiles($ZipSource, '*.zip')) {
+            if (-not (Test-TpmCollectionArchiveName ([System.IO.Path]::GetFileNameWithoutExtension($zipPath)))) { return $null }
+        }
+    } catch { return $null }
+    $subfolders = @(Get-TpmImmediateZipSubdirectorySummary -ZipSource $ZipSource)
+    if ($subfolders.Count -eq 0) { return $null }
+    Write-Host ""
+    Write-Host ("  Your game ZIP folder has no game ZIPs in it: {0}" -f $ZipSource) -ForegroundColor Yellow
+    Write-Host "  These folders inside it have game ZIPs:" -ForegroundColor Cyan
+    for ($i = 0; $i -lt $subfolders.Count; $i++) {
+        Write-Host ("    {0}) {1} ({2})" -f ($i + 1), $subfolders[$i].Path, (Format-TpmCountNoun -Count $subfolders[$i].Count -Singular 'ZIP')) -ForegroundColor DarkCyan
+    }
+    $choices = @(1..$subfolders.Count | ForEach-Object { [string]$_ }) + 'K'
+    $answer = Read-TpmChoice -Prompt '  Type a number to use that folder as your game ZIP folder, or K to keep the saved one (default K)' -Choices $choices -Default 'K'
+    if ($answer -eq 'K') {
+        Write-Host "  The saved folder was kept. Nothing was changed." -ForegroundColor DarkGray
+        return $null
+    }
+    $picked = [string]$subfolders[[int]$answer - 1].Path
+    Write-Host ("  Your game ZIP folder is now: {0}" -f $picked) -ForegroundColor Green
+    return $picked
+}
+
 # A ZIP in the game ZIP folder that is not a game: the collection's own information files ("!TeknoParrot Collection ...") and the
 # Eggman DAT list that TeknoParrot Manager can save in that folder ("TeknoParrot Collection ... RomVault.zip"). Takes the name without ".zip".
 function Test-TpmCollectionArchiveName {
@@ -10431,7 +10460,7 @@ function Select-GamesInteractive {
             foreach ($sd in $subdirHits) {
                 Write-Host "    $($sd.Path)  ($($sd.Count) ZIPs)" -ForegroundColor DarkCyan
             }
-            Write-TpmText -Text 'To use one of them, close TeknoParrot Manager and start it again. Answer N to "Use these settings?", then give that folder when asked.' -Color Cyan
+            Write-TpmText -Text 'To use one of them, start AutoSync from the main menu. TeknoParrot Manager will ask which folder to use.' -Color Cyan
         }
         return ,@()   # comma forces real array semantics -- a bare "return @()" is
                       # unwrapped to $null by the pipeline, which the caller cannot
@@ -27270,7 +27299,7 @@ function Invoke-AutoSync {
             foreach ($sd in $subdirHits) {
                 Write-Host "    $($sd.Path)  ($($sd.Count) ZIPs)" -ForegroundColor DarkCyan
             }
-            Write-TpmText -Text 'To use one of them, close TeknoParrot Manager and start it again. Answer N to "Use these settings?", then give that folder when asked.' -Color Cyan
+            Write-TpmText -Text 'To use one of them, start AutoSync from the main menu. TeknoParrot Manager will ask which folder to use.' -Color Cyan
         }
         return @{ Synced = 0; SyncedNames = @(); UpToDate = 0; Failed = 0; Skipped = 0; UnsafePathSkipped = 0; WouldSync = 0; TransactionResults = @(); FolderConflicts = @() }
     }
@@ -67554,6 +67583,16 @@ $mode = $null
             Write-Log "AutoSync: no ZIP folder chosen; returned to menu."; if (-not $Unattended) { [void](Read-HostSafe "  Press Enter to return to menu") }; continue
         }
         $zipPathsJustCaptured = $true
+    }
+    # Issue 527: the saved game ZIP folder holds no game ZIPs but a folder inside it does. Ask which one to use; the answer is saved below with the other
+    # ZIP paths. Nothing is asked in an unattended run, or right after the player typed this folder.
+    if ($mode -eq "AutoSync" -and -not $Unattended -and -not $zipPathsJustCaptured -and $zipSource -and (Test-Path -LiteralPath $zipSource -PathType Container)) {
+        $zipSubfolderPick = Read-TpmZipSubfolderChoice -ZipSource $zipSource
+        if ($zipSubfolderPick) {
+            Write-Log ("AutoSync: game ZIP folder changed from {0} to {1} (chosen from its subfolders)." -f $zipSource, $zipSubfolderPick)
+            $zipSource = $zipSubfolderPick
+            $zipPathsJustCaptured = $true
+        }
     }
     if ($mode -eq "AutoSync" -and ($null -eq $zipSourceSupplementary -or $zipSourceSupplementary -eq '') -and -not $Unattended) {
         Write-Host ""
