@@ -405,7 +405,7 @@ Pick the route that matches your game. Use route A if the game is already extrac
 
    You will see: the preview question or a folder check.
 
-   Next: if you see `The games folder TeknoParrot Manager recommended does not exist yet.`, go to step 2. If not, go to step 3.
+   Next: if you see `The games folder was not found:` followed by a folder path, go to step 2. If not, go to step 3.
 
    ![TeknoParrot Manager Register only: the Preview, Run now and Back choices](images/10-tpm-register-only-menu.png)
 

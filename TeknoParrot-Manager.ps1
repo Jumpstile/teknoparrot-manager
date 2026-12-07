@@ -67755,7 +67755,7 @@ $mode = $null
         $registerFolderReady = $true
         $registerFolderTyped = $false
         while (-not (Test-Path -LiteralPath $gamesInstallFolder -PathType Container)) {
-            Write-Host ""; Write-Host $(if ($registerFolderTyped) { 'The folder you typed does not exist.' } else { 'The games folder TeknoParrot Manager recommended does not exist yet.' })
+            Write-Host ""; Write-Host $(if ($registerFolderTyped) { 'The folder you typed does not exist.' } else { 'The games folder was not found: ' + $gamesInstallFolder })
             Write-Host "  Register only registers games that are already in this folder; it does not create it." -ForegroundColor Yellow
             Write-Host "  AutoSync creates the folder the first time it extracts a game." -ForegroundColor DarkCyan
             Write-Log "ERROR: install folder not found."

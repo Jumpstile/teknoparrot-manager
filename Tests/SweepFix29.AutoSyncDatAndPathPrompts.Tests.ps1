@@ -392,9 +392,9 @@ Describe 'E: the Register only question when the games folder is missing' {
         Get-S29Screen | Should -Match 'Valid commands: Enter to accept the recommendation, B to browse\.'
     }
 
-    It 'names the folder the player typed, and keeps the recommended-folder wording for the saved one' {
-        # Who gets hurt: a player who typed a folder that does not exist and was told "The games folder TeknoParrot Manager recommended ..."
-        # Mutation: print the recommended-folder sentence on every pass of the loop.
+    It 'names the saved games folder that was not found, and says "typed" only for the folder the player typed' {
+        # Who gets hurt: a player who typed the folder on an earlier run, or renamed it since, and was told that a folder "TeknoParrot Manager recommended" does not exist.
+        # Mutation: print the "recommended" sentence again, or the "typed" sentence for the saved folder.
         $loop = Get-S29Block { $_ -is $script:S29WhileType -and $_.Condition.Extent.Text -like '*Test-Path -LiteralPath $gamesInstallFolder -PathType Container*' -and $_.Body.Extent.Text.Contains('Read-TpmStagingFolder') }
         $siblings = @($loop.Parent.Statements)
         $end = [array]::IndexOf($siblings, $loop)
@@ -411,10 +411,12 @@ Describe 'E: the Register only question when the games folder is missing' {
         $tpRoot = $script:S29TpRoot
         $zipSource = $script:S29Fx.Zips
         $zipSourceSupplementary = ''
-        $gamesInstallFolder = Join-Path $script:S29Fx.Root 'saved-games-folder-gone'
+        $savedGone = Join-Path $script:S29Fx.Root 'saved-games-folder-gone'
+        $gamesInstallFolder = $savedGone
         . ([scriptblock]::Create($loopText))
         $registerFolderReady | Should -BeFalse
-        @($script:S29Lines | Where-Object { $_ -ceq 'The games folder TeknoParrot Manager recommended does not exist yet.' }).Count | Should -Be 1
+        @($script:S29Lines | Where-Object { $_ -ceq ('The games folder was not found: ' + $savedGone) }).Count | Should -Be 1
+        @($script:S29Lines | Where-Object { $_ -like '*recommended*' }).Count | Should -Be 0
         @($script:S29Lines | Where-Object { $_ -ceq 'The folder you typed does not exist.' }).Count | Should -Be 1
         Test-Path -LiteralPath $script:S29TypedMissing | Should -BeFalse
     }
