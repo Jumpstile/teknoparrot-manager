@@ -3147,6 +3147,7 @@ function Redact-TpmSupportText {
         '(?<![\w.:@/-])(?:[A-Za-z*][\w.*-]*|\d{1,3}(?:\.\d{1,3}){3}):(?:\d{1,5}|\*):[^:\s]*:[^:\s]*:\S+',
         '(?i)[A-Z]:\\Users\\[^\\"''<>|:*?\r\n]+(?:\\[^\\"''<>|:*?\r\n]+)*',
         '(?i)[A-Z]:/Users/[^/"''<>|:*?\r\n]+(?:/[^/"''<>|:*?\r\n]+)*',
+        '(?i)[A-Z]:\\\\Users\\\\[^\\"''<>|:*?\r\n]+(?:\\\\[^\\"''<>|:*?\r\n]+)*',
         '(?i)\\\\[^\\"''<>|:*?\r\n]+\\[^\\"''<>|:*?\r\n]+(?:\\[^\\"''<>|:*?\r\n]+)*'
     )
     foreach ($pattern in $patterns) {
@@ -3760,7 +3761,8 @@ function Copy-TpmSupportTextFile {
         [int64]$MaximumBytes = 5242880,
         [switch]$KeepNewest,
         [System.Collections.Generic.List[string]]$PartialReasons = $null,
-        [ValidateSet('Current','Ambient','Stale')][string]$EvidenceClass = 'Current'
+        [ValidateSet('Current','Ambient','Stale')][string]$EvidenceClass = 'Current',
+        [string]$DestinationPrefix = ''
     )
     if (-not (Test-Path -LiteralPath $SourcePath -PathType Leaf)) {
         Add-TpmSupportRecord -Records $Records -Source $SourceLabel -Status NotPresent -Detail 'Expected diagnostic file was not present.' -EvidenceClass $EvidenceClass
@@ -3796,19 +3798,19 @@ function Copy-TpmSupportTextFile {
             return
         }
         $redacted = Redact-TpmSupportText -Text $content.Text
-        if ($opened.Truncated) { $redacted.Text = 'Older lines were left out because this log is over ' + [string][int]($MaximumBytes / 1MB) + ' MB. The newest lines follow.' + "`r`n" + $redacted.Text }
+        if ($opened.Truncated) { $redacted.Text = 'Older lines were left out because this file is over ' + $(if ($MaximumBytes -ge 1MB) { [string][int]($MaximumBytes / 1MB) + ' MB' } else { [string][int]($MaximumBytes / 1KB) + ' KB' }) + '. The newest lines follow.' + "`r`n" + $redacted.Text }
         $baseName = [System.IO.Path]::GetFileNameWithoutExtension($DestinationName)
         $extension = [System.IO.Path]::GetExtension($DestinationName)
         $candidate = $DestinationName
         $suffix = 1
         while ((Test-Path -LiteralPath (Join-Path $StageDirectory $candidate) -PathType Leaf) -or
-               @($Records | Where-Object { $_.Status -eq 'Collected' -and $_.Destination -eq $candidate }).Count -gt 0) {
+               @($Records | Where-Object { $_.Status -eq 'Collected' -and $_.Destination -eq ($DestinationPrefix + $candidate) }).Count -gt 0) {
             $suffix++
             $candidate = '{0}-{1:D2}{2}' -f $baseName, $suffix, $extension
         }
         $destination = Join-Path $StageDirectory $candidate
         [System.IO.File]::WriteAllText($destination, $redacted.Text, (New-Object System.Text.UTF8Encoding($false)))
-        Add-TpmSupportRecord -Records $Records -Source $SourceLabel -Status Collected -Destination $candidate -Detail ('Allowlisted text diagnostic collected as ' + $content.Encoding + '.') -Redactions $redacted.RedactionCount -EvidenceClass $EvidenceClass
+        Add-TpmSupportRecord -Records $Records -Source $SourceLabel -Status Collected -Destination ($DestinationPrefix + $candidate) -Detail ('Allowlisted text diagnostic collected as ' + $content.Encoding + '.') -Redactions $redacted.RedactionCount -EvidenceClass $EvidenceClass
     } catch {
         $status = if ($_.Exception.Message -match 'exceeded the safe size limit') { 'IntentionallyExcluded' } elseif ($_.Exception.Message -match 'identity|reparse|escaped|root') { 'RejectedUnsafeContent' } else { 'CollectionFailed' }
         Add-TpmSupportRecord -Records $Records -Source $SourceLabel -Status $status -Detail 'The allowlisted diagnostic could not be read or redacted safely.' -EvidenceClass $EvidenceClass
@@ -4777,6 +4779,49 @@ function Get-TpmSupportMustCollectCodes {
     return @($games.Values | Sort-Object Priority, Index | ForEach-Object { [pscustomobject]@{ Code = $_.Code; Reasons = $_.Reasons.ToArray(); Priority = $_.Priority } })
 }
 
+# Learned controller data (#639 part 1): what TPM saved about the cabinet and the controls, so "why did TPM leave this game alone"
+# can be answered from the ZIP. controller-salt.txt is a secret and is never copied; led-colors.json is not needed.
+function Copy-TpmSupportControlState {
+    param([Parameter(Mandatory)][string]$ScriptRoot, [Parameter(Mandatory)][string]$StageDirectory, [Parameter(Mandatory)]$Records, [System.Collections.Generic.List[string]]$PartialReasons = $null)
+    $stateDir = Join-Path $ScriptRoot 'State'
+    $target = Join-Path $StageDirectory 'metadata\controls'
+    [void][System.IO.Directory]::CreateDirectory($target)
+    foreach ($item in @(
+        @{ Source = 'Controls\cabinet.json'; Name = 'cabinet.json' }
+        @{ Source = 'ControllerBaseline.json'; Name = 'ControllerBaseline.json' }
+        @{ Source = 'Controls\own-controls.json'; Name = 'own-controls.json' }
+        @{ Source = 'Controls\control-evidence.json'; Name = 'control-evidence.json' }
+    )) {
+        Copy-TpmSupportTextFile -Records $Records -SourcePath (Join-Path $stateDir $item.Source) -AllowedRoot $stateDir -SourceLabel ('TPM controls:' + $item.Name) -StageDirectory $target -DestinationName $item.Name -MaximumBytes 262144 -DestinationPrefix 'metadata\controls\' -PartialReasons $PartialReasons
+    }
+    if (Test-Path -LiteralPath (Join-Path $stateDir 'Controls\controller-salt.txt') -PathType Leaf) {
+        Add-TpmSupportRecord -Records $Records -Source 'TPM controls:controller-salt.txt' -Status IntentionallyExcluded -Detail 'Secret used to make controller fingerprints; never sent.'
+    }
+    if (@(Get-ChildItem -LiteralPath $target -Force).Count -eq 0) { Remove-Item -LiteralPath $target -Force }
+}
+
+# One row per game the controls check read: what it decided, how many control entries are set, and the Input API.
+# CountRule says which rule made the numbers, so a reader never mixes "entries with a key" and "controls that mean something" (#631).
+function Get-TpmSupportControlsEvidence {
+    param($AuditRows = @(), $ControlDetails = @{}, [bool]$AuditRan = $false)
+    $games = New-Object System.Collections.Generic.List[object]
+    foreach ($row in @($AuditRows | Sort-Object { [string]$_.Code })) {
+        $detail = $ControlDetails[[string]$row.Code]
+        [void]$games.Add([ordered]@{
+            Code = [string]$row.Code; Title = [string]$row.Title; Structural = [string]$row.Structural; Why = [string]$row.Why
+            WhyText = (Get-TpmControlCoverageWhyText -Why ([string]$row.Why))
+            Set = $(if ($detail) { $detail.Set } else { $null }); Total = $(if ($detail) { $detail.Total } else { $null })
+            Missing = @($row.Missing); OptionalMissing = @($row.OptionalMissing)
+            InputApi = $(if ($detail) { $detail.InputApi } else { '' }); LastApply = $null
+        })
+    }
+    return [ordered]@{
+        SchemaVersion = 1; CountRule = 'entries'
+        ControlsAudit = $(if ($AuditRan) { 'run' } else { 'not run: no TeknoParrot GameProfiles folder' })
+        Games = $games.ToArray()
+    }
+}
+
 function New-TpmSupportPackage {
     param(
         [Parameter(Mandatory)][string]$ScriptRoot,
@@ -4823,6 +4868,7 @@ function New-TpmSupportPackage {
     $mustList = @()
     $auditRows = @{}
     $auditRan = $false
+    $controlDetails = @{}
     $stage = $null
     $zipTemp = $null
     $packagePath = $null
@@ -4966,6 +5012,10 @@ function New-TpmSupportPackage {
                     $scanDoc = Read-TpmSupportXmlFile -Path $profileFile.FullName -AllowedRoot $UserProfilesDir
                     $scanPath = $scanDoc.SelectSingleNode('/GameProfile/GamePath')
                     if ($scanPath) { [void]$sharedFolderEntries.Add([pscustomobject]@{ Code = [string]$profileFile.BaseName; GamePath = [string]$scanPath.InnerText }) }
+                    if ($auditRan) {
+                        $scanButtons = @(Get-ButtonNodes $scanDoc)
+                        $controlDetails[[string]$profileFile.BaseName] = [pscustomobject]@{ Total = $scanButtons.Count; Set = @($scanButtons | Where-Object { Test-ButtonIsBound $_ }).Count; InputApi = [string](Get-ProfileInputApi $scanDoc) }
+                    }
                 } catch { }
             }
             if ($activeProgressLabel) {
@@ -5159,6 +5209,8 @@ function New-TpmSupportPackage {
         $result.ProfileInventory = $inventoryDoc
         $result.RegistrationLedger = $ledgerProjection.Ledger
         if ([string]$ledgerRead.Status -notin @('Ok','Missing')) { [void]$partialReasons.Add(('Registration ledger could not be collected: {0} ({1}).' -f $ledgerRead.Status, $ledgerRead.Message)) }
+        Copy-TpmSupportControlState -ScriptRoot $ScriptRoot -StageDirectory $stage -Records $records -PartialReasons $partialReasons
+        $controlsDoc = Get-TpmSupportControlsEvidence -AuditRows @($auditRows.Values) -ControlDetails $controlDetails -AuditRan $auditRan
         $mustDoc = [ordered]@{
             SchemaVersion = 1
             ControlsAudit = $(if ($auditRan) { 'run' } else { 'not run: no TeknoParrot GameProfiles folder' })
@@ -5169,6 +5221,7 @@ function New-TpmSupportPackage {
             @{ Name = 'runtime-identity.json'; Object = (Get-TpmSupportIdentityProjection -Identity $runtimeIdentity) },
             @{ Name = 'profile-inventory.json'; Object = $inventoryDoc },
             @{ Name = 'must-collect.json'; Object = $mustDoc },
+            @{ Name = 'controls-evidence.json'; Object = $controlsDoc },
             @{ Name = 'userprofiles-health.json'; Object = $profileHealth },
             @{ Name = 'registration-ledger.json'; Object = $ledgerProjection.Ledger },
             @{ Name = 'fatal-record.json'; Object = $ledgerProjection.Fatal },
@@ -5190,6 +5243,7 @@ function New-TpmSupportPackage {
         foreach ($ledgerLine in @($ledgerProjection.Lines)) { [void]$evidenceLines.Add([string]$ledgerLine) }
         [void]$evidenceLines.Add(('Profile inventory: discovered {0}; snapshot included {1}; unsafe {2}; unreadable or malformed {3}; not present {4}; intentionally omitted {5}; enumeration complete: {6}' -f $inventoryDoc.Discovered, $dispositionCounts['SNAPSHOT_INCLUDED'], $dispositionCounts['UNSAFE'], $dispositionCounts['UNREADABLE_OR_MALFORMED'], $dispositionCounts['NOT_PRESENT'], $dispositionCounts['INTENTIONALLY_OMITTED'], $inventoryDoc.EnumerationComplete))
         [void]$evidenceLines.Add(('Games that need attention: {0} found, {1} collected.' -f $mustList.Count, $mustCollectedCount))
+        [void]$evidenceLines.Add(('Controls count rule: {0}.' -f $controlsDoc.CountRule))
         $registeredGameCount = if ($inventoryNote -eq '') { [int]$inventoryDoc.Discovered } else { -1 }
         if ($registeredGameCount -ge 0) {
             $registeredText = if ($registeredGameCount -eq 1) { '1 registered game' } else { '{0} registered games' -f $registeredGameCount }
