@@ -381,3 +381,139 @@ Describe 'Per-game messages (#351)' {
         @($script:b5bRules.Games | Where-Object Profile -ceq 'EFMM').Count | Should -Be 1
     }
 }
+
+Describe 'Elysion Ver. C ZIP name' {
+BeforeAll {
+    . (Join-Path $PSScriptRoot '..\scripts\TpmRequiredPatchEngine.ps1')
+    $script:VcRepoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+    $script:VcEnginePath = Join-Path $script:VcRepoRoot 'scripts\TpmRequiredPatchEngine.ps1'
+    $mainScriptPath = Join-Path $script:VcRepoRoot 'TeknoParrot-Manager.ps1'
+    $parseTokens = $null
+    $parseErrors = $null
+    $mainAst = [System.Management.Automation.Language.Parser]::ParseFile($mainScriptPath, [ref]$parseTokens, [ref]$parseErrors)
+    if ($parseErrors.Count) { throw 'Unable to parse manager helper source for the Ver. C ZIP tests.' }
+    foreach ($functionName in @('Get-TpmSupportNativeType','Get-TpmSupportFinalPathFromHandle','Resolve-TpmSupportExpectedFinalPath','Remove-TpmSupportHandle','Get-TpmFileState','Test-PathInside','Test-TpmNoReparsePath','Test-TpmPathLengthAllowed','Test-TpmPathOverlap','Assert-TpmNoReparseWriteTarget','New-ManagerUpdateBackup','Get-DetectedGpuVendor')) {
+        $functionAst = $mainAst.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq $functionName }, $true)
+        if (-not $functionAst) { throw ('Missing required helper: ' + $functionName) }
+        . ([scriptblock]::Create($functionAst.Extent.Text))
+    }
+    [void](Get-TpmSupportNativeType)
+
+    $script:VcDotted = 'Shining Force - Cross Elysion (2.06.00 Ver. C)(2012-12-29)(JPN)[Sega RingEdge][TP].zip'
+    $script:VcPlain = 'Shining Force - Cross Elysion (2.06.00 Ver C)(2012-12-29)(JPN)[Sega RingEdge][TP].zip'
+
+    function Get-VcBytesHash {
+        param([Parameter(Mandatory)][byte[]]$Bytes, [ValidateSet('SHA1','SHA256')][string]$Algorithm = 'SHA256')
+        $hasher = [Security.Cryptography.HashAlgorithm]::Create($Algorithm)
+        try { return [BitConverter]::ToString($hasher.ComputeHash($Bytes)).Replace('-','') } finally { $hasher.Dispose() }
+    }
+    function New-VcZip {
+        param([string]$Path, [string]$Member, [byte[]]$Bytes)
+        Add-Type -AssemblyName System.IO.Compression -ErrorAction Stop
+        $stream = [IO.File]::Create($Path)
+        try {
+            $zip = New-Object IO.Compression.ZipArchive($stream, [IO.Compression.ZipArchiveMode]::Create)
+            try { $entry = $zip.CreateEntry($Member).Open(); try { $entry.Write($Bytes, 0, $Bytes.Length) } finally { $entry.Dispose() } } finally { $zip.Dispose() }
+        } finally { $stream.Dispose() }
+    }
+    function Copy-VcRecipe {
+        param([Parameter(Mandatory)][string]$Id)
+        $catalog = Read-TpmRequiredPatchCatalog -ProgramRoot $script:VcRepoRoot
+        $found = @($catalog.Entries | Where-Object Id -CEQ $Id)
+        if ($found.Count -ne 1) { throw ('Missing bundled recipe: ' + $Id) }
+        return ($found[0] | ConvertTo-Json -Depth 20 | ConvertFrom-Json)
+    }
+    # The real AMD shader recipe, re-pinned to a synthetic shader file (the real hashes belong to a 3 GB ZIP that is never read here).
+    function New-VcShaderRecipe {
+        param([byte[]]$ShaderBytes, [string]$OldHash, [string]$ProgramHash)
+        $recipe = Copy-VcRecipe 'shining-force-cross-elysion-shader-amd'
+        $newHash = Get-VcBytesHash $ShaderBytes
+        $recipe.ProfileId = 'SyntheticElysion'
+        $recipe.Executable = 'game.exe'
+        $recipe.ExecutableSha256 = $ProgramHash
+        $recipe.PSObject.Properties.Remove('AlsoAcceptsExecutableSha256')
+        $recipe.SourceSize = $ShaderBytes.Length
+        $recipe.SourceSha1 = Get-VcBytesHash $ShaderBytes 'SHA1'
+        $recipe.SourceSha256 = $newHash
+        $recipe.Operations[0].BeforeSha256 = $OldHash
+        $recipe.Operations[0].AfterSha256 = $newHash
+        $recipe.Operations[0].PayloadSha256 = $newHash
+        return $recipe
+    }
+}
+
+
+    Describe 'Elysion shader recipes accept the dotted "Ver. C" ZIP name' {
+        BeforeAll {
+            $script:VcVerifiedAmdSha256 = '9078D9566E082AEE739B89724E0730CC35DA46DEE6EE4F9FFC6E24D22128A8CD'
+            $script:VcVerifiedNvidiaSha256 = '830163BAAD73FFD15FE8206FE2682D2193D3074874349A487068771FEE0B4C98'
+        }
+        BeforeEach {
+            $script:VcSource = Join-Path $TestDrive ('src-' + [guid]::NewGuid().ToString('N'))
+            $script:VcTemp = Join-Path $TestDrive ('tmp-' + [guid]::NewGuid().ToString('N'))
+            foreach ($directory in @($script:VcSource, $script:VcTemp)) { [void][IO.Directory]::CreateDirectory($directory) }
+            $script:TpmOwnedLayout = [pscustomobject]@{ Root = $TestDrive; Temp = $script:VcTemp }
+        }
+        AfterEach { $script:TpmOwnedLayout = $null }
+
+        It 'lists both ZIP names for both shader recipes and keeps the member hashes the real ZIP members were checked against' {
+            foreach ($id in @('shining-force-cross-elysion-shader-amd', 'shining-force-cross-elysion-shader-nvidia')) {
+                $recipe = Copy-VcRecipe $id
+                $choices = @(Get-TpmRequiredPatchSourceChoices -Entry $recipe)
+                ($choices | ForEach-Object { $_.SourceSet }) | Should -Be @($script:VcPlain, $script:VcDotted)
+                @($choices | ForEach-Object { $_.SourceEntry } | Select-Object -Unique).Count | Should -Be 1
+            }
+            (Copy-VcRecipe 'shining-force-cross-elysion-shader-amd').SourceSha256 | Should -BeExactly $script:VcVerifiedAmdSha256
+            (Copy-VcRecipe 'shining-force-cross-elysion-shader-nvidia').SourceSha256 | Should -BeExactly $script:VcVerifiedNvidiaSha256
+        }
+
+        It 'finds and stages the shader from a folder that holds only the dotted ZIP' {
+            $shader = [Text.Encoding]::ASCII.GetBytes('synthetic AMD shader')
+            $recipe = New-VcShaderRecipe -ShaderBytes $shader -OldHash (Get-VcBytesHash ([Text.Encoding]::ASCII.GetBytes('old'))) -ProgramHash (Get-VcBytesHash ([Text.Encoding]::ASCII.GetBytes('prog')))
+            New-VcZip -Path (Join-Path $script:VcSource $script:VcDotted) -Member 'rom/shader.farc.AMD' -Bytes $shader
+            (Find-TpmRequiredPatchSourceChoice -Entry $recipe -Folder $script:VcSource).SourceSet | Should -BeExactly $script:VcDotted
+            $stage = New-TpmRequiredPatchPayloadStage -Entry $recipe -SourceRoot $script:VcSource
+            [IO.Path]::GetFileName([string]$stage.SourceArchive) | Should -BeExactly $script:VcDotted
+        }
+
+        It 'refuses a dotted ZIP whose shader member is different, and leaves nothing behind' {
+            $shader = [Text.Encoding]::ASCII.GetBytes('synthetic AMD shader')
+            $recipe = New-VcShaderRecipe -ShaderBytes $shader -OldHash (Get-VcBytesHash ([Text.Encoding]::ASCII.GetBytes('old'))) -ProgramHash (Get-VcBytesHash ([Text.Encoding]::ASCII.GetBytes('prog')))
+            New-VcZip -Path (Join-Path $script:VcSource $script:VcDotted) -Member 'rom/shader.farc.AMD' -Bytes ([Text.Encoding]::ASCII.GetBytes('a different shader file'))
+            { New-TpmRequiredPatchPayloadStage -Entry $recipe -SourceRoot $script:VcSource } | Should -Throw
+            @(Get-ChildItem -LiteralPath $script:VcTemp -Force -ErrorAction SilentlyContinue).Count | Should -Be 0
+        }
+
+        # The one test that must pass before this ships: a shader fix applied under the older patch list can still be undone under the new one.
+        It 'still undoes a shader fix that was applied before the dotted ZIP name was added' {
+            $root = Join-Path $TestDrive ('undo-' + [guid]::NewGuid().ToString('N'))
+            $game = Join-Path $root 'g'; $payload = Join-Path $root 'p'; $recovery = Join-Path $root 'r'; $protected = Join-Path $root 'x'
+            foreach ($directory in @((Join-Path $game 'rom'),$payload,$recovery,$protected)) { [void][IO.Directory]::CreateDirectory($directory) }
+            $program = [Text.Encoding]::ASCII.GetBytes('elysion synthetic program; never run')
+            $oldShader = [Text.Encoding]::ASCII.GetBytes('synthetic NVIDIA shader')
+            $newShader = [Text.Encoding]::ASCII.GetBytes('synthetic AMD shader')
+            [IO.File]::WriteAllBytes((Join-Path $game 'game.exe'), $program)
+            [IO.File]::WriteAllBytes((Join-Path $game 'rom\shader.farc'), $oldShader)
+            [IO.File]::WriteAllBytes((Join-Path $payload 'amd.new'), $newShader)
+            $recipe = New-VcShaderRecipe -ShaderBytes $newShader -OldHash (Get-VcBytesHash $oldShader) -ProgramHash (Get-VcBytesHash $program)
+            $recipe.Id = 'fixture.elysion.amd'
+            $recipe.Operations[0].Payload = 'amd.new'
+            $recipe.Operations[0].Target = 'rom/shader.farc'
+            $withAlternate = $recipe | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+            $recipe.PSObject.Properties.Remove('AlternateSources')
+            $older = [pscustomobject]@{Schema=3; Entries=@($recipe)} | ConvertTo-Json -Depth 20
+            $newer = [pscustomobject]@{Schema=3; Entries=@($withAlternate)} | ConvertTo-Json -Depth 20
+            $newer | Should -Not -BeExactly $older
+            $evidence = [pscustomobject]@{ Adapters=@([pscustomobject]@{Name='AMD Radeon synthetic fixture'}); ActiveAdapterIndex=0; ActiveAdapterName='AMD Radeon synthetic fixture'; ActiveGpuConfidence='INFERRED'; MultiGpuAmbiguous=$false }
+            $base = @{ ProfileId='SyntheticElysion'; PatchId='fixture.elysion.amd'; GameRoot=$game; PayloadRoot=$payload; RecoveryRoot=$recovery; ProtectedRoots=@($protected) }
+            $applyInputs = $base.Clone(); $applyInputs.CatalogContent = $older; $applyInputs.CatalogSha256 = Get-TpmPatchTextSha256 $older; $applyInputs.HardwareEvidence = $evidence
+            $applied = Invoke-TpmCatalogPatch @applyInputs -Confirm:$false
+            $applied.Status | Should -BeExactly 'Applied'
+            (Get-FileHash -LiteralPath (Join-Path $game 'rom\shader.farc') -Algorithm SHA256).Hash | Should -BeExactly (Get-VcBytesHash $newShader)
+            $undoInputs = $base.Clone(); $undoInputs.CatalogContent = $newer; $undoInputs.CatalogSha256 = Get-TpmPatchTextSha256 $newer
+            $undone = Undo-TpmCatalogPatch @undoInputs -RecoveryDirectory $applied.RecoveryDirectory -Confirm:$false
+            $undone.Status | Should -BeExactly 'Restored'
+            (Get-FileHash -LiteralPath (Join-Path $game 'rom\shader.farc') -Algorithm SHA256).Hash | Should -BeExactly (Get-VcBytesHash $oldShader)
+        }
+    }
+}

@@ -1,4 +1,4 @@
-$script:TpmRequiredPatchCatalogSha256 = '5D2903D197B473D05CA6F5607CB37B0A118D4C167A8CA8FF6D25C364498E8742'
+$script:TpmRequiredPatchCatalogSha256 = '7A1B2FB048B6C05424DA483493EF350499545975FE2B560F422B4E0696ADE151'
 # Largest single patch file the engine will stage, back up or replace (512 MiB). Files are always streamed and hashed in 64 KiB blocks, never read whole into memory.
 $script:TpmPatchMaxBytes = 536870912
 # Largest receipt.json any reader accepts (256 KiB). One limit for every reader, so a long receipt is never skipped by one and read by another.
