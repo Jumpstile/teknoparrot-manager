@@ -4685,6 +4685,98 @@ $lines.Add('This ZIP may still be useful for support when only partial evidence 
     }
     return ($lines -join "`r`n") + "`r`n"
 }
+# One safe read of a profile XML file: inside its approved folder, no links, size capped, no external entities.
+function Read-TpmSupportXmlFile {
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$AllowedRoot, [int64]$MaximumBytes = 16777216)
+    $opened = Open-TpmSupportSafeFileStream -SourcePath $Path -AllowedRoot $AllowedRoot -MaximumBytes $MaximumBytes
+    try {
+        $doc = New-Object System.Xml.XmlDocument
+        $doc.XmlResolver = $null
+        $doc.Load($opened.Stream)
+        return $doc
+    } finally { $opened.Stream.Dispose() }
+}
+
+# Game codes the TPM log warned about, read from the redacted log copies already in the package folder (never the live log).
+# Reads "WARN [AREA] REASON: text code=<code>" and "AutoSync: refused '<name>'" (matched to a game by its code or title).
+function Get-TpmSupportLogWarnings {
+    param($Records, [string]$DiagnosticsDirectory, $NameToCode = @{})
+    $found = New-Object System.Collections.Generic.List[object]
+    foreach ($source in @('TPM:TeknoParrot-Manager.previous.log', 'TPM:TeknoParrot-Manager.log')) {
+        $record = $Records | Where-Object { $_.Status -eq 'Collected' -and $_.Source -eq $source } | Select-Object -First 1
+        if (-not $record) { continue }
+        foreach ($line in [System.IO.File]::ReadLines((Join-Path $DiagnosticsDirectory $record.Destination))) {
+            if ($line -match 'WARN \[(?<area>[A-Z]+)\] (?<reason>[A-Z_]+): .*?\bcode=(?<code>[\w.-]+)') {
+                [void]$found.Add([pscustomobject]@{ Code = $Matches['code']; Reason = $Matches['reason'] })
+            } elseif ($line -match "AutoSync: refused '(?<name>[^']+)'") {
+                $key = $Matches['name'].Trim().ToLowerInvariant()
+                if ($NameToCode.ContainsKey($key)) { [void]$found.Add([pscustomobject]@{ Code = [string]$NameToCode[$key]; Reason = 'AUTOSYNC_REFUSED' }) }
+            }
+        }
+    }
+    return $found.ToArray()
+}
+
+# Profiles whose game file sits in a folder another profile also uses (#640, #441): code -> the other codes.
+# Two profiles on the same game file are a twin pair (one game, two profiles) and a known twin code is skipped, so only different games count.
+function Get-TpmSupportSharedFolderMap {
+    param($Entries, [string]$GamesRoot = '', $TwinCodes = @())
+    $byFolder = @{}
+    foreach ($entry in @($Entries)) {
+        if ([string]::IsNullOrWhiteSpace([string]$entry.GamePath)) { continue }
+        try {
+            $exeFull = [System.IO.Path]::GetFullPath([string]$entry.GamePath)
+            $folder = [System.IO.Path]::GetDirectoryName($exeFull)
+            if (-not $folder) { continue }
+            $top = $folder
+            if ($GamesRoot -and (Test-PathInside -child $folder -parent $GamesRoot) -and $folder.TrimEnd('\','/') -ine ([System.IO.Path]::GetFullPath($GamesRoot)).TrimEnd('\','/')) {
+                $relative = $folder.Substring(([System.IO.Path]::GetFullPath($GamesRoot)).TrimEnd('\','/').Length).TrimStart('\','/')
+                $top = Join-Path ([System.IO.Path]::GetFullPath($GamesRoot)) ($relative -split '[\\/]')[0]
+            }
+        } catch { continue }
+        $key = $top.TrimEnd('\','/').ToLowerInvariant()
+        if (-not $byFolder.ContainsKey($key)) { $byFolder[$key] = New-Object System.Collections.Generic.List[object] }
+        [void]$byFolder[$key].Add([pscustomobject]@{ Code = [string]$entry.Code; Exe = $exeFull.ToLowerInvariant() })
+    }
+    $twins = @($TwinCodes | ForEach-Object { ([string]$_).ToLowerInvariant() })
+    $result = @{}
+    foreach ($members in $byFolder.Values) {
+        foreach ($member in $members) {
+            $others = @($members | Where-Object { $_.Code -ine $member.Code -and $_.Exe -ne $member.Exe -and ($twins -notcontains $_.Code.ToLowerInvariant() -and $twins -notcontains $member.Code.ToLowerInvariant()) } | ForEach-Object { $_.Code })
+            if ($others.Count -gt 0) { $result[$member.Code] = $others }
+        }
+    }
+    return $result
+}
+
+# Games that need attention and why (#639 part 0). Something TPM did that failed or warned (ledger, log) comes first,
+# then games whose controls are partial, missing or unknown, then games that share a folder. The list has no size limit.
+function Get-TpmSupportMustCollectCodes {
+    param($AuditRows = @(), $LedgerProjection = $null, $LogWarnings = @(), $SharedFolders = @{})
+    $games = [ordered]@{}
+    $add = {
+        param([string]$Code, [string]$Reason, [int]$Priority)
+        if ([string]::IsNullOrWhiteSpace($Code)) { return }
+        $key = $Code.ToLowerInvariant()
+        if (-not $games.Contains($key)) { $games[$key] = [pscustomobject]@{ Code = $Code; Reasons = (New-Object System.Collections.Generic.List[string]); Priority = $Priority; Index = $games.Count } }
+        if ($Priority -lt $games[$key].Priority) { $games[$key].Priority = $Priority }
+        if (-not $games[$key].Reasons.Contains($Reason)) { [void]$games[$key].Reasons.Add($Reason) }
+    }
+    if ($LedgerProjection) {
+        foreach ($op in @($LedgerProjection.Ledger.Operations)) {
+            foreach ($mapping in @($op.Mappings)) {
+                if ([string]$mapping.State -ne 'VERIFIED') { & $add ([string]$mapping.Code) ('ledger:' + [string]$mapping.State) 0 }
+            }
+        }
+    }
+    foreach ($warning in @($LogWarnings)) { & $add ([string]$warning.Code) ('log:' + [string]$warning.Reason) 0 }
+    foreach ($row in @($AuditRows)) {
+        if ([string]$row.Structural -in @('Partial', 'Missing', 'Unknown', 'Unsupported')) { & $add ([string]$row.Code) ('controls:{0}:{1}' -f $row.Structural, $row.Why) 1 }
+    }
+    foreach ($code in @($SharedFolders.Keys)) { & $add ([string]$code) 'path:shared-folder' 2 }
+    return @($games.Values | Sort-Object Priority, Index | ForEach-Object { [pscustomobject]@{ Code = $_.Code; Reasons = $_.Reasons.ToArray(); Priority = $_.Priority } })
+}
+
 function New-TpmSupportPackage {
     param(
         [Parameter(Mandatory)][string]$ScriptRoot,
@@ -4695,7 +4787,6 @@ function New-TpmSupportPackage {
         [string]$AffectedGameSummary = 'all safely identified registered games',
         [scriptblock]$EventSink = $null,
         [object]$RuntimeIdentity = $null,
-        [int]$MaximumGameCollections = 200,
         [int]$MaximumMetadataBytes = 4194304,
         [string]$LaunchBoxRoot = '',
         [string]$ComputerName = $env:COMPUTERNAME,
@@ -4729,6 +4820,9 @@ function New-TpmSupportPackage {
         @{ Id = 'redact'; Label = 'Remove private information' }
         @{ Id = 'zip'; Label = 'Create support ZIP' }
     ) -EventSink $EventSink
+    $mustList = @()
+    $auditRows = @{}
+    $auditRan = $false
     $stage = $null
     $zipTemp = $null
     $packagePath = $null
@@ -4842,7 +4936,52 @@ function New-TpmSupportPackage {
                 [void]$partialReasons.Add('UserProfiles enumeration did not finish: ' + $enumerationFailure)
                 Add-TpmSupportRecord -Records $records -Source 'Registered game diagnostics' -Status CollectionFailed -Detail ('UserProfiles enumeration did not finish: ' + $enumerationFailure)
             }
-            $profileFiles = @($enumeration.Files | Sort-Object @{ Expression = { if ($affectedCodes.Contains($_.BaseName)) { 0 } else { 1 } } }, @{ Expression = { $_.Name } })
+            $profileFiles = @($enumeration.Files)
+            # Part 0: find the games that need attention before anything is collected, so they are collected first. There is no limit on the number of games.
+            $gameProfilesDir = if ([string]::IsNullOrWhiteSpace($TeknoParrotRoot)) { '' } else { Join-Path $TeknoParrotRoot 'GameProfiles' }
+            $auditRan = ($gameProfilesDir -ne '') -and (Test-Path -LiteralPath $gameProfilesDir -PathType Container)
+            $auditRows = @{}
+            $auditFailures = 0
+            $nameToCode = @{}
+            $sharedFolderEntries = New-Object System.Collections.Generic.List[object]
+            $activeProgressLabel = if ($profileFiles.Count -gt 0) { 'Support check of game controls' } else { $null }
+            $activeProgressPhase = 'Checking'
+            $activeProgressCurrent = 0
+            $activeProgressTotal = $profileFiles.Count
+            $activeProgressStarted = Get-Date
+            foreach ($profileFile in $profileFiles) {
+                $activeProgressCurrent++
+                Write-TpmCompactExtractionProgress -Phase $activeProgressPhase -Label $activeProgressLabel -Current $activeProgressCurrent -Total $activeProgressTotal -StartedAt $activeProgressStarted
+                $nameToCode[([string]$profileFile.BaseName).ToLowerInvariant()] = [string]$profileFile.BaseName
+                if ((($profileFile.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) -or -not (Test-PathInside -child $profileFile.FullName -parent $UserProfilesDir)) { continue }
+                if ($auditRan) {
+                    try {
+                        foreach ($auditRow in @((Get-TpmControlCoverageAudit -Profiles @($profileFile) -GameProfilesDir $gameProfilesDir).Rows)) {
+                            $auditRows[[string]$auditRow.Code] = $auditRow
+                            if ($auditRow.Title) { $nameToCode[([string]$auditRow.Title).ToLowerInvariant()] = [string]$auditRow.Code }
+                        }
+                    } catch { $auditFailures++ }
+                }
+                try {
+                    $scanDoc = Read-TpmSupportXmlFile -Path $profileFile.FullName -AllowedRoot $UserProfilesDir
+                    $scanPath = $scanDoc.SelectSingleNode('/GameProfile/GamePath')
+                    if ($scanPath) { [void]$sharedFolderEntries.Add([pscustomobject]@{ Code = [string]$profileFile.BaseName; GamePath = [string]$scanPath.InnerText }) }
+                } catch { }
+            }
+            if ($activeProgressLabel) {
+                Write-TpmCompactExtractionProgress -Phase $activeProgressPhase -Label $activeProgressLabel -Current $activeProgressCurrent -Total $activeProgressTotal -StartedAt $activeProgressStarted -Complete
+                $activeProgressLabel = $null
+            }
+            if ($auditFailures -gt 0) { [void]$partialReasons.Add(('The controls check could not finish for {0} game(s), so they may be missing from metadata\must-collect.json.' -f $auditFailures)) }
+            $logWarnings = @()
+            try { $logWarnings = @(Get-TpmSupportLogWarnings -Records $records -DiagnosticsDirectory (Join-Path $stage 'diagnostics') -NameToCode $nameToCode) }
+            catch { [void]$partialReasons.Add('The TeknoParrot Manager log could not be read for game warnings, so games it warned about may be missing from metadata\must-collect.json.') }
+            $twinCodes = @(foreach ($twinOp in @($ledgerProjection.Ledger.Operations)) { foreach ($twinMapping in @($twinOp.Mappings)) { if ([string]$twinMapping.Match -in @('teknochi-twin', 'dat-second-profile')) { [string]$twinMapping.Code } } })
+            $sharedFolders = Get-TpmSupportSharedFolderMap -Entries $sharedFolderEntries.ToArray() -GamesRoot $ApprovedGamesRoot -TwinCodes $twinCodes
+            $mustList = @(Get-TpmSupportMustCollectCodes -AuditRows @($auditRows.Values) -LedgerProjection $ledgerProjection -LogWarnings $logWarnings -SharedFolders $sharedFolders)
+            $mustByCode = [System.Collections.Hashtable]::new([System.StringComparer]::OrdinalIgnoreCase)
+            foreach ($mustItem in $mustList) { $mustByCode[$mustItem.Code] = $mustItem }
+            $profileFiles = @($profileFiles | Sort-Object @{ Expression = { if ($mustByCode.ContainsKey($_.BaseName)) { $mustByCode[$_.BaseName].Priority } elseif ($affectedCodes.Contains($_.BaseName)) { 3 } else { 4 } } }, @{ Expression = { $_.Name } })
             $seenProfileCodes = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
             $collectedGames = 0
             $activeProgressLabel = if ($profileFiles.Count -gt 0) { 'Support profile scan' } else { $null }
@@ -4862,11 +5001,6 @@ function New-TpmSupportPackage {
                 try {
                     $profileFull = [System.IO.Path]::GetFullPath($profileFile.FullName)
                     $cheapUnsafe = (-not (Test-PathInside -child $profileFull -parent $UserProfilesDir)) -or (($profileFile.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0)
-                    if (-not $cheapUnsafe -and $collectedGames -ge $MaximumGameCollections -and -not $isAffected) {
-                        $rowDisposition = 'INTENTIONALLY_OMITTED'
-                        $rowReason = ('COLLECTION_LIMIT: per-game collection is limited to {0} profiles; no logs or profile snapshot were collected for this game.' -f $MaximumGameCollections)
-                        continue
-                    }
                     if ($cheapUnsafe -or -not (Test-TpmNoReparsePath -Path $profileFull)) {
                         $rowDisposition = 'UNSAFE'
                         $rowReason = 'Profile path was reparse-backed or escaped the approved UserProfiles folder.'
@@ -4932,6 +5066,8 @@ function New-TpmSupportPackage {
                         Code = $code; GameName = $game.Label; ProfileFile = (Redact-TpmSupportText -Text $profileFile.Name).Text
                         Disposition = $rowDisposition; Reason = $rowReason; LedgerAffected = $isAffected
                         LedgerMappings = $(if ($ledgerProjection.CodeStates.ContainsKey($profileFile.BaseName)) { $ledgerProjection.CodeStates[$profileFile.BaseName] } else { '' })
+                        MustCollect = $mustByCode.ContainsKey($profileFile.BaseName)
+                        MustCollectReasons = @($(if ($mustByCode.ContainsKey($profileFile.BaseName)) { $mustByCode[$profileFile.BaseName].Reasons } else { @() }))
                     })
                 }
             }
@@ -4963,13 +5099,12 @@ function New-TpmSupportPackage {
         foreach ($dispositionName in @('SNAPSHOT_INCLUDED','UNSAFE','UNREADABLE_OR_MALFORMED','NOT_PRESENT','INTENTIONALLY_OMITTED')) {
             $dispositionCounts[$dispositionName] = @($inventoryRows | Where-Object { $_.Disposition -eq $dispositionName }).Count
         }
-        $omittedByLimit = @($inventoryRows | Where-Object { [string]$_.Reason -like 'COLLECTION_LIMIT*' }).Count
-        if ($omittedByLimit -gt 0) { [void]$partialReasons.Add(('No per-game logs or snapshots were collected for {0} profile(s) because per-game collection is limited to {1}; see metadata\profile-inventory.json.' -f $omittedByLimit, $MaximumGameCollections)) }
+        $mustCollectedCount = @($mustList | Where-Object { $mustCode = $_.Code; @($inventoryRows | Where-Object { $_.Code -eq $mustCode -and $_.Disposition -eq 'SNAPSHOT_INCLUDED' }).Count -gt 0 }).Count
         $inventoryDoc = [ordered]@{
             SchemaVersion = 1; RunId = $runId; Applicable = ($inventoryNote -eq ''); Note = $inventoryNote
             EnumerationComplete = ($inventoryNote -eq '' -and -not $enumerationFailure); EnumerationFailure = $enumerationFailure
-            Discovered = @($inventoryRows | Where-Object { $_.ProfileFile }).Count; CollectionLimit = $MaximumGameCollections
-            DispositionCounts = $dispositionCounts; OmittedByCollectionLimit = $omittedByLimit; Profiles = $inventoryRows.ToArray()
+            Discovered = @($inventoryRows | Where-Object { $_.ProfileFile }).Count
+            DispositionCounts = $dispositionCounts; Profiles = $inventoryRows.ToArray()
         }
         if ($inventoryNote) {
             $profileHealth = [ordered]@{ Status = 'not checked'; Reason = $inventoryNote }
@@ -5024,9 +5159,16 @@ function New-TpmSupportPackage {
         $result.ProfileInventory = $inventoryDoc
         $result.RegistrationLedger = $ledgerProjection.Ledger
         if ([string]$ledgerRead.Status -notin @('Ok','Missing')) { [void]$partialReasons.Add(('Registration ledger could not be collected: {0} ({1}).' -f $ledgerRead.Status, $ledgerRead.Message)) }
+        $mustDoc = [ordered]@{
+            SchemaVersion = 1
+            ControlsAudit = $(if ($auditRan) { 'run' } else { 'not run: no TeknoParrot GameProfiles folder' })
+            Count = $mustList.Count
+            Games = @($mustList | ForEach-Object { [ordered]@{ Code = $_.Code; Title = (Get-TpmSupportGameName -Code $_.Code -TpRoot $TeknoParrotRoot).Title; Reasons = @($_.Reasons) } })
+        }
         foreach ($metadataItem in @(
             @{ Name = 'runtime-identity.json'; Object = (Get-TpmSupportIdentityProjection -Identity $runtimeIdentity) },
             @{ Name = 'profile-inventory.json'; Object = $inventoryDoc },
+            @{ Name = 'must-collect.json'; Object = $mustDoc },
             @{ Name = 'userprofiles-health.json'; Object = $profileHealth },
             @{ Name = 'registration-ledger.json'; Object = $ledgerProjection.Ledger },
             @{ Name = 'fatal-record.json'; Object = $ledgerProjection.Fatal },
@@ -5046,11 +5188,12 @@ function New-TpmSupportPackage {
         [void]$evidenceLines.Add(('Runtime: PowerShell {0} ({1}); {2}; process architecture {3}; version label {4} (a version label is not a source commit or package hash)' -f $runtimeIdentity.PowerShellVersion, $runtimeIdentity.PowerShellEdition, $runtimeIdentity.OperatingSystem, $runtimeIdentity.ProcessArchitecture, $runtimeIdentity.ManagerVersionLabel))
         [void]$evidenceLines.Add(('Package identity: manifest {0}; package id {1}; manifest SHA-256 {2}; source commit {3}' -f $runtimeIdentity.PackageManifestStatus, $runtimeIdentity.PackageId, $runtimeIdentity.PackageManifestSha256, $runtimeIdentity.SourceCommit))
         foreach ($ledgerLine in @($ledgerProjection.Lines)) { [void]$evidenceLines.Add([string]$ledgerLine) }
-        [void]$evidenceLines.Add(('Profile inventory: discovered {0}; snapshot included {1}; unsafe {2}; unreadable or malformed {3}; not present {4}; intentionally omitted {5} (by collection limit {6}); enumeration complete: {7}' -f $inventoryDoc.Discovered, $dispositionCounts['SNAPSHOT_INCLUDED'], $dispositionCounts['UNSAFE'], $dispositionCounts['UNREADABLE_OR_MALFORMED'], $dispositionCounts['NOT_PRESENT'], $dispositionCounts['INTENTIONALLY_OMITTED'], $omittedByLimit, $inventoryDoc.EnumerationComplete))
+        [void]$evidenceLines.Add(('Profile inventory: discovered {0}; snapshot included {1}; unsafe {2}; unreadable or malformed {3}; not present {4}; intentionally omitted {5}; enumeration complete: {6}' -f $inventoryDoc.Discovered, $dispositionCounts['SNAPSHOT_INCLUDED'], $dispositionCounts['UNSAFE'], $dispositionCounts['UNREADABLE_OR_MALFORMED'], $dispositionCounts['NOT_PRESENT'], $dispositionCounts['INTENTIONALLY_OMITTED'], $inventoryDoc.EnumerationComplete))
+        [void]$evidenceLines.Add(('Games that need attention: {0} found, {1} collected.' -f $mustList.Count, $mustCollectedCount))
         $registeredGameCount = if ($inventoryNote -eq '') { [int]$inventoryDoc.Discovered } else { -1 }
         if ($registeredGameCount -ge 0) {
             $registeredText = if ($registeredGameCount -eq 1) { '1 registered game' } else { '{0} registered games' -f $registeredGameCount }
-            # A game counts as checked only when its game folder was compared with the Games folder. The rest (past the collection limit, an unreadable profile, a folder TPM could not read safely) is said, not guessed.
+            # A game counts as checked only when its game folder was compared with the Games folder. The rest (an unreadable profile, a folder TPM could not read safely) is said, not guessed.
             $outsideCount = @($outsideGames | Where-Object { -not $_.NotSafe }).Count
             $noGamePathCount = @($inventoryRows | Where-Object { $_.ProfileFile -and $_.Disposition -eq 'NOT_PRESENT' }).Count
             $notCheckedCount = $registeredGameCount - $collectedGames - $outsideCount - $noGamePathCount

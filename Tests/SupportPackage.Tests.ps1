@@ -120,16 +120,20 @@ Describe 'New-TpmSupportPackage' {
         ($health.Problems | Where-Object Code -eq 'Large').Problem | Should -Match 'larger than 16 MB'
     }
 
-    It 'checks more than 200 profiles even when the game collection limit is reached' {
+    It 'has no limit on how many games it checks' {
+        # Who it protects: a tester with a large library whose broken game sorts late in the alphabet.
         $f = New-SupportFixture
-        [void](Add-SupportGame $f 'P001')
-        foreach ($index in 2..204) {
+        foreach ($index in 1..3) { [void](Add-SupportGame $f ('P{0:D3}' -f $index)) }
+        foreach ($index in 4..204) {
             Write-SupportText (Join-Path $f.Profiles ('P{0:D3}.xml' -f $index)) '<GameProfile/>'
         }
         Write-SupportText (Join-Path $f.Profiles 'P205.xml') '<GameProfile>'
-        $r = New-TpmSupportPackage -ScriptRoot $f.Script -OutputRoot $f.Output -UserProfilesDir $f.Profiles -ApprovedGamesRoot $f.Games -MaximumGameCollections 1
+        $r = New-TpmSupportPackage -ScriptRoot $f.Script -OutputRoot $f.Output -UserProfilesDir $f.Profiles -ApprovedGamesRoot $f.Games
         $r.Succeeded | Should -BeTrue
-        $r.ProfileInventory.OmittedByCollectionLimit | Should -Be 204
+        $r.ProfileInventory.DispositionCounts.SNAPSHOT_INCLUDED | Should -Be 3
+        @($r.ProfileInventory.Profiles).Count | Should -Be 205
+        $r.ProfileInventory.Contains('OmittedByCollectionLimit') | Should -BeFalse
+        @($r.ProfileInventory.Profiles | Where-Object { $_.Reason -like 'COLLECTION_LIMIT*' }).Count | Should -Be 0
         $health = (Get-SupportZipText $r.PackagePath 'metadata/userprofiles-health.json') | ConvertFrom-Json
         $health.Summary.Total | Should -Be 205
         $health.HealthyCodes | Should -HaveCount 204
