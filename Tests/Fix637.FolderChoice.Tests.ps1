@@ -8,6 +8,7 @@ BeforeAll {
     $parseErrors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$tokens, [ref]$parseErrors)
     if ($parseErrors.Count -gt 0) { throw 'FIX637 bootstrap could not parse the production script.' }
+    $script:F637Ast = $ast
     $functionFile = Join-Path $TestDrive 'fix637-functions.ps1'
     ($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Extent.Text }) -join "`r`n`r`n" | Set-Content -LiteralPath $functionFile -Encoding utf8
     $progressModuleDirectory = Join-Path $TestDrive 'scripts'
@@ -152,6 +153,16 @@ BeforeAll {
         param($Fixture, $Golf, [hashtable]$Choice, [bool]$DryRun = $false)
         return (Invoke-AutoSync -zipSource $Fixture.Zips -installFolder $Fixture.Games -syncStatePath $Fixture.SyncState `
             -DryRun $DryRun -datIndex $Golf.Dat -userProfilesDir $Fixture.Profiles -FolderChoice $Choice)
+    }
+
+    # What the top-level AutoSync code does after its summary: the folder choice step. Each It mocks the player's answer.
+    function Invoke-Fix637ChoiceStep {
+        param($Fixture, $Sync, $SyncSupp = $null, [string]$ZipSource = '', [string]$ZipSourceSupplementary = '', [hashtable]$DatIndex = @{}, [bool]$DryRun = $false, [switch]$Unattended)
+        if (-not $ZipSource) { $ZipSource = $Fixture.Zips }
+        Invoke-TpmAutoSyncFolderChoices -sync $Sync -syncSupp $SyncSupp -zipSource $ZipSource -zipSourceSupplementary $ZipSourceSupplementary `
+            -dryRunActive $DryRun -Unattended:$Unattended -gamesInstallFolder $Fixture.Games -syncStatePath $Fixture.SyncState `
+            -noSyncList @() -autoSyncTargetGames @() -retroBat $false -datIndex $DatIndex -userProfilesDir $Fixture.Profiles `
+            -autoSyncRebuildInvalidState $false -autoSyncInvalidStateCopy ''
     }
 }
 
@@ -302,6 +313,8 @@ Describe 'The folder choice screen (issue 637)' {
         Mock Read-TpmChoice { return '2' }
         Read-TpmFolderChoice -Conflict $conflict | Should -Be $b
         Should -Invoke Write-Host -ParameterFilter { $Object -match 'TeknoParrot keeps using folder 1' }
+        Should -Invoke Write-Host -ParameterFilter { $Object -match 'AutoSync will ask again next time' }
+        Should -Invoke Write-Host -ParameterFilter { $Object -match 'change the game''s path in TeknoParrotUI' }
         Mock Read-TpmChoice { return '1' }
         Read-TpmFolderChoice -Conflict $conflict | Should -Be $a
         Mock Read-TpmChoice { return 'C' }
@@ -317,5 +330,198 @@ Describe 'The folder choice screen (issue 637)' {
         Mock Read-TpmChoice { return '2' }
         [void](Read-TpmFolderChoice -Conflict $conflict)
         Should -Invoke Write-Host -Times 0 -Exactly -ParameterFilter { $Object -match 'TeknoParrot keeps using' }
+        Should -Invoke Write-Host -Times 0 -Exactly -ParameterFilter { $Object -match 'ask again next time' }
+    }
+}
+
+Describe 'The folder choice step AutoSync runs after its summary (issue 637)' {
+    BeforeEach {
+        $script:F637Screen = New-Object System.Collections.Generic.List[string]
+        $script:F637Log = New-Object System.Collections.Generic.List[string]
+        $script:F637Answer = '1'
+        Mock Write-Host { [void]$script:F637Screen.Add([string]$Object) }
+        Mock Write-Log { [void]$script:F637Log.Add([string]$msg) }
+        Mock Test-TpmInteractiveInput { -not [bool]$Unattended }
+        Mock Read-HostSafe { $script:F637Answer }
+        Mock Invoke-TpmProgressGroup { & $Action }
+    }
+    AfterEach {
+        $script:TpmOwnedLayout = $null
+        $script:TpmRegistrationLedger = $null
+    }
+
+    It 'answer 1 checks the game in folder 1: the refusal is gone, folder 2 is byte-identical and the saved state names folder 1' {
+        # Who gets hurt: a player who picks the folder TeknoParrot uses and still sees the game refused in the recap.
+        # Mutation: leave out the UnsafePathSkipped, RefusedNames or FailureNotes fold -> the run keeps the refusal that asked.
+        $fx = New-Fix637Fixture
+        $golf = New-Fix637Golf -Fixture $fx
+        $sync = Invoke-Fix637Choice -Fixture $fx -Golf $golf -Choice @{}
+        $sync.UnsafePathSkipped | Should -Be 1
+        $before2 = Get-Fix637TreeDigest $golf.Folder2
+        $script:F637Answer = '1'
+        $script:F637Screen.Clear()
+        Invoke-Fix637ChoiceStep -Fixture $fx -Sync $sync -DatIndex $golf.Dat
+        Should -Invoke Read-HostSafe -Times 1 -Exactly
+        $sync.Failed | Should -Be 0 -Because (Get-Fix637Diagnostic $sync)
+        $sync.UnsafePathSkipped | Should -Be 0
+        @($sync.RefusedNames) | Should -Not -Contain $golf.Name
+        @($sync.FailureNotes).Count | Should -Be 0
+        @($sync.FolderConflicts).Count | Should -Be 0
+        Get-Fix637TreeDigest $golf.Folder2 | Should -Be $before2
+        (Get-Content -LiteralPath $fx.SyncState -Raw | ConvertFrom-Json).($golf.Name).LocalPath | Should -Be $golf.Folder1
+        ($script:F637Screen -join "`n") | Should -Match 'Folder choice: extracted 0, up to date 1, failed 0\.'
+    }
+
+    It 'answer C keeps the refusal and writes nothing: no second AutoSync pass, folders, saved state and profile unchanged' {
+        # Who gets hurt: a player who cancels and finds a folder changed anyway.
+        # Mutation: run the extra pass although nothing was chosen -> the mocked pass throws.
+        $fx = New-Fix637Fixture
+        $golf = New-Fix637Golf -Fixture $fx
+        $sync = Invoke-Fix637Choice -Fixture $fx -Golf $golf -Choice @{}
+        $gamesBefore = Get-Fix637TreeDigest $fx.Games
+        $profileBefore = (Get-FileHash -LiteralPath $golf.Profile -Algorithm SHA256).Hash
+        Mock Invoke-AutoSync { throw 'The extra AutoSync pass must not run when the player cancels.' }
+        $script:F637Answer = 'C'
+        Invoke-Fix637ChoiceStep -Fixture $fx -Sync $sync -DatIndex $golf.Dat
+        Should -Invoke Read-HostSafe -Times 1 -Exactly
+        $sync.UnsafePathSkipped | Should -Be 1
+        @($sync.RefusedNames) | Should -Contain $golf.Name
+        @($sync.FolderConflicts).Count | Should -Be 1
+        Get-Fix637TreeDigest $fx.Games | Should -Be $gamesBefore
+        (Get-FileHash -LiteralPath $golf.Profile -Algorithm SHA256).Hash | Should -Be $profileBefore
+    }
+
+    It 'a preview says you will be asked when you run AutoSync for real, asks nothing and writes nothing' {
+        # Mutation: ask in a preview -> Read-HostSafe is called and the extra pass runs.
+        $fx = New-Fix637Fixture
+        $golf = New-Fix637Golf -Fixture $fx
+        $sync = Invoke-Fix637Choice -Fixture $fx -Golf $golf -Choice @{} -DryRun $true
+        $gamesBefore = Get-Fix637TreeDigest $fx.Games
+        Mock Invoke-AutoSync { throw 'A preview must not run the extra AutoSync pass.' }
+        $script:F637Screen.Clear()
+        Invoke-Fix637ChoiceStep -Fixture $fx -Sync $sync -DatIndex $golf.Dat -DryRun $true
+        Should -Invoke Read-HostSafe -Times 0 -Exactly
+        ($script:F637Screen -join "`n") | Should -Match 'you will be asked which folder to use when you run AutoSync for real'
+        Get-Fix637TreeDigest $fx.Games | Should -Be $gamesBefore
+    }
+
+    It 'an unattended run says nobody is here to answer, asks nothing and keeps the refusal' {
+        # Mutation: pass no -Unattended to Test-TpmInteractiveInput -> a scheduled run waits for an answer nobody gives.
+        $fx = New-Fix637Fixture
+        $golf = New-Fix637Golf -Fixture $fx
+        $sync = Invoke-Fix637Choice -Fixture $fx -Golf $golf -Choice @{}
+        Mock Invoke-AutoSync { throw 'An unattended run must not run the extra AutoSync pass.' }
+        $script:F637Screen.Clear()
+        Invoke-Fix637ChoiceStep -Fixture $fx -Sync $sync -DatIndex $golf.Dat -Unattended
+        Should -Invoke Read-HostSafe -Times 0 -Exactly
+        ($script:F637Screen -join "`n") | Should -Match 'nobody is here to answer'
+        $sync.UnsafePathSkipped | Should -Be 1
+    }
+
+    It 'a run that stopped early has no folder conflict, so nobody is asked and no game is shown as needing a choice: <Case>' -ForEach @(
+        @{ Case = 'no ZIP in the folder'; BadState = $false }
+        @{ Case = 'the sync-state file cannot be read'; BadState = $true }
+    ) {
+        # Who gets hurt: a player with an empty ZIP folder, or a damaged sync-state file, who runs AutoSync by hand. A missing list counted as one
+        # conflict, and the choice screen was handed a null game.
+        # Mutation: take FolderConflicts = @() out of the early returns of Invoke-AutoSync.
+        $fx = New-Fix637Fixture
+        if ($BadState) { [IO.File]::WriteAllText($fx.SyncState, '{ this is not json') }
+        $early = Invoke-AutoSync -zipSource $fx.Zips -installFolder $fx.Games -syncStatePath $fx.SyncState -datIndex @{} -userProfilesDir $fx.Profiles
+        @($early.FolderConflicts).Count | Should -Be 0
+        $script:F637Screen.Clear()
+        Invoke-Fix637ChoiceStep -Fixture $fx -Sync $early
+        Should -Invoke Read-HostSafe -Times 0 -Exactly
+        ($script:F637Screen -join "`n") | Should -Not -Match 'Preview|nobody is here|Folder choice'
+    }
+
+    It 'folds what the extra pass reports into the run: failed names, transaction results and both evidence flags' {
+        # Who gets hurt: a player whose chosen game failed in the extra pass. The recap counted the failure but could not name the game or say that the record failed.
+        # Mutation: leave out any of the four fold lines (FailedNames, TransactionResults, EvidenceStopped, EvidenceRefused).
+        $fx = New-Fix637Fixture
+        $golf = New-Fix637Golf -Fixture $fx
+        $sync = Invoke-Fix637Choice -Fixture $fx -Golf $golf -Choice @{}
+        $script:F637Extra = @{
+            Synced = 0; SyncedNames = @(); UpToDate = 0; Failed = 1; Skipped = 0; NotPicked = 0; UnsafePathSkipped = 0; WouldSync = 0
+            FolderConflicts = @(); RefusedNames = @(); FailureNotes = @(("'{0}': could not be unpacked." -f $golf.Name))
+            FailedNames = @($golf.Name); TransactionResults = @('extra-pass-transaction'); EvidenceStopped = $true; EvidenceRefused = $true
+        }
+        Mock Invoke-AutoSync { $script:F637Extra }
+        $script:F637Answer = '1'
+        Invoke-Fix637ChoiceStep -Fixture $fx -Sync $sync -DatIndex $golf.Dat
+        $sync.Failed | Should -Be 1
+        @($sync.FailedNames) | Should -Contain $golf.Name
+        @($sync.TransactionResults) | Should -Contain 'extra-pass-transaction'
+        $sync.EvidenceStopped | Should -BeTrue
+        $sync.EvidenceRefused | Should -BeTrue
+        @($sync.FailureNotes) | Should -Be @(("'{0}': could not be unpacked." -f $golf.Name))
+        @($sync.RefusedNames) | Should -Not -Contain $golf.Name
+    }
+
+    It 'checks the game in the ZIP folder of the run that asked: <Which>' -ForEach @(
+        @{ Which = 'collection run' }
+        @{ Which = 'supplementary run' }
+    ) {
+        # Who gets hurt: a player whose game sits in the supplementary ZIP folder; the extra pass looked in the wrong folder and found no ZIP.
+        # Mutation: give the supplementary run the main ZIP folder (or the other way round).
+        $fx = New-Fix637Fixture
+        $golf = New-Fix637Golf -Fixture $fx
+        $asked = Invoke-Fix637Choice -Fixture $fx -Golf $golf -Choice @{}
+        $script:F637MainZips = Join-Path $fx.Root 'main-zips'
+        $script:F637SuppZips = Join-Path $fx.Root 'supplementary-zips'
+        $script:F637Extra = @{
+            Synced = 0; SyncedNames = @(); UpToDate = 1; Failed = 0; Skipped = 0; NotPicked = 0; UnsafePathSkipped = 0; WouldSync = 0
+            FolderConflicts = @(); RefusedNames = @(); FailureNotes = @(); FailedNames = @(); TransactionResults = @(); EvidenceStopped = $false
+        }
+        Mock Invoke-AutoSync { $script:F637Extra }
+        if ($Which -eq 'collection run') {
+            Invoke-Fix637ChoiceStep -Fixture $fx -Sync $asked -ZipSource $script:F637MainZips -ZipSourceSupplementary $script:F637SuppZips -DatIndex $golf.Dat
+            Should -Invoke Invoke-AutoSync -Times 1 -Exactly -ParameterFilter { $zipSource -eq $script:F637MainZips }
+        } else {
+            Invoke-Fix637ChoiceStep -Fixture $fx -Sync $null -SyncSupp $asked -ZipSource $script:F637MainZips -ZipSourceSupplementary $script:F637SuppZips -DatIndex $golf.Dat
+            Should -Invoke Invoke-AutoSync -Times 1 -Exactly -ParameterFilter { $zipSource -eq $script:F637SuppZips }
+        }
+        $asked.UpToDate | Should -Be 1
+        $asked.UnsafePathSkipped | Should -Be 0
+    }
+
+    It 'the summary does not count a game with two folders as an unsafe path refusal: <Case>' -ForEach @(
+        @{ Case = 'one game with two folders'; Unsafe = 1; Conflicts = 1; Shown = $false }
+        @{ Case = 'two folders and one real refusal'; Unsafe = 2; Conflicts = 1; Shown = $true }
+        @{ Case = 'one real refusal'; Unsafe = 1; Conflicts = 0; Shown = $true }
+    ) {
+        # Who gets hurt: a player whose one game has two folders. The red "Unsafe path refusals : 1 (refused before extraction)" next to "Needs your choice : 1" was untrue.
+        # Mutation: print UnsafePathSkipped as it is again, in the collection or the supplementary block.
+        foreach ($name in @('sync', 'syncSupp')) {
+            $script:F637Needle = '[int]$' + $name + '.UnsafePathSkipped -gt @($' + $name + '.FolderConflicts).Count'
+            $found = @($script:F637Ast.FindAll({ $args[0] -is [System.Management.Automation.Language.IfStatementAst] -and $args[0].Clauses[0].Item1.Extent.Text -ceq $script:F637Needle }, $true))
+            $found.Count | Should -Be 1 -Because ('the summary line for ' + $name)
+            $run = @{ UnsafePathSkipped = $Unsafe; FolderConflicts = @(for ($i = 0; $i -lt $Conflicts; $i++) { [pscustomobject]@{ Name = ('game' + $i) } }) }
+            Set-Variable -Name $name -Value $run
+            $script:F637Screen.Clear()
+            . ([scriptblock]::Create($found[0].Extent.Text))
+            $line = @($script:F637Screen | Where-Object { $_ -like '*Unsafe path refusals*' })
+            if ($Shown) {
+                $line.Count | Should -Be 1
+                $line[0] | Should -Match 'Unsafe path refusals : 1 '
+            } else {
+                $line.Count | Should -Be 0
+            }
+        }
+    }
+
+    It 'the extra pass for a folder choice does not log every other ZIP as "you did not pick it this time" again' {
+        # Who gets hurt: a person reading the log after a folder choice: hundreds of "not picked" lines for games that were never part of that pass.
+        # Mutation: log the line whatever FolderChoice holds.
+        $fx = New-Fix637Fixture
+        $golf = New-Fix637Golf -Fixture $fx
+        foreach ($n in 1..3) { New-Fix637Zip -Path (Join-Path $fx.Zips ('Other Game {0:D3}.zip' -f $n)) -Entries ([ordered]@{ 'a.txt' = 'x' }) }
+        $script:F637Log.Clear()
+        [void](Invoke-AutoSync -zipSource $fx.Zips -installFolder $fx.Games -syncStatePath $fx.SyncState -onlySync @($golf.Name) -datIndex $golf.Dat -userProfilesDir $fx.Profiles)
+        @($script:F637Log | Where-Object { $_ -like '*you did not pick it this time*' }).Count | Should -Be 3
+        $script:F637Log.Clear()
+        [void](Invoke-AutoSync -zipSource $fx.Zips -installFolder $fx.Games -syncStatePath $fx.SyncState -onlySync @($golf.Name) -datIndex $golf.Dat -userProfilesDir $fx.Profiles -FolderChoice @{ $golf.Name = $golf.Folder1 })
+        @($script:F637Log | Where-Object { $_ -like '*you did not pick it this time*' }).Count | Should -Be 0
+        @($script:F637Log | Where-Object { $_ -like '*the player chose*' }).Count | Should -Be 1
     }
 }

@@ -263,6 +263,9 @@ Describe 'Game types in the Library health check (issues 387 and 389)' {
         @($report.EmulatorMissing[0].Games).Count | Should -Be 1
         $details = (@(Get-TpmGameTypeDetailBlocks -Report $report)[0].Lines -join ' ')
         $details | Should -Match 'need the TeknoMouser add-on, which is not in your TeknoParrot folder'
+        # A missing add-on already has its own next step (install the game once). The update sentence is not added: two different next steps for one problem.
+        # Mutation: show the "not fully up to date" line for a row that has a Package again.
+        $details | Should -Not -Match 'not fully up to date'
         New-Item -ItemType Directory -Path (Join-Path $fixture.Root 'TeknoMouser') -Force | Out-Null
         (Get-F387GReport -Fixture $fixture).EmulatorMissing.Count | Should -Be 0
         Remove-Item -LiteralPath (Join-Path $fixture.Root 'TeknoAppoooh') -Recurse -Force
