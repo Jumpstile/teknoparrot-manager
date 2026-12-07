@@ -97,7 +97,7 @@ Describe 'Support package system facts (R94BP item 1)' {
         }
         Mock Get-MpComputerStatus { [pscustomobject]@{ RealTimeProtectionEnabled = $true; AntivirusEnabled = $true } }
         $f = New-SupportFixture
-        Write-SupportText (Join-Path $f.Script 'State\Controls\cabinet.json') '{"Version":1,"Devices":{"XboxStylePad":true},"Players":2,"ButtonsPerPlayer":6,"Keys":{}}'
+        Write-SupportText (Join-Path $f.Script 'State\Controls\cabinet.json') '{"Version":1,"Devices":{"XboxStylePad":true},"Players":2,"ButtonsPerPlayer":6,"Keys":{"Test":{"Key":"F2","Source":"TeknoParrotSettings","From":"TeknoParrot game settings: mapping Test, 2 of 3 games"},"Card":{"Key":"C","Source":"PressedByPlayer","From":"pressed"}},"Trackball":{"X":{"DeviceName":"Example Trackball"}}}'
         Write-SupportText (Join-Path $f.Tp 'Downloaded.exe') 'MZ not a real program'
         Set-Content -LiteralPath (Join-Path $f.Tp 'Downloaded.exe') -Stream 'Zone.Identifier' -Value "[ZoneTransfer]`r`nZoneId=3"
         Write-SupportText (Join-Path $f.Tp 'Clean.dll') 'plain'
@@ -117,6 +117,9 @@ Describe 'Support package system facts (R94BP item 1)' {
         $facts.GameControllers.Names | Should -Not -Contain 'Fixture Keyboard Hub'
         $facts.ControlsChoice.Players | Should -Be 2
         $facts.ControlsChoice.ControllerKinds | Should -Contain 'XboxStylePad'
+        (@($facts.ControlsChoice.Keys | Where-Object Control -eq 'Test')[0]).From | Should -Be 'TeknoParrot game settings: mapping Test, 2 of 3 games'
+        $facts.ControlsChoice.CardSet | Should -BeTrue
+        $facts.ControlsChoice.TrackballDevice | Should -Be 'Example Trackball'
         $facts.Drives.Games.IsNetworkOrMapped | Should -BeFalse
         $facts.Drives.TeknoParrot.FreeGB | Should -BeGreaterThan 0
         $facts.Drives.Scratch.FreeGB | Should -BeGreaterThan 0

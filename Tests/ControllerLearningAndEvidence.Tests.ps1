@@ -162,19 +162,6 @@ Describe 'Learning arcade buttons by pressing them' {
         $result.Stopped | Should -BeTrue
         @($result.Keys.Keys) | Should -Be @('Coin1')
     }
-
-    It 'proposes keys from LEDBlinky only for labels it recognizes and key codes it understands' {
-        $map = [pscustomobject]@{ Found = $true; Controls = @(
-            [pscustomobject]@{ Control = 'P1B1'; InputCodes = @('KEYCODE_LCONTROL') }
-            [pscustomobject]@{ Control = 'P1START'; InputCodes = @('JOYCODE_1_BUTTON9', 'KEYCODE_1') }
-            [pscustomobject]@{ Control = 'P1B2'; InputCodes = @('KEYCODE_SOMETHINGODD') }
-            [pscustomobject]@{ Control = 'LOGO'; InputCodes = @('KEYCODE_L') }) }
-        $proposed = Get-TpmKeysFromLedBlinkyMap -KeyMap $map -Controls @(Get-TpmCabinetControlList -Players 1 -Buttons 2)
-        $proposed['P1Button1'] | Should -Be 'Left Ctrl'
-        $proposed['P1ButtonStart'] | Should -Be '1'
-        $proposed.Contains('P1Button2') | Should -BeFalse
-        $proposed.Count | Should -Be 2
-    }
 }
 
 Describe 'Play-test evidence and readiness' {
@@ -745,7 +732,7 @@ Describe 'Learning arcade buttons from the cabinet files first' {
 
     It 'saves nothing when the player does not confirm, and only asks for the controls with no suggested key' {
         $state = New-Folder
-        Mock Read-TpmYesNo { if ($Prompt -match 'Read my cabinet files') { 'Y' } else { 'N' } }
+        Mock Read-TpmYesNo { 'N' }
         Invoke-TpmButtonLearning -StateRoot $state
         @((Read-TpmCabinetState -StateRoot $state).Keys.PSObject.Properties).Count | Should -Be 0
         @($script:asked) | Should -Not -Contain 'P1Button1'
@@ -755,7 +742,7 @@ Describe 'Learning arcade buttons from the cabinet files first' {
 
     It 'saves the suggested keys with their source after the player confirms' {
         $state = New-Folder
-        Mock Read-TpmYesNo { if ($Prompt -match 'Read my cabinet files|Save this') { 'Y' } else { 'N' } }
+        Mock Read-TpmYesNo { if ($Prompt -match 'Save this') { 'Y' } else { 'N' } }
         Invoke-TpmButtonLearning -StateRoot $state
         $saved = Read-TpmCabinetState -StateRoot $state
         (Get-TpmCabinetKey -State $saved -Control 'P1Button1') | Should -Be 'Left Ctrl'
@@ -767,7 +754,7 @@ Describe 'Learning arcade buttons from the cabinet files first' {
         $cabinet = Read-TpmCabinetState -StateRoot $state
         Set-TpmCabinetKeys -State $cabinet -Keys @{ P1Button1 = @{ Key = 'Q'; Source = 'PressedByPlayer' } } -Players 1 -ButtonsPerPlayer 1
         Save-TpmCabinetState -State $cabinet -StateRoot $state
-        Mock Read-TpmYesNo { if ($Prompt -match 'Read my cabinet files|Keep those|Save this') { 'Y' } else { 'N' } }
+        Mock Read-TpmYesNo { if ($Prompt -match 'Keep those|Save this') { 'Y' } else { 'N' } }
         Invoke-TpmButtonLearning -StateRoot $state
         $saved = Read-TpmCabinetState -StateRoot $state
         (Get-TpmCabinetKey -State $saved -Control 'P1Button1') | Should -Be 'Q'

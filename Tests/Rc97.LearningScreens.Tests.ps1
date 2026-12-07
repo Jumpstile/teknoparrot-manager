@@ -364,3 +364,154 @@ Describe 'Every learning screen says the right next step (#517, #633)' {
         Should -Invoke Invoke-TpmLearnedArcadeScreen -Times 1 -Exactly -ParameterFilter { $NextStep -ceq 'Next: press K to keep this layout. TeknoParrot Manager then shows which games can use your keys. No game changes until you say yes.' -and $UserProfilesDir -like '*UserProfiles' }
     }
 }
+
+Describe 'Reading the keys the player already set (ruling 1a)' {
+    BeforeAll {
+        $script:KbdGuid = '6f1d2b61-d5a0-11cf-bfc7-444553540000'
+        function script:New-LsNode {
+            param([string]$Name, [string]$Mapping, [string]$Binding = '')
+            return ('<JoystickButtons><ButtonName>{0}</ButtonName>{2}<InputMapping>{1}</InputMapping><AnalogType>None</AnalogType></JoystickButtons>' -f $Name, $Mapping, $Binding)
+        }
+        function script:New-LsRaw { param([string]$Key, [string]$Type = 'Keyboard') return ('<RawInputButton><DevicePath>kbd</DevicePath><DeviceType>{1}</DeviceType><MouseButton>None</MouseButton><KeyboardKey>{0}</KeyboardKey></RawInputButton>' -f $Key, $Type) }
+        function script:New-LsDi { param([int]$Button, [string]$Guid = $script:KbdGuid) return ('<DirectInputButton><Button>{0}</Button><JoystickGuid>{1}</JoystickGuid></DirectInputButton>' -f $Button, $Guid) }
+        function script:New-LsProfile {
+            param([string]$Dir, [string]$Name, [string]$Api, [string[]]$Nodes)
+            $head = '<?xml version="1.0" encoding="utf-8"?><GameProfile><EmulationProfile>Emu</EmulationProfile><GameProfileRevision>5</GameProfileRevision><ExecutableName>game</ExecutableName><ConfigValues><FieldInformation><CategoryName>General</CategoryName><FieldName>Input API</FieldName><FieldValue>{0}</FieldValue><FieldOptions><string>RawInput</string><string>DirectInput</string></FieldOptions></FieldInformation></ConfigValues><JoystickButtons>{1}</JoystickButtons></GameProfile>'
+            [IO.File]::WriteAllText((Join-Path $Dir ($Name + '.xml')), ($head -f $Api, ($Nodes -join '')), (New-Object System.Text.UTF8Encoding $false))
+        }
+    }
+    BeforeEach {
+        $script:Root = Join-Path $TestDrive ('r-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
+        $script:Dir = Join-Path $script:Root 'UserProfiles'
+        [void][IO.Directory]::CreateDirectory($script:Dir)
+        $script:said = New-Object System.Collections.Generic.List[string]
+        $script:prompts = New-Object System.Collections.Generic.List[string]
+        $script:asked = New-Object System.Collections.Generic.List[string]
+        Mock Write-TpmText { [void]$script:said.Add([string]$Text) }
+        Mock Write-Host {}
+        $script:logged = New-Object System.Collections.Generic.List[string]
+        Mock Write-Log { [void]$script:logged.Add([string]$msg) }
+        Mock Test-TpmKeyPressAvailable { $true }
+        Mock Get-TpmKeysPressedOnTheirOwn { @() }
+        Mock Get-TpmLedBlinkyKeyMap { [pscustomobject]@{ Found = $false; Controls = @() } }
+        Mock Get-TpmControlConfigFiles { @() }
+        Mock Get-TpmStandardArcadeKeys { [ordered]@{} }
+        Mock Get-TpmControllerEvidence { $null }
+        Mock Get-TpmControllerSalt { '' }
+        Mock Invoke-TpmLearnKeys { foreach ($c in @($Controls)) { [void]$script:asked.Add([string]$c.Control) }; [pscustomobject]@{ Keys = @{}; Skipped = @() } }
+        # Three games: one RawInput Test = F2, two DirectInput Test = Button 53 (the key 5). A joystick button on Coin and a mouse binding are not keys.
+        New-LsProfile $script:Dir 'GameA' 'RawInput' @((New-LsNode 'Test' 'Test' (New-LsRaw 'F2')), (New-LsNode 'Service' 'Service1' (New-LsRaw 'F1')), (New-LsNode 'Coin' 'Coin1' (New-LsDi 3 'stick-1')), (New-LsNode 'Start' 'P1ButtonStart' (New-LsRaw 'None' 'Mouse')))
+        New-LsProfile $script:Dir 'GameB' 'DirectInput' @((New-LsNode 'Test' 'Test' (New-LsDi 53)))
+        New-LsProfile $script:Dir 'GameC' 'DirectInput' @((New-LsNode 'Test' 'Test' (New-LsDi 53)))
+    }
+
+    It 'uses the key most games share, says how many games agree, and ignores joystick and mouse bindings' {
+        $read = Read-TpmTeknoParrotProfileKeys -UserProfilesDir $script:Dir
+        $read.Found | Should -BeTrue
+        $read.Games | Should -Be 3
+        $test = @($read.Controls | Where-Object Control -ceq 'Test')[0]
+        $test.Key | Should -Be '5'
+        $test.Setting | Should -Be 'mapping Test, 2 of 3 games'
+        (@($read.Controls | Where-Object Control -ceq 'Service')[0]).Key | Should -Be 'F1'
+        @($read.Controls | Where-Object { $_.Control -in @('Coin1', 'P1ButtonStart') }).Count | Should -Be 0
+        @($read.Disagreements | Where-Object Id -ceq 'Test')[0].Text | Should -Be '5 in 2 games, F2 in 1 game'
+    }
+
+    It 'a tie, or a key number TPM has no name for, is left for the player to press' {
+        New-LsProfile $script:Dir 'GameC' 'RawInput' @((New-LsNode 'Test' 'Test' (New-LsRaw 'F3')))
+        New-LsProfile $script:Dir 'GameB' 'RawInput' @((New-LsNode 'Test' 'Test' (New-LsRaw 'F2')), (New-LsNode 'Service' 'Service1' (New-LsDi 999)))
+        Remove-Item -LiteralPath (Join-Path $script:Dir 'GameA.xml')
+        $read = Read-TpmTeknoParrotProfileKeys -UserProfilesDir $script:Dir
+        @($read.Controls | Where-Object Control -ceq 'Test').Count | Should -Be 0
+        (@($read.Unsure | Where-Object Id -ceq 'Test')[0]).Why | Should -Be 'your games use different keys'
+        (@($read.Unsure | Where-Object Id -ceq 'Service')[0]).Why | Should -Be 'TeknoParrot Manager does not know that key name'
+    }
+
+    It 'stops at the file limit and says how many games it read' {
+        $read = Read-TpmTeknoParrotProfileKeys -UserProfilesDir $script:Dir -MaxFiles 2
+        $read.Games | Should -Be 2
+        $read.Total | Should -Be 3
+        $read.Limited | Should -BeTrue
+        (Read-TpmTeknoParrotProfileKeys -UserProfilesDir $script:Dir).Limited | Should -BeFalse
+    }
+
+    It 'names a key only when it converts back to the same key' {
+        ConvertTo-TpmKeyDisplayName -Raw 'LControlKey' | Should -Be 'Left Ctrl'
+        ConvertTo-TpmKeyDisplayName -Raw 'D5' | Should -Be '5'
+        ConvertTo-TpmKeyDisplayName -Raw 'Up' | Should -Be 'Up arrow'
+        ConvertTo-TpmKeyDisplayName -Raw 'DI999' | Should -Be ''
+        ConvertTo-TpmKeyDisplayName -Raw 'None' | Should -Be ''
+    }
+
+    It 'learning reads the files without asking, suggests Test and Service, and never asks the player to press them' {
+        # Mutation: ask "Read my cabinet files first?" again, or leave the TeknoParrot source out -> Test and Service are pressed by the player.
+        Mock Read-TpmChoice { if ($Prompt -match 'Use these keys') { 'Y' } elseif ($Prompt -match 'players') { '1' } elseif ($Prompt -match 'action buttons') { '1' } else { $Default } }
+        Mock Read-TpmYesNo { [void]$script:prompts.Add([string]$Prompt); if ($Prompt -match 'Save this') { 'Y' } else { 'N' } }
+        Invoke-TpmButtonLearning -StateRoot (Join-Path $script:Root 'state') -UserProfilesDir $script:Dir
+        $text = $script:said -join "`n"
+        $text | Should -Match 'Looking for button files already on this PC\. TeknoParrot Manager only reads them\.'
+        $text | Should -Match 'Found: your TeknoParrot game settings \(3 games\)\.'
+        ($script:prompts -join "`n") | Should -Not -Match 'Read my cabinet files'
+        @($script:asked) | Should -Not -Contain 'Test'
+        @($script:asked) | Should -Not -Contain 'Service'
+        @($script:asked) | Should -Contain 'Coin1'
+        ($script:logged -join "`n") | Should -Match 'button file source "your TeknoParrot game settings": found, answered 2 controls'
+        $saved = Read-TpmCabinetState -StateRoot (Join-Path $script:Root 'state')
+        Get-TpmCabinetKey -State $saved -Control 'Test' | Should -Be '5'
+        Get-TpmCabinetKey -State $saved -Control 'Service' | Should -Be 'F1'
+        $record = $saved.Keys.PSObject.Properties['Test'].Value
+        $record.Source | Should -Be 'TeknoParrotSettings'
+        $record.From | Should -Be 'TeknoParrot game settings: mapping Test, 2 of 3 games'
+        $record.From | Should -Not -Match '[\\/]'
+        [IO.File]::ReadAllText((Get-TpmControlStatePath -StateRoot (Join-Path $script:Root 'state')).Cabinet) | Should -Not -Match 'UserProfiles'
+        $text | Should -Match 'From your files: 2\. Pressed by you: 0\. Kept from last time: 0\.'
+        ($script:logged -join "`n") | Should -Match 'Controls: saved Test = 5 \(source TeknoParrotSettings; TeknoParrot game settings: mapping Test, 2 of 3 games\)'
+    }
+
+    It 'N uses none of the suggestions and says the player presses them; D shows the file and setting for every row' {
+        $answers = New-Object System.Collections.Generic.Queue[string]
+        foreach ($a in @('1', '1', 'D', 'N')) { $answers.Enqueue($a) }
+        Mock Read-TpmChoice { $answers.Dequeue() }
+        Mock Read-TpmYesNo { 'N' }
+        Mock Invoke-TpmLearnKeys { foreach ($c in @($Controls)) { [void]$script:asked.Add([string]$c.Control) }; [pscustomobject]@{ Keys = @{ Coin1 = '9' }; Skipped = @() } }
+        Invoke-TpmButtonLearning -StateRoot (Join-Path $script:Root 'state') -UserProfilesDir $script:Dir
+        $text = $script:said -join "`n"
+        $text | Should -Match 'the Test button: 5\. TeknoParrot game settings: mapping Test, 2 of 3 games\.'
+        $text | Should -Match 'the Test button: your games use 5 in 2 games, F2 in 1 game. TeknoParrot Manager chose 5.'
+        $text | Should -Match 'You will press those controls yourself\.'
+        $text | Should -Match 'Not saved\. Your old keys are unchanged\. No game was changed\.'
+        Test-Path -LiteralPath (Get-TpmControlStatePath -StateRoot (Join-Path $script:Root 'state')).Cabinet | Should -BeFalse
+        @($script:asked) | Should -Contain 'Test'
+    }
+
+    It 'the LEDBlinky input map is one more source in the same list, with no second question' {
+        # A games folder with no game files, so only the LEDBlinky input map answers.
+        $script:Dir = Join-Path $script:Root 'NoGames'
+        [void][IO.Directory]::CreateDirectory($script:Dir)
+        Mock Get-TpmLedBlinkyKeyMap { [pscustomobject]@{ Found = $true; Controls = @([pscustomobject]@{ Control = 'P1START'; InputCodes = @('JOYCODE_1_BUTTON9', 'KEYCODE_1') }) } }
+        Mock Read-TpmChoice { if ($Prompt -match 'Use these keys') { 'Y' } elseif ($Prompt -match 'players') { '1' } else { $Default } }
+        Mock Read-TpmYesNo { [void]$script:prompts.Add([string]$Prompt); if ($Prompt -match 'Save this') { 'Y' } else { 'N' } }
+        Invoke-TpmButtonLearning -StateRoot (Join-Path $script:Root 'state') -UserProfilesDir $script:Dir
+        ($script:prompts -join "`n") | Should -Not -Match 'I will press them myself'
+        ($script:said -join "`n") | Should -Match 'Found: your LEDBlinky input map\.'
+        $record = (Read-TpmCabinetState -StateRoot (Join-Path $script:Root 'state')).Keys.PSObject.Properties['P1ButtonStart'].Value
+        $record.Key | Should -Be '1'
+        $record.Source | Should -Be 'LedBlinkyKeyMap'
+        $record.From | Should -Be 'LEDBlinkyInputMap.xml: control P1START'
+    }
+
+    It 'the player and button questions say where their default came from, and nothing extra when no file answered' {
+        $script:choicePrompts = New-Object System.Collections.Generic.List[string]
+        Mock Read-TpmChoice { [void]$script:choicePrompts.Add([string]$Prompt); $Default }
+        Mock Read-TpmYesNo { 'N' }
+        Mock Read-TpmLedBlinkyControlKeys { [pscustomobject]@{ Found = $true; Controls = @([pscustomobject]@{ Control = 'P1_BUTTON1'; InputCodes = @('KEYCODE_LCONTROL') }); Players = 2; Disagreements = @() } }
+        Invoke-TpmButtonLearning -StateRoot (Join-Path $script:Root 'a')
+        $script:choicePrompts | Should -Contain '  How many players does your cabinet have? (1-4, Enter = 2, from your LEDBlinky file)'
+        $script:choicePrompts | Should -Contain '  How many action buttons does each player have? (1-8, Enter = 1, from your files)'
+        $script:choicePrompts.Clear()
+        Mock Read-TpmLedBlinkyControlKeys { [pscustomobject]@{ Found = $false; Controls = @(); Players = 0; Disagreements = @() } }
+        Invoke-TpmButtonLearning -StateRoot (Join-Path $script:Root 'b')
+        $script:choicePrompts | Should -Contain '  How many players does your cabinet have? (1-4)'
+        $script:choicePrompts | Should -Contain '  How many action buttons does each player have? (1-8)'
+    }
+}
