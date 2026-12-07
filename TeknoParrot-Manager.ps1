@@ -49431,6 +49431,7 @@ function Read-TpmButtonArrangement {
     Write-TpmText -Text 'Some games name their buttons with letters. Tell TeknoParrot Manager which of your buttons each one is. It remembers your answers. Press Enter to skip one.' -Color Cyan
     $answers = Get-TpmCabinetArrangement -State $Cabinet
     $saved = $false
+    $answeredNow = New-Object System.Collections.Generic.List[string]
     foreach ($item in @($pending.Values)) {
         $prefix = [regex]::Escape($item.Mapping.Substring(0, $item.Mapping.Length - '|None'.Length - 1))
         $taken = @($answers.Keys | Where-Object { $_ -cmatch ('^' + $prefix + '[A-Z]\|None$') } | ForEach-Object { $answers[$_] })
@@ -49444,6 +49445,7 @@ function Read-TpmButtonArrangement {
                 $answers[$item.Mapping] = "P1Button$answer"
                 Write-Log ('CONTROLS arrangement: {0} -> P1Button{1} (asked)' -f $item.Mapping, $answer)
                 $saved = $true
+                [void]$answeredNow.Add([string]$item.Mapping)
                 break
             }
             Write-TpmText -Text ('Type one of: {0}, or press Enter to skip.' -f ($free -join ', ')) -Color Yellow
@@ -49451,7 +49453,11 @@ function Read-TpmButtonArrangement {
     }
     if (-not $saved) { return $false }
     try { Save-TpmCabinetState -State $Cabinet -StateRoot $StateRoot }
-    catch { Write-TpmWarning -Text 'TeknoParrot Manager could not save your button answers. They are not used this time.' -Code 'CONTROLS' -ReasonCode 'ARRANGEMENT_SAVE_FAILED'; return $false }
+    catch {
+        # The answers are not on disk, so they must not stay on the cabinet object either: a later plan in this session would use them.
+        foreach ($mapping in $answeredNow) { [void]$Cabinet.Arrangement.PSObject.Properties.Remove($mapping) }
+        Write-TpmWarning -Text 'TeknoParrot Manager could not save your button answers. They are not used this time.' -Code 'CONTROLS' -ReasonCode 'ARRANGEMENT_SAVE_FAILED'; return $false
+    }
     return $true
 }
 

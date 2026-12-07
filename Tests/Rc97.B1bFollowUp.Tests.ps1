@@ -229,4 +229,28 @@ Describe 'Step 3: keys shown as the player knows them' {
         (@($result.Slots | Where-Object { $_.Label -eq 'Service' -and $_.Outcome -eq 'Unknown' })[0]).Reason | Should -Match "^Right Ctrl could not be added to Service: "
     }
 }
+
+Describe 'Step 4: letter answers that could not be saved' {
+    It 'takes this call''s answers back off the cabinet object, keeps older ones, and a later plan does not use them' {
+        $pokken = @(@('Start', 'PokkenButtonStart', 'empty'), @('Button A', 'PokkenButtonA', 'empty'), @('Button B', 'PokkenButtonB', 'empty'), @('Button X', 'PokkenButtonX', 'empty'))
+        $keys = @{ 'P1ButtonStart|None' = '1'; 'P1Button1|None' = 'Left Ctrl'; 'P1Button2|None' = 'Left Alt'; 'P1Button3|None' = 'Space' }
+        $path = New-FuGame -Dir $script:Dir -GameDir $script:Game -Name 'PokkenLike' -Controls $pokken
+        $preview = Invoke-FuApply -Path $path -Keys $keys -Arrangement @{ 'PokkenButtonB|None' = 'P1Button3' }
+        $cabinet = Read-TpmCabinetState -StateRoot (Join-Path $script:Root 'Controls')
+        Set-TpmCabinetArrangement -State $cabinet -Mapping 'PokkenButtonB|None' -Control 'P1Button3'
+        $script:Answers = New-Object System.Collections.Queue
+        foreach ($answer in @('2', '')) { $script:Answers.Enqueue($answer) }
+        Mock Read-HostSafe { $script:Answers.Dequeue() }
+        Mock Save-TpmCabinetState { throw 'The disk is full.' }
+        Mock Write-TpmWarning { [void]$script:Said.Add([string]$Text) }
+        Read-TpmButtonArrangement -Results @($preview) -Cabinet $cabinet -Keys $keys -StateRoot (Join-Path $script:Root 'Controls') | Should -BeFalse
+        ($script:Said -join "`n") | Should -Match 'could not save your button answers\. They are not used this time\.'
+        $now = Get-TpmCabinetArrangement -State $cabinet
+        $now.ContainsKey('PokkenButtonA|None') | Should -BeFalse
+        $now['PokkenButtonB|None'] | Should -Be 'P1Button3'
+        $result = Invoke-FuApply -Path $path -Keys $keys -Arrangement $now
+        (@($result.Slots | Where-Object { $_.Label -eq 'Button A' })[0]).Outcome | Should -Not -Be 'Planned'
+        (@($result.Slots | Where-Object { $_.Label -eq 'Button B' })[0]).Outcome | Should -Be 'Planned'
+    }
+}
 }
