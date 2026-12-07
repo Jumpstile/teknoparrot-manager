@@ -253,4 +253,12 @@ Describe 'Step 4: letter answers that could not be saved' {
         (@($result.Slots | Where-Object { $_.Label -eq 'Button B' })[0]).Outcome | Should -Be 'Planned'
     }
 }
+
+Describe 'Step 5: the controller capability contract is approved' {
+    It 'says it is approved for TPM 1.0 by the owner, and no longer a draft' {
+        $text = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\docs\architecture\CONTROLLER_CAPABILITY_CONTRACT.md'))
+        $text | Should -Match '(?m)^Status: approved for TPM 1\.0 \(owner, 2026-12-07\)\. '
+        $text | Should -Not -Match 'draft for review'
+    }
+}
 }
