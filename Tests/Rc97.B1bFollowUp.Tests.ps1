@@ -191,4 +191,42 @@ Describe 'Step 2: controls report and learned-key preview' {
         }
     }
 }
+
+Describe 'Step 3: keys shown as the player knows them' {
+    It 'shows <Name> as <Shown>' -ForEach @(
+        @{ Name = 'D1'; Shown = '1' }, @{ Name = 'D0'; Shown = '0' }, @{ Name = 'LControlKey'; Shown = 'Left Ctrl' }, @{ Name = 'LeftControl'; Shown = 'Left Ctrl' }
+        @{ Name = 'LMenu'; Shown = 'Left Alt' }, @{ Name = 'LeftAlt'; Shown = 'Left Alt' }, @{ Name = 'LShiftKey'; Shown = 'Left Shift' }, @{ Name = 'RControlKey'; Shown = 'Right Ctrl' }
+        @{ Name = 'Return'; Shown = 'Enter' }, @{ Name = 'Up'; Shown = 'Up arrow' }, @{ Name = '110'; Shown = 'Down arrow' }, @{ Name = 'NumPad3'; Shown = 'Numpad 3' }
+        @{ Name = 'F10'; Shown = 'F10' }, @{ Name = 'Space'; Shown = 'Space' }, @{ Name = 'A'; Shown = 'A' }
+    ) {
+        Get-TpmKeyDisplayName -Name $Name | Should -BeExactly $Shown
+        Get-TpmKeyDisplayName -Name '' | Should -BeExactly ''
+    }
+
+    It 'a DirectInput game''s Details lines say "1" and "Left Ctrl", and a change names both keys the way the player does' {
+        $path = New-FuGame -Dir $script:Dir -GameDir $script:Game -Name 'Toshinden2' -Controls @(@('Start', 'P1ButtonStart', 'empty'), @('Button 1', 'P1Button1', 'empty'), @('Button 2', 'P1Button2', 'key:76:LeftControl'), @('Button 3', 'P1Button3', 'key:77:A'))
+        $keys = @{ 'P1ButtonStart|None' = '1'; 'P1Button1|None' = 'Left Ctrl'; 'P1Button2|None' = 'Space'; 'P1Button3|None' = 'Left Alt' }
+        $lines = (Invoke-FuApply -Path $path -Keys $keys -Policy Replace).StillNeeds
+        $lines | Should -Contain 'Start: add 1.'
+        $lines | Should -Contain 'Button 1: add Left Ctrl.'
+        $lines | Should -Contain 'Button 2: change Left Ctrl to Space.'
+        $lines | Should -Contain 'Button 3: change A to Left Alt.'
+        ($lines -join ' ') | Should -Not -Match 'D1|LControlKey|LeftControl|LMenu'
+    }
+
+    It 'a RawInput game''s Details lines say the same words' {
+        $path = New-FuGame -Api RawInput -Dir $script:Dir -GameDir $script:Game -Name 'RawGame' -Controls @(@('Start', 'P1ButtonStart', 'empty'), @('Button 1', 'P1Button1', 'raw:LControlKey'), @('Button 2', 'P1Button2', 'raw:D2'))
+        $keys = @{ 'P1ButtonStart|None' = '1'; 'P1Button1|None' = 'A'; 'P1Button2|None' = 'Left Alt' }
+        $lines = (Invoke-FuApply -Path $path -Keys $keys -Policy Replace).StillNeeds
+        $lines | Should -Contain 'Start: add 1.'
+        $lines | Should -Contain 'Button 1: change Left Ctrl to A.'
+        $lines | Should -Contain 'Button 2: change 2 to Left Alt.'
+    }
+
+    It 'a key TeknoParrot Manager cannot write in a DirectInput game is named the way the player knows it' {
+        $path = New-FuGame -Dir $script:Dir -GameDir $script:Game -Name 'Toshinden2' -Controls @(@('Start', 'P1ButtonStart', 'empty'), @('Service', 'Service1', 'empty'))
+        $result = Invoke-FuApply -Path $path -Keys @{ 'Service1|None' = 'Right Ctrl' }
+        (@($result.Slots | Where-Object { $_.Label -eq 'Service' -and $_.Outcome -eq 'Unknown' })[0]).Reason | Should -Match "^Right Ctrl could not be added to Service: "
+    }
+}
 }

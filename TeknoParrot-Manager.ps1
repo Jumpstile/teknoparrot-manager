@@ -47543,6 +47543,19 @@ function Write-TpmWarning {
     Write-Log ('WARN [{0}] {1}: {2}' -f $Code, $ReasonCode, $Text)
 }
 
+# A key as the player knows it ("1", "Left Ctrl", "Up arrow"), for the lines the player reads. Name is a RawInput or DirectInput key name.
+function Get-TpmKeyDisplayName {
+    param([string]$Name)
+    $text = ([string]$Name).Trim()
+    if (-not $text) { return '' }
+    $words = @{ LControlKey = 'Left Ctrl'; LeftControl = 'Left Ctrl'; LeftCtrl = 'Left Ctrl'; RControlKey = 'Right Ctrl'; RightControl = 'Right Ctrl'; RightCtrl = 'Right Ctrl'
+        LMenu = 'Left Alt'; LeftAlt = 'Left Alt'; RMenu = 'Right Alt'; RightAlt = 'Right Alt'; LShiftKey = 'Left Shift'; LeftShift = 'Left Shift'; RShiftKey = 'Right Shift'; RightShift = 'Right Shift'
+        Return = 'Enter'; Back = 'Backspace'; Up = 'Up arrow'; Down = 'Down arrow'; Left = 'Left arrow'; Right = 'Right arrow'
+        '105' = 'Up arrow'; '110' = 'Down arrow'; '107' = 'Left arrow'; '108' = 'Right arrow' }
+    if ($words.ContainsKey($text)) { return $words[$text] }
+    return (ConvertTo-TpmKeyName -Name $text)
+}
+
 # Only serialize key names with a known RawInput spelling. Never treat a numeric key as an enum value.
 function ConvertTo-TpmRawKeyboardKey {
     param([string]$Key)
@@ -47734,7 +47747,7 @@ function Get-TpmLearnedGameLines {
         }
         elseif ($mapping -cmatch '^Service\d*$' -and $mapping -cne 'Service1' -and $label -notmatch 'service') { $why = 'This is not a Service button, so the Service key was not used.' }
         elseif (-not $key) { $why = if ($meaning -ceq 'Card' -and $source -cnotin $Keys.Keys) { 'Card button not set. You skipped it when you learned your cabinet keys.' } else { 'No supported learned key.' } }
-        elseif ($isDi -and -not $di) { $why = "$key could not be added to ${label}: TeknoParrot Manager does not know this key's number in DirectInput games yet."; $whyOutcome = 'Unknown' }
+        elseif ($isDi -and -not $di) { $why = "$(Get-TpmKeyDisplayName $key) could not be added to ${label}: TeknoParrot Manager does not know this key's number in DirectInput games yet."; $whyOutcome = 'Unknown' }
         elseif (-not $isDi -and ($node.SelectNodes('ButtonName').Count -ne 1 -or $node.SelectNodes('InputMapping').Count -ne 1 -or
             $node.SelectNodes('AnalogType').Count -gt 1 -or $node.SelectNodes('BindNameRi').Count -gt 1 -or $node.SelectSingleNode('BindNameRi[* or @*]') -or
             $node.SelectSingleNode('HideWithRawInput[.="true"]') -or $control.SelectSingleNode('HideWithRawInput[.="true"]'))) { $why = 'TeknoParrot Manager does not recognize this control.'; $whyOutcome = 'Unknown' }
@@ -47755,7 +47768,7 @@ function Get-TpmLearnedGameLines {
         }
         if ($action) {
             $Plan.Rows += [pscustomobject]@{ Mapping = $id; Node = $node; Code = $key; Action = $action; DevicePath = $paths[0]; Kind = $(if ($isDi) { 'DirectInput' } else { 'RawInput' }); Button = $(if ($di) { $di.Button }); Name = $(if ($di) { $di.Name }) }
-            $lines.Add($(if ($action -eq 'Add') { "${label}: add $key." } else { "${label}: change $oldText to $key." }))
+            $lines.Add($(if ($action -eq 'Add') { "${label}: add $(Get-TpmKeyDisplayName $key)." } else { "${label}: change $(Get-TpmKeyDisplayName $oldText) to $(Get-TpmKeyDisplayName $key)." }))
             & $record 'Planned' '' $node
         } elseif ($active -and $node.SelectSingleNode($active)) {
             $current = $node.SelectSingleNode("$keyboard/KeyboardKey")
