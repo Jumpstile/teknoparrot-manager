@@ -138,7 +138,7 @@ Describe 'Learned keys by meaning' {
             (Get-MeaningNode $doc $mapping).OuterXml | Should -BeExactly (Get-MeaningNode $before $mapping).OuterXml
             $slot = @($result.Slots | Where-Object { $_.Label -like "Button $($mapping.Substring($mapping.Length - 1))" })[0]
             $slot.Outcome | Should -Be 'Unknown'
-            $slot.Reason | Should -Match 'does not know which cabinet button'
+            $slot.Reason | Should -Match 'does not know which of your buttons'
         }
         $keysWritten = @(Get-ButtonNodes $doc | ForEach-Object { $_.SelectSingleNode('RawInputButton/KeyboardKey') } | Where-Object { $_ } | ForEach-Object { $_.InnerText })
         $keysWritten | Should -Not -Contain 'LControlKey'
@@ -328,7 +328,7 @@ Describe 'Apply logging' {
         Write-TpmControlSlotLog -Result $result -Stage 'preview'
         $log = $script:logged -join "`n"
         $log | Should -Match 'CONTROLS preview: profile=LoggedGame api=RawInput status=WouldChange'
-        $log | Should -Match 'control="Button A" outcome=Unknown reason=TeknoParrot Manager does not know which cabinet button this control is'
+        $log | Should -Match 'control="Button A" outcome=Unknown reason=TeknoParrot Manager does not know which of your buttons this control is'
         $log | Should -Match 'control="Insert Card" outcome=Skipped reason=Card button not set'
         $log | Should -Match 'control="Start" outcome=Planned'
         $log | Should -Not -Match 'kbd'

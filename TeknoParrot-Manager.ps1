@@ -47480,8 +47480,8 @@ function Get-TpmControlSlotBinding {
 # One result for one control slot of one game. It feeds the screen, the log and the support package.
 # Outcome: Planned (preview only), Changed (saved and read back), AlreadyMatches, Kept, Skipped, Refused, Failed, Unknown, Absent (the game has no such control).
 function New-TpmControlSlotResult {
-    param([string]$GameCode = '', [string]$Api = '', [string]$Label = '', [string]$Meaning = '', [Parameter(Mandatory)][string]$Outcome, [string]$Reason = '', [string]$Binding = 'Unbound')
-    return [pscustomobject]@{ Profile = $GameCode; Api = $Api; Label = $Label; Meaning = $Meaning; Outcome = $Outcome; Reason = $Reason; Binding = $Binding }
+    param([string]$GameCode = '', [string]$Api = '', [string]$Label = '', [string]$Meaning = '', [Parameter(Mandatory)][string]$Outcome, [string]$Reason = '', [string]$Binding = 'Unbound', [string]$Mapping = '')
+    return [pscustomobject]@{ Profile = $GameCode; Api = $Api; Label = $Label; Meaning = $Meaning; Outcome = $Outcome; Reason = $Reason; Binding = $Binding; Mapping = $Mapping }
 }
 
 # Separate counts for a list of slot results: bound, unbound, absent (not in this game), refused, failed, unverified.
@@ -47568,8 +47568,90 @@ function ConvertTo-TpmRawKeyboardKey {
     }
 }
 
+# The keyboard device TeknoParrotUI saves in every DirectInput keyboard binding.
+function Get-TpmDirectInputKeyboardGuid { return '6f1d2b61-d5a0-11cf-bfc7-444553540000' }
+
+# DirectInput keyboard keys as TeknoParrotUI saves them, by RawInput key name: Button is the number saved, Name is the text after "Keyboard Button ".
+# Button = scan code + 47 for the gap-free low range (Escape, digits, letters, Tab, Enter, Ctrl, Shift, Alt, Space); the arrows do not follow it, so they are listed.
+# Checked against 330 TeknoParrotUI profiles (the 25 keys seen there) and TeknoParrot's own key list (Escape, L, P). No function keys: their numbers are not confirmed.
+function Get-TpmDirectInputKeyTable {
+    $table = [ordered]@{}
+    $add = { param([string]$Raw, [int]$Scan, [string]$Name) $table[$Raw] = [pscustomobject]@{ Button = $Scan + 47; Name = $Name } }
+    & $add 'Escape' 1 'Escape'
+    for ($digit = 1; $digit -le 9; $digit++) { & $add ('D' + $digit) ($digit + 1) ('D' + $digit) }
+    & $add 'D0' 11 'D0'
+    foreach ($row in @(@('QWERTYUIOP', 16), @('ASDFGHJKL', 30), @('ZXCVBNM', 44))) {
+        $offset = 0
+        foreach ($letter in $row[0].ToCharArray()) { & $add ([string]$letter) ($row[1] + $offset) ([string]$letter); $offset++ }
+    }
+    & $add 'Tab' 15 'Tab'
+    & $add 'Enter' 28 'Return'
+    & $add 'LControlKey' 29 'LeftControl'
+    & $add 'LShiftKey' 42 'LeftShift'
+    & $add 'LMenu' 56 'LeftAlt'
+    & $add 'Space' 57 'Space'
+    $table['Up'] = [pscustomobject]@{ Button = 152; Name = '105' }
+    $table['Down'] = [pscustomobject]@{ Button = 157; Name = '110' }
+    $table['Left'] = [pscustomobject]@{ Button = 154; Name = '107' }
+    $table['Right'] = [pscustomobject]@{ Button = 155; Name = '108' }
+    return $table
+}
+
+# The DirectInput number and name for a learned key, or $null when TPM does not know the key's number.
+function ConvertTo-TpmDirectInputKeyboardKey {
+    param([string]$Key)
+    $raw = ConvertTo-TpmRawKeyboardKey $Key
+    if (-not $raw) { return $null }
+    $table = Get-TpmDirectInputKeyTable
+    if ($table.Contains($raw)) { return $table[$raw] }
+    return $null
+}
+
+# The key table entry a DirectInput slot holds, when it is a keyboard key TPM knows: the keyboard device, a number from the table and both names agreeing.
+# A real joystick button, or any other number, gives $null, so Replace never touches it.
+function Get-TpmDirectInputKeyboardBinding {
+    param([Parameter(Mandatory)]$Node)
+    $bindings = @($Node.SelectNodes('DirectInputButton'))
+    if ($bindings.Count -ne 1) { return $null }
+    $guid = $bindings[0].SelectSingleNode('JoystickGuid')
+    $button = $bindings[0].SelectSingleNode('Button')
+    if (-not $guid -or -not $button -or $guid.InnerText.Trim() -ine (Get-TpmDirectInputKeyboardGuid)) { return $null }
+    $number = 0
+    if (-not [int]::TryParse($button.InnerText.Trim(), [ref]$number)) { return $null }
+    $bindDi = $Node.SelectSingleNode('BindNameDi')
+    $bind = $Node.SelectSingleNode('BindName')
+    foreach ($entry in (Get-TpmDirectInputKeyTable).Values) {
+        if ($entry.Button -eq $number -and $bindDi -and $bind -and $bindDi.InnerText -ceq ('Keyboard Button ' + $entry.Name) -and $bind.InnerText -ceq ('Keyboard Button ' + $entry.Name)) { return $entry }
+    }
+    return $null
+}
+
+# Read-back by element name (never by position): every DirectInput key the plan wrote must be in its own control, with the number, the five
+# flags, the keyboard device and both names exactly as planned.
+function Test-TpmLearnedRowsReadBack {
+    param([Parameter(Mandatory)]$Doc, [AllowEmptyCollection()]$Rows)
+    $byId = @{}
+    foreach ($node in @(Get-ButtonNodes $Doc)) { $id = Get-ButtonKey $node; if ($id -and -not $byId.ContainsKey($id)) { $byId[$id] = $node } }
+    foreach ($row in @($Rows | Where-Object { $_.Kind -ceq 'DirectInput' })) {
+        $node = $byId[[string]$row.Mapping]
+        if (-not $node) { return $false }
+        $binding = @($node.SelectNodes('DirectInputButton'))
+        if ($binding.Count -ne 1) { return $false }
+        $field = { param([string]$Name) $element = $binding[0].SelectSingleNode($Name); if ($element) { $element.InnerText.Trim() } else { $null } }
+        $number = 0
+        if (-not [int]::TryParse([string](& $field 'Button'), [ref]$number) -or $number -ne [int]$row.Button) { return $false }
+        foreach ($flag in @('IsAxis', 'IsAxisMinus', 'IsFullAxis', 'IsReverseAxis')) { if ((& $field $flag) -cne 'false') { return $false } }
+        if ((& $field 'PovDirection') -cne '0' -or ([string](& $field 'JoystickGuid')) -ine (Get-TpmDirectInputKeyboardGuid)) { return $false }
+        foreach ($name in @('BindNameDi', 'BindName')) {
+            $element = $node.SelectSingleNode($name)
+            if (-not $element -or $element.InnerText -cne ('Keyboard Button ' + $row.Name)) { return $false }
+        }
+    }
+    return $true
+}
+
 function Get-TpmLearnedGameLines {
-    param($Plan, $Template, $Keys, [string]$Policy, $Own)
+    param($Plan, $Template, $Keys, [string]$Policy, $Own, [hashtable]$Arrangement = $null)
     $doc = $Plan.Doc
     $nodes = @(Get-ButtonNodes $doc)
     $defined = @(Get-ButtonNodes $Template.Doc)
@@ -47584,13 +47666,14 @@ function Get-TpmLearnedGameLines {
     $paths = @($doc.SelectNodes("/GameProfile/JoystickButtons/JoystickButtons/$keyboard/DevicePath") | ForEach-Object { $_.InnerText } | Select-Object -Unique)
     $apiField = 'ConfigValues/FieldInformation[CategoryName="General" and FieldName="Input API"]'
     $reasonOutcome = 'Refused'
+    $isDi = ($api -ceq 'DirectInput')
     $reason = if ($Policy -eq 'Keep') { $reasonOutcome = 'Kept'; 'You chose to keep your game settings.' }
-        elseif ($api -cin @('DirectInput', 'XInput', 'MergedInput') -and $Template.Doc.GameProfile.SelectSingleNode("$apiField/FieldOptions/string[.='RawInput']")) { "This game uses $api, so TeknoParrot Manager cannot add your learned keys. To use them, set Input API to RawInput in TeknoParrotUI, then run Controls 1 again." }
-        elseif ($api -cne 'RawInput' -or $doc.GameProfile.SelectNodes('ConfigValues/FieldInformation[FieldName="Input API"]').Count -ne 1 -or
+        elseif ($api -cin @('XInput', 'MergedInput')) { "This game uses $api. TeknoParrot Manager adds your learned keys only to RawInput and DirectInput games. Set its controls in TeknoParrotUI." }
+        elseif ($api -cnotin @('RawInput', 'DirectInput') -or $doc.GameProfile.SelectNodes('ConfigValues/FieldInformation[FieldName="Input API"]').Count -ne 1 -or
             $doc.GameProfile.SelectNodes("$apiField/FieldValue").Count -ne 1 -or
-            -not $Template.Doc.GameProfile.SelectSingleNode("$apiField/FieldOptions/string[.='RawInput']")) { 'This game does not use a confirmed RawInput setting. Open its control settings in TeknoParrotUI and set the controls there.' }
+            -not $Template.Doc.GameProfile.SelectSingleNode("$apiField/FieldOptions/string[.='$api']")) { 'This game does not use a confirmed RawInput or DirectInput setting. Open its control settings in TeknoParrotUI and set the controls there.' }
         elseif (Get-TpmOwnControl -Own $Own -Game $Plan.Code -Control 'InputType') { $reasonOutcome = 'Skipped'; 'You chose to keep this game on its own controls.' }
-        elseif ($paths.Count -ne 1 -or [string]::IsNullOrWhiteSpace($paths[0])) { 'TeknoParrot Manager could not tell which keyboard this game uses. Set a keyboard key in TeknoParrotUI, then try again.' }
+        elseif (-not $isDi -and ($paths.Count -ne 1 -or [string]::IsNullOrWhiteSpace($paths[0]))) { 'TeknoParrot Manager could not tell which keyboard this game uses. Set a keyboard key in TeknoParrotUI, then try again.' }
     $Plan.Reason = [string]$reason
     $Plan.CurrentApi = [string]$api
     $lines = New-Object 'System.Collections.Generic.List[string]'
@@ -47605,6 +47688,8 @@ function Get-TpmLearnedGameLines {
         $controlId = Get-ButtonKey $control
         if (-not $controlId -or $controlId -cnotlike '*|None') { continue }
         $found = Get-TpmLearnedControlMeaning -Mapping ([string]$controlId).Split('|')[0] -Label (Get-TpmNodeText -Node $control -Name 'ButtonName')
+        # A lettered control (Button A) is whichever of the player's buttons the player said it is.
+        if (-not $found -and $Arrangement -and $Arrangement.ContainsKey([string]$controlId)) { $found = [string]$Arrangement[[string]$controlId] }
         $meaningOf[$controlId] = $found
         if ($found -and $found -cnotmatch '^Service\d*$') { $meaningCount[$found] = 1 + [int]$meaningCount[$found] }
     }
@@ -47614,7 +47699,7 @@ function Get-TpmLearnedGameLines {
         if (-not $label) { $label = if ($id) { $id } else { 'Unnamed control' } }
         $slots = @($nodes | Where-Object { $id -and (Get-ButtonKey $_) -ceq $id })
         $meaning = if ($id -and $meaningOf.ContainsKey($id)) { [string]$meaningOf[$id] } else { '' }
-        $record = { param([string]$Outcome, [string]$Why, $Probe) [void]$slotResults.Add((New-TpmControlSlotResult -GameCode ([string]$Plan.Code) -Api ([string]$api) -Label $label -Meaning $meaning -Outcome $Outcome -Reason $Why -Binding $(if ($null -ne $Probe) { Get-TpmControlSlotBinding $Probe } else { 'Unbound' }))) }
+        $record = { param([string]$Outcome, [string]$Why, $Probe) [void]$slotResults.Add((New-TpmControlSlotResult -GameCode ([string]$Plan.Code) -Api ([string]$api) -Label $label -Meaning $meaning -Mapping ([string]$id) -Outcome $Outcome -Reason $Why -Binding $(if ($null -ne $Probe) { Get-TpmControlSlotBinding $Probe } else { 'Unbound' }))) }
         if ($slots.Count -ne 1 -or @($defined | Where-Object { (Get-ButtonKey $_) -ceq $id }).Count -ne 1 -or ($meaning -and $meaningCount[$meaning] -gt 1)) {
             $lines.Add("${label}: kept. TeknoParrot Manager could not match one control.")
             & $record 'Unknown' 'TeknoParrot Manager could not match one control.' ($slots | Select-Object -First 1)
@@ -47624,16 +47709,26 @@ function Get-TpmLearnedGameLines {
         $old = $node.SelectSingleNode("$keyboard/KeyboardKey")
         $source = if ($meaning) { & $sourceOf ($meaning + '|None') } else { '' }
         $key = if ($source -and $source -cin $Keys.Keys) { ConvertTo-TpmRawKeyboardKey $Keys[$source] }
+        $di = if ($isDi -and $key) { ConvertTo-TpmDirectInputKeyboardKey $Keys[$source] }
+        $diNow = if ($isDi) { Get-TpmDirectInputKeyboardBinding $node }
+        $oldText = if ($isDi) { if ($diNow) { $diNow.Name } } else { $old.InnerText }
         $mapping = $id -replace '\|None$', ''
         $why = ''; $whyOutcome = 'Skipped'
         if ($reason) { $why = $reason; $whyOutcome = $reasonOutcome }
         elseif ($id -cnotlike '*|None') { $why = 'This control is an analog axis.' }
-        elseif (-not $meaning) { $why = 'TeknoParrot Manager does not know which cabinet button this control is.'; $whyOutcome = 'Unknown' }
+        elseif (-not $meaning) {
+            $why = if ($id -cmatch '^[A-Za-z]+Button[A-Z]\|None$') { 'TeknoParrot Manager does not know which of your buttons this control is. It asks you, then remembers your answer.' } else { 'TeknoParrot Manager does not know which cabinet button this control is.' }
+            $whyOutcome = 'Unknown'
+        }
         elseif ($mapping -cmatch '^Service\d*$' -and $mapping -cne 'Service1' -and $label -notmatch 'service') { $why = 'This is not a Service button, so the Service key was not used.' }
         elseif (-not $key) { $why = if ($meaning -ceq 'Card' -and $source -cnotin $Keys.Keys) { 'Card button not set. You skipped it when you learned your cabinet keys.' } else { 'No supported learned key.' } }
-        elseif ($node.SelectNodes('ButtonName').Count -ne 1 -or $node.SelectNodes('InputMapping').Count -ne 1 -or
+        elseif ($isDi -and -not $di) { $why = "$key could not be added to ${label}: TeknoParrot Manager does not know this key's number in DirectInput games yet."; $whyOutcome = 'Unknown' }
+        elseif (-not $isDi -and ($node.SelectNodes('ButtonName').Count -ne 1 -or $node.SelectNodes('InputMapping').Count -ne 1 -or
             $node.SelectNodes('AnalogType').Count -gt 1 -or $node.SelectNodes('BindNameRi').Count -gt 1 -or $node.SelectSingleNode('BindNameRi[* or @*]') -or
-            $node.SelectSingleNode('HideWithRawInput[.="true"]') -or $control.SelectSingleNode('HideWithRawInput[.="true"]')) { $why = 'TeknoParrot Manager does not recognize this control.'; $whyOutcome = 'Unknown' }
+            $node.SelectSingleNode('HideWithRawInput[.="true"]') -or $control.SelectSingleNode('HideWithRawInput[.="true"]'))) { $why = 'TeknoParrot Manager does not recognize this control.'; $whyOutcome = 'Unknown' }
+        elseif ($isDi -and ($node.SelectNodes('ButtonName').Count -ne 1 -or $node.SelectNodes('InputMapping').Count -ne 1 -or
+            $node.SelectNodes('AnalogType').Count -gt 1 -or $node.SelectNodes('BindNameDi').Count -gt 1 -or $node.SelectNodes('BindName').Count -gt 1 -or $node.SelectSingleNode('BindNameDi[* or @*]') -or
+            $node.SelectSingleNode('HideWithDirectInput[.="true"]') -or $control.SelectSingleNode('HideWithDirectInput[.="true"]'))) { $why = 'TeknoParrot Manager does not recognize this control.'; $whyOutcome = 'Unknown' }
         elseif ($meaning -cmatch 'Button(Up|Down|Left|Right)$' -and -not (Test-TpmDirectionName $label) -and -not (Get-TpmLearnedControlMeaning -Mapping $mapping -Label $label -LabelOnly)) { $why = 'This is not a plain joystick direction.' }
         elseif (Get-TpmOwnControl -Own $Own -Game $Plan.Code -Control $mapping) { $why = 'You set this control by hand.' }
         # A slot is empty when it has no binding at all and nothing else but its names, Hide* and VisibleWhen settings and empty BindName* fields.
@@ -47643,14 +47738,16 @@ function Get-TpmLearnedGameLines {
                 ((ConvertTo-TpmRawKeyboardKey $old.InnerText) -ceq $old.InnerText -or $old.InnerText -cmatch '^(?:Left|Right)(?:Ctrl|Alt|Shift)\z') -and
                 $node.SelectNodes('RawInputButton').Count -eq 1 -and
                 $node.SelectSingleNode('BindNameRi') -and $node.SelectSingleNode('BindNameRi').InnerText -ceq (' ' + $old.InnerText)) { 'Replace' }
+            # DirectInput: only a keyboard key TPM recognizes is replaced; a real joystick button is never touched.
+            elseif ($Policy -eq 'Replace' -and $isDi -and $diNow -and $diNow.Button -ne $di.Button) { 'Replace' }
         }
         if ($action) {
-            $Plan.Rows += [pscustomobject]@{ Mapping = $id; Node = $node; Code = $key; Action = $action; DevicePath = $paths[0] }
-            $lines.Add($(if ($action -eq 'Add') { "${label}: add $key." } else { "${label}: change $($old.InnerText) to $key." }))
+            $Plan.Rows += [pscustomobject]@{ Mapping = $id; Node = $node; Code = $key; Action = $action; DevicePath = $paths[0]; Kind = $(if ($isDi) { 'DirectInput' } else { 'RawInput' }); Button = $(if ($di) { $di.Button }); Name = $(if ($di) { $di.Name }) }
+            $lines.Add($(if ($action -eq 'Add') { "${label}: add $key." } else { "${label}: change $oldText to $key." }))
             & $record 'Planned' '' $node
         } elseif ($active -and $node.SelectSingleNode($active)) {
             $current = $node.SelectSingleNode("$keyboard/KeyboardKey")
-            $same = [bool]($key -and $current -and $current.InnerText -ceq $key)
+            $same = if ($isDi) { [bool]($di -and $diNow -and $diNow.Button -eq $di.Button) } else { [bool]($key -and $current -and $current.InnerText -ceq $key) }
             $lines.Add("${label}: keep current setting.")
             & $record $(if ($same) { 'AlreadyMatches' } else { 'Kept' }) $(if ($reason) { $reason } elseif ($why -and $why -cne 'No supported learned key.') { $why } elseif ($same) { 'Already set to your key.' } else { 'Already set, so it was kept.' }) $node
         } else {
@@ -47676,7 +47773,7 @@ function Get-TpmLearnedGameLines {
 # Row actions: Add (the slot is free), Keep (an Xbox binding is already there), NotInGame (the contract does not list the control),
 # Skipped (the pad button is already used by another control, so that one control is left out and the rest are still written).
 function Get-TpmBaselineGamePlan {
-    param([Parameter(Mandatory)][string]$ProfilePath, [Parameter(Mandatory)][string]$GameProfilesDir, [Parameter(Mandatory)][AllowEmptyCollection()]$Layout, [string]$StateRoot = '', [hashtable]$LearnedKeys = $null, [string]$LearnedPolicy = 'Keep')
+    param([Parameter(Mandatory)][string]$ProfilePath, [Parameter(Mandatory)][string]$GameProfilesDir, [Parameter(Mandatory)][AllowEmptyCollection()]$Layout, [string]$StateRoot = '', [hashtable]$LearnedKeys = $null, [string]$LearnedPolicy = 'Keep', [hashtable]$LearnedArrangement = $null)
     $code = [System.IO.Path]::GetFileNameWithoutExtension($ProfilePath)
     $plan = [pscustomobject]@{
         Code = $code; Title = (Get-TpmGameTitle -Code $code); Status = 'Unreadable'; ReasonCode = 'Unreadable'; Reason = (Get-TpmBaselineReasonText 'Unreadable'); Rows = @(); AddCount = 0; KeepCount = 0; NotInGameCount = 0; OwnCount = 0; SkippedCount = 0
@@ -47705,7 +47802,7 @@ function Get-TpmBaselineGamePlan {
         }
         $own = Read-TpmOwnControls -StateRoot $StateRoot
         if ($own.Status -eq 'Unreadable') { return (& $refuse 'Refused' 'OwnUnreadable') }
-        $plan.StillNeeds = @(Get-TpmLearnedGameLines -Plan $plan -Template $template -Keys $LearnedKeys -Policy $LearnedPolicy -Own $own)
+        $plan.StillNeeds = @(Get-TpmLearnedGameLines -Plan $plan -Template $template -Keys $LearnedKeys -Policy $LearnedPolicy -Own $own -Arrangement $LearnedArrangement)
         $plan.AddCount = @($plan.Rows | Where-Object Action -eq 'Add').Count
         $plan.Status = if ($plan.Rows.Count) { 'Ready' } elseif ($plan.Reason -and $LearnedPolicy -ne 'Keep') { 'Refused' } else { 'NoChange' }
         $plan.ReasonCode = ''
@@ -47885,6 +47982,32 @@ function Set-TpmLearnedGameXml {
     param($Doc, $Rows)
     foreach ($row in $Rows) {
         $node = $row.Node
+        if ($row.Kind -ceq 'DirectInput') {
+            $bindName = 'Keyboard Button ' + $row.Name
+            if ($row.Action -eq 'Replace') { $node.SelectSingleNode('DirectInputButton/Button').InnerText = [string]$row.Button }
+            else {
+                # The order TeknoParrotUI writes: the binding before InputMapping; BindNameDi and BindName after AnalogType (BindName after BindNameRi when that is there).
+                $binding = $Doc.CreateElement('DirectInputButton')
+                foreach ($pair in @(@('Button', [string]$row.Button), @('IsAxis', 'false'), @('IsAxisMinus', 'false'), @('IsFullAxis', 'false'), @('PovDirection', '0'), @('IsReverseAxis', 'false'), @('JoystickGuid', (Get-TpmDirectInputKeyboardGuid)))) {
+                    $element = $Doc.CreateElement([string]$pair[0]); $element.InnerText = [string]$pair[1]; [void]$binding.AppendChild($element)
+                }
+                [void]$node.InsertBefore($binding, $node.SelectSingleNode('InputMapping'))
+                $anchor = $node.SelectSingleNode('BindNameXi')
+                if (-not $anchor) { $anchor = $node.SelectSingleNode('AnalogType') }
+                if (-not $anchor) { $anchor = $node.SelectSingleNode('InputMapping') }
+                foreach ($name in @('BindNameDi', 'BindName')) {
+                    $element = $node.SelectSingleNode($name)
+                    if (-not $element) {
+                        if ($name -eq 'BindName' -and $node.SelectSingleNode('BindNameRi')) { $anchor = $node.SelectSingleNode('BindNameRi') }
+                        $element = $Doc.CreateElement($name); [void]$node.InsertAfter($element, $anchor)
+                    }
+                    $anchor = $element
+                }
+            }
+            $node.SelectSingleNode('BindNameDi').InnerText = $bindName
+            $node.SelectSingleNode('BindName').InnerText = $bindName
+            continue
+        }
         if ($row.Action -eq 'Replace') {
             $node.SelectSingleNode('RawInputButton/KeyboardKey').InnerText = [string]$row.Code
             $node.SelectSingleNode('BindNameRi').InnerText = ' ' + $row.Code
@@ -47936,9 +48059,9 @@ function Invoke-TpmBaselineApply {
     param(
         [Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string]$ProfilePath, [Parameter(Mandatory)][string]$GameProfilesDir,
         [Parameter(Mandatory)][AllowEmptyCollection()]$Layout, [bool]$DryRun = $true, [hashtable]$BackupState = $null, [string]$ExpectedSignature = '', [string]$StateRoot = '',
-        [hashtable]$LearnedKeys = $null, [string]$LearnedPolicy = 'Keep'
+        [hashtable]$LearnedKeys = $null, [string]$LearnedPolicy = 'Keep', [hashtable]$LearnedArrangement = $null
     )
-    $plan = Get-TpmBaselineGamePlan -ProfilePath $ProfilePath -GameProfilesDir $GameProfilesDir -Layout $Layout -StateRoot $StateRoot -LearnedKeys $LearnedKeys -LearnedPolicy $LearnedPolicy
+    $plan = Get-TpmBaselineGamePlan -ProfilePath $ProfilePath -GameProfilesDir $GameProfilesDir -Layout $Layout -StateRoot $StateRoot -LearnedKeys $LearnedKeys -LearnedPolicy $LearnedPolicy -LearnedArrangement $LearnedArrangement
     $result = [pscustomobject]@{
         Path = $ProfilePath; Code = $plan.Code; Title = $plan.Title; Status = $plan.Status; Added = 0; Kept = $plan.KeepCount; NotInGame = $plan.NotInGameCount; ApiChanged = $false
         Backup = $null; Reason = $plan.Reason; ReasonCode = $plan.ReasonCode; Verified = $false; StillNeeds = @($plan.StillNeeds); Signature = $plan.Signature; Plan = $plan; Own = $plan.OwnCount; Skipped = $plan.SkippedCount; Slots = @($plan.Slots)
@@ -47986,13 +48109,14 @@ function Invoke-TpmBaselineApply {
                 try { Assert-TpmXInputProfile -Doc $verifiedDoc }
                 catch { throw $invalidControllerMessage }
                 if ($verifiedDoc.DocumentElement.OuterXml -cne $doc.DocumentElement.OuterXml) { throw 'TeknoParrot Manager could not check the new keys.' }
+                if (-not (Test-TpmLearnedRowsReadBack -Doc $verifiedDoc -Rows $plan.Rows)) { throw $invalidControllerMessage }
                 if ((Get-FileHash -LiteralPath $plan.TemplatePath -ErrorAction Stop).Hash -ine $plan.TemplateSha256 -or
                     (Get-FileHash -LiteralPath $ProfilePath -ErrorAction Stop).Hash -ine $beforeSha) { throw (Get-TpmBaselineReasonText 'Changed') }
                 if (Get-Process -Name 'TeknoParrotUi' -ErrorAction Ignore) { throw 'Close TeknoParrotUI before saving keys.' }
                 $staged.Sha = (Get-FileHash -LiteralPath $StagedPath -ErrorAction Stop).Hash
             }
             try {
-                if (-not (Test-TpmLearnedGameReadBack -ProfilePath $ProfilePath -ExpectedDoc $doc) -or
+                if (-not (Test-TpmLearnedGameReadBack -ProfilePath $ProfilePath -ExpectedDoc $doc) -or -not (Test-TpmLearnedRowsReadBack -Doc (Read-Xml $ProfilePath) -Rows $plan.Rows) -or
                     (Get-FileHash -LiteralPath $ProfilePath -ErrorAction Stop).Hash -ne $staged.Sha) { throw 'Read-back mismatch.' }
             } catch {
                 $restored = $staged.Sha -and (Restore-TpmLearnedGameBackup -Path $ProfilePath -BackupFile $backupFile -BeforeSha $beforeSha -WrittenSha $staged.Sha)
@@ -48057,7 +48181,7 @@ function Invoke-TpmBaselineBatch {
     param(
         [Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string[]]$ProfilePaths, [Parameter(Mandatory)][string]$GameProfilesDir,
         [Parameter(Mandatory)][AllowEmptyCollection()]$Layout, [bool]$DryRun = $true, [hashtable]$Signatures = @{}, [hashtable]$BackupState = $null, [string]$StateRoot = '',
-        [hashtable]$LearnedKeys = $null, [string]$LearnedPolicy = 'Keep'
+        [hashtable]$LearnedKeys = $null, [string]$LearnedPolicy = 'Keep', [hashtable]$LearnedArrangement = $null
     )
     $state = if ($null -ne $BackupState) { $BackupState } else { @{ Backup = $null } }
     $results = New-Object System.Collections.ArrayList
@@ -48073,7 +48197,7 @@ function Invoke-TpmBaselineBatch {
             [void]$results.Add([pscustomobject]@{ Path = $p; Code = [System.IO.Path]::GetFileNameWithoutExtension($p); Title = [System.IO.Path]::GetFileNameWithoutExtension($p); Status = 'Failed'; Added = 0; Kept = 0; NotInGame = 0; ApiChanged = $false; Backup = $state.Backup; Reason = $reason; ReasonCode = ''; Verified = $false; StillNeeds = @(); Signature = ''; Plan = $null; Own = 0; Skipped = 0; Slots = @() })
             continue
         }
-        [void]$results.Add((Invoke-TpmBaselineApply -UserProfilesDir $UserProfilesDir -ProfilePath $p -GameProfilesDir $GameProfilesDir -Layout $Layout -DryRun $DryRun -BackupState $state -ExpectedSignature ([string]$Signatures[$p]) -StateRoot $StateRoot -LearnedKeys $LearnedKeys -LearnedPolicy $LearnedPolicy))
+        [void]$results.Add((Invoke-TpmBaselineApply -UserProfilesDir $UserProfilesDir -ProfilePath $p -GameProfilesDir $GameProfilesDir -Layout $Layout -DryRun $DryRun -BackupState $state -ExpectedSignature ([string]$Signatures[$p]) -StateRoot $StateRoot -LearnedKeys $LearnedKeys -LearnedPolicy $LearnedPolicy -LearnedArrangement $LearnedArrangement))
     }
     $all = @($results)
     return [pscustomobject]@{
@@ -48385,9 +48509,14 @@ function Show-TpmLearnedGamePreview {
     $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Controller layout game list' -EnumerationErrorAction SilentlyContinue -EligibleOnly | Sort-Object BaseName)
     if ($files.Count -eq 0) { Write-TpmWarning -Text 'No registered games were found.' -Code 'CONTROLS' -ReasonCode 'NO_GAMES'; return }
     $argsForGames = @{ UserProfilesDir = $UserProfilesDir; GameProfilesDir = $GameProfilesDir; StateRoot = $stateRoot
-        ProfilePaths = @($files | ForEach-Object FullName); Layout = @(); LearnedKeys = $keys
+        ProfilePaths = @($files | ForEach-Object FullName); Layout = @(); LearnedKeys = $keys; LearnedArrangement = (Get-TpmCabinetArrangement -State $cabinet)
         LearnedPolicy = $(if ($choice -eq '2') { 'Fill' } else { 'Replace' }) }
     $preview = Invoke-TpmBaselineBatch @argsForGames
+    # Games that letter their buttons (Button A): ask once which of the player's buttons each letter is, remember it, and plan again.
+    if (Read-TpmButtonArrangement -Results $preview.Results -Cabinet $cabinet -Keys $keys -StateRoot $stateRoot) {
+        $argsForGames.LearnedArrangement = Get-TpmCabinetArrangement -State $cabinet
+        $preview = Invoke-TpmBaselineBatch @argsForGames
+    }
     Write-TpmText -Text 'Preview. No game settings have changed.' -Color Cyan
     $signatures = @{}
     $unsetByPath = @{}
@@ -48396,7 +48525,7 @@ function Show-TpmLearnedGamePreview {
         if ($result.Status -eq 'WouldChange') { $signatures[$result.Path] = $result.Signature }
         $changes = @($result.StillNeeds | Where-Object { $_ -match ': (add|change) ' })
         $unset = @($result.StillNeeds | Where-Object { $_ -match ': not set\. TeknoParrot Manager cannot safely change this control\.$' } | ForEach-Object { $_ -replace ': not set\..*$', '' })
-        $said = $(if ($changes.Count) { $changes -join ' ' } elseif ($result.Reason) { $result.Reason } else { 'No keys to change.' })
+        $said = $(if ($changes.Count -and $result.Plan -and $result.Plan.CurrentApi -ceq 'DirectInput') { $(if ($changes.Count -eq 1) { '1 control gets your keyboard key.' } else { '{0} controls get your keyboard keys.' -f $changes.Count }) + ' Its controller type stays DirectInput.' } elseif ($changes.Count) { $changes -join ' ' } elseif ($result.Reason) { $result.Reason } else { 'No keys to change.' })
         if ($unset.Count -and -not $result.Reason) { $said += (' Not set: {0}. Open Details to see why.' -f ($unset -join ', ')); $unsetByPath[$result.Path] = $unset -join ', ' }
         Write-TpmText -Text ('{0}: {1}' -f $result.Title, $said) -Indent 2
         @{ Heading = $result.Title; Lines = @(if ($result.StillNeeds.Count) { $result.StillNeeds } else { $result.Reason }) }
@@ -48415,11 +48544,15 @@ function Show-TpmLearnedGamePreview {
     }
     $argsForGames.ProfilePaths = @($argsForGames.ProfilePaths | Where-Object { $signatures.ContainsKey($_) })
     $done = Invoke-TpmBaselineBatch @argsForGames -DryRun $false -Signatures $signatures
+    $plannedByPath = @{}
+    foreach ($result in $preview.Results) { $plannedByPath[$result.Path] = @($result.Slots | Where-Object { $_.Outcome -eq 'Planned' } | ForEach-Object { [string]$_.Label }) }
     foreach ($result in $done.Results) {
         Write-TpmControlSlotLog -Result $result -Stage 'saved'
+        $planned = @($plannedByPath[$result.Path])
         if ($result.Status -eq 'Changed') {
             $note = if ($unsetByPath.ContainsKey($result.Path)) { ' Not set: {0}.' -f $unsetByPath[$result.Path] }
-            Write-TpmText -Text "$($result.Title): keys saved and checked.$note" -Color Green
+            if ($result.Plan -and $result.Plan.CurrentApi -ceq 'DirectInput') { Write-TpmText -Text ('Saved and checked: {0} {1} in {2}. A backup was kept.{3}' -f $planned.Count, $(if ($planned.Count -eq 1) { 'control' } else { 'controls' }), $result.Title, $note) -Color Green }
+            else { Write-TpmText -Text "$($result.Title): keys saved and checked.$note" -Color Green }
         }
         else {
             $reason = if ($result.Reason) { $result.Reason } else { 'The game no longer matches the preview.' }
@@ -49140,11 +49273,11 @@ function Get-TpmControlDeviceClass {
 function Read-TpmCabinetState {
     param([string]$StateRoot = '')
     $file = Read-TpmControlStateFile -Path (Get-TpmControlStatePath -StateRoot $StateRoot).Cabinet
-    $state = [pscustomobject]@{ Version = 1; Devices = [pscustomobject]@{}; Players = 0; ButtonsPerPlayer = 0; EncodersWhenLearned = -1; EncoderFingerprints = $null; Keys = [pscustomobject]@{}; Trackball = [pscustomobject]@{}; SharedKeysConfirmed = $false; FileStatus = $file.Status }
+    $state = [pscustomobject]@{ Version = 1; Devices = [pscustomobject]@{}; Players = 0; ButtonsPerPlayer = 0; EncodersWhenLearned = -1; EncoderFingerprints = $null; Keys = [pscustomobject]@{}; Trackball = [pscustomobject]@{}; Arrangement = [pscustomobject]@{}; SharedKeysConfirmed = $false; FileStatus = $file.Status }
     if ($file.Status -eq 'Ok') {
         $confirmed = $file.Data.PSObject.Properties['SharedKeysConfirmed']
         $state.SharedKeysConfirmed = $null -ne $confirmed -and $confirmed.Value -is [bool] -and $confirmed.Value
-        foreach ($name in @('Devices', 'Keys', 'Trackball')) {
+        foreach ($name in @('Devices', 'Keys', 'Trackball', 'Arrangement')) {
             $property = $file.Data.PSObject.Properties[$name]
             if ($property -and $property.Value -is [System.Management.Automation.PSCustomObject]) { $state.$name = $property.Value }
         }
@@ -49167,6 +49300,9 @@ function Save-TpmCabinetState {
     $data = [pscustomobject]@{ Version = 1; Devices = $State.Devices; Players = [int]$State.Players; ButtonsPerPlayer = [int]$State.ButtonsPerPlayer; EncodersWhenLearned = [int]$State.EncodersWhenLearned; EncoderFingerprints = $State.EncoderFingerprints; Keys = $State.Keys; Trackball = $(if ($null -ne $State.PSObject.Properties['Trackball']) { $State.Trackball } else { [pscustomobject]@{} }) }
     if ($State.PSObject.Properties['SharedKeysConfirmed'] -and $State.SharedKeysConfirmed) {
         Add-Member -InputObject $data -NotePropertyName SharedKeysConfirmed -NotePropertyValue $true
+    }
+    if ($State.PSObject.Properties['Arrangement'] -and @($State.Arrangement.PSObject.Properties).Count -gt 0) {
+        Add-Member -InputObject $data -NotePropertyName Arrangement -NotePropertyValue $State.Arrangement
     }
     Save-TpmControlStateFile -Path (Get-TpmControlStatePath -StateRoot $StateRoot).Cabinet -Data $data
 }
@@ -49200,6 +49336,68 @@ function Set-TpmCabinetDevice {
 function Remove-TpmCabinetDevice {
     param([Parameter(Mandatory)]$State, [Parameter(Mandatory)][string]$Class)
     [void]$State.Devices.PSObject.Properties.Remove($Class)
+}
+
+# Which of the player's buttons a game's lettered control (for example PokkenButtonA) is. TPM asks once, saves the answer and reuses it.
+# The id is the game's control id (PokkenButtonA|None); the answer is a cabinet control (P1Button3).
+function Get-TpmCabinetArrangement {
+    param([Parameter(Mandatory)]$State)
+    $map = @{}
+    $saved = $State.PSObject.Properties['Arrangement']
+    if ($saved) {
+        foreach ($entry in $saved.Value.PSObject.Properties) {
+            $control = if ($entry.Value.PSObject.Properties['Control']) { [string]$entry.Value.Control } else { '' }
+            if ($control -cmatch '^P1Button[1-8]$') { $map[[string]$entry.Name] = $control }
+        }
+    }
+    return $map
+}
+
+function Set-TpmCabinetArrangement {
+    param([Parameter(Mandatory)]$State, [Parameter(Mandatory)][string]$Mapping, [Parameter(Mandatory)][string]$Control)
+    if (-not $State.PSObject.Properties['Arrangement']) { Add-Member -InputObject $State -NotePropertyName Arrangement -NotePropertyValue ([pscustomobject]@{}) }
+    $record = [pscustomobject]@{ Control = $Control; Source = 'Asked'; AnsweredUtc = (Get-Date).ToUniversalTime().ToString('o') }
+    Add-Member -InputObject $State.Arrangement -NotePropertyName $Mapping -NotePropertyValue $record -Force
+}
+
+# Games that letter their buttons (Pokken A, B, X, Y, L, R) have no button numbers, and TPM has no confirmed source for their arcade arrangement.
+# So it asks which of the player's learned buttons each letter is, saves the answer and uses it for every game with the same button names.
+# Returns $true when at least one answer was saved. Enter skips a letter. A button is not offered twice for the same game's letters.
+function Read-TpmButtonArrangement {
+    param([Parameter(Mandatory)]$Results, [Parameter(Mandatory)]$Cabinet, [Parameter(Mandatory)][hashtable]$Keys, [string]$StateRoot = '')
+    $pending = [ordered]@{}
+    foreach ($result in @($Results)) {
+        foreach ($slot in @($result.Slots | Where-Object { $_.Outcome -eq 'Unknown' -and $_.Mapping -cmatch '^[A-Za-z]+Button[A-Z]\|None$' -and $_.Reason -like 'TeknoParrot Manager does not know which of your buttons*' })) {
+            if (-not $pending.Contains([string]$slot.Mapping)) { $pending[[string]$slot.Mapping] = [pscustomobject]@{ Mapping = [string]$slot.Mapping; Label = [string]$slot.Label; Title = [string]$result.Title } }
+        }
+    }
+    $learned = @(1..8 | Where-Object { $Keys.ContainsKey("P1Button$_|None") })
+    if ($pending.Count -eq 0 -or $learned.Count -eq 0) { return $false }
+    Write-TpmText -Text 'Some games name their buttons with letters. Tell TeknoParrot Manager which of your buttons each one is. It remembers your answers. Press Enter to skip one.' -Color Cyan
+    $answers = Get-TpmCabinetArrangement -State $Cabinet
+    $saved = $false
+    foreach ($item in @($pending.Values)) {
+        $prefix = [regex]::Escape(($item.Mapping -replace '[A-Z]\|None$', ''))
+        $taken = @($answers.Keys | Where-Object { $_ -cmatch ('^' + $prefix + '[A-Z]\|None$') } | ForEach-Object { $answers[$_] })
+        $free = @($learned | Where-Object { "P1Button$_" -cnotin $taken })
+        if ($free.Count -eq 0) { continue }
+        while ($true) {
+            $answer = ([string](Read-HostSafe -Prompt ('  {0}: which of your buttons is "{1}"? Type {2}' -f $item.Title, $item.Label, ($free -join ', ')) -Default '')).Trim()
+            if (-not $answer) { break }
+            if ($answer -cmatch '^[1-8]$' -and [int]$answer -in $free) {
+                Set-TpmCabinetArrangement -State $Cabinet -Mapping $item.Mapping -Control "P1Button$answer"
+                $answers[$item.Mapping] = "P1Button$answer"
+                Write-Log ('CONTROLS arrangement: {0} -> P1Button{1} (asked)' -f $item.Mapping, $answer)
+                $saved = $true
+                break
+            }
+            Write-TpmText -Text ('Type one of: {0}, or press Enter to skip.' -f ($free -join ', ')) -Color Yellow
+        }
+    }
+    if (-not $saved) { return $false }
+    try { Save-TpmCabinetState -State $Cabinet -StateRoot $StateRoot }
+    catch { Write-TpmWarning -Text 'TeknoParrot Manager could not save your button answers. They are not used this time.' -Code 'CONTROLS' -ReasonCode 'ARRANGEMENT_SAVE_FAILED'; return $false }
+    return $true
 }
 
 function Remove-TpmCabinetKey {
