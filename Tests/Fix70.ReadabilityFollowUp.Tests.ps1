@@ -337,7 +337,7 @@ Describe 'FIX70 reason codes for the PostgreSQL screens' {
             # Controller layout baseline row: its screen words the reason with Get-TpmBaselineReasonText.
             'UNREADABLE',
             # Controller layout screen warnings: the code is only a log reason (WARN [CONTROLS] <code>), not a transaction reason.
-            'CABINET_UNREADABLE', 'CABINET_SAVE_FAILED',
+            'CABINET_UNREADABLE', 'CABINET_SAVE_FAILED', 'TEKNOPARROTUI_RUNNING', 'ARRANGEMENT_SAVE_FAILED',
             # Controls, profile writes and paths.
             'PATHS_PROCESSED', 'NO_ELIGIBLE_CHANGES',
             'PROFILE_CHANGED_BEFORE_WRITE', 'PROFILE_PLAN_CHANGED',
