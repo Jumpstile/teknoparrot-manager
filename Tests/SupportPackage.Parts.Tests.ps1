@@ -45,7 +45,7 @@ Describe 'Support package: settings and the extra files' {
         Write-SupportText (Join-Path $f.Script 'TeknoParrot-Manager.overrides.json') '{"noSync":["Some Game"],"datFile":"C:\\Users\\Someone\\dat.xml"}'
         Write-SupportText (Join-Path $f.Script 'State\IgnoredGames.json') '{"Codes":["AAA"]}'
         Mock Get-TpmValidationReport { [pscustomobject]@{ Verdict = 'checked'; Path = 'C:\Users\Someone\x' } }
-        $r = New-TpmSupportPackage -ScriptRoot $f.Script -OutputRoot $f.Output
+        $r = New-TpmSupportPackage -ScriptRoot $f.Script -OutputRoot $f.Output -OverridesPath (Join-Path $f.Script 'TeknoParrot-Manager.overrides.json')
         (Get-SupportZipText $r.PackagePath 'metadata/overrides.json') | Should -Match 'noSync'
         (Get-SupportZipText $r.PackagePath 'metadata/overrides.json') | Should -Not -Match 'Someone'
         (Get-SupportZipText $r.PackagePath 'metadata/ignored-games.json') | Should -Match 'AAA'

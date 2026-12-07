@@ -5387,7 +5387,8 @@ function New-TpmSupportPackage {
         [int64]$PartSizeBytes = 20971520,
         [string]$LaunchBoxRoot = '',
         [string]$ComputerName = $env:COMPUTERNAME,
-        [string]$UserName = $env:USERNAME
+        [string]$UserName = $env:USERNAME,
+        [string]$OverridesPath = ''
     )
     $records = New-Object System.Collections.Generic.List[object]
     $errors = New-Object System.Collections.Generic.List[string]
@@ -5811,11 +5812,12 @@ function New-TpmSupportPackage {
         $result.RegistrationLedger = $ledgerProjection.Ledger
         if ([string]$ledgerRead.Status -notin @('Ok','Missing')) { [void]$partialReasons.Add(('Registration ledger could not be collected: {0} ({1}).' -f $ledgerRead.Status, $ledgerRead.Message)) }
         Copy-TpmSupportControlState -ScriptRoot $ScriptRoot -StageDirectory $stage -Records $records -PartialReasons $partialReasons
-        Copy-TpmSupportTextFile -Records $records -SourcePath (Join-Path $ScriptRoot 'TeknoParrot-Manager.overrides.json') -AllowedRoot $ScriptRoot -SourceLabel 'TPM:overrides' -StageDirectory (Join-Path $stage 'metadata') -DestinationName 'overrides.json' -MaximumBytes 262144 -DestinationPrefix 'metadata\' -PartialReasons $partialReasons
+        $overridesFile = if ($OverridesPath) { $OverridesPath } elseif ($PSScriptRoot) { Join-Path $PSScriptRoot 'TeknoParrot-Manager.overrides.json' } else { Join-Path $ScriptRoot 'TeknoParrot-Manager.overrides.json' }
+        Copy-TpmSupportTextFile -Records $records -SourcePath $overridesFile -AllowedRoot ([System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath($overridesFile))) -SourceLabel 'TPM:overrides' -StageDirectory (Join-Path $stage 'metadata') -DestinationName 'overrides.json' -MaximumBytes 262144 -DestinationPrefix 'metadata\' -PartialReasons $partialReasons
         Copy-TpmSupportTextFile -Records $records -SourcePath (Join-Path $ScriptRoot 'State\IgnoredGames.json') -AllowedRoot (Join-Path $ScriptRoot 'State') -SourceLabel 'TPM:IgnoredGames' -StageDirectory (Join-Path $stage 'metadata') -DestinationName 'ignored-games.json' -MaximumBytes 262144 -DestinationPrefix 'metadata\' -PartialReasons $partialReasons
         $settingsDoc = Invoke-TpmSupportProbe { Get-TpmSupportTpmSettings }
         $eligibilityDoc = if (Get-Command -Name 'Get-TpmGameEligibility' -ErrorAction SilentlyContinue) { Invoke-TpmSupportProbe { Get-TpmGameEligibility } } else { [ordered]@{ Status = 'not available in this version' } }
-        $validationDoc = Invoke-TpmSupportProbe { @(Get-TpmValidationReport -ScriptPath (Join-Path $ScriptRoot 'TeknoParrot-Manager.ps1') -ScriptRoot $ScriptRoot -TeknoParrotRoot $TeknoParrotRoot)[-1] }
+        $validationDoc = Invoke-TpmSupportProbe { @(Get-TpmValidationReport -ScriptPath $PSCommandPath -ScriptRoot $PSScriptRoot -TeknoParrotRoot $TeknoParrotRoot)[-1] }
         $changeDoc = Invoke-TpmSupportProbe { Get-TpmSupportChangeRecords -StateDirectory (Join-Path $ScriptRoot 'State') }
         $lastApply = @{}
         if ($changeDoc -is [System.Collections.IDictionary] -and $changeDoc.Contains('Records')) {
