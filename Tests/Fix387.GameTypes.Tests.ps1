@@ -44,8 +44,9 @@ BeforeAll {
     }
 
     function Add-F387GProfile {
-        param($Fixture, [string]$Code, [string]$Type, [string]$Exe = 'game.exe', [bool]$DevOnly = $false, [string]$GamePath = '', [string]$Exe2 = '', [bool]$Two = $false)
-        $xml = '<?xml version="1.0" encoding="utf-8"?><GameProfile><GamePath>{0}</GamePath><EmulatorType>{1}</EmulatorType><ExecutableName>{2}</ExecutableName><ExecutableName2>{3}</ExecutableName2><HasTwoExecutables>{4}</HasTwoExecutables><DevOnly>{5}</DevOnly></GameProfile>' -f $GamePath, $Type, $Exe, $Exe2, $Two.ToString().ToLowerInvariant(), $DevOnly.ToString().ToLowerInvariant()
+        param($Fixture, [string]$Code, [string]$Type, [string]$Exe = 'game.exe', [bool]$DevOnly = $false, [string]$GamePath = '', [string]$Exe2 = '', [bool]$Two = $false, [string]$ArcadePackage = '')
+        $packageXml = if ($ArcadePackage) { '<ArcadePackage>' + $ArcadePackage + '</ArcadePackage>' } else { '' }
+        $xml = '<?xml version="1.0" encoding="utf-8"?><GameProfile><GamePath>{0}</GamePath><EmulatorType>{1}</EmulatorType><ExecutableName>{2}</ExecutableName><ExecutableName2>{3}</ExecutableName2><HasTwoExecutables>{4}</HasTwoExecutables><DevOnly>{5}</DevOnly>{6}</GameProfile>' -f $GamePath, $Type, $Exe, $Exe2, $Two.ToString().ToLowerInvariant(), $DevOnly.ToString().ToLowerInvariant(), $packageXml
         [System.IO.File]::WriteAllText((Join-Path $Fixture.Profiles ($Code + '.xml')), $xml)
     }
 
@@ -236,10 +237,10 @@ Describe 'Game types in the Library health check (issues 387 and 389)' {
 
     It 'tells you to update TeknoParrot when the <Type> emulator folder is missing and reports OK when it is present' -ForEach @(
         @{ Type = 'TeknoDrMicro'; Folder = 'TeknoDrMicro'; Code = 'drmicro'; Exe = 'drmicro.zip' }
-        @{ Type = 'TeknosArcade'; Folder = 'TeknoAppoooh'; Code = 'appoooh_appoooh'; Exe = 'appoooh.zip' }
+        @{ Type = 'TeknosArcade'; Folder = 'TeknoAppoooh'; Code = 'appoooh_appoooh'; Exe = 'appoooh.zip'; Package = 'TeknoAppoooh' }
     ) {
         $fixture = New-F387GRoot
-        Add-F387GProfile -Fixture $fixture -Code $Code -Type $Type -Exe $Exe
+        Add-F387GProfile -Fixture $fixture -Code $Code -Type $Type -Exe $Exe -ArcadePackage $Package
         $report = Get-F387GReport -Fixture $fixture
         @($report.EmulatorMissing).Count | Should -Be 1
         $report.EmulatorMissing[0].Type | Should -Be $Type
@@ -249,6 +250,46 @@ Describe 'Game types in the Library health check (issues 387 and 389)' {
         $report = Get-F387GReport -Fixture $fixture
         @($report.EmulatorMissing).Count | Should -Be 0
         @(Get-TpmGameTypeRows -Report $report | Where-Object { $_.Area -eq 'Game types' })[0].Text | Should -Be 'OK'
+    }
+
+    It 'checks each TeknosArcade game against its own ArcadePackage folder, not always TeknoAppoooh (issue 642)' {
+        $fixture = New-F387GRoot
+        Add-F387GProfile -Fixture $fixture -Code 'appoooh_appoooh' -Type 'TeknosArcade' -Exe 'a.zip' -ArcadePackage 'TeknoAppoooh'
+        Add-F387GProfile -Fixture $fixture -Code 'mouser_game' -Type 'TeknosArcade' -Exe 'm.zip' -ArcadePackage 'TeknoMouser'
+        New-Item -ItemType Directory -Path (Join-Path $fixture.Root 'TeknoAppoooh') -Force | Out-Null
+        $report = Get-F387GReport -Fixture $fixture
+        @($report.EmulatorMissing).Count | Should -Be 1
+        $report.EmulatorMissing[0].Package | Should -Be 'TeknoMouser'
+        @($report.EmulatorMissing[0].Games).Count | Should -Be 1
+        $details = (@(Get-TpmGameTypeDetailBlocks -Report $report)[0].Lines -join ' ')
+        $details | Should -Match 'need the TeknoMouser add-on, which is not in your TeknoParrot folder'
+        New-Item -ItemType Directory -Path (Join-Path $fixture.Root 'TeknoMouser') -Force | Out-Null
+        (Get-F387GReport -Fixture $fixture).EmulatorMissing.Count | Should -Be 0
+        Remove-Item -LiteralPath (Join-Path $fixture.Root 'TeknoAppoooh') -Recurse -Force
+        $report = Get-F387GReport -Fixture $fixture
+        @($report.EmulatorMissing).Count | Should -Be 1
+        $report.EmulatorMissing[0].Package | Should -Be 'TeknoAppoooh'
+    }
+
+    It 'does not check a TeknosArcade game that names no usable ArcadePackage, and never calls it missing (issue 642)' -ForEach @(
+        @{ Package = '' }
+        @{ Package = '..\x' }
+    ) {
+        $fixture = New-F387GRoot
+        Add-F387GProfile -Fixture $fixture -Code 'nopackage_game' -Type 'TeknosArcade' -Exe 'n.zip' -ArcadePackage $Package
+        $report = Get-F387GReport -Fixture $fixture
+        @($report.EmulatorMissing).Count | Should -Be 0
+        @($report.EmulatorTypesNotChecked) | Should -Contain 'TeknosArcade'
+    }
+
+    It 'reads the ArcadePackage from the official GameProfile when the UserProfile has none (issue 642)' {
+        $fixture = New-F387GRoot
+        Add-F387GProfile -Fixture $fixture -Code 'official_game' -Type 'TeknosArcade' -Exe 'o.zip'
+        $official = Join-Path $fixture.Root 'GameProfiles'
+        [void][System.IO.Directory]::CreateDirectory($official)
+        [System.IO.File]::WriteAllText((Join-Path $official 'official_game.xml'), '<GameProfile><ArcadePackage>TeknoMouser</ArcadePackage></GameProfile>')
+        $report = Get-F387GReport -Fixture $fixture
+        $report.EmulatorMissing[0].Package | Should -Be 'TeknoMouser'
     }
 
     It 'gives TeknoChi the same Chihiro prerequisite as the older Chihiro games: a real install has a cxbxr folder, no TeknoChi folder and no Chihiro BIOS files' {

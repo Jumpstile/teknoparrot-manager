@@ -44714,7 +44714,7 @@ $EmulatorBiosRequirements = @{
     # NewEmulator: a newer TeknoParrot module with its own folder. Game profiles for it but no folder means the player's TeknoParrot is out of date.
     'TeknoZR107'   = @{ EmulatorFolders = @('TeknoZR107'); NewEmulator = $true }
     'TeknoDrMicro' = @{ EmulatorFolders = @('TeknoDrMicro'); NewEmulator = $true }
-    'TeknosArcade' = @{ EmulatorFolders = @('TeknoAppoooh'); NewEmulator = $true }    # TeknoParrot calls the type TeknosArcade and its folder TeknoAppoooh.
+    'TeknosArcade' = @{ PackageFolders = $true; NewEmulator = $true }    # Each TeknosArcade game names its own add-on folder (ArcadePackage, for example TeknoAppoooh) under the TeknoParrot folder.
 }
 
 # The table above, or an empty table when a caller (a test) has not defined it. A row with SameAs is replaced by a copy of the row it names.
@@ -44789,9 +44789,17 @@ function Resolve-TpmPrerequisiteEmulatorDir {
     param(
         [Parameter(Mandatory)][string]$EmulatorType,
         [Parameter(Mandatory)]$Requirement,
-        [Parameter(Mandatory)][string]$TeknoParrotRoot
+        [Parameter(Mandatory)][string]$TeknoParrotRoot,
+        [string]$ArcadePackage = ''
     )
     if ($EmulatorType -ieq 'Pcsx2x6') { return (Resolve-Pcsx2Directory -TeknoParrotRoot $TeknoParrotRoot) }
+    if ($Requirement.Contains('PackageFolders')) {
+        # The game's own add-on folder; no package name means nothing to look for.
+        if (-not (Test-TpmPlainFolderName $ArcadePackage)) { return $null }
+        $candidate = Join-Path $TeknoParrotRoot $ArcadePackage
+        if (Test-Path -LiteralPath $candidate -PathType Container) { return $candidate }
+        return $null
+    }
     if ($Requirement.Contains('EmulatorFolders')) {
         foreach ($folder in @($Requirement['EmulatorFolders'])) {
             $candidate = Join-Path $TeknoParrotRoot ([string]$folder)
@@ -46177,6 +46185,32 @@ function Get-TpmGameTypeReport {
                 if ($devOnly) {
                     [void]$notAvailable.Add($label)
                     Write-Log ("GameTypes: {0} ({1}) is marked development only, so it is not available yet." -f $code, $type)
+                } elseif ($TeknoParrotRoot -and $requirement.Contains('PackageFolders')) {
+                    # The add-on folder is the game's own ArcadePackage: the UserProfile first, then the official GameProfile.
+                    $package = ''
+                    $packageFrom = ''
+                    $packageNode = $profileNode.SelectSingleNode('ArcadePackage')
+                    if ($packageNode -and -not [string]::IsNullOrWhiteSpace($packageNode.InnerText)) { $package = $packageNode.InnerText.Trim(); $packageFrom = 'UserProfile' }
+                    else {
+                        $officialPath = Join-Path (Join-Path $TeknoParrotRoot 'GameProfiles') ($code + '.xml')
+                        if (Test-Path -LiteralPath $officialPath -PathType Leaf) {
+                            $officialDoc = Read-Xml $officialPath
+                            $officialNode = if ($officialDoc.GameProfile) { $officialDoc.GameProfile.SelectSingleNode('ArcadePackage') } else { $null }
+                            if ($officialNode -and -not [string]::IsNullOrWhiteSpace($officialNode.InnerText)) { $package = $officialNode.InnerText.Trim(); $packageFrom = 'GameProfiles' }
+                        }
+                    }
+                    if (-not (Test-TpmPlainFolderName $package)) {
+                        $folderNotChecked[$type] = $true
+                        Write-Log ("GameTypes: {0} ({1}) names no usable ArcadePackage, so its add-on folder is not checked." -f $code, $type)
+                    } else {
+                        $key = $type + '|' + $package
+                        if (-not $folderChecked.ContainsKey($key)) { $folderChecked[$key] = [bool](Resolve-TpmPrerequisiteEmulatorDir -EmulatorType $type -Requirement $requirement -TeknoParrotRoot $TeknoParrotRoot -ArcadePackage $package) }
+                        if (-not $folderChecked[$key]) {
+                            if (-not $emulatorMissing.ContainsKey($key)) { $emulatorMissing[$key] = New-Object System.Collections.Generic.List[string] }
+                            [void]$emulatorMissing[$key].Add($label)
+                            Write-Log ("GameTypes: {0} ({1}) needs the add-on folder '{2}' (ArcadePackage from {3}); it is not in the TeknoParrot folder." -f $code, $type, $package, $packageFrom)
+                        }
+                    }
                 } elseif ($TeknoParrotRoot -and ($requirement.Contains('EmulatorFolders') -or $type -ieq 'Pcsx2x6')) {
                     if (-not $folderChecked.ContainsKey($type)) { $folderChecked[$type] = [bool](Resolve-TpmPrerequisiteEmulatorDir -EmulatorType $type -Requirement $requirement -TeknoParrotRoot $TeknoParrotRoot) }
                     if (-not $folderChecked[$type]) {
@@ -46208,11 +46242,11 @@ function Get-TpmGameTypeReport {
     return [pscustomobject]@{
         Checked         = ($table.Count -gt 0)
         TeknoParrotFolderSet = [bool]$TeknoParrotRoot
-        EmulatorTypesChecked = @($folderChecked.Keys | Sort-Object)
+        EmulatorTypesChecked = @($folderChecked.Keys | ForEach-Object { ([string]$_).Split('|')[0] } | Sort-Object -Unique)
         EmulatorTypesNotChecked = @($folderNotChecked.Keys | Sort-Object)
         Failed          = $failed
         NotAvailable    = @($notAvailable.ToArray())
-        EmulatorMissing = @($emulatorMissing.Keys | Sort-Object | ForEach-Object { [pscustomobject]@{ Type = [string]$_; NeedsUpdate = [bool]$rowOf[$_]['NewEmulator']; Games = @($emulatorMissing[$_].ToArray()) } })
+        EmulatorMissing = @($emulatorMissing.Keys | Sort-Object | ForEach-Object { $parts = ([string]$_).Split('|'); [pscustomobject]@{ Type = [string]$parts[0]; Package = $(if ($parts.Count -gt 1) { [string]$parts[1] } else { '' }); NeedsUpdate = [bool]$rowOf[$parts[0]]['NewEmulator']; Games = @($emulatorMissing[$_].ToArray()) } })
         NeedsManualExe  = @($manualExe.ToArray())
         S11Games        = $s11Games
         S11NoSavedFiles = @($s11NoSaved.ToArray())
@@ -46262,7 +46296,8 @@ function Get-TpmGameTypeDetailBlocks {
     }
     foreach ($entry in @($Report.EmulatorMissing)) {
         if ($entry.NeedsUpdate) { [void]$lines.Add('Your TeknoParrot is not fully up to date. Update TeknoParrot yourself, then run the health check again. TeknoParrot Manager never downloads or updates TeknoParrot.') }
-        [void]$lines.Add(('Emulator for type {0} is not in your TeknoParrot folder: {1}' -f $entry.Type, (Format-TpmNameList -Names @($entry.Games) -Max 1000)))
+        if ($entry.Package) { [void]$lines.Add(('{0} need the {1} add-on, which is not in your TeknoParrot folder. Open TeknoParrotUI and install the game once to get it.' -f (Format-TpmNameList -Names @($entry.Games) -Max 1000), $entry.Package)) }
+        else { [void]$lines.Add(('Emulator for type {0} is not in your TeknoParrot folder: {1}' -f $entry.Type, (Format-TpmNameList -Names @($entry.Games) -Max 1000))) }
     }
     if (@($Report.NeedsManualExe).Count -gt 0) {
         [void]$lines.Add(('Pick the game file by hand: {0}' -f (Format-TpmNameList -Names @($Report.NeedsManualExe) -Max 1000)))
