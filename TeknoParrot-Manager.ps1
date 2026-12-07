@@ -3165,7 +3165,45 @@ function Redact-TpmSupportText {
         }
         if ($value -ne $before) { $count++ }
     }
+    # E-mail addresses, then the PC name and Windows user name (whole words, 3+ characters), set once per support package.
+    $before = $value
+    $value = [regex]::Replace($value, '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', '<email>')
+    if ($value -ne $before) { $count++ }
+    $privateNames = Get-Variable -Name TpmSupportPrivateNames -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+    if ($privateNames) {
+        foreach ($privateName in @(@{ Name = [string]$privateNames.Computer; Mark = '<computer>' }, @{ Name = [string]$privateNames.User; Mark = '<user>' })) {
+            if ($privateName.Name.Trim().Length -lt 3) { continue }
+            $before = $value
+            $value = [regex]::Replace($value, '(?i)(?<![A-Za-z0-9_<])' + [regex]::Escape($privateName.Name.Trim()) + '(?![A-Za-z0-9_>])', $privateName.Mark)
+            if ($value -ne $before) { $count++ }
+        }
+    }
     return [pscustomobject]@{ Text = $value; RedactionCount = $count }
+}
+
+# Every string inside an object goes through Redact-TpmSupportText before the object becomes JSON. JSON doubles every
+# backslash, so redacting the finished JSON text would miss C:\Users\Name paths.
+function ConvertTo-TpmSupportRedactedObject {
+    param($Object, [int]$Depth = 10)
+    if ($null -eq $Object) { return $null }
+    if ($Object -is [string]) { return (Redact-TpmSupportText -Text $Object).Text }
+    if ($Depth -le 0) { return (Redact-TpmSupportText -Text ([string]$Object)).Text }
+    if ($Object -is [System.Collections.IDictionary]) {
+        $copy = [ordered]@{}
+        foreach ($key in @($Object.Keys)) { $copy[(Redact-TpmSupportText -Text ([string]$key)).Text] = ConvertTo-TpmSupportRedactedObject -Object $Object[$key] -Depth ($Depth - 1) }
+        return $copy
+    }
+    if ($Object -is [System.Collections.IEnumerable]) {
+        $items = New-Object System.Collections.Generic.List[object]
+        foreach ($item in $Object) { [void]$items.Add((ConvertTo-TpmSupportRedactedObject -Object $item -Depth ($Depth - 1))) }
+        return ,$items.ToArray()
+    }
+    if ($Object -is [pscustomobject]) {
+        $copy = [ordered]@{}
+        foreach ($property in $Object.PSObject.Properties) { $copy[$property.Name] = ConvertTo-TpmSupportRedactedObject -Object $property.Value -Depth ($Depth - 1) }
+        return $copy
+    }
+    return $Object
 }
 function Get-TpmSupportNativeType {
     if (-not ('TpmSupportNativeMethods' -as [type])) {
@@ -4659,7 +4697,9 @@ function New-TpmSupportPackage {
         [object]$RuntimeIdentity = $null,
         [int]$MaximumGameCollections = 200,
         [int]$MaximumMetadataBytes = 4194304,
-        [string]$LaunchBoxRoot = ''
+        [string]$LaunchBoxRoot = '',
+        [string]$ComputerName = $env:COMPUTERNAME,
+        [string]$UserName = $env:USERNAME
     )
     $records = New-Object System.Collections.Generic.List[object]
     $errors = New-Object System.Collections.Generic.List[string]
@@ -4715,6 +4755,8 @@ function New-TpmSupportPackage {
     $activeProgressTotal = 0
     $activeProgressStarted = $null
     try {
+        $previousPrivateNames = Get-Variable -Name TpmSupportPrivateNames -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+        $script:TpmSupportPrivateNames = [pscustomobject]@{ Computer = $ComputerName; User = $UserName }
         Start-TpmWorkflowStatus -Context $status
         Start-TpmWorkflowStep -Context $status -StepId 'tpm' -Activity 'Collecting TeknoParrot Manager logs and reports'
         if ([string]::IsNullOrWhiteSpace($OutputRoot)) { $OutputRoot = Join-Path $ScriptRoot 'SupportPackages' }
@@ -5101,6 +5143,7 @@ function New-TpmSupportPackage {
             Acknowledge-TpmWorkflowFailure -Context $status -FailureId 'support-package-failed'
         } catch {}
     } finally {
+        $script:TpmSupportPrivateNames = $previousPrivateNames
         if ($zipTemp -and (Test-Path -LiteralPath $zipTemp)) {
             $ownedZip = $null
             try {
@@ -40051,10 +40094,12 @@ function Get-TpmSupportLedgerProjection {
 
 function Write-TpmSupportMetadataJson {
     param([Parameter(Mandatory)][string]$StageDirectory, [Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)]$Object, [int]$MaximumBytes = 4194304)
-    $text = ($Object | ConvertTo-Json -Depth 10) + "`r`n"
+    $text = ((ConvertTo-TpmSupportRedactedObject -Object $Object) | ConvertTo-Json -Depth 10) + "`r`n"
     $encoding = [System.Text.UTF8Encoding]::new($false)
     if ($encoding.GetByteCount($text) -gt $MaximumBytes) { throw ('{0} exceeded the {1}-byte support metadata limit and was not written.' -f $Name, $MaximumBytes) }
-    [System.IO.File]::WriteAllText((Join-Path (Join-Path $StageDirectory 'metadata') $Name), $text, $encoding)
+    $destination = Join-Path (Join-Path $StageDirectory 'metadata') $Name
+    [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($destination))
+    [System.IO.File]::WriteAllText($destination, $text, $encoding)
 }
 
 function Assert-TpmRegisteredGamePath {
