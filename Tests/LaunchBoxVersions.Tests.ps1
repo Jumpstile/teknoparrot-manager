@@ -42,7 +42,7 @@ public static class TpmTestGamesDbWriter {
 
     # One LaunchBox library with three profiles: Too Spicy in a Japan and a USA version, and an unrelated game. The game list knows both games.
     function New-VerFixture {
-        param([string]$ExtraGameXml = '')
+        param([string]$ExtraGameXml = '', [string[]]$NotOwned = @())
         $root = Join-Path $TestDrive ('ver-' + [guid]::NewGuid().ToString('N'))
         $lb = Join-Path $root 'LaunchBox'; $tp = Join-Path $root 'TP'; $profiles = Join-Path $tp 'UserProfiles'
         foreach ($dir in @((Join-Path $lb 'Data\Platforms'), (Join-Path $lb 'Metadata'), (Join-Path $tp 'Metadata'), $profiles)) { [void][System.IO.Directory]::CreateDirectory($dir) }
@@ -62,7 +62,11 @@ INSERT INTO Games VALUES (12, 'Fantasy', 'Arcade', 1990, NULL, 'Someone', 'Someo
             $games += ('<Game><ID>{0}</ID><Title>{1}</Title><Platform>TeknoParrot</Platform><Emulator>emu-1</Emulator><ApplicationPath>..\TP\UserProfiles\{1}.xml</ApplicationPath><PlayCount>3</PlayCount></Game>' -f $item[0], $item[1])
         }
         [System.IO.File]::WriteAllText((Join-Path $lb 'Data\Platforms\TeknoParrot.xml'), ('<LaunchBox>{0}{1}</LaunchBox>' -f $games, $ExtraGameXml))
-        return [pscustomobject]@{ Root = $lb; Tp = $tp; Profiles = $profiles; Backups = (Join-Path $root 'Backups'); Platform = (Join-Path $lb 'Data\Platforms\TeknoParrot.xml') }
+        $backups = Join-Path $root 'Backups'
+        # Every TeknoParrot game here is looked after, except the IDs in -NotOwned (an entry the user made or imported).
+        $listed = @(([xml][System.IO.File]::ReadAllText((Join-Path $lb 'Data\Platforms\TeknoParrot.xml'))).SelectNodes('/LaunchBox/Game') | Where-Object { $_.Emulator -eq 'emu-1' -and $NotOwned -notcontains $_.ID } | ForEach-Object { [pscustomobject]@{ Id = [string]$_.ID; Platform = 'TeknoParrot'; ProfileFile = [System.IO.Path]::GetFileName([string]$_.ApplicationPath) } })
+        [void](Add-TpmLaunchBoxOwnedGames -LbRoot $lb -BackupRoot $backups -Games $listed)
+        return [pscustomobject]@{ Root = $lb; Tp = $tp; Profiles = $profiles; Backups = $backups; Platform = (Join-Path $lb 'Data\Platforms\TeknoParrot.xml'); Owned = (Read-TpmLaunchBoxOwned -LbRoot $lb -BackupRoot $backups) }
     }
     function Read-VerPlatform { param($Fixture) return ([xml][System.IO.File]::ReadAllText($Fixture.Platform)) }
 }
@@ -101,7 +105,7 @@ Describe 'Issue 422: group the versions of one game' {
         # Mutation: ignore -PlanOnly (files change), pick the first entry whatever the region, or lose the version.
         $fx = New-VerFixture
         $hash = (Get-FileHash -LiteralPath $fx.Platform).Hash
-        $preview = Invoke-TpmLaunchBoxLibraryChange -Kind Group -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -TpRoot $fx.Tp -PlanOnly
+        $preview = Invoke-TpmLaunchBoxLibraryChange -Kind Group -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups -TpRoot $fx.Tp -PlanOnly
         $preview.Reason | Should -BeExactly 'PREVIEW'
         (Get-FileHash -LiteralPath $fx.Platform).Hash | Should -BeExactly $hash
         (@(Format-TpmLaunchBoxGroupLine -Plan $preview.ChangePlan) -join "`n") | Should -Match '2 entries become one game. The default version is TooSpicyU \(USA\)'
@@ -132,7 +136,7 @@ Describe 'Issue 422: group the versions of one game' {
     It 'the chosen region picks the default version' {
         $fx = New-VerFixture
         $index = (Get-TpmGamesDbForLaunchBox -LaunchBoxRoot $fx.Root).Index
-        $plan = New-TpmLaunchBoxGroupPlan -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $fx.Tp -Index $index -PreferredRegion 'Japan'
+        $plan = New-TpmLaunchBoxGroupPlan -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $fx.Tp -Index $index -PreferredRegion 'Japan' -Owned $fx.Owned
         $plan.Groups[0].Default | Should -BeExactly 'TooSpicyJ'
         (Format-TpmLaunchBoxGroupTitle -Plan $plan -Preview) | Should -Match 'follows your region choice: Japan'
     }
@@ -141,21 +145,63 @@ Describe 'Issue 422: group the versions of one game' {
         # Mutation: group by title alone -> another emulator's game or an unrelated game is pulled in.
         $fx = New-VerFixture -ExtraGameXml '<Game><ID>g9</ID><Title>Too Spicy</Title><Platform>TeknoParrot</Platform><Emulator>emu-other</Emulator><ApplicationPath>..\TP\UserProfiles\TooSpicyU.xml</ApplicationPath></Game>'
         $index = (Get-TpmGamesDbForLaunchBox -LaunchBoxRoot $fx.Root).Index
-        $plan = New-TpmLaunchBoxGroupPlan -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $fx.Tp -Index $index
+        $plan = New-TpmLaunchBoxGroupPlan -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $fx.Tp -Index $index -Owned $fx.Owned
         @($plan.Groups).Count | Should -Be 1
         $plan.Groups[0].Count | Should -Be 2
         $xml = $plan.Plans[0].Document
         $xml.SelectSingleNode('/LaunchBox/Game[ID="g9"]') | Should -Not -BeNullOrEmpty
         $xml.SelectSingleNode('/LaunchBox/Game[ID="g3"]') | Should -Not -BeNullOrEmpty
         # Without the game list only entries that already carry the same ID are grouped, so nothing here is.
-        @((New-TpmLaunchBoxGroupPlan -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $fx.Tp).Groups).Count | Should -Be 0
+        @((New-TpmLaunchBoxGroupPlan -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $fx.Tp -Owned $fx.Owned).Groups).Count | Should -Be 0
     }
 
     It 'a game that already has the same Games Database ID is grouped without asking the game list' {
         $fx = New-VerFixture
         $xml = [System.IO.File]::ReadAllText($fx.Platform).Replace('<Title>TooSpicyJ</Title>', '<Title>TooSpicyJ</Title><DatabaseID>77</DatabaseID>').Replace('<Title>TooSpicyU</Title>', '<Title>TooSpicyU</Title><DatabaseID>77</DatabaseID>')
         [System.IO.File]::WriteAllText($fx.Platform, $xml)
-        @((New-TpmLaunchBoxGroupPlan -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $fx.Tp).Groups).Count | Should -Be 1
+        @((New-TpmLaunchBoxGroupPlan -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $fx.Tp -Owned $fx.Owned).Groups).Count | Should -Be 1
+    }
+
+    It 'an entry TeknoParrot Manager does not look after is never grouped or removed, and the screen says so' {
+        # Mutation: ignore the looked-after list -> a game the user made or imported is turned into a version and its entry is deleted.
+        $fx = New-VerFixture -NotOwned @('g2')
+        $hash = (Get-FileHash -LiteralPath $fx.Platform).Hash
+        $preview = Invoke-TpmLaunchBoxLibraryChange -Kind Group -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups -TpRoot $fx.Tp -PlanOnly
+        @($preview.ChangePlan.Groups).Count | Should -Be 0
+        (Format-TpmLaunchBoxGroupTitle -Plan $preview.ChangePlan -Preview) | Should -Match 'left as they are'
+        (@(Format-TpmLaunchBoxGroupLine -Plan $preview.ChangePlan) -join "`n") | Should -Match 'Left as they are: 1 game that TeknoParrot Manager does not look after'
+        $written = Invoke-TpmLaunchBoxLibraryChange -Kind Group -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups -TpRoot $fx.Tp
+        $written.Outcome | Should -BeExactly 'NO_CHANGES'
+        (Get-FileHash -LiteralPath $fx.Platform).Hash | Should -BeExactly $hash
+        @((Read-VerPlatform $fx).SelectNodes('/LaunchBox/Game')).Count | Should -Be 3
+    }
+
+    It 'a list that cannot be read stops grouping before any change' {
+        # Mutation: treat a damaged list as empty or as everything -> grouping runs on a guess.
+        $fx = New-VerFixture
+        [System.IO.File]::WriteAllText($fx.Owned.Path, 'broken')
+        $hash = (Get-FileHash -LiteralPath $fx.Platform).Hash
+        $r = Invoke-TpmLaunchBoxLibraryChange -Kind Group -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups -TpRoot $fx.Tp
+        $r.Outcome | Should -BeExactly 'FAILED'
+        ($r.Errors -join ' ') | Should -Match 'could not be read'
+        (Get-FileHash -LiteralPath $fx.Platform).Hash | Should -BeExactly $hash
+    }
+
+    It 'a TeknoChi game with no region is named after TeknoChi in the version picker, any other game after its profile code, and a region still wins' {
+        # Mutation: always show the profile code -> LaunchBox shows a file name like ChiB instead of a word the player understands.
+        Get-TpmLaunchBoxVersionLabel -Region 'USA' -EmulatorType 'TeknoChi' -Code 'ChiB' | Should -BeExactly 'USA'
+        Get-TpmLaunchBoxVersionLabel -Region '' -EmulatorType 'teknochi' -Code 'ChiB' | Should -BeExactly 'TeknoChi'
+        Get-TpmLaunchBoxVersionLabel -Region '' -EmulatorType 'Lindbergh' -Code 'ChiB' | Should -BeExactly 'ChiB'
+        $extra = '<Game><ID>g5</ID><Title>Chi Game</Title><Platform>TeknoParrot</Platform><Emulator>emu-1</Emulator><ApplicationPath>..\TP\UserProfiles\ChiA.xml</ApplicationPath><DatabaseID>88</DatabaseID></Game><Game><ID>g6</ID><Title>Chi Game</Title><Platform>TeknoParrot</Platform><Emulator>emu-1</Emulator><ApplicationPath>..\TP\UserProfiles\ChiB.xml</ApplicationPath><DatabaseID>88</DatabaseID></Game>'
+        foreach ($type in @('TeknoChi', 'Lindbergh')) {
+            $fx = New-VerFixture -ExtraGameXml $extra
+            [System.IO.File]::WriteAllText((Join-Path $fx.Profiles 'ChiA.xml'), '<GameProfile><GamePath>C:\x\game.exe</GamePath></GameProfile>')
+            [System.IO.File]::WriteAllText((Join-Path $fx.Profiles 'ChiB.xml'), ('<GameProfile><EmulatorType>{0}</EmulatorType><GamePath>C:\x\game.exe</GamePath></GameProfile>' -f $type))
+            $plan = New-TpmLaunchBoxGroupPlan -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $fx.Tp -Owned $fx.Owned
+            $app = $plan.Plans[0].Document.SelectSingleNode('/LaunchBox/AdditionalApplication[Version="ChiB"]')
+            $app | Should -Not -BeNullOrEmpty
+            $app.Name | Should -BeExactly $(if ($type -eq 'TeknoChi') { 'Chi Game (TeknoChi)' } else { 'Chi Game (ChiB)' })
+        }
     }
 }
 

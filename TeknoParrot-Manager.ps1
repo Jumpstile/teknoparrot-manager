@@ -57926,17 +57926,31 @@ function Get-TpmPreferredRegion {
     return [string]@($count.GetEnumerator() | Sort-Object @{ Expression = 'Value'; Descending = $true }, @{ Expression = 'Key' })[0].Key
 }
 
+# The word that tells one version of a game from another in LaunchBox's version picker: the region when the profile names one,
+# "TeknoChi" for a TeknoChi game (its profile code is only a file name), otherwise the profile code.
+function Get-TpmLaunchBoxVersionLabel {
+    param([string]$Region, [string]$EmulatorType, [string]$Code)
+    if ($Region) { return $Region }
+    if ($EmulatorType -ieq 'TeknoChi') { return 'TeknoChi' }
+    return $Code
+}
+
+function Get-TpmProfileEmulatorType {
+    param([string]$ProfilePath)
+    try { return (Get-XmlChildText (Read-Xml $ProfilePath).GameProfile 'EmulatorType').Trim() } catch { return '' }
+}
+
 # Reads the LaunchBox library and builds the planned groups. Writes nothing. Index is the game list index (or $null: only entries that
 # already have a Games Database ID can be grouped). Returns Plans (for the file transaction), Groups and the counts.
 function New-TpmLaunchBoxGroupPlan {
     param(
         [Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string]$LbRoot, [Parameter(Mandatory)][string]$EmulatorId,
-        [Parameter(Mandatory)][string[]]$PlatformNames, [string]$TpRoot = '', [hashtable]$DatIndex = $null, $Index = $null, [string]$PreferredRegion = ''
+        [Parameter(Mandatory)][string[]]$PlatformNames, [string]$TpRoot = '', [hashtable]$DatIndex = $null, $Index = $null, [string]$PreferredRegion = '', $Owned = $null
     )
     $plans = New-Object System.Collections.Generic.List[object]
     $groupsOut = New-Object System.Collections.Generic.List[object]
     $datByCode = Get-TpmDatEntriesByCode -DatIndex $DatIndex
-    $versionsMade = 0
+    $versionsMade = 0; $leftAlone = 0
     foreach ($name in $PlatformNames) {
         $safe = Get-SafeLaunchBoxPlatformFileName $name
         if ($safe -cne $name -or $name -in @('.', '..')) { throw 'Platform name must be a safe, unambiguous filename.' }
@@ -57964,18 +57978,22 @@ function New-TpmLaunchBoxGroupPlan {
             }
             if (-not $key) { continue }
             if (-not $members.ContainsKey($key)) { $members[$key] = New-Object System.Collections.Generic.List[object] }
-            [void]$members[$key].Add([pscustomobject]@{ Node = $game; Code = $code; Title = $title; Id = (Get-XmlChildText $game 'ID'); Region = (ConvertTo-TpmRegionKey $subject.RegionText) })
+            [void]$members[$key].Add([pscustomobject]@{ Node = $game; Code = $code; Title = $title; Id = (Get-XmlChildText $game 'ID'); Region = (ConvertTo-TpmRegionKey $subject.RegionText); ProfilePath = $profilePath; Owned = [bool](Test-TpmLaunchBoxOwnedGame -Owned $Owned -Node $game) })
         }
         foreach ($key in @($members.Keys)) {
-            if ($members[$key].Count -lt 2) { continue }
+            # Only games TeknoParrot Manager looks after are grouped: an entry the user made or imported is never turned into a version or removed.
+            $mine = @($members[$key].ToArray() | Where-Object { $_.Owned })
+            if ($members[$key].Count -ge 2) { $leftAlone += ($members[$key].Count - $mine.Count) }
+            if ($mine.Count -lt 2) { continue }
             # The default version: the region the user chose, then a world or unmarked release, then any other region but Japan, then the rest.
-            $ordered = @($members[$key].ToArray() | Sort-Object @{ Expression = { if ($PreferredRegion -and $_.Region -eq $PreferredRegion) { 0 } elseif ($_.Region -in @('', 'Export')) { 1 } elseif ($_.Region -ne 'Japan') { 2 } else { 3 } } }, @{ Expression = { $_.Code } })
+            $ordered = @($mine | Sort-Object @{ Expression = { if ($PreferredRegion -and $_.Region -eq $PreferredRegion) { 0 } elseif ($_.Region -in @('', 'Export')) { 1 } elseif ($_.Region -ne 'Japan') { 2 } else { 3 } } }, @{ Expression = { $_.Code } })
             $default = $ordered[0]
             $others = @($ordered | Select-Object -Skip 1)
             $priority = 1
             foreach ($other in $others) {
                 $priority++
-                $versionName = if ($other.Region) { '{0} ({1})' -f $other.Title, $other.Region } else { '{0} ({1})' -f $other.Title, $other.Code }
+                $versionLabel = Get-TpmLaunchBoxVersionLabel -Region $other.Region -EmulatorType $(if ($other.Region) { '' } else { Get-TpmProfileEmulatorType -ProfilePath $other.ProfilePath }) -Code $other.Code
+                $versionName = '{0} ({1})' -f $other.Title, $versionLabel
                 $app = $doc.CreateElement('AdditionalApplication')
                 $fields = [ordered]@{
                     Id = [guid]::NewGuid().ToString(); PlayCount = (Get-XmlChildText $other.Node 'PlayCount'); PlayTime = (Get-XmlChildText $other.Node 'PlayTime'); GameID = $default.Id
@@ -57996,7 +58014,7 @@ function New-TpmLaunchBoxGroupPlan {
         $filePlan.Changed = $filePlan.OriginalXml -cne $filePlan.Document.OuterXml
         [void]$plans.Add($filePlan)
     }
-    return [pscustomobject]@{ Plans = $plans.ToArray(); Groups = $groupsOut.ToArray(); VersionsMade = $versionsMade; PreferredRegion = $PreferredRegion }
+    return [pscustomobject]@{ Plans = $plans.ToArray(); Groups = $groupsOut.ToArray(); VersionsMade = $versionsMade; PreferredRegion = $PreferredRegion; NotLookedAfter = $leftAlone }
 }
 
 # The preview lines for the Details view and the log. Pure: plan in, strings out.
@@ -58007,6 +58025,7 @@ function Format-TpmLaunchBoxGroupLine {
         $region = if ($group.DefaultRegion) { ' (' + $group.DefaultRegion + ')' } else { '' }
         [void]$lines.Add(('{0}: {1} entries become one game. The default version is {2}{3}; the other versions are {4}.' -f $group.Title, $group.Count, $group.Default, $region, (@($group.Versions) -join ', ')))
     }
+    if ($Plan.PSObject.Properties['NotLookedAfter'] -and [int]$Plan.NotLookedAfter -gt 0) { [void]$lines.Add(('Left as they are: {0} that TeknoParrot Manager does not look after. It does not group them.' -f (Format-TpmGameCount -Count ([int]$Plan.NotLookedAfter)))) }
     return $lines.ToArray()
 }
 
@@ -58014,7 +58033,10 @@ function Format-TpmLaunchBoxGroupLine {
 function Format-TpmLaunchBoxGroupTitle {
     param([Parameter(Mandatory)]$Plan, [switch]$Preview, [switch]$Summary)
     $groups = @($Plan.Groups).Count
-    if ($groups -eq 0) { return 'No game has more than one version in LaunchBox. Nothing to group.' }
+    if ($groups -eq 0) {
+        if ($Plan.PSObject.Properties['NotLookedAfter'] -and [int]$Plan.NotLookedAfter -gt 0) { return 'Nothing to group. Games TeknoParrot Manager does not look after are left as they are. Open Details to see how many.' }
+        return 'No game has more than one version in LaunchBox. Nothing to group.'
+    }
     if ($Summary) { return ('Group versions of {0}.' -f (Format-TpmGameCount -Count $groups)) }
     $note = if ($Plan.PreferredRegion) { ' The default version follows your region choice: ' + $Plan.PreferredRegion + '.' } else { '' }
     if ($Preview) { return ('Preview: {0} would become one game with versions.{1} Nothing was changed.' -f (Format-TpmGameCount -Count $groups), $note) }
@@ -58152,8 +58174,9 @@ function Invoke-TpmLaunchBoxLibraryChange {
         $emulatorId = Get-XmlChildText $emulatorNode[0] 'ID'
         if ($Kind -eq 'Group') {
             $gamesDb = Get-TpmGamesDbForLaunchBox -LaunchBoxRoot $root
+            $owned = Read-TpmLaunchBoxOwned -LbRoot $root -BackupRoot $BackupRoot
             $preferred = Get-TpmPreferredRegion -ProfilePaths @(Get-ChildItem -LiteralPath $UserProfilesDir -Filter '*.xml' -File -ErrorAction Stop | ForEach-Object { $_.FullName })
-            $plan = New-TpmLaunchBoxGroupPlan -UserProfilesDir $UserProfilesDir -LbRoot $root -EmulatorId $emulatorId -PlatformNames $PlatformNames -TpRoot $TpRoot -DatIndex $DatIndex -Index $gamesDb.Index -PreferredRegion $preferred
+            $plan = New-TpmLaunchBoxGroupPlan -UserProfilesDir $UserProfilesDir -LbRoot $root -EmulatorId $emulatorId -PlatformNames $PlatformNames -TpRoot $TpRoot -DatIndex $DatIndex -Index $gamesDb.Index -PreferredRegion $preferred -Owned $owned
             $lines = @(Format-TpmLaunchBoxGroupLine -Plan $plan)
         } else {
             $plan = New-TpmLaunchBoxSyncPlan -UserProfilesDir $UserProfilesDir -LbRoot $root -EmulatorId $emulatorId -PlatformNames $PlatformNames -TpRoot $TpRoot -DatIndex $DatIndex
@@ -58287,7 +58310,8 @@ function Invoke-TpmLaunchBoxChangeStep {
     $platformChoice = Read-TpmChoice -Prompt '  Platform: 1 Arcade, 2 TeknoParrot, 3 Both, B back' -Choices @('1', '2', '3', 'B') -Default '2'
     if ($platformChoice -eq 'B') { return }
     $platforms = switch ($platformChoice) { '1' { @('Arcade') } '2' { @('TeknoParrot') } '3' { @('Arcade', 'TeknoParrot') } }
-    $intro = if ($Kind -eq 'Group') { 'Regions and versions of the same game become one game with a version picker. The default version follows the region you chose in Region setup.' } else { 'Moved profiles get their new location and old TeknoParrot Manager names are made clean. Entries without a TeknoParrot profile stay in LaunchBox. Open Details to see them.' }
+    if ($Kind -eq 'Group') { Invoke-TpmLaunchBoxAdoptStep -LbRoot $root -PlatformNames $platforms }
+    $intro = if ($Kind -eq 'Group') { 'Regions and versions of the same game become one game with a version picker. Only games it looks after are grouped. The default version follows the region you chose in Region setup.' } else { 'Moved profiles get their new location and old TeknoParrot Manager names are made clean. Entries without a TeknoParrot profile stay in LaunchBox. Open Details to see them.' }
     Write-TpmText -Text ('First TeknoParrot Manager only reads your LaunchBox files. ' + $intro) -Color DarkCyan
     $plan = Invoke-TpmLaunchBoxLibraryChange -Kind $Kind -UserProfilesDir $UserProfilesDir -LbRoot $root -PlatformNames $platforms -TpRoot $TpRoot -DatIndex $DatIndex -PlanOnly
     if (-not (Confirm-TpmLaunchBoxChange -Result $plan -Kind $Kind)) { return }
