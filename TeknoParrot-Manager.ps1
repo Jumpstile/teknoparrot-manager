@@ -4194,6 +4194,43 @@ function Get-TpmSupportTpoOnlyGames {
     return [ordered]@{ Status = 'checked'; Count = $codes.Count; Codes = $codes.ToArray() }
 }
 
+# What support needs to see about TPM's change to Quake's key file: the undo record (a path is shown only as its kind), the outcome of the newest
+# attempt, the trackball answer, and the player's answers for Quake's buttons. TPM's own small files only; no game file is read.
+function Get-TpmSupportQuakeFacts {
+    param([Parameter(Mandatory)][string]$StateRoot)
+    $folder = Join-Path $StateRoot 'Quake'
+    $kind = { param([string]$Path) if ($Path.StartsWith('\\')) { 'network path (redacted)' } elseif ($Path -match '^[A-Za-z]:[\\/]') { 'local or mapped path (redacted)' } else { 'relative or other path (redacted)' } }
+    $read = {
+        param([string]$Name)
+        $path = Join-Path $folder $Name
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -gt 262144) { return $null }
+        try { return ([System.IO.File]::ReadAllText($path) | ConvertFrom-Json -ErrorAction Stop) } catch { return $null }
+    }
+    $facts = [ordered]@{}
+    $receipt = & $read 'receipt.json'
+    $facts['UndoRecord'] = if ($null -eq $receipt) { [ordered]@{ Status = 'none' } } else {
+        [ordered]@{
+            Status = 'found'; Schema = [string]$receipt.Schema; TimeUtc = [string]$receipt.TimeUtc; BeforeSha = [string]$receipt.BeforeSha; AfterSha = [string]$receipt.AfterSha
+            ConfigPath = (& $kind ([string]$receipt.ConfigPath)); BackupPath = (& $kind ([string]$receipt.BackupPath))
+            Lines = @(@($receipt.Lines) | Where-Object { $_ } | ForEach-Object { [ordered]@{ Line = [int]$_.Line; Old = [string]$_.Old; New = [string]$_.New } })
+        }
+    }
+    $attempt = & $read 'last-attempt.json'
+    $facts['NewestAttempt'] = if ($null -eq $attempt) { [ordered]@{ Status = 'none' } } else {
+        [ordered]@{ Status = 'found'; TimeUtc = [string]$attempt.TimeUtc; Outcome = [string]$attempt.Outcome; Detail = (Redact-TpmSupportText -Text ([string]$attempt.Detail)).Text }
+    }
+    $cabinet = Read-TpmCabinetState -StateRoot $StateRoot
+    $trackball = Get-TpmCabinetDeviceAnswer -State $cabinet -Class 'PointerOrTrackball'
+    $facts['Trackball'] = if ($null -eq $trackball) { 'never asked' } elseif ($trackball) { 'yes' } else { 'no' }
+    $choices = [ordered]@{}
+    foreach ($row in @((Get-TpmQuakeActionTable).Rows | Where-Object { $_.Ask })) {
+        $answer = Get-TpmGameChoice -State $cabinet -Game 'Quake' -Control $row.Control
+        $choices[$row.Control] = if ($null -eq $answer) { 'not answered' } elseif (-not $answer) { 'nothing' } else { $answer }
+    }
+    $facts['Choices'] = $choices
+    return $facts
+}
+
 # Read only the already-redacted copies that will be in this ZIP. Older TPM builds did not always log the version.
 function Get-TpmSupportTeknoParrotRunVersions {
     param($Records, [string]$DiagnosticsDirectory)
@@ -4371,6 +4408,7 @@ function Get-TpmSupportSystemFacts {
             ControllerKinds = @($cabinet.Data.Devices.PSObject.Properties | ForEach-Object { [string]$_.Name })
         }
     }
+    $facts['Quake'] = Invoke-TpmSupportProbe { Get-TpmSupportQuakeFacts -StateRoot (Join-Path $ScriptRoot 'State\Controls') }
     $facts['Drives'] = [ordered]@{
         TeknoParrot = Invoke-TpmSupportProbe { Get-TpmSupportDriveFact -Path $TeknoParrotRoot }
         Games = Invoke-TpmSupportProbe { Get-TpmSupportDriveFact -Path $GamesRoot }
@@ -47450,6 +47488,8 @@ function Get-TpmBaselineReasonText {
         'Unreadable'   { return 'The settings file for this game could not be read.' }
         'NoControls'   { return 'TeknoParrot Manager does not recognize the names this game uses for its player 1 controls, so it cannot tell which controls the game needs. Set its controls in TeknoParrotUI.' }
         'NoControlList' { return 'TeknoParrot''s own file for this game lists no controller settings, so TeknoParrot Manager cannot set its controls. Set them in TeknoParrotUI if the game offers any.' }
+        'QuakeNoConfig' { return 'TeknoParrot Manager could not find Quake''s settings file (ID1\config.cfg). Nothing was changed.' }
+        'QuakeBadFile' { return 'Quake''s settings file has a line TeknoParrot Manager cannot read safely. Nothing was changed.' }
         'OwnUnreadable' { return 'TeknoParrot Manager could not read the list of controls you set by hand, so it left this game alone.' }
         default        { return '' }
     }
@@ -47569,7 +47609,7 @@ function Get-TpmBaselineGamePlan {
     $code = [System.IO.Path]::GetFileNameWithoutExtension($ProfilePath)
     $plan = [pscustomobject]@{
         Code = $code; Title = (Get-TpmGameTitle -Code $code); Status = 'Unreadable'; ReasonCode = 'Unreadable'; Reason = (Get-TpmBaselineReasonText 'Unreadable'); Rows = @(); AddCount = 0; KeepCount = 0; NotInGameCount = 0; OwnCount = 0; SkippedCount = 0
-        StillNeeds = @(); CurrentApi = ''; NeedsApiChange = $false; Source = ''; Signature = ''; Doc = $null; TemplateSha256 = ''; TemplatePath = ''
+        StillNeeds = @(); CurrentApi = ''; NeedsApiChange = $false; Source = ''; Signature = ''; Doc = $null; TemplateSha256 = ''; TemplatePath = ''; Kind = ''; Quake = $null; Summary = ''
     }
     $refuse = { param($Status, $ReasonCode) $plan.Status = $Status; $plan.ReasonCode = $ReasonCode; $plan.Reason = Get-TpmBaselineReasonText $ReasonCode; return $plan }
     $userSha = ''
@@ -47586,6 +47626,7 @@ function Get-TpmBaselineGamePlan {
     if ($null -eq $template) { return (& $refuse 'Refused' 'NoTemplate') }
     $plan.TemplateSha256 = $template.Sha256; $plan.TemplatePath = $template.Path
     if ($null -ne $LearnedKeys) {
+        if (Test-TpmQuakeArcade -Code $code -Template $template) { return (Get-TpmQuakeGamePlan -Plan $plan -Keys $LearnedKeys -Policy $LearnedPolicy -StateRoot $StateRoot -GameProfilesDir $GameProfilesDir) }
         if (@(Get-ButtonNodes $template.Doc).Count -eq 0) { return (& $refuse 'Refused' 'NoControlList') }
         foreach ($name in @('EmulationProfile','GameProfileRevision','ExecutableName','EmulatorType')) {
             $expected = Get-TpmNodeText -Node $template.Doc.GameProfile -Name $name
@@ -47818,6 +47859,550 @@ function Restore-TpmLearnedGameBackup {
     finally { if ($created) { Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue } }
 }
 
+# =============================================================================
+# QUAKE ARCADE KEY FILE (ID1\config.cfg)
+# =============================================================================
+# TeknoParrot's own file for Quake Arcade lists no controls, so the player's cabinet keys go into the game's own key file instead. Only the
+# bind lines for the keys TPM places and the Free Play line are ever changed; every other byte stays as it is. The change is proved on a
+# disposable copy first, a safety copy is kept, and the result is read back (and rolled back) before TPM says it worked.
+
+# True for Quake Arcade: the profile is Quake and TeknoParrot's own file names glquake_decrypted.exe. No other game is touched.
+function Test-TpmQuakeArcade {
+    param([string]$Code, $Template)
+    return ($Code -ieq 'Quake' -and $null -ne $Template -and (Get-TpmNodeText -Node $Template.Doc.GameProfile -Name 'ExecutableName') -ieq 'glquake_decrypted.exe')
+}
+
+# What each cabinet control does in Quake Arcade. Only actions are here, never keys: the player's own cabinet keys fill them in.
+# Where each comes from: the game's own Default.cfg (AUX6 +forward, AUX5 +back, AUX7 +moveleft, AUX4 +moveright) and backup.cfg (+attack,
+# +strafe, +speed, +left, +right); +jump is the standard Quake name. With a trackball the joystick steps sideways, like the arcade;
+# without one it turns (TurnAction). Buttons 5-8 and Exit are chosen by the player (Ask) from the actions the game's own files use.
+# Version is part of the preview, so a change to this table makes an old preview ask again.
+function Get-TpmQuakeActionTable {
+    return [pscustomobject]@{
+        Version = 1
+        Rows = @(
+            [pscustomobject]@{ Control = 'P1ButtonUp'; Label = 'Move forward (joystick up)'; Action = '+forward' }
+            [pscustomobject]@{ Control = 'P1ButtonDown'; Label = 'Move back (joystick down)'; Action = '+back' }
+            [pscustomobject]@{ Control = 'P1ButtonLeft'; Label = 'Step left (joystick left)'; Action = '+moveleft'; TurnLabel = 'Turn left (joystick left)'; TurnAction = '+left' }
+            [pscustomobject]@{ Control = 'P1ButtonRight'; Label = 'Step right (joystick right)'; Action = '+moveright'; TurnLabel = 'Turn right (joystick right)'; TurnAction = '+right' }
+            [pscustomobject]@{ Control = 'P1Button1'; Label = 'Fire (button 1)'; Action = '+attack' }
+            [pscustomobject]@{ Control = 'P1Button2'; Label = 'Strafe (button 2)'; Action = '+strafe' }
+            [pscustomobject]@{ Control = 'P1Button3'; Label = 'Jump (button 3)'; Action = '+jump' }
+            [pscustomobject]@{ Control = 'P1Button4'; Label = 'Run (button 4)'; Action = '+speed' }
+            [pscustomobject]@{ Control = 'P1Button5'; Label = 'Button 5'; Ask = $true }
+            [pscustomobject]@{ Control = 'P1Button6'; Label = 'Button 6'; Ask = $true }
+            [pscustomobject]@{ Control = 'P1Button7'; Label = 'Button 7'; Ask = $true }
+            [pscustomobject]@{ Control = 'P1Button8'; Label = 'Button 8'; Ask = $true }
+            [pscustomobject]@{ Control = 'Exit'; Label = 'Exit button'; Ask = $true; Quit = $true }
+        )
+    }
+}
+
+# A Quake action in plain words when TPM knows it; any other action is shown as Quake spells it.
+function Get-TpmQuakeActionWords {
+    param([string]$Action)
+    $words = @{
+        '+forward' = 'move forward'; '+back' = 'move back'; '+moveleft' = 'step left'; '+moveright' = 'step right'; '+left' = 'turn left'; '+right' = 'turn right'
+        '+attack' = 'fire'; '+strafe' = 'strafe'; '+jump' = 'jump'; '+speed' = 'run'; '+movedown' = 'swim down'; '+lookup' = 'look up'; '+lookdown' = 'look down'
+        '+mlook' = 'look with the trackball'; '+klook' = 'look with the joystick'; 'a_freeplay' = 'add a free credit'; 'clrcredits' = 'clear credits'; 'quit' = 'quit the game'
+    }
+    if ($words.ContainsKey([string]$Action)) { return $words[[string]$Action] }
+    return [string]$Action
+}
+
+# The Quake name for a cabinet key as the player knows it ("Left Ctrl", "Up arrow", "Z"), or '' when Quake has no name for it
+# (Escape, the keypad and F13-F24 included: Escape always opens Quake's menu).
+function ConvertTo-TpmQuakeKeyName {
+    param([string]$Key)
+    $raw = ConvertTo-TpmRawKeyboardKey $Key
+    if (-not $raw) { return '' }
+    switch -CaseSensitive -Regex ($raw) {
+        '^[A-Z]$' { return $raw.ToLowerInvariant() }
+        '^D([0-9])$' { return $Matches[1] }
+        '^F(?:[1-9]|1[0-2])$' { return $raw }
+        '^(?:Up|Down|Left|Right)$' { return ($raw.ToUpperInvariant() + 'ARROW') }
+        '^[LR]ControlKey$' { return 'CTRL' }
+        '^[LR]Menu$' { return 'ALT' }
+        '^[LR]ShiftKey$' { return 'SHIFT' }
+    }
+    $names = @{ Space = 'SPACE'; Enter = 'ENTER'; Tab = 'TAB'; Back = 'BACKSPACE'; Insert = 'INS'; Delete = 'DEL'; Home = 'HOME'; End = 'END'; PageUp = 'PGUP'; PageDown = 'PGDN' }
+    if ($names.ContainsKey($raw)) { return $names[$raw] }
+    return ''
+}
+
+# SHA-256 of some bytes as upper-case hex, the same form Get-FileHash gives.
+function Get-TpmQuakeBytesSha256 {
+    param([Parameter(Mandatory)][AllowEmptyCollection()][byte[]]$Bytes)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return ([System.BitConverter]::ToString($sha.ComputeHash($Bytes)) -replace '-', '') } finally { $sha.Dispose() }
+}
+
+# Where the game keeps its key file: ID1\config.cfg beside the program the profile names. '' when there is no usable game path.
+function Get-TpmQuakeConfigPath {
+    param([string]$GamePath)
+    try {
+        if ([string]::IsNullOrWhiteSpace($GamePath) -or -not [System.IO.Path]::IsPathRooted($GamePath)) { return '' }
+        return (Join-Path ([System.IO.Path]::GetDirectoryName($GamePath)) 'ID1\config.cfg')
+    } catch { return '' }
+}
+
+# The lines of a settings text, each with its own line ending (CRLF, LF, or none on the last line), so joining them gives the text back exactly.
+function Split-TpmQuakeLines {
+    param([AllowEmptyString()][string]$Text)
+    $lines = New-Object 'System.Collections.Generic.List[string]'
+    $start = 0
+    while ($start -lt $Text.Length) {
+        $end = $Text.IndexOf("`n", $start)
+        if ($end -lt 0) { [void]$lines.Add($Text.Substring($start)); break }
+        [void]$lines.Add($Text.Substring($start, $end - $start + 1))
+        $start = $end + 1
+    }
+    return ,$lines.ToArray()
+}
+
+# One line of Quake's settings: the key and action of a bind line, or $null for any other line. Multi is true when the line holds ";" (several commands).
+function ConvertFrom-TpmQuakeBindLine {
+    param([string]$Line)
+    $found = [regex]::Match($Line, '^\s*bind\s+"?(?<key>[^"\s;]+)"?\s+(?<rest>.*)$', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    if (-not $found.Success) { return $null }
+    $rest = $found.Groups['rest'].Value.Trim()
+    $quoted = [regex]::Match($rest, '^"(?<action>[^"]*)"')
+    $action = if ($quoted.Success) { $quoted.Groups['action'].Value } else { @($rest -split '[\s;]')[0] }
+    return [pscustomobject]@{ Key = $found.Groups['key'].Value; Action = ([string]$action).Trim(); Multi = $Line.Contains(';') }
+}
+
+# Plans the change to Quake's key file. Pure: it reads the bytes it is given and writes nothing. A placement is a control with its Quake action and
+# Quake key name. Fill keeps a key Quake already binds to something else; Replace rewrites those lines in place. New binds go at the end (a later
+# line wins in Quake). Free Play is a_demo "1". Every other line is copied byte for byte, whatever its bytes. Refused is plain text when the file
+# starts with a byte-order mark or a line holds several commands on a key TPM would set; otherwise ''.
+function Get-TpmQuakeConfigPlan {
+    param(
+        [Parameter(Mandatory)][AllowEmptyCollection()][byte[]]$Bytes,
+        [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Placements,
+        [ValidateSet('Fill', 'Replace')][string]$Policy = 'Fill'
+    )
+    $plan = [pscustomobject]@{ Refused = ''; BeforeSha = (Get-TpmQuakeBytesSha256 -Bytes $Bytes); NewBytes = $Bytes; Changed = $false; Rows = @(); ChangedLines = @(); Placements = @($Placements); Policy = $Policy }
+    $mark = ($Bytes.Length -ge 3 -and $Bytes[0] -eq 0xEF -and $Bytes[1] -eq 0xBB -and $Bytes[2] -eq 0xBF) -or
+        ($Bytes.Length -ge 2 -and (($Bytes[0] -eq 0xFF -and $Bytes[1] -eq 0xFE) -or ($Bytes[0] -eq 0xFE -and $Bytes[1] -eq 0xFF)))
+    if ($mark -or $Bytes.Length -gt 1MB) { $plan.Refused = 'The settings file is not plain Quake text.'; return $plan }
+    $latin1 = [System.Text.Encoding]::GetEncoding(28591)
+    $text = $latin1.GetString($Bytes)
+    $lines = Split-TpmQuakeLines -Text $text
+    $eol = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $parsed = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($line in $lines) { [void]$parsed.Add((ConvertFrom-TpmQuakeBindLine -Line $line)) }
+    # A key Quake spells with one character is matched exactly; a named key (CTRL, ALT, ...) is matched without regard to case.
+    $same = { param([string]$A, [string]$B) if ($A.Length -eq 1 -or $B.Length -eq 1) { $A -ceq $B } else { $A -ieq $B } }
+    foreach ($placement in $Placements) {
+        for ($i = 0; $i -lt $parsed.Count; $i++) {
+            if ($null -ne $parsed[$i] -and $parsed[$i].Multi -and (& $same $parsed[$i].Key ([string]$placement.QuakeKey))) { $plan.Refused = 'A key TPM would set shares a line with other commands.'; return $plan }
+        }
+    }
+    $rows = New-Object System.Collections.ArrayList
+    $changed = New-Object System.Collections.ArrayList
+    $appended = New-Object System.Collections.ArrayList
+    $edits = @{}
+    foreach ($placement in $Placements) {
+        $want = 'bind "{0}" "{1}"' -f $placement.QuakeKey, $placement.Action
+        $hits = @(for ($i = 0; $i -lt $parsed.Count; $i++) { if ($null -ne $parsed[$i] -and (& $same $parsed[$i].Key ([string]$placement.QuakeKey))) { $i } })
+        $kind = 'Add'; $oldAction = ''
+        if ($hits.Count -gt 0) {
+            $oldAction = $parsed[$hits[$hits.Count - 1]].Action
+            $wrong = @($hits | Where-Object { $parsed[$_].Action -ine [string]$placement.Action })
+            if ($wrong.Count -eq 0 -or ($Policy -eq 'Fill' -and $oldAction -ieq [string]$placement.Action)) { $kind = 'Keep' }
+            elseif ($Policy -eq 'Fill') { $kind = 'Kept' }
+            else {
+                $kind = 'Replace'
+                foreach ($i in $wrong) { $edits[$i] = $want; [void]$changed.Add([pscustomobject]@{ Control = $placement.Control; Line = ($i + 1); Old = $lines[$i].TrimEnd("`r", "`n"); New = $want }) }
+            }
+        } else {
+            [void]$appended.Add($want)
+            [void]$changed.Add([pscustomobject]@{ Control = $placement.Control; Line = ($lines.Count + $appended.Count); Old = ''; New = $want })
+        }
+        [void]$rows.Add([pscustomobject]@{ Control = $placement.Control; Label = $placement.Label; Action = $placement.Action; Key = $placement.Key; QuakeKey = $placement.QuakeKey; Kind = $kind; OldAction = $oldAction })
+    }
+    # Free Play: Quake's a_demo is 1 when on. Any number that equals 1 ("1", "1.000000") counts as on.
+    $isOn = {
+        param([string]$Line)
+        $number = 0.0
+        $found = [regex]::Match($Line, '^\s*a_demo\s+"?(?<value>[0-9.]+)"?')
+        $found.Success -and [double]::TryParse($found.Groups['value'].Value, [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$number) -and $number -eq 1.0
+    }
+    $demo = @(for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^\s*a_demo(\s|$)') { $i } })
+    $freePlay = 'Add'
+    if ($demo.Count -gt 0) {
+        if (& $isOn $lines[$demo[$demo.Count - 1]]) { $freePlay = 'Keep' }
+        else {
+            $freePlay = 'Replace'
+            foreach ($i in $demo) { if (-not (& $isOn $lines[$i])) { $edits[$i] = 'a_demo "1"'; [void]$changed.Add([pscustomobject]@{ Control = 'FreePlay'; Line = ($i + 1); Old = $lines[$i].TrimEnd("`r", "`n"); New = 'a_demo "1"' }) } }
+        }
+    } else {
+        [void]$appended.Add('a_demo "1"')
+        [void]$changed.Add([pscustomobject]@{ Control = 'FreePlay'; Line = ($lines.Count + $appended.Count); Old = ''; New = 'a_demo "1"' })
+    }
+    [void]$rows.Add([pscustomobject]@{ Control = 'FreePlay'; Label = 'Free Play'; Action = 'a_demo "1"'; Key = ''; QuakeKey = ''; Kind = $freePlay; OldAction = '' })
+    $out = New-Object System.Text.StringBuilder
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $line = $lines[$i]
+        if ($edits.ContainsKey($i)) {
+            $ending = if ($line.EndsWith("`r`n")) { "`r`n" } elseif ($line.EndsWith("`n")) { "`n" } else { '' }
+            $line = $edits[$i] + $ending
+        }
+        [void]$out.Append($line)
+    }
+    if ($appended.Count -gt 0) {
+        if ($out.Length -gt 0 -and [string]$out[$out.Length - 1] -ne "`n") { [void]$out.Append($eol) }
+        foreach ($added in $appended) { [void]$out.Append($added).Append($eol) }
+    }
+    $plan.NewBytes = $latin1.GetBytes($out.ToString())
+    $plan.Rows = @($rows)
+    $plan.ChangedLines = @($changed)
+    $plan.Changed = ($changed.Count -gt 0)
+    return $plan
+}
+
+# What the player's saved answers say about one game's control: the chosen action, '' when they chose nothing, $null when never asked.
+function Get-TpmGameChoice {
+    param([Parameter(Mandatory)]$State, [Parameter(Mandatory)][string]$Game, [Parameter(Mandatory)][string]$Control)
+    $games = $State.PSObject.Properties['GameChoices']
+    if ($null -eq $games -or $null -eq $games.Value) { return $null }
+    $one = $games.Value.PSObject.Properties[$Game]
+    if ($null -eq $one -or $null -eq $one.Value) { return $null }
+    $record = $one.Value.PSObject.Properties[$Control]
+    if ($null -eq $record -or $null -eq $record.Value) { return $null }
+    return [string]$record.Value.Action
+}
+
+function Set-TpmGameChoice {
+    param([Parameter(Mandatory)]$State, [Parameter(Mandatory)][string]$Game, [Parameter(Mandatory)][string]$Control, [AllowEmptyString()][string]$Action)
+    if ($null -eq $State.PSObject.Properties['GameChoices']) { Add-Member -InputObject $State -NotePropertyName GameChoices -NotePropertyValue ([pscustomobject]@{}) -Force }
+    if ($null -eq $State.GameChoices.PSObject.Properties[$Game]) { Add-Member -InputObject $State.GameChoices -NotePropertyName $Game -NotePropertyValue ([pscustomobject]@{}) -Force }
+    Add-Member -InputObject $State.GameChoices.$Game -NotePropertyName $Control -NotePropertyValue ([pscustomobject]@{ Action = $Action; Source = 'Asked' }) -Force
+}
+
+# Forgets every saved answer for one game, so it is asked again.
+function Remove-TpmGameChoices {
+    param([Parameter(Mandatory)]$State, [Parameter(Mandatory)][string]$Game)
+    if ($null -ne $State.PSObject.Properties['GameChoices'] -and $null -ne $State.GameChoices.PSObject.Properties[$Game]) { [void]$State.GameChoices.PSObject.Properties.Remove($Game) }
+}
+
+# The actions Quake's own files (backup.cfg and Default.cfg beside config.cfg) already bind to keys, minus the ones already placed, with plain words
+# where TPM knows them and the name Quake uses otherwise. Nothing is invented. Exit also gets quit.
+function Get-TpmQuakeCommandChoices {
+    param([string]$ConfigPath = '', [string[]]$Placed = @(), [switch]$IncludeQuit)
+    $choices = New-Object System.Collections.ArrayList
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($action in @($Placed)) { [void]$seen.Add([string]$action) }
+    $latin1 = [System.Text.Encoding]::GetEncoding(28591)
+    $folder = if ($ConfigPath) { [System.IO.Path]::GetDirectoryName($ConfigPath) } else { '' }
+    foreach ($name in @('backup.cfg', 'Default.cfg')) {
+        if (-not $folder) { break }
+        $file = Join-Path $folder $name
+        try {
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or -not (Test-TpmNoReparsePath -Path $file) -or (Get-Item -LiteralPath $file).Length -gt 1MB) { continue }
+            foreach ($line in (Split-TpmQuakeLines -Text $latin1.GetString([System.IO.File]::ReadAllBytes($file)))) {
+                $bind = ConvertFrom-TpmQuakeBindLine -Line $line
+                if ($null -eq $bind -or $bind.Multi -or -not $bind.Action -or -not $seen.Add($bind.Action)) { continue }
+                [void]$choices.Add([pscustomobject]@{ Action = $bind.Action; Text = (Get-TpmQuakeActionWords -Action $bind.Action) })
+            }
+        } catch { Write-Log ('Quake config: {0} could not be read for the list of actions -- {1}' -f $name, $_.Exception.Message) }
+    }
+    if ($IncludeQuit -and $seen.Add('quit')) { [void]$choices.Add([pscustomobject]@{ Action = 'quit'; Text = (Get-TpmQuakeActionWords -Action 'quit') }) }
+    return @($choices | Sort-Object -Property Text)
+}
+
+# Asks the player only what TPM cannot tell about Quake: whether the cabinet has a trackball (once; every game reuses the answer), and what
+# Button 5-8 and Exit should do, chosen from the actions Quake's own files use. Saves the answers in the cabinet file. -Change forgets the
+# saved Quake answers first and asks again. Returns $false when the answers could not be saved, so nothing is changed after it.
+function Read-TpmQuakeChoices {
+    param([Parameter(Mandatory)]$Cabinet, [Parameter(Mandatory)][string]$StateRoot, [Parameter(Mandatory)][hashtable]$Keys, [string]$ProfilePath = '', [switch]$Change)
+    $configPath = ''
+    try { if ($ProfilePath) { $configPath = Get-TpmQuakeConfigPath -GamePath (Get-TpmNodeText -Node (Read-Xml $ProfilePath).GameProfile -Name 'GamePath') } } catch { $configPath = '' }
+    $trackball = Get-TpmCabinetDeviceAnswer -State $Cabinet -Class 'PointerOrTrackball'
+    $changed = $false
+    if ($Change) { Remove-TpmGameChoices -State $Cabinet -Game 'Quake'; $changed = $true }
+    if ($null -eq $trackball -or $Change) {
+        Write-Host ''
+        Write-TpmText -Text 'Quake turns with the trackball, and the joystick steps sideways, like the arcade. Without a trackball, the joystick turns.' -Color DarkCyan
+        $default = if ($null -eq $trackball) { '' } elseif ($trackball) { 'Y' } else { 'N' }
+        $trackball = ((Read-TpmYesNo -Prompt '  Does your cabinet have a trackball? (Y/N)' -Default $default) -eq 'Y')
+        Set-TpmCabinetDevice -State $Cabinet -Class 'PointerOrTrackball' -Has $trackball -Source 'Asked'
+        $changed = $true
+    }
+    $table = Get-TpmQuakeActionTable
+    $placed = New-Object System.Collections.Generic.List[string]
+    foreach ($row in @($table.Rows | Where-Object { -not $_.Ask })) { [void]$placed.Add($(if ($row.TurnAction -and -not $trackball) { $row.TurnAction } else { $row.Action })) }
+    foreach ($row in @($table.Rows | Where-Object { $_.Ask })) {
+        $key = [string]$Keys[$row.Control + '|None']
+        if (-not $key) { continue }
+        $saved = Get-TpmGameChoice -State $Cabinet -Game 'Quake' -Control $row.Control
+        if ($null -ne $saved) { if ($saved) { [void]$placed.Add($saved) }; continue }
+        $options = @(Get-TpmQuakeCommandChoices -ConfigPath $configPath -Placed $placed.ToArray() -IncludeQuit:([bool]$row.Quit))
+        if ($options.Count -eq 0) { continue }
+        $index = Read-TpmNumberedListChoice -Rows @($options | ForEach-Object { [string]$_.Text }) -Prompt ('  What should {0} ({1}) do in Quake? (number, or Enter for nothing)' -f $row.Label, $key) -Heading ('{0} ({1})' -f $row.Label, $key) -Visible 8
+        $action = if ($index -ge 0) { [string]$options[$index].Action } else { '' }
+        Set-TpmGameChoice -State $Cabinet -Game 'Quake' -Control $row.Control -Action $action
+        if ($action) { [void]$placed.Add($action) }
+        $changed = $true
+    }
+    if ($changed) {
+        try { Save-TpmCabinetState -State $Cabinet -StateRoot $StateRoot }
+        catch {
+            Write-Log ('Quake config: the answers could not be saved -- ' + $_.Exception.Message)
+            Write-TpmText -Text 'TeknoParrot Manager could not save your Quake choices. No game settings changed.' -Color Yellow
+            return $false
+        }
+    }
+    return $true
+}
+
+# Read-only. Fills the plan for Quake Arcade from the player's cabinet keys, the saved answers and the key file itself. Nothing is written. A control
+# TPM cannot place is "not set" with its reason, never guessed. Signature is <file SHA>|QuakeRule:<table version>|<policy>|<rows>.
+function Get-TpmQuakeGamePlan {
+    param([Parameter(Mandatory)]$Plan, [Parameter(Mandatory)][hashtable]$Keys, [string]$Policy = 'Fill', [string]$StateRoot = '', [string]$GameProfilesDir = '')
+    $refuse = { param([string]$ReasonCode) $Plan.Status = 'Refused'; $Plan.ReasonCode = $ReasonCode; $Plan.Reason = Get-TpmBaselineReasonText $ReasonCode; return $Plan }
+    $Plan.Kind = 'QuakeConfig'
+    $gamePath = Get-TpmNodeText -Node $Plan.Doc.GameProfile -Name 'GamePath'
+    $config = Get-TpmQuakeConfigPath -GamePath $gamePath
+    if (-not $config -or -not (Test-Path -LiteralPath $config -PathType Leaf) -or -not (Test-TpmNoReparsePath -Path $config)) { return (& $refuse 'QuakeNoConfig') }
+    try { $bytes = [System.IO.File]::ReadAllBytes($config) } catch { return (& $refuse 'QuakeNoConfig') }
+    $cabinet = Read-TpmCabinetState -StateRoot $StateRoot
+    $trackball = Get-TpmCabinetDeviceAnswer -State $cabinet -Class 'PointerOrTrackball'
+    $turn = ($null -ne $trackball -and -not $trackball)
+    $table = Get-TpmQuakeActionTable
+    $placements = New-Object System.Collections.ArrayList
+    $notSet = New-Object System.Collections.ArrayList
+    $used = @{}
+    foreach ($row in $table.Rows) {
+        $label = if ($turn -and $row.TurnLabel) { $row.TurnLabel } else { $row.Label }
+        $key = [string]$Keys[$row.Control + '|None']
+        if (-not $key) {
+            # Buttons 5-8 and Exit are only asked about when a key is learned for them, so no key there is not worth a line.
+            if (-not $row.Ask) { [void]$notSet.Add([pscustomobject]@{ Label = $label; Reason = 'No key is learned for this control.' }) }
+            continue
+        }
+        if ($row.Ask) {
+            $action = Get-TpmGameChoice -State $cabinet -Game 'Quake' -Control $row.Control
+            if ($null -eq $action) { [void]$notSet.Add([pscustomobject]@{ Label = $label; Reason = 'You have not chosen what this button does in Quake.' }); continue }
+            if (-not $action) { [void]$notSet.Add([pscustomobject]@{ Label = $label; Reason = 'You chose nothing for this button.' }); continue }
+        } elseif ($row.TurnAction) {
+            if ($null -eq $trackball) { [void]$notSet.Add([pscustomobject]@{ Label = $label; Reason = 'TeknoParrot Manager has not asked yet if your cabinet has a trackball.' }); continue }
+            $action = if ($turn) { $row.TurnAction } else { $row.Action }
+        } else { $action = $row.Action }
+        $quakeKey = ConvertTo-TpmQuakeKeyName $key
+        if (-not $quakeKey) {
+            $why = if ([string](ConvertTo-TpmRawKeyboardKey $key) -ceq 'Escape') { 'Escape always opens Quake''s menu, so it cannot be used for this.' } else { ('Quake has no name for {0}. Learn another key for this button, or choose it in Quake''s own menu.' -f $key) }
+            [void]$notSet.Add([pscustomobject]@{ Label = $label; Reason = $why }); continue
+        }
+        if ($used.ContainsKey($quakeKey)) {
+            $first = $used[$quakeKey]
+            $why = if ($first.Key -ieq $key) { ('{0} is already used for {1}.' -f $key, $first.Label) } else { ('Quake cannot tell {0} from {1}.' -f $first.Key, $key) }
+            [void]$notSet.Add([pscustomobject]@{ Label = $label; Reason = $why }); continue
+        }
+        $used[$quakeKey] = [pscustomobject]@{ Key = $key; Label = $label }
+        [void]$placements.Add([pscustomobject]@{ Control = $row.Control; Label = $label; Action = $action; Key = $key; QuakeKey = $quakeKey })
+    }
+    $quake = Get-TpmQuakeConfigPlan -Bytes $bytes -Placements @($placements) -Policy $(if ($Policy -eq 'Replace') { 'Replace' } else { 'Fill' })
+    if ($quake.Refused) { return (& $refuse 'QuakeBadFile') }
+    $details = New-Object System.Collections.Generic.List[string]
+    $said = New-Object System.Collections.Generic.List[string]
+    foreach ($row in $quake.Rows) {
+        switch ($row.Kind) {
+            'Add' { if ($row.Control -eq 'FreePlay') { [void]$said.Add('Free Play: turn on.'); [void]$details.Add('Free Play: turn on.') } else { $line = '{0}: add {1}.' -f $row.Label, $row.Key; [void]$said.Add($line); [void]$details.Add($line) } }
+            'Replace' {
+                if ($row.Control -eq 'FreePlay') { [void]$said.Add('Free Play: turn on.'); [void]$details.Add('Free Play: turn on.') }
+                else { $line = '{0}: change {1}. Quake used it for {2}.' -f $row.Label, $row.Key, (Get-TpmQuakeActionWords -Action $row.OldAction); [void]$said.Add($line); [void]$details.Add($line) }
+            }
+            'Keep' { if ($row.Control -ne 'FreePlay') { [void]$details.Add(('{0}: keep current setting.' -f $row.Label)) } }
+            'Kept' { [void]$details.Add(('{0}: kept. Quake already uses {1} for {2}.' -f $row.Label, $row.Key, (Get-TpmQuakeActionWords -Action $row.OldAction))) }
+        }
+    }
+    foreach ($item in $notSet) { [void]$details.Add(('{0}: not set. {1}' -f $item.Label, $item.Reason)) }
+    [void]$details.Add('File: ' + $config)
+    foreach ($change in $quake.ChangedLines) { [void]$details.Add($(if ($change.Old) { 'Line {0}: {1} becomes {2}' -f $change.Line, $change.Old, $change.New } else { 'Added at the end: {0}' -f $change.New })) }
+    $todo = New-Object System.Collections.Generic.List[string]
+    $tpoRoot = if ($GameProfilesDir) { [System.IO.Path]::GetDirectoryName($GameProfilesDir.TrimEnd('\', '/')) } else { '' }
+    if ($tpoRoot) { foreach ($line in @((Test-TpmTpoSignIn -TeknoParrotRoot $tpoRoot -Code 'Quake' -GameProfilesDir $GameProfilesDir).Lines)) { [void]$todo.Add($line) } }
+    [void]$todo.Add('To play, load a saved game from the game''s menu. Starting a new game only goes back to the attract screen.')
+    [void]$details.Add('Still yours to do:')
+    foreach ($line in $todo) { [void]$details.Add('  ' + $line) }
+    $summary = ($said -join ' ')
+    if ($notSet.Count -gt 0) { $summary += (' Not set: {0}. Open Details to see why.' -f (@($notSet | ForEach-Object { $_.Label }) -join ', ')) }
+    $Plan.Quake = [pscustomobject]@{
+        ConfigPath = $config; GameFolder = [System.IO.Path]::GetDirectoryName($gamePath); BeforeSha = $quake.BeforeSha; NewBytes = $quake.NewBytes
+        Rows = $quake.Rows; ChangedLines = $quake.ChangedLines; Placements = $quake.Placements; Policy = $quake.Policy; Todo = $todo.ToArray()
+    }
+    $Plan.StillNeeds = $details.ToArray()
+    $Plan.Summary = $summary.Trim()
+    $Plan.AddCount = @($quake.ChangedLines | Where-Object { $_.Control -ne 'FreePlay' }).Count
+    $Plan.Status = if ($quake.Changed) { 'Ready' } else { 'NoChange' }
+    $Plan.ReasonCode = ''; $Plan.Reason = ''
+    $Plan.Signature = '{0}|QuakeRule:{1}|{2}|{3}' -f $quake.BeforeSha, $table.Version, $quake.Policy, (@($quake.Rows | ForEach-Object { '{0}={1}={2}={3}' -f $_.Control, $_.Kind, $_.QuakeKey, $_.Action }) -join ',')
+    return $Plan
+}
+
+# Writes Quake's key file from the planned bytes through the product's atomic writer, as Latin-1 so every byte of a file that is not UTF-8 survives.
+# The text read back from the temporary file must equal the planned text. The proof on a copy and the real write both go through here.
+function Write-TpmQuakeConfigFile {
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][byte[]]$NewBytes, [System.Collections.Generic.List[string]]$RetainedTempPaths = $null)
+    $latin1 = [System.Text.Encoding]::GetEncoding(28591)
+    $text = $latin1.GetString($NewBytes)
+    $validate = { param([string]$ReadBack) $ReadBack -ceq $text }.GetNewClosure()
+    Write-TpmAtomicTextFile -Path $Path -Text $text -Encoding $latin1 -Validate $validate -Operation 'Quake settings change' -RetainedTempPaths $RetainedTempPaths
+}
+
+# The proof checks on the copy. Returns '' when every check passes, otherwise which one failed in plain words: the copy reads back exactly as
+# planned, only the planned lines differ from the original (in the same order), and planning again finds nothing left to change.
+function Test-TpmQuakeProof {
+    param([Parameter(Mandatory)]$Quake, [Parameter(Mandatory)][AllowEmptyCollection()][byte[]]$OldBytes, [Parameter(Mandatory)][byte[]]$ReadBack)
+    if ((Get-TpmQuakeBytesSha256 -Bytes $ReadBack) -ne (Get-TpmQuakeBytesSha256 -Bytes $Quake.NewBytes)) { return 'the copy did not read back exactly as planned' }
+    $latin1 = [System.Text.Encoding]::GetEncoding(28591)
+    $before = Split-TpmQuakeLines -Text $latin1.GetString($OldBytes)
+    $after = Split-TpmQuakeLines -Text $latin1.GetString($ReadBack)
+    $replaced = @{}
+    $added = New-Object System.Collections.Generic.List[string]
+    foreach ($change in @($Quake.ChangedLines)) { if ($change.Old) { $replaced[[int]$change.Line] = [string]$change.New } else { [void]$added.Add([string]$change.New) } }
+    if ($after.Count -ne $before.Count + $added.Count) { return 'the copy has a different number of lines than planned' }
+    for ($i = 0; $i -lt $before.Count; $i++) {
+        if ($before[$i] -ceq $after[$i]) { continue }
+        $now = $after[$i].TrimEnd("`r", "`n")
+        if ($replaced.ContainsKey($i + 1) -and $now -ceq $replaced[$i + 1]) { continue }
+        # The last line of the original may only gain the line ending it was missing.
+        if ($added.Count -gt 0 -and $i -eq $before.Count - 1 -and $now -ceq $before[$i].TrimEnd("`r", "`n")) { continue }
+        return ('line {0} changed but was not planned' -f ($i + 1))
+    }
+    for ($j = 0; $j -lt $added.Count; $j++) { if ($after[$before.Count + $j].TrimEnd("`r", "`n") -cne $added[$j]) { return 'an added line is not what was planned' } }
+    $again = Get-TpmQuakeConfigPlan -Bytes $ReadBack -Placements @($Quake.Placements) -Policy ([string]$Quake.Policy)
+    if ($again.Refused -or $again.Changed) { return 'planning again on the copy still found something to change' }
+    return ''
+}
+
+# Keeps the outcome of the newest attempt for support. Best effort: a failure here never changes what the player is told.
+function Save-TpmQuakeAttempt {
+    param([Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][string]$Outcome, [string]$Detail = '')
+    try {
+        [void][System.IO.Directory]::CreateDirectory($Folder)
+        Write-TpmAtomicTextFile -Path (Join-Path $Folder 'last-attempt.json') -Text (([ordered]@{ TimeUtc = (Get-Date).ToUniversalTime().ToString('o'); Outcome = $Outcome; Detail = $Detail }) | ConvertTo-Json) -Operation 'Quake attempt record'
+    } catch { Write-Log ('Quake config: the attempt record could not be saved -- ' + $_.Exception.Message) }
+}
+
+# Writes the planned change to Quake's key file. Order matters, and any failed step stops with the file as it was: closed check, fresh read,
+# proof on a disposable copy, a verified safety copy, closed check again, the write, a read back, a rollback when it did not come out right,
+# then the undo record. Fills and returns the baseline result (Status Changed or Failed, Lines, Todo).
+function Invoke-TpmQuakeConfigApply {
+    param([Parameter(Mandatory)]$Plan, [Parameter(Mandatory)]$Result, [Parameter(Mandatory)][string]$StateRoot)
+    $q = $Plan.Quake
+    Add-Member -InputObject $Result -NotePropertyName Lines -NotePropertyValue @() -Force
+    Add-Member -InputObject $Result -NotePropertyName Todo -NotePropertyValue @() -Force
+    $latin1 = [System.Text.Encoding]::GetEncoding(28591)
+    $fail = {
+        param([string]$Reason)
+        $Result.Status = 'Failed'; $Result.Added = 0; $Result.Verified = $false; $Result.Reason = $Reason
+        Write-Log ('Quake config: {0}' -f $Reason)
+        return $Result
+    }
+    $isOpen = { (@(Get-TpmFolderProcesses -Folder $q.GameFolder).Count -gt 0) -or [bool](Get-Process -Name 'TeknoParrotUi' -ErrorAction Ignore) }
+    $changedMeanwhile = { $Result.Status = 'Refused'; $Result.ReasonCode = 'Changed'; $Result.Reason = Get-TpmBaselineReasonText 'Changed'; return $Result }
+    if (& $isOpen) { return (& $fail 'Quake Arcade is open. Close it, then try again. Nothing was changed.') }
+    if ([string]::IsNullOrWhiteSpace($StateRoot)) { return (& $fail 'TeknoParrot Manager has no place to keep the safety copy. Nothing was changed.') }
+    $quakeState = Join-Path $StateRoot 'Quake'
+    if (-not (Test-TpmNoReparsePath -Path $quakeState)) { return (& $fail 'The folder for the safety copy is not safe to use. Nothing was changed.') }
+    try { $live = [System.IO.File]::ReadAllBytes($q.ConfigPath) } catch { return (& $fail 'TeknoParrot Manager could not read Quake''s settings file. Nothing was changed.') }
+    if ((Get-TpmQuakeBytesSha256 -Bytes $live) -ne $q.BeforeSha) { return (& $changedMeanwhile) }
+    # The proof: do the very same write on a disposable copy and check the copy before the real file is touched.
+    $proof = Join-Path $quakeState ('proof-' + [guid]::NewGuid().ToString('N'))
+    $proofFailure = ''
+    try {
+        [void][System.IO.Directory]::CreateDirectory($proof)
+        $copy = Join-Path $proof 'config.cfg'
+        [System.IO.File]::Copy($q.ConfigPath, $copy)
+        if ((Get-FileHash -LiteralPath $copy -Algorithm SHA256 -ErrorAction Stop).Hash -ne $q.BeforeSha) { $proofFailure = 'the copy did not match the original file' }
+        else {
+            Write-TpmQuakeConfigFile -Path $copy -NewBytes $q.NewBytes
+            $proofFailure = Test-TpmQuakeProof -Quake $q -OldBytes $live -ReadBack ([System.IO.File]::ReadAllBytes($copy))
+        }
+    } catch { $proofFailure = 'the test write failed: ' + $_.Exception.Message }
+    finally {
+        if (Test-Path -LiteralPath $proof) { Remove-Item -LiteralPath $proof -Recurse -Force -ErrorAction SilentlyContinue }
+        if (Test-Path -LiteralPath $proof) { Write-Log ('Quake config: the test copy folder could not be removed: ' + $proof) }
+    }
+    if ($proofFailure) {
+        Save-TpmQuakeAttempt -Folder $quakeState -Outcome 'ProofFailed' -Detail $proofFailure
+        $Result.Lines = @('Check that failed: ' + $proofFailure)
+        return (& $fail 'TeknoParrot Manager tested the change on a copy first and the copy did not come out right, so Quake''s settings were not changed.')
+    }
+    # The safety copy, checked by hash before anything is written.
+    $backupDir = Join-Path $quakeState ('backup-' + (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssfff', [System.Globalization.CultureInfo]::InvariantCulture) + 'Z')
+    $backupFile = Join-Path $backupDir 'config.cfg'
+    $dropBackup = { if (Test-Path -LiteralPath $backupDir) { Remove-Item -LiteralPath $backupDir -Recurse -Force -ErrorAction SilentlyContinue } }
+    $backupOk = $false
+    try {
+        [void][System.IO.Directory]::CreateDirectory($backupDir)
+        [System.IO.File]::Copy($q.ConfigPath, $backupFile)
+        $backupOk = ((Get-FileHash -LiteralPath $backupFile -Algorithm SHA256 -ErrorAction Stop).Hash -eq $q.BeforeSha)
+    } catch { $backupOk = $false }
+    if (-not $backupOk) { & $dropBackup; Save-TpmQuakeAttempt -Folder $quakeState -Outcome 'BackupFailed'; return (& $fail 'The safety copy could not be checked. Nothing was changed.') }
+    # The real write. Closed check and fresh read again: the proof and the copy took time.
+    if (& $isOpen) { & $dropBackup; return (& $fail 'Quake Arcade is open. Close it, then try again. Nothing was changed.') }
+    $retained = New-Object 'System.Collections.Generic.List[string]'
+    $writeError = ''
+    try {
+        if ((Get-TpmQuakeBytesSha256 -Bytes ([System.IO.File]::ReadAllBytes($q.ConfigPath))) -ne $q.BeforeSha) { & $dropBackup; return (& $changedMeanwhile) }
+        Write-TpmQuakeConfigFile -Path $q.ConfigPath -NewBytes $q.NewBytes -RetainedTempPaths $retained
+    } catch { $writeError = $_.Exception.Message }
+    $afterSha = Get-TpmQuakeBytesSha256 -Bytes $q.NewBytes
+    $nowSha = ''
+    try { $nowSha = Get-TpmQuakeBytesSha256 -Bytes ([System.IO.File]::ReadAllBytes($q.ConfigPath)) } catch { $nowSha = '' }
+    $removeTemps = { foreach ($temp in $retained) { try { Remove-Item -LiteralPath $temp -Force -ErrorAction Stop } catch { Write-Log ('Quake config: a leftover temporary file was not removed: ' + $temp) } } }
+    if (-not $writeError -and $nowSha -eq $afterSha) {
+        $changedLines = @($q.ChangedLines)
+        foreach ($change in $changedLines) { Write-Log ('Quake config: {0} line {1} ''{2}'' -> ''{3}''' -f $q.ConfigPath, $change.Line, $change.Old, $change.New) }
+        $note = ''
+        try {
+            $receipt = [ordered]@{
+                Schema = 'TPM.QuakeConfigUndo.v1'; ConfigPath = $q.ConfigPath; BackupPath = $backupFile; BeforeSha = $q.BeforeSha; AfterSha = $afterSha
+                TimeUtc = (Get-Date).ToUniversalTime().ToString('o'); Lines = @($changedLines | ForEach-Object { [ordered]@{ Line = $_.Line; Old = $_.Old; New = $_.New } })
+            }
+            $readsBack = { param([string]$Written) ([string](($Written | ConvertFrom-Json -ErrorAction Stop).AfterSha)) -ceq $afterSha }.GetNewClosure()
+            Write-TpmAtomicTextFile -Path (Join-Path $quakeState 'receipt.json') -Text ($receipt | ConvertTo-Json -Depth 5) -Operation 'Quake undo record' -Validate $readsBack
+            # One-step undo keeps only the newest safety copy; older ones TPM made are removed.
+            foreach ($older in @(Get-ChildItem -LiteralPath $quakeState -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^backup-\d{8}T\d{9}Z$' -and $_.FullName -ine $backupDir })) {
+                Remove-Item -LiteralPath $older.FullName -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        } catch {
+            $note = 'TeknoParrot Manager could not save the record that lets you undo this change. The old file is kept in: ' + $backupDir
+            Write-Log ('Quake config: the undo record could not be saved -- ' + $_.Exception.Message)
+        }
+        Save-TpmQuakeAttempt -Folder $quakeState -Outcome 'Changed'
+        $parts = @(if (@($changedLines | Where-Object { $_.Control -ne 'FreePlay' }).Count -gt 0) { 'set your cabinet keys' }; if (@($changedLines | Where-Object { $_.Control -eq 'FreePlay' }).Count -gt 0) { 'turned on Free Play' })
+        $Result.Status = 'Changed'; $Result.Verified = $true; $Result.Added = $Plan.AddCount; $Result.Reason = ''
+        $Result.Lines = @(('{0}: TeknoParrot Manager {1} in the game''s own settings. A copy of the old file was kept.' -f $Result.Title, ($parts -join ' and ')))
+        if ($note) { $Result.Lines += $note }
+        $Result.Todo = @($q.Todo)
+        Write-Log 'Quake config: the change was written and read back.'
+        return $Result
+    }
+    $failure = if ($writeError) { $writeError } else { 'the saved file did not match what was written.' }
+    if ($nowSha -eq $q.BeforeSha) {
+        & $removeTemps; & $dropBackup
+        Save-TpmQuakeAttempt -Folder $quakeState -Outcome 'LeftAsItWas' -Detail $failure
+        return (& $fail ('Quake''s settings were left as they were: ' + $failure))
+    }
+    # The file is neither the old one nor the new one: put the old text back and check it.
+    $rollbackError = ''
+    try { Write-TpmAtomicTextFile -Path $q.ConfigPath -Text ($latin1.GetString($live)) -Encoding $latin1 -Operation 'Quake settings rollback' -RetainedTempPaths $retained } catch { $rollbackError = $_.Exception.Message }
+    $backSha = ''
+    try { $backSha = Get-TpmQuakeBytesSha256 -Bytes ([System.IO.File]::ReadAllBytes($q.ConfigPath)) } catch { $backSha = '' }
+    if ($backSha -eq $q.BeforeSha) {
+        & $removeTemps; & $dropBackup
+        Save-TpmQuakeAttempt -Folder $quakeState -Outcome 'RolledBack' -Detail $failure
+        return (& $fail 'The change could not be checked, so Quake''s settings were put back.')
+    }
+    # A temporary file may hold the only good copy here, so it is kept and the safety copy is named.
+    Save-TpmQuakeAttempt -Folder $quakeState -Outcome 'NeedsRestore' -Detail ($failure + ' ' + $rollbackError)
+    return (& $fail ('The change could not be checked and could not be put back ({0}). Your safety copy is in: {1}' -f $rollbackError, $backupDir))
+}
+
 # Applies the layout to one profile file. With -DryRun nothing is written. ExpectedSignature is the Signature of the preview
 # the user approved; when the game's files are not the same any more nothing is written.
 # Order: read, plan, verified backup, stage and check the new XML, then replace the live file.
@@ -47840,6 +48425,7 @@ function Invoke-TpmBaselineApply {
     $result.Added = $plan.AddCount
     $result.ApiChanged = $plan.NeedsApiChange
     if ($DryRun) { $result.Status = 'WouldChange'; return $result }
+    if ($plan.Kind -eq 'QuakeConfig') { return (Invoke-TpmQuakeConfigApply -Plan $plan -Result $result -StateRoot $StateRoot) }
     $doc = $plan.Doc
     $staged = @{ Sha = '' }
     $backupFile = $null
@@ -48239,8 +48825,11 @@ function Show-TpmLearnedGamePreview {
     Write-TpmText -Text '2 = Fill empty controls' -Indent 4
     Write-TpmText -Text '3 = Replace keyboard keys and fill empty controls' -Indent 4
     Write-TpmText -Text '4 = Change my cabinet keys' -Indent 4
-    $choice = Read-TpmChoice -Prompt '  Choose 1, 2, 3 or 4' -Choices @('1', '2', '3', '4') -Default '1'
-    if ($choice -notin @('2', '3', '4')) { Write-TpmText -Text 'No game settings changed.' -Color DarkGray; return }
+    # Quake Arcade has one question no other game has: what its buttons do in Quake. Line 5 is shown only when Quake Arcade is set up.
+    $quakeHere = ((Test-Path -LiteralPath (Join-Path $UserProfilesDir 'Quake.xml') -PathType Leaf) -and (Test-TpmQuakeArcade -Code 'Quake' -Template (Read-TpmGameTemplate -Code 'Quake' -GameProfilesDir $GameProfilesDir)))
+    if ($quakeHere) { Write-TpmText -Text '5 = Change my Quake buttons' -Indent 4 }
+    $choice = Read-TpmChoice -Prompt $(if ($quakeHere) { '  Choose 1, 2, 3, 4 or 5' } else { '  Choose 1, 2, 3 or 4' }) -Choices @(@('1', '2', '3', '4') + @(if ($quakeHere) { '5' })) -Default '1'
+    if ($choice -notin @('2', '3', '4', '5')) { Write-TpmText -Text 'No game settings changed.' -Color DarkGray; return }
     $stateRoot = Join-Path $StateDir 'Controls'
     $cabinet = Read-TpmCabinetState -StateRoot $stateRoot
     if ($cabinet.FileStatus -eq 'Unreadable') { Write-TpmText -Text 'TeknoParrot Manager could not read your cabinet settings. Nothing changed.' -Color Yellow; return }
@@ -48262,6 +48851,13 @@ function Show-TpmLearnedGamePreview {
     }
     $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Controller layout game list' -EnumerationErrorAction SilentlyContinue -EligibleOnly | Sort-Object BaseName)
     if ($files.Count -eq 0) { Write-TpmText -Text 'No registered games were found.' -Color Yellow; return }
+    # 5 = change the Quake buttons: only Quake, and its old lines are replaced so the new answers take effect.
+    if ($choice -eq '5') {
+        $files = @($files | Where-Object { $_.BaseName -ieq 'Quake' })
+        if ($files.Count -eq 0) { Write-TpmText -Text 'Quake Arcade is not ready to set up yet. No game settings changed.' -Color Yellow; return }
+    }
+    $quakeFile = @($files | Where-Object { $_.BaseName -ieq 'Quake' })
+    if ($quakeHere -and $quakeFile.Count -gt 0 -and -not (Read-TpmQuakeChoices -Cabinet $cabinet -StateRoot $stateRoot -Keys $keys -ProfilePath $quakeFile[0].FullName -Change:($choice -eq '5'))) { return }
     $argsForGames = @{ UserProfilesDir = $UserProfilesDir; GameProfilesDir = $GameProfilesDir; StateRoot = $stateRoot
         ProfilePaths = @($files | ForEach-Object FullName); Layout = @(); LearnedKeys = $keys
         LearnedPolicy = $(if ($choice -eq '2') { 'Fill' } else { 'Replace' }) }
@@ -48275,6 +48871,7 @@ function Show-TpmLearnedGamePreview {
         $unset = @($result.StillNeeds | Where-Object { $_ -match ': not set\. TeknoParrot Manager cannot safely change this control\.$' } | ForEach-Object { $_ -replace ': not set\..*$', '' })
         $said = $(if ($changes.Count) { $changes -join ' ' } elseif ($result.Reason) { $result.Reason } else { 'No keys to change.' })
         if ($unset.Count -and -not $result.Reason) { $said += (' Not set: {0}. Open Details to see why.' -f ($unset -join ', ')); $unsetByPath[$result.Path] = $unset -join ', ' }
+        if ($null -ne $result.Plan -and $result.Plan.Kind -eq 'QuakeConfig' -and $result.Plan.Summary) { $said = [string]$result.Plan.Summary }
         Write-TpmText -Text ('{0}: {1}' -f $result.Title, $said) -Indent 2
         @{ Heading = $result.Title; Lines = @(if ($result.StillNeeds.Count) { $result.StillNeeds } else { $result.Reason }) }
     })
@@ -48289,13 +48886,19 @@ function Show-TpmLearnedGamePreview {
     $argsForGames.ProfilePaths = @($argsForGames.ProfilePaths | Where-Object { $signatures.ContainsKey($_) })
     $done = Invoke-TpmBaselineBatch @argsForGames -DryRun $false -Signatures $signatures
     foreach ($result in $done.Results) {
-        if ($result.Status -eq 'Changed') {
+        $extra = if ($null -ne $result.PSObject.Properties['Lines']) { @($result.Lines) } else { @() }
+        if ($result.Status -eq 'Changed' -and $extra.Count -gt 0) {
+            foreach ($line in $extra) { Write-TpmText -Text $line -Color Green }
+            if (@($result.Todo).Count -gt 0) { Write-TpmText -Text 'Still yours to do:' -Color Yellow; foreach ($line in @($result.Todo)) { Write-TpmText -Text $line -Indent 2 -Color Yellow } }
+        }
+        elseif ($result.Status -eq 'Changed') {
             $note = if ($unsetByPath.ContainsKey($result.Path)) { ' Not set: {0}.' -f $unsetByPath[$result.Path] }
             Write-TpmText -Text "$($result.Title): keys saved and checked.$note" -Color Green
         }
         else {
             $reason = if ($result.Reason) { $result.Reason } else { 'The game no longer matches the preview.' }
             Write-TpmText -Text "$($result.Title): keys not confirmed. $reason" -Color Yellow
+            foreach ($line in $extra) { Write-TpmText -Text $line -Indent 2 -Color Yellow }
         }
     }
     [pscustomobject]@{ TpmBaselineResult = $true; GamesChanged = $done.Changed; GamesFailed = $done.Results.Count - $done.Changed }
@@ -49012,11 +49615,11 @@ function Get-TpmControlDeviceClass {
 function Read-TpmCabinetState {
     param([string]$StateRoot = '')
     $file = Read-TpmControlStateFile -Path (Get-TpmControlStatePath -StateRoot $StateRoot).Cabinet
-    $state = [pscustomobject]@{ Version = 1; Devices = [pscustomobject]@{}; Players = 0; ButtonsPerPlayer = 0; EncodersWhenLearned = -1; EncoderFingerprints = $null; Keys = [pscustomobject]@{}; Trackball = [pscustomobject]@{}; SharedKeysConfirmed = $false; FileStatus = $file.Status }
+    $state = [pscustomobject]@{ Version = 1; Devices = [pscustomobject]@{}; Players = 0; ButtonsPerPlayer = 0; EncodersWhenLearned = -1; EncoderFingerprints = $null; Keys = [pscustomobject]@{}; Trackball = [pscustomobject]@{}; GameChoices = [pscustomobject]@{}; SharedKeysConfirmed = $false; FileStatus = $file.Status }
     if ($file.Status -eq 'Ok') {
         $confirmed = $file.Data.PSObject.Properties['SharedKeysConfirmed']
         $state.SharedKeysConfirmed = $null -ne $confirmed -and $confirmed.Value -is [bool] -and $confirmed.Value
-        foreach ($name in @('Devices', 'Keys', 'Trackball')) {
+        foreach ($name in @('Devices', 'Keys', 'Trackball', 'GameChoices')) {
             $property = $file.Data.PSObject.Properties[$name]
             if ($property -and $property.Value -is [System.Management.Automation.PSCustomObject]) { $state.$name = $property.Value }
         }
@@ -49039,6 +49642,9 @@ function Save-TpmCabinetState {
     $data = [pscustomobject]@{ Version = 1; Devices = $State.Devices; Players = [int]$State.Players; ButtonsPerPlayer = [int]$State.ButtonsPerPlayer; EncodersWhenLearned = [int]$State.EncodersWhenLearned; EncoderFingerprints = $State.EncoderFingerprints; Keys = $State.Keys; Trackball = $(if ($null -ne $State.PSObject.Properties['Trackball']) { $State.Trackball } else { [pscustomobject]@{} }) }
     if ($State.PSObject.Properties['SharedKeysConfirmed'] -and $State.SharedKeysConfirmed) {
         Add-Member -InputObject $data -NotePropertyName SharedKeysConfirmed -NotePropertyValue $true
+    }
+    if ($State.PSObject.Properties['GameChoices'] -and @($State.GameChoices.PSObject.Properties).Count -gt 0) {
+        Add-Member -InputObject $data -NotePropertyName GameChoices -NotePropertyValue $State.GameChoices
     }
     Save-TpmControlStateFile -Path (Get-TpmControlStatePath -StateRoot $StateRoot).Cabinet -Data $data
 }
