@@ -47568,6 +47568,16 @@ function ConvertTo-TpmRawKeyboardKey {
     }
 }
 
+# TeknoParrotUI is open. It rewrites its own game files when it closes, so TPM never saves while it runs.
+# The log gets the process id and start time (no path), so a process left hanging is visible.
+function Test-TpmTeknoParrotUiRunning {
+    $running = @(Get-Process -Name 'TeknoParrotUi' -ErrorAction Ignore)
+    if ($running.Count -eq 0) { return $false }
+    $started = try { $running[0].StartTime.ToString('s') } catch { 'unknown' }
+    Write-Log ('WARN [CONTROLS] TEKNOPARROTUI_RUNNING: pid={0} started={1}' -f $running[0].Id, $started)
+    return $true
+}
+
 # The keyboard device TeknoParrotUI saves in every DirectInput keyboard binding.
 function Get-TpmDirectInputKeyboardGuid { return '6f1d2b61-d5a0-11cf-bfc7-444553540000' }
 
@@ -48087,6 +48097,7 @@ function Invoke-TpmBaselineApply {
     $backupFile = $null
     $beforeSha = ($plan.Signature -split '\|', 2)[0]
     $invalidControllerMessage = 'The controller settings are not in a format TeknoParrotUI can read. Your game settings were left alone.'
+    $teknoParrotUiOpen = 'TeknoParrotUI was open. Nothing in this game was saved.'
     try {
         if ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($ProfilePath)) -ine [IO.Path]::GetFullPath($UserProfilesDir).TrimEnd('\','/') -or
             -not (Test-TpmNoReparsePath -Path $ProfilePath)) { throw 'This game settings file is not safe to change.' }
@@ -48112,7 +48123,7 @@ function Invoke-TpmBaselineApply {
                 if (-not (Test-TpmLearnedRowsReadBack -Doc $verifiedDoc -Rows $plan.Rows)) { throw $invalidControllerMessage }
                 if ((Get-FileHash -LiteralPath $plan.TemplatePath -ErrorAction Stop).Hash -ine $plan.TemplateSha256 -or
                     (Get-FileHash -LiteralPath $ProfilePath -ErrorAction Stop).Hash -ine $beforeSha) { throw (Get-TpmBaselineReasonText 'Changed') }
-                if (Get-Process -Name 'TeknoParrotUi' -ErrorAction Ignore) { throw 'Close TeknoParrotUI before saving keys.' }
+                if (Test-TpmTeknoParrotUiRunning) { throw $teknoParrotUiOpen }
                 $staged.Sha = (Get-FileHash -LiteralPath $StagedPath -ErrorAction Stop).Hash
             }
             try {
@@ -48143,7 +48154,7 @@ function Invoke-TpmBaselineApply {
                 if ((Get-FileHash -LiteralPath $ProfilePath -Algorithm SHA256 -ErrorAction Stop).Hash -ine $beforeSha) {
                     throw 'Your game settings changed while TeknoParrot Manager was working. Try again.'
                 }
-                if (Get-Process -Name 'TeknoParrotUi' -ErrorAction Ignore) {
+                if (Test-TpmTeknoParrotUiRunning) {
                     throw 'Close TeknoParrotUI before setting up your controller layout.'
                 }
                 $staged.Sha = (Get-FileHash -LiteralPath $StagedPath -ErrorAction Stop).Hash
@@ -48163,7 +48174,8 @@ function Invoke-TpmBaselineApply {
     } catch {
         $result.Status = 'Failed'; $result.Added = 0; $result.ApiChanged = $false
         $message = $_.Exception.Message
-        $result.Reason = if ($null -eq $LearnedKeys -or $message -in @('Close TeknoParrotUI before saving keys.', $invalidControllerMessage)) { $message }
+        if ($message -ceq $teknoParrotUiOpen) { $result.ReasonCode = 'TEKNOPARROTUI_RUNNING' }
+        $result.Reason = if ($null -eq $LearnedKeys -or $message -in @($teknoParrotUiOpen, $invalidControllerMessage)) { $message }
             elseif ($staged.Sha -and -not (Test-Path -LiteralPath $ProfilePath -PathType Leaf)) {
                 $backupName = [IO.Path]::GetFileName([string]$result.Backup.Path)
                 $label = (Get-TpmUserProfilesBackupInfo -Name $backupName).Text
@@ -48185,16 +48197,17 @@ function Invoke-TpmBaselineBatch {
     )
     $state = if ($null -ne $BackupState) { $BackupState } else { @{ Backup = $null } }
     $results = New-Object System.Collections.ArrayList
-    $blocked = if (-not $DryRun -and (Get-Process -Name 'TeknoParrotUi' -ErrorAction Ignore)) {
-        'Close TeknoParrotUI before setting up your controller layout.'
+    $blocked = if (-not $DryRun -and (Test-TpmTeknoParrotUiRunning)) {
+        if ($null -ne $LearnedKeys) { 'TeknoParrotUI was open. Nothing in this game was saved.' } else { 'Close TeknoParrotUI before setting up your controller layout.' }
     } else { '' }
+    $blockedCode = if ($blocked -and $null -ne $LearnedKeys) { 'TEKNOPARROTUI_RUNNING' } else { '' }
     foreach ($p in $ProfilePaths) {
         $reason = $blocked
         if (-not $reason -and -not $DryRun -and $null -ne $state.Backup -and -not $state.Backup.Verified) {
             $reason = 'The safety backup could not be verified.'
         }
         if ($reason) {
-            [void]$results.Add([pscustomobject]@{ Path = $p; Code = [System.IO.Path]::GetFileNameWithoutExtension($p); Title = [System.IO.Path]::GetFileNameWithoutExtension($p); Status = 'Failed'; Added = 0; Kept = 0; NotInGame = 0; ApiChanged = $false; Backup = $state.Backup; Reason = $reason; ReasonCode = ''; Verified = $false; StillNeeds = @(); Signature = ''; Plan = $null; Own = 0; Skipped = 0; Slots = @() })
+            [void]$results.Add([pscustomobject]@{ Path = $p; Code = [System.IO.Path]::GetFileNameWithoutExtension($p); Title = [System.IO.Path]::GetFileNameWithoutExtension($p); Status = 'Failed'; Added = 0; Kept = 0; NotInGame = 0; ApiChanged = $false; Backup = $state.Backup; Reason = $reason; ReasonCode = $(if ($reason -ceq $blocked) { $blockedCode } else { '' }); Verified = $false; StillNeeds = @(); Signature = ''; Plan = $null; Own = 0; Skipped = 0; Slots = @() })
             continue
         }
         [void]$results.Add((Invoke-TpmBaselineApply -UserProfilesDir $UserProfilesDir -ProfilePath $p -GameProfilesDir $GameProfilesDir -Layout $Layout -DryRun $DryRun -BackupState $state -ExpectedSignature ([string]$Signatures[$p]) -StateRoot $StateRoot -LearnedKeys $LearnedKeys -LearnedPolicy $LearnedPolicy -LearnedArrangement $LearnedArrangement))
@@ -48480,6 +48493,7 @@ function Read-TpmSharedCabinetKeys {
 
 function Show-TpmLearnedGamePreview {
     param([string]$UserProfilesDir, [string]$GameProfilesDir, [string]$StateDir)
+    if (Test-TpmTeknoParrotUiRunning) { Write-TpmWarning -Text 'TeknoParrotUI is open. Close it, then choose this again. Nothing was changed.' -Code 'CONTROLS' -ReasonCode 'TEKNOPARROTUI_RUNNING'; return }
     Write-TpmText -Text '1 = Keep my game settings (Enter)' -Indent 4
     Write-TpmText -Text '2 = Fill empty controls' -Indent 4
     Write-TpmText -Text '3 = Replace keyboard keys and fill empty controls' -Indent 4
@@ -48553,6 +48567,10 @@ function Show-TpmLearnedGamePreview {
             $note = if ($unsetByPath.ContainsKey($result.Path)) { ' Not set: {0}.' -f $unsetByPath[$result.Path] }
             if ($result.Plan -and $result.Plan.CurrentApi -ceq 'DirectInput') { Write-TpmText -Text ('Saved and checked: {0} {1} in {2}. A backup was kept.{3}' -f $planned.Count, $(if ($planned.Count -eq 1) { 'control' } else { 'controls' }), $result.Title, $note) -Color Green }
             else { Write-TpmText -Text "$($result.Title): keys saved and checked.$note" -Color Green }
+        }
+        elseif ($result.ReasonCode -ceq 'TEKNOPARROTUI_RUNNING') {
+            $what = if ($planned.Count) { '{0} {1} not set because TeknoParrotUI was open.' -f ($planned -join ', '), $(if ($planned.Count -eq 1) { 'was' } else { 'were' }) } else { 'TeknoParrotUI was open.' }
+            Write-TpmWarning -Text ('{0}: {1} Nothing in this game was saved.' -f $result.Title, $what) -Code 'CONTROLS' -ReasonCode 'TEKNOPARROTUI_RUNNING'
         }
         else {
             $reason = if ($result.Reason) { $result.Reason } else { 'The game no longer matches the preview.' }

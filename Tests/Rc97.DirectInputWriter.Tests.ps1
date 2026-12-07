@@ -225,6 +225,63 @@ Describe 'DirectInput keyboard writer' {
     }
 }
 
+Describe 'TeknoParrotUI open' {
+    BeforeEach {
+        $script:Root = Join-Path $TestDrive ('r-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
+        $script:Dir = Join-Path $script:Root 'UserProfiles'
+        $script:Game = Join-Path $script:Root 'GameProfiles'
+        [void][System.IO.Directory]::CreateDirectory($script:Dir)
+        [void][System.IO.Directory]::CreateDirectory($script:Game)
+        $script:Logged = New-Object System.Collections.Generic.List[string]
+        $script:Said = New-Object System.Collections.Generic.List[string]
+        Mock Write-Log { [void]$script:Logged.Add([string]$msg) }
+        Mock Write-TpmText { [void]$script:Said.Add([string]$Text) }
+    }
+
+    It 'refuses before the preview when TeknoParrotUI is open, logs why and changes no file' {
+        $path = New-DiGame -Dir $script:Dir -GameDir $script:Game -Name 'Toshinden2' -Controls $script:Toshinden
+        $before = Get-DiBytes $path
+        Mock Get-Process { [pscustomobject]@{ Id = 4242; StartTime = [datetime]'2026-12-07T07:19:00' } } -ParameterFilter { $Name -eq 'TeknoParrotUi' }
+        Mock Read-TpmChoice { throw 'The menu must not be shown while TeknoParrotUI is open.' }
+        Show-TpmLearnedGamePreview -UserProfilesDir $script:Dir -GameProfilesDir $script:Game -StateDir $script:Root
+        ($script:Said -join "`n") | Should -Match 'TeknoParrotUI is open\. Close it, then choose this again\. Nothing was changed\.'
+        ($script:Logged -join "`n") | Should -Match 'WARN \[CONTROLS\] TEKNOPARROTUI_RUNNING: pid=4242 started=2026-12-07T07:19:00'
+        Get-DiBytes $path | Should -BeExactly $before
+    }
+
+    It 'still refuses at save time when TeknoParrotUI is opened after the preview, saves nothing and names the controls' {
+        $path = New-DiGame -Dir $script:Dir -GameDir $script:Game -Name 'Toshinden2' -Controls $script:Toshinden
+        $before = Get-DiBytes $path
+        $script:UiCalls = 0
+        # Closed for the preview and the screen's first check; open from then on.
+        Mock Get-Process { $script:UiCalls++; if ($script:UiCalls -gt 1) { [pscustomobject]@{ Id = 77 } } } -ParameterFilter { $Name -eq 'TeknoParrotUi' }
+        Mock Get-TpmRegisteredProfileFilesWithDiscoveryProgress { Get-Item -LiteralPath $path }
+        Mock Read-TpmChoice { '2' }
+        Mock Read-HostSafe { $Default }
+        Mock Read-TpmYesNo { 'Y' }
+        Mock Write-TpmWarning { [void]$script:Said.Add([string]$Text); Write-Log ('WARN [{0}] {1}: {2}' -f $Code, $ReasonCode, $Text) }
+        $cabinet = Read-TpmCabinetState -StateRoot (Join-Path $script:Root 'Controls')
+        Set-TpmCabinetKeys -State $cabinet -Keys @{ Test = @{ Key = 'Enter'; Source = 'x' }; Service = @{ Key = 'Space'; Source = 'x' }; Coin1 = @{ Key = '5'; Source = 'x' }; P1ButtonStart = @{ Key = '1'; Source = 'x' }; Coin2 = @{ Key = '6'; Source = 'x' }; P2ButtonStart = @{ Key = '2'; Source = 'x' } }
+        $cabinet.SharedKeysConfirmed = $true
+        Save-TpmCabinetState -State $cabinet -StateRoot (Join-Path $script:Root 'Controls')
+        Show-TpmLearnedGamePreview -UserProfilesDir $script:Dir -GameProfilesDir $script:Game -StateDir $script:Root
+        ($script:Said -join "`n") | Should -Match 'was not set because TeknoParrotUI was open\. Nothing in this game was saved\.|were not set because TeknoParrotUI was open\. Nothing in this game was saved\.'
+        ($script:Logged -join "`n") | Should -Match 'TEKNOPARROTUI_RUNNING'
+        Get-DiBytes $path | Should -BeExactly $before
+    }
+
+    It 'the batch refuses every game with the reason code when TeknoParrotUI is open' {
+        $path = New-DiGame -Dir $script:Dir -GameDir $script:Game -Name 'Toshinden2' -Controls $script:Toshinden
+        $before = Get-DiBytes $path
+        Mock Get-Process { [pscustomobject]@{ Id = 9 } } -ParameterFilter { $Name -eq 'TeknoParrotUi' }
+        $batch = Invoke-TpmBaselineBatch -UserProfilesDir $script:Dir -ProfilePaths @($path) -GameProfilesDir $script:Game -Layout @() -StateRoot $script:Root -LearnedKeys $script:DiKeys -LearnedPolicy Fill -DryRun $false
+        $batch.Results[0].Status | Should -Be 'Failed'
+        $batch.Results[0].ReasonCode | Should -Be 'TEKNOPARROTUI_RUNNING'
+        $batch.Results[0].Reason | Should -Be 'TeknoParrotUI was open. Nothing in this game was saved.'
+        Get-DiBytes $path | Should -BeExactly $before
+    }
+}
+
 Describe 'Lettered buttons (Pokken A, B, X, Y, L, R)' {
     BeforeEach {
         $script:Root = Join-Path $TestDrive ('r-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
