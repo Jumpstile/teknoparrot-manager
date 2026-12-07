@@ -108,4 +108,87 @@ Describe 'Step 1: function keys F1 to F10 in DirectInput games' {
         (@(Get-ButtonNodes $doc | Where-Object { $_.InputMapping -eq 'Test' })[0]).SelectSingleNode('DirectInputButton/Button').InnerText | Should -Be '106'
     }
 }
+
+Describe 'Step 2: controls report and learned-key preview' {
+    It 'C3-1: the report does not say "card button not set" for a game whose card control is already set, and still says it for one that is not' {
+        $setPath = New-FuGame -Dir $script:Dir -GameDir $script:Game -Name 'CardSet' -Controls @(@('Insert Card', 'ExtensionOne13', 'key:76:LeftControl'), @('Start', 'P1ButtonStart', 'key:49:D1'))
+        $freePath = New-FuGame -Dir $script:Dir -GameDir $script:Game -Name 'CardFree' -Controls @(@('Insert Card', 'ExtensionOne13', 'empty'), @('Start', 'P1ButtonStart', 'key:49:D1'))
+        Mock Get-TpmRegisteredProfileFilesWithDiscoveryProgress { Get-Item -LiteralPath @($setPath, $freePath) }
+        $out = Join-Path $script:Root 'controls.txt'
+        $cabinet = Read-TpmCabinetState -StateRoot (Join-Path $script:Root 'Controls')
+        Write-ControlsStatus -userProfilesDir $script:Dir -outputPath $out -RunId 'r1' -Cabinet $cabinet | Should -Be 2
+        $lines = [IO.File]::ReadAllLines($out)
+        $setAt = [array]::FindIndex($lines, [Predicate[string]] { param($l) $l -match '^\s+CardSet\s' })
+        $freeAt = [array]::FindIndex($lines, [Predicate[string]] { param($l) $l -match '^\s+CardFree\s' })
+        $setAt | Should -BeGreaterThan -1
+        $freeAt | Should -BeGreaterThan -1
+        ($lines | Where-Object { $_ -match 'card button not set' }).Count | Should -Be 1
+        $lines[$freeAt + 1] | Should -Match 'not set: Insert Card'
+        $lines[$freeAt + 2] | Should -Match 'card button not set'
+        $lines[$setAt + 1] | Should -Not -Match 'card button not set'
+    }
+
+    It 'C3-2: a card key saved by the learn screen is found when the report reads the cabinet from the same folder' {
+        $freePath = New-FuGame -Dir $script:Dir -GameDir $script:Game -Name 'CardFree' -Controls @(@('Insert Card', 'ExtensionOne13', 'empty'))
+        Mock Get-TpmRegisteredProfileFilesWithDiscoveryProgress { Get-Item -LiteralPath $freePath }
+        Save-FuCabinet -Root $script:Root -Keys @{ Card = @{ Key = 'C'; Source = 'PressedByPlayer' } }
+        $out = Join-Path $script:Root 'controls.txt'
+        $script:TpmOwnedLayout = [pscustomobject]@{ State = $script:Root }
+        try {
+            [void](Write-ControlsStatus -userProfilesDir $script:Dir -outputPath $out -RunId 'r1' -Cabinet (Read-TpmCabinetState -StateRoot (Join-Path ([string]$script:TpmOwnedLayout.State) 'Controls')))
+        }
+        finally { $script:TpmOwnedLayout = $null }
+        [IO.File]::ReadAllText($out) | Should -Not -Match 'card button not set'
+    }
+
+    Context 'the preview of learned keys' {
+        BeforeEach {
+            $script:PathA = New-FuGame -Dir $script:Dir -GameDir $script:Game -Name 'GameChanges' -Controls @(@('Test', 'Test', 'empty'), @('Start', 'P1ButtonStart', 'empty'), @('Coin 1', 'Coin1', 'pad'))
+            $script:PathB = New-FuGame -Dir $script:Dir -GameDir $script:Game -Name 'GameSettled' -Controls @(@('Coin 1', 'Coin1', 'pad'))
+            Save-FuCabinet -Root $script:Root -Keys $script:SharedKeys
+            Mock Get-TpmRegisteredProfileFilesWithDiscoveryProgress { Get-Item -LiteralPath @($script:PathA, $script:PathB) }
+            Mock Read-TpmChoice { '2' }
+            Mock Read-HostSafe { $Default }
+            Mock Read-TpmYesNo { 'Y' }
+            $script:Blocks = @()
+            Mock Show-TpmDetailBlocks { $script:Blocks = @($Blocks) }
+        }
+
+        It 'C3-3: declining the preview saves nothing and still reports how many games would have changed' {
+            $before = @{ A = Get-FuBytes $script:PathA; B = Get-FuBytes $script:PathB }
+            Mock Read-TpmYesNo { 'N' } -ParameterFilter { $Prompt -like '*game changes*' }
+            $result = @(Show-TpmLearnedGamePreview -UserProfilesDir $script:Dir -GameProfilesDir $script:Game -StateDir $script:Root | Where-Object { $_ -is [pscustomobject] -and $_.PSObject.Properties['TpmBaselineResult'] }) | Select-Object -Last 1
+            $result.GamesWouldChange | Should -Be 1
+            $result.GamesChanged | Should -Be 0
+            $result.GamesFailed | Should -Be 0
+            Get-FuBytes $script:PathA | Should -BeExactly $before.A
+            Get-FuBytes $script:PathB | Should -BeExactly $before.B
+        }
+
+        It 'C3-3: a preview with nothing to change reports zero games that would change' {
+            Remove-Item -LiteralPath $script:PathA
+            Mock Get-TpmRegisteredProfileFilesWithDiscoveryProgress { Get-Item -LiteralPath $script:PathB }
+            Mock Read-TpmChoice { if ($Choices -contains '2') { '2' } else { 'B' } }
+            $result = @(Show-TpmLearnedGamePreview -UserProfilesDir $script:Dir -GameProfilesDir $script:Game -StateDir $script:Root | Where-Object { $_ -is [pscustomobject] -and $_.PSObject.Properties['TpmBaselineResult'] }) | Select-Object -Last 1
+            $result.GamesWouldChange | Should -Be 0
+            $result.GamesChanged | Should -Be 0
+        }
+
+        It 'C3-4: says how many games would change and how many are left alone, and what each game gets in Details' {
+            Mock Read-TpmYesNo { if ($DetailsAction) { & $DetailsAction }; 'N' } -ParameterFilter { $Prompt -like '*game changes*' }
+            Show-TpmLearnedGamePreview -UserProfilesDir $script:Dir -GameProfilesDir $script:Game -StateDir $script:Root | Out-Null
+            $script:Said | Should -Contain '1 game would change. 1 game is left alone (D = Details).'
+            $changes = @($script:Blocks | Where-Object { $_.Heading -match 'GameChanges' })[0]
+            $changes.Lines | Should -Contain '2 controls get your keys. 1 already set is kept.'
+            $settled = @($script:Blocks | Where-Object { $_.Heading -match 'GameSettled' })[0]
+            ($settled.Lines -join ' ') | Should -Not -Match 'get your keys'
+        }
+
+        It 'C3-4: the count line is plural and singular the plain way' {
+            Get-TpmLearnedPreviewCountText -WouldChange 5 -Total 326 | Should -BeExactly '5 games would change. 321 games are left alone (D = Details).'
+            Get-TpmLearnedPreviewCountText -WouldChange 1 -Total 2 | Should -BeExactly '1 game would change. 1 game is left alone (D = Details).'
+            Get-TpmLearnedPreviewCountText -WouldChange 2 -Total 2 | Should -BeExactly '2 games would change. 0 games are left alone (D = Details).'
+        }
+    }
+}
 }

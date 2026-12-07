@@ -48493,6 +48493,24 @@ function Read-TpmSharedCabinetKeys {
     return @{ Keys = $keys; Changed = $true }
 }
 
+# The line above the learned-key preview question: how many games would change and how many are left alone.
+function Get-TpmLearnedPreviewCountText {
+    param([int]$WouldChange, [int]$Total)
+    $left = [Math]::Max(0, $Total - $WouldChange)
+    return ('{0} would change. {1} left alone (D = Details).' -f (Format-TpmGameCount -Count $WouldChange), $(if ($left -eq 1) { '1 game is' } else { '{0} games are' -f $left }))
+}
+
+# One game's line in Details: how many controls get the player's keys and how many already set ones are kept. '' when nothing is planned.
+function Get-TpmLearnedGameCountText {
+    param([Parameter(Mandatory)]$Result)
+    $planned = @($Result.Slots | Where-Object { $_.Outcome -ceq 'Planned' }).Count
+    if ($planned -eq 0) { return '' }
+    $kept = @($Result.Slots | Where-Object { $_.Outcome -cin @('Kept', 'AlreadyMatches') }).Count
+    $text = '{0} your keys.' -f $(if ($planned -eq 1) { '1 control gets' } else { '{0} controls get' -f $planned })
+    if ($kept) { $text += ' {0} already set {1} kept.' -f $kept, $(if ($kept -eq 1) { 'is' } else { 'are' }) }
+    return $text
+}
+
 function Show-TpmLearnedGamePreview {
     param([string]$UserProfilesDir, [string]$GameProfilesDir, [string]$StateDir)
     if (Test-TpmTeknoParrotUiRunning) { Write-TpmWarning -Text 'TeknoParrotUI is open. Close it, then choose this again. Nothing was changed.' -Code 'CONTROLS' -ReasonCode 'TEKNOPARROTUI_RUNNING'; return }
@@ -48544,19 +48562,23 @@ function Show-TpmLearnedGamePreview {
         $said = $(if ($changes.Count -and $result.Plan -and $result.Plan.CurrentApi -ceq 'DirectInput') { $(if ($changes.Count -eq 1) { '1 control gets your keyboard key.' } else { '{0} controls get your keyboard keys.' -f $changes.Count }) + ' Its controller type stays DirectInput.' } elseif ($changes.Count) { $changes -join ' ' } elseif ($result.Reason) { $result.Reason } else { 'No keys to change.' })
         if ($unset.Count -and -not $result.Reason) { $said += (' Not set: {0}. Open Details to see why.' -f ($unset -join ', ')); $unsetByPath[$result.Path] = $unset -join ', ' }
         Write-TpmText -Text ('{0}: {1}' -f $result.Title, $said) -Indent 2
-        @{ Heading = $result.Title; Lines = @(if ($result.StillNeeds.Count) { $result.StillNeeds } else { $result.Reason }) }
+        $countText = Get-TpmLearnedGameCountText -Result $result
+        @{ Heading = $result.Title; Lines = @(if ($countText) { $countText }; if ($result.StillNeeds.Count) { $result.StillNeeds } else { $result.Reason }) }
     })
+    # The player may decline after the preview: nothing changed, but this many games would have.
+    $keptResult = [pscustomobject]@{ TpmBaselineResult = $true; GamesChanged = 0; GamesWouldChange = $preview.Changed; GamesFailed = 0 }
+    Write-TpmText -Text (Get-TpmLearnedPreviewCountText -WouldChange $preview.Changed -Total @($preview.Results).Count) -Indent 2
     $cardGames = @($preview.Results | Where-Object { @($_.Slots | Where-Object { $_.Meaning -ceq 'Card' -and $_.Reason -like 'Card button not set*' }).Count -gt 0 })
     if ($cardGames.Count -gt 0) {
         Write-TpmText -Text ('Card button not set. {0} with a card control. To set it, choose Learn my arcade buttons and answer the card question.' -f (Format-TpmGameCount -Count $cardGames.Count)) -Color DarkCyan
     }
     if (-not $signatures.Count) {
         if ((Read-TpmChoice -Prompt '  D = details, B = back' -Choices @('D', 'B') -Default 'B') -eq 'D') { Show-TpmDetailBlocks -Blocks $blocks }
-        return
+        return $keptResult
     }
     if ((Read-TpmYesNo -Prompt '  Save these game changes? (Y/N, D = details)' -Default 'N' -DetailsAction { Show-TpmDetailBlocks -Blocks $blocks }) -ne 'Y') {
         Write-TpmText -Text 'No game settings changed.' -Color DarkGray
-        return
+        return $keptResult
     }
     $argsForGames.ProfilePaths = @($argsForGames.ProfilePaths | Where-Object { $signatures.ContainsKey($_) })
     $done = Invoke-TpmBaselineBatch @argsForGames -DryRun $false -Signatures $signatures
@@ -62350,7 +62372,7 @@ function Write-ControlsStatus {
             $binding = Get-TpmControlSlotBinding $b
             $label = Get-TpmNodeText -Node $b -Name 'ButtonName'
             if ($binding -ne 'Bound' -and $label) { [void]$manual.Add($label) }
-            if ((Get-TpmLearnedControlMeaning -Mapping (Get-TpmNodeText -Node $b -Name 'InputMapping') -Label $label) -ceq 'Card') { $hasCard = $true }
+            if ($binding -ne 'Bound' -and (Get-TpmLearnedControlMeaning -Mapping (Get-TpmNodeText -Node $b -Name 'InputMapping') -Label $label) -ceq 'Card') { $hasCard = $true }
             [void]$slots.Add((New-TpmControlSlotResult -GameCode $f.BaseName -Label $label -Outcome 'Kept' -Binding $binding))
         }
         $counts = Get-TpmControlSlotCounts -Slots $slots.ToArray()
@@ -68712,7 +68734,7 @@ $csFailed = $false
 if ($dryRunActive) {
     Write-Log 'Controls status: preview run; the controls status file was not updated.'
 } else {
-    $csCount = Write-ControlsStatus -userProfilesDir $userProfilesDir -outputPath $csStatusPath -RunId (Get-TpmSessionRunId) -Cabinet (Read-TpmCabinetState)
+    $csCount = Write-ControlsStatus -userProfilesDir $userProfilesDir -outputPath $csStatusPath -RunId (Get-TpmSessionRunId) -Cabinet (Read-TpmCabinetState -StateRoot (Join-Path ([string]$script:TpmOwnedLayout.State) 'Controls'))
     if ($csCount -ge 0) {
         Write-Log "Controls status: wrote $csCount games to $csStatusPath"
     } else {
