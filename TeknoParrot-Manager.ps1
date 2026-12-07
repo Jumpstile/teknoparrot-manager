@@ -51505,6 +51505,12 @@ function Get-TpmSavedCopyKindText {
         FFBOverlapSwitch = 'Before the force feedback switch'
         ControlByHand = 'Before you changed a control by hand'
         ProfileSettingFixes = 'Before applying the guide setting'
+        CdImageFolder = 'Before setting the CD Image Folder'
+        RegionSetup = 'Before changing the game region'
+        RemoveRegistration = 'Before taking games out of TeknoParrot'
+        HealthCheck = 'Before fixing game paths by hand'
+        ControllerLayout = 'Before setting up your controller layout'
+        Trackball = 'Before putting your trackball in games'
     }
     if (-not [string]::IsNullOrWhiteSpace($Kind) -and $words.ContainsKey($Kind)) { return [string]$words[$Kind] }
     return 'Saved copy'

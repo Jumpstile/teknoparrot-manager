@@ -467,7 +467,7 @@ Describe 'Controller layout apply' {
         $backupName = [IO.Path]::GetFileName([string]$result.Backup.Path)
         $backupInfo = Get-TpmUserProfilesBackupInfo -Name $backupName
         $clock = $backupInfo.WhenUtc.ToLocalTime().ToString('HH:mm', [Globalization.CultureInfo]::InvariantCulture)
-        $result.Reason | Should -Match "^The game settings file is missing\. In Restore backup, look for Saved copy, .+ $clock\. Restoring it replaces all game settings\.$"
+        $result.Reason | Should -Match "^The game settings file is missing\. In Restore backup, look for Before setting up your controller layout, .+ $clock\. Restoring it replaces all game settings\.$"
         $backupFile = Join-Path $result.Backup.Path 'GameSaveFailed.xml'
         [Convert]::ToBase64String([IO.File]::ReadAllBytes($backupFile)) | Should -BeExactly $before
         $kept = Get-ChildItem -LiteralPath $script:Dir -Filter 'GameSaveFailed.xml.*.tmp' -File
