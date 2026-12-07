@@ -10,14 +10,14 @@ function Get-TPMReleasePackageFileMapV1 {
     foreach ($name in $rootFiles) { $map.Add([pscustomobject]@{ ZipPath = $name; SourcePath = $name }) }
     # Written by the builder from the source commit; it has no source file.
     $map.Add([pscustomobject]@{ ZipPath = 'TPM-PackageIdentity.json'; SourcePath = ''; Generated = $true })
-    # The tester guide ships only in release candidate builds (label starts with RC), never in version 1.0.
+    # The tester guide ships only in release candidate and beta builds (label starts with RC or Beta), never in a stable build such as 1.0.
     $candidateLabel = ''
     $mainScript = Join-Path $SourceRoot 'TeknoParrot-Manager.ps1'
     if (Test-Path -LiteralPath $mainScript -PathType Leaf) {
         $labelLine = Select-String -LiteralPath $mainScript -Pattern '^\s*\$ReleaseCandidateLabel\s*=\s*"([^"]*)"' -List
         if ($labelLine) { $candidateLabel = [string]$labelLine.Matches[0].Groups[1].Value }
     }
-    if ($candidateLabel -like 'RC*') {
+    if ($candidateLabel -like 'RC*' -or $candidateLabel -like 'Beta*') {
         $map.Add([pscustomobject]@{ ZipPath = 'TeknoParrot-Manager-Tester-Guide.pdf'; SourcePath = 'TeknoParrot-Manager-Tester-Guide.pdf'; AssetType = 'Guide' })
     }
     foreach ($item in (Get-TPMReleasePackageDocumentationFileMapV1)) {
@@ -333,8 +333,10 @@ function Test-TPMReleasePackageArchiveV1 {
             try { $scriptContent = $reader.ReadToEnd() } finally { $reader.Dispose() }
         } finally { $scriptStream.Dispose() }
         if ($scriptContent -notmatch [regex]::Escape("# TeknoParrot Manager  |  $ExpectedDisplayVersion")) { throw "PACKAGE_VERSION_INVALID: expected '$ExpectedDisplayVersion' in script header" }
-        if ($ExpectedDisplayVersion -notmatch '^v[\d.]+\s+(\S+)$') { throw 'PACKAGE_VERSION_INVALID: cannot derive release-candidate label' }
-        if ($scriptContent -notmatch ('\$ReleaseCandidateLabel\s*=\s*"{0}"' -f [regex]::Escape($Matches[1]))) { throw 'PACKAGE_VERSION_INVALID: ReleaseCandidateLabel mismatch' }
+        if ($ExpectedDisplayVersion -match '^v[\d.]+\s*$') { $expectedLabel = '' }
+        elseif ($ExpectedDisplayVersion -match '^v[\d.]+\s+(\S+)$') { $expectedLabel = $Matches[1] }
+        else { throw 'PACKAGE_VERSION_INVALID: cannot derive release-candidate label' }
+        if ($scriptContent -notmatch ('\$ReleaseCandidateLabel\s*=\s*"{0}"' -f [regex]::Escape($expectedLabel))) { throw 'PACKAGE_VERSION_INVALID: ReleaseCandidateLabel mismatch' }
         if ($scriptContent -notmatch 'Get-ManagerVersionLine' -or $scriptContent -match 'TeknoParrot Manager\s+v\$ScriptVersion RC1') { throw 'PACKAGE_VERSION_INVALID: stale or inconsistent product banner' }
 
         # The identity file tells the shipped TPM which package and source commit it came from. It must match the script in this ZIP.

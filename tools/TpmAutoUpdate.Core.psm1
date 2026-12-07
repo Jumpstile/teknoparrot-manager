@@ -288,7 +288,7 @@ function Compare-TpmVersions {
         [string]$VersionTextB
     )
 
-    $pattern = '^(?i:v)?(?<base>[0-9]+(?:\.[0-9]+){1,3})(?:-(?i:RC)(?<candidate>[1-9][0-9]*)(?:\.(?<minor>[0-9]+))?)?$'
+    $pattern = '^(?i:v)?(?<base>[0-9]+(?:\.[0-9]+){1,3})(?:-(?<kind>(?i:RC|BETA))(?<candidate>[1-9][0-9]*)(?:\.(?<minor>[0-9]+))?)?$'
     $matchA = [regex]::Match($VersionTextA.Trim(), $pattern)
     $matchB = [regex]::Match($VersionTextB.Trim(), $pattern)
     if (-not $matchA.Success) {
@@ -309,14 +309,15 @@ function Compare-TpmVersions {
     $candidateB = if ($matchB.Groups['candidate'].Success) { [int64]::Parse($matchB.Groups['candidate'].Value, [System.Globalization.CultureInfo]::InvariantCulture) } else { $null }
     $minorA = if ($matchA.Groups['minor'].Success) { [int64]::Parse($matchA.Groups['minor'].Value, [System.Globalization.CultureInfo]::InvariantCulture) } else { [int64]0 }
     $minorB = if ($matchB.Groups['minor'].Success) { [int64]::Parse($matchB.Groups['minor'].Value, [System.Globalization.CultureInfo]::InvariantCulture) } else { [int64]0 }
-    if ($null -eq $candidateA -and $null -eq $candidateB) {
-        return 0
+    # Order for one base version: Beta (1), then RC (2), then the stable release (3).
+    $rankA = if (-not $matchA.Groups['kind'].Success) { 3 } elseif ($matchA.Groups['kind'].Value -ieq 'BETA') { 1 } else { 2 }
+    $rankB = if (-not $matchB.Groups['kind'].Success) { 3 } elseif ($matchB.Groups['kind'].Value -ieq 'BETA') { 1 } else { 2 }
+    $kindComparison = [int]$rankA.CompareTo($rankB)
+    if ($kindComparison -ne 0) {
+        return $kindComparison
     }
     if ($null -eq $candidateA) {
-        return 1
-    }
-    if ($null -eq $candidateB) {
-        return -1
+        return 0
     }
     $candidateComparison = [int]$candidateA.CompareTo($candidateB)
     if ($candidateComparison -ne 0) {

@@ -90,6 +90,7 @@ $script:TpmIndependentProgressTasks = @{}
 # again at 0.98 -- this line is easy to miss because it's far from the
 # header comment block at the top of the file. Check it every version bump.)
 $ScriptVersion = "1.0"
+# Holds an RC or Beta label (for example RC9.7 or Beta1), or "" for a stable release.
 $ReleaseCandidateLabel = "RC9.6"
 $DisplayVersion = "v$ScriptVersion $ReleaseCandidateLabel"
 
@@ -37244,7 +37245,7 @@ function Get-ManagerVersionIdentity {
         throw 'the TPM version is empty.'
     }
     $label = $ReleaseCandidateLabel.Trim()
-    if ($label -and $label -notmatch '^(?i:RC)[1-9][0-9]*(?:\.[0-9]+)?$') {
+    if ($label -and $label -notmatch '^(?i:RC|BETA)[1-9][0-9]*(?:\.[0-9]+)?$') {
         throw "Release-candidate label '$ReleaseCandidateLabel' is invalid."
     }
     $identity = if ($label) { "$base-$($label.ToUpperInvariant())" } else { $base }
@@ -37468,7 +37469,7 @@ function Get-ManagerScriptVersionIdentityFromContent {
 
 function Get-ManagerVersionParts {
     param([Parameter(Mandatory)][string]$VersionText)
-    $match = [regex]::Match($VersionText.Trim(), '^(?i:v)?(?<base>[0-9]+(?:\.[0-9]+){1,3})(?:-(?i:RC)(?<candidate>[1-9][0-9]*)(?:\.(?<minor>[0-9]+))?)?$')
+    $match = [regex]::Match($VersionText.Trim(), '^(?i:v)?(?<base>[0-9]+(?:\.[0-9]+){1,3})(?:-(?<kind>(?i:RC|BETA))(?<candidate>[1-9][0-9]*)(?:\.(?<minor>[0-9]+))?)?$')
     if (-not $match.Success) {
         throw "Version '$VersionText' is not a supported manager version identity."
     }
@@ -37479,8 +37480,11 @@ function Get-ManagerVersionParts {
     } catch {
         throw "Version '$VersionText' is not a supported manager version identity."
     }
+    # Order for one base version: Beta (1), then RC (2), then the stable release (3).
+    $kindRank = if (-not $match.Groups['kind'].Success) { 3 } elseif ($match.Groups['kind'].Value -ieq 'BETA') { 1 } else { 2 }
     return [pscustomobject]@{
         BaseVersion = $baseVersion
+        KindRank = $kindRank
         CandidateNumber = $candidateNumber
         CandidateMinor = $candidateMinor
     }
@@ -37497,14 +37501,12 @@ function Compare-ManagerVersionText {
     if ($baseComparison -ne 0) {
         return $baseComparison
     }
-    if ($null -eq $a.CandidateNumber -and $null -eq $b.CandidateNumber) {
-        return 0
+    $kindComparison = [int]$a.KindRank.CompareTo($b.KindRank)
+    if ($kindComparison -ne 0) {
+        return $kindComparison
     }
     if ($null -eq $a.CandidateNumber) {
-        return 1
-    }
-    if ($null -eq $b.CandidateNumber) {
-        return -1
+        return 0
     }
     $candidateComparison = [int]$a.CandidateNumber.CompareTo($b.CandidateNumber)
     if ($candidateComparison -ne 0) {
