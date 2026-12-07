@@ -4129,10 +4129,13 @@ function Get-TpmSupportInstalledGameCodes {
     return [ordered]@{ Status = 'checked'; Count = $codes.Count; Codes = $codes.ToArray() }
 }
 
-function Get-TpmSupportTeknoParrotSettings {
-    param([string]$Root)
+# Loads TeknoParrot's ParrotData.xml read-only through a size-capped stream that must stay inside the TeknoParrot folder, with no DTD
+# and no resolver. Returns the XmlDocument, or $null when the file is missing or cannot be read safely. The file also holds TeknoParrot
+# Online account values: a caller reads only the one node it needs and never logs, saves or sends anything else from it.
+function Read-TpmParrotDataSafe {
+    param([Parameter(Mandatory)][string]$Root)
     $path = Join-Path $Root 'ParrotData.xml'
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return [ordered]@{ Status = 'not found' } }
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
     try {
         $opened = Open-TpmSupportSafeFileStream -SourcePath $path -AllowedRoot $Root -MaximumBytes 1MB
         try {
@@ -4146,9 +4149,17 @@ function Get-TpmSupportTeknoParrotSettings {
                 $doc.Load($reader)
             } finally { $reader.Dispose() }
         } finally { $opened.Stream.Dispose() }
-    } catch { throw 'ParrotData.xml could not be read safely.' }
+        return $doc
+    } catch { return $null }
+}
+
+function Get-TpmSupportTeknoParrotSettings {
+    param([string]$Root)
+    if (-not (Test-Path -LiteralPath (Join-Path $Root 'ParrotData.xml') -PathType Leaf)) { return [ordered]@{ Status = 'not found' } }
+    $doc = Read-TpmParrotDataSafe -Root $Root
+    if ($null -eq $doc) { throw 'ParrotData.xml could not be read safely.' }
     $facts = [ordered]@{ Status = 'checked' }
-    foreach ($field in @('Language', 'UpdateChannel', 'FirstTimeSetupComplete', 'DatXmlLocation', 'GameProfilesPath', 'MetadataPath', 'GamesPath')) {
+    foreach ($field in @('Language', 'UpdateChannel', 'FirstTimeSetupComplete', 'IsLoggedIn', 'DatXmlLocation', 'GameProfilesPath', 'MetadataPath', 'GamesPath')) {
         $nodes = $doc.SelectNodes('//' + $field)
         $value = if ($nodes.Count -eq 1) { $nodes[0].InnerText.Trim() } else { '' }
         $facts[$field] = if (-not $value) { 'not recorded' } else {
@@ -4158,12 +4169,29 @@ function Get-TpmSupportTeknoParrotSettings {
                     else { 'other (not collected)' }
                 }
                 'UpdateChannel' { if ($value -in @('stable','release','beta','preview')) { $value.ToLowerInvariant() } else { 'other (not collected)' } }
-                'FirstTimeSetupComplete' { if ($value -in @('true','false')) { $value -eq 'true' } else { 'not recorded' } }
+                { $_ -in @('FirstTimeSetupComplete', 'IsLoggedIn') } { if ($value -in @('true','false')) { $value -eq 'true' } else { 'not recorded' } }
                 default { if ($value.StartsWith('\\')) { 'network path (redacted)' } elseif ($value -match '^[A-Z]:[\\/]') { 'local or mapped path (redacted)' } else { 'relative or other path (redacted)' } }
             }
         }
     }
     return $facts
+}
+
+# The registered games that only run through TeknoParrot Online, by profile code. Reads the games' own files only; ParrotData.xml is not opened.
+function Get-TpmSupportTpoOnlyGames {
+    param([Parameter(Mandatory)][string]$Root)
+    $directory = Join-Path $Root 'UserProfiles'
+    if (-not (Test-Path -LiteralPath $directory -PathType Container)) { return [ordered]@{ Status = 'not found'; Count = 0; Codes = @() } }
+    if (-not (Test-TpmNoReparsePath -Path $directory)) { throw 'The registered game folder could not be checked safely.' }
+    $codes = [System.Collections.Generic.List[string]]::new()
+    try {
+        foreach ($file in ([System.IO.DirectoryInfo]::new($directory)).EnumerateFiles('*.xml')) {
+            if ($file.Extension -ieq '.xml' -and -not ($file.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -and (Test-TpmGameTpoExclusive -Code $file.BaseName -GameProfilesDir (Join-Path $Root 'GameProfiles'))) {
+                [void]$codes.Add((Get-TpmSupportSafeName -Value $file.BaseName))
+            }
+        }
+    } catch { throw 'The registered games could not be listed.' }
+    return [ordered]@{ Status = 'checked'; Count = $codes.Count; Codes = $codes.ToArray() }
 }
 
 # Read only the already-redacted copies that will be in this ZIP. Older TPM builds did not always log the version.
@@ -4324,6 +4352,7 @@ function Get-TpmSupportSystemFacts {
             Settings = Invoke-TpmSupportProbe { Get-TpmSupportTeknoParrotSettings -Root $TeknoParrotRoot }
             GameProfiles = Invoke-TpmSupportProbe { Get-TpmSupportInstalledGameCodes -Directory (Join-Path $TeknoParrotRoot 'GameProfiles') -Extension '.xml' }
             Metadata = Invoke-TpmSupportProbe { Get-TpmSupportInstalledGameCodes -Directory (Join-Path $TeknoParrotRoot 'Metadata') -Extension '.json' }
+            TpoOnlyGames = Invoke-TpmSupportProbe { Get-TpmSupportTpoOnlyGames -Root $TeknoParrotRoot }
         }
     }
     $facts['GameControllers'] = Invoke-TpmSupportProbe {
@@ -5608,6 +5637,8 @@ function Invoke-TpmAtomicFileReplace {
 # (Save-Config uses it to notice a save made by another window between its read and the replace).
 # With -RetainedTempPaths (a List[string]) the exact path of the temp this call created is added when that temp still exists on
 # return (kept on purpose, or its removal failed), so a caller can clean only an object this call proves it owns.
+# With -Encoding the text is written (and read back for -Validate) in that encoding instead of UTF-8 without a byte-order mark. Quake's
+# settings file passes Latin-1, which keeps every byte of a file that is not UTF-8.
 function Write-TpmAtomicTextFile {
     param(
         [Parameter(Mandatory)][string]$Path,
@@ -5615,7 +5646,8 @@ function Write-TpmAtomicTextFile {
         [scriptblock]$Validate = $null,
         [string]$Operation = 'atomic file write',
         [string]$ReplacedCopyPath = '',
-        [System.Collections.Generic.List[string]]$RetainedTempPaths = $null
+        [System.Collections.Generic.List[string]]$RetainedTempPaths = $null,
+        [System.Text.Encoding]$Encoding = $null
     )
     $full = [System.IO.Path]::GetFullPath($Path)
     $directory = [System.IO.Path]::GetDirectoryName($full)
@@ -5629,7 +5661,7 @@ function Write-TpmAtomicTextFile {
     if (Test-Path -LiteralPath $full -PathType Container) {
         throw "Refusing $Operation to '$full': a folder exists at the target path."
     }
-    $encoding = New-Object System.Text.UTF8Encoding $false
+    if ($null -eq $Encoding) { $Encoding = New-Object System.Text.UTF8Encoding $false }
     $tmpPath = $full + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
     $tmpCreated = $false
     $hadTarget = $false
@@ -5637,7 +5669,7 @@ function Write-TpmAtomicTextFile {
     $stream = $null
     $tmpMade = $false
     try {
-        $bytes = $encoding.GetBytes($Text)
+        $bytes = $Encoding.GetBytes($Text)
         $stream = New-Object System.IO.FileStream($tmpPath, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
         $tmpCreated = $true
         $tmpMade = $true
@@ -5646,7 +5678,7 @@ function Write-TpmAtomicTextFile {
         $stream.Dispose()
         $stream = $null
         if ($null -ne $Validate) {
-            $readBack = [System.IO.File]::ReadAllText($tmpPath, $encoding)
+            $readBack = [System.IO.File]::ReadAllText($tmpPath, $Encoding)
             if (-not [bool](& $Validate $readBack)) {
                 throw "Refusing $Operation to '$full': the written temporary content failed validation."
             }
@@ -42884,6 +42916,7 @@ function Invoke-LibraryHealthCheck {
     $pathProblemDetails = New-Object System.Collections.ArrayList
     $empty = New-Object System.Collections.ArrayList
     $unreadable = New-Object System.Collections.ArrayList
+    $tpoOnly = New-Object System.Collections.ArrayList
     $postgresNeeded = New-Object System.Collections.ArrayList
     $postgresConfigured = 0
     $postgresNeededLabels = New-Object System.Collections.Generic.List[string]
@@ -42938,6 +42971,11 @@ function Invoke-LibraryHealthCheck {
                 if ($postgresInventoryStatus -eq 'Complete') { $postgresInventoryStatus = 'Unknown' }
                 [void]$postgresInventoryErrors.Add(('Profile {0} PostgreSQL fields could not be classified: {1}' -f $pf.BaseName, $_.Exception.Message))
                 Write-Log "HealthCheck: PostgreSQL profile classification failed for $($pf.Name) -- $_"
+            }
+            # A game that only runs through TeknoParrot Online needs a sign-in nothing here can give it. This is a read-only note.
+            if (-not [string]::IsNullOrWhiteSpace($TpRoot)) {
+                $tpoCheck = Test-TpmTpoSignIn -TeknoParrotRoot $TpRoot -Code $pf.BaseName
+                if ($tpoCheck.TpoOnly) { [void]$tpoOnly.Add([pscustomobject]@{ Code = $pf.BaseName; SignIn = $tpoCheck.SignIn; Lines = @($tpoCheck.Lines) }) }
             }
             $gpNode = $doc.GameProfile.SelectSingleNode('GamePath')
             $curPath = if ($gpNode) { $gpNode.InnerText.Trim() } else { '' }
@@ -43264,6 +43302,7 @@ function Invoke-LibraryHealthCheck {
         LastFullRun = $lastFullRun
         LogPath = $LogPath
         GameSupport = $gameSupport
+        TpoOnly = @($tpoOnly.ToArray())
     }
     Write-TpmLibraryHealthReport -Result $result
     return $result
@@ -43361,6 +43400,10 @@ function Get-TpmLibraryHealthRows {
         [void]$rows.Add((New-TpmLibraryHealthRow -Area 'Controls' -Text ($coverageText + '. Choose D for the list') -Color $(if ($notSet -gt 0) { 'Yellow' } else { 'DarkGray' })))
     }
     if ([bool](Get-TpmTransactionField -Object $Result -Name 'ControlsCheckFailed' -Default $false)) { [void]$rows.Add((New-TpmLibraryHealthRow -Area 'Controls' -Text 'Could not check' -Color 'Yellow')) }
+    $tpoOnlyGames = @(Get-TpmTransactionField -Object $Result -Name 'TpoOnly' -Default @())
+    if ($tpoOnlyGames.Count -gt 0) {
+        [void]$rows.Add((New-TpmLibraryHealthRow -Area 'TeknoParrot Online' -Text ('Note - {0} only {1} through TeknoParrot Online. Sign in to TeknoParrot Online in TeknoParrotUI before you play. Choose D for the list' -f (Format-TpmGameCount -Count $tpoOnlyGames.Count), $(if ($tpoOnlyGames.Count -eq 1) { 'runs' } else { 'run' })) -Color 'DarkGray'))
+    }
     $prerequisiteRow = Get-TpmLibraryHealthPrerequisiteRow -Result $Result
     if ($null -ne $prerequisiteRow) { [void]$rows.Add($prerequisiteRow) }
     $gameSupport = Get-TpmTransactionField -Object $Result -Name 'GameSupport' -Default $null
@@ -43628,6 +43671,8 @@ function Get-TpmLibraryHealthDetailBlocks {
         foreach ($coverageBlock in @($coverageSummary.Blocks)) { [void]$blocks.Add(@{ Heading = ('Controls: ' + $coverageBlock.Heading); Lines = @($coverageBlock.Lines) }) }
         [void]$blocks.Add(@{ Heading = 'Controls: what this means'; Lines = @($coverageSummary.Note) })
     }
+    $tpoOnlyGames = @(Get-TpmTransactionField -Object $Result -Name 'TpoOnly' -Default @())
+    if ($tpoOnlyGames.Count -gt 0) { [void]$blocks.Add(@{ Heading = 'TeknoParrot Online'; Lines = @($tpoOnlyGames | ForEach-Object { @($_.Lines) }) }) }
 
     $lines = New-Object System.Collections.Generic.List[string]
     if ($complete) {
@@ -48303,6 +48348,8 @@ function Invoke-TpmBaselineScreen {
             $coverage = Get-TpmControlCoverage -Code $found[$index].BaseName -UserProfilesDir $UserProfilesDir -GameProfilesDir $GameProfilesDir
             if ($null -ne $coverage) { Write-Host ''; foreach ($line in (Get-TpmControlCoverageLines -Inventory $coverage)) { Write-TpmText -Text $line -Color DarkCyan } }
         } catch { Write-Log ('Baseline: the controls of {0} could not be read -- {1}' -f $title, $_.Exception.Message) }
+        # A game that only runs through TeknoParrot Online also needs a sign-in no controller layout can give it.
+        foreach ($line in @((Test-TpmTpoSignIn -TeknoParrotRoot ([System.IO.Path]::GetDirectoryName($GameProfilesDir.TrimEnd('\', '/'))) -Code $found[$index].BaseName -GameProfilesDir $GameProfilesDir).Lines)) { Write-TpmText -Text $line -Color Yellow }
         Write-Host ''
         Write-TpmText -Text ('How will you play {0}?' -f $title) -Color Cyan
         Write-TpmText -Text 'A = arcade controls (nothing changes)' -Indent 4
@@ -62832,6 +62879,37 @@ function Read-TpmGameTemplate {
         if ($null -eq $doc.GameProfile) { return $null }
         return [pscustomobject]@{ Doc = $doc; Path = $path; Sha256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
     } catch { return $null }
+}
+
+# True only when TeknoParrot's own file for the game says IsTpoExclusive is exactly true: the game runs only through TeknoParrot Online.
+function Test-TpmGameTpoExclusive {
+    param([Parameter(Mandatory)][string]$Code, [string]$GameProfilesDir = '')
+    $template = Read-TpmGameTemplate -Code $Code -GameProfilesDir $GameProfilesDir
+    if ($null -eq $template) { return $false }
+    $flag = $template.Doc.GameProfile.SelectSingleNode('IsTpoExclusive')
+    return ($null -ne $flag -and $flag.InnerText.Trim() -ceq 'true')
+}
+
+# Says whether a game needs a TeknoParrot Online sign-in. Read-only, never throws, never blocks. TpoOnly is true only for a game whose own
+# file says it runs only through TeknoParrot Online; every other game returns at once and ParrotData.xml is not opened. SignIn is 'No' only
+# when ParrotData.xml has exactly one IsLoggedIn node and it says false; anything else is 'Unknown'. TeknoParrotUI may not keep that value
+# fresh, so TPM never says the player IS signed in. No other value in ParrotData.xml is read, logged or kept.
+function Test-TpmTpoSignIn {
+    param([Parameter(Mandatory)][string]$TeknoParrotRoot, [Parameter(Mandatory)][string]$Code, [string]$GameProfilesDir = '')
+    $result = [pscustomobject]@{ TpoOnly = $false; SignIn = 'Unknown'; Lines = @() }
+    try {
+        if ([string]::IsNullOrWhiteSpace($GameProfilesDir)) { $GameProfilesDir = Join-Path $TeknoParrotRoot 'GameProfiles' }
+        if (-not (Test-TpmGameTpoExclusive -Code $Code -GameProfilesDir $GameProfilesDir)) { return $result }
+        $result.TpoOnly = $true
+        $result.Lines = @(('{0} only runs through TeknoParrot Online. Sign in to TeknoParrot Online in TeknoParrotUI before you play.' -f (Get-TpmGameTitle -Code $Code -TpRoot $TeknoParrotRoot)))
+        $doc = Read-TpmParrotDataSafe -Root $TeknoParrotRoot
+        $nodes = @(if ($null -ne $doc) { $doc.SelectNodes('/ParrotData/IsLoggedIn') })
+        if ($nodes.Count -eq 1 -and $nodes[0].InnerText.Trim() -ceq 'false') {
+            $result.SignIn = 'No'
+            $result.Lines = @($result.Lines) + 'TeknoParrotUI''s settings say you are not signed in.'
+        }
+    } catch { $result.SignIn = 'Unknown' }
+    return $result
 }
 
 # What the game file says about itself. A saved game profile is only compared with it when all three agree.
