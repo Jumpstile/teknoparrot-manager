@@ -48491,16 +48491,57 @@ function Read-TpmSharedCabinetKeys {
     return @{ Keys = $keys; Changed = $true }
 }
 
+# The key for every cabinet control TPM has saved, as the game planner wants it (mapping|None -> key name).
+function Get-TpmLearnedKeyMap {
+    param([Parameter(Mandatory)]$Cabinet)
+    $keys = @{}
+    foreach ($control in (Get-TpmCabinetControlList -Players 4 -Buttons 8)) {
+        $key = Get-TpmCabinetKey -State $Cabinet -Control $control.Control
+        $mapping = if ($control.Control -eq 'Service') { 'Service1' } else { $control.Control }
+        if ($key) { $keys[$mapping + '|None'] = $key }
+    }
+    return $keys
+}
+
+# D on the "Use your learned keys" screen: which games could change if the player filled empty controls, and why the rest are left
+# alone. It only reads. Nothing is asked and nothing is saved.
+function Show-TpmLearnedGameDetails {
+    param([string]$UserProfilesDir, [string]$GameProfilesDir, [string]$StateDir)
+    $stateRoot = Join-Path $StateDir 'Controls'
+    $cabinet = Read-TpmCabinetState -StateRoot $stateRoot
+    $keys = Get-TpmLearnedKeyMap -Cabinet $cabinet
+    if ($keys.Count -eq 0) { Write-TpmText -Text 'TeknoParrot Manager has no saved keys yet, so no game could change. Choose Learn my arcade buttons first.' -Color Yellow; return }
+    $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Controller layout game list' -EnumerationErrorAction SilentlyContinue -EligibleOnly | Sort-Object BaseName)
+    if ($files.Count -eq 0) { Write-TpmText -Text 'No registered games were found.' -Color Yellow; return }
+    $plan = Invoke-TpmBaselineBatch -UserProfilesDir $UserProfilesDir -GameProfilesDir $GameProfilesDir -StateRoot $stateRoot -ProfilePaths @($files | ForEach-Object FullName) -Layout @() -LearnedKeys $keys -LearnedArrangement (Get-TpmCabinetArrangement -State $cabinet) -LearnedPolicy 'Fill'
+    $canChange = @($plan.Results | Where-Object Status -eq 'WouldChange')
+    Write-TpmText -Text ('{0} could get your keys in empty controls. {1} left alone.' -f (Format-TpmGameCount -Count $canChange.Count), (Format-TpmGameCount -Count ($plan.Results.Count - $canChange.Count))) -Color DarkCyan
+    Show-TpmDetailBlocks -Blocks @(foreach ($result in $plan.Results) { @{ Heading = $result.Title; Lines = @(if ($result.StillNeeds.Count) { $result.StillNeeds } else { $result.Reason }) } })
+}
+
 function Show-TpmLearnedGamePreview {
     param([string]$UserProfilesDir, [string]$GameProfilesDir, [string]$StateDir)
     if (Test-TpmTeknoParrotUiRunning) { Write-TpmWarning -Text 'TeknoParrotUI is open. Close it, then choose this again. Nothing was changed.' -Code 'CONTROLS' -ReasonCode 'TEKNOPARROTUI_RUNNING'; return }
-    Write-TpmText -Text '1 = Keep my game settings (Enter)' -Indent 4
-    Write-TpmText -Text '2 = Fill empty controls' -Indent 4
-    Write-TpmText -Text '3 = Replace keyboard keys and fill empty controls' -Indent 4
-    Write-TpmText -Text '4 = Change my cabinet keys' -Indent 4
-    $choice = Read-TpmChoice -Prompt '  Choose 1, 2, 3 or 4' -Choices @('1', '2', '3', '4') -Default '1'
+    Write-TpmText -Text 'Use your learned keys in your games?' -Color Cyan
+    Write-TpmText -Text 'You see every change before anything is saved. TeknoParrot Manager makes a backup first.' -Color DarkCyan
+    Write-Host ''
+    Write-TpmText -Text '1 = Do not change any game (Enter)' -Indent 4
+    Write-TpmText -Text '2 = Add my keys to empty controls only' -Indent 4
+    Write-TpmText -Text 'Changes: controls that have no key or button yet.' -Indent 8 -Color DarkGray
+    Write-TpmText -Text 'Keeps: every control that is already set, including joystick and gamepad buttons.' -Indent 8 -Color DarkGray
+    Write-TpmText -Text '3 = Add my keys and swap old keyboard keys for mine' -Indent 4
+    Write-TpmText -Text 'Changes: empty controls, and controls that already use a keyboard key.' -Indent 8 -Color DarkGray
+    Write-TpmText -Text 'Keeps: joystick, gamepad, mouse and trackball buttons.' -Indent 8 -Color DarkGray
+    Write-TpmText -Text '4 = Change my cabinet keys (Test, Service, Coin, Start)' -Indent 4
+    Write-TpmText -Text 'Changes: only the keys TeknoParrot Manager remembers for your cabinet. No game is changed.' -Indent 8 -Color DarkGray
+    Write-TpmText -Text 'D = Details: which games can be changed, and why some are left alone.' -Indent 4
+    while ($true) {
+        $choice = Read-TpmChoice -Prompt '  Choose 1, 2, 3, 4 or D' -Choices @('1', '2', '3', '4', 'D') -Default '1'
+        if ($choice -ne 'D') { break }
+        Show-TpmLearnedGameDetails -UserProfilesDir $UserProfilesDir -GameProfilesDir $GameProfilesDir -StateDir $StateDir
+    }
     Write-Log ('CONTROLS choice: {0}' -f $(switch ($choice) { '2' { 'fill empty controls' } '3' { 'replace keyboard keys and fill empty controls' } '4' { 'change cabinet keys' } default { 'keep game settings' } }))
-    if ($choice -notin @('2', '3', '4')) { Write-TpmText -Text 'No game settings changed.' -Color DarkGray; return }
+    if ($choice -notin @('2', '3', '4')) { Write-TpmText -Text 'No game was changed. Your learned keys stay saved in TeknoParrot Manager. To use them later, choose 1 in the Controls menu.' -Color DarkGray; return }
     $stateRoot = Join-Path $StateDir 'Controls'
     $cabinet = Read-TpmCabinetState -StateRoot $stateRoot
     if ($cabinet.FileStatus -eq 'Unreadable') { Write-TpmWarning -Text 'TeknoParrot Manager could not read your cabinet settings. Nothing changed.' -Code 'CONTROLS' -ReasonCode 'CABINET_UNREADABLE'; return }
@@ -48514,12 +48555,7 @@ function Show-TpmLearnedGamePreview {
         } catch { Write-TpmWarning -Text 'TeknoParrot Manager could not save your cabinet keys. No game settings changed.' -Code 'CONTROLS' -ReasonCode 'CABINET_SAVE_FAILED'; return }
     }
     if ($choice -eq '4') { Write-TpmText -Text 'Cabinet keys saved. No game settings changed.' -Color Green; return }
-    $keys = @{}
-    foreach ($control in (Get-TpmCabinetControlList -Players 4 -Buttons 8)) {
-        $key = Get-TpmCabinetKey -State $cabinet -Control $control.Control
-        $mapping = if ($control.Control -eq 'Service') { 'Service1' } else { $control.Control }
-        if ($key) { $keys[$mapping + '|None'] = $key }
-    }
+    $keys = Get-TpmLearnedKeyMap -Cabinet $cabinet
     $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Controller layout game list' -EnumerationErrorAction SilentlyContinue -EligibleOnly | Sort-Object BaseName)
     if ($files.Count -eq 0) { Write-TpmWarning -Text 'No registered games were found.' -Code 'CONTROLS' -ReasonCode 'NO_GAMES'; return }
     $argsForGames = @{ UserProfilesDir = $UserProfilesDir; GameProfilesDir = $GameProfilesDir; StateRoot = $stateRoot
@@ -48548,6 +48584,8 @@ function Show-TpmLearnedGamePreview {
     if ($cardGames.Count -gt 0) {
         Write-TpmText -Text ('Card button not set. {0} with a card control. To set it, choose Learn my arcade buttons and answer the card question.' -f (Format-TpmGameCount -Count $cardGames.Count)) -Color DarkCyan
     }
+    $wouldChange = $signatures.Count
+    Write-TpmText -Text ('{0} would change. {1} {2} left alone (D = Details).' -f (Format-TpmGameCount -Count $wouldChange), (Format-TpmGameCount -Count ($preview.Results.Count - $wouldChange)), $(if (($preview.Results.Count - $wouldChange) -eq 1) { 'is' } else { 'are' })) -Color DarkCyan
     if (-not $signatures.Count) {
         if ((Read-TpmChoice -Prompt '  D = details, B = back' -Choices @('D', 'B') -Default 'B') -eq 'D') { Show-TpmDetailBlocks -Blocks $blocks }
         return

@@ -1,0 +1,104 @@
+#Requires -Module Pester
+
+# RC9.7 B4: the controller learning screens (#633, #635, #583, #508, #517 and the file-reading rules).
+# What a user sees or loses: the "use your learned keys" screen says what each option changes and keeps, a used key never traps
+# the learning loop, a one-player cabinet is not asked for keys it does not have, the trackball shows the device the player picked,
+# and every screen says the right next step. Fixtures only: no TeknoParrot or LaunchBox install and no real game folder.
+# The production script is parsed and only its function definitions are dot-sourced; no top-level product code runs.
+
+BeforeAll {
+    $productionPath = (Resolve-Path (Join-Path $PSScriptRoot '..\TeknoParrot-Manager.ps1')).Path
+    $tokens = $null
+    $parseErrors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($productionPath, [ref]$tokens, [ref]$parseErrors)
+    if ($parseErrors.Count -gt 0) { throw 'Learning screen tests could not parse the production script.' }
+    $functionText = @($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Extent.Text }) -join "`r`n`r`n"
+    $script:LsFile = Join-Path $TestDrive 'tpm-ls-functions.ps1'
+    [System.IO.File]::WriteAllText($script:LsFile, $functionText, (New-Object System.Text.UTF8Encoding $false))
+    . $script:LsFile
+    function Write-TpmCompactExtractionProgress { param([Parameter(ValueFromRemainingArguments)]$Ignored) }
+
+    # A RawInput game whose Test, Service and Start controls are all empty, so saved keys can fill them.
+    function script:New-LsGame {
+        param([string]$Dir, [string]$GameDir, [string]$Name)
+        $head = '<?xml version="1.0" encoding="utf-8"?><GameProfile><EmulationProfile>Emu</EmulationProfile><GameProfileRevision>5</GameProfileRevision><ExecutableName>game</ExecutableName><ConfigValues><FieldInformation><CategoryName>General</CategoryName><FieldName>Input API</FieldName><FieldValue>RawInput</FieldValue><FieldOptions><string>RawInput</string><string>DirectInput</string></FieldOptions></FieldInformation></ConfigValues><JoystickButtons>{0}</JoystickButtons></GameProfile>'
+        $buttons = '<JoystickButtons><ButtonName>Test</ButtonName><InputMapping>Test</InputMapping><AnalogType>None</AnalogType></JoystickButtons><JoystickButtons><ButtonName>Service</ButtonName><InputMapping>Service1</InputMapping><AnalogType>None</AnalogType></JoystickButtons><JoystickButtons><ButtonName>Start</ButtonName><InputMapping>P1ButtonStart</InputMapping><AnalogType>None</AnalogType></JoystickButtons>'
+        [IO.File]::WriteAllText((Join-Path $GameDir ($Name + '.xml')), ($head -f $buttons), (New-Object System.Text.UTF8Encoding $false))
+        # The player's copy has a keyboard key on Start, so TPM knows which keyboard the game uses and can fill the empty controls.
+        $saved = $buttons.Replace('<ButtonName>Start</ButtonName>', '<ButtonName>Start</ButtonName><RawInputButton><DevicePath>kbd</DevicePath><DeviceType>Keyboard</DeviceType><MouseButton>None</MouseButton><KeyboardKey>D1</KeyboardKey></RawInputButton>')
+        $path = Join-Path $Dir ($Name + '.xml')
+        [IO.File]::WriteAllText($path, ($head -f $saved), (New-Object System.Text.UTF8Encoding $false))
+        return $path
+    }
+
+    # Saves a cabinet file with the given keys (control id -> key name) and player count.
+    function script:Save-LsCabinet {
+        param([string]$Root, [hashtable]$Keys, [int]$Players = 2, [bool]$Confirmed = $false)
+        $stateRoot = Join-Path $Root 'Controls'
+        $cabinet = Read-TpmCabinetState -StateRoot $stateRoot
+        $map = @{}
+        foreach ($id in $Keys.Keys) { $map[$id] = @{ Key = $Keys[$id]; Source = 'PressedByPlayer' } }
+        Set-TpmCabinetKeys -State $cabinet -Keys $map -Players $Players -ButtonsPerPlayer 2
+        $cabinet.SharedKeysConfirmed = $Confirmed
+        Save-TpmCabinetState -State $cabinet -StateRoot $stateRoot
+    }
+
+    function script:Get-LsHash { param([string]$Path) return [Convert]::ToBase64String([IO.File]::ReadAllBytes($Path)) }
+}
+
+Describe 'Use your learned keys in your games (#633)' {
+    BeforeEach {
+        $script:Root = Join-Path $TestDrive ('r-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
+        $script:Dir = Join-Path $script:Root 'UserProfiles'
+        $script:Game = Join-Path $script:Root 'GameProfiles'
+        [void][IO.Directory]::CreateDirectory($script:Dir)
+        [void][IO.Directory]::CreateDirectory($script:Game)
+        $script:said = New-Object System.Collections.Generic.List[string]
+        Mock Write-TpmText { [void]$script:said.Add([string]$Text) }
+        Mock Write-Log {}
+        Mock Get-Process {} -ParameterFilter { $Name -eq 'TeknoParrotUi' }
+        $script:game1 = New-LsGame $script:Dir $script:Game 'GameOne'
+        Save-LsCabinet -Root $script:Root -Keys @{ Test = 'F12'; Service = 'F1'; Coin1 = '5'; P1ButtonStart = '1'; Coin2 = '6'; P2ButtonStart = '2' } -Confirmed $true
+        Mock Get-TpmRegisteredProfileFilesWithDiscoveryProgress { Get-Item -LiteralPath $script:game1 }
+    }
+
+    It 'says what each option changes and keeps, and that no game changes on Enter' {
+        # Mutation: put the old bare option list back -> the Changes and Keeps lines are missing.
+        Mock Read-TpmChoice { '1' }
+        Show-TpmLearnedGamePreview -UserProfilesDir $script:Dir -GameProfilesDir $script:Game -StateDir $script:Root
+        $text = $script:said -join "`n"
+        $text | Should -Match 'Use your learned keys in your games\?'
+        $text | Should -Match 'You see every change before anything is saved\. TeknoParrot Manager makes a backup first\.'
+        $text | Should -Match '1 = Do not change any game \(Enter\)'
+        @($script:said | Where-Object { $_ -like 'Changes:*' }).Count | Should -Be 3
+        @($script:said | Where-Object { $_ -like 'Keeps:*' }).Count | Should -Be 2
+        $text | Should -Match 'Keeps: every control that is already set, including joystick and gamepad buttons\.'
+        $text | Should -Match 'Keeps: joystick, gamepad, mouse and trackball buttons\.'
+        $text | Should -Match 'D = Details: which games can be changed, and why some are left alone\.'
+        $text | Should -Match 'No game was changed\. Your learned keys stay saved in TeknoParrot Manager\. To use them later, choose 1 in the Controls menu\.'
+    }
+
+    It 'option 4 changes no game file, and D shows the details without changing anything' {
+        $before = Get-LsHash $script:game1
+        $script:answers = New-Object System.Collections.Generic.Queue[string]
+        foreach ($a in @('D', '4')) { $script:answers.Enqueue($a) }
+        Mock Read-TpmChoice { $script:answers.Dequeue() }
+        Mock Read-HostSafe { $Default }
+        Mock Read-TpmYesNo { 'Y' }
+        Show-TpmLearnedGamePreview -UserProfilesDir $script:Dir -GameProfilesDir $script:Game -StateDir $script:Root
+        $text = $script:said -join "`n"
+        $text | Should -Match '1 game could get your keys in empty controls\. 0 games left alone\.'
+        $text | Should -Match 'Cabinet keys saved\. No game settings changed\.'
+        Get-LsHash $script:game1 | Should -BeExactly $before
+    }
+
+    It 'prints how many games would change and how many are left alone before asking' {
+        Mock Read-TpmChoice { '2' }
+        Mock Read-HostSafe { $Default }
+        Mock Read-TpmYesNo { 'N' }
+        $before = Get-LsHash $script:game1
+        Show-TpmLearnedGamePreview -UserProfilesDir $script:Dir -GameProfilesDir $script:Game -StateDir $script:Root
+        ($script:said -join "`n") | Should -Match '1 game would change\. 0 games are left alone \(D = Details\)\.'
+        Get-LsHash $script:game1 | Should -BeExactly $before
+    }
+}
