@@ -4895,6 +4895,78 @@ function Save-TpmSupportRedactedXml {
     return $count
 }
 
+# Names, sizes and dates of the files under a game folder, up to 3 levels deep and 600 entries, newest files first (#639 part 4, #637).
+# Folders that hold files are listed as [dir]. At most 200 lines; the rest are counted, never dropped without a word.
+function Get-TpmSupportFolderListText {
+    param($Files, [int]$MaximumLines = 200, [string]$Note = '')
+    $lines = New-Object System.Collections.Generic.List[string]
+    $directories = @($Files | ForEach-Object { $parts = @($_.Relative -split '[\\/]'); for ($depth = 1; $depth -lt $parts.Count; $depth++) { ($parts[0..($depth - 1)] -join '\') } } | Sort-Object -Unique)
+    foreach ($directory in $directories) { [void]$lines.Add('[dir]  ' + $directory) }
+    foreach ($file in @($Files | Sort-Object LastWriteTimeUtc -Descending)) {
+        [void]$lines.Add(('{0} UTC  {1,12}  {2}' -f $file.LastWriteTimeUtc.ToString('yyyy-MM-dd HH:mm', [System.Globalization.CultureInfo]::InvariantCulture), $file.Size, $file.Relative))
+    }
+    $text = New-Object System.Collections.Generic.List[string]
+    [void]$text.Add('Files and folders up to 3 levels deep (at most 600 entries are read), folders first, then files newest first.')
+    if ($Note) { [void]$text.Add($Note) }
+    foreach ($line in @($lines | Select-Object -First $MaximumLines)) { [void]$text.Add($line) }
+    if ($lines.Count -gt $MaximumLines) { [void]$text.Add(('({0} more not listed)' -f ($lines.Count - $MaximumLines))) }
+    return (Redact-TpmSupportText -Text ($text -join "`r`n")).Text + "`r`n"
+}
+
+# TPM's own rule row for a game, which rules file it came from, and the name TPM uses to find the game in the guide (#639 part 4).
+# TPM does not carry the guide text itself, so none is copied.
+function Get-TpmSupportGuideNote {
+    param([Parameter(Mandatory)][string]$Code, [Parameter(Mandatory)]$Game, [string]$RulesRoot = '')
+    $overlay = $script:TpmGameRulesOverlay
+    $row = $null
+    if ($null -ne $overlay -and $overlay.Games.ContainsKey($Code)) { $row = [ordered]@{ Disposition = [string]$overlay.Games[$Code].Disposition; Reason = [string]$overlay.Games[$Code].Reason } }
+    $rulesPath = if ($RulesRoot) { Join-Path $RulesRoot 'game-rules.json' } else { '' }
+    return [ordered]@{
+        SchemaVersion = 1; Code = $Code; GameNotesEntryName = $(if ($Game.Title) { $Game.Title } else { $Code })
+        RulesSource = $(if ($null -ne $overlay) { 'updated copy' } else { 'built in only; no updated rules were loaded' })
+        RulesVersion = $(if ($null -ne $overlay) { [string]$overlay.Version } else { 'not recorded' })
+        RulesFileSha256 = $(if ($null -ne $overlay -and $rulesPath -and (Test-Path -LiteralPath $rulesPath -PathType Leaf)) { (Get-FileHash -LiteralPath $rulesPath -Algorithm SHA256).Hash } else { 'not recorded' })
+        Row = $row
+    }
+}
+
+# The game's own folder (#639 part 4): a file list for every game, and copies of a few small settings files for games inside the Games folder.
+# Games outside the Games folder get the list only. Files over 64 KB, binary files, save files and plugin code are never copied.
+function Write-TpmSupportGameFolderEvidence {
+    param(
+        [Parameter(Mandatory)]$Game, [string]$GameRoot = '', [string]$ApprovedGamesRoot = '', [Parameter(Mandatory)][string]$EvidenceFolder,
+        [Parameter(Mandatory)][string]$Relative, [Parameter(Mandatory)]$Records
+    )
+    if (-not $GameRoot) { return }
+    if (-not (Test-Path -LiteralPath $GameRoot -PathType Container)) {
+        Add-TpmSupportRecord -Records $Records -Source ($Game.Source + ':game folder list') -Status NotPresent -Detail 'The game folder named in the profile was not found.'
+        return
+    }
+    if (-not (Test-TpmNoReparsePath -Path $GameRoot)) {
+        Add-TpmSupportRecord -Records $Records -Source ($Game.Source + ':game folder list') -Status IntentionallyExcluded -Detail 'The game folder is reparse-backed or inaccessible.'
+        return
+    }
+    $rootFull = [System.IO.Path]::GetFullPath($GameRoot).TrimEnd('\', '/')
+    $inside = [bool]($ApprovedGamesRoot -and (Test-PathInside -child $rootFull -parent $ApprovedGamesRoot))
+    $files = @(Get-TpmSupportBoundedFiles -Root $rootFull -MaxDepth 3 -MaximumEntries 600 | ForEach-Object {
+        [pscustomobject]@{ Relative = $_.FullName.Substring($rootFull.Length).TrimStart('\', '/'); Size = $_.Length; LastWriteTimeUtc = $_.LastWriteTimeUtc; FullName = $_.FullName }
+    })
+    $note = if ($inside) { '' } else { 'File contents were not copied because this game is outside your Games folder.' }
+    [System.IO.File]::WriteAllText((Join-Path $EvidenceFolder 'folder-list.txt'), (Get-TpmSupportFolderListText -Files $files -Note $note), (New-Object System.Text.UTF8Encoding($false)))
+    Add-TpmSupportRecord -Records $Records -Source ($Game.Source + ':game folder list') -Status Collected -Destination ($Relative + '\folder-list.txt') -Detail 'File names, sizes and dates only.'
+    if (-not $inside) { return }
+    $first = @('ID1\config.cfg', 'ID1\quake.rc')
+    $settingsFiles = @($files | Where-Object { [System.IO.Path]::GetExtension($_.Relative) -in @('.cfg', '.rc', '.ini', '.bat', '.txt', '.log', '.json') -and $_.Relative -notmatch '(?i)^BepInEx[\\/](?:core|plugins)[\\/]' })
+    $tooBig = @($settingsFiles | Where-Object { $_.Size -gt 65536 })
+    if ($tooBig.Count -gt 0) {
+        Add-TpmSupportRecord -Records $Records -Source ($Game.Source + ':settings files over 64 KB') -Status IntentionallyExcluded -Detail ('{0} settings-type file(s) were not copied because they are over 64 KB; they are named in folder-list.txt.' -f $tooBig.Count)
+    }
+    $chosen = @($settingsFiles | Where-Object { $_.Size -le 65536 } | Sort-Object @{ Expression = { if ($first -contains ($_.Relative -replace '/', '\')) { 0 } else { 1 } } }, @{ Expression = 'LastWriteTimeUtc'; Descending = $true } | Select-Object -First 12)
+    foreach ($settingsFile in $chosen) {
+        Copy-TpmSupportTextFile -Records $Records -SourcePath $settingsFile.FullName -AllowedRoot $rootFull -SourceLabel ($Game.Source + ':' + $settingsFile.Relative) -StageDirectory $EvidenceFolder -DestinationName (Get-TpmSupportDiagnosticName -Prefix 'cfg-' -Value (Get-TpmSupportSafeName $settingsFile.Relative)) -MaximumBytes 65536 -EvidenceClass Ambient -DestinationPrefix ($Relative + '\')
+    }
+}
+
 # Evidence folder for one game that needs attention (#639 parts 2, 3): its saved and TeknoParrot profile files (private values removed,
 # as .xml.txt so a person can open them), every control entry with its key, and facts about both files and the game's files.
 function Write-TpmSupportGameEvidence {
@@ -4959,6 +5031,7 @@ function Write-TpmSupportGameEvidence {
     [System.IO.File]::WriteAllText((Join-Path $folder 'controls.txt'), ((Redact-TpmSupportText -Text ($lines -join "`r`n")).Text + "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
     Add-TpmSupportRecord -Records $Records -Source ($Game.Source + ':control entries') -Status Collected -Destination ($relative + '\controls.txt') -Detail 'Every control entry and its key.'
     $pathFacts = [ordered]@{}
+    $gameRoot = ''
     foreach ($field in @('GamePath', 'GamePath2')) {
         $node = if ($docs['userprofile']) { $docs['userprofile'].SelectSingleNode('/GameProfile/' + $field) } else { $null }
         $raw = if ($node) { ([string]$node.InnerText).Trim() } else { '' }
@@ -4966,6 +5039,7 @@ function Write-TpmSupportGameEvidence {
         if ($raw) {
             try {
                 $full = [System.IO.Path]::GetFullPath($raw)
+                if ($field -eq 'GamePath') { $gameRoot = [System.IO.Path]::GetDirectoryName($full) }
                 $pathFact.Exists = (Test-Path -LiteralPath $full -PathType Leaf)
                 $pathFact.InsideGamesFolder = [bool]($ApprovedGamesRoot -and (Test-PathInside -child $full -parent $ApprovedGamesRoot))
                 if ($pathFact.Exists -and $full -like '*.exe' -and (Test-TpmNoReparsePath -Path $full)) {
@@ -4976,6 +5050,9 @@ function Write-TpmSupportGameEvidence {
         }
         $pathFacts[$field] = $pathFact
     }
+    Write-TpmSupportGameFolderEvidence -Game $Game -GameRoot $gameRoot -ApprovedGamesRoot $ApprovedGamesRoot -EvidenceFolder $folder -Relative $relative -Records $Records
+    Write-TpmSupportMetadataJson -StageDirectory $StageDirectory -Name ('games\' + $Game.FileKey + '\guide-note.json') -Object (Get-TpmSupportGuideNote -Code $Code -Game $Game -RulesRoot (Get-TpmGameRulesDataRoot))
+    Add-TpmSupportRecord -Records $Records -Source ($Game.Source + ':guide note') -Status Collected -Destination ($relative + '\guide-note.json') -Detail 'TPM''s own rule row for this game and which rules file it came from.'
     $profileIs64 = if ($docs['userprofile']) { $docs['userprofile'].SelectSingleNode('/GameProfile/Is64Bit') } else { $null }
     $evidence = [ordered]@{
         SchemaVersion = 1; Code = $Code; Files = $fileFacts; GameFiles = $pathFacts

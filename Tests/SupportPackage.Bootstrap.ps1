@@ -65,3 +65,10 @@ function Get-SupportZipText {
         try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
     } finally { $zip.Dispose() }
 }
+
+function Get-SupportAllZipText {
+    param([string]$Path)
+    $all = New-Object System.Text.StringBuilder
+    foreach ($name in (Get-SupportZipEntries $Path)) { if ($name -notmatch "/$") { [void]$all.AppendLine($name); [void]$all.AppendLine([string](Get-SupportZipText $Path $name)) } }
+    return $all.ToString()
+}
