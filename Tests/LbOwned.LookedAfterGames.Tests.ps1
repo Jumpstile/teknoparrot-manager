@@ -133,6 +133,36 @@ Describe 'Issues 420 and 422: the games TeknoParrot Manager looks after' {
         $preview.Reason | Should -BeExactly 'PREVIEW'
         Test-Path -LiteralPath (Get-TpmLaunchBoxOwnedPath -LbRoot $fx.Root -BackupRoot $fx.Backups) | Should -BeFalse
     }
+
+    It 'choosing "new and games already added" fills in year and developer only on entries TeknoParrot Manager looks after, and a damaged list stops it' {
+        # Mutation: skip the looked-after check on existing entries -> an entry the user imported with LaunchBox's own wizard gets details it did not ask for.
+        $fx = New-OwnFixture
+        $emulatorPath = Get-RelativePath $fx.Root (Join-Path $fx.Tp 'TeknoParrotUi.exe')
+        [System.IO.File]::WriteAllText((Join-Path $fx.Root 'Data\Emulators.xml'), ('<LaunchBox><Emulator><ID>11111111-1111-1111-1111-111111111111</ID><Title>TeknoParrot</Title><ApplicationPath>{0}</ApplicationPath></Emulator></LaunchBox>' -f $emulatorPath))
+        [System.IO.File]::WriteAllText($fx.Platform, '<LaunchBox><Game><ID>old-1</ID><Title>Alpha Game</Title><Platform>TeknoParrot</Platform><Emulator>11111111-1111-1111-1111-111111111111</Emulator><ApplicationPath>..\UserProfiles\Alpha.xml</ApplicationPath></Game></LaunchBox>')
+        [void][System.IO.Directory]::CreateDirectory((Join-Path $fx.Tp 'Metadata'))
+        [System.IO.File]::WriteAllText((Join-Path $fx.Tp 'Metadata\Alpha.json'), '{"game_name":"Alpha Game","platform":"SEGA Lindbergh Red","release_year":"2001"}')
+        $write = { Invoke-LaunchBoxDirectWrite -userProfilesDir $fx.Profiles -tpRoot $fx.Tp -lbRoot $fx.Root -platformNames @('TeknoParrot') -BackupRoot $fx.Backups -IncludeExisting }
+        $first = & $write
+        $first.Outcome | Should -BeExactly 'SAVED' -Because ($first.Errors -join '; ')
+        $old = ([xml][System.IO.File]::ReadAllText($fx.Platform)).SelectSingleNode('/LaunchBox/Game[ID="old-1"]')
+        $old.SelectSingleNode('ReleaseDate') | Should -BeNullOrEmpty
+        $old.SelectSingleNode('Developer') | Should -BeNullOrEmpty
+        # Once the user lets TeknoParrot Manager look after it, the empty boxes are filled in.
+        [void](Add-TpmLaunchBoxOwnedGames -LbRoot $fx.Root -BackupRoot $fx.Backups -Games @([pscustomobject]@{ Id = 'old-1'; Platform = 'TeknoParrot'; ProfileFile = 'Alpha.xml' }) -How 'Adopted')
+        $second = & $write
+        $second.Outcome | Should -BeExactly 'SAVED' -Because ($second.Errors -join '; ')
+        $old = ([xml][System.IO.File]::ReadAllText($fx.Platform)).SelectSingleNode('/LaunchBox/Game[ID="old-1"]')
+        $old.ReleaseDate | Should -BeExactly '2001-01-01'
+        $old.Developer | Should -BeExactly 'Sega'
+        # A damaged list stops the run before any change.
+        [System.IO.File]::WriteAllText((Get-TpmLaunchBoxOwnedPath -LbRoot $fx.Root -BackupRoot $fx.Backups), 'broken')
+        $hash = (Get-FileHash -LiteralPath $fx.Platform).Hash
+        $bad = & $write
+        $bad.Outcome | Should -BeExactly 'FAILED'
+        ($bad.Errors -join ' ') | Should -Match 'could not be read'
+        (Get-FileHash -LiteralPath $fx.Platform).Hash | Should -BeExactly $hash
+    }
 }
 
 Describe 'Issue 426: what the support package keeps about the LaunchBox game list and the looked-after list' {

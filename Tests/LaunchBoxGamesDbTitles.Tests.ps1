@@ -72,6 +72,8 @@ INSERT INTO GameAlternateTitles VALUES ('Silver Strike Bowling Live', 51, '', 'x
         if ($DatabaseId) { Set-XmlChildText $game 'DatabaseID' $DatabaseId }
         return $doc
     }
+    # The looked-after list as the code reads it: game ID -> profile file name. g1 is the entry New-GdbGamesDoc makes.
+    $script:GdbOwned = [pscustomobject]@{ Index = @{ 'g1' = 'X.xml' } }
 }
 
 Describe 'Issue 426: official names and IDs from the local game list' {
@@ -95,20 +97,20 @@ Describe 'Issue 426: official names and IDs from the local game list' {
 
     It 'a game already in LaunchBox that TPM added gets the clean title and the official name and ID' {
         $doc = New-GdbGamesDoc -Title 'X'
-        $change = Update-TpmLaunchBoxGameTitle -platformGamesDoc $doc -relProfilePath 'Emulators\TeknoParrot\UserProfiles\X.xml' -KnownTitles @('X') -NewTitle 'Too Spicy' -emulatorId 'emu-1' -lbRoot 'C:\LB' -GamesDbMatch ([pscustomobject]@{ Id = '11'; Name = 'Too Spicy' })
+        $change = Update-TpmLaunchBoxGameTitle -platformGamesDoc $doc -relProfilePath 'Emulators\TeknoParrot\UserProfiles\X.xml' -KnownTitles @('X') -NewTitle 'Too Spicy' -emulatorId 'emu-1' -lbRoot 'C:\LB' -GamesDbMatch ([pscustomobject]@{ Id = '11'; Name = 'Too Spicy' }) -Owned $script:GdbOwned
         $change.New | Should -Be 'Too Spicy'
         $doc.SelectSingleNode('/LaunchBox/Game/Title').InnerText | Should -Be 'Too Spicy'
         $doc.SelectSingleNode('/LaunchBox/Game/DatabaseID').InnerText | Should -Be '11'
         # No sure match: only the clean title is set, and no ID is made up.
         $plain = New-GdbGamesDoc -Title 'X'
-        (Update-TpmLaunchBoxGameTitle -platformGamesDoc $plain -relProfilePath 'Emulators\TeknoParrot\UserProfiles\X.xml' -KnownTitles @('X') -NewTitle 'Clean Name' -emulatorId 'emu-1' -lbRoot 'C:\LB').Id | Should -Be ''
+        (Update-TpmLaunchBoxGameTitle -platformGamesDoc $plain -relProfilePath 'Emulators\TeknoParrot\UserProfiles\X.xml' -KnownTitles @('X') -NewTitle 'Clean Name' -emulatorId 'emu-1' -lbRoot 'C:\LB' -Owned $script:GdbOwned).Id | Should -Be ''
         $plain.SelectSingleNode('/LaunchBox/Game/Title').InnerText | Should -Be 'Clean Name'
         $plain.SelectSingleNode('/LaunchBox/Game/DatabaseID') | Should -BeNullOrEmpty
     }
 
     It 'a title the owner changed by hand is never replaced and gets no ID' {
         $doc = New-GdbGamesDoc -Title 'My own name for it'
-        $change = Update-TpmLaunchBoxGameTitle -platformGamesDoc $doc -relProfilePath 'Emulators\TeknoParrot\UserProfiles\X.xml' -KnownTitles @('X') -NewTitle 'Too Spicy' -emulatorId 'emu-1' -lbRoot 'C:\LB' -GamesDbMatch ([pscustomobject]@{ Id = '11'; Name = 'Too Spicy' })
+        $change = Update-TpmLaunchBoxGameTitle -platformGamesDoc $doc -relProfilePath 'Emulators\TeknoParrot\UserProfiles\X.xml' -KnownTitles @('X') -NewTitle 'Too Spicy' -emulatorId 'emu-1' -lbRoot 'C:\LB' -GamesDbMatch ([pscustomobject]@{ Id = '11'; Name = 'Too Spicy' }) -Owned $script:GdbOwned
         $change | Should -BeNullOrEmpty
         $doc.SelectSingleNode('/LaunchBox/Game/Title').InnerText | Should -Be 'My own name for it'
         $doc.SelectSingleNode('/LaunchBox/Game/DatabaseID') | Should -BeNullOrEmpty
@@ -116,11 +118,27 @@ Describe 'Issue 426: official names and IDs from the local game list' {
 
     It 'a game that already has an ID, or is not TPM''s entry, is left alone' {
         $linked = New-GdbGamesDoc -Title 'X' -DatabaseId '999'
-        Update-TpmLaunchBoxGameTitle -platformGamesDoc $linked -relProfilePath 'Emulators\TeknoParrot\UserProfiles\X.xml' -KnownTitles @('X') -NewTitle 'Too Spicy' -emulatorId 'emu-1' -lbRoot 'C:\LB' -GamesDbMatch ([pscustomobject]@{ Id = '11'; Name = 'Too Spicy' }) | Should -BeNullOrEmpty
+        Update-TpmLaunchBoxGameTitle -platformGamesDoc $linked -relProfilePath 'Emulators\TeknoParrot\UserProfiles\X.xml' -KnownTitles @('X') -NewTitle 'Too Spicy' -emulatorId 'emu-1' -lbRoot 'C:\LB' -GamesDbMatch ([pscustomobject]@{ Id = '11'; Name = 'Too Spicy' }) -Owned $script:GdbOwned | Should -BeNullOrEmpty
         $linked.SelectSingleNode('/LaunchBox/Game/DatabaseID').InnerText | Should -Be '999'
         $foreign = New-GdbGamesDoc -Title 'X' -Emulator 'someone-elses-emulator'
-        Update-TpmLaunchBoxGameTitle -platformGamesDoc $foreign -relProfilePath 'Emulators\TeknoParrot\UserProfiles\X.xml' -KnownTitles @('X') -NewTitle 'Too Spicy' -emulatorId 'emu-1' -lbRoot 'C:\LB' -GamesDbMatch ([pscustomobject]@{ Id = '11'; Name = 'Too Spicy' }) | Should -BeNullOrEmpty
+        Update-TpmLaunchBoxGameTitle -platformGamesDoc $foreign -relProfilePath 'Emulators\TeknoParrot\UserProfiles\X.xml' -KnownTitles @('X') -NewTitle 'Too Spicy' -emulatorId 'emu-1' -lbRoot 'C:\LB' -GamesDbMatch ([pscustomobject]@{ Id = '11'; Name = 'Too Spicy' }) -Owned $script:GdbOwned | Should -BeNullOrEmpty
         $foreign.SelectSingleNode('/LaunchBox/Game/Title').InnerText | Should -Be 'X'
+    }
+
+    It 'an entry TeknoParrot Manager does not look after keeps its title and gets no ID, year or developer' {
+        # Mutation: drop the looked-after check -> choosing "2 new and games already added" rewrites an entry the user imported with LaunchBox's own wizard.
+        $doc = New-GdbGamesDoc -Title 'X'
+        $facts = [pscustomobject]@{ Year = 2007; Developer = 'Sega' }
+        $match = [pscustomobject]@{ Id = '11'; Name = 'Too Spicy' }
+        foreach ($notMine in @($null, [pscustomobject]@{ Index = @{} }, [pscustomobject]@{ Index = @{ 'g1' = 'Other.xml' } })) {
+            Update-TpmLaunchBoxGameTitle -platformGamesDoc $doc -relProfilePath 'Emulators\TeknoParrot\UserProfiles\X.xml' -KnownTitles @('X') -NewTitle 'Too Spicy' -emulatorId 'emu-1' -lbRoot 'C:\LB' -GamesDbMatch $match -Facts $facts -Owned $notMine | Should -BeNullOrEmpty
+        }
+        $doc.SelectSingleNode('/LaunchBox/Game/Title').InnerText | Should -Be 'X'
+        $doc.SelectSingleNode('/LaunchBox/Game/DatabaseID') | Should -BeNullOrEmpty
+        $doc.SelectSingleNode('/LaunchBox/Game/ReleaseDate') | Should -BeNullOrEmpty
+        $doc.SelectSingleNode('/LaunchBox/Game/Developer') | Should -BeNullOrEmpty
+        $change = Update-TpmLaunchBoxGameTitle -platformGamesDoc $doc -relProfilePath 'Emulators\TeknoParrot\UserProfiles\X.xml' -KnownTitles @('X') -NewTitle 'Too Spicy' -emulatorId 'emu-1' -lbRoot 'C:\LB' -GamesDbMatch $match -Facts $facts -Owned $script:GdbOwned
+        $change.Filled | Should -Be 'year 2007, developer Sega'
     }
 
     It 'a missing game list falls back to today''s behavior and says so in plain words' {

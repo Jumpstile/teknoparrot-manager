@@ -56707,17 +56707,19 @@ function Get-TpmGamesDbForLaunchBox {
     }
 }
 
-# A game TPM already added: give it the clean or official title, the Games Database ID when the match is certain, and the release
-# year and developer when those boxes are empty. Leaves it alone when it is not TPM's entry (other emulator), already has an ID,
-# or its title is not one of the titles TPM itself uses (KnownTitles, compared by letters and digits only): such a title was
-# typed by the owner. Returns the change, or $null when nothing was changed.
+# A game TPM already added and still looks after (it is on the looked-after list): give it the clean or official title, the Games Database
+# ID when the match is certain, and the release year and developer when those boxes are empty. Leaves it alone when TeknoParrot Manager
+# does not look after it (an entry the user made or imported), it is not TPM's entry (other emulator), it already has an ID, or its title
+# is not one of the titles TPM itself uses (KnownTitles, compared by letters and digits only): such a title was typed by the owner.
+# Returns the change, or $null when nothing was changed.
 function Update-TpmLaunchBoxGameTitle {
-    param([System.Xml.XmlDocument]$platformGamesDoc, [string]$relProfilePath, [string[]]$KnownTitles, [string]$NewTitle, [string]$emulatorId, [string]$lbRoot, $GamesDbMatch = $null, $Facts = $null)
+    param([System.Xml.XmlDocument]$platformGamesDoc, [string]$relProfilePath, [string[]]$KnownTitles, [string]$NewTitle, [string]$emulatorId, [string]$lbRoot, $GamesDbMatch = $null, $Facts = $null, $Owned = $null)
     $knownKeys = @(@($KnownTitles) + @($NewTitle) | ForEach-Object { ConvertTo-TpmGamesDbKey $_ } | Where-Object { $_ })
     foreach ($existing in @($platformGamesDoc.SelectNodes('/LaunchBox/Game'))) {
         $existingPath = Get-XmlChildText $existing 'ApplicationPath'
         if (-not $existingPath -or -not (Test-TpmLaunchBoxSamePath -Root $lbRoot -Left $existingPath -Right $relProfilePath)) { continue }
         if ((Get-XmlChildText $existing 'Emulator') -ne $emulatorId) { return $null }
+        if (-not (Test-TpmLaunchBoxOwnedGame -Owned $Owned -Node $existing)) { return $null }
         $currentId = (Get-XmlChildText $existing 'DatabaseID').Trim()
         if ($currentId -and $currentId -ne '0') { return $null }
         $currentTitle = Get-XmlChildText $existing 'Title'
@@ -56782,6 +56784,9 @@ function Invoke-LaunchBoxDirectWrite {
         # Every game gets a clean title. When LaunchBox's own game list is there (read only), a certain match gives the official title and the
         # Games Database ID. Any problem with the list means games keep the clean title, with a plain note.
         $gamesDb = $null
+        # Entries already in LaunchBox are changed only when TeknoParrot Manager looks after them. A list that cannot be read stops the run.
+        $owned = $null
+        if ($IncludeExisting) { $owned = Read-TpmLaunchBoxOwned -LbRoot $lbRoot -BackupRoot $BackupRoot }
         $titleChanges = New-Object System.Collections.Generic.List[object]
         $titleReview = New-Object System.Collections.Generic.List[object]
         $resolvedByFile = @{}
@@ -56859,7 +56864,7 @@ function Invoke-LaunchBoxDirectWrite {
                         $filledText = (@($(if ([int]$facts.Year -gt 0) { 'year ' + $facts.Year }), $(if ([string]$facts.Developer) { 'developer ' + $facts.Developer })) | Where-Object { $_ }) -join ', '
                         if ($dbMatch -or $title -cne $oldTitle -or $filledText) { [void]$titleChanges.Add([pscustomobject]@{ Old = $oldTitle; New = $title; Id = $(if ($dbMatch) { [string]$dbMatch.Id } else { '' }); Kind = 'New'; Choice = $byChoice; Filled = $filledText }) }
                     } elseif ($IncludeExisting) {
-                        $existingChange = Update-TpmLaunchBoxGameTitle -platformGamesDoc $docs[$rel] -relProfilePath $relProfile -KnownTitles $subject.KnownTitles -NewTitle $title -emulatorId $emulatorId -lbRoot $lbRoot -GamesDbMatch $dbMatch -Facts $facts
+                        $existingChange = Update-TpmLaunchBoxGameTitle -platformGamesDoc $docs[$rel] -relProfilePath $relProfile -KnownTitles $subject.KnownTitles -NewTitle $title -emulatorId $emulatorId -lbRoot $lbRoot -GamesDbMatch $dbMatch -Facts $facts -Owned $owned
                         if ($existingChange) {
                             $existingChange | Add-Member -NotePropertyName Choice -NotePropertyValue $byChoice -Force
                             [void]$titleChanges.Add($existingChange)
@@ -58871,7 +58876,7 @@ function Invoke-TpmLaunchBoxStep {
                 $lbTitleParams = @{ UseGamesDb = $true; DatIndex = $datIndex }
                 if ($writeRoot -and (Test-Path -LiteralPath (Get-TpmGamesDbPath -LaunchBoxRoot $writeRoot) -PathType Leaf)) {
                     $lbTitleChoice = Read-TpmChoice -Prompt '  Use official game names so LaunchBox finds info and artwork? 1 new games, 2 new and games already added, N no' -Choices @('1', '2', 'N') -Default '1'
-                    if ($lbTitleChoice -eq 'N') { $lbTitleParams = @{ DatIndex = $datIndex } } elseif ($lbTitleChoice -eq '2') { $lbTitleParams.IncludeExisting = $true }
+                    if ($lbTitleChoice -eq 'N') { $lbTitleParams = @{ DatIndex = $datIndex } } elseif ($lbTitleChoice -eq '2') { $lbTitleParams.IncludeExisting = $true; Invoke-TpmLaunchBoxAdoptStep -LbRoot $writeRoot -PlatformNames $targetPlatforms }
                 }
                 $lbPlanResult = Invoke-LaunchBoxDirectWrite -userProfilesDir $userProfilesDir -tpRoot $tpRoot -lbRoot $writeRoot -platformNames $targetPlatforms -PlanOnly @lbTitleParams
                 $lbShownBefore = $lbPreviewShownSummary
