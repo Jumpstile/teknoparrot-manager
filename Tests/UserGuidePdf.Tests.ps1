@@ -22,6 +22,20 @@ Describe 'User guide PDF shipped in the release package' {
         $stamp | Should -BeExactly $current
     }
 
+    # Only builds that ship the Tester Guide (an RC or beta label) need its PDF to be current. A stable build has none.
+    It 'has a Tester Guide PDF stamp that matches docs/TESTER-GUIDE.md (run scripts/New-UserGuidePdf.ps1 -Guide Tester after editing the guide)' {
+        Import-Module (Join-Path $script:repoRoot 'scripts/TPMReleasePackage.Core.psm1') -Force
+        if (@(Get-TPMReleasePackageFileMapV1 -SourceRoot $script:repoRoot | Where-Object ZipPath -ceq 'TeknoParrot-Manager-Tester-Guide.pdf').Count -eq 0) {
+            Set-ItResult -Skipped -Because 'no Tester Guide in a stable build'
+            return
+        }
+        $testerStamp = Join-Path $script:repoRoot 'docs/TeknoParrot-Manager-Tester-Guide.source-sha256'
+        Test-Path -LiteralPath $testerStamp -PathType Leaf | Should -BeTrue
+        $stamp = ([IO.File]::ReadAllText($testerStamp)).Trim()
+        $current = (Get-FileHash -LiteralPath (Join-Path $script:repoRoot 'docs/TESTER-GUIDE.md') -Algorithm SHA256).Hash
+        $stamp | Should -BeExactly $current
+    }
+
     It 'is listed in the release package file map as a guide' {
         Import-Module (Join-Path $script:repoRoot 'scripts/TPMReleasePackage.Core.psm1') -Force
         $item = @(Get-TPMReleasePackageFileMapV1 -SourceRoot $script:repoRoot | Where-Object ZipPath -ceq 'TeknoParrot-Manager-User-Guide.pdf')

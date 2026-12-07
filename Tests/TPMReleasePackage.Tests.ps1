@@ -313,6 +313,15 @@ Describe 'Strict user release package contents' {
         Test-Path -LiteralPath (Join-Path $script:repoRoot 'scripts/Debug-TPM-MenuLayout.ps1') -PathType Leaf | Should -BeTrue
     }
 
+    It 'ships the Tester Guide PDF only when the release label is not empty (a stable 1.0 package has none)' {
+        foreach ($case in @(@{ Label = ''; Count = 0 }, @{ Label = 'RC9.7'; Count = 1 })) {
+            $source = Join-Path $TestDrive ('label-' + [guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $source -Force | Out-Null
+            [IO.File]::WriteAllText((Join-Path $source 'TeknoParrot-Manager.ps1'), ('$ReleaseCandidateLabel = "{0}"' -f $case.Label))
+            @(Get-TPMReleasePackageFileMapV1 -SourceRoot $source | Where-Object ZipPath -ceq 'TeknoParrot-Manager-Tester-Guide.pdf').Count | Should -Be $case.Count
+        }
+    }
+
     It 'rejects unknown root and nested entries' {
         foreach ($case in @(@{ Name = 'developer-notes.md'; Replace = 'tools/' },@{ Name = 'scripts/private/'; Replace = 'scripts/resources/' },@{ Name = 'scripts/private/extra.ps1'; Replace = 'scripts/resources/' })) {
             $zip = Join-Path $TestDrive (([guid]::NewGuid().ToString('N')) + '.zip')
