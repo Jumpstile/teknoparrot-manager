@@ -379,7 +379,7 @@ If some games kept their own PostgreSQL password or settings, a yellow line says
 
 **Restore backup (menu 15)**
 
-You will see a menu called Restore from Backup with six choices (1 to 6, plus B to go back):
+You will see a menu called Restore from Backup with seven choices (1 to 7, plus B to go back):
 
 - `1) TeknoParrot UserProfiles backup`
 - `2) Postgres database backup (only relevant if you've used the Postgres setup mode)`
@@ -387,8 +387,9 @@ You will see a menu called Restore from Backup with six choices (1 to 6, plus B 
 - `4) Reset and Restore: put back one game or all games from a restore point saved when TeknoParrot Manager started`
 - `5) Rebuild one game from its ZIP: put one game folder back to exactly what its ZIP holds (your old folder is kept)`
 - `6) Undo a firmware install: remove the firmware folder that TeknoParrot Manager installed for an emulator. You pick the install, see how many files and about how many MB will be removed, and type YES`
+- `7) Undo TeknoParrot Manager's last Quake key change: put back the copy of Quake's settings file it saved first`
 
-Type 1, 2, 3, 4, 5 or 6 and press Enter. Lists of saved copies show the newest first.
+Type 1, 2, 3, 4, 5, 6 or 7 and press Enter. Lists of saved copies show the newest first.
 
 Type the number of the copy you want. Press Enter instead to cancel. The product asks you to confirm before it puts anything back.
 
@@ -2369,7 +2370,7 @@ Every cabinet is different, so TPM never guesses which controls have a light. It
 
 ### Restoring LaunchBox files
 
-1. Choose menu option 15 (**Restore backup**). You will see the `Restore from Backup` menu with six choices, 1 to 6, plus B to go back. Next: choose **3 LaunchBox library backup**.
+1. Choose menu option 15 (**Restore backup**). You will see the `Restore from Backup` menu with seven choices, 1 to 7, plus B to go back. Next: choose **3 LaunchBox library backup**.
 2. You will see: the saved copies (snapshots), newest first. Each is labeled with the LaunchBox folder it came from. The label says whether it was `taken before a write` or is a `safety snapshot taken before a restore`.
 3. At `Choose a LaunchBox backup, or press Enter (or B) to cancel`, type the number of the one you want. Enter or `B` cancels.
 4. Read what TeknoParrot Manager shows: the target folder, the folder the snapshot came from, each file and what will happen to it. It also warns that any LaunchBox edits made to those files since the snapshot will be replaced.
@@ -2946,8 +2947,8 @@ If the backup cannot be created or completed, AutoSync does not start extraction
 **Restore:**
 
 1. At the main menu prompt `Enter 1-18:`, type 15 (Restore backup) and press Enter.
-2. You will see the `Restore from Backup` screen with six choices, 1 to 6, plus B to go back. It asks `Enter 1-6, or B to go back`.
-3. Type 1, 2, 3, 4, 5 or 6, then press Enter. The choices are explained below. Pressing only Enter goes back to the main menu.
+2. You will see the `Restore from Backup` screen with seven choices, 1 to 7, plus B to go back. It asks `Enter 1-7, or B to go back`.
+3. Type 1, 2, 3, 4, 5, 6 or 7, then press Enter. The choices are explained below. Pressing only Enter goes back to the main menu.
 
 Every list of saved copies shows the newest one first.
 Press Enter at the number prompt to cancel.
@@ -3029,6 +3030,11 @@ Each game is then rebuilt on its own, the same way as choice 1, so one game that
 This removes the firmware folder (`dev_flash`) that TeknoParrot Manager installed for an emulator. It never removes a folder that TeknoParrot Manager did not make, or one that has changed since.
 You will see `Firmware installs you can undo:`. Type the number of the one you want. You see the folder, how many files and about how many MB will be removed, and `Type YES to remove it`. Any other answer cancels and nothing is changed. You can install the firmware again later.
 If TeknoParrot Manager has not installed any firmware, you see that there is nothing to undo.
+
+**Choice 7: Undo TeknoParrot Manager's last Quake key change.**
+This puts back the copy of Quake's settings file (`ID1\config.cfg`) that TeknoParrot Manager saved just before it set your Quake Arcade keys. It never touches a file TeknoParrot Manager did not change, and it does nothing while Quake Arcade or TeknoParrotUI is open.
+If Quake has saved its settings since, you see a warning and `Type YES to go on`. Any other answer cancels and nothing is changed. With YES, TeknoParrot Manager first keeps a copy of the file as it is now, then puts the old one back.
+If TeknoParrot Manager has not changed Quake's keys, you see that there is nothing to undo.
 
 **Manual restore:** if you restore files by hand, be careful.
 First save a checked copy of your current files somewhere outside the folders that will be replaced.

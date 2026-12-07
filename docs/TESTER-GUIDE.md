@@ -571,7 +571,7 @@ These tests try the new parts of RC9. Do them first if you are short on time.
 ### Test 71: Undo a firmware install (PlayStation 3 style games)
 
 1. Use this only if TeknoParrot Manager installed PlayStation 3 firmware for you in Test 64. Skip this test if it did not.
-2. Open Restore from Backup from the main menu (the same place as Test 8). You should see six choices. Choice 6 is "Undo a firmware install".
+2. Open Restore from Backup from the main menu (the same place as Test 8). You should see seven choices. Choice 6 is "Undo a firmware install".
 3. Type 6 and press Enter. You passed if the screen lists your firmware install and tells you how many files and about how many MB will be removed. Nothing is removed until you type YES.
 4. Type B to go back without removing anything. You passed if nothing changed.
 5. Only if you want to try the undo itself: do it again, type YES, then run Register only (menu 2). You passed if the screen then says the PlayStation 3 startup files are missing again and asks you once to install them. Run Test 64 again to put the firmware back.

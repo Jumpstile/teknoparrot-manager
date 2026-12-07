@@ -48403,6 +48403,93 @@ function Invoke-TpmQuakeConfigApply {
     return (& $fail ('The change could not be checked and could not be put back ({0}). Your safety copy is in: {1}' -f $rollbackError, $backupDir))
 }
 
+# One-step undo of TPM's last change to Quake's key file (Restore menu, choice 7). The undo record names the file, the safety copy and the
+# SHA-256 of the file before and after TPM's change; it is trusted only when the safety copy sits in TPM's own Quake folder. While the file
+# is still exactly what TPM wrote, the old copy goes back. If Quake has saved the file since, the player must type YES, and the file as it
+# is now is copied aside first so nothing is lost. After a verified undo the record and the safety copy are removed.
+function Undo-TpmQuakeConfigChange {
+    param([Parameter(Mandatory)][string]$StateRoot)
+    $quakeState = Join-Path $StateRoot 'Quake'
+    $receiptPath = Join-Path $quakeState 'receipt.json'
+    $stop = { param([string]$Code, [string]$Text) Write-Log ('Quake undo: {0} -- {1}' -f $Code, $Text); return (New-TpmResetRestoreResult -Outcome 'FAILED_BEFORE_MUTATION' -ReasonCode $Code -Summary $Text) }
+    $receipt = $null
+    try {
+        if ((Test-Path -LiteralPath $receiptPath -PathType Leaf) -and (Get-Item -LiteralPath $receiptPath).Length -le 262144) {
+            $receipt = [System.IO.File]::ReadAllText($receiptPath) | ConvertFrom-Json -ErrorAction Stop
+        }
+    } catch { $receipt = $null }
+    if ($null -eq $receipt -or [string]$receipt.Schema -cne 'TPM.QuakeConfigUndo.v1') {
+        return (New-TpmResetRestoreResult -Outcome 'NO_OP' -ReasonCode 'NOTHING_TO_UNDO' -Summary 'TeknoParrot Manager has not changed Quake''s keys, so there is nothing to undo.')
+    }
+    $config = [string]$receipt.ConfigPath; $backup = [string]$receipt.BackupPath
+    $beforeSha = [string]$receipt.BeforeSha; $afterSha = [string]$receipt.AfterSha
+    $trusted = $false; $backupDir = ''
+    try {
+        $backupDir = [System.IO.Path]::GetDirectoryName($backup)
+        $trusted = [bool]($config -and $backup -and $beforeSha -and $afterSha -and
+            [System.IO.Path]::IsPathRooted($config) -and [System.IO.Path]::GetFileName($config) -ieq 'config.cfg' -and
+            [System.IO.Path]::GetFileName([System.IO.Path]::GetDirectoryName($config)) -ieq 'ID1' -and
+            [System.IO.Path]::GetFileName($backup) -ieq 'config.cfg' -and [System.IO.Path]::GetFileName($backupDir) -match '^backup-\d{8}T\d{9}Z$' -and
+            (Test-PathInside -child $backup -parent $quakeState))
+    } catch { $trusted = $false }
+    if (-not $trusted) { return (& $stop 'RECORD_NOT_TRUSTED' 'TeknoParrot Manager cannot trust its record of the last Quake change, so nothing was put back.') }
+    $gameFolder = [System.IO.Path]::GetDirectoryName([System.IO.Path]::GetDirectoryName($config))
+    if ((@(Get-TpmFolderProcesses -Folder $gameFolder).Count -gt 0) -or [bool](Get-Process -Name 'TeknoParrotUi' -ErrorAction Ignore)) {
+        return (& $stop 'PROGRAM_RUNNING' 'Quake Arcade is open. Close it, then try again. Nothing was put back.')
+    }
+    if (-not (Test-Path -LiteralPath $config -PathType Leaf) -or -not (Test-Path -LiteralPath $backup -PathType Leaf) -or
+        -not (Test-TpmNoReparsePath -Path $config) -or -not (Test-TpmNoReparsePath -Path $backup)) {
+        return (& $stop 'FILE_MISSING' 'Quake''s settings file or the safety copy is missing or not safe to use, so nothing was put back.')
+    }
+    try {
+        $backupSha = (Get-FileHash -LiteralPath $backup -Algorithm SHA256 -ErrorAction Stop).Hash
+        $liveSha = (Get-FileHash -LiteralPath $config -Algorithm SHA256 -ErrorAction Stop).Hash
+    } catch { return (& $stop 'FILE_UNREADABLE' 'A file needed for the undo could not be read, so nothing was put back.') }
+    if ($backupSha -ne $beforeSha) { return (& $stop 'SAFETY_COPY_CHANGED' 'The safety copy is not what TeknoParrot Manager saved, so nothing was put back.') }
+    $aside = ''
+    if ($liveSha -ne $afterSha) {
+        $answer = Read-TpmResetRestoreAnswer -Intro 'Quake has saved its settings since TeknoParrot Manager changed them. Putting back the old copy also undoes any setting you changed in the game since then.' -Prompt 'Type YES to go on'
+        if ($answer.Trim().ToUpperInvariant() -ne 'YES') { return (New-TpmResetRestoreResult -Outcome 'NO_OP' -ReasonCode 'USER_DECLINED' -Summary 'Canceled. Nothing was changed.') }
+        $aside = Join-Path $quakeState ('before-undo-' + (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssfff', [System.Globalization.CultureInfo]::InvariantCulture) + 'Z')
+        try {
+            [void][System.IO.Directory]::CreateDirectory($aside)
+            [System.IO.File]::Copy($config, (Join-Path $aside 'config.cfg'))
+            if ((Get-FileHash -LiteralPath (Join-Path $aside 'config.cfg') -Algorithm SHA256 -ErrorAction Stop).Hash -ne $liveSha) { throw 'the copy did not match' }
+        } catch { return (& $stop 'ASIDE_COPY_FAILED' 'The settings Quake saved could not be copied aside first, so nothing was put back.') }
+    }
+    $restored = Restore-TpmLearnedGameBackup -Path $config -BackupFile $backup -BeforeSha $beforeSha -WrittenSha $liveSha
+    $nowSha = ''
+    try { $nowSha = (Get-FileHash -LiteralPath $config -Algorithm SHA256 -ErrorAction Stop).Hash } catch { $nowSha = '' }
+    if ($restored -and $nowSha -eq $beforeSha) {
+        foreach ($gone in @($receiptPath, $backupDir)) {
+            try { Remove-Item -LiteralPath $gone -Recurse -Force -ErrorAction Stop } catch { Write-Log ('Quake undo: a leftover was not removed: ' + $gone) }
+        }
+        Save-TpmQuakeAttempt -Folder $quakeState -Outcome 'Undone'
+        Write-Log 'Quake undo: the old settings file was put back and checked.'
+        $summary = 'Quake''s keys are back to how they were before TeknoParrot Manager changed them.'
+        if ($aside) { $summary += ' The settings Quake saved since then are kept in: ' + $aside }
+        return (New-TpmResetRestoreResult -Outcome 'SUCCEEDED' -ReasonCode 'RESTORED' -Summary $summary -ChangedItems @($config))
+    }
+    if ($nowSha -eq $liveSha) { return (& $stop 'RESTORE_FAILED' 'TeknoParrot Manager could not put Quake''s old settings back. Nothing was changed.') }
+    Write-Log ('Quake undo: the file is neither the old nor the saved one. The safety copy is kept in: ' + $backupDir)
+    return (New-TpmResetRestoreResult -Outcome 'ACTION_REQUIRED' -ReasonCode 'RESTORE_NOT_VERIFIED' -Summary ('Quake''s settings file did not come out as expected after the undo. The safety copy is kept in: ' + $backupDir))
+}
+
+# Restore backup > Undo TeknoParrot Manager's last Quake key change.
+function Invoke-TpmQuakeUndoMenu {
+    param([Parameter(Mandatory)][string]$StateRoot)
+    Write-TpmResetRestoreHeader -Title 'Undo the last Quake key change'
+    Write-Host ''
+    Write-TpmResetRestoreText -Text 'This puts back the copy of Quake''s settings file that TeknoParrot Manager saved before it set your keys. It never touches a file TeknoParrot Manager did not change.'
+    $result = $null
+    try { $result = Undo-TpmQuakeConfigChange -StateRoot $StateRoot }
+    catch {
+        Write-Log ('Quake undo: stopped unexpectedly -- ' + $_.Exception.Message)
+        $result = New-TpmResetRestoreResult -Outcome 'ACTION_REQUIRED' -ReasonCode 'STOPPED_UNEXPECTEDLY' -Summary 'The undo stopped unexpectedly. Open the log from the main menu (L) to see why. Check Quake''s settings before you try again.'
+    }
+    Write-TpmResetRestoreResult -Result $result
+}
+
 # Applies the layout to one profile file. With -DryRun nothing is written. ExpectedSignature is the Signature of the preview
 # the user approved; when the game's files are not the same any more nothing is written.
 # Order: read, plan, verified backup, stage and check the new XML, then replace the live file.
@@ -54088,6 +54175,7 @@ function Get-TpmPlainReasonTable {
         'RESTORE_FAILED_ROLLED_BACK' = 'The restore could not finish, so your earlier settings were put back.'
         'RESTORE_ROLLBACK_FAILED' = 'The restore could not finish and your earlier settings could not be fully put back.'
         'RESTORE_VERIFICATION_FAILED' = 'The restored settings did not match the backup. Your earlier settings were kept for recovery.'
+        'RESTORE_NOT_VERIFIED' = 'The settings file did not come out as expected after the undo. TeknoParrot Manager kept its safety copy.'
         'RESTORE_NOT_PERFORMED' = 'The restore was not done, so nothing was changed.'
         'RESTORED' = 'The settings were restored and checked.'
         'NOT_A_GAME_PROFILE' = 'That item is not a game settings file.'
@@ -66427,6 +66515,8 @@ $mode = $null
         Write-Host "     exactly what its ZIP holds (your old folder is kept)"
         Write-Host "  6) Undo a firmware install: remove the firmware folder that"
         Write-Host "     TeknoParrot Manager installed for an emulator"
+        Write-Host "  7) Undo TeknoParrot Manager's last Quake key change: put back"
+        Write-Host "     the copy of Quake's settings file it saved first"
         Write-Host "  B) Back to the main menu"
         $restoreStatus = New-TpmWorkflowStatusContext -WorkflowKey 'Restore' -Title 'Restore from backup' -Steps @(
             @{ Id = 'select'; Label = 'Select the backup to restore' }
@@ -66434,12 +66524,19 @@ $mode = $null
         [void](Start-TpmWorkflowStatus -Context $restoreStatus)
         [void](Start-TpmWorkflowStep -Context $restoreStatus -StepId 'select' -Activity 'Choosing a backup')
         [void](Set-TpmWorkflowWaiting -Context $restoreStatus -Message 'Choose which backup to restore.' -UserAction 'Enter a backup choice')
-        $restoreChoice = Read-TpmChoice -Prompt "  Enter 1-6, or B to go back" -Choices @('1', '2', '3', '4', '5', '6', 'B', '0') -Default 'B'
+        $restoreChoice = Read-TpmChoice -Prompt "  Enter 1-7, or B to go back" -Choices @('1', '2', '3', '4', '5', '6', '7', 'B', '0') -Default 'B'
         $restoreResult = $null
         [void](Clear-TpmWorkflowFooter -Context $restoreStatus)
         if ($restoreChoice -in @('B', '0')) {
             [void](Stop-TpmWorkflowStatus -Context $restoreStatus -Reason 'Back to the main menu')
             [void](Close-TpmWorkflowStatus -Context $restoreStatus)
+            continue
+        }
+        if ($restoreChoice -eq '7') {
+            [void](Stop-TpmWorkflowStatus -Context $restoreStatus -Reason 'Quake key undo opened')
+            [void](Close-TpmWorkflowStatus -Context $restoreStatus)
+            Invoke-TpmQuakeUndoMenu -StateRoot (Join-Path ([string]$script:TpmOwnedLayout.State) 'Controls')
+            [void](Read-HostSafe '  Press Enter to return to menu')
             continue
         }
         if ($restoreChoice -eq '6') {

@@ -448,7 +448,7 @@ Expected result: the source can be reached and extraction goes where you intende
 
 Symptom: you need your earlier controls or settings back after a change.
 
-Choose **15) Restore backup** from the main menu. It shows six choices:
+Choose **15) Restore backup** from the main menu. It shows seven choices:
 
 - `TeknoParrot UserProfiles backup`
 - `Postgres database backup`
@@ -456,6 +456,7 @@ Choose **15) Restore backup** from the main menu. It shows six choices:
 - `Reset and Restore: put back one game or all games from a restore point saved when TeknoParrot Manager started`
 - `Rebuild one game from its ZIP: put one game folder back to exactly what its ZIP holds (your old folder is kept)`
 - `Undo a firmware install: remove the firmware folder that TeknoParrot Manager installed for an emulator. You see how many files and about how many MB will be removed, and type YES`
+- `Undo TeknoParrot Manager's last Quake key change: put back the copy of Quake's settings file it saved first`
 
 Cause: the current settings are no longer what you want. These are separate kinds of saved copy.
 
@@ -477,9 +478,9 @@ Fix:
 
 3. At the main menu, type **15** to choose **15) Restore backup**.
 
-   You will see: the **Restore from Backup** screen with six numbered choices, plus **B** to go back.
+   You will see: the **Restore from Backup** screen with seven numbered choices, plus **B** to go back.
 
-   Next: type **1**, **2**, **3**, **4**, **5**, or **6**. Pressing only **Enter** goes back to the main menu.
+   Next: type **1**, **2**, **3**, **4**, **5**, **6**, or **7**. Pressing only **Enter** goes back to the main menu.
 
 4. Type **1** for your game settings (UserProfiles).
 
