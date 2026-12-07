@@ -5284,6 +5284,95 @@ function Write-TpmSupportGameEvidence {
     return [pscustomobject]@{ Code = $Code; Folder = $relative; Entries = $userEntries; Document = $docs['userprofile']; Evidence = $evidence }
 }
 
+# TPM's own settings with secrets removed (#639): every folder setting as a redacted path with whether it exists and what kind of drive it is on,
+# the on/off settings as they are, and the saved PostgreSQL password as yes or no only. The password itself never leaves the PC.
+function Get-TpmSupportTpmSettings {
+    $config = Get-TpmConfigDocument
+    $read = { param([string]$name) if ($config.Contains($name) -and $null -ne $config[$name]) { $config[$name] } else { 'not recorded' } }
+    $paths = New-Object System.Collections.Generic.List[object]
+    foreach ($name in @('TeknoParrotRoot', 'ZipSourceFolder', 'ZipSourceSupplementaryFolder', 'GamesInstallFolder', 'RetroBat', 'ReShadeSourceDll', 'DgVoodoo2SourceDir', 'EggmanDatZip', 'DatFilePath', 'SupplementaryDatPath', 'LaunchBoxRoot', 'LedBlinkyRoot')) {
+        $value = if ($config.Contains($name) -and $null -ne $config[$name]) { (@($config[$name]) -join '; ') } else { '' }
+        $exists = $null; $kind = $null
+        if ($value -and $value -notmatch ';') {
+            try { $exists = [bool](Test-Path -LiteralPath $value) } catch { $exists = 'could not be checked' }
+            try { $kind = Get-TpmSupportPathDriveType -Path $value } catch { $kind = 'unknown' }
+        }
+        [void]$paths.Add([ordered]@{ Setting = $name; IsSet = ($value -ne ''); Path = $value; Exists = $exists; DriveKind = $kind })
+    }
+    return [ordered]@{
+        SchemaVersion = 1; Paths = $paths.ToArray()
+        IncludeSupplementary = (& $read 'IncludeSupplementary'); CheckForUpdatesOnStartup = (& $read 'CheckForUpdatesOnStartup')
+        GameRulesUpdate = (& $read 'GameRulesUpdate'); UnattendedMode = (& $read 'UnattendedMode')
+        PostgresPasswordSaved = (-not [string]::IsNullOrWhiteSpace([string]$config['PostgresSuperPasswordEncrypted']))
+    }
+}
+
+# Compressed size of one file, measured by compressing it into memory; used to plan numbered parts without guessing.
+function Get-TpmSupportCompressedSize {
+    param([Parameter(Mandatory)][string]$Path)
+    $memory = New-Object System.IO.MemoryStream
+    try {
+        $source = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+        try {
+            $deflate = New-Object System.IO.Compression.DeflateStream($memory, [System.IO.Compression.CompressionLevel]::Optimal, $true)
+            try { $source.CopyTo($deflate) } finally { $deflate.Dispose() }
+        } finally { $source.Dispose() }
+        return ([int64]$memory.Length + 512)
+    } finally { $memory.Dispose() }
+}
+
+# Splits the finished package folder into numbered ZIP parts that each stay under the part size (#639: no game is ever dropped to save space).
+# The most useful files go in part 1. Every part holds MANIFEST.txt (with a line saying which part it is) and README.txt. Returns the temp ZIP paths in order.
+function New-TpmSupportZipParts {
+    param([Parameter(Mandatory)][string]$StageDirectory, [Parameter(Mandatory)][string]$TempFolder, [int64]$PartSizeBytes = 20971520, [Parameter(Mandatory)][string]$ManifestText)
+    $stageFull = [System.IO.Path]::GetFullPath($StageDirectory).TrimEnd('\', '/')
+    $all = @(Get-ChildItem -LiteralPath $stageFull -Recurse -File -Force | ForEach-Object { [pscustomobject]@{ File = $_; Entry = ($_.FullName.Substring($stageFull.Length).TrimStart('\', '/') -replace '\\', '/') } })
+    $readme = @($all | Where-Object { $_.Entry -eq 'README.txt' })
+    $priority = { param([string]$entry) if ($entry -match '^metadata/games/') { 2 } elseif ($entry -match '^(?:metadata/[^/]+|metadata/controls/.+|diagnostics/tpm-.+|diagnostics/windows-events\.txt|diagnostics/tpui-.+)$') { 1 } else { 3 } }
+    $files = @($all | Where-Object { $_.Entry -notin @('README.txt', 'MANIFEST.txt') } | Sort-Object @{ Expression = { & $priority $_.Entry } }, @{ Expression = { $_.File.CreationTimeUtc } }, Entry)
+    $manifestFile = Join-Path $TempFolder ('tpm-support-manifest-' + [guid]::NewGuid().ToString('N') + '.txt')
+    [System.IO.File]::WriteAllText($manifestFile, $ManifestText, (New-Object System.Text.UTF8Encoding($false)))
+    try { $fixed = (Get-TpmSupportCompressedSize -Path $manifestFile) + $(if ($readme.Count -gt 0) { Get-TpmSupportCompressedSize -Path $readme[0].File.FullName } else { 0 }) + 4096 }
+    finally { Remove-Item -LiteralPath $manifestFile -Force -ErrorAction SilentlyContinue }
+    $budget = [int64]($PartSizeBytes * 0.9)
+    $plans = New-Object System.Collections.Generic.List[object]
+    $current = New-Object System.Collections.Generic.List[object]
+    $used = $fixed
+    foreach ($item in $files) {
+        $size = try { Get-TpmSupportCompressedSize -Path $item.File.FullName } catch { [int64]$item.File.Length }
+        if ($current.Count -gt 0 -and ($used + $size) -gt $budget) { [void]$plans.Add($current); $current = New-Object System.Collections.Generic.List[object]; $used = $fixed }
+        [void]$current.Add($item)
+        $used += $size
+    }
+    if ($current.Count -gt 0 -or $plans.Count -eq 0) { [void]$plans.Add($current) }
+    $paths = New-Object System.Collections.Generic.List[string]
+    $number = 0
+    foreach ($plan in $plans) {
+        $number++
+        $partPath = Join-Path $TempFolder ('tpm-support-part{0}-{1}.zip' -f $number, [guid]::NewGuid().ToString('N'))
+        [void]$paths.Add($partPath)
+        $stream = [System.IO.File]::Open($partPath, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::ReadWrite)
+        try {
+            $archive = New-Object System.IO.Compression.ZipArchive($stream, [System.IO.Compression.ZipArchiveMode]::Create, $false)
+            try {
+                $header = ("Support package part {0} of {1}.`r`nAttach all {1} files to your GitHub issue.`r`nFiles in this part: {2} (and this MANIFEST.txt and README.txt).`r`n`r`n" -f $number, $plans.Count, $plan.Count)
+                $manifestEntry = $archive.CreateEntry('MANIFEST.txt', [System.IO.Compression.CompressionLevel]::Optimal)
+                $writer = New-Object System.IO.StreamWriter($manifestEntry.Open(), (New-Object System.Text.UTF8Encoding($false)))
+                try { $writer.Write($header + $ManifestText) } finally { $writer.Dispose() }
+                foreach ($item in @($readme) + @($plan)) {
+                    $entry = $archive.CreateEntry($item.Entry, [System.IO.Compression.CompressionLevel]::Optimal)
+                    $entryStream = $entry.Open()
+                    try {
+                        $source = [System.IO.File]::Open($item.File.FullName, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+                        try { $source.CopyTo($entryStream) } finally { $source.Dispose() }
+                    } finally { $entryStream.Dispose() }
+                }
+            } finally { $archive.Dispose() }
+        } finally { $stream.Dispose() }
+    }
+    return $paths.ToArray()
+}
+
 function New-TpmSupportPackage {
     param(
         [Parameter(Mandatory)][string]$ScriptRoot,
@@ -5295,6 +5384,7 @@ function New-TpmSupportPackage {
         [scriptblock]$EventSink = $null,
         [object]$RuntimeIdentity = $null,
         [int]$MaximumMetadataBytes = 4194304,
+        [int64]$PartSizeBytes = 20971520,
         [string]$LaunchBoxRoot = '',
         [string]$ComputerName = $env:COMPUTERNAME,
         [string]$UserName = $env:USERNAME
@@ -5337,6 +5427,7 @@ function New-TpmSupportPackage {
     $tpSignedIn = 'not recorded'
     $stage = $null
     $zipTemp = $null
+    $partTemps = New-Object System.Collections.Generic.List[string]
     $packagePath = $null
     $result = [ordered]@{
         Succeeded = $false
@@ -5354,6 +5445,8 @@ function New-TpmSupportPackage {
         ProfileInventory = $null
         RegistrationLedger = $null
         LeftoverTempPaths = @()
+        PackagePaths = @()
+        PartCount = 0
     }
     $activeProgressLabel = $null
     $activeProgressPhase = 'Checking'
@@ -5718,6 +5811,11 @@ function New-TpmSupportPackage {
         $result.RegistrationLedger = $ledgerProjection.Ledger
         if ([string]$ledgerRead.Status -notin @('Ok','Missing')) { [void]$partialReasons.Add(('Registration ledger could not be collected: {0} ({1}).' -f $ledgerRead.Status, $ledgerRead.Message)) }
         Copy-TpmSupportControlState -ScriptRoot $ScriptRoot -StageDirectory $stage -Records $records -PartialReasons $partialReasons
+        Copy-TpmSupportTextFile -Records $records -SourcePath (Join-Path $ScriptRoot 'TeknoParrot-Manager.overrides.json') -AllowedRoot $ScriptRoot -SourceLabel 'TPM:overrides' -StageDirectory (Join-Path $stage 'metadata') -DestinationName 'overrides.json' -MaximumBytes 262144 -DestinationPrefix 'metadata\' -PartialReasons $partialReasons
+        Copy-TpmSupportTextFile -Records $records -SourcePath (Join-Path $ScriptRoot 'State\IgnoredGames.json') -AllowedRoot (Join-Path $ScriptRoot 'State') -SourceLabel 'TPM:IgnoredGames' -StageDirectory (Join-Path $stage 'metadata') -DestinationName 'ignored-games.json' -MaximumBytes 262144 -DestinationPrefix 'metadata\' -PartialReasons $partialReasons
+        $settingsDoc = Invoke-TpmSupportProbe { Get-TpmSupportTpmSettings }
+        $eligibilityDoc = if (Get-Command -Name 'Get-TpmGameEligibility' -ErrorAction SilentlyContinue) { Invoke-TpmSupportProbe { Get-TpmGameEligibility } } else { [ordered]@{ Status = 'not available in this version' } }
+        $validationDoc = Invoke-TpmSupportProbe { @(Get-TpmValidationReport -ScriptPath (Join-Path $ScriptRoot 'TeknoParrot-Manager.ps1') -ScriptRoot $ScriptRoot -TeknoParrotRoot $TeknoParrotRoot)[-1] }
         $changeDoc = Invoke-TpmSupportProbe { Get-TpmSupportChangeRecords -StateDirectory (Join-Path $ScriptRoot 'State') }
         $lastApply = @{}
         if ($changeDoc -is [System.Collections.IDictionary] -and $changeDoc.Contains('Records')) {
@@ -5747,6 +5845,9 @@ function New-TpmSupportPackage {
             @{ Name = 'library-discovery.json'; Object = $libraryDoc },
             @{ Name = 'controls-evidence.json'; Object = $controlsDoc },
             @{ Name = 'change-records.json'; Object = $changeDoc },
+            @{ Name = 'tpm-settings.json'; Object = $settingsDoc },
+            @{ Name = 'game-eligibility.json'; Object = $eligibilityDoc },
+            @{ Name = 'validation-report.json'; Object = $validationDoc },
             @{ Name = 'userprofiles-health.json'; Object = $profileHealth },
             @{ Name = 'registration-ledger.json'; Object = $ledgerProjection.Ledger },
             @{ Name = 'fatal-record.json'; Object = $ledgerProjection.Fatal },
@@ -5813,10 +5914,11 @@ function New-TpmSupportPackage {
             'Contains cleaned game profile snapshots, plugin file lists, system-facts.json (facts about this PC) and, if some games live outside the Games folder, games-outside-games-folder.txt (their registration details only).'
             'userprofiles-health.json lists the XML check results for game profiles without copying the profile files.'
             'teknoparrot-runs.json shows which TeknoParrot versions were recorded in the TeknoParrot Manager logs. Older runs may have no version on record.'
-            'Snapshots retain path, registration, controls, ReShade, PostgreSQL, and LaunchBox review fields without copying UserProfile XML.'
+            'Snapshots retain path, registration, controls, ReShade, PostgreSQL, and LaunchBox review fields. Only games that need attention also get their profile files, with private values removed (see below).'
             'Plugin DLL payloads and game files are not copied into this package.'
             'Every game file starts with the full game name. The short game id stays in brackets so a file can be matched to its record.'
-            'Crash dumps, Windows error report folders and settings files are never included.'
+            'Crash dumps, Windows error report folders, save files and TeknoParrot Manager''s own settings file are never included. tpm-settings.json lists your settings with the saved password shown only as yes or no.'
+            'must-collect.json lists the games that need attention and why. Each of those games has a folder under metadata\games with its two profile files (private values removed), every control and its key, and its game folder''s file names.'
             ''
             'No ROMs, game executables, arbitrary DLLs, passwords, API keys, or unrelated personal files are included.'
             'If evidence is partial, the ZIP may still be useful to send for support.'
@@ -5838,11 +5940,36 @@ function New-TpmSupportPackage {
         $activeProgressStarted = Get-Date
         Write-TpmCompactExtractionProgress -Phase $activeProgressPhase -Label $activeProgressLabel -Current $activeProgressCurrent -Total $activeProgressTotal -StartedAt $activeProgressStarted
         [System.IO.Compression.ZipFile]::CreateFromDirectory($stage, $zipTemp, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+        if ((Get-Item -LiteralPath $zipTemp).Length -gt $PartSizeBytes) {
+            foreach ($partTemp in @(New-TpmSupportZipParts -StageDirectory $stage -TempFolder ([System.IO.Path]::GetTempPath()) -PartSizeBytes $PartSizeBytes -ManifestText $manifest)) { [void]$partTemps.Add($partTemp) }
+        }
         Write-TpmCompactExtractionProgress -Phase $activeProgressPhase -Label $activeProgressLabel -Current $activeProgressCurrent -Total $activeProgressTotal -StartedAt $activeProgressStarted -Complete
         $activeProgressLabel = $null
-        $promotion = Move-TpmSupportZipByIdentity -ZipTempPath $zipTemp -OutputRoot $OutputRoot -DestinationPath $packagePath
-        if (-not (Test-Path -LiteralPath $promotion.Path -PathType Leaf)) { throw 'The support ZIP could not be verified after identity-bound promotion.' }
-        $result.PackagePath = $promotion.Path
+        if ($partTemps.Count -gt 1) {
+            $partBase = $packagePath.Substring(0, $packagePath.Length - 4)
+            $savedParts = New-Object System.Collections.Generic.List[string]
+            try {
+                for ($partIndex = 0; $partIndex -lt $partTemps.Count; $partIndex++) {
+                    $partDestination = '{0}-part{1}.zip' -f $partBase, ($partIndex + 1)
+                    if (Test-Path -LiteralPath $partDestination) { throw 'Could not reserve a safe support package filename.' }
+                    $partPromotion = Move-TpmSupportZipByIdentity -ZipTempPath $partTemps[$partIndex] -OutputRoot $OutputRoot -DestinationPath $partDestination
+                    if (-not (Test-Path -LiteralPath $partPromotion.Path -PathType Leaf)) { throw 'A support ZIP part could not be verified after identity-bound promotion.' }
+                    [void]$savedParts.Add($partPromotion.Path)
+                }
+            } catch {
+                foreach ($savedPart in $savedParts) { Remove-Item -LiteralPath $savedPart -Force -ErrorAction SilentlyContinue }
+                throw
+            }
+            $result.PackagePath = $savedParts[0]
+            $result.PackagePaths = $savedParts.ToArray()
+            $result.PartCount = $savedParts.Count
+        } else {
+            $promotion = Move-TpmSupportZipByIdentity -ZipTempPath $zipTemp -OutputRoot $OutputRoot -DestinationPath $packagePath
+            if (-not (Test-Path -LiteralPath $promotion.Path -PathType Leaf)) { throw 'The support ZIP could not be verified after identity-bound promotion.' }
+            $result.PackagePath = $promotion.Path
+            $result.PackagePaths = @($promotion.Path)
+            $result.PartCount = 1
+        }
         Complete-TpmWorkflowStep -Context $status -Summary 'Support ZIP created and verified' -NextStep 'Send the ZIP when asking for help'
         Complete-TpmWorkflowStatus -Context $status -Summary 'Support package created'
         $result.SupportWorkflowResult = Get-TpmWorkflowStatusSnapshot -Context $status
@@ -5866,16 +5993,18 @@ function New-TpmSupportPackage {
         } catch {}
     } finally {
         $script:TpmSupportPrivateNames = $previousPrivateNames
-        if ($zipTemp -and (Test-Path -LiteralPath $zipTemp)) {
-            $ownedZip = $null
-            try {
-                $ownedZip = Open-TpmSupportOwnedHandle -Path $zipTemp -ExpectedRoot ([System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath()))
-                Remove-TpmSupportHandle -Handle $ownedZip.Handle
-            } catch {
-                $result.Succeeded = $false
-                [void]$errors.Add('Temporary support ZIP cleanup failed and needs attention.')
-            } finally {
-                if ($ownedZip) { $ownedZip.Handle.Dispose() }
+        foreach ($tempZip in @($zipTemp) + @($partTemps)) {
+            if ($tempZip -and (Test-Path -LiteralPath $tempZip)) {
+                $ownedZip = $null
+                try {
+                    $ownedZip = Open-TpmSupportOwnedHandle -Path $tempZip -ExpectedRoot ([System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath()))
+                    Remove-TpmSupportHandle -Handle $ownedZip.Handle
+                } catch {
+                    $result.Succeeded = $false
+                    [void]$errors.Add('Temporary support ZIP cleanup failed and needs attention.')
+                } finally {
+                    if ($ownedZip) { $ownedZip.Handle.Dispose() }
+                }
             }
         }
         if ($stage -and (Test-Path -LiteralPath $stage) -and -not (Remove-TpmSupportStageDirectory -Path $stage)) {
@@ -5887,7 +6016,7 @@ function New-TpmSupportPackage {
                 Close-TpmWorkflowStatus -Context $status
             } catch {}
         }
-        $result.LeftoverTempPaths = @(@($stage, $zipTemp) | Where-Object { $_ -and (Test-Path -LiteralPath $_) })
+        $result.LeftoverTempPaths = @(@($stage, $zipTemp) + @($partTemps) | Where-Object { $_ -and (Test-Path -LiteralPath $_) })
         $result.Records = @($records.ToArray())
         $result.Errors = @($errors.ToArray())
         $result.PartialReasons = @($partialReasons.ToArray())
@@ -5964,8 +6093,8 @@ function Invoke-TpmSupportPackageFollowUp {
 function Write-TpmSupportPackageIntro {
     Write-Host ''
     Write-TpmText -Text 'This makes one ZIP file that you can send to support.'
-    Write-TpmText -Text 'It has your logs and reports. It leaves out game files and hides passwords and Windows user folder paths.' -Color DarkCyan -BlankBefore
-    Write-TpmText -Text 'Other private words, like a computer name, can stay in. Look through the ZIP before you share it in public.' -Color Yellow -BlankBefore
+    Write-TpmText -Text 'It has your logs, your control settings and the games that need attention. It leaves out game files.' -Color DarkCyan -BlankBefore
+    Write-TpmText -Text 'Passwords, your Windows user name, your PC name and e-mail addresses are removed. Look through the ZIP before you share it in public.' -Color Yellow -BlankBefore
     Write-TpmText -Text 'Optional: if TeknoParrotUI is the problem, save its info file first. Press D to see how.' -Color DarkCyan -BlankBefore
     Write-Host ''
     Write-TpmText -Text '1) Create Support Package'
@@ -5978,8 +6107,8 @@ function Get-TpmSupportPackageHelpBlocks {
     $saveWhere = if ([string]::IsNullOrWhiteSpace($ReportsFolder)) { 'the Reports folder inside the TeknoParrotManager folder of your TeknoParrot folder' } else { $ReportsFolder }
     return @(
         @{ Heading = 'What goes in the ZIP'; Lines = @(
-            'Included: allowlisted current-run evidence plus labeled ambient diagnostics.',
-            'Never included: game files, credentials, or arbitrary folders.'
+            'Included: TeknoParrot Manager logs and reports, TeknoParrot logs, your control settings, and the settings and folder lists of games that need attention.',
+            'Never included: game files, save files, passwords, or your TeknoParrot Online sign-in.'
         ) },
         @{ Heading = 'Optional first step: the TeknoParrotUI info file'; Lines = @(
             'Step 1: Open TeknoParrotUI and choose Troubleshooting.',
@@ -6008,8 +6137,11 @@ function Write-TpmSupportPackageResult {
     param([Parameter(Mandatory)]$Result, [switch]$Unattended)
     $packagePath = [string]$Result.PackagePath
     $fileName = if ($packagePath) { [System.IO.Path]::GetFileName($packagePath) } else { '' }
+    $partCount = [int](Get-TpmTransactionField -Object $Result -Name 'PartCount' -Default 1)
+    $savedText = if ($partCount -gt 1) { 'Saved as {0} files, starting with {1}.' -f $partCount, $fileName } else { 'Saved as {0}.' -f $fileName }
+    $nextText = if ($partCount -gt 1) { 'Attach all {0} files to your GitHub issue.' -f $partCount } else { 'Send this ZIP to support. Tell them which game and step failed.' }
     $detailLines = New-Object System.Collections.Generic.List[string]
-    if ($packagePath) { [void]$detailLines.Add(('Saved here: {0}' -f $packagePath)) }
+    foreach ($savedPath in @(Get-TpmTransactionField -Object $Result -Name 'PackagePaths' -Default @($packagePath))) { if ($savedPath) { [void]$detailLines.Add(('Saved here: {0}' -f $savedPath)) } }
     foreach ($errorText in @($Result.Errors)) { if (-not [string]::IsNullOrWhiteSpace([string]$errorText)) { [void]$detailLines.Add(('Reason: {0}' -f $errorText)) } }
     foreach ($leftoverPath in @(Get-TpmTransactionField -Object $Result -Name 'LeftoverTempPaths' -Default @())) { if (-not [string]::IsNullOrWhiteSpace([string]$leftoverPath)) { [void]$detailLines.Add(('Leftover temporary item you can delete: {0}' -f $leftoverPath)) } }
     $blocks = @()
@@ -6019,10 +6151,10 @@ function Write-TpmSupportPackageResult {
             foreach ($partialReason in @(Get-TpmTransactionField -Object $Result -Name 'PartialReasons' -Default @())) { if (-not [string]::IsNullOrWhiteSpace([string]$partialReason)) { [void]$detailLines.Add(('Missing: {0}' -f $partialReason)) } }
             foreach ($failedRecord in @(@(Get-TpmTransactionField -Object $Result -Name 'Records' -Default @()) | Where-Object { [string]$_.Status -eq 'CollectionFailed' })) { [void]$detailLines.Add(('Could not collect: {0}' -f [string]$failedRecord.Source)); if ([string]$failedRecord.Detail) { [void]$detailLines.Add(('  Why: {0}' -f [string]$failedRecord.Detail)) } }
             $blocks = @(@{ Heading = 'Support package'; Lines = $detailLines.ToArray() })
-            Write-TpmOutcome -Title 'Support package created, but it is partial.' -Status Attention -Done @(('Saved as {0}.' -f $fileName), 'Some of the information could not be collected.') -Next 'You can still send this ZIP to support. Tell them it is marked partial, and which game and step failed. Press D to see what is missing.' -DetailBlocks $blocks -Unattended:$Unattended
+            Write-TpmOutcome -Title 'Support package created, but it is partial.' -Status Attention -Done @($savedText, 'Some of the information could not be collected.') -Next $(if ($partCount -gt 1) { $nextText + ' Tell them it is marked partial, and which game and step failed. Press D to see what is missing.' } else { 'You can still send this ZIP to support. Tell them it is marked partial, and which game and step failed. Press D to see what is missing.' }) -DetailBlocks $blocks -Unattended:$Unattended
             return
         }
-        Write-TpmOutcome -Title 'Support package created.' -Status Ok -Done @(('Saved as {0}.' -f $fileName)) -Next 'Send this ZIP to support. Tell them which game and step failed.' -DetailBlocks $blocks -Unattended:$Unattended
+        Write-TpmOutcome -Title 'Support package created.' -Status Ok -Done @($savedText) -Next $nextText -DetailBlocks $blocks -Unattended:$Unattended
         return
     }
     if ($packagePath) {
