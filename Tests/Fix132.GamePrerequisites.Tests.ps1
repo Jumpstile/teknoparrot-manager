@@ -495,6 +495,24 @@ Describe 'FIX132 the fix step copies from the player''s own archive after checki
         ($hostLines -join "`n") | Should -Not -Match 'not all copied[^\n]*copied and checked'
     }
 
+    It 'says "The files were not all copied." after a partial copy, and prints no success line at all (issue 563)' {
+        # Who gets hurt: a player who reads the recap after one startup file was copied and another was refused. "copied and checked" or "can start now" would say the game is ready while a file is missing.
+        # Mutation: print a success line for a copy that was not complete, or change the sentence (the test above only looks for the words "not all copied").
+        $fixture = New-F132Root
+        $collection = New-F132Collection
+        New-Item -ItemType Directory -Path (Join-Path $fixture.Bios 'r27v1602f.8g') -Force | Out-Null
+        $hostLines = New-Object System.Collections.ArrayList
+        Mock Write-Host { [void]$hostLines.Add([string]$Object) }
+        Mock Read-TpmChoice { 'Y' }
+        Mock Read-TpmYesNo { 'N' }
+        [void](Invoke-TpmPrerequisiteReview -Warnings @(Get-F132Warning -Fixture $fixture) -TpRoot $fixture.Root -SearchFolders @($collection.Folder) -SupplementaryDatPath $collection.Dat -Interactive)
+        [System.IO.File]::ReadAllBytes((Join-Path $fixture.Bios 'r27v1602f.7d')) | Should -Be $script:F132Bytes7d
+        $recap = $hostLines -join "`n"
+        $recap | Should -Match '(?m)^  The files were not all copied\.'
+        $recap | Should -Not -Match 'copied and checked'
+        $recap | Should -Not -Match 'can start now'
+    }
+
     It 'counts the file copied first and the file replaced after the question in one Done line' {
         $fixture = New-F132Root
         $collection = New-F132Collection
