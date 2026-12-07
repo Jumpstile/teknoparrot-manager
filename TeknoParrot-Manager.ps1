@@ -5092,7 +5092,7 @@ function Get-TpmSupportFolderCompare {
     if ($pairs.Count -gt 0 -and $GamesRoot -and (Test-Path -LiteralPath $GamesRoot -PathType Container) -and (Test-TpmNoReparsePath -Path $GamesRoot)) {
         $state = $null
         $statePath = Join-Path $GamesRoot 'TeknoParrot-Manager.syncstate.json'
-        if (Test-Path -LiteralPath $statePath -PathType Leaf) { try { $state = Get-Content -LiteralPath $statePath -Raw -ErrorAction Stop | ConvertFrom-Json } catch { $state = $null } }
+        if (Test-Path -LiteralPath $statePath -PathType Leaf) { try { $state = Get-Content -LiteralPath $statePath -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json } catch { $state = $null } }
         $candidates = New-Object System.Collections.Generic.List[string]
         foreach ($first in @(Get-ChildItem -LiteralPath $GamesRoot -Directory -Force -ErrorAction SilentlyContinue | Where-Object { ($_.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -eq 0 })) {
             [void]$candidates.Add($first.FullName)
