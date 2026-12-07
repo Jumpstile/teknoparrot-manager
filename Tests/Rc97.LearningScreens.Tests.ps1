@@ -102,3 +102,81 @@ Describe 'Use your learned keys in your games (#633)' {
         Get-LsHash $script:game1 | Should -BeExactly $before
     }
 }
+
+Describe 'A used key never traps the learning loop (#635)' {
+    BeforeEach {
+        $script:said = New-Object System.Collections.Generic.List[string]
+        Mock Write-TpmText { [void]$script:said.Add([string]$Text) }
+        Mock Write-Host {}
+        Mock Write-Log {}
+        $script:presses = New-Object System.Collections.Generic.Queue[string]
+        $script:ways = New-Object System.Collections.Generic.Queue[string]
+        Mock Read-TpmChoice { $script:ways.Dequeue() }
+        function script:Get-LsControls { param([string[]]$Ids) return @(Get-TpmCabinetControlList -Players 1 -Buttons 2 | Where-Object { $Ids -contains [string]$_.Control }) }
+    }
+
+    It 'the tester case: Escape is already on Pause, Menu is answered yes, Escape is pressed, S skips Menu and the run ends' {
+        # Mutation: put the endless re-ask back -> the press queue runs dry and the test fails instead of hanging.
+        Mock Read-TpmYesNo { 'Y' }
+        $script:presses.Enqueue('Escape')
+        $script:ways.Enqueue('S')
+        $result = Invoke-TpmLearnKeys -Controls (Get-LsControls 'Menu') -ReadKey { $script:presses.Dequeue() } -Known @{ Pause = 'Escape' }
+        Should -Invoke Read-TpmChoice -Times 1 -Exactly
+        $result.Skipped | Should -Contain 'the Menu or admin button'
+        $result.Keys.Count | Should -Be 0
+        $result.Stopped | Should -BeFalse
+        $text = $script:said -join "`n"
+        $text | Should -Match 'That key \(Escape\) is already used for the Pause button\.'
+        $text | Should -Match 'T = try another button, S = skip this one, Q = stop learning \(keys learned so far are kept\)'
+        $text | Should -Match 'Your cabinet has this button\. Press it now\.'
+    }
+
+    It 'T asks again and the next free key is learned; Q stops and keeps the keys learned before' {
+        $script:presses.Enqueue('5'); $script:presses.Enqueue('5'); $script:presses.Enqueue('1')
+        $script:ways.Enqueue('T')
+        $result = Invoke-TpmLearnKeys -Controls (Get-LsControls @('Coin1', 'P1ButtonStart')) -ReadKey { $script:presses.Dequeue() }
+        $result.Keys['Coin1'] | Should -Be '5'
+        $result.Keys['P1ButtonStart'] | Should -Be '1'
+        $script:presses.Enqueue('5'); $script:presses.Enqueue('5')
+        $script:ways.Enqueue('Q')
+        $stopped = Invoke-TpmLearnKeys -Controls (Get-LsControls @('Coin1', 'P1ButtonStart', 'P1Button1')) -ReadKey { $script:presses.Dequeue() }
+        $stopped.Stopped | Should -BeTrue
+        $stopped.Keys['Coin1'] | Should -Be '5'
+        $stopped.Keys.Contains('P1ButtonStart') | Should -BeFalse
+        $stopped.Keys.Contains('P1Button1') | Should -BeFalse
+    }
+
+    It 'nothing pressed offers T, S or Q instead of a Stop learning question, and S skips the control' {
+        Mock Read-TpmYesNo { throw 'The old Stop learning question was asked.' }
+        $script:presses.Enqueue('')
+        $script:ways.Enqueue('S')
+        $result = Invoke-TpmLearnKeys -Controls (Get-LsControls 'Coin1') -ReadKey { $script:presses.Dequeue() }
+        $result.Skipped | Should -Contain 'Player 1 Coin'
+        ($script:said -join "`n") | Should -Match 'Nothing was pressed in 30 seconds\.'
+        ($script:said -join "`n") | Should -Match 'Esc = skip this one'
+    }
+
+    It 'the card button: yes then a free key is learned; no skips it; a key another control uses is never saved as the card' {
+        $controls = Get-LsControls @('P1Button1', 'Card')
+        Mock Read-TpmYesNo { 'Y' }
+        $script:presses.Enqueue('Z'); $script:presses.Enqueue('C')
+        $yes = Invoke-TpmLearnKeys -Controls $controls -ReadKey { $script:presses.Dequeue() }
+        $yes.Keys['Card'] | Should -Be 'C'
+        ($script:said -join "`n") | Should -Match 'Some games use a card, like Pokken Tournament\.'
+        ($script:said -join "`n") | Should -Match 'Press the button you want for the card'
+        ($script:said -join "`n") | Should -Match 'It must be a button no other control uses\.'
+        Mock Read-TpmYesNo { 'N' }
+        $script:presses.Enqueue('Z')
+        $no = Invoke-TpmLearnKeys -Controls $controls -ReadKey { $script:presses.Dequeue() }
+        $no.Keys.Contains('Card') | Should -BeFalse
+        $no.Skipped | Should -Contain 'the card button'
+        Mock Read-TpmYesNo { 'Y' }
+        $script:presses.Enqueue('Z'); $script:presses.Enqueue('Z')
+        $script:ways.Enqueue('S')
+        $dup = Invoke-TpmLearnKeys -Controls $controls -ReadKey { $script:presses.Dequeue() }
+        $dup.Keys.Contains('Card') | Should -BeFalse
+        $dup.Keys['P1Button1'] | Should -Be 'Z'
+        $dup.Skipped | Should -Contain 'the card button'
+        ($script:said -join "`n") | Should -Match 'That key \(Z\) is already used for Player 1 button 1\.'
+    }
+}

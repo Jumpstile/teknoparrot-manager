@@ -403,10 +403,10 @@ Describe 'Learn my arcade buttons: standard keys and stopping partway (B16, B17)
         $cabinet = Read-TpmCabinetState -StateRoot $script:state
         Set-TpmCabinetKeys -State $cabinet -Keys $saved -Players 1 -ButtonsPerPlayer 2
         Save-TpmCabinetState -State $cabinet -StateRoot $script:state
-        # The first control is pressed, the second is skipped with Esc, the third is pressed, then nothing is pressed and the player stops.
+        # The first control is pressed, the second is skipped with Esc, the third is pressed, then nothing is pressed and the player answers Q to stop.
         foreach ($key in @('N1', 'Escape', 'N3', '')) { $script:presses.Enqueue($key) }
-        Mock Read-TpmChoice { if ($Prompt -match 'How many players') { return '1' } return '2' }
-        Mock Read-TpmYesNo { if ($Prompt -match 'Stop learning|Save this') { 'Y' } else { 'N' } }
+        Mock Read-TpmChoice { if ($Prompt -match 'How many players') { return '1' } if ($Prompt -match 'Choose T, S or Q') { return 'Q' } return '2' }
+        Mock Read-TpmYesNo { if ($Prompt -match 'Save this') { 'Y' } else { 'N' } }
         Invoke-TpmButtonLearning -StateRoot $script:state
         $after = Read-TpmCabinetState -StateRoot $script:state
         Get-TpmCabinetKey -State $after -Control ([string]$controls[0].Control) | Should -Be 'N1'

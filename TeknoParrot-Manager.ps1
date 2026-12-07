@@ -49518,7 +49518,10 @@ function Get-TpmCabinetControlList {
     [void]$list.Add([pscustomobject]@{ Control = 'Pause'; Label = 'the Pause button'; Optional = $true })
     [void]$list.Add([pscustomobject]@{ Control = 'Menu'; Label = 'the Menu or admin button'; Optional = $true })
     # The card button is the player's own choice: asked in plain words, skippable, never guessed, and a key already used by another control is refused.
-    [void]$list.Add([pscustomobject]@{ Control = 'Card'; Label = 'the button that inserts your game card'; Optional = $true; Ask = 'Do you use a button to insert a game card? (Y = yes, N = I do not use cards)' })
+    [void]$list.Add([pscustomobject]@{ Control = 'Card'; Label = 'the card button'; Optional = $true
+        Intro = 'Some games use a card, like Pokken Tournament. TeknoParrot Manager can put the card on one of your buttons.'
+        Ask = 'Do you want a card button? (Y = yes, N = I don''t use cards)'
+        PressText = 'Press the button you want for the card'; Hint = 'It must be a button no other control uses.' })
     return @($list.ToArray())
 }
 
@@ -49581,7 +49584,7 @@ function Get-TpmLearnedControlGroups {
         param($Control)
         $key = Get-TpmCabinetKey -State $Cabinet -Control ([string]$Control.Control)
         $label = ([string]$Control.Label) -replace '^Player \d ', '' -replace '^the ', ''
-        [pscustomobject]@{ Label = ($label.Substring(0, 1).ToUpperInvariant() + $label.Substring(1)); Value = $(if ($key) { 'keyboard key ' + $key } else { 'not learned' }) }
+        [pscustomobject]@{ Label = ($label.Substring(0, 1).ToUpperInvariant() + $label.Substring(1)); Value = $(if ($key) { 'keyboard key ' + $key } elseif ([string]$Control.Control -ceq 'Card') { 'not set' } else { 'not learned' }) }
     }
     $groups = New-Object System.Collections.Generic.List[object]
     for ($p = 1; $p -le 4; $p++) {
@@ -50329,10 +50332,20 @@ function Get-TpmKeysPressedOnTheirOwn {
     return @($names.ToArray())
 }
 
+# The typed way out of a learning step that cannot go on: a key another control already has, or nothing pressed. A typed answer
+# (never a key press) so it can not be mistaken for a learned key. Returns T (try again), S (skip this control) or Q (stop learning).
+function Read-TpmLearnStuckChoice {
+    param([Parameter(Mandatory)][string]$Message)
+    Write-TpmText -Text $Message -Color Yellow
+    Write-TpmText -Text 'T = try another button, S = skip this one, Q = stop learning (keys learned so far are kept)' -Indent 2
+    return (Read-TpmChoice -Prompt '  Choose T, S or Q (Enter = T)' -Choices @('T', 'S', 'Q') -Default 'T')
+}
+
 # Asks for each control in turn ("Press Player 1 Start") and records the key. -ReadKey is the key reader (a script block, so tests
-# need no keyboard); it returns a key name or an object with Key, Also and Held (see Read-TpmLearnKey). Esc skips a control, a key
-# already given to another control is refused, and nothing pressed asks whether to stop. -Known holds keys already given
-# (control id -> key name) so they count for the duplicate check.
+# need no keyboard); it returns a key name or an object with Key, Also and Held (see Read-TpmLearnKey). Esc skips a control that
+# is not optional. A key already given to another control, or nothing pressed in time, asks T, S or Q (try again, skip, stop) as a
+# typed answer, so there is always a way out. -Known holds keys already given (control id -> key name) so they count for the
+# duplicate check.
 # Two things are only reported, never decided: a press that also sent another key (Together), and a button still down after
 # 3 seconds (Held). The first key is kept either way. Together lists, per control, the other keys that came with it.
 function Invoke-TpmLearnKeys {
@@ -50343,26 +50356,41 @@ function Invoke-TpmLearnKeys {
     $together = [ordered]@{}
     $stopped = $false
     $number = 0
+    $allLabels = $null
     foreach ($control in $Controls) {
         $number++
         $optional = ($null -ne $control.PSObject.Properties['Optional'] -and [bool]$control.Optional)
-        $question = if ($null -ne $control.PSObject.Properties['Ask']) { '  ({0} of {1}) {2}' -f $number, $Controls.Count, $control.Ask } else { '  ({0} of {1}) Does your cabinet have {2}? (Y/N)' -f $number, $Controls.Count, $control.Label }
-        if ($optional -and (Read-TpmYesNo -Prompt $question -Default 'N') -ne 'Y') { [void]$skipped.Add([string]$control.Label); continue }
+        if ($optional) {
+            if ($null -ne $control.PSObject.Properties['Intro']) { Write-TpmText -Text ('({0} of {1}) {2}' -f $number, $Controls.Count, $control.Intro) -Color DarkCyan }
+            $question = if ($null -ne $control.PSObject.Properties['Intro']) { '  ' + $control.Ask } elseif ($null -ne $control.PSObject.Properties['Ask']) { '  ({0} of {1}) {2}' -f $number, $Controls.Count, $control.Ask } else { '  ({0} of {1}) Does your cabinet have {2}? (Y/N)' -f $number, $Controls.Count, $control.Label }
+            if ((Read-TpmYesNo -Prompt $question -Default 'N') -ne 'Y') { [void]$skipped.Add([string]$control.Label); continue }
+        }
+        $pressText = if ($null -ne $control.PSObject.Properties['PressText']) { [string]$control.PressText } else { 'Press ' + $control.Label }
+        $hint = if ($null -ne $control.PSObject.Properties['Hint']) { [string]$control.Hint } elseif ($optional) { 'Your cabinet has this button. Press it now.' } else { 'Esc = skip this one' }
         while ($true) {
-            Write-TpmText -Text ('({0} of {1}) Press {2}   ({3})' -f $number, $Controls.Count, $control.Label, $(if ($optional) { 'Esc counts as a key here' } else { 'Esc = skip' })) -Color Cyan
+            Write-TpmText -Text ('({0} of {1}) {2}   ({3})' -f $number, $Controls.Count, $pressText, $hint) -Color Cyan
             $press = & $ReadKey
             $key = Get-TpmPressKey -Press $press
-            if ($key -eq '') {
-                if ((Read-TpmYesNo -Prompt '  Nothing was pressed. Stop learning here? (Y/N)' -Default 'N') -eq 'Y') { $stopped = $true; break }
-                continue
-            }
             if ($key -eq 'Escape' -and -not $optional) { [void]$skipped.Add([string]$control.Label); break }
-            $owner = ''
-            foreach ($name in @($learned.Keys)) { if ($learned[$name] -eq $key) { $owner = $name } }
-            if ($null -ne $Known) { foreach ($name in @($Known.Keys)) { if ([string]$Known[$name] -eq $key -and -not $owner) { $owner = $name } } }
-            if ($owner) {
-                $ownerLabel = @($Controls | Where-Object { $_.Control -eq $owner } | ForEach-Object { $_.Label } | Select-Object -First 1)
-                Write-TpmText -Text ('That key ({0}) is already used for {1}. Press a different control, or Esc to skip.' -f $key, $(if ($ownerLabel.Count) { $ownerLabel[0] } else { $owner })) -Color Yellow
+            $stuck = ''
+            if ($key -eq '') { $stuck = 'Nothing was pressed in 30 seconds.' }
+            else {
+                $owner = ''
+                foreach ($name in @($learned.Keys)) { if ($learned[$name] -eq $key) { $owner = $name } }
+                if ($null -ne $Known) { foreach ($name in @($Known.Keys)) { if ([string]$Known[$name] -eq $key -and -not $owner) { $owner = $name } } }
+                if ($owner) {
+                    $ownerLabel = @($Controls | Where-Object { $_.Control -eq $owner } | ForEach-Object { $_.Label } | Select-Object -First 1)
+                    if ($ownerLabel.Count -eq 0) {
+                        if ($null -eq $allLabels) { $allLabels = @{}; foreach ($item in @(Get-TpmCabinetControlList -Players 4 -Buttons 8)) { $allLabels[[string]$item.Control] = [string]$item.Label } }
+                        if ($allLabels.ContainsKey($owner)) { $ownerLabel = @($allLabels[$owner]) }
+                    }
+                    $stuck = 'That key ({0}) is already used for {1}.' -f $key, $(if ($ownerLabel.Count) { $ownerLabel[0] } else { $owner })
+                }
+            }
+            if ($stuck) {
+                $way = Read-TpmLearnStuckChoice -Message $stuck
+                if ($way -eq 'S') { [void]$skipped.Add([string]$control.Label); break }
+                if ($way -eq 'Q') { $stopped = $true; break }
                 continue
             }
             $learned[[string]$control.Control] = $key

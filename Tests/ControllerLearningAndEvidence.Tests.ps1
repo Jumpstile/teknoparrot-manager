@@ -142,6 +142,7 @@ Describe 'Learning arcade buttons by pressing them' {
 
     It 'records each key, skips on Esc, and refuses a key another control already has' {
         $controls = @(Get-TpmCabinetControlList -Players 1 -Buttons 2 | Where-Object { $_.Control -in @('Coin1', 'P1ButtonStart', 'P1Button1', 'P1Button2') })
+        Mock Read-TpmChoice { 'T' }
         $presses = New-Object System.Collections.Generic.Queue[string]
         foreach ($k in @('5', '1', '1', 'Left Ctrl', 'Escape')) { $presses.Enqueue($k) }
         $result = Invoke-TpmLearnKeys -Controls $controls -ReadKey { $presses.Dequeue() }
@@ -152,11 +153,11 @@ Describe 'Learning arcade buttons by pressing them' {
         $result.Skipped | Should -Contain 'Player 1 button 2'
     }
 
-    It 'asks before stopping when nothing is pressed, and keeps what was learned so far' {
+    It 'offers T, S or Q when nothing is pressed, and Q keeps what was learned so far' {
         $controls = @(Get-TpmCabinetControlList -Players 1 -Buttons 1 | Select-Object -First 3)
         $presses = New-Object System.Collections.Generic.Queue[string]
         foreach ($k in @('5', '')) { $presses.Enqueue($k) }
-        Mock Read-TpmYesNo { 'Y' }
+        Mock Read-TpmChoice { 'Q' }
         $result = Invoke-TpmLearnKeys -Controls $controls -ReadKey { $presses.Dequeue() }
         $result.Stopped | Should -BeTrue
         @($result.Keys.Keys) | Should -Be @('Coin1')
