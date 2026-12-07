@@ -35033,6 +35033,16 @@ function Get-TpmEggmanGameDataFallback {
     return $games
 }
 
+# The games the guide says run on their own, outside TeknoParrot (loader "Standalone"). Read only from the Game Notes copy TPM already saved,
+# so nothing is downloaded; with no saved copy it returns nothing and the registration screens keep their usual wording.
+function Get-TpmGuideStandaloneGames {
+    $cachePath = Get-TpmEggmanGameDataCachePath
+    if ([string]::IsNullOrWhiteSpace($cachePath) -or -not (Test-Path -LiteralPath $cachePath -PathType Leaf)) { return @() }
+    try { $games = @(@([System.IO.File]::ReadAllText($cachePath) | ConvertFrom-Json) | ForEach-Object { $_ }) }
+    catch { return @() }
+    return @($games | Where-Object { $null -ne $_.PSObject.Properties['tp_loader'] -and [string]$_.tp_loader -ceq 'Standalone' })
+}
+
 # Fetches the latest STABLE x64 BepInEx release info, fetch-with-retry
 # shape identical to Get-EggmanDatRelease/Get-FFBPluginGameMap.
 # Returns [pscustomobject]@{ Version; DownloadUrl; FileName } or $null.
@@ -41158,7 +41168,8 @@ function Register-GamesLegacy {
                                             Write-Log "Register (dat) FAILED $datCode -- $_"
                                         }
                                     } else {
-                                        Write-Log ("DatIndex: TeknoParrot has no game profile named '{0}' -- folder {1} is not in TeknoParrot (update TeknoParrot, then run this again)" -f $datCode, $folderKey)
+                                        if (@(Get-TpmGuideStandaloneGames | Where-Object { [string]$_.profile_name -ieq [string]$datCode }).Count -gt 0) { Write-Log ("DatIndex: '{0}' runs on its own outside TeknoParrot, so TPM does not register it -- folder {1}" -f $datCode, $folderKey) }
+                                        else { Write-Log ("DatIndex: TeknoParrot has no game profile named '{0}' -- folder {1} is not in TeknoParrot (update TeknoParrot, then run this again)" -f $datCode, $folderKey) }
                                         # No profile to register: the claim is released like the other branches that write nothing, so a later folder is not reported as a duplicate of it.
                                         # The folder stays unresolved, so the list pass below reports it as "not in TeknoParrot", not as a game to add by hand.
                                         [void]$seenCodes.Remove($datCode); [void]$codeClaimedBy.Remove($datCode)
@@ -41541,7 +41552,8 @@ function Register-GamesLegacy {
 
             $templatePath = Join-Path $gameProfilesDir ($bestCode + ".xml")
             if (-not (Test-Path -LiteralPath $templatePath)) {
-                Write-Log ("DatIndex (pass3): TeknoParrot has no game profile named '{0}' -- folder {1} is not in TeknoParrot (update TeknoParrot, then run this again)" -f $bestCode, $folderKey)
+                if (@(Get-TpmGuideStandaloneGames | Where-Object { [string]$_.profile_name -ieq [string]$bestCode }).Count -gt 0) { Write-Log ("DatIndex (pass3): '{0}' runs on its own outside TeknoParrot, so TPM does not register it -- folder {1}" -f $bestCode, $folderKey) }
+                else { Write-Log ("DatIndex (pass3): TeknoParrot has no game profile named '{0}' -- folder {1} is not in TeknoParrot (update TeknoParrot, then run this again)" -f $bestCode, $folderKey) }
                 # Not a failure of TPM: the folder is listed as "not in TeknoParrot", like pass 2 does.
                 [void]$matchedFolders.Remove($folderKey); [void]$seenCodes.Remove($bestCode); [void]$codeClaimedBy.Remove($bestCode)
                 continue
@@ -70094,7 +70106,14 @@ if ($hasAnyAction) {
     }
 
     # -- 5. Game folders not recognized by TeknoParrot ------------------------
-    if ($result.Unmatched.Count -gt 0) {
+    $standaloneGames = @(Get-TpmGuideStandaloneGames)
+    $standaloneFolders = @($result.Unmatched | Where-Object { $unmatchedName = [string]$_; @($standaloneGames | Where-Object { [string]$_.archive_name -ieq $unmatchedName }).Count -gt 0 })
+    $otherUnmatched = @($result.Unmatched | Where-Object { $standaloneFolders -cnotcontains $_ })
+    if ($standaloneFolders.Count -gt 0) {
+        Write-TpmText -Text 'These games run on their own, outside TeknoParrot, so TeknoParrot Manager does not register them. Start each one from its own folder:' -Color Yellow -BlankBefore
+        Write-TpmText -Text ($standaloneFolders -join ', ') -Color DarkGray -BlankAfter
+    }
+    if ($otherUnmatched.Count -gt 0) {
         Write-Host ""
         Write-Host "  GAME FOLDERS NOT MATCHED TO A TEKNOPARROT PROFILE" -ForegroundColor Yellow
         Write-Host "  ----------------------------------------------------------" -ForegroundColor DarkGray
@@ -70108,7 +70127,7 @@ if ($hasAnyAction) {
         Write-Host "  sure TeknoParrot supports a game, add it in TeknoParrotUI yourself." -ForegroundColor DarkCyan
         Write-Host ""
         $lineLen = 70; $line = "  "; $firstU = $true
-        foreach ($folder in $result.Unmatched) {
+        foreach ($folder in $otherUnmatched) {
             $add = if ($firstU) { $folder } else { ", $folder" }
             if (($line + $add).Length -gt $lineLen) {
                 Write-Host $line -ForegroundColor DarkGray

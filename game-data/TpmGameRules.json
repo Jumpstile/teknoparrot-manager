@@ -80,7 +80,7 @@
                   {
                       "Profile":  "Batman",
                       "Disposition":  "guided",
-                      "Reason":  "Needs a change in a game file. Game Notes shows the exact line. TPM does not edit it."
+                      "Reason":  "Runs as is. To change the screen size, edit the game\u0027s settings file; Game Notes shows the exact line."
                   },
                   {
                       "Profile":  "BattleFantasia",
@@ -175,7 +175,7 @@
                   {
                       "Profile":  "ChaosBreakerNesica",
                       "Disposition":  "guided",
-                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                      "Reason":  "TeknoParrot\u0027s own profile already sets this. Game Notes shows the rest of the guide."
                   },
                   {
                       "Profile":  "ChaosCodeNSOC103",
@@ -400,12 +400,17 @@
                   {
                       "Profile":  "EADP",
                       "Disposition":  "guided",
-                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                      "Reason":  "TeknoParrot\u0027s own profile already sets this. Game Notes shows the rest of the guide."
                   },
                   {
                       "Profile":  "eca",
                       "Disposition":  "register-only",
                       "Reason":  "Nothing beyond registration is listed in the guide."
+                  },
+                  {
+                      "Profile":  "EFMM",
+                      "Disposition":  "not-supported",
+                      "Reason":  "This game runs on its own, outside TeknoParrot. Start it from its own folder; Game Notes shows how."
                   },
                   {
                       "Profile":  "ElevatorAction",
@@ -415,7 +420,7 @@
                   {
                       "Profile":  "ElevatorActionInvasion",
                       "Disposition":  "guided",
-                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                      "Reason":  "TeknoParrot\u0027s own profile already sets this. Game Notes shows the rest of the guide."
                   },
                   {
                       "Profile":  "EnEinsPerfektewelt",
@@ -525,7 +530,7 @@
                   {
                       "Profile":  "Gashaaaan",
                       "Disposition":  "guided",
-                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                      "Reason":  "TeknoParrot\u0027s own profile already sets this. Game Notes shows the rest of the guide."
                   },
                   {
                       "Profile":  "GekitouProYakyuu",
@@ -600,7 +605,7 @@
                   {
                       "Profile":  "GRID",
                       "Disposition":  "guided",
-                      "Reason":  "Needs a change in a game file. Game Notes shows the exact line. TPM does not edit it."
+                      "Reason":  "Runs as is. To change the screen size, edit the game\u0027s settings file; Game Notes shows the exact line. LAN play also needs a cabinet number set in the same file."
                   },
                   {
                       "Profile":  "GrooveCoaster2",
@@ -610,7 +615,7 @@
                   {
                       "Profile":  "GSEVO",
                       "Disposition":  "guided",
-                      "Reason":  "Pick the right version or setup. Game Notes shows which one."
+                      "Reason":  "The guide says not to use this old version. Use Ghost Squad Evolution (Elfloader2) instead; TPM can apply its shader fix."
                   },
                   {
                       "Profile":  "GtiClub3",
@@ -760,7 +765,7 @@
                   {
                       "Profile":  "ID5Elf2",
                       "Disposition":  "guided",
-                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                      "Reason":  "TeknoParrot\u0027s own profile already sets this. Game Notes shows the rest of the guide."
                   },
                   {
                       "Profile":  "ID6",
@@ -815,12 +820,12 @@
                   {
                       "Profile":  "JusticeLeague",
                       "Disposition":  "guided",
-                      "Reason":  "Needs a change in a game file. Game Notes shows the exact line. TPM does not edit it."
+                      "Reason":  "Runs as is. To change the screen size, edit the game\u0027s settings file; Game Notes shows the exact line."
                   },
                   {
                       "Profile":  "KanColle740",
                       "Disposition":  "guided",
-                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                      "Reason":  "TeknoParrot\u0027s own profile already sets this. Game Notes shows the rest of the guide."
                   },
                   {
                       "Profile":  "Kasiori",
@@ -1090,7 +1095,7 @@
                   {
                       "Profile":  "OG",
                       "Disposition":  "guided",
-                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                      "Reason":  "TeknoParrot\u0027s own profile already sets this. Game Notes shows the rest of the guide."
                   },
                   {
                       "Profile":  "OmatsuriYasanGansoTakoyaki",
@@ -1235,7 +1240,7 @@
                   {
                       "Profile":  "RaidenIV",
                       "Disposition":  "guided",
-                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                      "Reason":  "TeknoParrot\u0027s own profile already sets this. Game Notes shows the rest of the guide."
                   },
                   {
                       "Profile":  "RaidenIVNesica",
@@ -1340,7 +1345,7 @@
                   {
                       "Profile":  "SDR",
                       "Disposition":  "guided",
-                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                      "Reason":  "TeknoParrot\u0027s own profile already sets this. Game Notes shows the rest of the guide."
                   },
                   {
                       "Profile":  "SeaWolf",
@@ -1430,7 +1435,7 @@
                   {
                       "Profile":  "Skylanders",
                       "Disposition":  "guided",
-                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                      "Reason":  "TeknoParrot\u0027s own profile already sets this. Game Notes shows the rest of the guide."
                   },
                   {
                       "Profile":  "skytargt",
@@ -1545,12 +1550,12 @@
                   {
                       "Profile":  "SSASR",
                       "Disposition":  "guided",
-                      "Reason":  "Needs a change in a game file. Game Notes shows the exact line. TPM does not edit it."
+                      "Reason":  "Runs as is. To change the screen size, edit the game\u0027s settings file; Game Notes shows the exact line."
                   },
                   {
                       "Profile":  "StarTrekVoyager",
                       "Disposition":  "guided",
-                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                      "Reason":  "TeknoParrot\u0027s own profile already sets this. Game Notes shows the rest of the guide."
                   },
                   {
                       "Profile":  "StarTrekVoyagerElf2",
@@ -1655,12 +1660,12 @@
                   {
                       "Profile":  "TankTankTank",
                       "Disposition":  "guided",
-                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                      "Reason":  "TeknoParrot\u0027s own profile already sets this. Game Notes shows the rest of the guide."
                   },
                   {
                       "Profile":  "TargetBravo",
                       "Disposition":  "guided",
-                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                      "Reason":  "TeknoParrot\u0027s own profile already sets this. Game Notes shows the rest of the guide."
                   },
                   {
                       "Profile":  "TargetTerrorGold",
@@ -2000,32 +2005,32 @@
                   {
                       "Profile":  "WMMT5",
                       "Disposition":  "guided",
-                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                      "Reason":  "TeknoParrot\u0027s own profile already sets this. Game Notes shows the rest of the guide."
                   },
                   {
                       "Profile":  "WMMT5DX",
                       "Disposition":  "guided",
-                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                      "Reason":  "TeknoParrot\u0027s own profile already sets this. Game Notes shows the rest of the guide."
                   },
                   {
                       "Profile":  "WMMT5DXPlus",
                       "Disposition":  "guided",
-                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                      "Reason":  "TeknoParrot\u0027s own profile already sets this. Game Notes shows the rest of the guide."
                   },
                   {
                       "Profile":  "WMMT6",
                       "Disposition":  "guided",
-                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                      "Reason":  "TeknoParrot\u0027s own profile already sets this. Game Notes shows the rest of the guide."
                   },
                   {
                       "Profile":  "WMMT6R",
                       "Disposition":  "guided",
-                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                      "Reason":  "TeknoParrot\u0027s own profile already sets this. Game Notes shows the rest of the guide."
                   },
                   {
                       "Profile":  "WMMT6RR",
                       "Disposition":  "guided",
-                      "Reason":  "TPM\u0027s shipped profile already sets this. Game Notes shows the rest of the guide."
+                      "Reason":  "TeknoParrot\u0027s own profile already sets this. Game Notes shows the rest of the guide."
                   },
                   {
                       "Profile":  "WorldsLargestPacman",

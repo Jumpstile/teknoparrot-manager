@@ -125,7 +125,7 @@ BeforeAll {
     }
 
     $b5bWanted = @(
-        'Register-GamesLegacy',
+        'Register-GamesLegacy', 'Get-TpmGuideStandaloneGames', 'Get-TpmEggmanGameDataCachePath',
         'Backfill-SecondaryExecutablePath',
         'Confirm-TpmRegistrationSafetyBackup',
         'Set-SecondaryExecutablePath', 'Get-TpmMissingGameSetFiles', 'Get-TpmGameFileSet', 'Get-ExeAlternatives',
@@ -225,6 +225,26 @@ BeforeAll {
         return $result[0]
     }
 
+    # A folder named like its profile code, with no profile file for that code in the TeknoParrot GameProfiles folder (the EFMM case).
+    function Invoke-B5bPass3NoProfile {
+        param([Parameter(Mandatory)][string]$Code)
+        $root = Join-Path $TestDrive ('b5b-noprofile-' + [guid]::NewGuid().ToString('N'))
+        $games = Join-Path $root 'Games'; $userProfiles = Join-Path $root 'UserProfiles'; $gameProfiles = Join-Path $root 'GameProfiles'; $tpRoot = Join-Path $root 'TeknoParrot'
+        New-Item -ItemType Directory -Path $games, $userProfiles, $gameProfiles, $tpRoot -Force | Out-Null
+        [void](New-B5bFile -Path (Join-Path $games ($Code + '\game.exe')))
+        $profileSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        [void]$profileSet.Add($Code)
+        $state = @{ Backup = $null; Done = $false; Error = $null }
+        $result = @(Register-GamesLegacy -userProfilesDir $userProfiles -installFolder $games -profileIndex @{} -gameProfilesDir $gameProfiles -datIndex @{} -profileSet $profileSet -DryRun $false -tpRootDir $tpRoot -subFolderMap @{} -BackupState $state)
+        return $result[0]
+    }
+    function New-B5bGuideCache {
+        param([Parameter(Mandatory)][string]$Json)
+        $path = Join-Path $TestDrive ('guide-' + [guid]::NewGuid().ToString('N') + '.json')
+        [IO.File]::WriteAllText($path, $Json)
+        return $path
+    }
+
 }
 
     BeforeEach {
@@ -257,6 +277,36 @@ BeforeAll {
         @($result.Unmatched) | Should -Contain $folder
         Should -Invoke Save-XmlMaybe -Times 0 -Exactly
     }
+
+    It 'reads only the Standalone games from the saved guide copy, and nothing when the copy is missing or unreadable' {
+        $cache = New-B5bGuideCache '[{"profile_name":"EFMM","archive_name":"Escape from Monster Manor (Standalone)(0.82)","tp_loader":"Standalone"},{"profile_name":"Other","archive_name":"Other","tp_loader":"TeknoParrot"},{"profile_name":"NoLoader","archive_name":"x"}]'
+        Mock Get-TpmEggmanGameDataCachePath { $cache }
+        $found = @(Get-TpmGuideStandaloneGames)
+        $found.Count | Should -Be 1
+        $found[0].profile_name | Should -BeExactly 'EFMM'
+        Mock Get-TpmEggmanGameDataCachePath { Join-Path $TestDrive 'no-such-guide.json' }
+        @(Get-TpmGuideStandaloneGames).Count | Should -Be 0
+        $bad = New-B5bGuideCache 'not json {'
+        Mock Get-TpmEggmanGameDataCachePath { $bad }
+        @(Get-TpmGuideStandaloneGames).Count | Should -Be 0
+    }
+
+    It 'says a Standalone game runs on its own outside TeknoParrot, and never tells its owner to update TeknoParrot' {
+        $cache = New-B5bGuideCache '[{"profile_name":"EFMM","archive_name":"EFMM","tp_loader":"Standalone"}]'
+        Mock Get-TpmEggmanGameDataCachePath { $cache }
+        $result = Invoke-B5bPass3NoProfile -Code 'EFMM'
+        @($result.Registered).Count | Should -Be 0
+        @($result.Unmatched) | Should -Contain 'EFMM'
+        @($script:b5bLog | Where-Object { $_ -like "*'EFMM' runs on its own outside TeknoParrot*" }).Count | Should -Be 1
+        @($script:b5bLog | Where-Object { $_ -like '*update TeknoParrot*' }).Count | Should -Be 0
+    }
+
+    It 'keeps today''s wording when the saved guide copy is missing' {
+        Mock Get-TpmEggmanGameDataCachePath { Join-Path $TestDrive 'no-such-guide.json' }
+        $result = Invoke-B5bPass3NoProfile -Code 'EFMM'
+        @($result.Registered).Count | Should -Be 0
+        @($script:b5bLog | Where-Object { $_ -like "*TeknoParrot has no game profile named 'EFMM'*update TeknoParrot*" }).Count | Should -Be 1
+    }
 }
 
 Describe 'Exlesia rules text' {
@@ -274,5 +324,60 @@ Describe 'Exlesia rules text' {
         $row[0].Reason | Should -Match 'title-movie fix'
         @($script:b5bRules.Games | Where-Object Profile -ceq 'ShiningForceCrossExlesia').Count | Should -Be 0
         [int]$script:b5bRules.Version | Should -BeGreaterOrEqual 3
+    }
+}
+
+Describe 'Per-game messages (#351)' {
+    BeforeAll {
+        $script:b5bDecisions = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\scripts\TpmGameSupportDecisions.json') -Raw | ConvertFrom-Json
+        $script:b5bRules = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\game-data\TpmGameRules.json') -Raw | ConvertFrom-Json
+        $script:b5bChecks = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\scripts\TpmThirdPartyChecks.json') -Raw | ConvertFrom-Json
+    }
+
+    It 'no longer says TPM ships a game profile, in either file (TPM ships none)' {
+        @($script:b5bDecisions.Profiles | Where-Object { [string]$_.Reason -like "*shipped profile*" }).Count | Should -Be 0
+        @($script:b5bRules.Games | Where-Object { [string]$_.Reason -like "*shipped profile*" }).Count | Should -Be 0
+        @($script:b5bRules.Games | Where-Object { [string]$_.Reason -like "TeknoParrot's own profile already sets this*" }).Count | Should -Be 19
+    }
+
+    It 'shows the signed rules the same disposition and reason as the decisions for every game the rules carry' {
+        $dataDispositions = @('guided', 'needs-own-archive', 'not-supported', 'register-only')
+        $rows = @($script:b5bDecisions.Profiles | Where-Object { $_.Disposition -cin $dataDispositions })
+        $rows.Count | Should -Be @($script:b5bRules.Games).Count
+        foreach ($row in $rows) {
+            $rule = @($script:b5bRules.Games | Where-Object { $_.Profile -ceq $row.Profile })
+            $rule.Count | Should -Be 1 -Because $row.Profile
+            $rule[0].Disposition | Should -BeExactly $row.Disposition -Because $row.Profile
+            $rule[0].Reason | Should -BeExactly $row.Reason -Because $row.Profile
+        }
+    }
+
+    It 'tells the owner of the old Ghost Squad Evolution to use the Elfloader2 version, and the Elfloader2 owner what to do without sound' {
+        $gsevo = @($script:b5bRules.Games | Where-Object Profile -ceq 'GSEVO')
+        $gsevo.Count | Should -Be 1
+        $gsevo[0].Reason | Should -Match 'Elfloader2'
+        $sound = @($script:b5bChecks.Entries | Where-Object Profile -ceq 'GSEVOELF2')
+        $sound.Count | Should -Be 1
+        $sound[0].CanCheck | Should -BeFalse
+        $sound[0].Message | Should -Match 'OpenAL 1\.1'
+        $sound[0].Message | Should -Match 'never installs'
+    }
+
+    It 'says the screen-size games run as is, and GRID adds the LAN cabinet number' {
+        foreach ($profile in @('Batman', 'GRID', 'JusticeLeague', 'SSASR')) {
+            $rule = @($script:b5bRules.Games | Where-Object Profile -ceq $profile)
+            $rule.Count | Should -Be 1 -Because $profile
+            $rule[0].Reason | Should -Match '^Runs as is\. To change the screen size' -Because $profile
+        }
+        (@($script:b5bRules.Games | Where-Object Profile -ceq 'GRID')[0]).Reason | Should -Match 'cabinet number'
+    }
+
+    It 'gives EFMM a plain row that says it runs on its own outside TeknoParrot' {
+        $row = @($script:b5bDecisions.Profiles | Where-Object Profile -ceq 'EFMM')
+        $row.Count | Should -Be 1
+        $row[0].Loader | Should -BeExactly 'Standalone'
+        $row[0].Disposition | Should -BeExactly 'not-supported'
+        $row[0].Reason | Should -Match 'runs on its own, outside TeknoParrot'
+        @($script:b5bRules.Games | Where-Object Profile -ceq 'EFMM').Count | Should -Be 1
     }
 }

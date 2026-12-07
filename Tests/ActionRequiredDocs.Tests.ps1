@@ -17,6 +17,7 @@ BeforeAll {
     function Write-TpmText { param($Text, $Color, [switch]$BreakLongWords, [switch]$BlankBefore, [switch]$BlankAfter) }
     function Write-Log {}
     function Get-TpmGameTitle { param($Code) $Code }
+    function Get-TpmGuideStandaloneGames { @() }
     $script:docs = @(
         @{ Name = 'README.md'; Text = [IO.File]::ReadAllText((Join-Path $root 'README.md')) }
         @{ Name = 'docs/USER-GUIDE.md'; Text = [IO.File]::ReadAllText((Join-Path $root 'docs/USER-GUIDE.md')) }
