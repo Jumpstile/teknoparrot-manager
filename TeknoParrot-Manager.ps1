@@ -46073,14 +46073,20 @@ function Get-TpmGameFileSet {
 }
 
 # The ZIPs of a set that are not beside the game file (an empty list when all are there, or when the name is not a set). When the file
-# given is not the set's own game ZIP (for example its parent ZIP), the game ZIP is what is missing.
+# given is not the set's own game ZIP (for example its parent ZIP), the game ZIP is what is missing. Only Library Health passes
+# -AcceptSavedPartnerInGameFolder: a saved partner ZIP in a [TP] game folder with no game ZIP beside it is a merged set that holds the
+# game (the same rule as the DAT registration and Game Path Repair), so nothing is missing. Registration never passes it.
 function Get-TpmMissingGameSetFiles {
-    param([string]$GamePath, [string]$ExecutableName)
+    param([string]$GamePath, [string]$ExecutableName, [switch]$AcceptSavedPartnerInGameFolder)
     $set = Get-TpmGameFileSet -ExecutableName $ExecutableName
     if (-not $set.IsSet -or [string]::IsNullOrWhiteSpace($GamePath)) { return @() }
     try { $folder = [System.IO.Path]::GetDirectoryName($GamePath.Trim()); $leaf = [System.IO.Path]::GetFileName($GamePath.Trim()) } catch { return @() }
     if ([string]::IsNullOrEmpty($folder)) { return @() }
-    if (@($set.Choices | Where-Object { $_ -ieq $leaf }).Count -eq 0) { return @($set.Choices) }
+    if (@($set.Choices | Where-Object { $_ -ieq $leaf }).Count -eq 0) {
+        if ($AcceptSavedPartnerInGameFolder -and @($set.Partners | Where-Object { $_ -ieq $leaf }).Count -gt 0 -and (Get-TpmGameFolderName -GamePath $GamePath.Trim()) -and
+            -not (Test-Path -LiteralPath ([System.IO.Path]::Combine($folder, $set.Choices[0])) -PathType Leaf -ErrorAction SilentlyContinue)) { return @() }
+        return @($set.Choices)
+    }
     return @($set.Partners | Where-Object { -not (Test-Path -LiteralPath ([System.IO.Path]::Combine($folder, $_)) -PathType Leaf -ErrorAction SilentlyContinue) })
 }
 
@@ -46838,7 +46844,7 @@ function Get-TpmGameSupportSummary {
             $gamePathNode = $doc.GameProfile.SelectSingleNode('GamePath')
             $exeNameNode = $doc.GameProfile.SelectSingleNode('ExecutableName')
             $gamePathText = $(if ($null -ne $gamePathNode) { $gamePathNode.InnerText.Trim() } else { '' })
-            $setMissing = (@(Get-TpmMissingGameSetFiles -GamePath $gamePathText -ExecutableName $(if ($null -ne $exeNameNode) { $exeNameNode.InnerText.Trim() } else { '' })).Count -gt 0)
+            $setMissing = (@(Get-TpmMissingGameSetFiles -GamePath $gamePathText -ExecutableName $(if ($null -ne $exeNameNode) { $exeNameNode.InnerText.Trim() } else { '' }) -AcceptSavedPartnerInGameFolder).Count -gt 0)
             # A ZIP the guide says must stay beside the game ZIP (a BIOS ZIP such as qsound.zip or neogeo.zip).
             if (-not $setMissing -and $partnerZips.ContainsKey($code) -and $gamePathText) {
                 try { $gameFolder = [System.IO.Path]::GetDirectoryName($gamePathText) } catch { $gameFolder = '' }
