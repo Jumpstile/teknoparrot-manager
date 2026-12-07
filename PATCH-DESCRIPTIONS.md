@@ -1,6 +1,6 @@
 # What every patch recipe does, in plain words
 
-Last updated: 2026-11-29. This file covers all 141 recipes in `scripts/TpmRequiredPatchRecipes.json` (70 game profiles).
+Last updated: 2026-12-07. This file covers all 142 recipes in `scripts/TpmRequiredPatchRecipes.json` (70 game profiles).
 
 Four kinds of recipe:
 
@@ -20,6 +20,7 @@ Words used below: a "shader" is a small file that tells your graphics card how t
 |---|---|---|
 | Family Guy Bowling (1.15) | TP Plugin v1.7 | Puts back the small plugin that lets TeknoParrot's controls and settings work. BepInEx must already be set up for the game. |
 | Shining Force Cross Elysion (2.06.00 Ver C) | AMD Shader Fix / NVIDIA Shader Fix | Puts in the shader files that match your graphics card. Without the right set the game renders badly or crashes. Pick the one for your card. |
+| Shining Force Cross Elysion (2.06.00 Ver C) | Title Movie Fix | Makes the opening movie play from the game folder instead of the internet. It changes the game program, so TPM saves a backup first. It is optional: "install patches for my registered games" skips it, and you pick it by choosing the game yourself. It only acts on the exact original program, and the shader fixes still work after it. If a shader fix is already installed, undo it first, install the title movie fix, then install the shader fix again. |
 | Shining Force Cross Raid (1.05, 1.05 Ver A) | AMD Shader Fix / NVIDIA Shader Fix / original shader restore | Same idea: the shader set for your card, plus a way to put the shipped shader back if you want to start over. |
 | Virtua Fighter 5 R (1.001) | AMD Shader Fix / NVIDIA Shader Fix | Swaps in the shader pack that matches your graphics card. Without it the game shows broken or missing 3D graphics. Pick the one for your card; only applies to the exact shipped file. |
 | Virtua Fighter 5 Final Showdown (4.000 Rev 1) | AMD Shader Fix Components | The game ships the NVIDIA shader pack; this swaps in the AMD pack for AMD cards. Only use it if you have an AMD GPU - otherwise leave the game as it is. |

@@ -24591,7 +24591,7 @@ Describe 'Required patch engine and local recipes' {
         $script:requiredPatchInputQueue = $null
     }
     AfterEach {
-        $script:TpmRequiredPatchCatalogSha256 = 'C4385A1744E01ADCC0A7B3DEEBC523EAF3EDF343BE0538992A4412D561137E90'
+        $script:TpmRequiredPatchCatalogSha256 = '94C3AD77EC67DFDB1A9B12BCCF295683320A5861B47174FF39A9A316567E3E70'
         $script:TpmOwnedLayout = $null
         $script:gamesInstallFolder = $null
         $script:requiredPatchInputQueue = $null
@@ -24877,11 +24877,11 @@ Describe 'Required patch engine and local recipes' {
 
     It 'binds all current catalog expansion rows to exact build and source identities' {
         $catalog = Read-TpmRequiredPatchCatalog -ProgramRoot ([IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')))
-        $catalog.Entries.Count | Should -Be 141
+        $catalog.Entries.Count | Should -Be 142
         @($catalog.Entries.ProfileId | Sort-Object -Unique).Count | Should -Be 70
         @($catalog.Entries | ForEach-Object { '{0}|{1}|{2}|{3}' -f $_.ProfileId,$_.BuildName,$_.Executable,$_.ExecutableSha256 } | Sort-Object -Unique).Count | Should -Be 88
         @($catalog.Entries | ForEach-Object { $_.Operations } | Where-Object Type -CEQ 'CreateFile').Count | Should -Be 108
-        @($catalog.Entries | ForEach-Object { $_.Operations } | Where-Object Type -CEQ 'ReplaceFile').Count | Should -Be 153
+        @($catalog.Entries | ForEach-Object { $_.Operations } | Where-Object Type -CEQ 'ReplaceFile').Count | Should -Be 154
         $infinityExpectedRows = @(
             [pscustomobject]@{ Id='infinity-blade-fx-matrix32-main-restore'; Target='Binaries/Win32/matrix32.dll'; Size=109056; Sha1='355E6F9557BAFC726694DC2E40820FF8429D61FB'; Sha256='CB25982F65A32E3D29B3F449BD8CCF2E4A4B47CA3096B454B6910341B213D547' }
             [pscustomobject]@{ Id='infinity-blade-fx-dinput8-main-restore'; Target='Binaries/Win32/dinput8.dll'; Size=2058752; Sha1='72E6862972409A4685545B21C0C687766F83DADC'; Sha256='E7E149EE9E8B64E23B739E236E5A61CAB7F2F56E632082993A95F05DE7D6CCB1' }
@@ -25925,7 +25925,7 @@ Describe 'Required patch engine and local recipes' {
         [IO.File]::ReadAllText($requiredPatchFixture.PluginTarget) | Should -Be 'synthetic required plugin'
         Test-Path -LiteralPath $userProfile | Should -BeFalse
         Should -Invoke Read-PathWithBrowse -Times 1 -Exactly
-        $script:TpmRequiredPatchCatalogSha256 = 'C4385A1744E01ADCC0A7B3DEEBC523EAF3EDF343BE0538992A4412D561137E90'
+        $script:TpmRequiredPatchCatalogSha256 = '94C3AD77EC67DFDB1A9B12BCCF295683320A5861B47174FF39A9A316567E3E70'
         $script:TpmOwnedLayout = $null
     }
 
@@ -25978,7 +25978,7 @@ Describe 'Required patch engine and local recipes' {
         Invoke-TpmRequiredPatchMenu -TpRoot $tp -UserProfilesDir (Join-Path $tp 'UserProfiles') -ManagerRoot $manager -ProgramRoot $manager -MainSource $source -SupplementarySource ''
         Test-Path -LiteralPath $requiredPatchFixture.PluginTarget | Should -BeFalse
         @(Get-ChildItem -LiteralPath (Join-Path $owned 'Backups\GamePatches') -Directory -ErrorAction SilentlyContinue).Count | Should -Be 0
-        $script:TpmRequiredPatchCatalogSha256 = 'C4385A1744E01ADCC0A7B3DEEBC523EAF3EDF343BE0538992A4412D561137E90'
+        $script:TpmRequiredPatchCatalogSha256 = '94C3AD77EC67DFDB1A9B12BCCF295683320A5861B47174FF39A9A316567E3E70'
         $script:TpmOwnedLayout = $null
     }
     It 'selects exact Cross Elysion GPU recipes and refuses a different executable revision' {

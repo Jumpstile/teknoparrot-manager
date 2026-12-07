@@ -45,11 +45,42 @@
       ]
     },
     {
+      "Id": "shining-force-cross-elysion-title-movie-self-executable",
+      "ProfileId": "ShiningForceCrossElysion",
+      "BuildName": "Shining Force - Cross Elysion (2.06.00 Ver C)(2012-12-29)(JPN)[Sega RingEdge][TP]",
+      "Executable": "project_f-ringedge-release.exe",
+      "ExecutableSha256": "68D7E518CEAE4D411F219C8D11A15F164ED0FDE04B114E8D09FF3C496076529E",
+      "SourceUrl": "",
+      "SourceRevision": "",
+      "SourceRole": "Main",
+      "SourceSet": "Shining Force - Cross Elysion (2.06.00 Ver. C)(2012-12-29)(JPN)[Sega RingEdge][TP].zip",
+      "SourceEntry": "project_f-ringedge-release.moviefix.exe",
+      "SourceSize": 28001792,
+      "SourceSha1": "291FFD83F6A3A923E955681EB952A1C03DB13B0C",
+      "SourceSha256": "1F1565EB5BB64B802422E4D6DD596BD7723137C0F6B38225C1641C41B8D75B4C",
+      "ExclusiveGroup": "shining-force-cross-elysion-title-movie",
+      "AllowExecutableSelfPatch": true,
+      "Prerequisites": [],
+      "Operations": [
+        {
+          "Type": "ReplaceFile",
+          "Target": "project_f-ringedge-release.exe",
+          "BeforeSha256": "68D7E518CEAE4D411F219C8D11A15F164ED0FDE04B114E8D09FF3C496076529E",
+          "AfterSha256": "1F1565EB5BB64B802422E4D6DD596BD7723137C0F6B38225C1641C41B8D75B4C",
+          "Payload": "payload/project_f-ringedge-release.exe",
+          "PayloadSha256": "1F1565EB5BB64B802422E4D6DD596BD7723137C0F6B38225C1641C41B8D75B4C"
+        }
+      ]
+    },
+    {
       "Id": "shining-force-cross-elysion-shader-amd",
       "ProfileId": "ShiningForceCrossElysion",
       "BuildName": "Shining Force - Cross Elysion (2.06.00 Ver C)(2012-12-29)(JPN)[Sega RingEdge][TP]",
       "Executable": "project_f-ringedge-release.exe",
       "ExecutableSha256": "68D7E518CEAE4D411F219C8D11A15F164ED0FDE04B114E8D09FF3C496076529E",
+      "AlsoAcceptsExecutableSha256": [
+        "1F1565EB5BB64B802422E4D6DD596BD7723137C0F6B38225C1641C41B8D75B4C"
+      ],
       "SourceUrl": "",
       "SourceRevision": "",
       "SourceRole": "Main",
@@ -80,6 +111,9 @@
       "BuildName": "Shining Force - Cross Elysion (2.06.00 Ver C)(2012-12-29)(JPN)[Sega RingEdge][TP]",
       "Executable": "project_f-ringedge-release.exe",
       "ExecutableSha256": "68D7E518CEAE4D411F219C8D11A15F164ED0FDE04B114E8D09FF3C496076529E",
+      "AlsoAcceptsExecutableSha256": [
+        "1F1565EB5BB64B802422E4D6DD596BD7723137C0F6B38225C1641C41B8D75B4C"
+      ],
       "SourceUrl": "",
       "SourceRevision": "",
       "SourceRole": "Main",

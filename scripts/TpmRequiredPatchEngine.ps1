@@ -1,4 +1,4 @@
-$script:TpmRequiredPatchCatalogSha256 = 'C4385A1744E01ADCC0A7B3DEEBC523EAF3EDF343BE0538992A4412D561137E90'
+$script:TpmRequiredPatchCatalogSha256 = '94C3AD77EC67DFDB1A9B12BCCF295683320A5861B47174FF39A9A316567E3E70'
 # Largest single patch file the engine will stage, back up or replace (512 MiB). Files are always streamed and hashed in 64 KiB blocks, never read whole into memory.
 $script:TpmPatchMaxBytes = 536870912
 # Largest receipt.json any reader accepts (256 KiB). One limit for every reader, so a long receipt is never skipped by one and read by another.
@@ -223,6 +223,16 @@ function Assert-TpmPatchFields {
         @($Required | Where-Object { $_ -notin $names }).Count) { throw 'Unknown or missing catalog fields.' }
 }
 
+# Every executable hash a recipe accepts: its own pin first, then AlsoAcceptsExecutableSha256 (builds that another recipe has already changed).
+# Every check of the game program goes through here, so no check accepts a build that another check refuses.
+function Get-TpmEntryExecutablePins {
+    param([Parameter(Mandatory)]$Entry)
+    $pins = @()
+    if ([string]$Entry.ExecutableSha256) { $pins += @([string]$Entry.ExecutableSha256) }
+    if ($Entry.PSObject.Properties['AlsoAcceptsExecutableSha256']) { $pins += @($Entry.AlsoAcceptsExecutableSha256 | ForEach-Object { [string]$_ }) }
+    return $pins
+}
+
 # Longest name the engine adds under a folder, so every later path can be checked BEFORE anything is written.
 # Game folder: sibling temp files (.tpm-create-<32 hex>.tmp is the longest of .tpm-batch-, .tpm-aside-, .tpm-create-, .tpm-undo-).
 # Recovery root: <run>\UpdateBackups\TeknoParrotManager_<timestamp>_<n>\original-<n>.bin, or <run>\receipt.json.<32 hex>.tmp.
@@ -309,11 +319,12 @@ function Resolve-TpmPatchVariantDecision {
     }
     $entry = $selectedEntry[0]
     $group = if ($entry.PSObject.Properties['ExclusiveGroup']) { [string]$entry.ExclusiveGroup } else { '' }
+    $entryPins = @(Get-TpmEntryExecutablePins $entry)
     $variants = @(
         if ($group) {
             $Entries | Where-Object {
                 $_.ProfileId -ceq $ProfileId -and $_.PSObject.Properties['ExclusiveGroup'] -and
-                $_.ExclusiveGroup -ceq $group -and $_.ExecutableSha256 -ieq $entry.ExecutableSha256
+                $_.ExclusiveGroup -ceq $group -and @(Get-TpmEntryExecutablePins $_ | Where-Object { $_ -in $entryPins }).Count -gt 0
             }
         } else {
             $entry
@@ -410,7 +421,7 @@ function Get-TpmPatchPlan {
         if (($catalog.Schema -isnot [int] -and $catalog.Schema -isnot [long]) -or $catalog.Schema -ne 3 -or $catalog.Entries -isnot [array] -or @($catalog.Entries).Count -eq 0) { throw 'Unsupported catalog schema.' }
         $ids = @{}
         $fields = @('Id','ProfileId','Executable','ExecutableSha256','SourceUrl','SourceRevision','Operations','ExclusiveGroup')
-        $optional = @('BuildName','SourceRole','SourceSet','SourceEntry','AlternateSources','SourceSize','SourceSha1','SourceSha256','Prerequisites','HardwarePredicate','AllowExecutableSelfPatch','MoreSourceEntries')
+        $optional = @('BuildName','SourceRole','SourceSet','SourceEntry','AlternateSources','SourceSize','SourceSha1','SourceSha256','Prerequisites','HardwarePredicate','AllowExecutableSelfPatch','MoreSourceEntries','AlsoAcceptsExecutableSha256')
         foreach ($entry in @($catalog.Entries)) {
             $entryNames = @($entry.PSObject.Properties.Name)
             $unknown = @($entryNames | Where-Object { $_ -notin ($fields + $optional) })
@@ -434,6 +445,10 @@ function Get-TpmPatchPlan {
             }
             if ($entry.PSObject.Properties['SourceSha256'] -and [string]$entry.SourceSha256 -notmatch '^[a-fA-F0-9]{64}$') { throw 'Invalid source SHA-256 pin.' }
             if ($entry.PSObject.Properties['AllowExecutableSelfPatch'] -and $entry.AllowExecutableSelfPatch -isnot [bool]) { throw 'Invalid executable self-patch opt-in.' }
+            if ($entry.PSObject.Properties['AlsoAcceptsExecutableSha256']) {
+                if ($entry.AlsoAcceptsExecutableSha256 -isnot [array] -or @($entry.AlsoAcceptsExecutableSha256).Count -eq 0 -or [string]$entry.ExecutableSha256 -ceq '' -or
+                    @($entry.AlsoAcceptsExecutableSha256 | Where-Object { $_ -isnot [string] -or $_ -notmatch '^[a-fA-F0-9]{64}$' -or $_ -ieq $entry.ExecutableSha256 }).Count) { throw 'Invalid also-accepted executable pin list.' }
+            }
             if ($entry.PSObject.Properties['AlternateSources']) {
                 if ($entry.AlternateSources -isnot [array] -or @($entry.AlternateSources).Count -eq 0) { throw 'Invalid alternate source list.' }
                 foreach ($alternate in @($entry.AlternateSources)) {
@@ -646,6 +661,12 @@ function Assert-TpmMultiPatchExclusive {
         if($record.State -ceq 'Applied' -and $other.ExclusiveGroup -ieq $Plan.ExclusiveGroup -and
             $record.PatchId -cne $Plan.PatchId){
             throw 'An exclusive recipe is active; undo it before selecting another variant.'
+        }
+        # A recipe that replaces the game program is refused while another recipe is installed on that same program: undo the other one first,
+        # install this, then install the other again. Undo is never blocked here, because only a plan that is about to write is Ready.
+        if($record.State -ceq 'Applied' -and $Plan.Status -ceq 'Ready' -and $Plan.ExecutableSelfPatch -and -not $other.ExecutableSelfPatch -and
+            $other.Executable -ieq $Plan.Executable){
+            throw 'Another patch for this game is already installed, so the game program cannot be changed now. Undo that patch first, install this one, then install the other patch again.'
         }
     }
 }
@@ -890,7 +911,7 @@ function Remove-TpmPatchCreatedFolders {
 function Assert-TpmProgramFreeRecipe {
     param([Parameter(Mandatory)]$Entry)
     $operations = @($Entry.Operations)
-    if ([string]$Entry.ExecutableSha256 -cne '' -or $operations.Count -ne 1 -or $operations[0].Type -cne 'CopyFolder' -or $operations[0].DestinationRoot -cne 'TeknoParrot') {
+    if (@(Get-TpmEntryExecutablePins $Entry).Count -ne 0 -or $operations.Count -ne 1 -or $operations[0].Type -cne 'CopyFolder' -or $operations[0].DestinationRoot -cne 'TeknoParrot') {
         throw 'Only a folder copy into the TeknoParrot folder may leave out the game program file name.'
     }
 }
@@ -1212,17 +1233,18 @@ function Get-TpmMultiPatchPlan {
     $selfExecutable = $Entry.PSObject.Properties['AllowExecutableSelfPatch'] -and $Entry.AllowExecutableSelfPatch
     $noProgramHash=(@($Entry.Operations|Where-Object {$_.Type -cnotin @('SetIniValue','CopyFolder','PatchBytes','MoveAsideFile')}).Count -eq 0)
     if($Entry.Executable -ceq ''){Assert-TpmProgramFreeRecipe -Entry $Entry;$exe=''}else{$exe=Resolve-TpmPatchPath $GameRoot $Entry.Executable -ForUndo:$ForUndo}
-    if($noProgramHash -and $Entry.ExecutableSha256 -ceq ''){
+    $executablePins=@(Get-TpmEntryExecutablePins $Entry)
+    if($noProgramHash -and $executablePins.Count -eq 0){
         # No exact program hash is known for these games; the program file only has to be present so the right game folder is proven.
         if(-not $ForUndo -and $exe -and -not [IO.File]::Exists($exe)){throw 'The game program was not found in this folder.'}
         $executableSha256=''
     }else{
-        if($Entry.ExecutableSha256 -notmatch '^[a-fA-F0-9]{64}$'){throw 'Executable revision mismatch.'}
+        if($executablePins.Count -eq 0 -or @($executablePins|Where-Object {$_ -notmatch '^[a-fA-F0-9]{64}$'}).Count){throw 'Executable revision mismatch.'}
         $executableSha256=(Get-TpmPatchPayloadFacts $exe -MaximumBytes ([int64]::MaxValue)).Sha256
-        if(-not $selfExecutable -and $executableSha256 -ine $Entry.ExecutableSha256){throw 'Executable revision mismatch.'}
+        if(-not $selfExecutable -and $executableSha256 -notin $executablePins){throw 'Executable revision mismatch.'}
     }
     if($selfExecutable -and ($Entry.Operations.Count -ne 1 -or $Entry.Operations[0].Type -cne 'ReplaceFile' -or
-        $Entry.Operations[0].BeforeSha256 -ine $Entry.ExecutableSha256)){throw 'Executable self-patch requires one exact ReplaceFile before-state.'}
+        $Entry.Operations[0].BeforeSha256 -ine $executablePins[0])){throw 'Executable self-patch requires one exact ReplaceFile before-state.'}
     $undoFolders=@();$newFolders=@{}
     $declaredOperations=@($Entry.Operations)
     $patchBytes=(@($Entry.Operations|Where-Object {$_.Type -ceq 'PatchBytes'}).Count -gt 0)
@@ -1271,7 +1293,7 @@ function Get-TpmMultiPatchPlan {
         $payload=Resolve-TpmPatchPath $PayloadRoot $operation.Payload -Staging -ForUndo:$ForUndo
         if($target -ieq $exe -and -not $patchBytes){
             if(-not $selfExecutable -or $Entry.Operations.Count -ne 1 -or $operation.Type -cne 'ReplaceFile' -or
-                $operation.BeforeSha256 -ine $Entry.ExecutableSha256){throw 'Executable self-patch requires explicit single-file opt-in and the exact executable before-state.'}
+                $operation.BeforeSha256 -ine $executablePins[0]){throw 'Executable self-patch requires explicit single-file opt-in and the exact executable before-state.'}
         }elseif($selfExecutable){throw 'Executable self-patch must target the exact declared executable.'}
         if($targets.ContainsKey($target) -or $payloads.ContainsKey($payload)){throw 'Duplicate target/payload.'}
         foreach($other in $targets.Keys){if(Test-TpmPathOverlap $target $other){throw 'Overlapping grouped target paths.'}}
@@ -1335,7 +1357,7 @@ function Get-TpmMultiPatchPlan {
         $createFolders=@($newFolders.Values|Sort-Object {$_.Length}|ForEach-Object {[pscustomobject]@{Relative=$script:TpmTeknoParrotTargetPrefix+$_.Substring($script:TpmPatchTeknoParrot.Root.Length+1).Replace('\','/');Path=[string]$_}})
     }
     if(-not $Historical -and -not $ReceiptChainTarget -and $ready -ne $operations.Count -and $applied -ne $operations.Count){throw 'Mixed/partially applied target set; no writes are authorized.'}
-    $plan=[pscustomobject]@{Status=$(if($Historical){'Historical'}elseif($ReceiptChainTarget){'Structural'}elseif($ready -eq $operations.Count){'Ready'}else{'AlreadyApplied'});Reason=$null;Operation='MultiFile';Operations=$operations;PatchId=$PatchId;ProfileId=$ProfileId;GameRoot=$GameRoot;PayloadRoot=$PayloadRoot;RecoveryRoot=$RecoveryRoot;Target=[string]::Join(', ',@($operations.RelativeTarget));Executable=$exe;ExecutableSha256=$Entry.ExecutableSha256;ExecutableSelfPatch=[bool]$selfExecutable;SourceUrl=$Entry.SourceUrl;SourceRevision=$Entry.SourceRevision;ExclusiveGroup=$Entry.ExclusiveGroup;CatalogEntries=$CatalogEntries;CreateFolders=@($createFolders)}
+    $plan=[pscustomobject]@{Status=$(if($Historical){'Historical'}elseif($ReceiptChainTarget){'Structural'}elseif($ready -eq $operations.Count){'Ready'}else{'AlreadyApplied'});Reason=$null;Operation='MultiFile';Operations=$operations;PatchId=$PatchId;ProfileId=$ProfileId;GameRoot=$GameRoot;PayloadRoot=$PayloadRoot;RecoveryRoot=$RecoveryRoot;Target=[string]::Join(', ',@($operations.RelativeTarget));Executable=$exe;ExecutablePins=$executablePins;ExecutableSelfPatch=[bool]$selfExecutable;SourceUrl=$Entry.SourceUrl;SourceRevision=$Entry.SourceRevision;ExclusiveGroup=$Entry.ExclusiveGroup;CatalogEntries=$CatalogEntries;CreateFolders=@($createFolders)}
     if(-not $Probe){Assert-TpmMultiPatchExclusive $plan}
     if(-not $Probe -and $plan.Status -ceq 'AlreadyApplied'){
         $found=@()
@@ -1362,6 +1384,10 @@ function Assert-TpmMultiPatchReceipt {
     if($Receipt.PSObject.Properties['CreatedFolders']){
         if($Receipt.CreatedFolders -isnot [array] -or @($Receipt.CreatedFolders|Where-Object {$_ -isnot [string]}).Count){throw 'Invalid grouped receipt folder list.'}
         $receiptFields+=@('CreatedFolders')
+    }
+    if($Receipt.PSObject.Properties['ExecutablePin']){
+        if($Receipt.ExecutablePin -cnotin @('primary','also accepted')){throw 'Invalid grouped receipt executable pin.'}
+        $receiptFields+=@('ExecutablePin')
     }
     Assert-TpmPatchFields $Receipt $receiptFields
     foreach($field in @('PatchId','CatalogSha256','ProfileId','GameRoot','TransactionId','ExclusiveGroup','State')){if($Receipt.PSObject.Properties[$field].Value -isnot [string]){throw 'Invalid grouped receipt field.'}}
@@ -1484,6 +1510,7 @@ function Invoke-TpmPatchFileBatch {
     param([Parameter(Mandatory)]$Plan,[Parameter(Mandatory)][string]$CatalogSha256,
         [ValidateSet('Apply','Undo')][string]$Action='Apply',[string]$RecoveryDirectory='',$Receipt=$null,[scriptblock]$ValidationAction=$null)
     $apply=($Action -ceq 'Apply');$run=$RecoveryDirectory;$records=@();$locks=@();$exeGuard=$null;$gate=$null;$committed=$false;$receiptReady=$false
+    $exePinKind=''
     $createdFolders=@();$toCreate=@(if($apply -and $Plan.PSObject.Properties['CreateFolders']){$Plan.CreateFolders})
     try{
         foreach($parent in @($Plan.Operations|ForEach-Object {[IO.Path]::GetDirectoryName($_.Target)}|Sort-Object -Unique)){
@@ -1492,9 +1519,11 @@ function Invoke-TpmPatchFileBatch {
         }
         if($Plan.Executable){$exeGuard=Open-TpmPatchCreationFile $Plan.Executable -MaximumBytes ([int64]::MaxValue)}
         # Games recorded without an exact program hash only prove the program file is there.
-        if($Plan.ExecutableSha256){
-            $exePin=if($Plan.ExecutableSelfPatch){if($apply){$Plan.Operations[0].BeforeSha256}else{$Plan.Operations[0].AfterSha256}}else{$Plan.ExecutableSha256}
-            if((Get-TpmPatchStreamSha256 $exeGuard) -ine $exePin){throw 'Grouped executable identity changed.'}
+        if($Plan.ExecutablePins.Count){
+            $exePins=@(if($Plan.ExecutableSelfPatch){if($apply){$Plan.Operations[0].BeforeSha256}else{$Plan.Operations[0].AfterSha256}}else{$Plan.ExecutablePins})
+            $liveExe=Get-TpmPatchStreamSha256 $exeGuard
+            if($liveExe -notin $exePins){throw 'Grouped executable identity changed.'}
+            $exePinKind=if($liveExe -ieq $Plan.ExecutablePins[0]){'primary'}else{'also accepted'}
         }
         $sourceTotal=0L;$beforeTotal=0L
         for($i=0;$i -lt $Plan.Operations.Count;$i++){
@@ -1548,6 +1577,7 @@ function Invoke-TpmPatchFileBatch {
             if(-not (Test-TpmNoReparsePath $run)){throw 'Unsafe grouped recovery run.'}
             $locks+=@(Open-TpmPatchDirectoryBoundary $run)
             $Receipt=[ordered]@{Schema=3;PatchId=$Plan.PatchId;CatalogSha256=$CatalogSha256;ProfileId=$Plan.ProfileId;GameRoot=$Plan.GameRoot;TransactionId=[IO.Path]::GetFileName($run);ExclusiveGroup=$Plan.ExclusiveGroup;State='Prepared';Operations=@()}
+            if($exePinKind){$Receipt['ExecutablePin']=$exePinKind}
             # Folders come first, one at a time, parents first, each under a lock on its parent. Each is recorded as soon as it exists.
             foreach($folder in $toCreate){
                 $locks+=@(Open-TpmPatchDirectoryBoundary ([IO.Path]::GetDirectoryName($folder.Path)))
@@ -2686,10 +2716,17 @@ function Test-TpmRequiredPatchProgramHashOptional {
     return ((Test-TpmRequiredPatchEditOnly -Entry $Entry) -or (Test-TpmRequiredPatchCopyFolder -Entry $Entry))
 }
 
-# Optional edits (the game works without them) are never installed by "all my registered games"; the player picks them with M.
+# Optional patches (the game works without them) are never installed by "all my registered games"; the player picks them with M.
+# Each one has a short plain sentence that goes with the "not installed" line.
+function Get-TpmTitleMovieRecipeIds { return @('shining-force-cross-elysion-title-movie-self-executable') }
+function Get-TpmRequiredPatchOptionalNotes {
+    $notes = [ordered]@{ 'lost-land-adventure-shader-reload-off' = 'Use it only if the game crashes.' }
+    foreach ($titleMovieId in @(Get-TpmTitleMovieRecipeIds)) { $notes[$titleMovieId] = 'The title movie fix is optional.' }
+    return $notes
+}
 function Test-TpmRequiredPatchOptional {
     param([Parameter(Mandatory)]$Entry)
-    return ([string]$Entry.Id -cin @('lost-land-adventure-shader-reload-off'))
+    return ([string]$Entry.Id -cin @((Get-TpmRequiredPatchOptionalNotes).Keys))
 }
 
 # An empty staging folder for a settings-line edit: the engine puts the edited file here. No ZIP is read.
@@ -2814,11 +2851,11 @@ function Invoke-TpmAutoReleaseFonts {
 # Returns $true when the installed build is the one this recipe is for; otherwise it records the result and returns $false.
 function Test-TpmRequiredPatchBuild {
     param([Parameter(Mandatory)]$Entry, [Parameter(Mandatory)][AllowEmptyString()][string]$GamePath, [Parameter(Mandatory)][object[]]$Entries, [Parameter(Mandatory)]$Results)
-    if ((Test-TpmRequiredPatchProgramHashOptional -Entry $Entry) -and [string]::IsNullOrWhiteSpace([string]$Entry.ExecutableSha256)) { return $true }
+    if ((Test-TpmRequiredPatchProgramHashOptional -Entry $Entry) -and @(Get-TpmEntryExecutablePins -Entry $Entry).Count -eq 0) { return $true }
     $installed = (Get-FileHash -LiteralPath $GamePath -Algorithm SHA256 -ErrorAction Stop).Hash
     $isInstalledBuild = {
         param($candidate)
-        $allowed = @([string]$candidate.ExecutableSha256)
+        $allowed = @(Get-TpmEntryExecutablePins -Entry $candidate)
         if ($candidate.PSObject.Properties['AllowExecutableSelfPatch'] -and $candidate.AllowExecutableSelfPatch) { $allowed += [string]$candidate.Operations[0].AfterSha256 }
         return ($installed -in $allowed)
     }
@@ -3069,6 +3106,9 @@ function Write-TpmRequiredPatchPlan {
             $byteText = '{0}: The game program already has the fix. TeknoParrot Manager will add .tpm-off to the name of {1}, so the game does not use it.' -f (Get-TpmRequiredPatchShortName -BuildName (Get-TpmRequiredPatchBuildName -Entry $byteEdit.Entry)), ($renamed -join ', ')
         }
         Write-TpmText -Text ($byteText + ' Nothing is deleted, and undo puts everything back.') -BlankBefore -HangingIndent 2
+    }
+    foreach ($movie in @($Candidates | Where-Object { [string]$_.Entry.Id -cin @(Get-TpmTitleMovieRecipeIds) })) {
+        Write-TpmText -Text 'Title movie fix: makes the opening movie play from the game folder instead of the internet. It changes the game program, so TPM saves a backup first.' -BlankBefore -HangingIndent 2
     }
     foreach ($move in @($Candidates | Where-Object { Test-TpmRequiredPatchMoveAside -Entry $_.Entry })) {
         $moveName = Get-TpmRequiredPatchShortName -BuildName (Get-TpmRequiredPatchBuildName -Entry $move.Entry)
@@ -3366,15 +3406,17 @@ function Invoke-TpmRequiredPatchMenu {
                         $validation = {
                             param($validationState)
                             & $assertGameClosed $context.GamePath
-                            $expectedExecutable = [string]$entry.ExecutableSha256
+                            $expectedPins = @(Get-TpmEntryExecutablePins $entry)
                             if ($plan.PSObject.Properties['ExecutableSelfPatch'] -and $plan.ExecutableSelfPatch) {
-                                $expectedExecutable = if ($validationState -ceq 'published') { [string]$entry.Operations[0].BeforeSha256 } else { [string]$entry.Operations[0].AfterSha256 }
+                                $expectedPins = @($(if ($validationState -ceq 'published') { [string]$entry.Operations[0].BeforeSha256 } else { [string]$entry.Operations[0].AfterSha256 }))
                             }
-                            if ($expectedExecutable -or -not (Test-TpmRequiredPatchProgramHashOptional -Entry $entry)) { if ((Get-FileHash -LiteralPath $context.GamePath -Algorithm SHA256 -ErrorAction Stop).Hash -ine $expectedExecutable) { throw 'The exact game executable changed before undo.' } }
+                            if ($expectedPins.Count -or -not (Test-TpmRequiredPatchProgramHashOptional -Entry $entry)) { if ((Get-FileHash -LiteralPath $context.GamePath -Algorithm SHA256 -ErrorAction Stop).Hash -notin $expectedPins) { throw 'The exact game executable changed before undo.' } }
                             elseif ($context.GamePath -and -not (Test-Path -LiteralPath $context.GamePath -PathType Leaf)) { throw 'The game program was not found in this folder.' }
                         }
                         $result = Undo-TpmCatalogPatch -CatalogContent $catalog.Content -CatalogSha256 $catalog.CatalogSha256 -PatchId $entry.Id -ProfileId $entry.ProfileId -GameRoot $context.GameRoot -PayloadRoot $emptyStage -RecoveryRoot $context.RecoveryRoot -ProtectedRoots $context.ProtectedRoots -RecoveryDirectory $validReceipts[0] -ValidationAction $validation -TeknoParrotRoot $TpRoot -Confirm:$false
-                        Add-TpmRequiredPatchResult -Results $reported -Entry $entry -Status 'UNDONE' -Reason (('Undo result: {0}. The receipt and current target state were verified. {1}' -f $result.Status,$(if($result.PSObject.Properties['LeftoverNote']){[string]$result.LeftoverNote})).Trim())
+                        $undoText = if ([string]$entry.Id -cin @(Get-TpmTitleMovieRecipeIds)) { 'Restored the game program from the backup made before the title movie fix.' } else { 'Undo result: {0}. The receipt and current target state were verified.' -f $result.Status }
+                        $undoNote = if ($result.PSObject.Properties['LeftoverNote']) { [string]$result.LeftoverNote }
+                        Add-TpmRequiredPatchResult -Results $reported -Entry $entry -Status 'UNDONE' -Reason (($undoText + ' ' + $undoNote).Trim())
                     } catch {
                         Add-TpmRequiredPatchResult -Results $reported -Entry $entry -Status 'BLOCKED' -Reason $_.Exception.Message
                     }
@@ -3425,7 +3467,9 @@ function Invoke-TpmRequiredPatchMenu {
             [void]$candidates.Add([pscustomobject]@{Entry=$later.Entry;Context=$later.Context;Stage=$later.Stage;SourceRoot=$later.SourceRoot;Plan=$null;Prerequisites=$prerequisites;ChosenVariantId=$later.ChosenVariantId})
         }
         if ($optionalSkipped.Count -gt 0) {
-            Write-TpmText -Text ('Optional, not installed: {0}. Use it only if the game crashes. To use it, choose M and pick the game.' -f (Format-TpmNameList -Names @(Get-TpmRequiredPatchGameGroups -Entries $optionalSkipped.ToArray() | ForEach-Object { $_.Name }))) -Color DarkGray -BlankBefore -HangingIndent 2
+            $optionalTexts = Get-TpmRequiredPatchOptionalNotes
+            $optionalNotes = (@($optionalSkipped | ForEach-Object { [string]$optionalTexts[[string]$_.Id] } | Select-Object -Unique) -join ' ')
+            Write-TpmText -Text ('Optional, not installed: {0}. {1} To use it, choose M and pick the game.' -f (Format-TpmNameList -Names @(Get-TpmRequiredPatchGameGroups -Entries $optionalSkipped.ToArray() | ForEach-Object { $_.Name })), $optionalNotes) -Color DarkGray -BlankBefore -HangingIndent 2
         }
         $detailBlocks.AddRange([object[]]@(Show-TpmRequiredPatchResults -Results $reported.ToArray() -Action $action))
         $detailBlocks.AddRange([object[]]@(Write-TpmRequiredPatchResidueNote -Owners $residueOwners))
@@ -3451,12 +3495,12 @@ function Invoke-TpmRequiredPatchMenu {
                 $validation = {
                     param($validationState)
                     & $assertGameClosed $candidate.Context.GamePath
-                    $expectedExecutable = [string]$candidate.Entry.ExecutableSha256
+                    $expectedPins = @(Get-TpmEntryExecutablePins $candidate.Entry)
                     if ($candidate.Plan -and $candidate.Plan.PSObject.Properties['ExecutableSelfPatch'] -and $candidate.Plan.ExecutableSelfPatch) {
-                        $expectedExecutable = if ($validationState -ceq 'published') { [string]$candidate.Entry.Operations[0].AfterSha256 } else { [string]$candidate.Entry.Operations[0].BeforeSha256 }
+                        $expectedPins = @($(if ($validationState -ceq 'published') { [string]$candidate.Entry.Operations[0].AfterSha256 } else { [string]$candidate.Entry.Operations[0].BeforeSha256 }))
                     }
-                    if ($expectedExecutable -or -not (Test-TpmRequiredPatchProgramHashOptional -Entry $candidate.Entry)) {
-                        if ((Get-FileHash -LiteralPath $candidate.Context.GamePath -Algorithm SHA256 -ErrorAction Stop).Hash -ine $expectedExecutable) { throw 'The exact game executable changed before publication.' }
+                    if ($expectedPins.Count -or -not (Test-TpmRequiredPatchProgramHashOptional -Entry $candidate.Entry)) {
+                        if ((Get-FileHash -LiteralPath $candidate.Context.GamePath -Algorithm SHA256 -ErrorAction Stop).Hash -notin $expectedPins) { throw 'The exact game executable changed before publication.' }
                     } elseif ($candidate.Context.GamePath -and -not (Test-Path -LiteralPath $candidate.Context.GamePath -PathType Leaf)) { throw 'The game program was not found in this folder.' }
                     $check = Test-TpmRequiredPatchPrerequisites -Entry $candidate.Entry -GameRoot $candidate.Context.GameRoot
                     if (-not $check.Satisfied) { throw ($check.Guidance -join ' ') }
