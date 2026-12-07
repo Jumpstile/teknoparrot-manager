@@ -4033,8 +4033,9 @@ function Get-TpmSupportGameName {
 }
 
 # Files only, never into a junction, never more than MaximumEntries entries looked at, shallow folders first.
+# Incomplete (optional [ref], no default: PowerShell cannot default a [ref] to $null) is set to $true when a link, a folder below MaxDepth or the entry limit kept something from being listed.
 function Get-TpmSupportBoundedFiles {
-    param([Parameter(Mandatory)][string]$Root, [int]$MaxDepth = 3, [int]$MaximumEntries = 5000)
+    param([Parameter(Mandatory)][string]$Root, [int]$MaxDepth = 3, [int]$MaximumEntries = 5000, [ref]$Incomplete)
     $files = New-Object System.Collections.Generic.List[object]
     if (-not (Test-Path -LiteralPath $Root -PathType Container)) { return @() }
     $queue = New-Object 'System.Collections.Generic.Queue[object]'
@@ -4049,13 +4050,15 @@ function Get-TpmSupportBoundedFiles {
             if (($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -eq 0) {
                 if ($entry.PSIsContainer) {
                     if ($item.Depth -lt $MaxDepth) { $queue.Enqueue([pscustomobject]@{ Path = $entry.FullName; Depth = ($item.Depth + 1) }) }
+                    elseif ($null -ne $Incomplete) { $Incomplete.Value = $true }
                 } else {
                     [void]$files.Add($entry)
                 }
-            }
+            } elseif ($null -ne $Incomplete) { $Incomplete.Value = $true }
             if ($seen -ge $MaximumEntries) { break }
         }
     }
+    if ($null -ne $Incomplete -and $queue.Count -gt 0) { $Incomplete.Value = $true }
     return $files.ToArray()
 }
 
@@ -27161,11 +27164,67 @@ function Write-TpmSkippedArchiveNotice {
 # (Failed=1) unless the caller passes -RebuildInvalidState after the owner
 # explicitly chose to rebuild AND the original bytes were preserved in
 # -InvalidStatePreservedCopy (see Save-TpmInvalidAutoSyncStateCopy).
+# Do two game folders hold the same files? Same names and sizes everywhere; top-level files of 8 MB or less must also have the same SHA-256.
+# Result is 'Same', 'Different', or 'NotComplete' (a link, a very deep folder or more than 20000 entries stopped the listing, so TPM cannot say).
+function Compare-TpmGameFolders {
+    param([Parameter(Mandatory)][string]$FolderA, [Parameter(Mandatory)][string]$FolderB)
+    $maps = @()
+    $incomplete = $false
+    foreach ($root in @($FolderA, $FolderB)) {
+        $cut = $false
+        $rootFull = [System.IO.Path]::GetFullPath($root).TrimEnd([char[]]"\/")
+        $map = @{}
+        foreach ($file in @(Get-TpmSupportBoundedFiles -Root $rootFull -MaxDepth 32 -MaximumEntries 20000 -Incomplete ([ref]$cut))) {
+            $map[$file.FullName.Substring($rootFull.Length).TrimStart([char[]]"\/").ToLowerInvariant()] = $file
+        }
+        if ($cut) { $incomplete = $true }
+        $maps += ,$map
+    }
+    if ($maps[0].Count -ne $maps[1].Count) { return 'Different' }
+    foreach ($key in $maps[0].Keys) {
+        if (-not $maps[1].ContainsKey($key)) { return 'Different' }
+        $a = $maps[0][$key]; $b = $maps[1][$key]
+        if ($a.Length -ne $b.Length) { return 'Different' }
+        if ($key.IndexOfAny([char[]]"\/") -lt 0 -and $a.Length -le 8MB) {
+            try {
+                if ((Get-FileHash -LiteralPath $a.FullName -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $b.FullName -Algorithm SHA256).Hash) { return 'Different' }
+            } catch { $incomplete = $true }
+        }
+    }
+    if ($incomplete) { return 'NotComplete' }
+    return 'Same'
+}
+
+# One choice screen for a game that has two folders (issue 637). Returns the chosen folder path, or $null when the player cancels.
+# Conflict: Name, ProfileFolder (the folder TPM resolved), SavedFolder (the folder AutoSync saved earlier), UsedByTeknoParrot.
+function Read-TpmFolderChoice {
+    param([Parameter(Mandatory)]$Conflict)
+    $compare = Compare-TpmGameFolders -FolderA ([string]$Conflict.ProfileFolder) -FolderB ([string]$Conflict.SavedFolder)
+    Write-Host ""
+    Write-Host ("  '{0}' has two game folders:" -f $Conflict.Name) -ForegroundColor Yellow
+    Write-Host ("    1) {0}{1}" -f $Conflict.ProfileFolder, $(if ($Conflict.UsedByTeknoParrot) { '   (TeknoParrot uses this one)' } else { '' })) -ForegroundColor White
+    Write-Host ("    2) {0}" -f $Conflict.SavedFolder) -ForegroundColor White
+    $compareText = switch ($compare) {
+        'Same' { 'The two folders look the same.' }
+        'Different' { 'The two folders are not the same.' }
+        default { 'TeknoParrot Manager could not compare every file, so it cannot say if they are the same.' }
+    }
+    Write-Host ("  {0} TeknoParrot Manager will not delete or change the other folder." -f $compareText) -ForegroundColor DarkGray
+    Write-Host "  Type 1 or 2 to choose the folder AutoSync checks and updates, or C to change nothing." -ForegroundColor DarkGray
+    if ($Conflict.UsedByTeknoParrot) { Write-Host "  If you choose 2, TeknoParrot keeps using folder 1." -ForegroundColor DarkGray }
+    $answer = Read-TpmChoice -Prompt '  Folder [1/2/C]' -Choices @('1', '2', 'C') -Default $(if ($compare -eq 'Same') { '1' } else { '' })
+    Write-Log ("AutoSync: two folders for '{0}': 1 = '{1}', 2 = '{2}'; compare = {3}; the player chose {4}." -f $Conflict.Name, $Conflict.ProfileFolder, $Conflict.SavedFolder, $compare, $answer)
+    if ($answer -eq 'C') { return $null }
+    if ($answer -eq '2') { return [string]$Conflict.SavedFolder }
+    return [string]$Conflict.ProfileFolder
+}
+
 function Invoke-AutoSync {
     param([string]$zipSource, [string]$installFolder, [string]$syncStatePath,
           $noSync = @(), $onlySync = @(), [string[]]$OnlyProfileCodes = @(), [bool]$retroBat = $false, [bool]$DryRun = $false,
           [hashtable]$datIndex = $null, [string]$userProfilesDir = '',
-          [bool]$RebuildInvalidState = $false, [string]$InvalidStatePreservedCopy = '')
+          [bool]$RebuildInvalidState = $false, [string]$InvalidStatePreservedCopy = '',
+          [hashtable]$FolderChoice = @{})
 
     $syncState = @{}
     $stateCheck = Test-TpmAutoSyncStateFile -Path $syncStatePath
@@ -27202,7 +27261,8 @@ function Invoke-AutoSync {
 
     $syncedNames = New-Object System.Collections.Generic.List[string]
     $transactionResults = New-Object System.Collections.Generic.List[object]
-    $synced = 0; $upToDate = 0; $failed = 0; $skipped = 0; $unsafePathSkipped = 0; $wouldSync = 0
+    $synced = 0; $upToDate = 0; $failed = 0; $skipped = 0; $notPicked = 0; $unsafePathSkipped = 0; $wouldSync = 0
+    $folderConflicts = New-Object System.Collections.Generic.List[object]
     $failureNotes = New-Object System.Collections.Generic.List[string]
     $failedNames = New-Object System.Collections.Generic.List[string]
     # RefusedNames: ZIPs TeknoParrot Manager left alone on purpose (counted in UnsafePathSkipped). FailedNames: only ZIPs whose unpack really failed (counted in Failed).
@@ -27264,7 +27324,7 @@ function Invoke-AutoSync {
         # If a raw-name whitelist is active, skip anything not on it.
         if ($onlySync.Count -gt 0 -and $onlySync -notcontains $rawName) {
             Write-Log "AutoSync: skipped '$rawName' -- it is not on your only-these-games list."
-            $skipped++
+            $notPicked++
             continue
         }
         # Health Check uses profile codes, which are stable even when a ZIP
@@ -27273,7 +27333,7 @@ function Invoke-AutoSync {
             $datEntry = Get-DatEntryForZipName -RawZipName $rawName -DatIndex $datIndex
             $profileCode = if ($datEntry) { [string]$datEntry.ProfileCode } else { '' }
             if ($OnlyProfileCodes -notcontains $profileCode) {
-                $skipped++
+                $notPicked++
                 continue
             }
         }
@@ -27286,7 +27346,7 @@ function Invoke-AutoSync {
             Write-Host "  TeknoParrot Manager skipped '$rawName': the archive name is unsafe." -ForegroundColor Red
             Write-Log "AutoSync: skipped '$rawName' -- archive-derived path '$archiveNamePath' is outside install folder '$installFolder'"
             [void](Update-TpmRegistrationLedgerUnit -OperationId $ledgerOperationId -SourceName $rawName -State SKIPPED -Reason 'UNSAFE_ARCHIVE_NAME' -Extraction 'REFUSED')
-            [void]$refusedNames.Add([string]$rawName); $unsafePathSkipped++; $skipped++; continue
+            [void]$refusedNames.Add([string]$rawName); $unsafePathSkipped++; continue
         }
         # Preserve the ZIP-name marker for recovery; the transaction also checks
         # its marker beside the resolver-confirmed target.
@@ -27332,6 +27392,21 @@ function Invoke-AutoSync {
                 $rootRefusalReason = 'resolved game folder could not be verified safely'
             }
         }
+        # The player chose between the two folders (issue 637). Only the two folders in conflict count; any other path is ignored and the refusal below stays.
+        $choseSavedFolder = $false
+        if (-not $rootRefusalReason -and $matchedFolderFull -and $storedPathFull -and $FolderChoice.ContainsKey($rawName) -and
+            $storedPathFull.TrimEnd([char[]]"\/") -ine $matchedFolderFull.TrimEnd([char[]]"\/")) {
+            $chosenFull = $null
+            try { $chosenFull = [System.IO.Path]::GetFullPath([string]$FolderChoice[$rawName]).TrimEnd([char[]]"\/") } catch { $chosenFull = $null }
+            $otherFull = $null
+            # Folder 1 (the resolved folder): the saved record names the other folder, so it is dropped and the sync state is written again for this folder.
+            if ($chosenFull -and $chosenFull -ieq $matchedFolderFull.TrimEnd([char[]]"\/")) { $otherFull = $storedPathFull; $stored = $null }
+            elseif ($chosenFull -and $chosenFull -ieq $storedPathFull.TrimEnd([char[]]"\/")) { $otherFull = $matchedFolderFull; $choseSavedFolder = $true }
+            if ($otherFull) {
+                Write-Log ("AutoSync: the player chose '{0}' for '{1}' (the other folder '{2}' is left alone)." -f $chosenFull, $rawName, $otherFull)
+                $storedPathFull = $chosenFull; $matchedFolderFull = $chosenFull; $matchedFolder = $chosenFull
+            }
+        }
         $newGameFolder = $false
         if (-not $rootRefusalReason) {
             if (-not $matchedFolderFull) {
@@ -27357,6 +27432,9 @@ function Invoke-AutoSync {
             } elseif ($storedPathFull -and
                       $storedPathFull.TrimEnd([char[]]"\/") -ine $matchedFolderFull.TrimEnd([char[]]"\/")) {
                 $rootRefusalReason = 'stored LocalPath conflicts with the resolved game root'
+                if ((Test-Path -LiteralPath $storedPathFull -PathType Container) -and (Test-Path -LiteralPath $matchedFolderFull -PathType Container)) {
+                    [void]$folderConflicts.Add([pscustomobject]@{ Name = [string]$rawName; ProfileFolder = $matchedFolderFull; SavedFolder = $storedPathFull; UsedByTeknoParrot = [bool]$verifyRegisteredFolderOnly })
+                }
             } elseif (-not (Test-TpmNoReparsePath -Path $matchedFolderFull)) {
                 # The transaction never writes through a link either. Refuse here, as the new-folder planner does, so the player is told it was refused on purpose.
                 $rootRefusalReason = 'the install folder or the game folder failed the path safety check'
@@ -27404,24 +27482,38 @@ function Invoke-AutoSync {
                 $rootRefusalReason = 'registered executable could not be bound to archive-root verification (' + $_.Exception.Message + ')'
             }
         }
+        if ($choseSavedFolder) {
+            # The profile's game file is in the other folder, so it cannot vouch for this one. The folder is checked against the ZIP like any saved folder; the profile is not touched.
+            $verifyRegisteredFolderOnly = $false
+            $registeredGamePath = ''
+        }
         if (-not $rootRefusalReason -and $newGameFolder -and -not [string]::IsNullOrWhiteSpace($registeredGamePath) -and
             -not (Test-PathInside -child $registeredGamePath -parent $targetDir)) {
             # The game is already registered at an executable that is not in the new folder.
             $rootRefusalReason = 'a registered profile points to a game executable outside the new game folder'
         }
         if ($rootRefusalReason) {
-            Write-Host "  TeknoParrot Manager skipped '$rawName': it could not confirm the game folder. No files or sync state for this ZIP were changed." -ForegroundColor Yellow
+            $hasFolderConflict = (@($folderConflicts | Where-Object { $_.Name -ceq [string]$rawName }).Count -gt 0)
+            if ($hasFolderConflict) {
+                Write-Host "  TeknoParrot Manager skipped '$rawName': this game has two game folders. No files or sync state for this ZIP were changed." -ForegroundColor Yellow
+            } else {
+                Write-Host "  TeknoParrot Manager skipped '$rawName': it could not confirm the game folder. No files or sync state for this ZIP were changed." -ForegroundColor Yellow
+            }
             Write-Log ("AutoSync: refused unproven extraction root for '{0}': {1}" -f $rawName, $rootRefusalReason)
             [void]$refusedNames.Add([string]$rawName)
-            [void]$failureNotes.Add(("'{0}': TeknoParrot Manager could not tell which game folder this ZIP belongs in, so nothing was changed. Check the game path in TeknoParrotUI and which ZIP you selected. Open View Log for the exact reason." -f $rawName))
+            if ($hasFolderConflict) {
+                [void]$failureNotes.Add(("'{0}': this game has two game folders, so nothing was changed. AutoSync asks which one to use when it is run by you, not in a preview or an unattended run." -f $rawName))
+            } else {
+                [void]$failureNotes.Add(("'{0}': TeknoParrot Manager could not tell which game folder this ZIP belongs in, so nothing was changed. Check the game path in TeknoParrotUI and which ZIP you selected. Open View Log for the exact reason." -f $rawName))
+            }
             [void](Update-TpmRegistrationLedgerUnit -OperationId $ledgerOperationId -SourceName $rawName -State SKIPPED -Reason 'UNPROVEN_EXTRACTION_ROOT' -Extraction 'REFUSED')
-            $unsafePathSkipped++; $skipped++; continue
+            $unsafePathSkipped++; continue
         }
         if (-not (Test-TpmAutoSyncDirectChildTarget -TargetDir $targetDir -InstallFolder $installFolder)) {
             Write-Host "  TeknoParrot Manager skipped '$rawName': the resolved folder is not an install-root child. No files or sync state for this ZIP were changed." -ForegroundColor Yellow
             Write-Log ("AutoSync: refused a nested target for '{0}': {1}" -f $rawName, $targetDir)
             [void](Update-TpmRegistrationLedgerUnit -OperationId $ledgerOperationId -SourceName $rawName -State SKIPPED -Reason 'NESTED_TARGET_REFUSED' -Extraction 'REFUSED')
-            [void]$refusedNames.Add([string]$rawName); $unsafePathSkipped++; $skipped++; continue
+            [void]$refusedNames.Add([string]$rawName); $unsafePathSkipped++; continue
         }
 
         if ($null -eq $stored) {
@@ -27581,6 +27673,8 @@ function Invoke-AutoSync {
         UpToDate = $upToDate
         Failed = $failed
         Skipped = $skipped
+        NotPicked = $notPicked
+        FolderConflicts = $folderConflicts.ToArray()
         UnsafePathSkipped = $unsafePathSkipped
         WouldSync = $wouldSync
         TransactionResults = $transactionResults.ToArray()
@@ -67809,7 +67903,9 @@ if ($mode -eq "AutoSync") {
         Write-Host "  Extracted  : $($sync.Synced)"   -ForegroundColor Green
         Write-Host "  Up to date : $($sync.UpToDate)"  -ForegroundColor DarkGray
         if ($sync.WouldSync -gt 0) { Write-Host "  Would extract : $($sync.WouldSync)  (preview -- nothing written yet)" -ForegroundColor Yellow }
-        if ($sync.Skipped -gt 0) { Write-Host "  Skipped    : $($sync.Skipped)  (filtered or refused; see per-item messages)" -ForegroundColor DarkGray }
+        if ([int]$sync.NotPicked -gt 0) { Write-Host "  Not picked : $($sync.NotPicked)  (you did not choose these this time)" -ForegroundColor DarkGray }
+        if ($sync.Skipped -gt 0) { Write-Host "  Skipped    : $($sync.Skipped)  (see the messages above)" -ForegroundColor DarkGray }
+        if (@($sync.FolderConflicts).Count -gt 0) { Write-Host "  Needs your choice : $(@($sync.FolderConflicts).Count)  (a game with two folders)" -ForegroundColor Yellow }
         if ([int]$sync.UnsafePathSkipped -gt 0) { Write-Host "  Unsafe path refusals : $($sync.UnsafePathSkipped)  (affected ZIPs refused before extraction)" -ForegroundColor Red }
         if ($sync.Failed -gt 0) { Write-Host "  Failed     : $($sync.Failed)  (see TeknoParrot-Manager.log)" -ForegroundColor Red }
         foreach ($failureNote in @($sync.FailureNotes)) { if ($failureNote) { Write-Host "    $failureNote" -ForegroundColor Red } }
@@ -67823,7 +67919,9 @@ if ($mode -eq "AutoSync") {
         Write-Host "  Extracted  : $($syncSupp.Synced)"   -ForegroundColor Green
         Write-Host "  Up to date : $($syncSupp.UpToDate)"  -ForegroundColor DarkGray
         if ($syncSupp.WouldSync -gt 0) { Write-Host "  Would extract : $($syncSupp.WouldSync)  (preview -- nothing written yet)" -ForegroundColor Yellow }
-        if ($syncSupp.Skipped -gt 0) { Write-Host "  Skipped    : $($syncSupp.Skipped)  (filtered or refused; see per-item messages)" -ForegroundColor DarkGray }
+        if ([int]$syncSupp.NotPicked -gt 0) { Write-Host "  Not picked : $($syncSupp.NotPicked)  (you did not choose these this time)" -ForegroundColor DarkGray }
+        if ($syncSupp.Skipped -gt 0) { Write-Host "  Skipped    : $($syncSupp.Skipped)  (see the messages above)" -ForegroundColor DarkGray }
+        if (@($syncSupp.FolderConflicts).Count -gt 0) { Write-Host "  Needs your choice : $(@($syncSupp.FolderConflicts).Count)  (a game with two folders)" -ForegroundColor Yellow }
         if ([int]$syncSupp.UnsafePathSkipped -gt 0) { Write-Host "  Unsafe path refusals : $($syncSupp.UnsafePathSkipped)  (affected ZIPs refused before extraction)" -ForegroundColor Red }
         if ($syncSupp.Failed -gt 0) { Write-Host "  Failed     : $($syncSupp.Failed)  (see TeknoParrot-Manager.log)" -ForegroundColor Red }
         foreach ($failureNote in @($syncSupp.FailureNotes)) { if ($failureNote) { Write-Host "    $failureNote" -ForegroundColor Red } }
@@ -67831,6 +67929,57 @@ if ($mode -eq "AutoSync") {
         Write-Host "  Supplementary: result unavailable; see TeknoParrot-Manager.log" -ForegroundColor Red
     } elseif ($suppValid) {
         Write-Host "  Supplementary: skipped (no games selected)" -ForegroundColor DarkGray
+    }
+
+    # Issue 637: a game with two folders gets one choice screen here, after the summary and never inside a progress group.
+    # A preview or an unattended run only says so. The chosen folder is checked by one more AutoSync pass for that game alone.
+    foreach ($conflictRun in @(
+            [pscustomobject]@{ Run = $sync; ZipSource = $zipSource },
+            [pscustomobject]@{ Run = $syncSupp; ZipSource = $zipSourceSupplementary })) {
+        $conflictRunResult = $conflictRun.Run
+        $folderConflicts = if ($conflictRunResult) { @($conflictRunResult.FolderConflicts) } else { @() }
+        if ($folderConflicts.Count -eq 0) { continue }
+        if ($dryRunActive) {
+            Write-Host "  Preview: you will be asked which folder to use when you run AutoSync for real." -ForegroundColor Yellow
+            Write-Log ("AutoSync preview: {0} game(s) have two folders: {1}" -f $folderConflicts.Count, (($folderConflicts | ForEach-Object { $_.Name }) -join ', '))
+            continue
+        }
+        if (-not (Test-TpmInteractiveInput -Unattended:$Unattended)) {
+            Write-Host "  Not asked which folder to use: nobody is here to answer. Run AutoSync yourself to choose." -ForegroundColor Yellow
+            Write-Log ("AutoSync: {0} game(s) have two folders and were not asked about (unattended): {1}" -f $folderConflicts.Count, (($folderConflicts | ForEach-Object { $_.Name }) -join ', '))
+            continue
+        }
+        $folderChoices = @{}
+        foreach ($conflict in $folderConflicts) {
+            $pickedFolder = Read-TpmFolderChoice -Conflict $conflict
+            if ($pickedFolder) { $folderChoices[[string]$conflict.Name] = $pickedFolder }
+        }
+        if ($folderChoices.Count -eq 0) { continue }
+        $choiceNames = [string[]]@($folderChoices.Keys)
+        $choiceGroup = Invoke-TpmProgressGroup -Title 'AutoSync folder choice' -Action {
+            $choiceRun = Invoke-AutoSync -zipSource $conflictRun.ZipSource -installFolder $gamesInstallFolder `
+                    -syncStatePath $syncStatePath -noSync $noSyncList -onlySync $choiceNames -OnlyProfileCodes ([string[]]$autoSyncTargetGames) -retroBat $retroBat -DryRun $false `
+                    -datIndex $datIndex -userProfilesDir $userProfilesDir -FolderChoice $folderChoices `
+                    -RebuildInvalidState $autoSyncRebuildInvalidState -InvalidStatePreservedCopy $autoSyncInvalidStateCopy
+            $choiceOk = ($null -ne $choiceRun -and [int]$choiceRun.Failed -eq 0 -and [int]$choiceRun.UnsafePathSkipped -eq 0 -and -not [bool]$choiceRun.EvidenceRefused -and -not [bool]$choiceRun.EvidenceStopped)
+            [pscustomobject]@{ Outcome = $(if ($choiceOk) { 'SUCCEEDED' } else { 'ACTION_REQUIRED' }); Succeeded = $choiceOk; Result = $choiceRun }
+        }
+        $choiceResult = $choiceGroup.Result
+        if (-not $choiceResult) {
+            Write-Host "  Folder choice: result unavailable; see TeknoParrot-Manager.log" -ForegroundColor Red
+            continue
+        }
+        # Fold the extra pass into the run it belongs to: the refusal that asked is replaced by what this pass did.
+        $conflictRunResult.Synced = [int]$conflictRunResult.Synced + [int]$choiceResult.Synced
+        $conflictRunResult.SyncedNames = @($conflictRunResult.SyncedNames) + @($choiceResult.SyncedNames)
+        $conflictRunResult.UpToDate = [int]$conflictRunResult.UpToDate + [int]$choiceResult.UpToDate
+        $conflictRunResult.Failed = [int]$conflictRunResult.Failed + [int]$choiceResult.Failed
+        $conflictRunResult.UnsafePathSkipped = [int]$conflictRunResult.UnsafePathSkipped - $folderChoices.Count + [int]$choiceResult.UnsafePathSkipped
+        $conflictRunResult.RefusedNames = @(@($conflictRunResult.RefusedNames) | Where-Object { $folderChoices.Keys -cnotcontains $_ }) + @($choiceResult.RefusedNames)
+        $conflictRunResult.FailureNotes = @(@($conflictRunResult.FailureNotes) | Where-Object { $note = [string]$_; -not (@($folderChoices.Keys | Where-Object { $note.StartsWith("'" + $_ + "':") }).Count -gt 0) }) + @($choiceResult.FailureNotes)
+        $conflictRunResult.FolderConflicts = @()
+        Write-Host ("  Folder choice: extracted {0}, up to date {1}, failed {2}." -f [int]$choiceResult.Synced, [int]$choiceResult.UpToDate, [int]$choiceResult.Failed) -ForegroundColor Cyan
+        foreach ($choiceNote in @($choiceResult.FailureNotes)) { if ($choiceNote) { Write-Host "    $choiceNote" -ForegroundColor Red } }
     }
 }
 
