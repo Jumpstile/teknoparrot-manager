@@ -4948,9 +4948,7 @@ function Write-TpmSupportGameFolderEvidence {
     }
     $rootFull = [System.IO.Path]::GetFullPath($GameRoot).TrimEnd('\', '/')
     $inside = [bool]($ApprovedGamesRoot -and (Test-PathInside -child $rootFull -parent $ApprovedGamesRoot))
-    $files = @(Get-TpmSupportBoundedFiles -Root $rootFull -MaxDepth 3 -MaximumEntries 600 | ForEach-Object {
-        [pscustomobject]@{ Relative = $_.FullName.Substring($rootFull.Length).TrimStart('\', '/'); Size = $_.Length; LastWriteTimeUtc = $_.LastWriteTimeUtc; FullName = $_.FullName }
-    })
+    $files = @(Get-TpmSupportFolderFiles -Root $rootFull)
     $note = if ($inside) { '' } else { 'File contents were not copied because this game is outside your Games folder.' }
     [System.IO.File]::WriteAllText((Join-Path $EvidenceFolder 'folder-list.txt'), (Get-TpmSupportFolderListText -Files $files -Note $note), (New-Object System.Text.UTF8Encoding($false)))
     Add-TpmSupportRecord -Records $Records -Source ($Game.Source + ':game folder list') -Status Collected -Destination ($Relative + '\folder-list.txt') -Detail 'File names, sizes and dates only.'
@@ -4965,6 +4963,152 @@ function Write-TpmSupportGameFolderEvidence {
     foreach ($settingsFile in $chosen) {
         Copy-TpmSupportTextFile -Records $Records -SourcePath $settingsFile.FullName -AllowedRoot $rootFull -SourceLabel ($Game.Source + ':' + $settingsFile.Relative) -StageDirectory $EvidenceFolder -DestinationName (Get-TpmSupportDiagnosticName -Prefix 'cfg-' -Value (Get-TpmSupportSafeName $settingsFile.Relative)) -MaximumBytes 65536 -EvidenceClass Ambient -DestinationPrefix ($Relative + '\')
     }
+}
+
+# Files under a folder (names, sizes, dates), at most 3 levels deep and 600 entries; links are never followed.
+function Get-TpmSupportFolderFiles {
+    param([Parameter(Mandatory)][string]$Root)
+    $rootFull = [System.IO.Path]::GetFullPath($Root).TrimEnd('\', '/')
+    return @(Get-TpmSupportBoundedFiles -Root $rootFull -MaxDepth 3 -MaximumEntries 600 | ForEach-Object {
+        [pscustomobject]@{ Relative = $_.FullName.Substring($rootFull.Length).TrimStart('\', '/'); Size = $_.Length; LastWriteTimeUtc = $_.LastWriteTimeUtc; FullName = $_.FullName }
+    })
+}
+
+# AutoSync refusals that name two folders (#637), from the redacted log copies: the last few, with the folders as shown in the log.
+# Reads "AutoSync: refused '<name>' at step <step> -- <reason>; stored='<folder>' resolved='<folder>'".
+function Get-TpmSupportRefusedFolderPairs {
+    param($Records, [string]$DiagnosticsDirectory, [int]$Last = 20)
+    $pairs = New-Object System.Collections.Generic.List[object]
+    foreach ($source in @('TPM:TeknoParrot-Manager.previous.log', 'TPM:TeknoParrot-Manager.log')) {
+        $record = $Records | Where-Object { $_.Status -eq 'Collected' -and $_.Source -eq $source } | Select-Object -First 1
+        if (-not $record) { continue }
+        foreach ($line in [System.IO.File]::ReadLines((Join-Path $DiagnosticsDirectory $record.Destination))) {
+            if ($line -match "AutoSync: refused '(?<name>[^']+)'.*stored='(?<a>[^']*)' resolved='(?<b>[^']*)'") {
+                [void]$pairs.Add([pscustomobject]@{ Name = $Matches['name']; StoredShown = $Matches['a']; ResolvedShown = $Matches['b'] })
+            }
+        }
+    }
+    return @($pairs | Select-Object -Last $Last)
+}
+
+# Compares the file lists of two game folders: same names and sizes or not, counts, total sizes, and the first differences.
+function Compare-TpmSupportFolders {
+    param([Parameter(Mandatory)][string]$FolderA, [Parameter(Mandatory)][string]$FolderB, [int]$MaximumDifferences = 15)
+    $a = @(Get-TpmSupportFolderFiles -Root $FolderA)
+    $b = @(Get-TpmSupportFolderFiles -Root $FolderB)
+    $inA = @{}; foreach ($file in $a) { $inA[$file.Relative.ToLowerInvariant()] = $file }
+    $inB = @{}; foreach ($file in $b) { $inB[$file.Relative.ToLowerInvariant()] = $file }
+    $differences = New-Object System.Collections.Generic.List[string]
+    foreach ($key in @($inA.Keys | Sort-Object)) {
+        if (-not $inB.ContainsKey($key)) { [void]$differences.Add('only in the first folder: ' + $inA[$key].Relative) }
+        elseif ($inA[$key].Size -ne $inB[$key].Size) { [void]$differences.Add(('size differs: {0} ({1} and {2} bytes)' -f $inA[$key].Relative, $inA[$key].Size, $inB[$key].Size)) }
+    }
+    foreach ($key in @($inB.Keys | Sort-Object)) { if (-not $inA.ContainsKey($key)) { [void]$differences.Add('only in the second folder: ' + $inB[$key].Relative) } }
+    return [ordered]@{
+        SameFileList = ($differences.Count -eq 0); CountA = $a.Count; CountB = $b.Count
+        SizeA = [int64](($a | Measure-Object -Property Size -Sum).Sum); SizeB = [int64](($b | Measure-Object -Property Size -Sum).Sum)
+        DiffCount = $differences.Count; FirstDiffs = @($differences | Select-Object -First $MaximumDifferences)
+    }
+}
+
+# Look-alike game folders (#637): for each recent AutoSync refusal that names two folders, a comparison of the real folders and both file lists.
+# The folders in the log are redacted, so they are only used to pick among folders that really exist under the Games folder (and the saved
+# AutoSync record for that ZIP); nothing is ever opened from the log text.
+function Get-TpmSupportFolderCompare {
+    param($Records, [string]$DiagnosticsDirectory, [string]$GamesRoot = '', [Parameter(Mandatory)][string]$StageDirectory)
+    $rows = New-Object System.Collections.Generic.List[object]
+    $pairs = @(Get-TpmSupportRefusedFolderPairs -Records $Records -DiagnosticsDirectory $DiagnosticsDirectory)
+    if ($pairs.Count -gt 0 -and $GamesRoot -and (Test-Path -LiteralPath $GamesRoot -PathType Container) -and (Test-TpmNoReparsePath -Path $GamesRoot)) {
+        $state = $null
+        $statePath = Join-Path $GamesRoot 'TeknoParrot-Manager.syncstate.json'
+        if (Test-Path -LiteralPath $statePath -PathType Leaf) { try { $state = Get-Content -LiteralPath $statePath -Raw -ErrorAction Stop | ConvertFrom-Json } catch { $state = $null } }
+        $candidates = New-Object System.Collections.Generic.List[string]
+        foreach ($first in @(Get-ChildItem -LiteralPath $GamesRoot -Directory -Force -ErrorAction SilentlyContinue | Where-Object { ($_.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -eq 0 })) {
+            [void]$candidates.Add($first.FullName)
+            foreach ($second in @(Get-ChildItem -LiteralPath $first.FullName -Directory -Force -ErrorAction SilentlyContinue | Where-Object { ($_.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -eq 0 })) { [void]$candidates.Add($second.FullName) }
+        }
+        $match = {
+            param([string]$Shown, [string]$FromState)
+            $options = @($FromState) + @($candidates)
+            foreach ($option in $options) {
+                if ($option -and (Test-Path -LiteralPath $option -PathType Container) -and (Test-PathInside -child $option -parent $GamesRoot) -and ((Redact-TpmSupportText -Text $option).Text -ieq $Shown)) { return $option }
+            }
+            return ''
+        }
+        $number = 0
+        foreach ($pair in $pairs) {
+            $number++
+            $stateEntry = if ($state) { $state.PSObject.Properties[$pair.Name] } else { $null }
+            $storedPath = if ($stateEntry -and $stateEntry.Value.LocalPath) { [string]$stateEntry.Value.LocalPath } else { '' }
+            $folderA = & $match $pair.StoredShown $storedPath
+            $folderB = & $match $pair.ResolvedShown ''
+            if (-not $folderA -or -not $folderB -or -not (Test-TpmNoReparsePath -Path $folderA) -or -not (Test-TpmNoReparsePath -Path $folderB)) {
+                [void]$rows.Add([ordered]@{ Game = $pair.Name; Compared = $false; Why = 'the folders named in the log could not be matched to a saved record'; StoredFolder = $pair.StoredShown; ResolvedFolder = $pair.ResolvedShown })
+                continue
+            }
+            $compare = Compare-TpmSupportFolders -FolderA $folderA -FolderB $folderB
+            $compare['Game'] = $pair.Name; $compare['Compared'] = $true; $compare['StoredFolder'] = $pair.StoredShown; $compare['ResolvedFolder'] = $pair.ResolvedShown
+            $listFolder = Join-Path $StageDirectory 'metadata\folder-compare'
+            [void][System.IO.Directory]::CreateDirectory($listFolder)
+            [System.IO.File]::WriteAllText((Join-Path $listFolder ('pair{0}-stored.txt' -f $number)), (Get-TpmSupportFolderListText -Files @(Get-TpmSupportFolderFiles -Root $folderA)), (New-Object System.Text.UTF8Encoding($false)))
+            [System.IO.File]::WriteAllText((Join-Path $listFolder ('pair{0}-resolved.txt' -f $number)), (Get-TpmSupportFolderListText -Files @(Get-TpmSupportFolderFiles -Root $folderB)), (New-Object System.Text.UTF8Encoding($false)))
+            [void]$rows.Add($compare)
+        }
+    }
+    return [ordered]@{
+        SchemaVersion = 1; Pairs = $rows.ToArray()
+        Note = $(if ($pairs.Count -eq 0) { 'No refusal that names two folders was found in the TPM log.' } else { ('{0} refusal(s) that name two folders were found in the TPM log.' -f $pairs.Count) })
+    }
+}
+
+# The folders around the TeknoParrot folder and at the root of its drive and the Games drive (#638): names only, so a wrong library can be seen.
+function Get-TpmSupportLibraryPlaces {
+    param([string]$TeknoParrotRoot = '', [string]$GamesRoot = '')
+    $places = New-Object System.Collections.Generic.List[string]
+    foreach ($root in @($TeknoParrotRoot, $GamesRoot)) {
+        if ([string]::IsNullOrWhiteSpace($root)) { continue }
+        try {
+            $full = [System.IO.Path]::GetFullPath($root).TrimEnd('\', '/')
+            if ($root -eq $TeknoParrotRoot) { $parent = [System.IO.Path]::GetDirectoryName($full); if ($parent) { $places.Add($parent) } }
+            $driveRoot = [System.IO.Path]::GetPathRoot($full)
+            if ($driveRoot -and -not $driveRoot.StartsWith('\\')) { $places.Add($driveRoot) }
+        } catch { }
+    }
+    return @($places | Sort-Object -Unique)
+}
+
+function Get-TpmSupportLibraryDiscovery {
+    param($Places = @(), [string]$GamesRoot = '', [int]$MaximumFolders = 100, [int]$CountLimit = 2000)
+    $configured = if ($GamesRoot) { try { [System.IO.Path]::GetFullPath($GamesRoot).TrimEnd('\', '/') } catch { '' } } else { '' }
+    $placeRows = New-Object System.Collections.Generic.List[object]
+    foreach ($place in @($Places)) {
+        $folders = New-Object System.Collections.Generic.List[object]
+        $counted = 0
+        $note = ''
+        try {
+            $skipped = 0
+            foreach ($child in ([System.IO.DirectoryInfo]::new([string]$place)).EnumerateDirectories()) {
+                if (($child.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { $skipped++; continue }
+                $counted++
+                if ($folders.Count -ge $MaximumFolders) { continue }
+                $childCount = 0; $tpCount = 0
+                try {
+                    foreach ($inner in $child.EnumerateDirectories()) {
+                        $childCount++
+                        if ($inner.Name -like '*[[]TP[]]*') { $tpCount++ }
+                        if ($childCount -ge $CountLimit) { break }
+                    }
+                } catch { $childCount = -1 }
+                [void]$folders.Add([ordered]@{
+                    Name = $child.Name; ChildFolders = $childCount; ChildFoldersWithTpInName = $tpCount; CountStoppedAtLimit = ($childCount -ge $CountLimit)
+                    IsConfiguredGamesFolder = ($configured -ne '' -and $child.FullName.TrimEnd('\', '/') -ieq $configured)
+                })
+            }
+            if ($skipped -gt 0) { $note = ('{0} linked folder(s) were skipped.' -f $skipped) }
+        } catch { $note = 'This place could not be listed.' }
+        [void]$placeRows.Add([ordered]@{ Place = [string]$place; FoldersSeen = $counted; FoldersListed = $folders.Count; Folders = $folders.ToArray(); Note = $note })
+    }
+    return [ordered]@{ SchemaVersion = 1; TpmSuggestion = 'none in this version'; Places = $placeRows.ToArray() }
 }
 
 # Evidence folder for one game that needs attention (#639 parts 2, 3): its saved and TeknoParrot profile files (private values removed,
@@ -5481,6 +5625,8 @@ function New-TpmSupportPackage {
         $controlsDoc['KeyboardTables'] = @($mustEvidence.Values | Sort-Object Code | ForEach-Object { [ordered]@{ Code = $_.Code; Rows = @(Get-TpmSupportKeyboardRows -Entries $_.Entries) } })
         $keyNumberRows = @($keyPairs.Keys | ForEach-Object { $pairParts = $_ -split '\|', 2; [pscustomobject]@{ BindNameDi = $pairParts[0]; Button = $pairParts[1]; Count = $keyPairs[$_] } } | Sort-Object @{ Expression = 'Count'; Descending = $true }, BindNameDi, Button)
         $controlsDoc['KeyboardKeyNumbers'] = [ordered]@{ Rows = @($keyNumberRows | Select-Object -First 512); TotalDistinctPairs = $keyNumberRows.Count; Capped = ($keyNumberRows.Count -gt 512) }
+        $folderCompareDoc = Invoke-TpmSupportProbe { Get-TpmSupportFolderCompare -Records $records -DiagnosticsDirectory (Join-Path $stage 'diagnostics') -GamesRoot $ApprovedGamesRoot -StageDirectory $stage }
+        $libraryDoc = Invoke-TpmSupportProbe { Get-TpmSupportLibraryDiscovery -Places @(Get-TpmSupportLibraryPlaces -TeknoParrotRoot $TeknoParrotRoot -GamesRoot $ApprovedGamesRoot) -GamesRoot $ApprovedGamesRoot }
         $mustDoc = [ordered]@{
             SchemaVersion = 1
             ControlsAudit = $(if ($auditRan) { 'run' } else { 'not run: no TeknoParrot GameProfiles folder' })
@@ -5491,6 +5637,8 @@ function New-TpmSupportPackage {
             @{ Name = 'runtime-identity.json'; Object = (Get-TpmSupportIdentityProjection -Identity $runtimeIdentity) },
             @{ Name = 'profile-inventory.json'; Object = $inventoryDoc },
             @{ Name = 'must-collect.json'; Object = $mustDoc },
+            @{ Name = 'folder-compare.json'; Object = $folderCompareDoc },
+            @{ Name = 'library-discovery.json'; Object = $libraryDoc },
             @{ Name = 'controls-evidence.json'; Object = $controlsDoc },
             @{ Name = 'userprofiles-health.json'; Object = $profileHealth },
             @{ Name = 'registration-ledger.json'; Object = $ledgerProjection.Ledger },
