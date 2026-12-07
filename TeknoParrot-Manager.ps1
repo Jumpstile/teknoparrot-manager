@@ -48307,7 +48307,7 @@ function Get-TpmBaselineDetectedLine {
 }
 
 function Invoke-TpmLearnedArcadeScreen {
-    param([Parameter(Mandatory)][string]$StateDir, [Parameter(Mandatory)]$Baseline)
+    param([Parameter(Mandatory)][string]$StateDir, [Parameter(Mandatory)]$Baseline, [string]$UserProfilesDir = '')
     $stateRoot = Join-Path $StateDir 'Controls'
     while ($true) {
         $cabinet = Read-TpmCabinetState -StateRoot $stateRoot
@@ -48323,7 +48323,7 @@ function Invoke-TpmLearnedArcadeScreen {
         if ($choice -in @('K', 'B')) { return ($choice -eq 'K') }
         if ($choice -eq 'L') {
             Invoke-TpmButtonLearning -StateRoot $stateRoot
-            Invoke-TpmTrackballLearning -StateRoot $stateRoot
+            Invoke-TpmTrackballLearning -StateRoot $stateRoot -UserProfilesDir $UserProfilesDir
             continue
         }
         $controls = @(Get-TpmCabinetControlList -Players ([Math]::Max(2, [Math]::Min(4, $cabinet.Players))) -Buttons 8)
@@ -48334,7 +48334,7 @@ function Invoke-TpmLearnedArcadeScreen {
         $index = Read-TpmNumberedListChoice -Rows $rows -Prompt '  Which arcade control? (number, or B to go back)' -Heading 'Arcade controls:' -Visible $rows.Count
         if ($index -lt 0) { continue }
         if ($index -ge $controls.Count) {
-            Invoke-TpmTrackballLearning -StateRoot $stateRoot -Axes (@('X', 'Y')[$index - $controls.Count])
+            Invoke-TpmTrackballLearning -StateRoot $stateRoot -UserProfilesDir $UserProfilesDir -Axes (@('X', 'Y')[$index - $controls.Count])
             continue
         }
         if (-not (Test-TpmKeyPressAvailable)) {
@@ -48352,7 +48352,7 @@ function Invoke-TpmLearnedArcadeScreen {
 # Asks once for the layout, shows it, and lets the user change single buttons. Saves it and returns it, or $null when the
 # user goes back. A connected Xbox-style controller only pre-selects the Xbox choice; the answer is always the user's.
 function Invoke-TpmBaselineChooseScreen {
-    param([Parameter(Mandatory)][string]$StateDir, $Current = $null)
+    param([Parameter(Mandatory)][string]$StateDir, $Current = $null, [string]$UserProfilesDir = '')
     Write-Host ''
     Write-TpmText -Text 'Choose your controller layout' -Color Cyan
     Write-TpmText -Text 'You choose this once. TeknoParrot Manager uses it for every game you set up, and you can change it at any time. Nothing in your games changes now.' -Color DarkCyan
@@ -48383,7 +48383,7 @@ function Invoke-TpmBaselineChooseScreen {
         $baseline = New-TpmBaseline -Preset $keys[[int]$pick - 1]
         if ($null -ne $Current -and [string]$Current.Preset -eq $baseline.Preset) { $baseline = $Current }
         if ($baseline.Preset -eq 'LearnedArcade') {
-            if (Invoke-TpmLearnedArcadeScreen -StateDir $StateDir -Baseline $baseline) { break chooseLayout }
+            if (Invoke-TpmLearnedArcadeScreen -StateDir $StateDir -Baseline $baseline -UserProfilesDir $UserProfilesDir) { break chooseLayout }
             continue chooseLayout
         }
         while ($true) {
@@ -48656,11 +48656,11 @@ function Invoke-TpmBaselineScreen {
     Write-TpmText -Text 'Set up games with my controller layout' -Color Cyan
     $baseline = Read-TpmBaseline -StateDir $StateDir
     if ($null -ne $baseline -and $baseline.Preset -eq 'LearnedArcade') {
-        if (-not (Invoke-TpmLearnedArcadeScreen -StateDir $StateDir -Baseline $baseline)) { return }
+        if (-not (Invoke-TpmLearnedArcadeScreen -StateDir $StateDir -Baseline $baseline -UserProfilesDir $UserProfilesDir)) { return }
     }
     if ($null -eq $baseline) {
         Write-TpmText -Text 'You have not chosen a controller layout yet.' -Color DarkCyan
-        $baseline = Invoke-TpmBaselineChooseScreen -StateDir $StateDir
+        $baseline = Invoke-TpmBaselineChooseScreen -StateDir $StateDir -UserProfilesDir $UserProfilesDir
         if ($null -eq $baseline) { return }
     }
     if ($baseline.Preset -eq 'LearnedArcade') {
@@ -49611,9 +49611,11 @@ function Get-TpmLearnedControlGroups {
     $controls = @(Get-TpmCabinetControlList -Players 4 -Buttons 8)
     $show = {
         param($Control)
-        $key = Get-TpmCabinetKey -State $Cabinet -Control ([string]$Control.Control)
+        $record = $Cabinet.Keys.PSObject.Properties[[string]$Control.Control]
+        $key = if ($null -ne $record) { [string]$record.Value.Key } else { '' }
+        $fromFile = ($null -ne $record -and [string]$record.Value.Source -in @('LedBlinkyControls', 'LedBlinkyKeyMap', 'MameSettings', 'ConfigFile', 'TeknoParrotSettings'))
         $label = ([string]$Control.Label) -replace '^Player \d ', '' -replace '^the ', ''
-        [pscustomobject]@{ Label = ($label.Substring(0, 1).ToUpperInvariant() + $label.Substring(1)); Value = $(if ($key) { 'keyboard key ' + $key } elseif ([string]$Control.Control -ceq 'Card') { 'not set' } else { 'not learned' }) }
+        [pscustomobject]@{ Label = ($label.Substring(0, 1).ToUpperInvariant() + $label.Substring(1)); Value = $(if ($key) { 'keyboard key ' + $key + $(if ($fromFile) { ' (from your files)' } else { '' }) } elseif ([string]$Control.Control -ceq 'Card') { 'not set' } else { 'not learned' }) }
     }
     $groups = New-Object System.Collections.Generic.List[object]
     for ($p = 1; $p -le 4; $p++) {
@@ -49629,7 +49631,7 @@ function Get-TpmLearnedControlGroups {
         $record = Get-TpmCabinetTrackball -State $Cabinet -Axis $axis
         $label = $(if ($axis -eq 'X') { 'Left and right (X)' } else { 'Up and down (Y)' })
         $value = 'not learned'
-        if ($null -ne $record) { $value = 'pointer movement' + $(if ([string]$record.Device) { ' (device: ' + [string]$record.Device + ')' } else { '' }) }
+        if ($null -ne $record) { $value = 'pointer movement ' + $(if ([string]$record.DeviceName) { '(device: ' + [string]$record.DeviceName + ')' } else { '(device not chosen)' }) }
         [void]$rows.Add([pscustomobject]@{ Label = $label; Value = $value })
     }
     [void]$groups.Add([pscustomobject]@{ Title = 'Trackball (not verified with a real trackball)'; Rows = @($rows.ToArray()) })
@@ -49672,12 +49674,6 @@ function Read-TpmMouseMove {
         Start-Sleep -Milliseconds 15
     }
     return ''
-}
-
-# The names Windows gives its pointing devices (a trackball is one). Shown and saved only as a hint; '' entries are dropped.
-function Get-TpmPointingDeviceNames {
-    try { return @(Get-CimInstance -ClassName Win32_PointingDevice -ErrorAction Stop | ForEach-Object { [string]$_.Name } | Where-Object { $_ } | Select-Object -Unique) }
-    catch { return @() }
 }
 
 # The Raw Input mouse device paths Windows lists (the same list TeknoParrot uses). $null when Windows would not give the list.
@@ -49733,9 +49729,15 @@ function Get-TpmRawMouseDevices {
 
 # Asks which listed device is the trackball. Returns { Path; Name } or $null (none listed, or the player said none of them).
 function Read-TpmTrackballDevice {
-    param([scriptblock]$GetDevices = { Get-TpmRawMouseDevices })
+    param([scriptblock]$GetDevices = { Get-TpmRawMouseDevices }, [string[]]$PreferredPaths = @())
     $devices = @(& $GetDevices)
     if ($devices.Count -eq 0) { return $null }
+    # A trackball the player's own games already use (read from their saved game settings) goes first, and the player still answers.
+    $same = @($devices | Where-Object { @($PreferredPaths) -contains [string]$_.Path })
+    if ($same.Count -eq 1) {
+        $devices = @($same[0]) + @($devices | Where-Object { [string]$_.Path -ne [string]$same[0].Path })
+        Write-TpmText -Text ('Your TeknoParrot game settings already use this trackball: {0}.' -f $same[0].Name) -Color DarkCyan
+    }
     if ($devices.Count -eq 1) {
         if ((Read-TpmYesNo -Prompt ('  Is this your trackball: {0}? (Y/N)' -f $devices[0].Name) -Default 'N') -eq 'Y') { return $devices[0] }
         return $null
@@ -49743,6 +49745,23 @@ function Read-TpmTrackballDevice {
     $index = Read-TpmNumberedListChoice -Rows @($devices | ForEach-Object { $_.Name }) -Prompt '  Which one is your trackball? (number, or B if none of them)' -Heading 'TeknoParrot Manager found these mice and trackballs:'
     if ($index -lt 0) { return $null }
     return $devices[$index]
+}
+
+# The Raw Input mouse device paths the player's games already hold on their trackball control. Read-only; '' when none.
+function Get-TpmGameTrackballPaths {
+    param([Parameter(Mandatory)][string]$UserProfilesDir)
+    $paths = New-Object System.Collections.Generic.List[string]
+    try {
+        foreach ($game in @((Get-TpmControlsAllGames -UserProfilesDir $UserProfilesDir).Games)) {
+            $node = Get-TpmTrackballNode -Doc $game.Doc
+            if ($null -eq $node) { continue }
+            $raw = $node.SelectSingleNode('RawInputButton')
+            if ($null -eq $raw -or (Get-TpmNodeText -Node $raw -Name 'DeviceType') -cne 'Mouse') { continue }
+            $path = Get-TpmNodeText -Node $raw -Name 'DevicePath'
+            if ($path -and -not $paths.Contains($path)) { [void]$paths.Add($path) }
+        }
+    } catch { Write-Log ('Controls: the games trackball could not be read: {0}' -f $_.Exception.Message) }
+    return @($paths.ToArray())
 }
 
 # Asks for the two trackball directions in turn. -ReadMove is the movement reader (a script block, so tests need no hardware);
@@ -49925,12 +49944,11 @@ function Invoke-TpmTrackballLearning {
     if ($UserProfilesDir) { Write-TpmText -Text 'TeknoParrot Manager can put the trackball in games that use it. You see the games first and say Y.' -Color DarkCyan }
     $result = Invoke-TpmLearnTrackballAxes -ReadMove { Read-TpmMouseMove } -Axes $Axes
     if ($result.Learned.Count -eq 0) { Write-TpmText -Text 'No trackball movement was learned, so nothing was saved.' -Color Yellow; return }
-    $device = (@(Get-TpmPointingDeviceNames) -join '; ')
-    $picked = Read-TpmTrackballDevice
+    $picked = Read-TpmTrackballDevice -PreferredPaths $(if ($UserProfilesDir) { @(Get-TpmGameTrackballPaths -UserProfilesDir $UserProfilesDir) } else { @() })
     if ($null -eq $picked) { Write-TpmText -Text 'TeknoParrot Manager could not tell which device is your trackball, so no game file will be changed.' -Color Yellow }
     if ((Read-TpmYesNo -Prompt '  Save this trackball? (Y/N)' -Default 'Y') -ne 'Y') { Write-TpmText -Text 'Not saved.' -Color DarkGray; return }
     try {
-        foreach ($axis in $result.Learned) { Set-TpmCabinetTrackball -State $cabinet -Axis $axis -Device $device -DeviceName $(if ($null -ne $picked) { [string]$picked.Name } else { '' }) }
+        foreach ($axis in $result.Learned) { Set-TpmCabinetTrackball -State $cabinet -Axis $axis -DeviceName $(if ($null -ne $picked) { [string]$picked.Name } else { '' }) }
         Save-TpmCabinetState -State $cabinet -StateRoot $StateRoot
         Write-Log ('Controls: learned the trackball direction(s) {0}.' -f ($result.Learned -join ', '))
         Write-TpmText -Text 'Saved. TeknoParrot Manager kept every key you saved before.' -Color Green
@@ -67206,7 +67224,7 @@ $mode = $null
         } else {
             $baselineStateDir = [string]$script:TpmOwnedLayout.State
             if ($controlsChoice -eq '1') { [void](Invoke-TpmBaselineScreen -UserProfilesDir $userProfilesDir -GameProfilesDir $gameProfilesDir -StateDir $baselineStateDir) }
-            elseif ($controlsChoice -eq '2') { [void](Invoke-TpmBaselineChooseScreen -StateDir $baselineStateDir -Current (Read-TpmBaseline -StateDir $baselineStateDir)) }
+            elseif ($controlsChoice -eq '2') { [void](Invoke-TpmBaselineChooseScreen -StateDir $baselineStateDir -Current (Read-TpmBaseline -StateDir $baselineStateDir) -UserProfilesDir $userProfilesDir) }
             elseif ($controlsChoice -eq '5') { Invoke-TpmChangeControlScreen -UserProfilesDir $userProfilesDir -BaselineStateDir $baselineStateDir }
             else { Invoke-TpmControlAuditScreen -UserProfilesDir $userProfilesDir -GameProfilesDir $gameProfilesDir }
         }

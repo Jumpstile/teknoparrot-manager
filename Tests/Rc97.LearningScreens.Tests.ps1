@@ -239,3 +239,79 @@ Describe 'A one-player cabinet is not asked for keys it does not have (#583)' {
         $after.SharedKeysConfirmed | Should -BeFalse
     }
 }
+
+Describe 'Learned arcade controls screen and trackball (#508)' {
+    BeforeEach {
+        $script:Root = Join-Path $TestDrive ('r-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
+        [void][IO.Directory]::CreateDirectory($script:Root)
+        $script:said = New-Object System.Collections.Generic.List[string]
+        Mock Write-TpmText { [void]$script:said.Add([string]$Text) }
+        Mock Write-Host {}
+        Mock Write-Log {}
+        $script:padPath = '\\?\HID#VID_1234&PID_5678#7&abc&0&0000#{378de44c-56ef-11d1-bc8c-00a0c91405dd}'
+        $script:otherPath = '\\?\HID#VID_AAAA&PID_BBBB#8&1&0&0000#{378de44c-56ef-11d1-bc8c-00a0c91405dd}'
+    }
+
+    It 'shows the trackball the player picked, not every mouse, and says so when no device was chosen' {
+        # Mutation: show the old joined device text -> "(device: ...)" holds every pointing device instead of the picked one.
+        $stateRoot = Join-Path $script:Root 'Controls'
+        $cabinet = Read-TpmCabinetState -StateRoot $stateRoot
+        Set-TpmCabinetTrackball -State $cabinet -Axis 'X' -DeviceName 'Example Trackball'
+        Set-TpmCabinetTrackball -State $cabinet -Axis 'Y'
+        $text = (Get-TpmLearnedControlLines -Cabinet $cabinet) -join "`n"
+        $text | Should -Match 'Left and right \(X\): pointer movement \(device: Example Trackball\)'
+        $text | Should -Match 'Up and down \(Y\): pointer movement \(device not chosen\)'
+    }
+
+    It 'marks a key that came from the player''s files, and a card button that was never set' {
+        $cabinet = Read-TpmCabinetState -StateRoot (Join-Path $script:Root 'Controls')
+        Set-TpmCabinetKeys -State $cabinet -Keys @{ Coin1 = @{ Key = '5'; Source = 'LedBlinkyControls' }; P1ButtonStart = @{ Key = '1'; Source = 'PressedByPlayer' } }
+        $text = (Get-TpmLearnedControlLines -Cabinet $cabinet) -join "`n"
+        $text | Should -Match 'Coin: keyboard key 5 \(from your files\)'
+        $text | Should -Match 'Start: keyboard key 1\r?\n'
+        $text | Should -Match 'Card button: not set'
+    }
+
+    It 'L on the learned screen reaches the trackball game step when the games folder is given, and not when it is not' {
+        # Mutation: do not pass -UserProfilesDir from the screen -> the game step never runs from here (#508 b).
+        $answers = New-Object System.Collections.Generic.Queue[string]
+        foreach ($a in @('L', 'B', 'L', 'B')) { $answers.Enqueue($a) }
+        Mock Read-TpmChoice { $answers.Dequeue() }
+        Mock Invoke-TpmButtonLearning {}
+        Mock Read-TpmYesNo { 'Y' }
+        Mock Invoke-TpmLearnTrackballAxes { [pscustomobject]@{ Learned = @('X', 'Y'); Stopped = $false } }
+        Mock Read-TpmTrackballDevice { [pscustomobject]@{ Path = $script:padPath; Name = 'Example Trackball' } }
+        Mock Get-TpmGameTrackballPaths { @() }
+        Mock Invoke-TpmTrackballGameStep {}
+        $baseline = New-TpmBaseline -Preset 'LearnedArcade'
+        [void](Invoke-TpmLearnedArcadeScreen -StateDir $script:Root -Baseline $baseline -UserProfilesDir (Join-Path $script:Root 'UserProfiles'))
+        Should -Invoke Invoke-TpmTrackballGameStep -Times 1 -Exactly
+        [void](Invoke-TpmLearnedArcadeScreen -StateDir $script:Root -Baseline $baseline)
+        Should -Invoke Invoke-TpmTrackballGameStep -Times 1 -Exactly
+        $saved = Get-TpmCabinetTrackball -State (Read-TpmCabinetState -StateRoot (Join-Path $script:Root 'Controls')) -Axis 'X'
+        $saved.DeviceName | Should -Be 'Example Trackball'
+        $saved.Device | Should -Be ''
+    }
+
+    It 'puts the trackball the player''s games already use first and says so; with no match it asks as before' {
+        $devices = { @([pscustomobject]@{ Path = $script:padPath; Name = 'Plain Mouse' }, [pscustomobject]@{ Path = $script:otherPath; Name = 'Example Trackball' }) }
+        $script:rows = $null
+        Mock Read-TpmNumberedListChoice { $script:rows = @($Rows); 0 }
+        $picked = Read-TpmTrackballDevice -GetDevices $devices -PreferredPaths @($script:otherPath)
+        $picked.Name | Should -Be 'Example Trackball'
+        $script:rows[0] | Should -Be 'Example Trackball'
+        ($script:said -join "`n") | Should -Match 'Your TeknoParrot game settings already use this trackball: Example Trackball\.'
+        $script:said.Clear()
+        $picked = Read-TpmTrackballDevice -GetDevices $devices -PreferredPaths @()
+        $script:rows[0] | Should -Be 'Plain Mouse'
+        ($script:said -join "`n") | Should -Not -Match 'already use this trackball'
+    }
+
+    It 'reads the trackball device from the games that already hold one, and only a Raw Input mouse' {
+        $mouse = [xml]('<GameProfile><JoystickButtons><JoystickButtons><ButtonName>TrackBall</ButtonName><RawInputButton><DevicePath>' + [Security.SecurityElement]::Escape($script:otherPath) + '</DevicePath><DeviceType>Mouse</DeviceType><MouseButton>None</MouseButton><KeyboardKey>None</KeyboardKey></RawInputButton><InputMapping>P1Trackball</InputMapping></JoystickButtons></JoystickButtons></GameProfile>')
+        $keyboard = [xml]'<GameProfile><JoystickButtons><JoystickButtons><ButtonName>TrackBall</ButtonName><RawInputButton><DevicePath>kbd</DevicePath><DeviceType>Keyboard</DeviceType><MouseButton>None</MouseButton><KeyboardKey>D1</KeyboardKey></RawInputButton><InputMapping>P1Trackball</InputMapping></JoystickButtons></JoystickButtons></GameProfile>'
+        $none = [xml]'<GameProfile><JoystickButtons><JoystickButtons><ButtonName>Start</ButtonName><InputMapping>P1ButtonStart</InputMapping></JoystickButtons></JoystickButtons></GameProfile>'
+        Mock Get-TpmControlsAllGames { [pscustomobject]@{ Games = @([pscustomobject]@{ Code = 'a'; Doc = $mouse }, [pscustomobject]@{ Code = 'b'; Doc = $keyboard }, [pscustomobject]@{ Code = 'c'; Doc = $none }, [pscustomobject]@{ Code = 'd'; Doc = $mouse }) } }
+        @(Get-TpmGameTrackballPaths -UserProfilesDir $script:Root) | Should -Be @($script:otherPath)
+    }
+}
