@@ -6161,6 +6161,7 @@ function Update-TpmProfileToOwnGameFolder {
         $backupRoot = if ($DryRun) { '' } else { [string](Get-TpmTransactionField -Object $BackupState['Backup'] -Name 'RootPath') }
         [void]$RegistrationState.Repointed.Add([pscustomobject]@{ Code = $code; Game = $gameName; OldPath = $oldPath; NewPath = $newExe; BackupPath = $backupRoot; SecondFileMissing = $secondFileMissing })
         Write-Log ("Profile {0} pointed at {1} (another game's folder); now points at {2}." -f $code, $oldPath, $newExe)
+        if (-not $DryRun) { Write-Log ("GamePath set: {0} old='{1}' new='{2}' reason=own-folder match=profile-repoint" -f $code, $oldPath, $newExe) }
         if ($secondFileMissing) { Write-Log ("Profile {0}: its second game file ({1}) was in another game's folder and was cleared; no matching file was found in {2}." -f $code, $oldPath2, $folderFull) }
     } catch {
         $saveFailure = Resolve-TpmRegistrationSaveFailure -WriteAttempted $writeAttempted -PreState $preWriteState -Message $_.Exception.Message
@@ -6189,7 +6190,7 @@ function Add-TpmUnavailableDriveGame {
 # With -SearchFolder (the games folder that was scanned) it also offers to point the games found there at it, using the
 # same repair, safety backup and reviewed-candidate rules as the Library health check (R). Nothing is saved unless the user says Y.
 function Write-TpmUnavailableDriveSummary {
-    param([string]$SearchFolder = '', [string]$UserProfilesDir = '', [hashtable]$ProfileIndex = $null)
+    param([string]$SearchFolder = '', [string]$UserProfilesDir = '', [hashtable]$ProfileIndex = $null, [hashtable]$PathGuard = $null)
     if (-not (Get-Variable -Name TpmUnavailableDriveGames -Scope Script -ErrorAction SilentlyContinue)) { return }
     $games = $script:TpmUnavailableDriveGames
     if ($null -eq $games -or $games.Count -eq 0) { return }
@@ -6206,7 +6207,7 @@ function Write-TpmUnavailableDriveSummary {
     $games.Clear()
     if (-not $SearchFolder -or -not $UserProfilesDir -or $null -eq $ProfileIndex) { return }
     try {
-        $plan = Repair-GamePaths -userProfilesDir $UserProfilesDir -installFolder $SearchFolder -profileIndex $ProfileIndex -DryRun:$true -OnlyGames ([string[]]$allCodes)
+        $plan = Repair-GamePaths -userProfilesDir $UserProfilesDir -installFolder $SearchFolder -profileIndex $ProfileIndex -DryRun:$true -OnlyGames ([string[]]$allCodes) -PathGuard $PathGuard
         $candidates = @($plan.Reports | Where-Object { $_.Status -eq 'candidate' })
         if ($candidates.Count -eq 0) { return }
         $left = $allCodes.Count - $candidates.Count
@@ -6226,7 +6227,7 @@ function Write-TpmUnavailableDriveSummary {
             $answer = Read-TpmYesNo -Prompt '  Point them there now, with a backup? (Y/N)' -Default 'N'
         }
         if ($answer -ne 'Y') { Write-Host "  Nothing was changed. The games stay skipped." -ForegroundColor DarkGray; return }
-        $done = Repair-GamePaths -userProfilesDir $UserProfilesDir -installFolder $SearchFolder -profileIndex $ProfileIndex -DryRun:$false -ReviewedCandidates $candidates -OnlyGames ([string[]]@($candidates | ForEach-Object { [string]$_.Code }))
+        $done = Repair-GamePaths -userProfilesDir $UserProfilesDir -installFolder $SearchFolder -profileIndex $ProfileIndex -DryRun:$false -ReviewedCandidates $candidates -OnlyGames ([string[]]@($candidates | ForEach-Object { [string]$_.Code })) -PathGuard $PathGuard
         $fixedCount = @($done.Reports | Where-Object { $_.Status -eq 'fixed' }).Count
         if ($done.Outcome -eq 'SUCCEEDED') {
             Write-Host ("  Done. {0} pointed at the new folder." -f (Format-TpmGameCount -Count $fixedCount)) -ForegroundColor Green
@@ -40788,10 +40789,60 @@ function Register-Games {
     }
     return $registrationResult
 }
+# #640: which game the Eggman list says owns the games-folder folder that holds $Path. Context holds InstallFolder and DatIndex, and
+# optionally GameProfilesDir and ProfileSet, so a list code that registration maps to a local profile name counts as the same game.
+# Returns Codes (every profile code the list gives that folder, plus the local names they resolve to), Name and Folder, or $null when
+# the answer is unknown: no list, a path outside the games folder, or a folder the list does not name (a custom or renamed folder).
+# Unknown never blocks and never warns. Nothing is written and no game is guessed from a folder name.
+function Get-TpmPathFolderGame {
+    param([string]$Path, [hashtable]$Context)
+    if ($null -eq $Context -or -not $Context.DatIndex -or $Context.DatIndex.Count -eq 0 -or [string]::IsNullOrWhiteSpace($Path) -or [string]::IsNullOrWhiteSpace([string]$Context.InstallFolder)) { return $null }
+    try {
+        $root = [System.IO.Path]::GetFullPath([string]$Context.InstallFolder).TrimEnd([char[]]"\/")
+        $full = [System.IO.Path]::GetFullPath($Path)
+        if (-not (Test-PathInside -child $full -parent $root)) { return $null }
+        $leaf = ($full.Substring($root.Length).TrimStart([char[]]"\/") -split '[\\/]')[0]
+        if ([string]::IsNullOrWhiteSpace($leaf)) { return $null }
+        $entry = Get-DatEntryForZipName -RawZipName (Get-TpmZipBaseName $leaf) -DatIndex $Context.DatIndex
+        if ($null -eq $entry) { return $null }
+        $named = New-Object System.Collections.Generic.List[object]
+        [void]$named.Add($entry)
+        if ($entry.PSObject.Properties['Alternates'] -and $entry.Alternates) { foreach ($alternate in $entry.Alternates) { [void]$named.Add($alternate) } }
+        $codes = New-Object System.Collections.Generic.List[string]
+        foreach ($one in $named) {
+            foreach ($listCode in @([string]$one.ProfileCode, [string]$one.ProfileCode2)) {
+                if ([string]::IsNullOrWhiteSpace($listCode)) { continue }
+                [void]$codes.Add($listCode)
+                if ($Context.GameProfilesDir) { [void]$codes.Add([string](Resolve-ProfileCode $listCode ([string]$Context.GameProfilesDir) $Context.ProfileSet)) }
+            }
+        }
+        if ($codes.Count -eq 0) { return $null }
+        $title = ([string]$entry.OriginalName -split '[\(\[]', 2)[0].Trim()
+        return [pscustomobject]@{ Codes = $codes.ToArray(); Name = $(if ($title) { $title } else { $leaf }); Folder = $leaf }
+    } catch { return $null }
+}
+
+# #640: what Get-TpmPathFolderGame needs, built once per run from the script's own settings; $null when no Eggman list is loaded.
+function New-TpmPathGuard {
+    param([string]$InstallFolder, [hashtable]$DatIndex, [string]$GameProfilesDir = '', $ProfileSet = $null)
+    if ($null -eq $DatIndex -or $DatIndex.Count -eq 0) { return $null }
+    return @{ InstallFolder = $InstallFolder; DatIndex = $DatIndex; GameProfilesDir = $GameProfilesDir; ProfileSet = $ProfileSet }
+}
+
 # Writes one game's GamePath (and secondary exe) into its profile and reads it back. A verified backup comes first, the
 # before-state is recorded for failure reporting, and the saved path is verified after the save.
+# #640: with PathGuard (see Get-TpmPathFolderGame) a file inside the folder of a game the Eggman list names as ANOTHER game is refused
+# before anything is read or written; the ledger reason starts with CROSS_GAME_FOLDER. Without PathGuard (no list, or the second-profile
+# passes, where a second profile in the same folder is correct) nothing is judged. Every verified write logs one "GamePath set:" line.
 function Set-TpmRegistrationGamePath {
-    param([string]$TemplatePath, [string]$ExePath, [string]$UserProfile, $DryRun, $BackupState, [string]$UserProfilesDir, $MutationRecords, [ref]$PreWriteState, [ref]$WriteAttempted)
+    param([string]$TemplatePath, [string]$ExePath, [string]$UserProfile, $DryRun, $BackupState, [string]$UserProfilesDir, $MutationRecords, [ref]$PreWriteState, [ref]$WriteAttempted, [hashtable]$PathGuard = $null, [string]$MatchKind = '')
+    $profileCode = [System.IO.Path]::GetFileNameWithoutExtension($UserProfile)
+    if ($PathGuard) {
+        $otherGame = Get-TpmPathFolderGame -Path $ExePath -Context $PathGuard
+        if ($null -ne $otherGame -and @($otherGame.Codes) -notcontains $profileCode) {
+            throw ('CROSS_GAME_FOLDER: this game file is in the folder of another game ({0}), so nothing was written for {1}.' -f $otherGame.Name, $profileCode)
+        }
+    }
     $tpl = Read-Xml $TemplatePath
     # SelectSingleNode returns the node if it exists (even when empty)
     # and $null only when truly absent. This avoids creating a second
@@ -40804,10 +40855,22 @@ function Set-TpmRegistrationGamePath {
     $gp.InnerText = $ExePath
     [void](Set-SecondaryExecutablePath $tpl $ExePath -ProfileCode ([System.IO.Path]::GetFileNameWithoutExtension($TemplatePath)))
     if (-not $DryRun) { [void](Confirm-TpmRegistrationSafetyBackup -State $BackupState -UserProfilesDir $UserProfilesDir) }
-    if (-not $DryRun) { $PreWriteState.Value = Get-TpmProfileWriteFingerprint -Path $UserProfile }
+    $oldPath = ''
+    if (-not $DryRun) {
+        $PreWriteState.Value = Get-TpmProfileWriteFingerprint -Path $UserProfile
+        try {
+            if (Test-Path -LiteralPath $UserProfile -PathType Leaf) {
+                $oldNode = (Read-Xml $UserProfile).GameProfile.SelectSingleNode('GamePath')
+                if ($oldNode) { $oldPath = [string]$oldNode.InnerText }
+            }
+        } catch { $oldPath = '(could not be read)' }
+    }
     $WriteAttempted.Value = -not $DryRun
     Save-XmlMaybe $tpl $UserProfile $DryRun
-    if (-not $DryRun) { Assert-TpmRegisteredGamePath -ProfilePath $UserProfile -ExpectedGamePath $ExePath -RegistrationState $MutationRecords }
+    if (-not $DryRun) {
+        Assert-TpmRegisteredGamePath -ProfilePath $UserProfile -ExpectedGamePath $ExePath -RegistrationState $MutationRecords
+        Write-Log ("GamePath set: {0} old='{1}' new='{2}' reason=registration match={3}" -f $profileCode, $oldPath, $ExePath, $MatchKind)
+    }
 }
 
 function Register-GamesLegacy {
@@ -40818,6 +40881,7 @@ function Register-GamesLegacy {
           [string]$tpRootDir = '', [hashtable]$subFolderMap = $null,
           [string[]]$GameFolders = $null, [hashtable]$BackupState = $null)
     if ($null -eq $datIndex) { $datIndex = @{} }
+    $pathGuard = if ($datIndex.Count -gt 0) { @{ InstallFolder = $installFolder; DatIndex = $datIndex; GameProfilesDir = $gameProfilesDir; ProfileSet = $profileSet } } else { $null }
     $gameFileExtensions = @(Get-TpmProfileFileExtensions -ProfileIndex $profileIndex)
 
     $discoveryStarted = Get-Date
@@ -41108,7 +41172,7 @@ function Register-GamesLegacy {
                     $registrationWriteAttempted = $false; $ledgerMapping = $null; $preWriteState = $null
                     try {
                         $ledgerMapping = Start-TpmRegistrationMapping -Folder $folderName -Code $code -Match 'exe-fuzzy' -IntendedPath $exe.FullName -TemplatePath $bestFuzzy.TemplatePath -DryRun $DryRun
-                        Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlankProfile) { $userProfile } else { $bestFuzzy.TemplatePath }) -ExePath $exe.FullName -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $userProfilesDir -MutationRecords $mutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$registrationWriteAttempted)
+                        Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlankProfile) { $userProfile } else { $bestFuzzy.TemplatePath }) -ExePath $exe.FullName -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $userProfilesDir -MutationRecords $mutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$registrationWriteAttempted) -PathGuard $pathGuard -MatchKind 'exe-fuzzy'
                         Complete-TpmRegistrationMapping -MappingId $ledgerMapping -Outcome VERIFIED
                         [void]$registered.Add([pscustomobject]@{
                             Code        = $code
@@ -41212,7 +41276,7 @@ function Register-GamesLegacy {
                                         $registrationWriteAttempted = $false; $ledgerMapping = $null; $preWriteState = $null
                                         try {
                                             $ledgerMapping = Start-TpmRegistrationMapping -Folder $folderName -Code $datCode -Match 'dat-exact' -IntendedPath $exeToUse -TemplatePath $templatePath -DryRun $DryRun
-                                            Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlankProfile) { $userProfile } else { $templatePath }) -ExePath $exeToUse -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $userProfilesDir -MutationRecords $mutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$registrationWriteAttempted)
+                                            Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlankProfile) { $userProfile } else { $templatePath }) -ExePath $exeToUse -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $userProfilesDir -MutationRecords $mutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$registrationWriteAttempted) -PathGuard $pathGuard -MatchKind 'dat-exact'
                                             Complete-TpmRegistrationMapping -MappingId $ledgerMapping -Outcome VERIFIED
                                             [void]$registered.Add([pscustomobject]@{
                                                 Code     = $datCode
@@ -41346,7 +41410,7 @@ function Register-GamesLegacy {
         $registrationWriteAttempted = $false; $ledgerMapping = $null; $preWriteState = $null
         try {
             $ledgerMapping = Start-TpmRegistrationMapping -Folder $folderName -Code $code -Match 'exe-single' -IntendedPath $exe.FullName -TemplatePath $match.TemplatePath -DryRun $DryRun
-            Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlankProfile) { $userProfile } else { $match.TemplatePath }) -ExePath $exe.FullName -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $userProfilesDir -MutationRecords $mutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$registrationWriteAttempted)
+            Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlankProfile) { $userProfile } else { $match.TemplatePath }) -ExePath $exe.FullName -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $userProfilesDir -MutationRecords $mutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$registrationWriteAttempted) -PathGuard $pathGuard -MatchKind 'exe-single'
             Complete-TpmRegistrationMapping -MappingId $ledgerMapping -Outcome VERIFIED
             [void]$registered.Add([pscustomobject]@{ Code = $code; GamePath = $exe.FullName })
             Write-Log "Registered $code -> $($exe.FullName)"
@@ -41506,7 +41570,7 @@ function Register-GamesLegacy {
             $registrationWriteAttempted = $false; $ledgerMapping = $null; $preWriteState = $null
             try {
                 $ledgerMapping = Start-TpmRegistrationMapping -Folder $origName -Code $datCode -Match 'dat-pass2' -IntendedPath $exeToUse -TemplatePath $templatePath -DryRun $DryRun
-                Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlankProfile) { $userProfile } else { $templatePath }) -ExePath $exeToUse -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $userProfilesDir -MutationRecords $mutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$registrationWriteAttempted)
+                Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlankProfile) { $userProfile } else { $templatePath }) -ExePath $exeToUse -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $userProfilesDir -MutationRecords $mutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$registrationWriteAttempted) -PathGuard $pathGuard -MatchKind 'dat-pass2'
                 Complete-TpmRegistrationMapping -MappingId $ledgerMapping -Outcome VERIFIED
                 $label = if ($datScore -lt 1.0) { "dat/fuzzy $([Math]::Round($datScore,2))" } else { "dat/exact" }
                 [void]$registered.Add([pscustomobject]@{
@@ -41643,7 +41707,7 @@ function Register-GamesLegacy {
             $registrationWriteAttempted = $false; $ledgerMapping = $null; $preWriteState = $null
             try {
                 $ledgerMapping = Start-TpmRegistrationMapping -Folder $origName -Code $bestCode -Match 'code-pass3' -IntendedPath $exeToUse -TemplatePath $templatePath -DryRun $DryRun
-                Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlankProfile) { $userProfile } else { $templatePath }) -ExePath $exeToUse -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $userProfilesDir -MutationRecords $mutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$registrationWriteAttempted)
+                Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlankProfile) { $userProfile } else { $templatePath }) -ExePath $exeToUse -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $userProfilesDir -MutationRecords $mutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$registrationWriteAttempted) -PathGuard $pathGuard -MatchKind 'code-pass3'
                 Complete-TpmRegistrationMapping -MappingId $ledgerMapping -Outcome VERIFIED
                 [void]$registered.Add([pscustomobject]@{
                     Code        = $bestCode
@@ -41727,6 +41791,7 @@ function Register-GamesLegacy {
                 $registrationWriteAttempted = -not $DryRun
                 Save-XmlMaybe $sfTpl $sfUserProfile $DryRun
                 if (-not $DryRun) { Assert-TpmRegisteredGamePath -ProfilePath $sfUserProfile -ExpectedGamePath $sfExePath -RegistrationState $mutationRecords }
+                if (-not $DryRun) { Write-Log ("GamePath set: {0} old='' new='{1}' reason=registration match=subfolder-map" -f $sfCode, $sfExePath) }
                 Complete-TpmRegistrationMapping -MappingId $ledgerMapping -Outcome VERIFIED
                 [void]$registered.Add([pscustomobject]@{ Code = $sfCode; GamePath = $sfExePath; SubFolderMatch = $true })
                 Write-Log "Registered (subFolderMap) $sfCode -> $sfExePath"
@@ -41779,7 +41844,8 @@ function Invoke-ManualRegistrationChoices {
         [Parameter(Mandatory)][string]$GameProfilesDir,
         [Parameter(Mandatory)][string]$InstallFolder,
         [Parameter(Mandatory)]$Result,
-        [bool]$DryRun = $false
+        [bool]$DryRun = $false,
+        [hashtable]$PathGuard = $null
     )
     $legacy = $Result.TechnicalDetails
     $manualLedger = $null
@@ -41817,6 +41883,13 @@ function Invoke-ManualRegistrationChoices {
             $templatePath = Join-Path $GameProfilesDir ($code + ".xml")
             $userProfilePath = Join-Path $UserProfilesDir ($code + ".xml")
             if (-not (Test-Path -LiteralPath $templatePath -PathType Leaf)) { $decision.Reason='TEMPLATE_MISSING'; continue }
+            # #640: a file inside the folder of a game the Eggman list names as ANOTHER game is never saved for this profile.
+            $otherGame = if ($PathGuard) { Get-TpmPathFolderGame -Path ([string]$info.Exe) -Context $PathGuard } else { $null }
+            if ($null -ne $otherGame -and @($otherGame.Codes) -notcontains $code) {
+                $decision.Reason = 'CROSS_GAME_FOLDER'
+                Write-Host ("  That file is in the folder of another game ({0}), so {1} was not changed. Nothing was written." -f $otherGame.Name, (Get-TpmGameTitle $code)) -ForegroundColor Yellow
+                continue
+            }
             # A profile with no game file saved yet (TeknoParrot keeps one for a game that was added but not set up) is filled in, like the automatic
             # passes do. A profile that cannot be read, or that already has a game file, is left alone.
             $fillBlankProfile = $false
@@ -41850,6 +41923,7 @@ function Invoke-ManualRegistrationChoices {
             Save-XmlMaybe $template $userProfilePath $DryRun
             if ($DryRun) { $decision.Outcome='PREVIEW'; $decision.Reason='DRY_RUN'; continue }
             Assert-TpmRegisteredGamePath -ProfilePath $userProfilePath -ExpectedGamePath $exeFullPath -RegistrationState $legacy.MutationRecords
+            Write-Log ("GamePath set: {0} old='' new='{1}' reason=registration match=manual-choice" -f $code, $exeFullPath)
             Complete-TpmRegistrationMapping -MappingId $ledgerMapping -Outcome VERIFIED
             [void]$legacy.Registered.Add([pscustomobject]@{ Code=$code; GamePath=$exeFullPath; ManualChoice=$true })
             $decision.Outcome='REGISTERED'
@@ -42417,7 +42491,7 @@ function Select-TpmMovedGameCandidate {
 # because there is no safe way to know which game the file belongs to.
 # Profiles with a valid, working path are left untouched.
 function Repair-GamePaths {
-    param([string]$userProfilesDir,[string]$installFolder,[hashtable]$profileIndex,[bool]$DryRun=$false,[object[]]$ReviewedCandidates=@(),[string[]]$OnlyGames=@())
+    param([string]$userProfilesDir,[string]$installFolder,[hashtable]$profileIndex,[bool]$DryRun=$false,[object[]]$ReviewedCandidates=@(),[string[]]$OnlyGames=@(),[hashtable]$PathGuard=$null)
     $attachReports = {
         param([object]$Transaction,[object[]]$Reports)
         $stillBroken=@($Reports | Where-Object { $_.Status -ne 'fixed' -and $_.Status -ne 'candidate' })
@@ -42430,7 +42504,7 @@ function Repair-GamePaths {
         return $Transaction
     }
     if ($DryRun) {
-        $legacyReports=Repair-GamePathsLegacy -userProfilesDir $userProfilesDir -installFolder $installFolder -profileIndex $profileIndex -DryRun:$true -ReviewedCandidates $ReviewedCandidates -OnlyGames $OnlyGames
+        $legacyReports=Repair-GamePathsLegacy -userProfilesDir $userProfilesDir -installFolder $installFolder -profileIndex $profileIndex -DryRun:$true -ReviewedCandidates $ReviewedCandidates -OnlyGames $OnlyGames -PathGuard $PathGuard
         $reports=@($legacyReports)
         $items=@($reports | ForEach-Object Code)
         $skipped=@($reports | Where-Object { $_.Status -in @('candidate','ambiguous','not-reviewed') } | ForEach-Object Code)
@@ -42438,7 +42512,7 @@ function Repair-GamePaths {
         $tx=New-TpmProfileTransactionResult -WorkflowKey 'LibraryHealth' -OperationKey 'AutoRepairPaths' -Outcome 'NO_OP' -ProductState 'UNCHANGED' -Summary 'Library Health repair planning made no profile changes.' -Items $items -FailedItems $failed -SkippedItems $skipped -ReasonCode 'REPAIR_PLAN_ONLY' -FinalChecks @('The repair plan was read without writing profile or backup data.')
         return (& $attachReports $tx $reports)
     }
-    $legacyPlan=Repair-GamePathsLegacy -userProfilesDir $userProfilesDir -installFolder $installFolder -profileIndex $profileIndex -DryRun:$true -ReviewedCandidates $ReviewedCandidates -OnlyGames $OnlyGames
+    $legacyPlan=Repair-GamePathsLegacy -userProfilesDir $userProfilesDir -installFolder $installFolder -profileIndex $profileIndex -DryRun:$true -ReviewedCandidates $ReviewedCandidates -OnlyGames $OnlyGames -PathGuard $PathGuard
     $plan=@($legacyPlan)
     if ($plan.Count -eq 0) {
         $tx=New-TpmProfileTransactionResult -WorkflowKey 'LibraryHealth' -OperationKey 'AutoRepairPaths' -Outcome 'NO_OP' -ProductState 'UNCHANGED' -Summary 'All selected profile paths are already valid.' -ReasonCode 'NO_CHANGES_NEEDED' -FinalChecks @('A read-only candidate scan found no profile requiring a path repair.')
@@ -42461,7 +42535,7 @@ function Repair-GamePaths {
     }
     Clear-TpmValidatedGameList
     $blocked=@($plan | Where-Object { $_.PSObject.Properties['Conflict'] } | ForEach-Object Code)
-    $legacy=Repair-GamePathsLegacy -userProfilesDir $userProfilesDir -installFolder $installFolder -profileIndex $profileIndex -DryRun:$false -ReviewedCandidates $ReviewedCandidates -OnlyGames $OnlyGames -BlockedCodes $blocked
+    $legacy=Repair-GamePathsLegacy -userProfilesDir $userProfilesDir -installFolder $installFolder -profileIndex $profileIndex -DryRun:$false -ReviewedCandidates $ReviewedCandidates -OnlyGames $OnlyGames -BlockedCodes $blocked -PathGuard $PathGuard
     $reports=@($legacy)
     $items=@($reports | ForEach-Object Code)
     $changed=@($reports | Where-Object Status -eq 'fixed' | ForEach-Object Code)
@@ -42502,7 +42576,7 @@ function Get-TpmRepairConflictReason {
 }
 
 function Repair-GamePathsLegacy {
-    param([string]$userProfilesDir, [string]$installFolder, [hashtable]$profileIndex, [bool]$DryRun = $false, [object[]]$ReviewedCandidates = @(), [string[]]$OnlyGames = @(), [string[]]$BlockedCodes = @())
+    param([string]$userProfilesDir, [string]$installFolder, [hashtable]$profileIndex, [bool]$DryRun = $false, [object[]]$ReviewedCandidates = @(), [string[]]$OnlyGames = @(), [string[]]$BlockedCodes = @(), [hashtable]$PathGuard = $null)
 
     # Map filename (lowercased) -> list of full paths found on disk.
     # Uses Get-GameFiles so .xbe, .dll, ELF, disc images, and extension-less
@@ -42681,6 +42755,15 @@ function Repair-GamePathsLegacy {
             continue
         }
         $newPath = [string]$repairPathCheck.ResolvedPath
+        # #640: a file inside the folder of a game the Eggman list names as ANOTHER game is never used, in the plan or in the apply step.
+        $crossGame = if ($PathGuard) { Get-TpmPathFolderGame -Path $newPath -Context $PathGuard } else { $null }
+        if ($null -ne $crossGame -and @($crossGame.Codes) -notcontains [string]$f.BaseName) {
+            [void]$reports.Add([pscustomobject]@{
+                Code = $f.BaseName; Status = 'ambiguous'; Outcome = 'STILL BROKEN'; CrossGame = $true
+                Exe = $exeName; PreviousPath = $curPath; Reason = ('the game file found is in the folder of another game (' + $crossGame.Name + '), so TeknoParrot Manager did not use it. Pick the right file yourself.'); CandidatePaths = @($newPath)
+            })
+            continue
+        }
         if ($BlockedCodes -contains [string]$f.BaseName) {
             [void]$reports.Add([pscustomobject]@{
                 Code = $f.BaseName; Status = 'ambiguous'; Outcome = 'STILL BROKEN'; Conflict = $true
@@ -42725,6 +42808,7 @@ function Repair-GamePathsLegacy {
                     Exe = $exeName; PreviousPath = $curPath; NewPath = $newPath; Verified = $true
                 })
                 Write-Log "Repair: fixed and verified $($f.BaseName) -> $newPath"
+                Write-Log ("GamePath set: {0} old='{1}' new='{2}' reason=repair match=exe-name-search" -f $f.BaseName, $curPath, $newPath)
             } else {
                 $verifyReason = if (-not $verifiedPath) { 'saved profile has an empty GamePath' }
                     elseif ($verifiedPath -ine $newPath) { 'saved profile GamePath did not match the reviewed candidate' }
@@ -42779,9 +42863,9 @@ function Get-TpmKeptSaveCopyPath {
 # executable rather than having TPM infer a folder or executable. No profile is
 # saved until the user confirms the complete selection and the backup succeeds.
 function Invoke-LibraryHealthManualPathRepair {
-    param([Parameter(Mandatory)][string]$UserProfilesDir,[Parameter(Mandatory)][string]$GamesInstallFolder,[Parameter(Mandatory)][string[]]$BrokenGames)
+    param([Parameter(Mandatory)][string]$UserProfilesDir,[Parameter(Mandatory)][string]$GamesInstallFolder,[Parameter(Mandatory)][string[]]$BrokenGames,[hashtable]$PathGuard=$null)
     Clear-TpmValidatedGameList
-    $legacy=Invoke-LibraryHealthManualPathRepairLegacy -UserProfilesDir $UserProfilesDir -GamesInstallFolder $GamesInstallFolder -BrokenGames $BrokenGames
+    $legacy=Invoke-LibraryHealthManualPathRepairLegacy -UserProfilesDir $UserProfilesDir -GamesInstallFolder $GamesInstallFolder -BrokenGames $BrokenGames -PathGuard $PathGuard
     $items=@($BrokenGames)
     $changed=@(Get-TpmTransactionField -Object $legacy -Name 'SavedCodes' -Default @())
     $failed=@($legacy.Errors)
@@ -42797,7 +42881,8 @@ function Invoke-LibraryHealthManualPathRepairLegacy {
     param(
         [Parameter(Mandatory)][string]$UserProfilesDir,
         [Parameter(Mandatory)][string]$GamesInstallFolder,
-        [Parameter(Mandatory)][string[]]$BrokenGames
+        [Parameter(Mandatory)][string[]]$BrokenGames,
+        [hashtable]$PathGuard = $null
     )
 
     $plans = New-Object System.Collections.Generic.List[object]
@@ -42835,6 +42920,13 @@ function Invoke-LibraryHealthManualPathRepairLegacy {
                 -not (Test-TpmNoReparsePath -Path $pathCheck.ResolvedPath)) {
                 $reason = if ($pathCheck.Reason) { $pathCheck.Reason } else { 'the selected path is outside the configured games root or uses an unsafe reparse path' }
                 Write-Host ("  {0}: TeknoParrot Manager rejected this path ({1}); left unchanged." -f (Get-TpmGameTitle $code), $reason) -ForegroundColor Yellow
+                [void]$errors.Add($code)
+                continue
+            }
+            # #640: the player picked this file, but it sits in the folder of a game the Eggman list names as ANOTHER game.
+            $crossGame = if ($PathGuard) { Get-TpmPathFolderGame -Path ([string]$pathCheck.ResolvedPath) -Context $PathGuard } else { $null }
+            if ($null -ne $crossGame -and @($crossGame.Codes) -notcontains [string]$code) {
+                Write-Host ("  {0}: that file is in the folder of another game ({1}); left unchanged." -f (Get-TpmGameTitle $code), $crossGame.Name) -ForegroundColor Yellow
                 [void]$errors.Add($code)
                 continue
             }
@@ -42900,10 +42992,12 @@ function Invoke-LibraryHealthManualPathRepairLegacy {
                 $plan.GamePathNode = $plan.Document.CreateElement('GamePath')
                 [void]$plan.Document.GameProfile.AppendChild($plan.GamePathNode)
             }
+            $oldGamePathText = [string]$plan.GamePathNode.InnerText
             $plan.GamePathNode.InnerText = $plan.SelectedPath
             [void](Set-SecondaryExecutablePath $plan.Document $plan.SelectedPath -ProfileCode ([string]$plan.Code))
             Save-Xml -doc $plan.Document -path $plan.ProfilePath
             [void]$savedCodes.Add([string]$plan.Code)
+            Write-Log ("GamePath set: {0} old='{1}' new='{2}' reason=manual-repair match=chosen-by-player" -f $plan.Code, $oldGamePathText, $plan.SelectedPath)
         } catch {
             $keptCopy = Get-TpmKeptSaveCopyPath -Text $_.Exception.Message
             if ($keptCopy) {
@@ -42932,7 +43026,7 @@ function Invoke-LibraryHealthManualPathRepairLegacy {
 # configured local or NAS drive, so their existence checks can access that
 # configured path. Safe to run any time as a fast health check.
 function Invoke-LibraryHealthCheck {
-    param([string]$UserProfilesDir, [string]$LogPath, [string]$TpRoot)
+    param([string]$UserProfilesDir, [string]$LogPath, [string]$TpRoot, [hashtable]$PathGuard = $null)
 
     $discoveryFailed = $false
     $profileDiscoveryError = $null
@@ -42955,6 +43049,7 @@ function Invoke-LibraryHealthCheck {
     $empty = New-Object System.Collections.ArrayList
     $unreadable = New-Object System.Collections.ArrayList
     $tpoOnly = New-Object System.Collections.ArrayList
+    $crossGame = New-Object System.Collections.ArrayList
     $postgresNeeded = New-Object System.Collections.ArrayList
     $postgresConfigured = 0
     $postgresNeededLabels = New-Object System.Collections.Generic.List[string]
@@ -43021,7 +43116,15 @@ function Invoke-LibraryHealthCheck {
                 [void]$empty.Add($pf.BaseName)
             } else {
                 $pathCheck = Test-TpmGameMutationPath -GamePath $curPath -RequireLeaf
-                if ($pathCheck.Valid) { [void]$valid.Add($pf.BaseName) }
+                if ($pathCheck.Valid) {
+                    [void]$valid.Add($pf.BaseName)
+                    # #640: warn only. A working path inside the folder of a game the Eggman list names as ANOTHER game may start the wrong game.
+                    # The profile is never changed and no other game file is suggested.
+                    $otherGame = if ($PathGuard) { Get-TpmPathFolderGame -Path $curPath -Context $PathGuard } else { $null }
+                    if ($null -ne $otherGame -and @($otherGame.Codes) -notcontains $pf.BaseName) {
+                        [void]$crossGame.Add([pscustomobject]@{ Code = $pf.BaseName; Label = (Get-TpmGameDisplayLabel -ProfilePath $pf.FullName -Fallback $pf.BaseName); SavedPath = $curPath; OtherGame = $otherGame.Name; OtherFolder = $otherGame.Folder })
+                    }
+                }
                 elseif ([string]$pathCheck.ReasonCode -eq 'DEVICE_UNAVAILABLE') {
                     [void]$driveUnavailable.Add($pf.BaseName)
                     [void]$pathProblemDetails.Add([pscustomobject]@{ Code = $pf.BaseName; Drive = (Get-TpmSavedPathDrive -Path $curPath); SavedPath = $curPath; Why = 'the drive is not connected' })
@@ -43341,6 +43444,7 @@ function Invoke-LibraryHealthCheck {
         LogPath = $LogPath
         GameSupport = $gameSupport
         TpoOnly = @($tpoOnly.ToArray())
+        CrossGameFolder = @($crossGame.ToArray())
     }
     Write-TpmLibraryHealthReport -Result $result
     return $result
@@ -43438,6 +43542,10 @@ function Get-TpmLibraryHealthRows {
         [void]$rows.Add((New-TpmLibraryHealthRow -Area 'Controls' -Text ($coverageText + '. Choose D for the list') -Color $(if ($notSet -gt 0) { 'Yellow' } else { 'DarkGray' })))
     }
     if ([bool](Get-TpmTransactionField -Object $Result -Name 'ControlsCheckFailed' -Default $false)) { [void]$rows.Add((New-TpmLibraryHealthRow -Area 'Controls' -Text 'Could not check' -Color 'Yellow')) }
+    $crossGameFolders = @(Get-TpmTransactionField -Object $Result -Name 'CrossGameFolder' -Default @())
+    if ($crossGameFolders.Count -gt 0) {
+        [void]$rows.Add((New-TpmLibraryHealthRow -Area 'Game folders' -Text ('Needs attention - {0} {1} set to a file inside another game''s folder. Choose D for the list' -f (Format-TpmGameCount -Count $crossGameFolders.Count), $(if ($crossGameFolders.Count -eq 1) { 'is' } else { 'are' })) -Color 'Yellow'))
+    }
     $tpoOnlyGames = @(Get-TpmTransactionField -Object $Result -Name 'TpoOnly' -Default @())
     if ($tpoOnlyGames.Count -gt 0) {
         [void]$rows.Add((New-TpmLibraryHealthRow -Area 'TeknoParrot Online' -Text ('Note - {0} only {1} through TeknoParrot Online. Sign in to TeknoParrot Online in TeknoParrotUI before you play. Choose D for the list' -f (Format-TpmGameCount -Count $tpoOnlyGames.Count), $(if ($tpoOnlyGames.Count -eq 1) { 'runs' } else { 'run' })) -Color 'DarkGray'))
@@ -43711,6 +43819,15 @@ function Get-TpmLibraryHealthDetailBlocks {
     }
     $tpoOnlyGames = @(Get-TpmTransactionField -Object $Result -Name 'TpoOnly' -Default @())
     if ($tpoOnlyGames.Count -gt 0) { [void]$blocks.Add(@{ Heading = 'TeknoParrot Online'; Lines = @($tpoOnlyGames | ForEach-Object { @($_.Lines) }) }) }
+    $crossGameFolders = @(Get-TpmTransactionField -Object $Result -Name 'CrossGameFolder' -Default @())
+    if ($crossGameFolders.Count -gt 0) {
+        [void]$blocks.Add(@{ Heading = 'Game folders'; Lines = @($crossGameFolders | ForEach-Object {
+            ('{0} is set to a file inside another game''s folder ({1}). It may start the wrong game or not start. Choose the right game file in TeknoParrotUI, or put the game in its own folder and run Register only.' -f $_.Label, $_.OtherGame)
+            ('  Profile: {0}' -f $_.Code)
+            ('  Saved path: {0}' -f $_.SavedPath)
+            ('  Folder: {0}' -f $_.OtherFolder)
+        }) })
+    }
 
     $lines = New-Object System.Collections.Generic.List[string]
     if ($complete) {
@@ -44204,7 +44321,7 @@ function Register-TpmDatSecondProfiles {
         $writeAttempted = $false; $ledgerMapping = $null; $preWriteState = $null
         try {
             $ledgerMapping = Start-TpmRegistrationMapping -Folder $folderName -Code $second -Match 'dat-second-profile' -IntendedPath $gameFile -TemplatePath $templatePath -DryRun $DryRun
-            Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlank) { $userProfile } else { $templatePath }) -ExePath $gameFile -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $UserProfilesDir -MutationRecords $MutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$writeAttempted)
+            Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlank) { $userProfile } else { $templatePath }) -ExePath $gameFile -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $UserProfilesDir -MutationRecords $MutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$writeAttempted) -MatchKind 'dat-second-profile'
             Complete-TpmRegistrationMapping -MappingId $ledgerMapping -Outcome VERIFIED
             [void]$Registered.Add([pscustomobject]@{ Code = $second; GamePath = $gameFile; DatMatch = $true; SecondProfile = $true })
             Write-Log "Registered (dat/second profile) $second -> $gameFile"
@@ -44324,7 +44441,7 @@ function Register-TpmTeknoChiTwins {
         $writeAttempted = $false; $ledgerMapping = $null; $preWriteState = $null
         try {
             $ledgerMapping = Start-TpmRegistrationMapping -Folder $folderName -Code $twin -Match 'teknochi-twin' -IntendedPath $gameFile -TemplatePath $templatePath -DryRun $DryRun
-            Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlank) { $userProfile } else { $templatePath }) -ExePath $gameFile -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $UserProfilesDir -MutationRecords $MutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$writeAttempted)
+            Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlank) { $userProfile } else { $templatePath }) -ExePath $gameFile -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $UserProfilesDir -MutationRecords $MutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$writeAttempted) -MatchKind 'teknochi-twin'
             Complete-TpmRegistrationMapping -MappingId $ledgerMapping -Outcome VERIFIED
             [void]$Registered.Add([pscustomobject]@{ Code = $twin; GamePath = $gameFile; DatMatch = $true; SecondProfile = $true })
             Write-Log "Registered (teknochi twin of $older) $twin -> $gameFile"
@@ -66659,7 +66776,7 @@ $mode = $null
         [void](Start-TpmWorkflowStatus -Context $healthStatus)
         [void](Start-TpmWorkflowStep -Context $healthStatus -StepId 'inspect' -Activity 'Checking library and emulator state')
         [void](Clear-TpmWorkflowFooter -Context $healthStatus)
-        $healthResult = Invoke-TpmProgressGroup -Title 'Library health check' -Action { Invoke-LibraryHealthCheck -UserProfilesDir $userProfilesDir -LogPath $logPath -TpRoot $tpRoot }
+        $healthResult = Invoke-TpmProgressGroup -Title 'Library health check' -Action { Invoke-LibraryHealthCheck -UserProfilesDir $userProfilesDir -LogPath $logPath -TpRoot $tpRoot -PathGuard (New-TpmPathGuard -InstallFolder $gamesInstallFolder -DatIndex $datIndex -GameProfilesDir $gameProfilesDir -ProfileSet $profileSet) }
         $healthCompletionSummary = if ([string]$healthResult.Outcome -eq 'ACTION_REQUIRED') { 'Library report prepared with incomplete coverage' } else { 'Health check finished' }
         [void](Complete-TpmWorkflowStep -Context $healthStatus -Summary $healthCompletionSummary -NextStep 'Review the action items')
         [void](Start-TpmWorkflowStep -Context $healthStatus -StepId 'report' -Activity 'Preparing the read-only summary')
@@ -66715,7 +66832,7 @@ $mode = $null
                     }
                     $repairIndex = Build-ProfileIndex -gameProfilesDir $gameProfilesDir
                     $repairSearchGroup = Invoke-TpmProgressGroup -Title 'Health repair search' -Action {
-                        $repairPlan = Repair-GamePaths -userProfilesDir $userProfilesDir -installFolder $searchRoot -profileIndex $repairIndex -DryRun:$true -OnlyGames ([string[]]$healthRepairGames)
+                        $repairPlan = Repair-GamePaths -userProfilesDir $userProfilesDir -installFolder $searchRoot -profileIndex $repairIndex -DryRun:$true -OnlyGames ([string[]]$healthRepairGames) -PathGuard (New-TpmPathGuard -InstallFolder $searchRoot -DatIndex $datIndex -GameProfilesDir $gameProfilesDir -ProfileSet $profileSet)
                         [pscustomobject]@{ Outcome = $repairPlan.Outcome; Succeeded = ($repairPlan.Outcome -in @('SUCCEEDED','NO_OP')); Reports = @($repairPlan.Reports) }
                     }
                     $repairReports = @($repairSearchGroup.Reports)
@@ -66739,7 +66856,7 @@ $mode = $null
                         Write-Host '  [N] Leave them unchanged' -ForegroundColor White
                         $applyChoice = Read-TpmYesNo -Prompt '  Choose Y or N' -Default 'N'
                         if ($applyChoice -eq 'Y') {
-                            $repairTransaction = Invoke-TpmProgressGroup -Title 'Health repair apply' -Action { Repair-GamePaths -userProfilesDir $userProfilesDir -installFolder $searchRoot -profileIndex $repairIndex -DryRun:$false -ReviewedCandidates $repairCandidates -OnlyGames ([string[]]$healthRepairGames) }
+                            $repairTransaction = Invoke-TpmProgressGroup -Title 'Health repair apply' -Action { Repair-GamePaths -userProfilesDir $userProfilesDir -installFolder $searchRoot -profileIndex $repairIndex -DryRun:$false -ReviewedCandidates $repairCandidates -OnlyGames ([string[]]$healthRepairGames) -PathGuard (New-TpmPathGuard -InstallFolder $searchRoot -DatIndex $datIndex -GameProfilesDir $gameProfilesDir -ProfileSet $profileSet) }
                             $repairReports = @($repairTransaction.Reports)
                             $repairSummary = Write-LibraryHealthRepairResults -Reports $repairReports
                             if ($repairTransaction.Outcome -eq 'SUCCEEDED') {
@@ -66812,7 +66929,7 @@ $mode = $null
         }
         if ($healthChoice -eq 'M' -and @($healthResult.Broken).Count -gt 0) {
             $manualRepair = Invoke-LibraryHealthManualPathRepair -UserProfilesDir $userProfilesDir `
-                -GamesInstallFolder $gamesInstallFolder -BrokenGames ([string[]]@($healthResult.Broken))
+                -GamesInstallFolder $gamesInstallFolder -BrokenGames ([string[]]@($healthResult.Broken)) -PathGuard (New-TpmPathGuard -InstallFolder $gamesInstallFolder -DatIndex $datIndex -GameProfilesDir $gameProfilesDir -ProfileSet $profileSet)
             Write-Host ("  Manual path repair outcome: {0}" -f $manualRepair.Outcome) -ForegroundColor $(if ($manualRepair.Outcome -eq 'SUCCEEDED') { 'Green' } elseif ($manualRepair.Outcome -eq 'NO_OP') { 'DarkGray' } else { 'Yellow' })
             Write-Host ("  Manual path repair saved {0} profile(s)." -f @($manualRepair.ChangedItems).Count) -ForegroundColor $(if ($manualRepair.Outcome -eq 'SUCCEEDED') { 'Green' } else { 'DarkGray' })
             if ($manualRepair.Backup.RootPath) { Write-Host ("  Safety backup: {0}" -f $manualRepair.Backup.RootPath) -ForegroundColor DarkGray }
@@ -68660,7 +68777,7 @@ if ($skipAutoSyncRegistration) {
 if ($Unattended -or $dryRunActive -or $skipAutoSyncRegistration) {
     Write-TpmUnavailableDriveSummary
 } else {
-    Write-TpmUnavailableDriveSummary -SearchFolder $gamesInstallFolder -UserProfilesDir $userProfilesDir -ProfileIndex $profileIndex
+    Write-TpmUnavailableDriveSummary -SearchFolder $gamesInstallFolder -UserProfilesDir $userProfilesDir -ProfileIndex $profileIndex -PathGuard (New-TpmPathGuard -InstallFolder $gamesInstallFolder -DatIndex $datIndex -GameProfilesDir $gameProfilesDir -ProfileSet $profileSet)
 }
 # Frees the locked Dragon Dance fonts after AutoSync or Register only (never in a preview). Never stops the run; problems go to the log.
 if (-not $dryRunActive) { Invoke-TpmAutoReleaseFonts -TpRoot $tpRoot -UserProfilesDir $userProfilesDir -ManagerRoot $PSScriptRoot -ProgramRoot $PSScriptRoot }
@@ -68784,6 +68901,7 @@ if ($duplicateConflicts.Count -gt 0 -and $dryRunActive) {
                     if (-not $dryRunActive) {
                         Assert-TpmRegisteredGamePath -ProfilePath $userProfilePath -ExpectedGamePath $info.Exe -RegistrationState $result.TechnicalDetails.MutationRecords
                         Complete-TpmRegistrationMapping -MappingId $ledgerMapping -Outcome VERIFIED
+                        Write-Log ("GamePath set: {0} old='{1}' new='{2}' reason=duplicate-choice match=duplicate-switch" -f $code, $currentExe, $info.Exe)
                         $switchVerified = $true
                         if ($result.TechnicalDetails.MutationRecords.Changed -notcontains $code) { [void]$result.TechnicalDetails.MutationRecords.Changed.Add($code) }
                         $resolvedFolder = (Join-Path $switchRoot $folderName).TrimEnd('\')
@@ -68829,7 +68947,7 @@ if ($result.TechnicalDetails -and $result.TechnicalDetails.PSObject.Properties['
 
 if ($manualRegData.Count -gt 0 -and -not $Unattended -and -not $dryRunActive) {
     $result = Invoke-ManualRegistrationChoices -ManualRegData $manualRegData -UserProfilesDir $userProfilesDir `
-        -GameProfilesDir $gameProfilesDir -InstallFolder $gamesInstallFolder -Result $result -DryRun $dryRunActive
+        -GameProfilesDir $gameProfilesDir -InstallFolder $gamesInstallFolder -Result $result -DryRun $dryRunActive -PathGuard (New-TpmPathGuard -InstallFolder $gamesInstallFolder -DatIndex $datIndex -GameProfilesDir $gameProfilesDir -ProfileSet $profileSet)
 }
 Invoke-TpmRegionChoice -Codes @($result.Registered | ForEach-Object { [string]$_.Code } | Select-Object -Unique) -UserProfilesDir $userProfilesDir -Result $result -DryRun $dryRunActive -Unattended:$Unattended
 Invoke-TpmCdImageFolders -UserProfilesDir $userProfilesDir -InstallFolder $gamesInstallFolder -DryRun $dryRunActive -Unattended:$Unattended
@@ -68956,7 +69074,7 @@ if ($doRepair.Trim().ToUpperInvariant() -eq "Y") {
     Write-Host ""
     Write-Host "Repairing game paths..." -ForegroundColor Cyan
     $repairGroup = Invoke-TpmProgressGroup -Title 'Game path repair' -Action {
-        $repairPlan = Repair-GamePaths -userProfilesDir $userProfilesDir -installFolder $gamesInstallFolder -profileIndex $profileIndex -DryRun $dryRunActive
+        $repairPlan = Repair-GamePaths -userProfilesDir $userProfilesDir -installFolder $gamesInstallFolder -profileIndex $profileIndex -DryRun $dryRunActive -PathGuard (New-TpmPathGuard -InstallFolder $gamesInstallFolder -DatIndex $datIndex -GameProfilesDir $gameProfilesDir -ProfileSet $profileSet)
         $planReports = @($repairPlan.Reports)
         $planOutcome = [string]$repairPlan.Outcome
         $planReason = [string](Get-TpmTransactionField -Object $repairPlan -Name 'ReasonCode' -Default '')
