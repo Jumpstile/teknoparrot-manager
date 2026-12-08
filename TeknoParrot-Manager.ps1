@@ -6487,29 +6487,76 @@ function Format-TpmPrompt {
 }
 
 function Read-HostSafe {
-    param([string]$Prompt, [string]$Default = $null)
+    param([string]$Prompt, [string]$Default = $null, [switch]$NoSupportShortcut)
     $displayPrompt = Format-TpmPrompt -Prompt $Prompt
-    $activeStatus = $script:ActiveTpmWorkflowStatus
-    if ($activeStatus) { Clear-TpmWorkflowFooter -Context $activeStatus }
+    # A ? typed here makes a support package and then asks the same question again (#645).
+    while ($true) {
+        $shortcutOn = (-not $NoSupportShortcut) -and (Test-TpmSupportShortcutOn)
+        $activeStatus = $script:ActiveTpmWorkflowStatus
+        if ($activeStatus) { Clear-TpmWorkflowFooter -Context $activeStatus }
+        try {
+            if (Get-Command -Name Suspend-TpmProgressLine -ErrorAction SilentlyContinue) { Suspend-TpmProgressLine }
+            if ($shortcutOn) { Write-TpmSupportShortcutHint }
+            $raw = Read-Host $displayPrompt
+        } finally {
+            if (Get-Command -Name Resume-TpmProgressLine -ErrorAction SilentlyContinue) { Resume-TpmProgressLine }
+        }
+        if ($null -eq $raw) {
+            Write-Log "Read-HostSafe: Read-Host returned null (redirected stdin exhausted, or Read-Host unavailable) at prompt '$Prompt' -- exiting."
+            Write-Host ""
+            Write-Host "  Input ended unexpectedly." -ForegroundColor Red
+            Write-Host "  TeknoParrot Manager needs an interactive console, or piped input with enough lines to answer every prompt this run reaches." -ForegroundColor Yellow
+            Exit-TpmProcess -Code 1
+            return ''
+        }
+        $trimmed = $raw.Trim()
+        if ($shortcutOn -and $trimmed -eq '?') {
+            Invoke-TpmSupportShortcut -Prompt $Prompt
+            continue
+        }
+        if ($trimmed -eq '' -and $null -ne $Default) {
+            return $Default
+        }
+        return $trimmed
+    }
+}
+
+# The shortcut is on only inside the interactive main menu loop, never while a support package is being made,
+# and only when TPM has its own folders to write the ZIP to.
+function Test-TpmSupportShortcutOn {
+    return ([bool]$script:TpmSupportShortcutReady -and -not [bool]$script:TpmSupportShortcutBusy -and [bool]$script:TpmOwnedLayout)
+}
+
+# Prints the hint again only when the last one is no longer on screen: the window was cleared (row above the last
+# one) or the hint scrolled away (a window height or more above). If the console cannot say, it prints anyway.
+function Write-TpmSupportShortcutHint {
+    $row = $null
+    try { $row = [int](Get-TpmConsoleCursorPosition).Top; $height = [int](Get-ConsoleContentHeight) } catch { $row = $null }
+    $lastRow = $script:TpmSupportHintRow
+    if ($null -ne $row -and $lastRow -ge 0 -and $row -ge $lastRow -and ($row - $lastRow) -lt $height) { return }
+    Write-Host '  Something wrong? Type ? and press Enter to make a support package.' -ForegroundColor DarkGray
+    $script:TpmSupportHintRow = if ($null -ne $row) { $row } else { -1 }
+}
+
+# Makes a support package from any question, puts the running workflow back exactly as it was, and lets the caller ask
+# the same question again. The workflow is parked (not closed) so the package's own workflow is allowed to start.
+function Invoke-TpmSupportShortcut {
+    param([string]$Prompt)
+    $parked = $script:ActiveTpmWorkflowStatus
+    $startedFrom = if ($parked -and -not $parked.Closed) { Get-TpmWorkflowStatusSnapshot -Context $parked } else { $null }
+    Write-Log ("Support shortcut used at the question '{0}' ({1})." -f $Prompt, $(if ($startedFrom) { '{0}, step {1}' -f $startedFrom.WorkflowKey, $startedFrom.ActiveStepId } else { 'no workflow' }))
+    $script:ActiveTpmWorkflowStatus = $null
     try {
-        if (Get-Command -Name Suspend-TpmProgressLine -ErrorAction SilentlyContinue) { Suspend-TpmProgressLine }
-        $raw = Read-Host $displayPrompt
+        Invoke-TpmSupportPackageNow -FromShortcut -Layout $script:TpmOwnedLayout -TeknoParrotRoot $script:tpRoot -UserProfilesDir $script:userProfilesDir -ApprovedGamesRoot $script:gamesInstallFolder -LaunchBoxRoot $script:lbRoot -StartedFromWorkflow $startedFrom -StartedAtPrompt $Prompt
+    } catch [System.Management.Automation.PipelineStoppedException] {
+        throw
+    } catch {
+        Write-Log ("Support shortcut: the support package could not be made -- {0}" -f $_.Exception.Message)
+        Write-TpmText -Text 'The support package could not be made. Your place is kept.' -Color Yellow
     } finally {
-        if (Get-Command -Name Resume-TpmProgressLine -ErrorAction SilentlyContinue) { Resume-TpmProgressLine }
+        $script:ActiveTpmWorkflowStatus = $parked
     }
-    if ($null -eq $raw) {
-        Write-Log "Read-HostSafe: Read-Host returned null (redirected stdin exhausted, or Read-Host unavailable) at prompt '$Prompt' -- exiting."
-        Write-Host ""
-        Write-Host "  Input ended unexpectedly." -ForegroundColor Red
-        Write-Host "  TeknoParrot Manager needs an interactive console, or piped input with enough lines to answer every prompt this run reaches." -ForegroundColor Yellow
-        Exit-TpmProcess -Code 1
-        return ''
-    }
-    $trimmed = $raw.Trim()
-    if ($trimmed -eq '' -and $null -ne $Default) {
-        return $Default
-    }
-    return $trimmed
+    Write-TpmText -Text 'You are back where you were. Nothing was changed.'
 }
 function Read-TpmYesNo {
     param([Parameter(Mandatory)][string]$Prompt, [string]$Default = '', [object]$WorkflowContext = $null, [scriptblock]$DetailsAction = $null)
@@ -66893,6 +66940,7 @@ while ($true) {
     Clear-LocalDriveInfoCache
     Write-TpmUnhandledErrorsToLog -Where 'back at the main menu'
     Reset-TpmRegistrationLedgerStopLatch
+    $script:TpmSupportShortcutReady = Test-TpmInteractiveInput -Unattended:$Unattended
 $mode = $null
 
     # A pending mode either came from a preview/recovery re-entry or from a
