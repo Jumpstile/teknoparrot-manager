@@ -4627,7 +4627,7 @@ function Get-TpmSupportManifestText {
     $lines.Add('Latest workflow result: ' + $(if ($latestWorkflow) { '{0} / {1} / {2}' -f $latestWorkflow.WorkflowKey, $latestWorkflow.State, $latestWorkflow.WorkflowId } else { 'unavailable' })) | Out-Null
     $lines.Add('Support workflow snapshot at archive creation: ' + $(if ($supportWorkflowSnapshot) { '{0} / {1} / {2}' -f $supportWorkflowSnapshot.WorkflowKey, $supportWorkflowSnapshot.State, $supportWorkflowSnapshot.WorkflowId } else { 'unavailable' })) | Out-Null
     $startedWorkflow = if ($StartedFrom) { $StartedFrom.Workflow } else { $null }
-    $lines.Add('Started from: ' + $(if ($StartedFrom -and $StartedFrom.Place -eq 'Shortcut') { 'the ? shortcut, ' + $(if ($startedWorkflow) { 'during {0} / {1} / step {2} of {3}' -f $startedWorkflow.WorkflowKey, $startedWorkflow.State, $startedWorkflow.ActiveStepNumber, $startedWorkflow.StepCount } else { 'no workflow was running' }) + ', at the question: ' + $StartedFrom.Prompt } else { 'the main menu' })) | Out-Null
+    $lines.Add('Started from: ' + $(if ($StartedFrom -and $StartedFrom.Place -eq 'Shortcut') { 'the ? shortcut, ' + $(if ($startedWorkflow) { 'during {0} / {1} / step {2} of {3}' -f $startedWorkflow.WorkflowKey, $startedWorkflow.State, $startedWorkflow.ActiveStepNumber, $startedWorkflow.StepCount } else { 'no workflow was running' }) + ', at ' + $StartedFrom.At } else { 'the main menu' })) | Out-Null
     $actionItemsStamp = $null
     $managerLogStamp = $null
     if ($ActionItemsPath -and (Test-Path -LiteralPath $ActionItemsPath -PathType Leaf)) { $actionItemsStamp = (Get-Item -LiteralPath $ActionItemsPath).LastWriteTimeUtc }
@@ -5616,7 +5616,7 @@ function New-TpmSupportPackage {
         $ZipFolders = $null,
         [hashtable]$DatIndex = $null,
         [object]$StartedFromWorkflow = $null,
-        [string]$StartedAtPrompt = '',
+        [string]$StartedAt = '',
         [switch]$FromShortcut
     )
     $records = New-Object System.Collections.Generic.List[object]
@@ -6039,12 +6039,18 @@ function New-TpmSupportPackage {
             }
             StartedFrom = [ordered]@{
                 Place = if ($FromShortcut) { 'Shortcut' } else { 'MainMenu' }
-                Prompt = if ($StartedAtPrompt) { (Redact-TpmSupportText -Text $StartedAtPrompt).Text } else { $null }
+                At = if ($StartedAt) { $StartedAt } else { $null }
+                # Fixed fields only: a free-form line (the question, the activity) can show a folder path or a name.
                 Workflow = if ($StartedFromWorkflow) {
-                    $startedRecord = ConvertTo-TpmWorkflowEvidenceRecord -Snapshot $StartedFromWorkflow
-                    $startedRecord['ActiveStepNumber'] = $StartedFromWorkflow.ActiveStepNumber
-                    $startedRecord['StepCount'] = $StartedFromWorkflow.StepCount
-                    $startedRecord
+                    [ordered]@{
+                        WorkflowKey = $StartedFromWorkflow.WorkflowKey
+                        Lifecycle = $StartedFromWorkflow.Lifecycle
+                        State = $StartedFromWorkflow.State
+                        Sequence = $StartedFromWorkflow.Sequence
+                        ActiveStepId = $StartedFromWorkflow.ActiveStepId
+                        ActiveStepNumber = $StartedFromWorkflow.ActiveStepNumber
+                        StepCount = $StartedFromWorkflow.StepCount
+                    }
                 } else { $null }
             }
         }
@@ -6347,13 +6353,13 @@ function Invoke-TpmSupportPackageNow {
         [string]$LaunchBoxRoot = '',
         [switch]$FromShortcut,
         [object]$StartedFromWorkflow = $null,
-        [string]$StartedAtPrompt = '',
+        [string]$StartedAt = '',
         [switch]$Unattended
     )
     $script:TpmSupportShortcutBusy = $true
     try {
         Write-TpmUnhandledErrorsToLog -Where 'before the support package'
-        $supportResult = Invoke-TpmProgressGroup -Title 'Support package' -Action { New-TpmSupportPackage -ScriptRoot $Layout.Root -TeknoParrotRoot $TeknoParrotRoot -UserProfilesDir $UserProfilesDir -ApprovedGamesRoot $ApprovedGamesRoot -LaunchBoxRoot $LaunchBoxRoot -StartedFromWorkflow $StartedFromWorkflow -StartedAtPrompt $StartedAtPrompt -FromShortcut:$FromShortcut }
+        $supportResult = Invoke-TpmProgressGroup -Title 'Support package' -Action { New-TpmSupportPackage -ScriptRoot $Layout.Root -TeknoParrotRoot $TeknoParrotRoot -UserProfilesDir $UserProfilesDir -ApprovedGamesRoot $ApprovedGamesRoot -LaunchBoxRoot $LaunchBoxRoot -StartedFromWorkflow $StartedFromWorkflow -StartedAt $StartedAt -FromShortcut:$FromShortcut }
         Write-TpmSupportPackageResult -Result $supportResult -Unattended:$Unattended
         if ($supportResult.PackagePath) {
             $followUpArgs = if ($FromShortcut) { @{ BackLabel = 'Go back to where you were' } } else { @{} }
@@ -6511,7 +6517,7 @@ function Read-HostSafe {
         }
         $trimmed = $raw.Trim()
         if ($shortcutOn -and $trimmed -eq '?') {
-            Invoke-TpmSupportShortcut -Prompt $Prompt
+            Invoke-TpmSupportShortcut
             continue
         }
         if ($trimmed -eq '' -and $null -ne $Default) {
@@ -6543,13 +6549,14 @@ function Write-TpmSupportShortcutHint {
 # Makes a support package from any question, puts the running workflow back exactly as it was, and lets the caller ask
 # the same question again. The workflow is parked (not closed) so the package's own workflow is allowed to start.
 function Invoke-TpmSupportShortcut {
-    param([string]$Prompt)
+    # Where is fixed words only, never the question as shown: a question can show a folder path or a name.
+    param([string]$Where = 'a question')
     $parked = $script:ActiveTpmWorkflowStatus
     $startedFrom = if ($parked -and -not $parked.Closed) { Get-TpmWorkflowStatusSnapshot -Context $parked } else { $null }
-    Write-Log ("Support shortcut used at the question '{0}' ({1})." -f $Prompt, $(if ($startedFrom) { '{0}, step {1}' -f $startedFrom.WorkflowKey, $startedFrom.ActiveStepId } else { 'no workflow' }))
+    Write-Log ("Support shortcut used at {0} ({1})." -f $Where, $(if ($startedFrom) { '{0}, step {1}' -f $startedFrom.WorkflowKey, $startedFrom.ActiveStepId } else { 'no workflow' }))
     $script:ActiveTpmWorkflowStatus = $null
     try {
-        Invoke-TpmSupportPackageNow -FromShortcut -Layout $script:TpmOwnedLayout -TeknoParrotRoot $script:tpRoot -UserProfilesDir $script:userProfilesDir -ApprovedGamesRoot $script:gamesInstallFolder -LaunchBoxRoot $script:lbRoot -StartedFromWorkflow $startedFrom -StartedAtPrompt $Prompt
+        Invoke-TpmSupportPackageNow -FromShortcut -Layout $script:TpmOwnedLayout -TeknoParrotRoot $script:tpRoot -UserProfilesDir $script:userProfilesDir -ApprovedGamesRoot $script:gamesInstallFolder -LaunchBoxRoot $script:lbRoot -StartedFromWorkflow $startedFrom -StartedAt $Where
     } catch [System.Management.Automation.PipelineStoppedException] {
         throw
     } catch {
@@ -67001,7 +67008,7 @@ $mode = $null
         continue
     }
     if ($modeChoice -eq 'S') {
-        Invoke-TpmSupportShortcut -Prompt ("Enter 1-{0}" -f $menuMaxNumber)
+        Invoke-TpmSupportShortcut -Where 'the main menu question'
         continue
     }
     if ($modeChoice -eq 'H') {

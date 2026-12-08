@@ -25,9 +25,10 @@ BeforeAll {
     }
 
     function New-ParkedWorkflow {
+        param([string]$Activity = 'Looking at your ZIPs')
         $ctx = New-TpmWorkflowStatusContext -WorkflowKey 'AutoSync' -Title 'AutoSync' -Steps @('one', 'two') -ConsoleFacts ([pscustomobject]@{ NoRender = $true })
         Start-TpmWorkflowStatus -Context $ctx
-        Start-TpmWorkflowStep -Context $ctx -StepId 'one' -Activity 'Looking at your ZIPs'
+        Start-TpmWorkflowStep -Context $ctx -StepId 'one' -Activity $Activity
         return $ctx
     }
 
@@ -72,7 +73,7 @@ Describe 'Type ? at a question: the same question comes back' {
             'numbered list' { Read-TpmNumberedListChoice -Rows @('first', 'second') -Prompt '  Choose a number' }
         }
         $result | Should -Be $Expected
-        Should -Invoke Invoke-TpmSupportPackageNow -Times 1 -Exactly -ParameterFilter { $FromShortcut -and $StartedAtPrompt -match 'Choose|Go on' }
+        Should -Invoke Invoke-TpmSupportPackageNow -Times 1 -Exactly -ParameterFilter { $FromShortcut -and $StartedAt -eq 'a question' }
         Should -Invoke Write-TpmSupportPackageIntro -Times 0 -Exactly
         Should -Invoke Read-TpmSupportMenuChoice -Times 0 -Exactly
         $script:asked.Count | Should -Be 2
@@ -182,7 +183,7 @@ Describe 'Invoke-TpmSupportPackageNow: one step for menu 17 and the shortcut' {
     }
 
     It 'keeps the shortcut off while the package is made and on again after, with the go-back label only for the shortcut' {
-        Invoke-TpmSupportPackageNow -Layout $script:TpmOwnedLayout -FromShortcut -StartedAtPrompt 'Question'
+        Invoke-TpmSupportPackageNow -Layout $script:TpmOwnedLayout -FromShortcut -StartedAt 'a question'
         $script:busySeen | Should -BeTrue
         $script:onSeen | Should -BeFalse
         $script:TpmSupportShortcutBusy | Should -BeFalse
@@ -210,7 +211,8 @@ Describe 'The ? shortcut keeps the player''s place' {
         Mock Exit-TpmProcess { throw 'Input ended: the test ran out of answers.' }
         Mock Write-Host { $script:screen.Add((@($Object) -join ' ')) }
         Mock Write-TpmText { $script:screen.Add([string]$Text) }
-        Mock Write-Log {}
+        $script:logged = New-Object System.Collections.Generic.List[string]
+        Mock Write-Log { $script:logged.Add([string]$msg) }
         Mock Get-TpmConsoleCursorPosition { [pscustomobject]@{ Left = 0; Top = $script:fakeRow } }
         Mock Get-TpmSupportShortcutHeight { $script:fakeHeight }
         Mock Invoke-TpmProgressGroup { & $Action }
@@ -218,8 +220,8 @@ Describe 'The ? shortcut keeps the player''s place' {
         Mock Invoke-TpmSupportPackageFollowUp {}
     }
 
-    It 'makes a real package at a workflow question without "A workflow is already active", and changes nothing about the workflow or its saved record' {
-        # Who it protects: a tester in the middle of AutoSync who asks for a package and must get back to the same question with nothing changed.
+    It 'makes a real package at a workflow question without "A workflow is already active", changes nothing about the workflow or its saved record, and puts no folder path in the ZIP or the log' {
+        # Who it protects: a tester in the middle of AutoSync who asks for a package, gets back to the same question with nothing changed, and shares the ZIP without exposing a private folder.
         $f = New-SupportFixture
         $stateDir = Join-Path $f.Script 'State'
         $script:TpmOwnedLayout = [pscustomobject]@{ Root = $f.Script; SupportPackages = $f.Output; State = $stateDir; Reports = (Join-Path $f.Script 'Reports'); Logs = (Join-Path $f.Script 'Logs') }
@@ -229,11 +231,11 @@ Describe 'The ? shortcut keeps the player''s place' {
         $recordHash = (Get-FileHash -LiteralPath $recordPath -Algorithm SHA256).Hash
         $latest = [pscustomobject]@{ WorkflowId = 'wf-0'; RunId = 'run-0'; WorkflowKey = 'RegisterOnly'; State = 'Succeeded'; Sequence = 3 }
         $script:LatestTpmWorkflowResult = $latest
-        $ctx = New-ParkedWorkflow
+        $ctx = New-ParkedWorkflow -Activity 'Looking at D:\Private\Bezels'
         $script:placeSeen = New-Object System.Collections.Generic.List[string]
         $script:onAsk = { $script:placeSeen.Add(('{0}|{1}|{2}|{3}' -f $ctx.Sequence, $ctx.State, $ctx.ActiveStepId, [object]::ReferenceEquals($script:ActiveTpmWorkflowStatus, $ctx))) }
         $script:answers.Enqueue('?'); $script:answers.Enqueue('Y')
-        $prompt = 'Keep the game in C:\Users\Anna\Games\TMNT? (Y/N)'
+        $prompt = 'Use the bezel folder D:\Private\Bezels? (Y/N)'
 
         $answer = Read-TpmWorkflowInput -Context $ctx -Prompt $prompt
 
@@ -250,12 +252,17 @@ Describe 'The ? shortcut keeps the player''s place' {
 
         $zip = Get-NewestSupportZip -Folder $f.Output
         $zip | Should -Not -BeNullOrEmpty
-        $evidence = (Get-SupportZipText $zip 'metadata/workflow-result.json') | ConvertFrom-Json
+        $json = Get-SupportZipText $zip 'metadata/workflow-result.json'
+        $manifest = Get-SupportZipText $zip 'MANIFEST.txt'
+        $evidence = $json | ConvertFrom-Json
         $evidence.StartedFrom.Place | Should -Be 'Shortcut'
+        $evidence.StartedFrom.At | Should -Be 'a question'
         $evidence.StartedFrom.Workflow.WorkflowKey | Should -Be 'AutoSync'
-        $evidence.StartedFrom.Prompt | Should -Match '<user-profile>'
-        $evidence.StartedFrom.Prompt | Should -Not -Match 'Anna'
-        (Get-SupportZipText $zip 'MANIFEST.txt') | Should -Match 'Started from: the \? shortcut, during AutoSync / [^/]+ / step 1 of 2, at the question: .*<user-profile>'
+        $evidence.StartedFrom.Workflow.ActiveStepId | Should -Be 'one'
+        $manifest | Should -Match '(?m)Started from: the \? shortcut, during AutoSync / [^/]+ / step 1 of 2, at a question\r?$'
+        # Neither file, and no log line, may carry the path or any part of it (the question and the activity both showed it).
+        foreach ($text in @($json, $manifest, ($script:logged -join "`n"))) { $text | Should -Not -Match 'Bezels|D:.Private' }
+        ($script:logged -join "`n") | Should -Match 'Support shortcut used at a question \(AutoSync, step one\)\.'
     }
 
     It 'says the package could not be made, keeps the place, and asks the same question again' {
@@ -293,7 +300,7 @@ Describe 'The package shows where it was started from' {
         $zip = Get-NewestSupportZip -Folder $f.Output
         $evidence = (Get-SupportZipText $zip 'metadata/workflow-result.json') | ConvertFrom-Json
         $evidence.StartedFrom.Place | Should -Be 'MainMenu'
-        $evidence.StartedFrom.Prompt | Should -BeNullOrEmpty
+        $evidence.StartedFrom.At | Should -BeNullOrEmpty
         $evidence.StartedFrom.Workflow | Should -BeNullOrEmpty
         ($evidence.PSObject.Properties.Name -join ',') | Should -Be 'SchemaVersion,RunId,LatestWorkflow,SupportWorkflowAtArchiveSnapshot,StartedFrom'
         $evidence.SchemaVersion | Should -Be 1
