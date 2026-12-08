@@ -42,7 +42,7 @@ One line per area. Each line starts with `OK`, `Needs attention`, `Not checked` 
 | Saved files | A note (not a problem) when some arcade games that use the TeknoS11 loader (System 10, System 11, System 12, Sony ZN, Konami 573, Taito G-NET and similar boards) have no saved setup files yet. If you have the saved-files set for these games, the main run can copy it. See [[Game Startup Files]]. |
 | Game support | Whether games need you: a game file is missing, a second game file (for example a CHD, a disk-image file) is not chosen, or PostgreSQL settings are missing. Press `D` for counts per emulator. The setup steps come from the saved copy of the Game Notes page; this check never goes online. |
 
-If you have Appoooh or Robo Wres 2001 profiles (type `TeknosArcade`) but no `TeknoAppoooh` folder, the check asks you to update TeknoParrot. It also looks for the `TeknoDOS` and `TeknoRender0` folders when you have games that use them.
+If you have a `TeknosArcade` game (for example Appoooh or Robo Wres 2001) but not that game's own package folder (for example `TeknoAppoooh` or `TeknoFunkyBee`), the check asks you to update TeknoParrot. It also looks for the `TeknoDOS` and `TeknoRender0` folders when you have games that use them.
 
 The last lines give the verdict: `Everything looks fine.` or `Some things need attention.` If a check could not finish, you see `Some checks could not finish, so this is not an all-clear.` A game in a very long folder path counts as not fully checked.
 

@@ -9,6 +9,9 @@ BeforeAll {
     if ($parseErrors.Count -gt 0) { throw "Failed to parse TeknoParrot-Manager.ps1: $($parseErrors -join '; ')" }
 
     $wanted = @(
+        'Register-GamesLegacy', 'Backfill-SecondaryExecutablePath', 'Get-TpmDatNamedProfileCodes', 'Register-TpmDatSecondProfiles', 'Get-NormalizedGameKey',
+        'Get-DiceSimilarity', 'Get-TpmBaseTitleKey', 'Resolve-BestFuzzyMatch', 'Resolve-ProfileCode', 'Get-GameFiles', 'Add-TpmUnavailableDriveGame',
+        'Get-DatEntryForZipName', 'Get-TpmZipBaseName', 'Get-TpmBezelNumberText', 'Get-TpmProfileFileExtensions', 'Update-TpmProfileToOwnGameFolder', 'Test-TpmPathInOtherGameFolder',
         'Get-TpmTeknoChiTwinTable', 'Register-TpmTeknoChiTwins', 'Test-TpmKnownTwinPair', 'Confirm-TpmRegistrationSafetyBackup', 'Set-SecondaryExecutablePath', 'Get-TpmMissingGameSetFiles',
         'Get-TpmGameFileSet', 'Get-ExeAlternatives', 'Test-TpmGameMutationPath', 'Get-TpmTransactionField', 'Read-Xml',
         'Get-PrimaryExecutableName', 'Save-XmlMaybe', 'Get-TpmProfileWriteFingerprint', 'Resolve-TpmRegistrationSaveFailure',
@@ -30,6 +33,34 @@ BeforeAll {
     function Test-TpmRegistrationLedgerStopped { return $false }
     function Start-TpmRegistrationMapping { param([string]$Folder, [string]$Code, [string]$Match, [string]$IntendedPath, [string]$TemplatePath, [bool]$DryRun = $false) return $null }
     function Complete-TpmRegistrationMapping { param([string]$MappingId, [string]$Outcome, [bool]$WriteAttempted = $false, [string]$Reason = '') }
+    $script:RawThrillsPathLimits = @{}
+    $script:FuzzyAutoThreshold = 0.72
+    $script:FuzzyTieMargin = 0.1
+    function Write-TpmCompactExtractionProgress { param([string]$Phase, [string]$Label, [int]$Current, [int]$Total, [datetime]$StartedAt, [switch]$Complete, [string]$Outcome = 'Final') }
+    function Get-TpmRegisteredProfileFilesWithDiscoveryProgress { param([string]$UserProfilesDir, [string]$ProgressLabel, [string]$EnumerationErrorAction) return @(Get-ChildItem -LiteralPath $UserProfilesDir -Filter '*.xml' -File -ErrorAction SilentlyContinue) }
+    function Test-TpmRegistrationLedgerConfigured { return $false }
+    function Add-TpmRegistrationMappingFailure { param([string]$Folder, [string]$Code, [string]$Match, [string]$Reason, [string]$TemplatePath = '', [bool]$DryRun = $false) }
+
+    # Registration pass 1 over one games folder, with TeknoParrot 1.0.0.2361 style templates: the TeknoChi profile names the same game file as the older profile.
+    # The game list (DAT) holds one unrelated game and no entry for the folder, so the folder is matched by its game file alone.
+    function Invoke-Pass1 { param([string]$Folder, [string]$GameFile, [hashtable]$Templates)
+        $root = Join-Path $TestDrive ('pass1-' + [guid]::NewGuid().ToString('N'))
+        $games = Join-Path $root 'Games'; $users = Join-Path $root 'UserProfiles'; $tpl = Join-Path $root 'GameProfiles'; $tp = Join-Path $root 'TeknoParrot'
+        New-Item -ItemType Directory -Path $games, $users, $tpl, $tp, (Join-Path $games $Folder) -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path (Join-Path $games $Folder) $GameFile) -Value 'x'
+        $index = @{}
+        foreach ($code in $Templates.Keys) {
+            $path = Join-Path $tpl ($code + '.xml')
+            Set-Content -LiteralPath $path -Value ('<GameProfile><GamePath></GamePath><ExecutableName>{0}</ExecutableName></GameProfile>' -f $Templates[$code]) -Encoding utf8
+            $key = ([string]$Templates[$code]).ToLowerInvariant()
+            if (-not $index.ContainsKey($key)) { $index[$key] = @() }
+            $index[$key] += [pscustomobject]@{ Code = $code; TemplatePath = $path }
+        }
+        $dat = @{}
+        $dat[(Get-NormalizedGameKey 'Some Other Game')] = [pscustomobject]@{ ProfileCode = 'otherGame'; OriginalName = 'Some Other Game'; Executable = 'other.exe' }
+        $output = @(Register-GamesLegacy -userProfilesDir $users -installFolder $games -profileIndex $index -gameProfilesDir $tpl -datIndex $dat -profileSet $null -tpRootDir $tp -subFolderMap @{} -DryRun $true)
+        return $output[0]
+    }
 
     function New-TwinScenario {
         $root = Join-Path $TestDrive ('twin-' + [guid]::NewGuid().ToString('N'))
@@ -160,5 +191,26 @@ Describe 'TeknoChi twin registration' {
         Invoke-Twins $t -BackupState $null 6>$null
         Test-Path -LiteralPath (Join-Path $t.Users 'TeknoChiOutRun2.xml') | Should -BeFalse
         @($t.Records.Failures).Count | Should -Be 1
+    }
+
+    It 'registers the older profile when both profiles name the same game file' {
+        Mock Write-Host { }
+        Mock Save-XmlMaybe { }
+        $r = Invoke-Pass1 -Folder 'The House of the Dead III' -GameFile 'hod3xb.xbe' -Templates @{ HOTD3 = 'hod3xb.xbe'; TeknoChiTheHouseOfTheDeadIII = 'hod3xb.xbe' }
+        $older = @($r.Registered | Where-Object { $_.Code -eq 'HOTD3' })
+        $older.Count | Should -Be 1
+        $older[0].GamePath | Should -BeLike '*hod3xb.xbe'
+        $twin = @($r.Registered | Where-Object { $_.Code -eq 'TeknoChiTheHouseOfTheDeadIII' })
+        $twin.Count | Should -Be 1
+        $twin[0].GamePath | Should -BeExactly $older[0].GamePath
+    }
+
+    It 'registers a TeknoChi game that has no older profile from its own file' {
+        Mock Write-Host { }
+        Mock Save-XmlMaybe { }
+        $r = Invoke-Pass1 -Folder 'Ghost Squad' -GameFile 'vsg.xbe' -Templates @{ TeknoChiGhostSquad = 'vsg.xbe' }
+        $hit = @($r.Registered | Where-Object { $_.Code -eq 'TeknoChiGhostSquad' })
+        $hit.Count | Should -Be 1
+        $hit[0].GamePath | Should -BeLike '*vsg.xbe'
     }
 }

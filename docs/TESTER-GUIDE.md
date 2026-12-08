@@ -577,7 +577,7 @@ These tests try the new parts of RC9. Do them first if you are short on time.
 5. Only if you want to try the undo itself: do it again, type YES, then run Register only (menu 2). You passed if the screen then says the PlayStation 3 startup files are missing again and asks you once to install them. Run Test 64 again to put the firmware back.
 6. It failed if the screen removes anything before you type YES, if it removes anything other than the firmware folder TeknoParrot Manager made, or if it ends in an error.
 
-## More checks on the test PC: tests 72 to 88
+## More checks on the test PC: tests 72 to 89
 
 Use copies in a separate test folder for these checks. Do not point TPM at your main game, database, or LaunchBox folders. If you do not have what a test needs, mark it Not tried and say what was missing.
 
@@ -710,6 +710,12 @@ For newly added games in your library, do **Test 70**. For real RPCS3 firmware, 
 3. On that same TPM version, disconnect the test PC. Start TPM with the saved update. Check that it still reaches the menu and uses the saved mapping. Compare the time to a run that uses the same settings but has no saved update. There should be no new line or extra wait for the emulator types file itself. A separate message about not reaching the game rules is not an emulator types message.
 4. Close TPM and set `GameRulesUpdate` to `false` in the test copy of `TeknoParrot-Manager.config.json`. Start TPM and check again. It should ignore the saved update and go back to the check you saw before the update was available. Put the original config setting back when done.
 5. If anything failed, open **Create a support package** (menu 17). Send the package, type and folder names, update version, the on/off results, offline times, and any new line. Do not send keys or secrets.
+
+### Test 89: Chihiro games after TeknoParrot 1.0.0.2361
+
+1. Use TeknoParrot 1.0.0.2361 or newer and select your usual Eggman game list. Put a House of the Dead III game folder (with `hod3xb.xbe`) and a Ghost Squad game folder (with `vsg.xbe`) in your test games folder. Do not use your main game folders.
+2. Run Register. The House of the Dead III game should show as registered under both its older Chihiro profile and its TeknoChi profile, with the same game file. Ghost Squad should show as registered under its TeknoChi profile.
+3. If anything failed, open **Create a support package** (menu 17). Send the package, TeknoParrot version, folder and file names, and the profile names shown for each game.
 
 ### Owner checks
 

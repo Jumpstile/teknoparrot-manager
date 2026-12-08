@@ -15,7 +15,7 @@ Each profile resolves to a decision:
   Recorded       the decisions file has a row for the code
   FamilyDefault  no row, but the emulator type (loader) has rows, so the profile gets that family's usual handling
   GenericDefault no row and no family: TeknoParrot Manager still registers it and writes a plain Game Notes entry (register-only)
-A new profile that resolves to GenericDefault needs a decision, so the exit code is 1. Anything else exits 0.
+A new profile that resolves to GenericDefault needs a decision, so the exit code is 1. So does a new or changed profile that names the same game file as a profile of another emulator type when the two are not a known TeknoChi twin pair (registration would have to guess between them). Anything else exits 0.
 Changed profiles are compared with the snapshot by the snapshot's own semantic hash (formatting-only changes do not count).
 #>
 [CmdletBinding()]
@@ -41,6 +41,12 @@ $wantedFunctions = @('Get-TpmSnapshotSha256Bytes', 'ConvertTo-TpmXmlEscaped', 'C
 $functionAsts = @($snapshotAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $wantedFunctions -contains $n.Name }, $true))
 if ($functionAsts.Count -ne $wantedFunctions.Count) { throw 'The snapshot common file no longer has the hash functions this tool reuses.' }
 . ([scriptblock]::Create((@($functionAsts | ForEach-Object { $_.Extent.Text }) -join "`r`n`r`n")))
+
+# The product's known-twin check (a TeknoChi profile and its older profile may share a game file), taken from the product script as text so there is one table.
+$productAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $toolFolder '..\TeknoParrot-Manager.ps1'), [ref]$null, [ref]$null)
+$twinAsts = @($productAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and @('Get-TpmTeknoChiTwinTable', 'Test-TpmKnownTwinPair') -contains $n.Name }, $true))
+if ($twinAsts.Count -ne 2) { throw 'TeknoParrot-Manager.ps1 no longer has the twin functions this tool reuses.' }
+. ([scriptblock]::Create((@($twinAsts | ForEach-Object { $_.Extent.Text }) -join "`r`n`r`n")))
 
 function Find-TpmDriftProfilesDir {
     param([Parameter(Mandatory)][string]$Path)
@@ -134,8 +140,33 @@ function Compare-TpmCatalogDrift {
             [void]$changed.Add($code)
         }
     }
+
+    # A new or changed profile that names a game file another emulator type's profile also names (and is not its known twin) makes registration guess between the two.
+    $byFile = @{}
+    foreach ($fact in $Facts) {
+        if ($fact.Unreadable) { continue }
+        foreach ($file in @(([string]$fact.ExecutableName) -split ';' | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ })) {
+            if (-not $byFile.ContainsKey($file)) { $byFile[$file] = New-Object System.Collections.Generic.List[object] }
+            [void]$byFile[$file].Add($fact)
+        }
+    }
+    $touched = @($new | ForEach-Object { $_.Code }) + @($changed)
+    $shared = New-Object System.Collections.Generic.List[object]
+    $seenPairs = @{}
+    foreach ($file in @($byFile.Keys | Sort-Object)) {
+        foreach ($fact in $byFile[$file]) {
+            if ($touched -notcontains [string]$fact.Code) { continue }
+            foreach ($other in $byFile[$file]) {
+                if ([string]$other.EmulatorType -ieq [string]$fact.EmulatorType -or (Test-TpmKnownTwinPair -CodeA ([string]$fact.Code) -CodeB ([string]$other.Code))) { continue }
+                $pair = $file + '|' + ((@([string]$fact.Code, [string]$other.Code) | Sort-Object) -join '|')
+                if ($seenPairs.ContainsKey($pair)) { continue }
+                $seenPairs[$pair] = $true
+                [void]$shared.Add([pscustomobject]@{ File = $file; Code = [string]$fact.Code; EmulatorType = [string]$fact.EmulatorType; OtherCode = [string]$other.Code; OtherEmulatorType = [string]$other.EmulatorType })
+            }
+        }
+    }
     $removed = @($pinned.Keys | Where-Object { -not $current.ContainsKey($_) } | Sort-Object)
-    return [pscustomobject]@{ New = $new.ToArray(); Removed = $removed; Changed = $changed.ToArray(); NeedsDecision = $needsDecision.ToArray(); PinnedCount = $pinned.Count; CurrentCount = $current.Count }
+    return [pscustomobject]@{ New = $new.ToArray(); Removed = $removed; Changed = $changed.ToArray(); NeedsDecision = $needsDecision.ToArray(); SharedFile = $shared.ToArray(); PinnedCount = $pinned.Count; CurrentCount = $current.Count }
 }
 
 function Get-TpmCatalogDriftReport {
@@ -156,6 +187,13 @@ function Get-TpmCatalogDriftReport {
         [void]$sb.Append($nl)
     } else {
         [void]$sb.Append('Nothing needs a decision.' + $nl + $nl)
+    }
+    if (@($Drift.SharedFile).Count -gt 0) {
+        [void]$sb.Append('## Shared game files' + $nl + $nl)
+        [void]$sb.Append('These new or changed profiles name a game file that a profile of another emulator type also names, and they are not a known twin pair. Registration has to guess between them by folder name. Pair them in the TeknoChi twin table if they are the same game, or decide what should happen.' + $nl + $nl)
+        [void]$sb.Append('| Game file | Profile | Also named by |' + $nl + '|---|---|---|' + $nl)
+        foreach ($item in $Drift.SharedFile) { [void]$sb.Append(('| {0} | {1} ({2}) | {3} ({4}) |' -f $item.File, $item.Code, $item.EmulatorType, $item.OtherCode, $item.OtherEmulatorType) + $nl) }
+        [void]$sb.Append($nl)
     }
     $byFamily = @($Drift.New | Where-Object { $_.Source -ne 'GenericDefault' } | Group-Object { if ($_.Family) { $_.Family } else { '(none)' } } | Sort-Object Name)
     [void]$sb.Append(('## New profiles ({0})' -f @($Drift.New).Count) + $nl + $nl)
@@ -212,4 +250,4 @@ if ($MarkdownPath) {
         Remove-Item -LiteralPath $tempManifest -Force -ErrorAction SilentlyContinue
     }
 }
-exit $(if (@($drift.NeedsDecision).Count -gt 0) { 1 } else { 0 })
+exit $(if (@($drift.NeedsDecision).Count -gt 0 -or @($drift.SharedFile).Count -gt 0) { 1 } else { 0 })

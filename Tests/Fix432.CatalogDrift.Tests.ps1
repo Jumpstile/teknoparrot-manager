@@ -69,12 +69,31 @@ Describe 'Test-TpmCatalogDrift.ps1' {
         (Get-Content -LiteralPath $report -Raw) | Should -Match '## Needs a decision'
         (Get-Content -LiteralPath $report -Raw) | Should -Match 'BrandNewLoaderGame \| SomeLoaderFromTheFuture'
     }
+
+    It 'exits 1 when a changed profile starts naming the same game file as a profile of another emulator type, and not for a known twin pair' {
+        $folder = Join-Path $TestDrive 'drift-shared-file'
+        $profiles = Join-Path $folder 'GameProfiles'
+        New-Item -ItemType Directory -Path $profiles -Force | Out-Null
+        # Both profiles exist in the pinned snapshot; the text differs from it, so both count as changed.
+        [System.IO.File]::WriteAllText((Join-Path $profiles 'HOTD3.xml'), '<GameProfile><EmulatorType>cxbxr</EmulatorType><ExecutableName>hod3xb.xbe</ExecutableName></GameProfile>')
+        [System.IO.File]::WriteAllText((Join-Path $profiles 'TeknoChiTheHouseOfTheDeadIII.xml'), '<GameProfile><EmulatorType>TeknoChi</EmulatorType><ExecutableName>hod3xb.xbe</ExecutableName></GameProfile>')
+        $report = Join-Path $TestDrive 'drift-shared-report.md'
+        $null = & powershell -NoProfile -ExecutionPolicy Bypass -File $script:driftScript -ProfilesPath $folder -ReportPath $report
+        $LASTEXITCODE | Should -Be 0
+        (Get-Content -LiteralPath $report -Raw) | Should -Not -Match 'Shared game files'
+
+        [System.IO.File]::WriteAllText((Join-Path $profiles 'TeknoChiGhostSquad.xml'), '<GameProfile><EmulatorType>TeknoChi</EmulatorType><ExecutableName>hod3xb.xbe</ExecutableName></GameProfile>')
+        $null = & powershell -NoProfile -ExecutionPolicy Bypass -File $script:driftScript -ProfilesPath $folder -ReportPath $report
+        $LASTEXITCODE | Should -Be 1
+        (Get-Content -LiteralPath $report -Raw) | Should -Match '## Shared game files'
+        (Get-Content -LiteralPath $report -Raw) | Should -Match 'hod3xb\.xbe \| (TeknoChiGhostSquad \(TeknoChi\) \| HOTD3 \(cxbxr\)|HOTD3 \(cxbxr\) \| TeknoChiGhostSquad \(TeknoChi\))'
+    }
 }
 
 Describe 'Compare-TpmCatalogDrift with a pinned profile that no longer reads' {
     It 'lists it under needs a decision, says it is not readable in the report, and does not call it changed' {
         $manifest = [pscustomobject]@{ Files = @([pscustomobject]@{ Root = 'GameProfiles'; ProfileCode = 'PinnedBroken'; SemanticSha256 = ('A' * 64) }) }
-        $facts = @([pscustomobject]@{ Code = 'PinnedBroken'; EmulatorType = ''; SemanticSha256 = ''; Unreadable = 'Data at the root level is invalid.' })
+        $facts = @([pscustomobject]@{ Code = 'PinnedBroken'; EmulatorType = ''; ExecutableName = ''; SemanticSha256 = ''; Unreadable = 'Data at the root level is invalid.' })
         $drift = Compare-TpmCatalogDrift -Facts $facts -Manifest $manifest -Index $script:driftIndex
         @($drift.NeedsDecision).Count | Should -Be 1
         $drift.NeedsDecision[0].Code | Should -BeExactly 'PinnedBroken'
