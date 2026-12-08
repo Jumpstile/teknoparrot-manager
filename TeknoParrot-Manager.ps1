@@ -3183,7 +3183,7 @@ function Redact-TpmSupportText {
 }
 
 # Every string inside an object goes through Redact-TpmSupportText before the object becomes JSON. JSON doubles every
-# backslash, so redacting the finished JSON text would miss C:\Users\Name paths.
+# backslash, so redacting the finished JSON text would miss Windows user folder paths.
 function ConvertTo-TpmSupportRedactedObject {
     param($Object, [int]$Depth = 10)
     if ($null -eq $Object) { return $null }
