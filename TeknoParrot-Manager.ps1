@@ -60593,7 +60593,7 @@ function Invoke-TpmLedBlinkyStep {
             } else { Write-TpmText -Text 'Nothing was changed.' -Color DarkGray }
         }
     } elseif ($choice -eq 'U') {
-        if ((Read-TpmYesNo -Prompt 'Remove the entries this tool added to LEDBlinky last time? (Y/N)' -Default 'N') -eq 'Y') {
+        if ((Read-TpmYesNo -Prompt 'Undo the last change this tool made to LEDBlinky? (Y/N)' -Default 'N') -eq 'Y') {
             Write-TpmLedResult -Result (Invoke-TpmLedBlinkyUndo -Install $Install -Layout $Layout)
         } else { Write-TpmText -Text 'Nothing was changed.' -Color DarkGray }
     }
