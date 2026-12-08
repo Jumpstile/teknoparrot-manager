@@ -24905,7 +24905,7 @@ function Show-TpmBezelDetails {
         'Names are cleaned first (underscores, the words bezel and overlay, region and version tags) and compared to each game name with the same title matching the game list uses.',
         'High means a close match that is clearly ahead of the next one. Medium means a likely match. Low, a different sequel number, or a bezel that fits another game better means you choose. Matches are never made without a preview.',
         ('Files that are not real .png images (including .jpg files) are ignored: {0}.' -f $NotPng),
-        'TeknoParrot Manager puts the file where ReShade reads bezel.png. This has not been confirmed on every graphics type. Games that run in exclusive fullscreen or start through a loader may not show it.'
+        'TeknoParrot Manager copies your picture to reshade-shaders\Textures\bezel.png. To see it, a ReShade effect that shows a picture over the game must be turned on and set to bezel.png. TeknoParrot Manager does not add that effect. Games that run in exclusive fullscreen or start through a loader may not show it.'
     )
     Show-TpmDetailBlocks -Blocks @(@{ Heading = 'Where each file goes'; Lines = $lines.ToArray() }, @{ Heading = 'How the match works'; Lines = $match })
 }
