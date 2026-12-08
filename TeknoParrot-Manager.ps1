@@ -49196,7 +49196,7 @@ function Initialize-TpmMouseProbe {
 }
 
 # Waits for the pointer to move (a trackball shows up to Windows as a mouse, so no XInput is involved). Returns '' when it did not
-# move enough in time, otherwise { Dx; Dy }: how far it travelled sideways and up and down.
+# move enough in time, otherwise { Dx; Dy }: how far it traveled sideways and up and down.
 function Read-TpmMouseMove {
     param([int]$TimeoutSeconds = 20)
     Initialize-TpmMouseProbe
