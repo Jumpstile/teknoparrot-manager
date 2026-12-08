@@ -5742,6 +5742,7 @@ function Get-TpmConfigDocument {
         PostgresSuperPasswordEncrypted = $postgresSuperPasswordEncrypted
         CheckForUpdatesOnStartup     = $checkForUpdatesOnStartup
         GameRulesUpdate              = $gameRulesUpdate
+        LaunchBoxStartMinimizedAnswer = [string]$launchBoxStartMinimizedAnswer
     }
     # UnattendedMode is not editable from the menu. Keep the value the saved config declared so an interactive save never erases it.
     if (-not [string]::IsNullOrWhiteSpace([string]$unattendedModeSaved)) { $cfg['UnattendedMode'] = [string]$unattendedModeSaved }
@@ -56713,7 +56714,7 @@ function Get-OrCreateLaunchBoxEmulator {
     }
     $id = [guid]::NewGuid().ToString()
     $node = $emulatorsDoc.CreateElement('Emulator')
-    foreach ($field in ([ordered]@{ ID=$id; Title='TeknoParrot'; ApplicationPath=(Get-RelativePath $lbRoot (Join-Path $tpRoot 'TeknoParrotUi.exe')); CommandLine='--profile=%romfile%.xml'; NoQuotes='true'; NoSpace='true'; FileNameWithoutExtensionAndPath='true' }).GetEnumerator()) { Set-XmlChildText $node $field.Key $field.Value }
+    foreach ($field in ([ordered]@{ ID=$id; Title='TeknoParrot'; ApplicationPath=(Get-RelativePath $lbRoot (Join-Path $tpRoot 'TeknoParrotUi.exe')); CommandLine='--profile=%romfile%.xml --startMinimized'; NoQuotes='true'; NoSpace='true'; FileNameWithoutExtensionAndPath='true' }).GetEnumerator()) { Set-XmlChildText $node $field.Key $field.Value }
     [void]$emulatorsDoc.DocumentElement.AppendChild($node)
     return $id
 }
@@ -57804,11 +57805,13 @@ function Invoke-TpmLaunchBoxPlayerFields {
 function Restore-TpmLaunchBoxPlayerFields {
     param([Parameter(Mandatory)]$Written, [Parameter(Mandatory)][string]$LbRoot, [string]$BackupRoot)
     try {
-        if ([string]$Written.Outcome -ne 'SAVED' -or -not $Written.BackupPath -or -not $Written.PSObject.Properties['PlayerPlan']) { throw 'There is nothing to undo.' }
+        # The changed file plans: a players-and-controllers write keeps them in its plan, any other one-step write on the result itself (FilePlans).
+        $filePlans = if ($Written.PSObject.Properties['PlayerPlan']) { @($Written.PlayerPlan.Plans) } elseif ($Written.PSObject.Properties['FilePlans']) { @($Written.FilePlans) } else { $null }
+        if ([string]$Written.Outcome -ne 'SAVED' -or -not $Written.BackupPath -or $null -eq $filePlans) { throw 'There is nothing to undo.' }
         $root = Resolve-TpmLaunchBoxRoot $LbRoot
         $snapshot = Get-TpmLaunchBoxSnapshot $Written.BackupPath
         $plans = New-Object System.Collections.Generic.List[object]
-        foreach ($filePlan in @($Written.PlayerPlan.Plans | Where-Object { $_.Changed })) {
+        foreach ($filePlan in @($filePlans | Where-Object { $_.Changed })) {
             $record = @($snapshot.Items | Where-Object { $_.RelativePath -eq $filePlan.RelativePath })[0]
             if ($null -eq $record -or -not $record.Exists) { throw 'The saved copy does not hold this file, so nothing was put back.' }
             $before = Get-TpmLaunchBoxFileState (Get-TpmLaunchBoxPath $root $filePlan.RelativePath)
@@ -58336,6 +58339,79 @@ function Invoke-TpmLaunchBoxPlayerStep {
     }
 }
 
+# One-time question before TPM changes an existing LaunchBox TeknoParrot entry: the new bytes of Data\Emulators.xml, with " --startMinimized" added inside the
+# CommandLine of the one entry Get-OrCreateLaunchBoxEmulator accepts and nothing else changed (BOM, line breaks, spacing stay as LaunchBox wrote them).
+# $null (read only) when there is nothing to ask: no entry, several, one TPM refuses, the switch is already there, or the entry is not in the plain form this edit expects.
+function Get-TpmLaunchBoxStartMinimizedEdit {
+    param([Parameter(Mandatory)][string]$Root, [string]$TpRoot = '')
+    $path = Get-TpmLaunchBoxPath $Root 'Data\Emulators.xml'
+    $state = Get-TpmLaunchBoxFileState $path
+    if (-not $state.Exists) { return $null }
+    $doc = Read-TpmLaunchBoxXml $path
+    $bytes = [System.IO.File]::ReadAllBytes($path)
+    Assert-TpmLaunchBoxState $path $state
+    $entries = @($doc.SelectNodes('/LaunchBox/Emulator') | Where-Object { (Get-XmlChildText $_ 'Title') -eq 'TeknoParrot' })
+    if ($entries.Count -ne 1) { return $null }
+    try { [void](Get-OrCreateLaunchBoxEmulator $doc $TpRoot $Root) } catch { return $null }
+    if ((Get-XmlChildText $entries[0] 'CommandLine') -like '*--startMinimized*') { return $null }
+    $bom = if ($bytes.Length -ge 3 -and $bytes[0] -eq 239 -and $bytes[1] -eq 187 -and $bytes[2] -eq 191) { 3 } else { 0 }
+    $text = (New-Object System.Text.UTF8Encoding -ArgumentList @($false, $true)).GetString($bytes, $bom, $bytes.Length - $bom)
+    $entry = @([regex]::Matches($text, '(?s)<Emulator>.*?</Emulator>') | Where-Object { $_.Value.Contains('<ID>' + (Get-XmlChildText $entries[0] 'ID') + '</ID>') })
+    if ($entry.Count -ne 1) { return $null }
+    $command = @([regex]::Matches($entry[0].Value, '<CommandLine>[^<]*</CommandLine>'))
+    if ($command.Count -ne 1) { return $null }
+    $at = $entry[0].Index + $command[0].Index + $command[0].Length - '</CommandLine>'.Length
+    $prefix = if ($bom) { [byte[]](239, 187, 191) } else { [byte[]]@() }
+    return [pscustomobject]@{ Before = $state; Bytes = [byte[]]($prefix + [System.Text.Encoding]::UTF8.GetBytes($text.Insert($at, ' --startMinimized'))) }
+}
+
+# Asks once (never in unattended runs) before adding --startMinimized to an existing LaunchBox TeknoParrot entry, so TeknoParrot's own window stays behind the game.
+# Yes: one change through the LaunchBox file transaction (backup, read-back, rollback), then one question to undo it. No: nothing changes. Either answer is remembered;
+# a failed or canceled write remembers nothing, so the question comes back.
+function Invoke-TpmLaunchBoxStartMinimizedStep {
+    param([Parameter(Mandatory)][string]$LbRoot, [string]$TpRoot = '', [string]$BackupRoot, [switch]$Unattended)
+    if ($Unattended -or $script:launchBoxStartMinimizedAnswer) { return }
+    $remember = { param([string]$Answer) $script:launchBoxStartMinimizedAnswer = $Answer; if (-not (Save-Config)) { Write-TpmText -Text 'TeknoParrot Manager could not save your answer, so it may ask again.' -Color Yellow } }
+    try {
+        $root = Resolve-TpmLaunchBoxRoot $LbRoot
+        if ($null -eq (Get-TpmLaunchBoxStartMinimizedEdit -Root $root -TpRoot $TpRoot)) { return }
+        Write-TpmText -Text 'TeknoParrot Manager can add --startMinimized to TeknoParrot''s command line in LaunchBox, after a backup.' -Color DarkCyan -BlankBefore
+        if ((Read-TpmYesNo -Prompt 'Keep TeknoParrot''s window behind the game when you start it from LaunchBox? (Y/N, Enter = Y)' -Default 'Y') -eq 'N') { & $remember 'No'; return }
+        if (-not (Wait-TpmForProcessClose -ProcessNames @('LaunchBox','BigBox') -FriendlyName 'LaunchBox or BigBox')) {
+            Write-TpmText -Text 'LaunchBox is still open, so nothing was changed. TeknoParrot Manager will ask again next time.' -Color Yellow
+            return
+        }
+        # Read again: LaunchBox may have saved the file while it was closing. The change goes through the LaunchBox file transaction from a copy of the edited bytes.
+        $edit = Get-TpmLaunchBoxStartMinimizedEdit -Root $root -TpRoot $TpRoot
+        if ($null -eq $edit) { return }
+        $source = Join-Path ([System.IO.Path]::GetTempPath()) ('tpm-emulators-' + [guid]::NewGuid().ToString('N') + '.xml')
+        try {
+            [System.IO.File]::WriteAllBytes($source, $edit.Bytes)
+            $plan = [pscustomobject]@{ RelativePath = 'Data\Emulators.xml'; Before = $edit.Before; Document = $null; Source = $source; SourceHash = (Get-TpmLaunchBoxFileState $source).Hash; Changed = $true; Delete = $false; AfterHash = $null; BaseChildCount = 0 }
+            $written = Invoke-TpmLaunchBoxFileTransaction -lbRoot $root -Plans @($plan) -BackupRoot $BackupRoot
+        } finally { Remove-Item -LiteralPath $source -Force -ErrorAction SilentlyContinue }
+        $written | Add-Member -NotePropertyName FilePlans -NotePropertyValue @($plan) -Force
+        $written | Add-Member -NotePropertyName PlainTitle -NotePropertyValue 'TeknoParrot''s window now stays behind the game when you start it from LaunchBox.' -Force
+        if ($written.Outcome -eq 'SAVED') { & $remember 'Yes' }
+        Write-TpmLaunchBoxResult -Result $written
+        if ($written.Outcome -ne 'SAVED') {
+            Write-TpmText -Text 'Nothing was saved, so TeknoParrot Manager will ask again next time.' -Color Yellow
+            return
+        }
+        Write-TpmText -Text ('TeknoParrot Manager changed one line, read the file back and checked it. Your old file is saved in: {0}' -f $written.BackupPath) -Color DarkCyan
+        if ((Read-TpmYesNo -Prompt 'Undo this now and put your old LaunchBox file back? (Y/N)' -Default 'N') -eq 'Y') {
+            $undone = Restore-TpmLaunchBoxPlayerFields -Written $written -LbRoot $root -BackupRoot $BackupRoot
+            Write-TpmLaunchBoxResult -Result $undone
+            if ($undone.Outcome -eq 'SAVED') { & $remember 'No' }
+        } else {
+            Write-TpmText -Text 'To undo later, open Restore in the main menu and choose the LaunchBox backup.' -Color DarkCyan
+        }
+    } catch {
+        Write-Log ('LaunchBox start-minimized step: {0}' -f $_.Exception.Message)
+        Write-TpmText -Text 'TeknoParrot Manager could not check TeknoParrot''s command line in LaunchBox, so it changed nothing there.' -Color Yellow
+    }
+}
+
 function Get-TpmLaunchBoxSnapshot {
     param([string]$SnapshotPath)
     if (-not (Test-Path -LiteralPath $SnapshotPath -PathType Container -ErrorAction Stop) -or -not (Test-TpmNoReparsePath $SnapshotPath)) { throw 'Unsafe or missing LaunchBox snapshot.' }
@@ -58744,6 +58820,7 @@ function Invoke-TpmLaunchBoxStep {
         if ($lbChoice -eq 'A') {
             $writeRoot = Read-TpmLaunchBoxFolder
             if (-not $writeRoot) { return }
+            Invoke-TpmLaunchBoxStartMinimizedStep -LbRoot $writeRoot -TpRoot $tpRoot -Unattended:$Unattended
             $platformDefault = if ($lbPreviewChoice -in @('1','2','3')) { [string]$lbPreviewChoice } else { '2' }
             $platformPrompt = if ($lbPreviewChoice -in @('1','2','3')) { "  Platform: 1 Arcade, 2 TeknoParrot, 3 Both, 4 Custom, B cancel (Enter = previewed choice $platformDefault)" } else { '  Platform: 1 Arcade, 2 TeknoParrot, 3 Both, 4 Custom, B cancel' }
             $platformChoice = Read-TpmChoice -Prompt $platformPrompt -Choices @('1','2','3','4','B') -Default $platformDefault
@@ -58830,7 +58907,8 @@ function Invoke-TpmLaunchBoxStep {
             Write-Host "    a. Go to  Tools -> Manage -> Emulators -> Add." -ForegroundColor DarkGray
             Write-Host "    b. Name: TeknoParrot" -ForegroundColor DarkGray
             Write-Host ("    c. Emulator path: {0}" -f (Join-Path $tpRoot "TeknoParrotUi.exe")) -ForegroundColor DarkGray
-            Write-Host "    d. Command-line parameters: --profile=%romfile%.xml" -ForegroundColor DarkGray
+            Write-Host "    d. Command-line parameters: --profile=%romfile%.xml --startMinimized" -ForegroundColor DarkGray
+            Write-Host "       (--startMinimized keeps TeknoParrot's window behind the game.)" -ForegroundColor DarkGray
             Write-Host "       Also turn on the three options that say no quotes, no space," -ForegroundColor DarkGray
             Write-Host "       and file name without its extension and path (the game name" -ForegroundColor DarkGray
             Write-Host "       is passed on its own, as the TeknoParrot Manager export does)." -ForegroundColor DarkGray
@@ -63597,6 +63675,7 @@ $postgresSuperPasswordEncrypted = $null   # DPAPI-encrypted (ConvertFrom-SecureS
 $checkForUpdatesOnStartup = $true   # default true; independent of $configAccepted below -- read even if the
                                      # rest of a saved config is otherwise treated as corrupt/incomplete
 $gameRulesUpdate = $true            # default true: the update only changes what TPM knows about games; false turns it off
+$launchBoxStartMinimizedAnswer = ''   # '', Yes or No: the answer to the one question about --startMinimized in an existing LaunchBox entry
 $configAccepted       = $false  # true when the user accepted a saved config this run
 $unattendedModeSaved = $null         # UnattendedMode selector from the saved config (only HealthCheck is acted on); Save-Config preserves it
 
@@ -63644,6 +63723,8 @@ if (Test-Path -LiteralPath $configPath) {
         if ($null -ne $earlyCfg -and $null -ne $earlyCfg.CheckForUpdatesOnStartup) { $checkForUpdatesOnStartup = [bool]$earlyCfg.CheckForUpdatesOnStartup }
         $earlyGameRulesProp = if ($null -ne $earlyCfg) { $earlyCfg.PSObject.Properties['GameRulesUpdate'] } else { $null }
         if ($earlyGameRulesProp -and $null -ne $earlyGameRulesProp.Value) { $gameRulesUpdate = -not ([string]$earlyGameRulesProp.Value -match '^(false|0|no|off)$') }
+        $earlyStartMinimizedProp = if ($null -ne $earlyCfg) { $earlyCfg.PSObject.Properties['LaunchBoxStartMinimizedAnswer'] } else { $null }
+        if ($earlyStartMinimizedProp -and [string]$earlyStartMinimizedProp.Value -in @('Yes','No')) { $launchBoxStartMinimizedAnswer = [string]$earlyStartMinimizedProp.Value }
     } catch { Write-Log "Config: could not read the update-check preference -- $_" }
 }
 
