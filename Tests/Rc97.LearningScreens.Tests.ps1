@@ -515,3 +515,43 @@ Describe 'Reading the keys the player already set (ruling 1a)' {
         $script:choicePrompts | Should -Contain '  How many action buttons does each player have? (1-8)'
     }
 }
+
+Describe 'Details and the save summary tell the truth' {
+    BeforeEach {
+        $script:Root = Join-Path $TestDrive ('r-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
+        [void][IO.Directory]::CreateDirectory($script:Root)
+        $script:said = New-Object System.Collections.Generic.List[string]
+        Mock Write-TpmText { [void]$script:said.Add([string]$Text) }
+        Mock Write-Host {}
+        Mock Write-Log {}
+    }
+
+    It 'Details says the cabinet file could not be read, not that no keys are saved, when the file is damaged' {
+        $path = (Get-TpmControlStatePath -StateRoot (Join-Path $script:Root 'Controls')).Cabinet
+        [void][IO.Directory]::CreateDirectory((Split-Path -Parent $path))
+        [IO.File]::WriteAllText($path, 'not json', (New-Object System.Text.UTF8Encoding $false))
+        Show-TpmLearnedGameDetails -UserProfilesDir (Join-Path $script:Root 'UserProfiles') -GameProfilesDir (Join-Path $script:Root 'GameProfiles') -StateDir $script:Root
+        ($script:said -join "`n") | Should -Match 'could not read your cabinet settings'
+        ($script:said -join "`n") | Should -Not -Match 'no saved keys yet'
+    }
+
+    It 'counts a pressed key as pressed and a key kept from last time as kept' {
+        # Mutation: count kept keys under "Pressed by you" -> the line says 2 pressed and 0 kept.
+        Mock Test-TpmKeyPressAvailable { $true }
+        Mock Get-TpmKeysPressedOnTheirOwn { @() }
+        Mock Get-TpmLedBlinkyKeyMap { [pscustomobject]@{ Found = $false; Controls = @() } }
+        Mock Get-TpmControlConfigFiles { @() }
+        Mock Get-TpmStandardArcadeKeys { [ordered]@{} }
+        Mock Get-TpmControllerEvidence { $null }
+        Mock Get-TpmControllerSalt { '' }
+        Mock Read-TpmChoice { if ($Prompt -match 'players') { '1' } elseif ($Prompt -match 'action buttons') { '1' } else { $Default } }
+        Mock Read-TpmYesNo { 'Y' }
+        Mock Invoke-TpmLearnKeys { [pscustomobject]@{ Keys = @{ Coin1 = '9' }; Skipped = @() } }
+        $state = Join-Path $script:Root 'state'
+        $cabinet = Read-TpmCabinetState -StateRoot $state
+        Set-TpmCabinetKeys -State $cabinet -Keys @{ P1Button1 = @{ Key = 'Q'; Source = 'PressedByPlayer' } } -Players 1 -ButtonsPerPlayer 1
+        Save-TpmCabinetState -State $cabinet -StateRoot $state
+        Invoke-TpmButtonLearning -StateRoot $state
+        ($script:said -join "`n") | Should -Match 'From your files: 0\. Pressed by you: 1\. Kept from last time: 1\.'
+    }
+}
