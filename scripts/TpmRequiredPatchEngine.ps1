@@ -3108,7 +3108,7 @@ function Write-TpmRequiredPatchPlan {
         Write-TpmText -Text ($byteText + ' Nothing is deleted, and undo puts everything back.') -BlankBefore -HangingIndent 2
     }
     foreach ($movie in @($Candidates | Where-Object { [string]$_.Entry.Id -cin @(Get-TpmTitleMovieRecipeIds) })) {
-        Write-TpmText -Text 'Title movie fix: makes the opening movie play from the game folder instead of the internet. It changes the game program, so TPM saves a backup first.' -BlankBefore -HangingIndent 2
+        Write-TpmText -Text 'Title movie fix: makes the opening movie play from the game folder instead of the internet. It changes the game program, so TeknoParrot Manager saves a backup first.' -BlankBefore -HangingIndent 2
     }
     foreach ($move in @($Candidates | Where-Object { Test-TpmRequiredPatchMoveAside -Entry $_.Entry })) {
         $moveName = Get-TpmRequiredPatchShortName -BuildName (Get-TpmRequiredPatchBuildName -Entry $move.Entry)

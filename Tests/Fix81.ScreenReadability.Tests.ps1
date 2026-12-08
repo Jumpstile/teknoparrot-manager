@@ -492,8 +492,7 @@ Describe 'FIX81 required patches: plain reasons and grouped results (item 5)' {
 
     It 'has no bare TPM in any text of the engine that a person can read' {
         # Mutation: put "TPM" back into a throw, a Write-Host line or the BepInEx guidance -> a hit.
-        # The one allowed line is the owner's exact title movie fix sentence (Write-TpmRequiredPatchPlan), which says "TPM" on purpose.
-        $hits = @([System.IO.File]::ReadAllLines($script:F81EnginePath) | Where-Object { $_ -cmatch '\bTPM\b' -and $_ -cnotmatch "Write-TpmText -Text 'Title movie fix: makes the opening movie play from the game folder instead of the internet\. It changes the game program, so TPM saves a backup first\.'" })
+        $hits = @([System.IO.File]::ReadAllLines($script:F81EnginePath) | Where-Object { $_ -cmatch '\bTPM\b' })
         $hits.Count | Should -Be 0
     }
 }
@@ -617,7 +616,7 @@ Describe 'FIX81 required patch menu end to end (mocked, one folder question per 
         (Get-F81Flat) | Should -Match 'Optional, not installed: Shining Force Cross Elysion\. The title movie fix is optional\. To use it, choose M and pick the game\.'
         Install-F81Mocks -Width 120
         Write-TpmRequiredPatchPlan -Candidates @([pscustomobject]@{ Entry = $movie })
-        (Get-F81Flat) | Should -Match 'Title movie fix: makes the opening movie play from the game folder instead of the internet\. It changes the game program, so TPM saves a backup first\.'
+        (Get-F81Flat) | Should -Match 'Title movie fix: makes the opening movie play from the game folder instead of the internet\. It changes the game program, so TeknoParrot Manager saves a backup first\.'
     }
 
     It 'says plainly that nothing can be undone, and shows no game list, when no patch has a saved undo copy' {
