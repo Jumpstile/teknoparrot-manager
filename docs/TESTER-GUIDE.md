@@ -577,7 +577,7 @@ These tests try the new parts of RC9. Do them first if you are short on time.
 5. Only if you want to try the undo itself: do it again, type YES, then run Register only (menu 2). You passed if the screen then says the PlayStation 3 startup files are missing again and asks you once to install them. Run Test 64 again to put the firmware back.
 6. It failed if the screen removes anything before you type YES, if it removes anything other than the firmware folder TeknoParrot Manager made, or if it ends in an error.
 
-## More checks on the test PC: tests 72 to 88
+## More checks on the test PC: tests 72 to 89
 
 Use copies in a separate test folder for these checks. Do not point TPM at your main game, database, or LaunchBox folders. If you do not have what a test needs, mark it Not tried and say what was missing.
 
@@ -710,6 +710,18 @@ For newly added games in your library, do **Test 70**. For real RPCS3 firmware, 
 3. On that same TPM version, disconnect the test PC. Start TPM with the saved update. Check that it still reaches the menu and uses the saved mapping. Compare the time to a run that uses the same settings but has no saved update. There should be no new line or extra wait for the emulator types file itself. A separate message about not reaching the game rules is not an emulator types message.
 4. Close TPM and set `GameRulesUpdate` to `false` in the test copy of `TeknoParrot-Manager.config.json`. Start TPM and check again. It should ignore the saved update and go back to the check you saw before the update was available. Put the original config setting back when done.
 5. If anything failed, open **Create a support package** (menu 17). Send the package, type and folder names, update version, the on/off results, offline times, and any new line. Do not send keys or secrets.
+
+### Test 89: Make a support package from a question with ?, and come back to the same question
+
+1. Start TeknoParrot Manager and wait for the main menu.
+2. Type ? and press Enter. You passed if TPM starts making a support package right away, with no question first, then shows the result and offers "[B] Go back to where you were". Choose B. You passed if the main menu is back.
+3. Choose 15 (Restore). At the first question, look right above it. You passed if a gray line says "Something wrong? Type ? and press Enter to make a support package."
+4. Type ? and press Enter. You passed if TPM starts making a support package right away, with no question first.
+5. You passed if the package is made with the same result screen as menu 17, and the next choice offers "[B] Go back to where you were".
+6. Choose B. You passed if TPM says "You are back where you were. Nothing was changed." and asks the Restore question from step 3 again. Go back to the main menu the normal way.
+7. Choose 1 (AutoSync) and continue to the first Yes/No question after TPM has looked at your ZIPs. Type ? and press Enter, wait for the package, then choose B. You passed if the same Yes/No question comes back and the progress bar (if one was showing) is still drawn correctly. Answer N, or go on as usual. You passed if AutoSync goes on exactly as it would have without the package.
+8. Open the newest ZIP in the SupportPackages folder. In MANIFEST.txt, you passed if a line starts "Started from: the ? shortcut, during AutoSync". In metadata\workflow-result.json, you passed if StartedFrom shows Place "Shortcut" and the AutoSync workflow.
+9. You failed if ? was taken as an answer, if TPM asked a question before making the package, if a second package started while the first was being made, if you came back to a different question or to the main menu, or if anything changed because of the package. If anything failed, open **Create a support package** (menu 17). Send the package and say which step failed and what the screen said.
 
 ### Owner checks
 
