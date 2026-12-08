@@ -481,6 +481,25 @@ Describe 'A failed log write never puts the raw error on the screen' {
     }
 }
 
+Describe 'The main loop turns the shortcut on, and only the loop does' {
+    It 'sets Ready from Test-TpmInteractiveInput -Unattended and forgets the hint row, before the first menu question' {
+        # The loop cannot be run in-process, so this reads it. Removing the Ready assignment would leave the shortcut off for every player; the child-process test below covers the off state.
+        $tokens = $null; $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot '..\TeknoParrot-Manager.ps1'), [ref]$tokens, [ref]$errors)
+        $menuAsk = @($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Read-MainMenuChoiceResponsive' -and $node.Extent.Text -match 'Enter 1-' }, $true))[0]
+        $loop = $menuAsk
+        while ($null -ne $loop -and $loop -isnot [System.Management.Automation.Language.WhileStatementAst]) { $loop = $loop.Parent }
+        $loop | Should -Not -BeNullOrEmpty
+        $assignments = @($loop.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -eq '$script:TpmSupportShortcutReady' }, $true))
+        $assignments.Count | Should -Be 1
+        $assignments[0].Right.Extent.Text | Should -Be 'Test-TpmInteractiveInput -Unattended:$Unattended'
+        $assignments[0].Extent.StartOffset | Should -BeLessThan $menuAsk.Extent.StartOffset
+        $hintReset = @($loop.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -eq '$script:TpmSupportHintRow' }, $true))
+        $hintReset.Count | Should -Be 1
+        $hintReset[0].Extent.StartOffset | Should -BeLessThan $menuAsk.Extent.StartOffset
+    }
+}
+
 Describe 'Main menu with piped input: ? is an invalid choice, not a support package' {
     BeforeDiscovery {
         $script:MenuHosts = @(@{ Name = 'Windows PowerShell 5.1'; Exe = (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') })
