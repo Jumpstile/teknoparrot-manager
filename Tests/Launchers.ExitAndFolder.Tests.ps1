@@ -2,6 +2,23 @@ BeforeAll {
     $repoRoot = [System.IO.Directory]::GetParent($PSScriptRoot).FullName
     $managerBat = Join-Path $repoRoot 'TeknoParrot-Manager.bat'
     $syncBat = Join-Path $repoRoot 'Sync-And-Run.bat'
+    # git writes warnings to stderr even when it succeeds (for example "You appear to have cloned an empty repository."). Windows PowerShell 5.1 turns
+    # that text into a thrown error when the run uses ErrorActionPreference 'Stop' and the call merges stderr with 2>&1, so every git call in this file
+    # goes through this helper: it never throws on stderr text, it throws on a non-zero exit code (with git's own message), and it returns stdout only.
+    function Invoke-TestGit {
+        $savedPreference = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            $output = @(& git @args 2>&1)
+            $exitCode = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $savedPreference
+        }
+        if ($exitCode -ne 0) {
+            throw ('git {0} failed with exit code {1}: {2}' -f ($args -join ' '), $exitCode, (($output | ForEach-Object { [string]$_ }) -join ' '))
+        }
+        @($output | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } | ForEach-Object { [string]$_ })
+    }
 }
 
 Describe 'TeknoParrot-Manager.bat' {
@@ -47,22 +64,22 @@ Describe 'Sync-And-Run.bat' {
         $git = @('-c', 'user.name=t', '-c', 'user.email=t@t')
         Push-Location $root
         try {
-            git init -q --bare origin.git 2>&1 | Out-Null
-            git clone -q origin.git work 2>&1 | Out-Null
-            git clone -q origin.git other 2>&1 | Out-Null
+            Invoke-TestGit -c init.defaultBranch=main init -q --bare origin.git | Out-Null
+            Invoke-TestGit clone -q origin.git work | Out-Null
+            Invoke-TestGit clone -q origin.git other | Out-Null
             foreach ($name in @('work', 'other')) {
                 Push-Location (Join-Path $root $name)
-                git checkout -q -b main 2>&1 | Out-Null
+                Invoke-TestGit checkout -q -b main | Out-Null
                 Pop-Location
             }
             Push-Location (Join-Path $root 'work')
             Set-Content -LiteralPath 'f.txt' -Value 'one'
-            git add f.txt; git @git commit -q -m one; git push -q origin main 2>&1 | Out-Null
+            Invoke-TestGit add f.txt | Out-Null; Invoke-TestGit @git commit -q -m one | Out-Null; Invoke-TestGit push -q origin main | Out-Null
             Pop-Location
             Push-Location (Join-Path $root 'other')
-            git pull -q origin main 2>&1 | Out-Null
+            Invoke-TestGit pull -q origin main | Out-Null
             Add-Content -LiteralPath 'f.txt' -Value 'two'
-            git @git commit -q -am two; git push -q origin main 2>&1 | Out-Null
+            Invoke-TestGit @git commit -q -am two | Out-Null; Invoke-TestGit push -q origin main | Out-Null
             Pop-Location
 
             # A copy of the launcher whose own folder is an unreachable share; TPM call is harmless.
@@ -72,10 +89,10 @@ Describe 'Sync-And-Run.bat' {
             [IO.File]::WriteAllText($probe, $text)
 
             Push-Location (Join-Path $root 'work')
-            $before = (git rev-parse HEAD)
+            $before = Invoke-TestGit rev-parse HEAD
             $output = (& cmd.exe /c ('"' + $probe + '" < nul 2>&1')) -join "`n"
             $code = $LASTEXITCODE
-            $after = (git rev-parse HEAD)
+            $after = Invoke-TestGit rev-parse HEAD
             Pop-Location
         } finally { Pop-Location }
         $after | Should -BeExactly $before
