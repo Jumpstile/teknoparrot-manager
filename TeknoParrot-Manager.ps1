@@ -41933,7 +41933,7 @@ function Get-TpmRepairDetailBlocks {
             $detailExe = [string](Get-TpmTransactionField -Object $report -Name 'Exe' -Default '')
             [void]$lines.Add(('  Profile: {0}   Platform: {1}   Game file it needs: {2}' -f [string]$report.Code, $(if ($detailPlatform) { $detailPlatform } else { 'unknown' }), $(if ($detailExe) { $detailExe } else { 'unknown' })))
             # "unknown" is said, never a guess: the saved folder name is the only place TPM can read a version from.
-            if (-not (Get-TpmTransactionField -Object $report -Name 'WrongVersion' -Default $false) -and @((Get-TpmFolderEditionMarks -Path ([string]$report.PreviousPath)).Version).Count -eq 0) {
+            if ([string]$report.Status -ne 'fixed' -and -not (Get-TpmTransactionField -Object $report -Name 'WrongVersion' -Default $false) -and @((Get-TpmFolderEditionMarks -Path ([string]$report.PreviousPath)).Version).Count -eq 0) {
                 [void]$lines.Add('  Version: unknown (the saved folder name does not say which version)')
             }
             $newPath = [string](Get-TpmTransactionField -Object $report -Name 'NewPath' -Default '')
@@ -42382,7 +42382,6 @@ function Invoke-TpmUnresolvedGameOptions {
                 Write-TpmText -Text ('The Ignore list could not be saved, so no game was ignored: {0}' -f $_.Exception.Message) -Color Yellow
             }
         } elseif ($action -eq 'F') {
-            Set-TpmSessionSkippedGames -Codes $codes -Remove   # choosing Fix for a game skipped earlier brings it back into the later steps
             $manual = Invoke-LibraryHealthManualPathRepair -UserProfilesDir $UserProfilesDir -GamesInstallFolder $GamesInstallFolder -BrokenGames ([string[]]$codes)
             $savedByHand = @($manual.ChangedItems | ForEach-Object { [string]$_ })
             Write-Host ("  Saved by hand: {0}." -f (Format-TpmGameCount -Count $savedByHand.Count)) -ForegroundColor $(if ($savedByHand.Count -gt 0) { 'Green' } else { 'DarkGray' })
@@ -42545,6 +42544,8 @@ function Repair-GamePaths {
         $finalPassed=$true
     }
     $tx=New-TpmProfileTransactionResult -WorkflowKey 'LibraryHealth' -OperationKey 'AutoRepairPaths' -Outcome $outcome -ProductState $productState -Summary $summary -Items $items -ChangedItems $changed -CompletedItems $changed -FailedItems $failed -SkippedItems $skipped -UnknownItems $unknown -MutationStarted ($changed.Count -gt 0 -or $unknown.Count -gt 0) -MutationCompleted ($outcome -eq 'SUCCEEDED') -Backup $backup -FinalPassed $finalPassed -FinalFailedItems $unknown -ReasonCode $reasonCode -FinalChecks @('Every reported profile status was classified; fixed paths were re-read and validated.')
+    # A game skipped earlier in this session that this repair just fixed is no longer skipped.
+    Set-TpmSessionSkippedGames -Codes $changed -Remove
     if ($hadValidatedList) { Update-TpmValidatedGameList -UserProfilesDir $userProfilesDir }
     return (& $attachReports $tx $reports)
 }
@@ -42848,6 +42849,7 @@ function Invoke-LibraryHealthManualPathRepair {
     $outcome=if($retained.Count -gt 0){'ACTION_REQUIRED'}elseif($changed.Count -gt 0 -and $failed.Count -gt 0){'PARTIAL_APPLIED'}elseif($changed.Count -gt 0){'SUCCEEDED'}elseif($failed.Count -gt 0){'FAILED_BEFORE_MUTATION'}else{'NO_OP'}
     $summary=if($retained.Count -gt 0){'A game profile was removed while it was being saved and could not be put back. A copy of its new settings was kept; press D to see where, or restore the safety backup.'}elseif($outcome -eq 'FAILED_BEFORE_MUTATION'){'Library Health manual path repair did not save any profile. No profile was changed.'}elseif($outcome -eq 'NO_OP'){'Nothing was saved. No profile was changed.'}else{'Library Health manual path repair completed with a verified transaction result.'}
     $tx=ConvertTo-TpmLegacyTransactionResult -Legacy $legacy -WorkflowKey 'LibraryHealth' -OperationKey 'ManualRepairPaths' -Items $items -ChangedItems $changed -CompletedItems $changed -FailedItems $failed -SkippedItems $skipped -Summary $summary -ReasonCode $(if($retained.Count -gt 0){'PROFILE_FILE_REMOVED'}elseif($outcome -eq 'NO_OP'){'NO_CHANGES_NEEDED'}elseif($outcome -eq 'FAILED_BEFORE_MUTATION'){'MANUAL_REPAIR_FAILED'}else{'PATHS_PROCESSED'}) -Backup $backup -Outcome $outcome -ProductState $(if($retained.Count -gt 0){'UNKNOWN'}elseif($outcome -eq 'SUCCEEDED'){'INTENDED'}elseif($outcome -eq 'PARTIAL_APPLIED'){'PARTIAL_KNOWN'}else{'UNCHANGED'}) -MutationStarted ($changed.Count -gt 0 -or $retained.Count -gt 0) -FinalPassed ($retained.Count -eq 0)
+    Set-TpmSessionSkippedGames -Codes $changed -Remove
     if ($hadValidatedList) { Update-TpmValidatedGameList -UserProfilesDir $UserProfilesDir }
     return $tx
 }
@@ -63503,7 +63505,8 @@ function Get-TpmValidationReport {
                 $isIgnored = ($ignoredGames -contains [string]$pf.BaseName)
                 if (-not $isIgnored -and [string]::IsNullOrWhiteSpace($gamePath)) { $emptyPath++ }
                 elseif (-not $isIgnored -and -not (Test-Path -LiteralPath $gamePath -PathType Leaf)) { $missingPath++ }
-                if (Test-GameNeedsPostgres $doc) {
+                # A game on the Ignore list is left out of the PostgreSQL check too (a full run leaves it out), so it never asks for action.
+                if (-not $isIgnored -and (Test-GameNeedsPostgres $doc)) {
                     $itGames++
                     if (-not (Test-TpmPostgresSettingsComplete -Doc $doc)) { $itNotSetUp++ }
                 }

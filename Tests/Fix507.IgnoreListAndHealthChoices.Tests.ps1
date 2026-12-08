@@ -177,6 +177,12 @@ Describe 'Ignore list, Library health and the per-game choices (issue 507)' {
         @(Get-TpmRepairDetailBlocks -Reports @($report) | ForEach-Object { $_.Lines }) | Should -Not -Contain '  Version: unknown (the saved folder name does not say which version)'
     }
 
+    It 'Details do not say "unknown" for a game the repair has just fixed' {
+        $report = [pscustomobject]@{ Code = 'Tekken7FR'; Status = 'fixed'; PreviousPath = 'Q:\Games\Tekken 7 Fated Retribution\TekkenGame-Win64-Shipping.exe'; NewPath = 'G:\Games\Tekken 7 Fated Retribution\TekkenGame-Win64-Shipping.exe'; Exe = 'TekkenGame-Win64-Shipping.exe'; Platform = 'TeknoParrot' }
+
+        @(Get-TpmRepairDetailBlocks -Reports @($report) | ForEach-Object { $_.Lines }) | Should -Not -Contain '  Version: unknown (the saved folder name does not say which version)'
+    }
+
     It 'the repair puts the profile platform on each report it makes' {
         $new = New-F507GameFile 'Moved\Game One\game.exe'
         [System.IO.File]::WriteAllText((Join-Path $script:f507Profiles 'GameOne.xml'), ('<GameProfile><GamePath>{0}:\Old\Game One\game.exe</GamePath><ExecutableName>game.exe</ExecutableName><EmulationProfile>TestPlatform</EmulationProfile></GameProfile>' -f $script:f507Old))

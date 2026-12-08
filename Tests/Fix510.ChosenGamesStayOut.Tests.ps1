@@ -100,6 +100,22 @@ Describe 'Games the player chose to leave out stay out of later steps (issue 510
         @(Select-TpmEligibleProfileFiles -Files (Get-F510Files) | ForEach-Object BaseName) | Should -Not -Contain 'Skipped'
     }
 
+    It 'a game skipped earlier and then fixed by a Library health repair is no longer left out, with or without a checked list' -ForEach @(
+        @{ WithList = $true }
+        @{ WithList = $false }
+    ) {
+        [System.IO.File]::WriteAllText((Join-Path $script:f510Profiles 'Lost.xml'), ('<GameProfile><GamePath>{0}:\Games\Lost\game.exe</GamePath><ExecutableName>game.exe</ExecutableName></GameProfile>' -f $script:f510Old))
+        [void](New-F510GameFile 'Moved\Lost\game.exe')
+        Set-TpmSessionSkippedGames -Codes @('Lost')
+        if ($WithList) { $null = Set-TpmValidatedGameList -UserProfilesDir $script:f510Profiles; $script:TpmValidatedGameList.Excluded['Lost'].Reason | Should -BeExactly 'skipped' }
+        @(Select-TpmEligibleProfileFiles -Files (Get-F510Files) | ForEach-Object BaseName) | Should -Not -Contain 'Lost' -Because 'it is skipped until it is fixed'
+
+        $null = Repair-GamePaths -userProfilesDir $script:f510Profiles -installFolder $script:f510Games -profileIndex @{ 'game.exe' = @('Lost') } -DryRun:$false
+
+        @(Select-TpmEligibleProfileFiles -Files (Get-F510Files) | ForEach-Object BaseName) | Should -Contain 'Lost'
+        @(Get-TpmSessionSkippedGames) | Should -Not -Contain 'Lost'
+    }
+
     It 'a Library health repair rebuilds the list: the repaired game becomes eligible and an ignored game stays out' {
         Set-TpmIgnoredGames -Codes @('Hidden')
         [void][System.IO.File]::WriteAllText((Join-Path $script:f510Profiles 'Lost.xml'), ('<GameProfile><GamePath>{0}:\Games\Lost\game.exe</GamePath><ExecutableName>game.exe</ExecutableName></GameProfile>' -f $script:f510Old))

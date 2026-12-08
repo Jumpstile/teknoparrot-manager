@@ -196,6 +196,24 @@ Describe 'Validation report' {
         Should -Invoke Write-Host -ParameterFilter { $Object -eq 'Games left out of setup steps: 0 on a drive that is not connected; 0 with no game file; 1 on your Ignore list. Games ready: 1.' } -Times 1 -Exactly
     }
 
+    It 'does not ask for action (exit code 0) for an ignored game that still needs PostgreSQL settings' {
+        $root = New-TpFixture
+        Save-Settings -Root $root
+        $good = Join-Path $root 'Games\a.exe'
+        New-Item -ItemType Directory -Path (Split-Path $good) -Force | Out-Null
+        Set-Content -LiteralPath $good -Value 'x'
+        Save-Profile -Root $root -Code 'Game1' -Doc (New-ProfileXml -GamePath $good)
+        Save-Profile -Root $root -Code 'DbGame' -Doc (New-ProfileXml -GamePath $good -Postgres)
+        $state = Join-Path $root 'TeknoParrotManager\State'
+        New-Item -ItemType Directory -Path $state -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $state 'IgnoredGames.json') -Value '{"Schema":1,"Games":["DbGame"]}'
+        $json = Join-Path $TestDrive 'ignored-db.json'
+        (Invoke-TpmValidationReport -ScriptPath $productScript -ScriptRoot $productRoot -TeknoParrotRoot $root -JsonPath $json) | Should -Be 0
+        $report = Get-Content -LiteralPath $json -Raw | ConvertFrom-Json
+        $report.Library.PostgresNotSetUp | Should -Be 0
+        @($report.ActionRequired).Count | Should -Be 0
+    }
+
     It 'names the drive letter once for two games on a drive that is not connected' {
         $missing = @('X', 'Y', 'Z', 'W', 'V', 'U', 'T', 'S', 'R', 'Q' | Where-Object { -not (Test-Path -LiteralPath ($_ + ':\')) }) | Select-Object -First 1
         $missing | Should -Not -BeNullOrEmpty -Because 'the test needs one unused drive letter'
