@@ -4566,7 +4566,7 @@ function Get-TpmSupportOutsideGamesText {
     $lines = New-Object System.Collections.Generic.List[string]
     [void]$lines.Add('Games with folders TeknoParrot Manager did not look inside')
     [void]$lines.Add('TeknoParrot Manager did not collect log files for these games. Nothing was copied from inside their folders. User names and network names are removed from paths.')
-    foreach ($game in @($Games | Select-Object -First 200)) {
+    foreach ($game in @($Games)) {
         [void]$lines.Add('')
         [void]$lines.Add('Game: ' + (Redact-TpmSupportText -Text ([string]$game.Label)).Text)
         [void]$lines.Add('  Id: ' + (Redact-TpmSupportText -Text ([string]$game.Code)).Text)
@@ -4585,7 +4585,6 @@ function Get-TpmSupportOutsideGamesText {
         [void]$lines.Add('  Game folder: ' + $(if ($folder) { (Redact-TpmSupportText -Text $folder).Text } else { 'not available' }))
         if ($game.NotSafe) { [void]$lines.Add('  Note: this folder is inside the Games folder, but TeknoParrot Manager could not read it safely (it may be a link, or not reachable).') }
     }
-    if (@($Games).Count -gt 200) { [void]$lines.Add(''); [void]$lines.Add(('{0} more games are not listed here.' -f (@($Games).Count - 200))) }
     return (($lines -join "`r`n") + "`r`n")
 }
 
