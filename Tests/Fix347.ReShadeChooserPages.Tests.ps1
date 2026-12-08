@@ -386,3 +386,65 @@ Describe 'FIX347 the chooser on a short window (fake console surface)' {
         }
     }
 }
+
+Describe 'FIX347 the crosshair preview window stays on the screen' {
+    BeforeAll {
+        Add-Type -AssemblyName System.Drawing
+        # A form that, like a WinForms Form, cannot be made smaller than its MinimumSize.
+        function New-F347Form {
+            param([int[]]$Bounds, [int[]]$Minimum)
+            $form = [pscustomobject]@{ Left = $Bounds[0]; Top = $Bounds[1]; Width = $Bounds[2]; Height = $Bounds[3]; MinimumSize = [System.Drawing.Size]::new($Minimum[0], $Minimum[1]) }
+            $form | Add-Member -MemberType ScriptMethod -Name SetBounds -Value {
+                param($l, $t, $w, $h)
+                $this.Left = $l; $this.Top = $t
+                $this.Width = [Math]::Max([int]$w, [int]$this.MinimumSize.Width)
+                $this.Height = [Math]::Max([int]$h, [int]$this.MinimumSize.Height)
+            }
+            return $form
+        }
+    }
+
+    It 'shrinks a window whose minimum size is larger than the screen, and lowers that minimum so it stays that small' {
+        # The crosshair window at 150 percent scaling on a 1366x768 screen: 1440x1080, minimum 1050x780, work area 1366x728.
+        # Mutation: delete the MinimumSize lowering in Set-TpmReShadeGalleryFormFit -> the form cannot go below 780 high and ends below the work area.
+        $form = New-F347Form -Bounds @(-37, -176, 1440, 1080) -Minimum @(1050, 780)
+        $area = [pscustomobject]@{ Left = 0; Top = 0; Width = 1366; Height = 728 }
+        Set-TpmReShadeGalleryFormFit -Form $form -WorkArea $area
+        $form.Left | Should -BeGreaterOrEqual 0
+        $form.Top | Should -BeGreaterOrEqual 0
+        ($form.Left + $form.Width) | Should -BeLessOrEqual 1366
+        ($form.Top + $form.Height) | Should -BeLessOrEqual 728
+        $form.MinimumSize.Height | Should -BeLessOrEqual 728
+        $form.MinimumSize.Width | Should -Be 1050 -Because 'a minimum that already fits is not changed'
+    }
+
+    It 'leaves the minimum size alone when the screen is big enough' {
+        $form = New-F347Form -Bounds @(100, 100, 960, 720) -Minimum @(700, 520)
+        Set-TpmReShadeGalleryFormFit -Form $form -WorkArea ([pscustomobject]@{ Left = 0; Top = 0; Width = 1920; Height = 1040 })
+        $form.MinimumSize.Width | Should -Be 700
+        $form.MinimumSize.Height | Should -Be 520
+        $form.Width | Should -Be 960
+        $form.Height | Should -Be 720
+    }
+
+    It 'adds the fit handler when the window is created and removes it when the session is closed' {
+        # Mutation: drop the Add_Shown($fitHandler) line from Show-TpmCrosshairPreviewWindow, or the Remove_Shown in Close-TpmCrosshairPreviewSession.
+        $source = $script:ProductionSource
+        $start = $source.IndexOf('function Show-TpmCrosshairPreviewWindow')
+        $window = $source.Substring($start, $source.IndexOf("`nfunction ", $start + 10) - $start)
+        $window | Should -Match '\$form\.Add_Shown\(\$fitHandler\)'
+        $window | Should -Match 'Set-TpmReShadeGalleryFormFit -Form \$form -WorkArea \(\[Windows\.Forms\.Screen\]::FromControl\(\$form\)\.WorkingArea\)'
+        $handler = { 'fit' }
+        $form = [pscustomobject]@{ IsDisposed = $false; Removed = (New-Object System.Collections.Generic.List[object]); Closed = 0 }
+        $form | Add-Member ScriptMethod Remove_Shown { param($h) [void]$this.Removed.Add($h) } -Force
+        $form | Add-Member ScriptMethod Close { $this.Closed++ } -Force
+        $form | Add-Member ScriptMethod Dispose { $this.IsDisposed = $true } -Force
+        $session = [hashtable]::Synchronized(@{ Form = $form; Timer = $null; FormFitHandler = $handler; ButtonHandlers = [System.Collections.Generic.List[object]]::new(); Images = [System.Collections.Generic.List[object]]::new(); Closed = $false; CleanupCompleted = $false })
+        [void](Close-TpmCrosshairPreviewSession -Session $session)
+        [void](Close-TpmCrosshairPreviewSession -Session $session)
+        $form.Removed.Count | Should -Be 1
+        $form.Removed[0] | Should -Be $handler
+        $session['FormFitHandler'] | Should -BeNullOrEmpty
+        $form.Closed | Should -Be 1 -Because 'the cleanup stays idempotent'
+    }
+}

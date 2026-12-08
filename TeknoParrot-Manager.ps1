@@ -10904,6 +10904,8 @@ function Close-TpmCrosshairPreviewSession {
     }
     $form = $Session['Form']
     if ($form) {
+        try { if ($Session['FormFitHandler']) { $form.Remove_Shown($Session['FormFitHandler']) } } catch {}
+        $Session['FormFitHandler'] = $null
         try { if (-not $form.IsDisposed) { $form.Close() } } catch {}
         try { $form.Dispose() } catch {}
         $Session['Form'] = $null
@@ -10954,6 +10956,12 @@ function Show-TpmCrosshairPreviewWindow {
         $form.MinimumSize = [System.Drawing.Size]::new(700, 520)
         $form.MaximizeBox = $true
         $form.MinimizeBox = $false
+        # FIX347 (#347): keep the window on the screen it opens on (a small screen, or 150 to 200 percent scaling), like the preview gallery.
+        $fitHandler = {
+            try { Set-TpmReShadeGalleryFormFit -Form $form -WorkArea ([Windows.Forms.Screen]::FromControl($form).WorkingArea) } catch { try { Write-Log ('Crosshairs: preview window could not be fitted to the screen -- {0}' -f $_.Exception.Message) } catch {} }
+        }.GetNewClosure()
+        $session['FormFitHandler'] = $fitHandler
+        $form.Add_Shown($fitHandler)
         $form.ShowInTaskbar = $true
 
         $instructions = New-Object Windows.Forms.Label
@@ -14468,8 +14476,14 @@ function Set-TpmReShadeControlDoubleBuffered {
 
 # Keeps the preview window inside the usable part of the screen it opens on (a small screen, or high display scaling that makes the
 # window larger than the screen). Only an oversized or off-screen window is changed; a window that already fits is left alone.
+# FIX347 (#347): a form cannot be made smaller than its MinimumSize, so a minimum larger than the work area (the crosshair window's
+# 700x520 at 150 to 200 percent scaling) is lowered to the work area first.
 function Set-TpmReShadeGalleryFormFit {
     param([Parameter(Mandatory)]$Form, [Parameter(Mandatory)]$WorkArea)
+    $minimum = $Form.PSObject.Properties['MinimumSize']
+    if ($minimum -and $minimum.Value -and ([int]$minimum.Value.Width -gt [int]$WorkArea.Width -or [int]$minimum.Value.Height -gt [int]$WorkArea.Height)) {
+        $Form.MinimumSize = [System.Drawing.Size]::new([Math]::Min([int]$minimum.Value.Width, [int]$WorkArea.Width), [Math]::Min([int]$minimum.Value.Height, [int]$WorkArea.Height))
+    }
     $width = [Math]::Min([int]$Form.Width, [int]$WorkArea.Width)
     $height = [Math]::Min([int]$Form.Height, [int]$WorkArea.Height)
     $left = [Math]::Max([int]$WorkArea.Left, [Math]::Min([int]$Form.Left, [int]$WorkArea.Left + [int]$WorkArea.Width - $width))
