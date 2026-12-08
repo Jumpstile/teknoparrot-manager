@@ -25931,6 +25931,16 @@ function Test-TpmAutoSyncDirectChildTarget {
     } catch { return $false }
 }
 
+# The ZIP files that can be the game program: the file at the registered path or, only when a Rebuild may switch versions (names are
+# given) and nothing is at that path, the files named like the game program. Exactly one is a usable answer.
+function Get-TpmZipProgramEntries {
+    param([Parameter(Mandatory)]$Inventory, [string]$RelativePath, [string[]]$MovedProgramNames = @())
+    $files = @($Inventory.Entries | Where-Object { -not [bool](Get-TpmTransactionField -Object $_ -Name 'IsDirectory') })
+    $same = @($files | Where-Object { [string]$_.RelativePath -ieq $RelativePath })
+    if ($same.Count -gt 0 -or $MovedProgramNames.Count -eq 0) { return $same }
+    return @($files | Where-Object { $MovedProgramNames -contains [System.IO.Path]::GetFileName([string]$_.RelativePath) })
+}
+
 function Invoke-TpmAutoSyncDirectoryTransaction {
     param(
         [Parameter(Mandatory)][string]$ZipPath,
@@ -25948,6 +25958,8 @@ function Invoke-TpmAutoSyncDirectoryTransaction {
         [string]$KeepOldTargetAt = '',
         # Rebuild: what the DAT lists for this game (Name, Size, Sha1). The ZIP must match it before anything is replaced.
         [object[]]$ExpectedDatFiles = @(),
+        # Rebuild only (a switch to another version of the game): when the registered program is not in the ZIP at its place, exactly one ZIP file with one of these names is accepted instead.
+        [string[]]$MovedProgramNames = @(),
         [switch]$VerifyRegisteredFolderOnly
     )
 
@@ -26208,9 +26220,7 @@ function Invoke-TpmAutoSyncDirectoryTransaction {
                 if (-not (Test-PathInside -child $registeredFull -parent $rootKey)) { throw 'Registered executable is outside the candidate root.' }
                 $relativeExecutable = $registeredFull.Substring($rootKey.Length).TrimStart([char[]]"\/")
                 $safeExecutable = ConvertTo-SafeZipEntryRelativePath -EntryName $relativeExecutable
-                $matchingEntries = @($inventory.Entries | Where-Object {
-                    -not $_.IsDirectory -and [string]$_.RelativePath -ieq [string]$safeExecutable.RelativePath
-                })
+                $matchingEntries = @(Get-TpmZipProgramEntries -Inventory $inventory -RelativePath ([string]$safeExecutable.RelativePath) -MovedProgramNames $MovedProgramNames)
                 if ($safeExecutable.IsDirectory -or $matchingEntries.Count -ne 1) { throw 'ZIP does not contain the registered executable at its candidate-root-relative path.' }
             } catch {
                 $requestedReason = 'AMBIGUOUS_EXTRACTION_ROOT'
