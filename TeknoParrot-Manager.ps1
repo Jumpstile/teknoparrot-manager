@@ -10431,6 +10431,7 @@ function Select-GamesInteractive {
     # not-yet-extracted. The picker only shows the not-yet-extracted ones.
     $alreadyExtracted = @()
     $toExtract        = @()
+    $otherVersionNotes = @(); $allZipNames = @($all | ForEach-Object { $_.BaseName })
     $classificationStarted = Get-Date
     $classificationCurrent = 0
     $classificationCurrentDone = $false
@@ -10439,7 +10440,11 @@ function Select-GamesInteractive {
             $classificationCurrent++
             Write-TpmCompactExtractionProgress -Phase Scanning -Label 'AutoSync ZIP classification' -Current $classificationCurrent -Total $all.Count -StartedAt $classificationStarted
             $existingPath = Resolve-ExtractedGameFolder -RawZipName $zip.BaseName -InstallFolder $installFolder -FolderMap $normalizedFolderMap -DatIndex $datIndex -UserProfilesDir $userProfilesDir
-            if ($existingPath) { $alreadyExtracted += $zip } else { $toExtract += $zip }
+            if ($existingPath) {
+                $alreadyExtracted += $zip
+                $versionNote = Get-TpmOtherVersionHiddenNote -ZipName $zip.BaseName -FolderPath $existingPath -AllZipNames $allZipNames -DatIndex $datIndex
+                if ($versionNote) { $otherVersionNotes += $versionNote }
+            } else { $toExtract += $zip }
         }
         $classificationCurrentDone = $true
     } finally {
@@ -10450,6 +10455,7 @@ function Select-GamesInteractive {
     if ($alreadyExtracted.Count -gt 0) {
         Write-Host ("  {0} game(s) already extracted -- not shown." -f $alreadyExtracted.Count) -ForegroundColor DarkGray
     }
+    foreach ($versionNote in $otherVersionNotes) { Write-TpmText -Text $versionNote -Color Yellow -HangingIndent 4 }
     if ($toExtract.Count -eq 0) {
         Write-Host "  All games in this ZIP folder are already extracted. Nothing left to extract." -ForegroundColor Green
         Write-Host "  To register games that are already extracted, choose Register only from the main menu." -ForegroundColor DarkCyan
@@ -10630,6 +10636,7 @@ function Select-GamesInteractiveCombined {
     $sourceMap   = @{}
     $alreadyMain = 0; $alreadySupp = 0
     $toExtractMain = @(); $toExtractSupp = @()
+    $otherVersionNotes = @(); $allZipNames = @($allMain + $allSupp | ForEach-Object { $_.BaseName })
     $classificationTotal = $allMain.Count + $allSupp.Count
     $classificationCurrent = 0
     $classificationStarted = Get-Date
@@ -10639,7 +10646,11 @@ function Select-GamesInteractiveCombined {
             $classificationCurrent++
             Write-TpmCompactExtractionProgress -Phase Scanning -Label 'AutoSync main ZIP classification' -Current $classificationCurrent -Total $classificationTotal -StartedAt $classificationStarted
             $existing = Resolve-ExtractedGameFolder -RawZipName $zip.BaseName -InstallFolder $installFolder -FolderMap $normalizedFolderMap -DatIndex $datIndex -UserProfilesDir $userProfilesDir
-            if ($existing) { $alreadyMain++ } else { $toExtractMain += $zip; $sourceMap[$zip.BaseName] = 'Main' }
+            if ($existing) {
+                $alreadyMain++
+                $versionNote = Get-TpmOtherVersionHiddenNote -ZipName $zip.BaseName -FolderPath $existing -AllZipNames $allZipNames -DatIndex $datIndex
+                if ($versionNote) { $otherVersionNotes += $versionNote }
+            } else { $toExtractMain += $zip; $sourceMap[$zip.BaseName] = 'Main' }
         }
         # Supp iterates after Main -- if the same BaseName appears in both sources,
         # 'Supp' overwrites 'Main' in $sourceMap (supplementary takes precedence).
@@ -10647,7 +10658,11 @@ function Select-GamesInteractiveCombined {
             $classificationCurrent++
             Write-TpmCompactExtractionProgress -Phase Scanning -Label 'AutoSync supplementary ZIP classification' -Current $classificationCurrent -Total $classificationTotal -StartedAt $classificationStarted
             $existing = Resolve-ExtractedGameFolder -RawZipName $zip.BaseName -InstallFolder $installFolder -FolderMap $normalizedFolderMap -DatIndex $datIndex -UserProfilesDir $userProfilesDir
-            if ($existing) { $alreadySupp++ } else { $toExtractSupp += $zip; $sourceMap[$zip.BaseName] = 'Supp' }
+            if ($existing) {
+                $alreadySupp++
+                $versionNote = Get-TpmOtherVersionHiddenNote -ZipName $zip.BaseName -FolderPath $existing -AllZipNames $allZipNames -DatIndex $datIndex
+                if ($versionNote) { $otherVersionNotes += $versionNote }
+            } else { $toExtractSupp += $zip; $sourceMap[$zip.BaseName] = 'Supp' }
         }
         $classificationCurrentDone = $true
     } finally {
@@ -10663,6 +10678,7 @@ function Select-GamesInteractiveCombined {
     if (($alreadyMain + $alreadySupp) -gt 0) {
         Write-Host ("  {0} game(s) already extracted -- not shown." -f ($alreadyMain + $alreadySupp)) -ForegroundColor DarkGray
     }
+    foreach ($versionNote in $otherVersionNotes) { Write-TpmText -Text $versionNote -Color Yellow -HangingIndent 4 }
     if ($all.Count -eq 0) {
         if (@($allMain).Count + @($allSupp).Count -eq 0) {
             Write-Host "  The ZIP folders had no game ZIPs to extract." -ForegroundColor Yellow
@@ -27218,6 +27234,8 @@ function Invoke-AutoSync {
     # Names of new game folders planned in this run: a second ZIP for the same game must not create a
     # second folder before the first one is visible in the folder map (next run).
     $claimedNewFolderKeys = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    # Which ZIP claimed each key, so a refusal can name the other version of the same profile.
+    $claimedBy = @{}
     $claimedTargetFolders = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
 
     # #352/#365: freeze and publish the complete selected-unit manifest before any
@@ -27301,7 +27319,7 @@ function Invoke-AutoSync {
 
         $needsSync = $false
         $reason = ''
-        $rootRefusalReason = ''
+        $rootRefusalReason = ''; $otherVersionZip = ''
         $targetDir = $null
         $storedPath = [string](Get-TpmTransactionField -Object $stored -Name 'LocalPath')
         if (-not [string]::IsNullOrWhiteSpace($storedPath) -and (Test-TpmPathInOtherGameFolder -Path $storedPath -InstallFolder $installFolder -DatEntry (Get-DatEntryForZipName -RawZipName $rawName -DatIndex $datIndex) -DatIndex $datIndex)) {
@@ -27341,10 +27359,12 @@ function Invoke-AutoSync {
                 try {
                     $newFolderPlan = Resolve-TpmAutoSyncNewGameFolder -RawZipName $rawName -FolderName $extractFolderName `
                         -InstallFolder $installFolder -FolderMap $normalizedFolderMap -DatIndex $datIndex -UserProfilesDir $userProfilesDir `
-                        -ClaimedKeys $claimedNewFolderKeys
+                        -ClaimedKeys $claimedNewFolderKeys -ClaimedBy $claimedBy
                 } catch {
                     $newFolderPlan = [pscustomobject]@{ Path = $null; Reason = 'the new game folder could not be planned safely' }
                 }
+                    $otherVersionProperty = $newFolderPlan.PSObject.Properties['OtherZip']
+                    if ($otherVersionProperty) { $otherVersionZip = [string]$otherVersionProperty.Value }
                 if (-not [string]::IsNullOrWhiteSpace([string]$newFolderPlan.Reason)) {
                     $rootRefusalReason = 'no existing folder or profile identity confirms the extraction root and no new folder can be created: ' + [string]$newFolderPlan.Reason
                 } elseif ($storedPathFull -and
@@ -27410,6 +27430,15 @@ function Invoke-AutoSync {
             $rootRefusalReason = 'a registered profile points to a game executable outside the new game folder'
         }
         if ($rootRefusalReason) {
+            if ($otherVersionZip) {
+                # Two versions of one game share one TeknoParrot profile: the first was set up, this one is left alone. Not an unsafe-path refusal.
+                $versionText = ('TeknoParrot has one game profile for both versions of this game, so only one can be set up at a time. ''{0}'' was set up and ''{1}'' was left as it is. To switch, open Restore backup and choose 5 (Rebuild one game from its ZIP). Your current folder is kept and can be put back.' -f $otherVersionZip, $rawName)
+                Write-Host "  $versionText" -ForegroundColor Yellow
+                Write-Log ("AutoSync: left '{0}' as it is: {1}" -f $rawName, $versionText)
+                [void]$failureNotes.Add($versionText)
+                [void](Update-TpmRegistrationLedgerUnit -OperationId $ledgerOperationId -SourceName $rawName -State SKIPPED -Reason ('SAME_PROFILE_OTHER_VERSION (other ZIP: ' + $otherVersionZip + ')') -Extraction 'REFUSED')
+                $skipped++; continue
+            }
             Write-Host "  TeknoParrot Manager skipped '$rawName': it could not confirm the game folder. No files or sync state for this ZIP were changed." -ForegroundColor Yellow
             Write-Log ("AutoSync: refused unproven extraction root for '{0}': {1}" -f $rawName, $rootRefusalReason)
             [void]$refusedNames.Add([string]$rawName)
@@ -27447,7 +27476,10 @@ function Invoke-AutoSync {
         if ($newGameFolder) {
             # An empty folder with a stale sync-state entry still needs its first extraction.
             if (-not $needsSync) { $needsSync = $true; $reason = 'not extracted' }
-            foreach ($claimKey in @(Get-TpmAutoSyncClaimKeys -RawZipName $rawName -DatIndex $datIndex)) { [void]$claimedNewFolderKeys.Add([string]$claimKey) }
+            foreach ($claimKey in @(Get-TpmAutoSyncClaimKeys -RawZipName $rawName -DatIndex $datIndex)) {
+                [void]$claimedNewFolderKeys.Add([string]$claimKey)
+                if (-not $claimedBy.ContainsKey([string]$claimKey)) { $claimedBy[[string]$claimKey] = $rawName }
+            }
         }
 
         # Two ZIPs that write to the same existing folder in one run would replace each other's files: only the first writing ZIP is processed.
@@ -44266,6 +44298,20 @@ function Get-TpmAutoSyncClaimKeys {
     return @(Get-TpmExtractedGameFolderCandidateKeys -RawZipName $RawZipName -DatIndex $DatIndex)
 }
 
+# Game-list line for a hidden ZIP whose folder was set up from a different ZIP of the same TeknoParrot profile (both ZIPs
+# have the same game-list profile code). Returns '' when the ZIP is not that case.
+function Get-TpmOtherVersionHiddenNote {
+    param([string]$ZipName, [string]$FolderPath, [string[]]$AllZipNames, [hashtable]$DatIndex = $null)
+    $folderName = [System.IO.Path]::GetFileName($FolderPath.TrimEnd([char[]]"\/"))
+    if ($folderName -ieq $ZipName) { return '' }
+    $otherZip = @($AllZipNames | Where-Object { $_ -ieq $folderName })[0]
+    if (-not $otherZip) { return '' }
+    $mine = Get-DatEntryForZipName -RawZipName $ZipName -DatIndex $DatIndex
+    $theirs = Get-DatEntryForZipName -RawZipName $otherZip -DatIndex $DatIndex
+    if (-not $mine -or -not $theirs -or [string]::IsNullOrWhiteSpace([string]$mine.ProfileCode) -or [string]$mine.ProfileCode -ine [string]$theirs.ProfileCode) { return '' }
+    return ("'{0}' is not shown because '{1}' of the same game is set up, and TeknoParrot has one profile for both. To switch, open Restore backup and choose 5 (Rebuild one game from its ZIP)." -f $ZipName, $otherZip)
+}
+
 # Folder-map keys that identify a ZIP's game folder: the ZIP name, the name
 # without a RetroBat suffix, the name without a space before ( or [, the
 # normalized key, and the DAT profile code (plus its Raw Thrills short name).
@@ -44398,7 +44444,9 @@ function Resolve-TpmAutoSyncNewGameFolder {
         [hashtable]$DatIndex = $null,
         [string]$UserProfilesDir = '',
         # Names already claimed by a new folder planned earlier in the same run (same game, other ZIP).
-        [System.Collections.Generic.HashSet[string]]$ClaimedKeys = $null
+        [System.Collections.Generic.HashSet[string]]$ClaimedKeys = $null,
+        # Which ZIP claimed each key (key -> ZIP name), to name the other version when both ZIPs share a profile code.
+        [hashtable]$ClaimedBy = $null
     )
     $refuse = { param([string]$Why) [pscustomobject]@{ Path = $null; Reason = $Why } }
     if (-not (Test-TpmAutoSyncNewFolderName -Name $FolderName)) {
@@ -44420,8 +44468,13 @@ function Resolve-TpmAutoSyncNewGameFolder {
     if (-not $FolderMap) { $FolderMap = Get-StagingFolderMap $installFull }
     $candidateKeys = @(Get-TpmExtractedGameFolderCandidateKeys -RawZipName $RawZipName -DatIndex $DatIndex)
     if ($ClaimedKeys) {
+        $ownProfileCode = [string](Get-DatEntryForZipName -RawZipName $RawZipName -DatIndex $DatIndex).ProfileCode
         foreach ($key in @(Get-TpmAutoSyncClaimKeys -RawZipName $RawZipName -DatIndex $DatIndex)) {
             if ($ClaimedKeys.Contains([string]$key)) {
+                if ($ClaimedBy -and $ownProfileCode -and $key -ieq $ownProfileCode -and $ClaimedBy.ContainsKey([string]$key)) {
+                    # Same TeknoParrot profile, other version: one profile can point at one folder, so this ZIP is left alone.
+                    return [pscustomobject]@{ Path = $null; Reason = 'another version of this game was already set up in this run'; OtherZip = [string]$ClaimedBy[[string]$key] }
+                }
                 return (& $refuse 'another ZIP in this run already created a new folder for the same game')
             }
         }
