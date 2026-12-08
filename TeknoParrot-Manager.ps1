@@ -19163,11 +19163,11 @@ function Read-TpmReShadeTerminalInput {
         [scriptblock]$OnUpdate = $null,
         [scriptblock]$OnFallback = $null
     )
-    if (-not $PumpPreviewMessages -and -not $PollConsoleResize) { return Read-HostSafe $Prompt }
+    if (-not $PumpPreviewMessages -and -not $PollConsoleResize) { return Read-HostSafe $Prompt -NoSupportShortcut }
     try {
-        if (Test-TpmConsoleInputRedirected) { return Read-HostSafe $Prompt }
+        if (Test-TpmConsoleInputRedirected) { return Read-HostSafe $Prompt -NoSupportShortcut }
     } catch {
-        return Read-HostSafe $Prompt
+        return Read-HostSafe $Prompt -NoSupportShortcut
     }
     try {
         if (Get-Command -Name Suspend-TpmProgressLine -ErrorAction SilentlyContinue) { Suspend-TpmProgressLine }
@@ -19195,7 +19195,7 @@ function Read-TpmReShadeTerminalInput {
             }
         } catch {
             Write-TpmConsoleText "`n"
-            return Read-HostSafe $Prompt
+            return Read-HostSafe $Prompt -NoSupportShortcut
         }
         if ($PumpPreviewMessages) { try { [Windows.Forms.Application]::DoEvents() } catch {} }
         if ($OnIdle) {
@@ -66669,6 +66669,7 @@ function Resolve-MainMenuCommand {
         'H' { return 'H' }
         'L' { return 'L' }
         'Q' { return 'Q' }
+        '?' { return 'S' }
         default { return $null }
     }
 }
@@ -66698,6 +66699,7 @@ function Get-MainMenuHelpLines {
         '  Other:'
         ('  {0} Check for updates.' -f $number['CheckForUpdates'])
         ('  {0} Create a support package.' -f $number['Support'])
+        '  ? Type ? and press Enter at any question to make a support package.'
         ('  {0} Exit.' -f $number['Exit'])
     )
 }
@@ -66993,7 +66995,11 @@ $mode = $null
     if ($choiceResult.Redraw) { continue }
     $modeChoice = Resolve-MainMenuCommand -InputText $choiceResult.Value -MaxNumber $menuMaxNumber
     if ($null -eq $modeChoice) {
-        $menuNotice = "Invalid choice. Enter 1-$menuMaxNumber. Commands: H = Help, L = View Log, Q = Quit."
+        $menuNotice = "Invalid choice. Enter 1-$menuMaxNumber. Commands: H = Help, L = View Log, ? = Support package, Q = Quit."
+        continue
+    }
+    if ($modeChoice -eq 'S') {
+        Invoke-TpmSupportShortcut -Prompt ("Enter 1-{0}" -f $menuMaxNumber)
         continue
     }
     if ($modeChoice -eq 'H') {
