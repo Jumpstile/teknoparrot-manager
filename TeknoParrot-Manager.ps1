@@ -41141,6 +41141,10 @@ function Register-GamesLegacy {
         $matchList = @($profileIndex[$key] | Where-Object { @(Get-TpmMissingGameSetFiles -GamePath $exe.FullName -ExecutableName ([string]$_.ExeName)).Count -eq 0 })
         if ($matchList.Count -eq 0) { Write-Log ("Registration: {0} was left alone because the other ZIP its profile names is not beside it." -f $exe.FullName); continue }
 
+        # Since TeknoParrot 1.0.0.2361 a TeknoChi profile names the same game file as its older twin. The older profile registers the folder as before,
+        # and the TeknoChi twin step after the passes gives the TeknoChi profile the same file.
+        $matchList = @($matchList | Where-Object { $tcCode = [string]$_.Code; $tcCode -notlike 'TeknoChi*' -or @($matchList | Where-Object { Test-TpmKnownTwinPair -CodeA $tcCode -CodeB ([string]$_.Code) }).Count -eq 0 })
+
         # Same executable name maps to more than one profile.
         # Attempt folder-name fuzzy matching before giving up.
         if ($matchList.Count -gt 1) {
@@ -44400,14 +44404,16 @@ function Get-TpmRepairFolderConflicts {
     return @($conflicts.ToArray())
 }
 
-# TeknoChi is the newer TeknoParrot module for the same SEGA Chihiro games the older cxbxr profiles run. A TeknoChi profile names no
-# game file of its own, and the game list names only the older profile code. So once the player's game is registered under the older
-# profile, its TeknoChi twin gets the SAME game file. The table pairs each TeknoChi profile with its older code by game name and by
-# the older profile's game file name. Each Export and each Japan version has its own TeknoChi profile (TeknoParrot 1.0.0.2355 and later),
-# so each twin has one older code. A twin whose TeknoChi profile is not installed (an older TeknoParrot) is skipped by the template check,
-# so there a Japan-only game fills no TeknoChi profile. The check for more than one registered older version stays for safety. An existing
-# twin is only filled in if it has no game file yet. Games with no older profile (Ghost Squad, MJ2, MJ3, MJ3 Evolution, Quest of D) are
-# not in the table: no game file is invented for them.
+# TeknoChi is the newer TeknoParrot module for the same SEGA Chihiro games the older cxbxr profiles run. Since TeknoParrot 1.0.0.2361 a
+# TeknoChi profile names a game file, and for most games it is the very same file as its older profile's. Registration pass 1 drops the
+# TeknoChi candidate when its known older twin also matches, so the older profile claims the folder as it always did. Once the game is
+# registered under the older profile, its TeknoChi twin gets the SAME game file. The table pairs each TeknoChi profile with its older code
+# by game name and by the older profile's game file name. Each Export and each Japan version has its own TeknoChi profile (TeknoParrot
+# 1.0.0.2355 and later), so each twin has one older code. A twin whose TeknoChi profile is not installed (an older TeknoParrot) is skipped
+# by the template check, so there a Japan-only game fills no TeknoChi profile. The check for more than one registered older version stays
+# for safety. An existing twin is only filled in if it has no game file yet. Games with no older profile (Ghost Squad, MJ2, MJ3, MJ3
+# Evolution, Quest of D) are not in the table: they register from their own game file in pass 1. OutRun 2 Rev. B is not paired with
+# OutRun 2 Beta (or2b) because it is not known to be the same game.
 function Register-TpmTeknoChiTwins {
     param(
         [Parameter(Mandatory)]$Registered, [Parameter(Mandatory)]$Already, [Parameter(Mandatory)][hashtable]$SeenCodes, [Parameter(Mandatory)][hashtable]$ClaimedBy,
