@@ -65011,6 +65011,8 @@ function Get-TpmMappingEvidenceReviewLines {
     $lines = New-Object System.Collections.ArrayList
     [void]$lines.Add('Outside controller list check. Nothing was changed.')
     [void]$lines.Add(('File: {0}' -f $Review.Source.FileName))
+    [void]$lines.Add(('List fingerprint (SHA-256): {0}' -f $Review.Source.Sha256))
+    if (-not [string]::IsNullOrEmpty([string]$Review.Source.Commit)) { [void]$lines.Add(('List version you gave (commit): {0}' -f $Review.Source.Commit)) }
     [void]$lines.Add(('Games in the list: {0}. Found in your TeknoParrot: {1}.' -f $s.EntriesInList, $s.Installed))
     [void]$lines.Add(('Ready for a person to review: {0}. Some controls missing from the list: {1}. Held back: {2}.' -f $s.ReadyForReview, $s.Partial, $s.Withheld))
     $words = [ordered]@{
