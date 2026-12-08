@@ -50224,6 +50224,8 @@ function Invoke-TpmButtonLearning {
                 Write-TpmText -Text $(if ($check.Checked -ge 2) { 'Both buttons sent the standard keys, so TeknoParrot Manager will use them.' } else { 'The button you pressed sent the standard key, so TeknoParrot Manager will use the standard keys.' }) -Color Green
             } elseif ($check.Reason -eq 'Different') {
                 Write-TpmText -Text ('That button sent {0}, not the standard key. Your encoder is not set to the standard keys, so you will press each control yourself.' -f $check.Got) -Color Yellow
+            } elseif ($check.Reason -eq 'NoCheck') {
+                Write-TpmText -Text 'No check button is set (Player 1 Start and Player 1 button 1 are both cleared), so the standard keys cannot be checked and will not be used. You will press each control yourself.' -Color Yellow
             } else {
                 Write-TpmText -Text 'TeknoParrot Manager did not see the check button, so it will not use the standard keys. You will press each control yourself.' -Color Yellow
             }
