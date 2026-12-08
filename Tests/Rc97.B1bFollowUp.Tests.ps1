@@ -261,4 +261,74 @@ Describe 'Step 5: the controller capability contract is approved' {
         $text | Should -Not -Match 'draft for review'
     }
 }
+
+Describe 'Step 6 (#306): games whose controls come from the game''s own list' {
+    BeforeEach {
+        $script:TpmOwnedLayout = [pscustomobject]@{ State = $script:Root }
+        Save-TpmBaseline -StateDir $script:Root -Baseline (New-TpmBaseline -Preset 'Xbox')
+        $script:PathD = New-FuGame -Dir $script:Dir -GameDir $script:Game -Name 'DerivedGame' -Controls @(@('Coin 1', 'Coin1', 'empty'), @('Start', 'P1ButtonStart', 'empty'), @('Button 1', 'P1Button1', 'empty'))
+        $script:Asked = New-Object System.Collections.Generic.List[string]
+        $script:DerivedAnswer = 'A'
+        $script:PadReplies = New-Object System.Collections.Queue
+        Mock Get-TpmRegisteredProfileFilesWithDiscoveryProgress { Get-Item -LiteralPath $script:PathD }
+        Mock Invoke-TpmProgressGroup { & $Action }
+        Mock Read-TpmChoice {
+            [void]$script:Asked.Add([string]$Prompt)
+            if ($Choices -contains 'S' -and $Choices -contains 'C') { $script:DerivedAnswer }
+            elseif ($Choices -contains 'X') { 'X' }
+            else { '2' }
+        }
+        Mock Read-TpmNumberedListChoice { $script:PadReplies.Dequeue() }
+        Mock Read-TpmYesNo { if ($Prompt -like '*Set up*now*' -or $Prompt -like '*Switch this game*' -or $Prompt -like '*Set the pad button*') { 'Y' } else { 'N' } }
+    }
+    AfterEach { $script:TpmOwnedLayout = $null }
+
+    It 'lists a game with controls read from its own list, with the plain line and A as the default' {
+        $result = Invoke-TpmBaselineApply -UserProfilesDir $script:Dir -ProfilePath $script:PathD -GameProfilesDir $script:Game -Layout @(Get-TpmBaselineLayout -Baseline (New-TpmBaseline -Preset 'Xbox')) -DryRun $true -StateRoot (Join-Path $script:Root 'Controls')
+        $result.Plan.Source | Should -BeExactly 'Derived'
+        $result.Status | Should -Be 'WouldChange'
+        Mock Read-TpmChoice { $Default }
+        $asked = Read-TpmDerivedGameAnswer -Result $result -UserProfilesDir $script:Dir -GameProfilesDir $script:Game -StateDir $script:Root -Layout @()
+        $asked.Answer | Should -BeExactly 'A'
+        $script:Said | Should -Contain ($result.Title + ': controls come from the game''s own list. Nobody has checked them yet.')
+        Should -Invoke Read-TpmChoice -Times 1 -Exactly -ParameterFilter { $Prompt -like '*A = use them, C = change a button first, S = skip this game*' -and $Default -eq 'A' }
+    }
+
+    It 'does not ask about a game with reviewed controls' {
+        Mock Read-TpmChoice { throw 'A reviewed game must not be asked.' }
+        $reviewed = [pscustomobject]@{ Status = 'WouldChange'; Code = 'abc'; Title = 'abc'; Path = 'x.xml'; Plan = [pscustomobject]@{ Source = 'Reviewed' } }
+        $asked = Read-TpmDerivedGameAnswer -Result $reviewed -UserProfilesDir $script:Dir -GameProfilesDir $script:Game -StateDir $script:Root -Layout @()
+        $asked.Answer | Should -BeExactly 'A'
+        $asked.Result | Should -Be $reviewed
+        $script:Said.Count | Should -Be 0
+    }
+
+    It 'S leaves the game file byte for byte as it was and the save asks for nothing' {
+        $script:DerivedAnswer = 'S'
+        $before = Get-FuBytes $script:PathD
+        Invoke-TpmBaselineScreen -UserProfilesDir $script:Dir -GameProfilesDir $script:Game -StateDir $script:Root | Out-Null
+        $script:Said | Should -Contain 'Nothing was approved. Nothing changed.'
+        Get-FuBytes $script:PathD | Should -BeExactly $before
+        Should -Invoke Read-TpmYesNo -Times 0 -Exactly -ParameterFilter { $Prompt -like '*Set up*now*' }
+    }
+
+    It 'A uses the controls from the game''s own list' {
+        Invoke-TpmBaselineScreen -UserProfilesDir $script:Dir -GameProfilesDir $script:Game -StateDir $script:Root | Out-Null
+        $doc = Read-Xml $script:PathD
+        $coin = @(Get-ButtonNodes $doc | Where-Object { $_.InputMapping -eq 'Coin1' })[0]
+        $coin.SelectSingleNode('XInputButton/ButtonCode') | Should -Not -BeNullOrEmpty
+    }
+
+    It 'C opens the by-hand screen for that game, and the button the player chose is kept as the player''s own on the next apply' {
+        $script:DerivedAnswer = 'C'
+        foreach ($reply in @(1, 0, -1)) { $script:PadReplies.Enqueue($reply) }
+        $chosen = [int]@((Get-TpmPadButtons).Values)[0]
+        Invoke-TpmBaselineScreen -UserProfilesDir $script:Dir -GameProfilesDir $script:Game -StateDir $script:Root | Out-Null
+        $coin = @(Get-ButtonNodes (Read-Xml $script:PathD) | Where-Object { $_.InputMapping -eq 'Coin1' })[0]
+        ([int]$coin.SelectSingleNode('XInputButton/ButtonCode').InnerText -band 0xffff) | Should -Be $chosen
+        Get-TpmOwnControl -Own (Read-TpmOwnControls -StateRoot (Join-Path $script:Root 'Controls')) -Game 'DerivedGame' -Control 'Coin1' | Should -Not -BeNullOrEmpty
+        $again = Invoke-TpmBaselineApply -UserProfilesDir $script:Dir -ProfilePath $script:PathD -GameProfilesDir $script:Game -Layout @(Get-TpmBaselineLayout -Baseline (New-TpmBaseline -Preset 'Xbox')) -DryRun $true -StateRoot (Join-Path $script:Root 'Controls')
+        $again.Own | Should -Be 1
+    }
+}
 }

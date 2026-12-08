@@ -48618,6 +48618,24 @@ function Show-TpmLearnedGamePreview {
     [pscustomobject]@{ TpmBaselineResult = $true; GamesChanged = $done.Changed; GamesWouldChange = $preview.Changed; GamesFailed = $done.Results.Count - $done.Changed }
 }
 
+# A game whose controls come from TeknoParrot's own game list (no person has checked them) is named in the preview and the player chooses:
+# A = use them (the default), C = change a button first (the by-hand screen for that game, then the game is planned again), S = skip this game.
+# The answer is for this run only. A game with reviewed controls is not asked. Returns { Answer; Result }. Nothing is written here.
+function Read-TpmDerivedGameAnswer {
+    param([Parameter(Mandatory)]$Result, [Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string]$GameProfilesDir, [string]$StateDir = '', [AllowEmptyCollection()]$Layout = @())
+    $answer = 'A'
+    if ($Result.Status -ne 'WouldChange' -or -not $Result.Plan -or [string]$Result.Plan.Source -cne 'Derived') { return [pscustomobject]@{ Answer = $answer; Result = $Result } }
+    Write-TpmText -Text ('{0}: controls come from the game''s own list. Nobody has checked them yet.' -f $Result.Title) -Color Yellow -Indent 2
+    $answer = Read-TpmChoice -Prompt '  A = use them, C = change a button first, S = skip this game' -Choices @('A', 'C', 'S') -Default 'A'
+    Write-Log ('CONTROLS derived: {0}: answer={1}' -f $Result.Code, $answer)
+    if ($answer -ceq 'C') {
+        [void](Invoke-TpmChangeControlScreen -UserProfilesDir $UserProfilesDir -BaselineStateDir $StateDir -GameCode $Result.Code)
+        $Result = Invoke-TpmBaselineApply -UserProfilesDir $UserProfilesDir -ProfilePath $Result.Path -GameProfilesDir $GameProfilesDir -Layout $Layout -DryRun $true
+        $answer = 'A'
+    }
+    return [pscustomobject]@{ Answer = $answer; Result = $Result }
+}
+
 # The screen for "set up games with my layout": one game, all games with one approval, or game by game.
 # Returns a result with the number of games set up and the number that failed when the player applied the layout.
 function Invoke-TpmBaselineScreen {
@@ -48686,6 +48704,10 @@ function Invoke-TpmBaselineScreen {
             foreach ($line in (Get-TpmBaselinePlanLines -Plan $r.Plan)) { Write-TpmText -Text $line -Indent 4 }
             return
         }
+        $asked = Read-TpmDerivedGameAnswer -Result $r -UserProfilesDir $UserProfilesDir -GameProfilesDir $GameProfilesDir -StateDir $StateDir -Layout $layout
+        if ($asked.Answer -ceq 'S') { Write-TpmText -Text 'Skipped. Nothing changed.' -Color DarkGray; return }
+        $r = $asked.Result
+        if ($r.Status -ne 'WouldChange') { Write-TpmText -Text 'Nothing is left to set up for this game, so nothing was changed.' -Color Green; return }
         Write-TpmText -Text ('Ready to set up {0} buttons.' -f $r.Added) -Color DarkCyan
         foreach ($line in (Get-TpmBaselinePlanLines -Plan $r.Plan)) { Write-TpmText -Text $line -Indent 4 }
         Write-TpmText -Text 'A saved copy of your game settings is made first.' -Color DarkCyan
@@ -48714,6 +48736,19 @@ function Invoke-TpmBaselineScreen {
     Write-TpmBaselineBatchPreview -Batch $preview
     if ($preview.Changed -eq 0) { Write-TpmText -Text 'No game needs your layout right now.' -Color Green; return }
     Write-TpmText -Text 'Games you play with an arcade encoder may stop using it. Choose game by game if you are not sure.' -Color Yellow
+    if ($mode -eq '2') {
+        # A game whose controls come from TeknoParrot's own list is asked about one by one; a skipped game is left out of the save.
+        $kept = New-Object System.Collections.ArrayList
+        $skipped = @{}
+        foreach ($r in @($preview.Results)) {
+            $asked = Read-TpmDerivedGameAnswer -Result $r -UserProfilesDir $UserProfilesDir -GameProfilesDir $GameProfilesDir -StateDir $StateDir -Layout $layout
+            if ($asked.Answer -ceq 'S') { $skipped[[string]$r.Path] = $true } else { [void]$kept.Add($asked.Result) }
+        }
+        $preview.Results = @($kept)
+        $preview.Changed = @($kept | Where-Object { $_.Status -in @('Changed', 'WouldChange') }).Count
+        if ($skipped.Count -gt 0) { $batchArgs['ProfilePaths'] = @($batchArgs['ProfilePaths'] | Where-Object { -not $skipped.ContainsKey([string]$_) }) }
+        if ($preview.Changed -eq 0) { Write-TpmText -Text 'Nothing was approved. Nothing changed.' -Color DarkGray; return }
+    }
     $signatures = @{}
     foreach ($r in @($preview.Results | Where-Object Status -eq 'WouldChange')) { $signatures[$r.Path] = $r.Signature }
     $detailBlocks = @(Get-TpmBaselineBatchDetailBlocks -Batch $preview)
@@ -48725,6 +48760,11 @@ function Invoke-TpmBaselineScreen {
     } else {
         $approved = New-Object System.Collections.ArrayList
         foreach ($r in @($preview.Results | Where-Object Status -eq 'WouldChange')) {
+            $asked = Read-TpmDerivedGameAnswer -Result $r -UserProfilesDir $UserProfilesDir -GameProfilesDir $GameProfilesDir -StateDir $StateDir -Layout $layout
+            if ($asked.Answer -ceq 'S') { continue }
+            $r = $asked.Result
+            if ($r.Status -ne 'WouldChange') { continue }
+            $signatures[$r.Path] = $r.Signature
             Write-Host ''
             Write-TpmText -Text $r.Title -Color Cyan
             foreach ($line in (Get-TpmBaselinePlanLines -Plan $r.Plan)) { Write-TpmText -Text $line -Indent 4 }
@@ -49012,11 +49052,11 @@ function Set-TpmManualKey {
 # Change one control of one game by hand: pick the game, then the control, then what it should do. Nothing changes until the
 # player confirms, and B or Esc always goes back.
 function Invoke-TpmChangeControlScreen {
-    param([Parameter(Mandatory)][string]$UserProfilesDir, [string]$StateRoot = '', [string]$BaselineStateDir = '')
+    param([Parameter(Mandatory)][string]$UserProfilesDir, [string]$StateRoot = '', [string]$BaselineStateDir = '', [string]$GameCode = '')
     Write-Host ''
     Write-TpmText -Text 'Change a control by hand' -Color Cyan
     Write-TpmText -Text 'Pick a game, then one control, then the button or key you want. TeknoParrot Manager remembers it as your own choice and keeps it when you set up games again. A saved copy of your game settings is made first. B or Esc goes back and changes nothing.' -Color DarkCyan
-    $game = Read-TpmControlsGamePick -UserProfilesDir $UserProfilesDir
+    $game = if ($GameCode) { [pscustomobject]@{ Code = $GameCode } } else { Read-TpmControlsGamePick -UserProfilesDir $UserProfilesDir }
     if ($null -eq $game) { return }
     $path = Join-Path $UserProfilesDir ($game.Code + '.xml')
     $title = Get-TpmGameTitle -Code $game.Code
