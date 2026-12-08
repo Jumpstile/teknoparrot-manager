@@ -51621,6 +51621,13 @@ function Invoke-TpmControlsScreen {
     param([Parameter(Mandatory)][string]$UserProfilesDir, [string]$StateRoot = '')
     $look = { Get-TpmControllerEvidence -Salt (Get-TpmControllerSalt -StateRoot $StateRoot) }
     $evidence = & $look
+    # L (lights) is offered only when a LEDBlinky folder is saved or found in the usual places, and never in preview mode (-DryRun).
+    $ledOffered = {
+        if ([bool](Get-Variable -Name DryRun -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) { return $false }
+        $saved = [string](Get-Variable -Name ledBlinkyRoot -Scope Script -ValueOnly -ErrorAction SilentlyContinue)
+        return ((-not [string]::IsNullOrWhiteSpace($saved)) -or ($null -ne (Find-TpmLedBlinkyInstall -LaunchBoxRoot ([string](Get-Variable -Name lbRoot -Scope Script -ValueOnly -ErrorAction SilentlyContinue)))))
+    }
+    $showLights = [bool](& $ledOffered)
     while ($true) {
         $cabinet = Read-TpmCabinetState -StateRoot $StateRoot
         Write-Host ''
@@ -51637,8 +51644,10 @@ function Invoke-TpmControlsScreen {
         Write-TpmText -Text '4 = Tell TeknoParrot Manager how a game played' -Indent 4
         Write-TpmText -Text '5 = Show or print my cabinet controls' -Indent 4
         if ($backup.Status -eq 'Ok') { Write-TpmText -Text '6 = Undo my last save (put back what TeknoParrot Manager knew before it)' -Indent 4 }
+        if ($showLights) { Write-TpmText -Text 'L = Light up my buttons with LEDBlinky' -Indent 4 }
         Write-TpmText -Text 'B = Back' -Indent 4
-        $picked = $(if ($backup.Status -eq 'Ok') { Read-TpmChoice -Prompt '  Choose 1, 2, 3, 4, 5, 6 or B' -Choices @('1', '2', '3', '4', '5', '6', 'B') -Default 'B' } else { Read-TpmChoice -Prompt '  Choose 1, 2, 3, 4, 5 or B' -Choices @('1', '2', '3', '4', '5', 'B') -Default 'B' })
+        $numbered = @('1', '2', '3', '4', '5') + $(if ($backup.Status -eq 'Ok') { @('6') } else { @() }) + $(if ($showLights) { @('L') } else { @() })
+        $picked = Read-TpmChoice -Prompt ('  Choose {0} or B' -f ($numbered -join ', ')) -Choices (@($numbered) + @('B')) -Default 'B'
         switch ($picked) {
             '1' { Invoke-DeviceSurvey -StateRoot $StateRoot; Invoke-TpmDeviceKindScreen -StateRoot $StateRoot }
             '2' { Invoke-TpmButtonLearning -StateRoot $StateRoot; Invoke-TpmTrackballLearning -StateRoot $StateRoot -UserProfilesDir $UserProfilesDir; $evidence = & $look }
@@ -51675,6 +51684,10 @@ function Invoke-TpmControlsScreen {
                         Write-TpmText -Text 'The older answers could not be put back, so nothing changed.' -Color Yellow
                     }
                 }
+            }
+            'L' {
+                Invoke-TpmLedBlinkyOptionalStep -UserProfilesDir $UserProfilesDir -Layout (Get-Variable -Name TpmOwnedLayout -Scope Script -ValueOnly) -SavedFolder ([string](Get-Variable -Name ledBlinkyRoot -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) -LaunchBoxRoot ([string](Get-Variable -Name lbRoot -Scope Script -ValueOnly -ErrorAction SilentlyContinue))
+                $showLights = [bool](& $ledOffered)
             }
             default { return }
         }
@@ -59254,6 +59267,43 @@ function Get-TpmProfileFriendlyTitle {
     return [regex]::Replace($BaseName, '(?<=[a-z])(?=[A-Z])', ' ')
 }
 
+# =============================================================================
+# TpmLed MODULE SECTION: LEDBlinky lighting export  (optional; only offered when LEDBlinky is found)
+# =============================================================================
+# Written so it can be lifted into a .psm1 after 1.0. Everything between this header and the "END TpmLed" marker
+# belongs to it. State travels in parameters and returned objects; the one exception is the saved LEDBlinky folder
+# (the script's ledBlinkyRoot), which Invoke-TpmLedBlinkyOptionalStep saves.
+#
+# Public functions (the only ones other code or tests may call):
+#   Core, no screen output:  Get-TpmLedBlinkyCandidateFolders, Get-TpmLedBlinkyFolderProblem, Find-TpmLedBlinky, Find-TpmLedBlinkyInstall,
+#                            Test-TpmLedBlinkyRunning, Get-TpmLedProfileControls, Get-TpmLedCabinet, Get-TpmLedControlPairing,
+#                            Get-TpmLedExportPlan, New-TpmLedPreviewFile,
+#                            Invoke-TpmLedBlinkyAdd, Invoke-TpmLedBlinkyUndo
+#   Screens:                 Write-TpmLedPreview, Get-TpmLedPlanDetailBlocks, Invoke-TpmLedBlinkyLocate, Read-TpmLedBlinkyFolder, Get-TpmLedLocalDriveRoots,
+#                            Invoke-TpmLedBlinkyStep, Invoke-TpmLedBlinkyOptionalStep
+# Everything else in the section (Get-TpmLed*, New-TpmLedGroupText, Read-TpmLedControlsText, ConvertTo-TpmLedXmlText,
+# Write-TpmLedResult) is private.
+#
+# Dependencies outside the section (must travel with it or be provided):
+#   Core:    Get-TpmLedBlinkyKeyMap (the existing LED key map reader), Get-TpmProfileFriendlyTitle (defined just above, also used by the LaunchBox export), Get-ButtonNodes,
+#            Get-ProfileFamily, Read-Xml, Get-TpmRegisteredProfileFilesWithDiscoveryProgress, Get-TpmAutoSyncSha256,
+#            Write-TpmAtomicTextFile, Test-TpmNoReparsePath, Write-Log, Save-Config
+#   Screens: Write-TpmOutcome, Write-TpmText, Read-TpmChoice, Read-TpmYesNo, Format-TpmGameCount, Get-TpmControllerEvidence (the existing
+#            device check), Read-PathWithBrowse (the
+#            folder picker), Get-LocalDriveInfoSafe, Test-IsNetworkPath (local drive check)
+# The folder the user chose is kept in TPM settings file (LedBlinkyRoot); Invoke-TpmLedBlinkyOptionalStep passes it down as a
+# parameter, takes a changed choice back through the State object, and saves it.
+#
+# What it does: adds one lighting entry per registered game to LEDBlinky's own control file (LEDBlinkyControls.xml),
+# under the "TeknoParrot" emulator group that LEDBlinky already has. Safety rules, all enforced below:
+#   - LEDBlinky is only ever read until the user answers Yes to an exact preview.
+#   - Nothing is written while LEDBlinky or its editor is open, or if the file changed after the preview.
+#   - A verified copy of the file is saved first, and every add can be undone.
+#   - Only entries this tool adds are ever removed. Entries LEDBlinky or the user made are never touched.
+#   - TeknoParrot profiles are only read. LEDs are never driven. Nothing is downloaded.
+# Game key: the profile file name without ".xml". That is the ROM name LaunchBox hands to LEDBlinky for a TeknoParrot
+# game (the profile is the "ROM"). The controls are the ones each profile lists, not a verified requirement list.
+
 # The one rule for "this is the LEDBlinky folder": it exists and holds LEDBlinkyControls.xml.
 # Returns '' when fine, 'NoFolder' or 'NoControls' otherwise.
 function Get-TpmLedBlinkyFolderProblem {
@@ -59302,6 +59352,1077 @@ function Get-TpmLedProfileControls {
         [void]$controls.Add($control)
     }
     return [pscustomobject]@{ Controls = @($controls | Sort-Object Player, Kind, Number); Family = (Get-ProfileFamily $Doc) }
+}
+
+# Pure: the usual places LEDBlinky lives, in the order to look. Nothing is touched.
+function Get-TpmLedBlinkyCandidateFolders {
+    param([string]$SavedFolder = '', [string]$LaunchBoxRoot = '', [string[]]$DriveRoots = @(), [string[]]$ProgramFilesFolders = @())
+    $list = New-Object System.Collections.Generic.List[string]
+    if ($SavedFolder) { [void]$list.Add($SavedFolder) }
+    if ($LaunchBoxRoot) {
+        $beside = Split-Path -Parent ($LaunchBoxRoot.TrimEnd('\', '/'))
+        if ($beside) { [void]$list.Add((Join-Path $beside 'LEDBlinky')) }
+    }
+    foreach ($root in @($DriveRoots | Where-Object { $_ })) { [void]$list.Add($root.TrimEnd('\') + '\LEDBlinky') }
+    foreach ($folder in @($ProgramFilesFolders | Where-Object { $_ })) { [void]$list.Add((Join-Path $folder 'LEDBlinky')) }
+    return ,@($list | Select-Object -Unique)
+}
+
+
+# Read-only: the first candidate folder that is a real LEDBlinky folder, or $null when none is.
+function Find-TpmLedBlinky {
+    param([string[]]$Candidates = @())
+    foreach ($folder in @($Candidates | Where-Object { $_ })) {
+        if ((Get-TpmLedBlinkyFolderProblem -Path $folder) -eq '') { return [pscustomobject]@{ Root = $folder; ControlsPath = (Join-Path $folder 'LEDBlinkyControls.xml') } }
+    }
+    return $null
+}
+function Test-TpmLedBlinkyRunning {
+    return (@(Get-Process -Name 'LEDBlinky', 'LEDBlinkyControlsEditor', 'LEDBlinkyConfig' -ErrorAction SilentlyContinue).Count -gt 0)
+}
+
+# Text safe inside an XML attribute and plain ASCII (the control file may be read as ANSI by LEDBlinky).
+function ConvertTo-TpmLedXmlText {
+    param([AllowEmptyString()][string]$Text)
+    $escaped = [System.Security.SecurityElement]::Escape(($Text -replace '[\x00-\x1F]', ' '))
+    $builder = New-Object System.Text.StringBuilder
+    for ($i = 0; $i -lt $escaped.Length; $i++) {
+        $c = $escaped[$i]
+        if ([int]$c -lt 128) { [void]$builder.Append($c) }
+        elseif ([char]::IsHighSurrogate($c) -and ($i + 1) -lt $escaped.Length -and [char]::IsLowSurrogate($escaped[$i + 1])) {
+            [void]$builder.Append(('&#{0};' -f [char]::ConvertToUtf32($c, $escaped[$i + 1]))); $i++
+        } else { [void]$builder.Append(('&#{0};' -f [int]$c)) }
+    }
+    return $builder.ToString()
+}
+
+
+# --- Cabinet side (read-only): what the user's own LEDBlinky setup defines.
+# The controls the user's LEDBlinky knows, read from LEDBlinkyControls.xml text: the TeknoParrot default group first, then
+# the TeknoParrot games, and the other emulators' default groups only when TeknoParrot has no default group of its own.
+# Names are taken exactly as written (any name the user's file uses is kept). Controls that name a main control
+# (CONTROL_...) are IsPrimary.
+function Get-TpmLedCabinet {
+    param([Parameter(Mandatory)][string]$ControlsText)
+    $doc = New-Object System.Xml.XmlDocument
+    $doc.XmlResolver = $null
+    try { $doc.LoadXml($ControlsText) } catch { throw 'The LEDBlinky control file could not be read as XML, so it was left alone.' }
+    $teknoGroups = @($doc.SelectNodes('/dat/emulator[@emuname="TeknoParrot"]/controlGroup'))
+    $defaults = @($teknoGroups | Where-Object { $_.GetAttribute('groupName') -eq 'DEFAULT' })
+    $source = 'the TeknoParrot defaults'
+    if ($defaults.Count -eq 0) { $defaults = @($doc.SelectNodes('/dat/emulator/controlGroup[@groupName="DEFAULT"]')); $source = 'the defaults of your other emulators' }
+    $others = @($teknoGroups | Where-Object { $_.GetAttribute('groupName') -ne 'DEFAULT' })
+    $controls = @{}   # a hashtable literal ignores letter case in its keys, as control names need
+    $names = New-Object System.Collections.Generic.List[string]
+    foreach ($group in (@($defaults) + @($others))) {
+        foreach ($playerNode in @($group.SelectNodes('player'))) {
+            $player = 0
+            [void][int]::TryParse($playerNode.GetAttribute('number'), [ref]$player)
+            foreach ($node in @($playerNode.SelectNodes('control'))) {
+                $name = $node.GetAttribute('name')
+                if (-not $name -or $controls.ContainsKey($name)) { continue }
+                $controls[$name] = [pscustomobject]@{
+                    Name = $name; Player = $player; Voice = $node.GetAttribute('voice')
+                    IsPrimary = (($name -like 'CONTROL_*') -or ($node.GetAttribute('primaryControl') -eq '1'))
+                    InputCodes = $(if ($node.HasAttribute('inputCodes')) { $node.GetAttribute('inputCodes') } else { $null })
+                    Color = $(if ($node.HasAttribute('color')) { $node.GetAttribute('color') } else { $null })
+                }
+                [void]$names.Add($name)
+            }
+        }
+    }
+    $players = @($names | ForEach-Object { $controls[$_].Player } | Where-Object { $_ -gt 0 } | Sort-Object -Unique)
+    return [pscustomobject]@{ Controls = $controls; Names = $names.ToArray(); Players = $players; Source = $source; Held = @() }
+}
+
+# Pure pairing of the cabinet's controls with LEDs. Inputs: the cabinet (Get-TpmLedCabinet), the LED key map
+# (Get-TpmLedBlinkyKeyMap, existing reader of LEDBlinkyInputMap.xml; $null or Found=$false means it was not available) and
+# the controller evidence (Get-TpmControllerEvidence, TpmControllerEvidence/v1; $null or not 'Observed' means no device check).
+# A control is paired when its input codes match exactly one LED label in the key map. Nothing is guessed:
+#   - no LED matches, or more than one fits -> the control is held back (Held) and shown as needing the user's choice;
+#   - a LED no control uses -> LedsWithoutControl;
+#   - a kind of control the devices show but LEDBlinky does not have, or the other way round -> Families (held back too).
+# The device check only looks at the families named below (the evidence today says which kinds of device are connected,
+# not button counts), so richer evidence can be added there later without changing the callers.
+# Returns Usable (a cabinet holding only the controls that may be written, plus Held) and the lists above.
+function Get-TpmLedControlPairing {
+    param([Parameter(Mandatory)]$Cabinet, $KeyMap = $null, $Evidence = $null)
+    $keyMapFound = ($null -ne $KeyMap -and [bool]$KeyMap.Found)
+    $labelsByCode = @{}   # a hashtable literal ignores letter case in its keys, as input codes need
+    $allLabels = New-Object System.Collections.Generic.List[string]
+    if ($keyMapFound) {
+        foreach ($led in @($KeyMap.Controls)) {
+            [void]$allLabels.Add([string]$led.Control)
+            foreach ($code in @($led.InputCodes)) {
+                if (-not $labelsByCode.ContainsKey($code)) { $labelsByCode[$code] = New-Object System.Collections.Generic.List[string] }
+                if (-not $labelsByCode[$code].Contains([string]$led.Control)) { [void]$labelsByCode[$code].Add([string]$led.Control) }
+            }
+        }
+    }
+    $used = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    $keep = New-Object System.Collections.Generic.List[string]
+    $held = New-Object System.Collections.Generic.List[object]
+    $pairs = New-Object System.Collections.Generic.List[object]
+    foreach ($name in @($Cabinet.Names)) {
+        $cab = $Cabinet.Controls[$name]
+        $status = 'Unchecked'; $labels = @()
+        if ($keyMapFound) {
+            if ($cab.IsPrimary) {
+                $suffix = $name -replace '^CONTROL_', ''
+                $labels = @($KeyMap.Controls | Where-Object { $_.Control -ieq $suffix -or @($_.InputCodes) -contains $suffix } | ForEach-Object { [string]$_.Control })
+                $status = 'Primary'
+                # A stick's light is the LED its directions use, so a lit stick is found even when its main control has no LED of its own.
+                if ($labels.Count -eq 0 -and (Get-TpmLedLightKind -Name $name) -eq 'Joystick') { $labels = @($KeyMap.Controls | Where-Object { [string]$_.Control -match '(?i)JOY|STICK' } | ForEach-Object { [string]$_.Control }) }
+                if ($labels.Count -eq 0) { $status = 'NoLight' }
+            } else {
+                $codes = @(([string]$cab.InputCodes).Split('|') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+                if ($codes.Count -eq 0) { $status = 'NoInputCode' }
+                else {
+                    $labels = @($codes | ForEach-Object { if ($labelsByCode.ContainsKey($_)) { $labelsByCode[$_] } } | ForEach-Object { $_ } | Select-Object -Unique)
+                    if ($labels.Count -eq 1) { $status = 'Paired' }
+                    elseif ($labels.Count -eq 0) { $status = 'NoLight' }
+                    else { $status = 'Several' }
+                }
+            }
+        }
+        foreach ($label in $labels) { [void]$used.Add($label) }
+        [void]$pairs.Add([pscustomobject]@{ Name = $name; Status = $status; Leds = @($labels) })
+        if ($status -eq 'Several') { [void]$held.Add([pscustomobject]@{ Name = $name; Reason = $status; Candidates = @($labels) }) }
+        elseif ($status -ne 'NoLight') { [void]$keep.Add($name) }
+    }
+    $ledsWithoutControl = @($allLabels | Where-Object { -not $used.Contains($_) })
+    $families = New-Object System.Collections.Generic.List[object]
+    if ($null -ne $Evidence -and [string]$Evidence.EvidenceStatus -eq 'Observed') {
+        $kinds = @(
+            @{ Name = 'Trackball or spinner'; Classes = @('PointerOrTrackball'); Pattern = '(?i)TRACKBALL|DIAL|SPINNER' },
+            @{ Name = 'Light gun'; Classes = @('LightGun'); Pattern = '(?i)LIGHTGUN' },
+            @{ Name = 'Wheel or pedals'; Classes = @('Wheel'); Pattern = '(?i)WHEEL|PEDAL' }
+        )
+        foreach ($kind in $kinds) {
+            $detected = [int](@($Evidence.DeviceObservations | Where-Object { $_.DeviceClass -in $kind.Classes } | Measure-Object -Property Count -Sum).Sum)
+            $mine = @($keep | Where-Object { $_ -match $kind.Pattern })
+            if ($detected -gt 0 -and $mine.Count -eq 0) { [void]$families.Add([pscustomobject]@{ Family = $kind.Name; Status = 'DetectedNoControl'; Controls = @() }) }
+            elseif ($detected -eq 0 -and $mine.Count -gt 0) {
+                [void]$families.Add([pscustomobject]@{ Family = $kind.Name; Status = 'ControlNotDetected'; Controls = $mine })
+                foreach ($m in $mine) { [void]$held.Add([pscustomobject]@{ Name = $m; Reason = 'NotDetected'; Candidates = @() }); [void]$keep.Remove($m) }
+            }
+        }
+    }
+    $usableControls = @{}
+    # Rgb says whether the paired light can show colors: $true, $false (single-color light), or $null when unknown (no map).
+    $rgbByLabel = @{}
+    if ($keyMapFound) { foreach ($led in @($KeyMap.Controls)) { $rgbByLabel[[string]$led.Control] = if ($led.PSObject.Properties['IsRgb']) { [bool]$led.IsRgb } else { $null } } }
+    foreach ($name in $keep) {
+        $copy = $Cabinet.Controls[$name] | Select-Object *
+        $pairLeds = @(($pairs | Where-Object { $_.Name -eq $name } | Select-Object -First 1).Leds)
+        $rgb = $null
+        if ($pairLeds.Count -gt 0 -and @($pairLeds | Where-Object { $null -eq $rgbByLabel[[string]$_] }).Count -eq 0) {
+            $rgb = (@($pairLeds | Where-Object { -not $rgbByLabel[[string]$_] }).Count -eq 0)
+        }
+        Add-Member -InputObject $copy -NotePropertyName Rgb -NotePropertyValue $rgb -Force
+        $usableControls[$name] = $copy
+    }
+    $usable = [pscustomobject]@{ Controls = $usableControls; Names = $keep.ToArray(); Players = $Cabinet.Players; Source = $Cabinet.Source; Held = $held.ToArray(); LightIsRgb = $rgbByLabel; KeyMapFound = $keyMapFound }
+    return [pscustomobject]@{ Usable = $usable; Pairs = $pairs.ToArray(); Held = $held.ToArray(); LedsWithoutControl = $ledsWithoutControl; Families = $families.ToArray(); KeyMapFound = $keyMapFound; DevicesChecked = ($families.Count -gt 0 -or ($null -ne $Evidence -and [string]$Evidence.EvidenceStatus -eq 'Observed')) }
+}
+
+# Matches one profile's controls against the usable cabinet. Only controls that are on the cabinet are written. A control
+# the cabinet does not have is NotOnCabinet. A control that cannot be matched with confidence (several possible cabinet
+# controls, a cabinet control held back by the pairing, or no known kind) is NeedsChoice and is not written.
+function Get-TpmLedGameMatch {
+    param([Parameter(Mandatory)]$ProfileControls, [Parameter(Mandatory)]$Cabinet, [hashtable]$Lights = @{})
+    $written = New-Object System.Collections.Generic.List[object]
+    $notOn = New-Object System.Collections.Generic.List[string]
+    $choice = New-Object System.Collections.Generic.List[object]
+    $heldNames = @($Cabinet.Held | ForEach-Object { $_.Name })
+    $alias = @{ Service = '(?i)SERVICE'; Test = '(?i)(^|_)TEST'; Spinner = '(?i)DIAL|SPINNER'; Pedal = '(?i)PEDAL|GAS|BRAKE|ACCEL'; Trackball = '(?i)TRACKBALL' }
+    $keyMapFound = ($null -ne $Cabinet.PSObject.Properties['KeyMapFound'] -and [bool]$Cabinet.KeyMapFound)
+    $unknown = New-Object System.Collections.Generic.List[string]
+    $addNotOn = { param($label) if (-not $notOn.Contains([string]$label)) { [void]$notOn.Add([string]$label) } }
+    $add = {
+        param($name, $voice, $cab, $label)
+        # With an LED map, a control in the usable cabinet has a light. Without one, a control that is not a plain button has a
+        # light only when the player said so; no answer yet means it is asked about and not written.
+        $kind = if ($keyMapFound) { $null } else { Get-TpmLedLightKind -Name $name }
+        $shown = if ($label) { [string]$label } elseif ($kind) { $kind } else { $name }
+        if ($kind -and $Lights.ContainsKey($kind) -and $Lights[$kind] -eq 'No') { & $addNotOn $shown; return }
+        if ($kind -and -not $Lights.ContainsKey($kind)) {
+            if (-not $unknown.Contains($kind)) { [void]$unknown.Add($kind) }
+            if (@($choice | Where-Object { $_.Label -eq $shown }).Count -eq 0) { [void]$choice.Add([pscustomobject]@{ Label = $shown; Candidates = @() }) }
+            return
+        }
+        $use = if ($null -ne $cab) { $cab } else { $Cabinet.Controls[$name] }
+        if (@($written | Where-Object { $_.Cab.Name -eq $name }).Count -eq 0) { [void]$written.Add([pscustomobject]@{ Cab = $use; Voice = $voice; Label = [string]$label }) }
+    }
+    foreach ($control in @($ProfileControls.Controls)) {
+        if ($control.Exact) {
+            if ($Cabinet.Controls.ContainsKey($control.Exact)) { & $add $control.Exact $control.Voice $null $control.Label }
+            elseif ($heldNames -contains $control.Exact) { [void]$choice.Add([pscustomobject]@{ Label = $control.Label; Candidates = @($control.Exact) }) }
+            else { & $addNotOn $control.Label }
+            continue
+        }
+        if ($alias.ContainsKey($control.Kind)) {
+            $candidates = @($Cabinet.Names | Where-Object { $_ -match $alias[$control.Kind] })
+            if ($control.Player -gt 0) {
+                $mine = @($candidates | Where-Object { $_ -like ('P{0}_*' -f $control.Player) })
+                if ($mine.Count -gt 0) { $candidates = $mine }
+            }
+            if ($candidates.Count -eq 0) {
+                $heldHere = @($heldNames | Where-Object { $_ -match $alias[$control.Kind] })
+                if ($heldHere.Count -gt 0) { [void]$choice.Add([pscustomobject]@{ Label = $control.Label; Candidates = $heldHere }) }
+                elseif ($control.Kind -eq 'Trackball') {
+                    # A trackball has a light only when the LED map has one (or, with no map, the player said so). Rgb stays unknown
+                    # ($null) when there is no map; a single-color trackball light gets no color.
+                    $trackKey = $null
+                    if ($Cabinet.PSObject.Properties['LightIsRgb']) { $trackKey = @($Cabinet.LightIsRgb.Keys | Where-Object { [string]$_ -match '(?i)TRACKBALL' } | Select-Object -First 1)[0] }
+                    if ($keyMapFound -and $null -eq $trackKey) { & $addNotOn $control.Label }
+                    else {
+                        $trackRgb = $null
+                        if ($null -ne $trackKey) { $trackRgb = $Cabinet.LightIsRgb[$trackKey] }
+                        & $add 'CONTROL_TRACKBALL' 'Trackball' ([pscustomobject]@{ Name = 'CONTROL_TRACKBALL'; Voice = 'Trackball'; IsPrimary = $true; Color = 'White'; InputCodes = $null; Player = 0; Rgb = $trackRgb }) $control.Label
+                    }
+                }
+                else { & $addNotOn $control.Label }
+            }
+            elseif ($candidates.Count -eq 1) { & $add $candidates[0] '' $null $control.Label }
+            else { [void]$choice.Add([pscustomobject]@{ Label = $control.Label; Candidates = $candidates }) }
+            continue
+        }
+        [void]$choice.Add([pscustomobject]@{ Label = $control.Label; Candidates = @() })
+    }
+    if ($ProfileControls.Family -eq 'lightgun') {
+        if ($Cabinet.Controls.ContainsKey('CONTROL_LIGHTGUN')) { & $add 'CONTROL_LIGHTGUN' '' }
+        elseif ($heldNames -contains 'CONTROL_LIGHTGUN') { [void]$choice.Add([pscustomobject]@{ Label = 'Light gun'; Candidates = @('CONTROL_LIGHTGUN') }) }
+        else { & $addNotOn 'Light gun' }
+    } elseif (@($ProfileControls.Controls | Where-Object { $_.Kind -eq 'Direction' }).Count -gt 0) {
+        $joystick = @($Cabinet.Names | Where-Object { $_ -match '^CONTROL_(DOUBLE|V)?(JOY|STICK)' }) | Select-Object -First 1
+        if ($joystick) { & $add $joystick '' }
+    }
+    return [pscustomobject]@{ Written = $written.ToArray(); NotOnCabinet = $notOn.ToArray(); NeedsChoice = $choice.ToArray(); Unknown = $unknown.ToArray() }
+}
+
+# The colors for new entries. The game's own control label decides first (Start green, Coin white, Fire and Spin red,
+# Kick and Reload blue, Jump and Boost yellow, Brake red, Help and Menu cyan). A button with no known label gets the usual
+# arcade color for its number: buttons 1 to 4 red, yellow, green, blue, other buttons white. Returns nothing for any other
+# control (keeps its own color).
+function Get-TpmLedSchemeColor {
+    param([Parameter(Mandatory)][string]$Name, [string]$Label = '')
+    $byLabel = @(
+        @('(?i)\b(start)', 'Green'), @('(?i)\b(coin|credit|service|test)', 'White'),
+        @('(?i)\b(brake|cancel)', 'Red'), @('(?i)\b(fire|shoot|trigger|spin|gas|accel|throttle|punch|attack|slash|hit)', 'Red'),
+        @('(?i)\b(kick|reload|grenade|special|shift)', 'Blue'), @('(?i)\b(jump|boost|nitro|turbo|dash|guard|block|slide)', 'Yellow'),
+        @('(?i)\b(help|option|menu|view|camera|map)', 'Cyan'))
+    if ($Name -notmatch '^P[1-4]_JOYSTICK_' -and $Name -ne 'CONTROL_TRACKBALL') {
+        foreach ($rule in $byLabel) { if ($Label -match $rule[0]) { return $rule[1] } }
+    }
+    if ($Name -match '^START[1-4]$') { return 'Green' }
+    if ($Name -match '^P[1-4]_BUTTON([1-7])$') { return @('Red', 'Yellow', 'Green', 'Blue', 'White', 'White', 'White')[[int]$Matches[1] - 1] }
+    if ($Name -match '^COIN[1-4]$' -or $Name -match '^P[1-4]_BUTTON\d+$' -or $Name -eq 'CONTROL_TRACKBALL') { return 'White' }
+    return $null
+}
+
+# The color names LEDBlinky knows (the same names the scheme and the picture color use).
+function Get-TpmLedColorNames { return @('Red', 'Orange', 'Yellow', 'Lime', 'Green', 'Cyan', 'Blue', 'Purple', 'Magenta', 'White') }
+
+# The exact LEDBlinky color name for what the player typed, or $null when LEDBlinky does not know it.
+function Resolve-TpmLedColorName {
+    param([string]$Text)
+    foreach ($name in (Get-TpmLedColorNames)) { if ($Text.Trim() -ieq $name) { return $name } }
+    return $null
+}
+
+# The kinds of control the player can pick a color for. Name is a sample control (for TPM's own color); Pattern is the game's
+# own label words.
+function Get-TpmLedKinds {
+    $list = New-Object System.Collections.Generic.List[object]
+    [void]$list.Add([pscustomobject]@{ Kind = 'Start'; Name = 'START1'; Pattern = '(?i)\bstart' })
+    [void]$list.Add([pscustomobject]@{ Kind = 'Coin'; Name = 'COIN1'; Pattern = '(?i)\b(coin|credit)' })
+    [void]$list.Add([pscustomobject]@{ Kind = 'Fire'; Name = 'P1_BUTTON1'; Pattern = '(?i)\b(fire|shoot|trigger|spin)' })
+    [void]$list.Add([pscustomobject]@{ Kind = 'Jump'; Name = 'P1_BUTTON2'; Pattern = '(?i)\b(jump|boost)' })
+    [void]$list.Add([pscustomobject]@{ Kind = 'Kick'; Name = 'P1_BUTTON4'; Pattern = '(?i)\b(kick|reload)' })
+    [void]$list.Add([pscustomobject]@{ Kind = 'Help'; Name = 'P1_BUTTON5'; Pattern = '(?i)\b(help|option|menu)' })
+    foreach ($n in 1..7) { [void]$list.Add([pscustomobject]@{ Kind = ('Button {0}' -f $n); Name = ('P1_BUTTON{0}' -f $n); Pattern = '' }) }
+    [void]$list.Add([pscustomobject]@{ Kind = 'Joystick'; Name = 'P1_JOYSTICK_UP'; Pattern = '' })
+    [void]$list.Add([pscustomobject]@{ Kind = 'Trackball'; Name = 'CONTROL_TRACKBALL'; Pattern = '' })
+    return $list.ToArray()
+}
+
+# Which kind a control belongs to (Start, Coin, an action word, Button 1 to 7, Joystick or Trackball). $null for the rest.
+function Get-TpmLedColorKind {
+    param([Parameter(Mandatory)][string]$Name, [string]$Label = '')
+    $lightKind = Get-TpmLedLightKind -Name $Name
+    if ($lightKind -in @('Joystick', 'Trackball')) { return $lightKind }
+    foreach ($k in (Get-TpmLedKinds)) { if ($k.Pattern -and $Label -match $k.Pattern) { return $k.Kind } }
+    if ($Name -match '^START[1-4]$') { return 'Start' }
+    if ($Name -match '^COIN[1-4]$') { return 'Coin' }
+    if ($Name -match '^P[1-4]_BUTTON([1-7])$') { return ('Button {0}' -f $Matches[1]) }
+    return $null
+}
+
+# The kinds of control TPM never assumes a light for. Whether one has a light comes from the LED map or, with no map, from the
+# player's one saved answer. Pattern is matched against LEDBlinky control names.
+function Get-TpmLedLightKinds {
+    return @(
+        [pscustomobject]@{ Kind = 'Joystick'; Pattern = '(?i)^P\d_JOYSTICK_|^CONTROL_(DOUBLE|V)?(JOY|STICK)'; Question = 'Does your joystick light up?' },
+        [pscustomobject]@{ Kind = 'Trackball'; Pattern = '(?i)TRACKBALL'; Question = 'Does your trackball light up?' },
+        [pscustomobject]@{ Kind = 'Spinner'; Pattern = '(?i)DIAL|SPINNER'; Question = 'Does your spinner light up?' },
+        [pscustomobject]@{ Kind = 'Pedal'; Pattern = '(?i)PEDAL|GAS|BRAKE|ACCEL'; Question = 'Do your pedals light up?' },
+        [pscustomobject]@{ Kind = 'Light gun'; Pattern = '(?i)LIGHTGUN'; Question = 'Does your light gun light up?' })
+}
+
+# The kind (from Get-TpmLedLightKinds) a control name belongs to, or $null for the rest (buttons, Start, Coin).
+function Get-TpmLedLightKind {
+    param([Parameter(Mandatory)][string]$Name)
+    foreach ($k in (Get-TpmLedLightKinds)) { if ($Name -match $k.Pattern) { return $k.Kind } }
+    return $null
+}
+
+# The player's saved colors (TPM's own state file only). Kinds: kind -> color. Games: game key -> (kind -> color).
+# A missing or unreadable file, or a color LEDBlinky does not know, gives no choice.
+function Read-TpmLedMyColors {
+    param([string]$StateRoot = '')
+    $mine = [pscustomobject]@{ Rgb = ''; Lights = @{}; Kinds = @{}; Games = @{} }
+    $file = Read-TpmControlStateFile -Path (Get-TpmControlStatePath -StateRoot $StateRoot).Colors
+    if ($file.Status -ne 'Ok') { return $mine }
+    $take = {
+        param($source, $target)
+        if ($source -isnot [System.Management.Automation.PSCustomObject]) { return }
+        foreach ($p in $source.PSObject.Properties) {
+            $color = Resolve-TpmLedColorName -Text ([string]$p.Value)
+            if ($color) { $target[[string]$p.Name] = $color }
+        }
+    }
+    $kindsProperty = $file.Data.PSObject.Properties['Kinds']
+    if ($kindsProperty) { & $take $kindsProperty.Value $mine.Kinds }
+    $gamesProperty = $file.Data.PSObject.Properties['Games']
+    if ($gamesProperty -and $gamesProperty.Value -is [System.Management.Automation.PSCustomObject]) {
+        foreach ($g in $gamesProperty.Value.PSObject.Properties) { $one = @{}; & $take $g.Value $one; if ($one.Count -gt 0) { $mine.Games[[string]$g.Name] = $one } }
+    }
+    $rgbProperty = $file.Data.PSObject.Properties['Rgb']
+    if ($rgbProperty -and [string]$rgbProperty.Value -in @('Yes', 'No')) { $mine.Rgb = [string]$rgbProperty.Value }
+    $lightsProperty = $file.Data.PSObject.Properties['Lights']
+    if ($lightsProperty -and $lightsProperty.Value -is [System.Management.Automation.PSCustomObject]) {
+        $known = @(Get-TpmLedLightKinds | ForEach-Object { $_.Kind })
+        foreach ($p in $lightsProperty.Value.PSObject.Properties) { if ([string]$p.Name -in $known -and [string]$p.Value -in @('Yes', 'No')) { $mine.Lights[[string]$p.Name] = [string]$p.Value } }
+    }
+    return $mine
+}
+
+function Save-TpmLedMyColors {
+    param([Parameter(Mandatory)]$Mine, [string]$StateRoot = '')
+    Save-TpmControlStateFile -Path (Get-TpmControlStatePath -StateRoot $StateRoot).Colors -Data ([pscustomobject]@{ Version = 1; Rgb = [string]$Mine.Rgb; Lights = $Mine.Lights; Kinds = $Mine.Kinds; Games = $Mine.Games })
+}
+
+# Sets (or, with an empty Color, removes) the player's color for a kind, or for one game's kind when GameKey is given.
+# Throws a plain message for a color or kind LEDBlinky does not know. Nothing is saved here.
+function Set-TpmLedMyColor {
+    param([Parameter(Mandatory)]$Mine, [Parameter(Mandatory)][string]$Kind, [string]$Color = '', [string]$GameKey = '')
+    $known = @(Get-TpmLedKinds | Where-Object { $_.Kind -ieq $Kind.Trim() } | ForEach-Object { $_.Kind })
+    if ($known.Count -eq 0) { throw ('"{0}" is not a kind of control TeknoParrot Manager can color.' -f $Kind) }
+    $kindName = $known[0]
+    $name = ''
+    if ($Color.Trim()) {
+        $name = Resolve-TpmLedColorName -Text $Color
+        if (-not $name) { throw ('LEDBlinky does not know the color "{0}". Choose one of: {1}.' -f $Color.Trim(), ((Get-TpmLedColorNames) -join ', ')) }
+    }
+    if ($GameKey) {
+        if (-not $Mine.Games.ContainsKey($GameKey)) { if (-not $name) { return }; $Mine.Games[$GameKey] = @{} }
+        if ($name) { $Mine.Games[$GameKey][$kindName] = $name } else { $Mine.Games[$GameKey].Remove($kindName); if ($Mine.Games[$GameKey].Count -eq 0) { $Mine.Games.Remove($GameKey) } }
+    } elseif ($name) { $Mine.Kinds[$kindName] = $name } else { $Mine.Kinds.Remove($kindName) }
+}
+
+# Whether a light can show colors: what the LED map says ($true or $false), else the player's one saved answer
+# (Yes = different colors, No = one color), else $null (unknown, nothing offered).
+function Get-TpmLedEffectiveRgb {
+    param($Rgb, $MyColors = $null)
+    if ($null -ne $Rgb) { return [bool]$Rgb }
+    if ($null -ne $MyColors -and $MyColors.PSObject.Properties['Rgb']) {
+        if ($MyColors.Rgb -eq 'Yes') { return $true }
+        if ($MyColors.Rgb -eq 'No') { return $false }
+    }
+    return $null
+}
+
+# What the usable cabinet says about colors. Kinds: the kinds of control it has, each with its Rgb ($true, $false or $null).
+# Offered: some kind can take a color. Matters: some control is not known to be single-color. AnyUnknown: the LED map did not
+# say for some control, so the player's answer is needed.
+function Get-TpmLedColorState {
+    param([Parameter(Mandatory)]$Cabinet, $MyColors = $null)
+    $kinds = New-Object System.Collections.Generic.List[object]
+    foreach ($k in (Get-TpmLedKinds)) {
+        if (-not $Cabinet.Controls.ContainsKey($k.Name)) {
+            # A trackball the LED map lights is not always one of the cabinet's controls; its light still decides.
+            $trackKey = if ($k.Kind -eq 'Trackball' -and $Cabinet.PSObject.Properties['LightIsRgb']) { @($Cabinet.LightIsRgb.Keys | Where-Object { [string]$_ -match '(?i)TRACKBALL' } | Select-Object -First 1)[0] } else { $null }
+            if ($null -ne $trackKey) { [void]$kinds.Add([pscustomobject]@{ Kind = $k.Kind; Name = $k.Name; Rgb = (Get-TpmLedEffectiveRgb -Rgb $Cabinet.LightIsRgb[$trackKey] -MyColors $MyColors) }) }
+            continue
+        }
+        $raw = $Cabinet.Controls[$k.Name].PSObject.Properties['Rgb']
+        [void]$kinds.Add([pscustomobject]@{ Kind = $k.Kind; Name = $k.Name; Rgb = (Get-TpmLedEffectiveRgb -Rgb $(if ($raw) { $raw.Value } else { $null }) -MyColors $MyColors) })
+    }
+    $all = @($Cabinet.Controls.Values | ForEach-Object { $raw = $_.PSObject.Properties['Rgb']; [pscustomobject]@{ Raw = $(if ($raw) { $raw.Value } else { $null }); Rgb = (Get-TpmLedEffectiveRgb -Rgb $(if ($raw) { $raw.Value } else { $null }) -MyColors $MyColors) } })
+    return [pscustomobject]@{
+        Kinds = $kinds.ToArray()
+        Offered = (@($kinds | Where-Object { $_.Rgb -eq $true }).Count -gt 0)
+        Matters = (@($all | Where-Object { $_.Rgb -ne $false }).Count -gt 0)
+        AnyUnknown = (@($all | Where-Object { $null -eq $_.Raw }).Count -gt 0)
+    }
+}
+
+# The LED map check for a LEDBlinky controls file, shared by the plan and the step's first look.
+function Get-TpmLedPairingFor {
+    param([Parameter(Mandatory)]$Cabinet, [Parameter(Mandatory)][string]$ControlsPath, $Evidence = $null)
+    $folder = Split-Path -Parent $ControlsPath
+    $keyMap = if (Test-Path -LiteralPath (Join-Path $folder 'LEDBlinkyInputMap.xml') -PathType Leaf) { Get-TpmLedBlinkyKeyMap -Root @($folder) } else { $null }
+    return (Get-TpmLedControlPairing -Cabinet $Cabinet -KeyMap $keyMap -Evidence $Evidence)
+}
+
+# Get-TpmLedColorState for a controls file on disk, or $null when the file cannot be read (callers then keep today's behavior).
+function Get-TpmLedColorStateFor {
+    param([Parameter(Mandatory)][string]$ControlsPath, $Evidence = $null, $MyColors = $null)
+    try {
+        $cabinet = Get-TpmLedCabinet -ControlsText (Read-TpmLedControlsText -Path $ControlsPath)
+        return (Get-TpmLedColorState -Cabinet (Get-TpmLedPairingFor -Cabinet $cabinet -ControlsPath $ControlsPath -Evidence $Evidence).Usable -MyColors $MyColors)
+    } catch { return $null }
+}
+
+# The color written for one entry: the player's own choice for this game's control, then the player's choice for this kind of
+# control, then a picture color, then the label/number scheme, then the user's own color.
+# $null when the light is a single-color light (it cannot show a color) or no color is known.
+function Get-TpmLedEntryColor {
+    param([Parameter(Mandatory)]$Entry, [switch]$KeepOwnColors, $MyColors = $null, [string]$Key = '')
+    $rgbProperty = $Entry.Cab.PSObject.Properties['Rgb']
+    $rgb = Get-TpmLedEffectiveRgb -Rgb $(if ($rgbProperty) { $rgbProperty.Value } else { $null }) -MyColors $MyColors
+    if ($rgb -eq $false) { return $null }
+    $label = if ($Entry.PSObject.Properties['Label']) { [string]$Entry.Label } else { '' }
+    if (-not $KeepOwnColors -and $null -ne $MyColors -and $rgb -eq $true) {
+        $kind = Get-TpmLedColorKind -Name ([string]$Entry.Cab.Name) -Label $label
+        if ($kind) {
+            if ($Key -and $MyColors.Games.ContainsKey($Key) -and $MyColors.Games[$Key].ContainsKey($kind)) { return $MyColors.Games[$Key][$kind] }
+            if ($MyColors.Kinds.ContainsKey($kind)) { return $MyColors.Kinds[$kind] }
+        }
+    }
+    $schemeColor = if ($KeepOwnColors) { $null } else { Get-TpmLedSchemeColor -Name ([string]$Entry.Cab.Name) -Label $label }
+    $artColor = if (-not $KeepOwnColors -and $Entry.PSObject.Properties['Color']) { [string]$Entry.Color } else { '' }
+    if ($artColor) { return $artColor }
+    if ($schemeColor) { return $schemeColor }
+    return $Entry.Cab.Color
+}
+
+# Plain words for the preview, such as "Start: green, Spin: red". Buttons with no color are left out.
+function Get-TpmLedColorWords {
+    param([Parameter(Mandatory)][object[]]$Written, [switch]$KeepOwnColors, $MyColors = $null, [string]$Key = '')
+    $words = New-Object System.Collections.Generic.List[string]
+    foreach ($entry in $Written) {
+        $color = Get-TpmLedEntryColor -Entry $entry -KeepOwnColors:$KeepOwnColors -MyColors $MyColors -Key $Key
+        if (-not $color) { continue }
+        $label = if ($entry.PSObject.Properties['Label']) { [string]$entry.Label } else { '' }
+        $name = if ((Get-TpmLedLightKind -Name ([string]$entry.Cab.Name)) -eq 'Joystick') { 'Joystick' } elseif ($label -and $label -notmatch '^P\d') { $label } else { (([string]$entry.Cab.Name -replace '^(P\d_|CONTROL_)', '' -replace '_', ' ') -replace '(?<=[A-Za-z])(?=\d)', ' ').ToLowerInvariant() }
+        $name = $name.Substring(0, 1).ToUpperInvariant() + $name.Substring(1)
+        $item = '{0}: {1}' -f $name, ([string]$color).ToLowerInvariant()
+        if (-not $words.Contains($item)) { [void]$words.Add($item) }
+    }
+    return ($words -join ', ')
+}
+
+# The main color of one picture, as the closest LEDBlinky color name. Grays, near-black and near-white pictures give White.
+function Get-TpmLedColorNameFromImage {
+    param([Parameter(Mandatory)][string]$Path)
+    Add-Type -AssemblyName System.Drawing
+    $stream = $null; $image = $null; $small = $null
+    try {
+        $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+        $image = [System.Drawing.Image]::FromStream($stream)
+        $small = New-Object System.Drawing.Bitmap $image, 24, 24
+        $weights = @{}
+        $total = 0.0
+        foreach ($x in 0..23) {
+            foreach ($y in 0..23) {
+                $pixel = $small.GetPixel($x, $y)
+                $sat = [double]$pixel.GetSaturation(); $light = [double]$pixel.GetBrightness()
+                if ($sat -lt 0.35 -or $light -lt 0.2 -or $light -gt 0.9) { continue }
+                $hue = [double]$pixel.GetHue()
+                $name = if ($hue -lt 15 -or $hue -ge 345) { 'Red' } elseif ($hue -lt 40) { 'Orange' } elseif ($hue -lt 70) { 'Yellow' } elseif ($hue -lt 100) { 'Lime' } elseif ($hue -lt 170) { 'Green' } elseif ($hue -lt 200) { 'Cyan' } elseif ($hue -lt 260) { 'Blue' } elseif ($hue -lt 300) { 'Purple' } else { 'Magenta' }
+                $weights[$name] = [double]$weights[$name] + $sat
+                $total += $sat
+            }
+        }
+        if ($total -lt 20) { return 'White' }
+        return (@($weights.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 1)[0].Key)
+    } finally {
+        if ($small) { $small.Dispose() }
+        if ($image) { $image.Dispose() }
+        if ($stream) { $stream.Dispose() }
+    }
+}
+
+# The main color of a game's picture in the user's LaunchBox pictures (marquee first). Pictures are only read, never changed
+# or downloaded. Returns nothing when no picture matches the game's name closely enough.
+function Get-TpmLedArtworkColor {
+    param([string[]]$ImageFolders = @(), [Parameter(Mandatory)][string]$Title)
+    $wanted = ConvertTo-TpmLbMediaKey -Text $Title
+    if (-not $wanted) { return $null }
+    foreach ($type in @('Arcade - Marquee', 'Box - Front', 'Screenshot - Game Title', 'Fanart - Background')) {
+        foreach ($folder in $ImageFolders) {
+            $dir = Join-Path $folder $type
+            if (-not (Test-Path -LiteralPath $dir -PathType Container)) { continue }
+            $best = $null; $bestScore = 0.0
+            foreach ($file in @(Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '^\.(png|jpe?g)$' })) {
+                $score = Get-TpmLbMediaSimilarity -Left $wanted -Right (ConvertTo-TpmLbMediaKey -Text $file.BaseName)
+                if ($score -gt $bestScore) { $bestScore = $score; $best = $file }
+            }
+            if ($best -and $bestScore -ge 0.9) {
+                try { return (Get-TpmLedColorNameFromImage -Path $best.FullName) } catch { Write-Log "LEDBlinky: could not read the picture $($best.Name) -- $_" }
+            }
+        }
+    }
+    return $null
+}
+
+# One game's entry, built only from cabinet controls (name and input codes are the user's own; color follows the usual
+# arcade scheme above). The game's own label is used as the spoken word for a button when it has one.
+function New-TpmLedGroupText {
+    param([Parameter(Mandatory)][string]$Key, [Parameter(Mandatory)][string]$Title, [Parameter(Mandatory)][object[]]$Written, [Parameter(Mandatory)][string]$Newline, [switch]$KeepOwnColors, $MyColors = $null)
+    $line = {
+        param($entry)
+        $voice = if ($entry.Voice) { $entry.Voice } else { $entry.Cab.Voice }
+        $text = '        <control name="{0}" voice="{1}"' -f (ConvertTo-TpmLedXmlText $entry.Cab.Name), (ConvertTo-TpmLedXmlText $voice)
+        if ($entry.Cab.IsPrimary) { $text += ' primaryControl="1"' }
+        # With KeepOwnColors the user's own colors are written as they are (no label or number scheme, no picture color).
+        $useColor = Get-TpmLedEntryColor -Entry $entry -KeepOwnColors:$KeepOwnColors -MyColors $MyColors -Key $Key
+        if ($null -ne $useColor) { $text += (' color="{0}"' -f (ConvertTo-TpmLedXmlText $useColor)) }
+        if ($null -ne $entry.Cab.InputCodes) { $text += (' inputCodes="{0}"' -f (ConvertTo-TpmLedXmlText $entry.Cab.InputCodes)) }
+        return ($text + ' />')
+    }
+    $primaries = @($Written | Where-Object { $_.Cab.IsPrimary })
+    $normal = @($Written | Where-Object { -not $_.Cab.IsPrimary } | Sort-Object { $_.Cab.Player })
+    $maxPlayer = [Math]::Max(1, [int](@($normal | ForEach-Object { $_.Cab.Player } | Measure-Object -Maximum).Maximum))
+    $lines = New-Object System.Collections.Generic.List[string]
+    [void]$lines.Add(('    <controlGroup groupName="{0}" voice="{1}" numPlayers="{2}" alternating="0" jukebox="0">' -f (ConvertTo-TpmLedXmlText $Key), (ConvertTo-TpmLedXmlText $Title), $maxPlayer))
+    if ($primaries.Count -gt 0) {
+        [void]$lines.Add('      <player number="0">')
+        foreach ($entry in $primaries) { [void]$lines.Add((& $line $entry)) }
+        [void]$lines.Add('      </player>')
+    }
+    foreach ($player in @($normal | ForEach-Object { $_.Cab.Player } | Sort-Object -Unique)) {
+        [void]$lines.Add(('      <player number="{0}">' -f $player))
+        foreach ($entry in @($normal | Where-Object { $_.Cab.Player -eq $player })) { [void]$lines.Add((& $line $entry)) }
+        [void]$lines.Add('      </player>')
+    }
+    [void]$lines.Add('    </controlGroup>')
+    return ($lines -join $Newline)
+}
+
+# Reads LEDBlinky's control file as text. Refuses a file that would not survive a text round trip byte for byte.
+function Read-TpmLedControlsText {
+    param([Parameter(Mandatory)][string]$Path)
+    $bytes = [System.IO.File]::ReadAllBytes($Path)
+    if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { throw 'The LEDBlinky control file starts with a byte-order mark, so it was left alone.' }
+    $strict = New-Object System.Text.UTF8Encoding($false, $true)
+    try { return $strict.GetString($bytes) } catch { throw 'The LEDBlinky control file is not plain UTF-8 text, so it was left alone.' }
+}
+
+# Where the TeknoParrot emulator group ends inside the control file text. $null when LEDBlinky has no such group.
+function Get-TpmLedEmulatorSpan {
+    param([Parameter(Mandatory)][string]$Text, [string]$Name = 'TeknoParrot')
+    $m = [regex]::Match($Text, ('(?s)<emulator\s+emuname="{0}"[^>/]*>(?<body>.*?)</emulator>' -f [regex]::Escape($Name)))
+    if (-not $m.Success) { return $null }
+    return [pscustomobject]@{ InsertAt = $m.Groups['body'].Index + $m.Groups['body'].Length; Body = $m.Groups['body'].Value }
+}
+
+# Read-only plan: which games would get a new entry, and the exact text that would be added. The entries are built only
+# from controls that the profile uses and the user's own LEDBlinky setup has (and can pair with an LED).
+# Evidence: the controller evidence object (Get-TpmControllerEvidence), or $null when no device check is wanted.
+function Get-TpmLedExportPlan {
+    param([Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string]$ControlsPath, $Evidence = $null, [string[]]$ImageFolders = @(), [switch]$KeepOwnColors, $MyColors = $null)
+    $text = Read-TpmLedControlsText -Path $ControlsPath
+    $newline = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $plan = [pscustomobject]@{
+        HasEmulator = $false; HasCabinet = $false; Cabinet = $null; Pairing = $null; Newline = $newline; InsertAt = 0; KeepOwnColors = [bool]$KeepOwnColors; ColorsMatter = $true; UnknownKinds = (New-Object System.Collections.Generic.List[string])
+        SourceHash = (Get-TpmAutoSyncSha256 -Path $ControlsPath)
+        Groups = (New-Object System.Collections.Generic.List[object]); SkippedExisting = (New-Object System.Collections.Generic.List[string])
+        SkippedNoControls = (New-Object System.Collections.Generic.List[string]); Unreadable = (New-Object System.Collections.Generic.List[string]); BlockText = ''
+    }
+    $span = Get-TpmLedEmulatorSpan -Text $text
+    if ($null -eq $span) { return $plan }
+    $plan.HasEmulator = $true
+    $plan.InsertAt = $span.InsertAt
+    $plan.Cabinet = Get-TpmLedCabinet -ControlsText $text
+    $plan.Pairing = Get-TpmLedPairingFor -Cabinet $plan.Cabinet -ControlsPath $ControlsPath -Evidence $Evidence
+    if ($plan.Pairing.Usable.Names.Count -eq 0) { return $plan }
+    $plan.ColorsMatter = (Get-TpmLedColorState -Cabinet $plan.Pairing.Usable -MyColors $MyColors).Matters
+    $plan.HasCabinet = $true
+    $existing = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($m in [regex]::Matches($span.Body, '<controlGroup\s+groupName="([^"]*)"')) { [void]$existing.Add([System.Net.WebUtility]::HtmlDecode($m.Groups[1].Value)) }
+    $lights = if ($null -ne $MyColors -and $MyColors.PSObject.Properties['Lights']) { $MyColors.Lights } else { @{} }
+    $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'LEDBlinky preview' -EnumerationErrorAction SilentlyContinue | Sort-Object Name)
+    $blocks = New-Object System.Collections.Generic.List[string]
+    foreach ($file in $files) {
+        try {
+            $doc = Read-Xml $file.FullName
+            if ($null -eq $doc.GameProfile) { continue }
+            if ($existing.Contains($file.BaseName) -or $file.BaseName -ieq 'DEFAULT') { [void]$plan.SkippedExisting.Add($file.BaseName); continue }
+            $match = Get-TpmLedGameMatch -ProfileControls (Get-TpmLedProfileControls -Doc $doc) -Cabinet $plan.Pairing.Usable -Lights $lights
+            foreach ($u in @($match.Unknown)) { if (-not $plan.UnknownKinds.Contains([string]$u)) { [void]$plan.UnknownKinds.Add([string]$u) } }
+            if ($match.Written.Count -eq 0) { [void]$plan.SkippedNoControls.Add($file.BaseName); continue }
+            $title = Get-TpmProfileFriendlyTitle -Doc $doc -BaseName $file.BaseName
+            # A trackball light takes the main color of the game's own picture, when the user's LaunchBox has one.
+            if ($ImageFolders.Count -gt 0 -and -not $KeepOwnColors) {
+                $trackball = @($match.Written | Where-Object { $_.Cab.Name -eq 'CONTROL_TRACKBALL' })
+                if ($trackball.Count -gt 0) {
+                    $artColor = Get-TpmLedArtworkColor -ImageFolders $ImageFolders -Title $title
+                    if ($artColor) { foreach ($t in $trackball) { Add-Member -InputObject $t -NotePropertyName Color -NotePropertyValue $artColor -Force } }
+                }
+            }
+            [void]$blocks.Add((New-TpmLedGroupText -Key $file.BaseName -Title $title -Written $match.Written -Newline $newline -KeepOwnColors:$KeepOwnColors -MyColors $MyColors))
+            $primary = @($match.Written | Where-Object { $_.Cab.IsPrimary } | ForEach-Object { $_.Cab.Name } | Select-Object -First 1)
+            [void]$plan.Groups.Add([pscustomobject]@{ Key = $file.BaseName; Title = $title; Buttons = @($match.Written | Where-Object { -not $_.Cab.IsPrimary }).Count; Primary = ($primary -join ''); Colors = (Get-TpmLedColorWords -Written @($match.Written) -KeepOwnColors:$KeepOwnColors -MyColors $MyColors -Key $file.BaseName); NotOnCabinet = $match.NotOnCabinet; NeedsChoice = $match.NeedsChoice })
+        } catch {
+            [void]$plan.Unreadable.Add($file.BaseName)
+            Write-Log "LEDBlinky plan: skipped $($file.Name) -- $_"
+        }
+    }
+    if ($blocks.Count -gt 0) { $plan.BlockText = $newline + ($blocks -join $newline) }
+    return $plan
+}
+
+# Adds the planned entries. Read first, exact plan checked against the file, verified copy, validated atomic write, undo receipt.
+function Invoke-TpmLedBlinkyAdd {
+    param([Parameter(Mandatory)]$Install, [Parameter(Mandatory)]$Plan, [Parameter(Mandatory)]$Layout)
+    $fail = { param($reason) [pscustomobject]@{ Outcome = 'FAILED'; Added = 0; Summary = $reason; BackupPath = ''; ReceiptPath = '' } }
+    try {
+        if (-not $Plan.HasEmulator -or $Plan.Groups.Count -eq 0) { return (& $fail 'There is nothing to add.') }
+        if (Test-TpmLedBlinkyRunning) { return (& $fail 'LEDBlinky is open. Close LEDBlinky and its editor, then try again. Nothing was changed.') }
+        $path = $Install.ControlsPath
+        if ((Get-TpmAutoSyncSha256 -Path $path) -ne $Plan.SourceHash) { return (& $fail 'The LEDBlinky file changed after the preview. Run the preview again. Nothing was changed.') }
+        $original = Read-TpmLedControlsText -Path $path
+        $backupDir = Join-Path $Layout.Backups ('LEDBlinky-{0}' -f (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
+        [void][System.IO.Directory]::CreateDirectory($backupDir)
+        if (-not (Test-TpmNoReparsePath -Path $backupDir)) { return (& $fail 'The backup folder is not safe to use. Nothing was changed.') }
+        $backupPath = Join-Path $backupDir 'LEDBlinkyControls.xml'
+        [System.IO.File]::Copy($path, $backupPath, $false)
+        if ((Get-TpmAutoSyncSha256 -Path $backupPath) -ne $Plan.SourceHash) { return (& $fail 'The saved copy could not be verified. Nothing was changed.') }
+        $newText = $original.Insert($Plan.InsertAt, $Plan.BlockText)
+        $insertAt = $Plan.InsertAt; $blockText = $Plan.BlockText
+        $validate = {
+            param($written)
+            $check = New-Object System.Xml.XmlDocument
+            $check.XmlResolver = $null
+            $check.LoadXml($written)
+            return ($written.Length -eq ($original.Length + $blockText.Length) -and $written.Remove($insertAt, $blockText.Length) -ceq $original)
+        }.GetNewClosure()
+        Write-TpmAtomicTextFile -Path $path -Text $newText -Validate $validate -Operation 'LEDBlinky control file write'
+        $afterHash = Get-TpmAutoSyncSha256 -Path $path
+        $receiptPath = Join-Path $Layout.State ('LEDBlinky-Undo-{0}.json' -f (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
+        $receipt = [ordered]@{ Path = $path; BackupPath = $backupPath; BeforeSha256 = $Plan.SourceHash; AfterSha256 = $afterHash; Keys = @($Plan.Groups | ForEach-Object { $_.Key }); Inserted = $blockText }
+        try { Write-TpmAtomicTextFile -Path $receiptPath -Text ($receipt | ConvertTo-Json -Depth 4) -Operation 'LEDBlinky undo record' }
+        catch {
+            $receiptError = $_.Exception.Message
+            Write-Log "LEDBlinky undo record failed -- $_"
+            $putBack = { param($written) $check = New-Object System.Xml.XmlDocument; $check.XmlResolver = $null; $check.LoadXml($written); return ($written -ceq $original) }.GetNewClosure()
+            try {
+                Write-TpmAtomicTextFile -Path $path -Text $original -Validate $putBack -Operation 'LEDBlinky rollback'
+                return (& $fail ('The add could not be recorded for undo, so it was taken back and LEDBlinky was left as it was. ' + $receiptError))
+            } catch {
+                return [pscustomobject]@{ Outcome = 'FAILED'; Added = 0; Summary = ('LEDBlinky was changed but the undo record could not be saved, and the file could not be put back. Your saved copy is in the backup folder shown below. ' + $receiptError); BackupPath = $backupPath; ReceiptPath = '' }
+            }
+        }
+        Write-Log ('LEDBlinky add: added={0}; backup={1}; receipt={2}' -f $Plan.Groups.Count, $backupPath, $receiptPath)
+        return [pscustomobject]@{ Outcome = 'SAVED'; Added = $Plan.Groups.Count; Summary = ('Added lighting info for {0} to LEDBlinky.' -f (Format-TpmGameCount -Count $Plan.Groups.Count)); BackupPath = $backupPath; ReceiptPath = $receiptPath }
+    } catch {
+        Write-Log "LEDBlinky add failed -- $_"
+        return (& $fail ('The add stopped and LEDBlinky was left as it was. ' + $_.Exception.Message))
+    }
+}
+
+# Undo: removes exactly the text the last add inserted (and nothing else), after saving the current file.
+function Invoke-TpmLedBlinkyUndo {
+    param([Parameter(Mandatory)]$Install, [Parameter(Mandatory)]$Layout)
+    $result = { param($outcome, $summary) [pscustomobject]@{ Outcome = $outcome; Summary = $summary } }
+    try {
+        $path = $Install.ControlsPath
+        $fullPath = [System.IO.Path]::GetFullPath($path)
+        $receipt = $null; $receiptFile = $null
+        foreach ($candidate in @(Get-ChildItem -LiteralPath $Layout.State -Filter 'LEDBlinky-Undo-*.json' -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '*.undone.json' } | Sort-Object Name -Descending)) {
+            $candidateReceipt = [System.IO.File]::ReadAllText($candidate.FullName) | ConvertFrom-Json
+            if ([string]::Equals([System.IO.Path]::GetFullPath([string]$candidateReceipt.Path), $fullPath, [System.StringComparison]::OrdinalIgnoreCase)) { $receipt = $candidateReceipt; $receiptFile = @($candidate); break }
+        }
+        if ($null -eq $receipt) { return (& $result 'NONE' 'There is nothing to undo.') }
+        if (Test-TpmLedBlinkyRunning) { return (& $result 'FAILED' 'LEDBlinky is open. Close LEDBlinky and its editor, then try again. Nothing was changed.') }
+        $current = Read-TpmLedControlsText -Path $path
+        $inserted = [string]$receipt.Inserted
+        $at = $current.IndexOf($inserted, [System.StringComparison]::Ordinal)
+        if ($at -lt 0 -or $current.IndexOf($inserted, $at + 1, [System.StringComparison]::Ordinal) -ge 0) { return (& $result 'FAILED' 'The entries this tool added are no longer there as one block, so nothing was removed.') }
+        $restored = $current.Remove($at, $inserted.Length)
+        $beforeUndo = Join-Path (Split-Path -Parent ([string]$receipt.BackupPath)) 'LEDBlinkyControls.before-undo.xml'
+        [System.IO.File]::Copy($path, $beforeUndo, $true)
+        $validate = { param($written) $check = New-Object System.Xml.XmlDocument; $check.XmlResolver = $null; $check.LoadXml($written); return ($written -ceq $restored) }.GetNewClosure()
+        Write-TpmAtomicTextFile -Path $path -Text $restored -Validate $validate -Operation 'LEDBlinky undo'
+        Move-Item -LiteralPath $receiptFile[0].FullName -Destination ($receiptFile[0].FullName -replace '\.json$', '.undone.json')
+        Write-Log ('LEDBlinky undo: removed {0} entries' -f @($receipt.Keys).Count)
+        return (& $result 'SAVED' ('Removed the {0} LEDBlinky entries this tool added. Everything else was kept.' -f @($receipt.Keys).Count))
+    } catch {
+        Write-Log "LEDBlinky undo failed -- $_"
+        return (& $result 'FAILED' ('The undo stopped and LEDBlinky was left as it was. ' + $_.Exception.Message))
+    }
+}
+
+# Saves the exact new entries as a separate preview file (never overwrites, never touches LEDBlinky).
+# Returns the file path, or '' when it could not be saved.
+function New-TpmLedPreviewFile {
+    param([Parameter(Mandatory)]$Plan, [Parameter(Mandatory)][string]$ReportsFolder)
+    $reportPath = Join-Path $ReportsFolder ('TeknoParrot-LEDBlinky-Preview-{0}.xml' -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    try {
+        $body = '<?xml version="1.0"?>' + $Plan.Newline + '<dat>' + $Plan.Newline + '  <emulator emuname="TeknoParrot" emuDesc="">' + $Plan.BlockText + $Plan.Newline + '  </emulator>' + $Plan.Newline + '</dat>' + $Plan.Newline
+        Write-TpmAtomicTextFile -Path $reportPath -Text $body -Operation 'LEDBlinky preview file'
+        return $reportPath
+    } catch { Write-Log "LEDBlinky preview file not saved -- $_"; return '' }
+}
+# --- Screens: everything below prints or asks; the core above never does. ---
+
+function Get-TpmLedNeedsChoiceCount {
+    param([Parameter(Mandatory)]$Plan)
+    $total = 0
+    if ($null -ne $Plan.Pairing) { $total += @($Plan.Pairing.Held).Count + @($Plan.Pairing.LedsWithoutControl).Count + @($Plan.Pairing.Families | Where-Object { $_.Status -eq 'DetectedNoControl' }).Count }
+    foreach ($group in $Plan.Groups) { $total += ([object[]]@($group.NeedsChoice)).Length }
+    return $total
+}
+
+function Get-TpmLedPlanDetailBlocks {
+    param([Parameter(Mandatory)]$Plan)
+    $blocks = New-Object System.Collections.Generic.List[object]
+    if ($Plan.Pairing) {
+        $pairing = $Plan.Pairing
+        $paired = @($pairing.Pairs | Where-Object { $_.Status -in @('Paired', 'Primary') }).Count
+        $cabinetLines = @(
+            ('Controls found in your LEDBlinky setup: {0} (from {1}).' -f @($Plan.Cabinet.Names).Count, $Plan.Cabinet.Source),
+            $(if ($pairing.KeyMapFound) { ('LED map: found. Controls paired to an LED: {0}.' -f $paired) } else { 'LED map: not found, so controls were not checked against your LEDs.' }),
+            $(if ($pairing.DevicesChecked) { 'Controller check: done (it tells the kinds of devices, not button counts).' } else { 'Controller check: not available, so controls were not checked against your devices.' }),
+            $(if (@($pairing.Pairs | Where-Object { $_.Status -eq 'NoLight' }).Count -gt 0) { 'No light found for: ' + ((@($pairing.Pairs | Where-Object { $_.Status -eq 'NoLight' } | Select-Object -First 12 | ForEach-Object { $_.Name }) -join ', ')) + $(if (@($pairing.Pairs | Where-Object { $_.Status -eq 'NoLight' }).Count -gt 12) { ', ...' } else { '' }) + '. They are not written.' })
+        )
+        [void]$blocks.Add(@{ Heading = 'Your cabinet'; Lines = $cabinetLines })
+        $choiceLines = New-Object System.Collections.Generic.List[string]
+        foreach ($held in @($pairing.Held)) {
+            $why = switch ($held.Reason) {
+                'Several' { 'more than one LED fits (' + (@($held.Candidates) -join ', ') + ')' }
+                default { 'no matching controller was found' }
+            }
+            [void]$choiceLines.Add(('{0}: {1}. Not written.' -f $held.Name, $why))
+        }
+        foreach ($label in @($pairing.LedsWithoutControl)) { [void]$choiceLines.Add(('LED {0}: no control in your LEDBlinky setup uses it.' -f $label)) }
+        foreach ($family in @($pairing.Families | Where-Object { $_.Status -eq 'DetectedNoControl' })) { [void]$choiceLines.Add(('{0}: a controller was found, but LEDBlinky has no matching control.' -f $family.Family)) }
+        if ($choiceLines.Count -gt 0) { [void]$blocks.Add(@{ Heading = 'Needs your choice (cabinet)'; Lines = $choiceLines.ToArray() }) }
+    }
+    [void]$blocks.Add(@{ Heading = 'What gets added'; Lines = @(
+        'Where: the TeknoParrot group in LEDBlinkyControls.xml.',
+        'Each game gets one entry named after its profile file. It lists only controls the game uses that your LEDBlinky setup has.',
+        $(if ($Plan.PSObject.Properties['KeepOwnColors'] -and $Plan.KeepOwnColors) { 'Names, colors and input codes are copied from your own setup. Nothing is lit by this tool.' } elseif ($Plan.PSObject.Properties['ColorsMatter'] -and -not $Plan.ColorsMatter) { 'Names and input codes are copied from your own setup. Nothing is lit by this tool.' } else { 'Names and input codes are copied from your own setup. Colors follow the usual arcade colors (or your game pictures), or the colors you chose. Press M to change a color, or O to use your own setup colors. Nothing is lit by this tool.' })) })
+    $games = @($Plan.Groups | Select-Object -First 40 | ForEach-Object { ('{0} ({1}): {2} lit controls{3}' -f $_.Title, $_.Key, $_.Buttons, $(if ($_.Primary) { ', ' + $_.Primary } else { '' })); if ($_.Colors) { '    Colors: ' + $(if ($_.Colors.Length -gt 62) { $_.Colors.Substring(0, 59) + '...' } else { $_.Colors }) } })
+    if ($Plan.Groups.Count -gt 40) { $games += ('... and {0} more' -f ($Plan.Groups.Count - 40)) }
+    if ($games.Count -gt 0) { [void]$blocks.Add(@{ Heading = 'Games'; Lines = $games }) }
+    $gameChoiceAll = @($Plan.Groups | ForEach-Object { $g = $_; @($g.NeedsChoice) | ForEach-Object { if (@($_.Candidates).Count -gt 0) { '{0}: {1} (could be {2})' -f $g.Title, $_.Label, (@($_.Candidates) -join ', ') } else { '{0}: {1} (no known match)' -f $g.Title, $_.Label } } })
+    $gameChoice = @($gameChoiceAll | Select-Object -First 40)
+    if ($gameChoiceAll.Count -gt 40) { $gameChoice += ('... and {0} more' -f ($gameChoiceAll.Count - 40)) }
+    if ($gameChoice.Count -gt 0) { [void]$blocks.Add(@{ Heading = 'Needs your choice (games)'; Lines = $gameChoice }) }
+    $notOn = @($Plan.Groups | ForEach-Object { @($_.NotOnCabinet) } | Group-Object | Sort-Object Count -Descending | Select-Object -First 30 | ForEach-Object { '{0} ({1})' -f $_.Name, (Format-TpmGameCount -Count $_.Count) })
+    if ($notOn.Count -gt 0) { [void]$blocks.Add(@{ Heading = 'No light found (not written)'; Lines = $notOn }) }
+    $skipLines = @()
+    if ($Plan.SkippedExisting.Count -gt 0) { $skipLines += ('Already in LEDBlinky, left alone: ' + ($Plan.SkippedExisting -join ', ')) }
+    if ($Plan.SkippedNoControls.Count -gt 0) { $skipLines += ('No control on your cabinet matched: ' + ($Plan.SkippedNoControls -join ', ')) }
+    if ($Plan.Unreadable.Count -gt 0) { $skipLines += ('Profile could not be read: ' + ($Plan.Unreadable -join ', ')) }
+    if ($skipLines.Count -gt 0) { [void]$blocks.Add(@{ Heading = 'Left out'; Lines = $skipLines }) }
+    [void]$blocks.Add(@{ Heading = 'What is not proven'; Lines = @(
+        'The controls are the ones each profile lists, not a checked list of what the game needs.',
+        'The game key matches what LaunchBox passes for TeknoParrot games; it has not been tried with a live LEDBlinky.') })
+    return ,@($blocks.ToArray())
+}
+
+# Preview: no write to LEDBlinky. Saves the exact new entries as a separate file (never overwrites) and shows the result.
+function Write-TpmLedPreview {
+    param([Parameter(Mandatory)]$Plan, [Parameter(Mandatory)]$Layout, [switch]$Unattended, [switch]$AfterAdd)
+    Write-Log ('LEDBlinky preview: games={0}; existing={1}; noControls={2}; unreadable={3}' -f $Plan.Groups.Count, $Plan.SkippedExisting.Count, $Plan.SkippedNoControls.Count, $Plan.Unreadable.Count)
+    $done = New-Object System.Collections.Generic.List[string]
+    $needs = New-Object System.Collections.Generic.List[string]
+    if (-not $Plan.HasEmulator) {
+        [void]$needs.Add('LEDBlinky has no TeknoParrot group yet. Open the LEDBlinky Controls Editor, add TeknoParrot as an emulator, then try again.')
+        Write-TpmOutcome -Title 'LEDBlinky is not ready for TeknoParrot yet. Nothing was changed.' -Status Attention -Needs $needs.ToArray() -Unattended:$Unattended
+        return
+    }
+    if (-not $Plan.HasCabinet) {
+        [void]$needs.Add('None of your LEDBlinky controls could be matched yet. Press D to see why. You may need to set up your controls in the LEDBlinky Controls Editor.')
+        Write-TpmOutcome -Title 'LEDBlinky has no controls to match yet. Nothing was changed.' -Status Attention -Needs $needs.ToArray() -DetailBlocks (Get-TpmLedPlanDetailBlocks -Plan $Plan) -Unattended:$Unattended
+        return
+    }
+    if ($Plan.Groups.Count -gt 0) {
+        $reportPath = New-TpmLedPreviewFile -Plan $Plan -ReportsFolder $Layout.Reports
+        if ($reportPath) { [void]$done.Add(('A copy of the new entries was saved: {0}' -f [System.IO.Path]::GetFileName($reportPath))) }
+        else { [void]$needs.Add('The preview file could not be saved. The preview is still correct.') }
+    }
+    if ($Plan.SkippedExisting.Count -gt 0) { [void]$done.Add(('{0} already in LEDBlinky and left alone.' -f (Format-TpmGameCount -Count $Plan.SkippedExisting.Count))) }
+    $choiceCount = Get-TpmLedNeedsChoiceCount -Plan $Plan
+    if ($choiceCount -gt 0) { [void]$needs.Add($(if ($choiceCount -eq 1) { '1 item needs your choice and was not written. Press D to see it.' } else { ('{0} items need your choice and were not written. Press D to see them.' -f $choiceCount) })) }
+    $title = if ($Plan.Groups.Count -eq 0 -and ($Plan.SkippedNoControls.Count -gt 0 -or $Plan.Unreadable.Count -gt 0) -and $Plan.SkippedExisting.Count -eq 0) { 'Preview: nothing could be added. Some games were left out. Press D to see why. Nothing was changed.' } elseif ($Plan.Groups.Count -eq 0) { 'Preview: LEDBlinky already has everything it can use. Nothing would change.' } else { ('Preview: LEDBlinky would get lighting info for {0}. Nothing was changed.' -f (Format-TpmGameCount -Count $Plan.Groups.Count)) }
+    $next = if ($Plan.Groups.Count -eq 0) { '' } elseif ($AfterAdd) { 'Answer Y below to add them, or N to leave LEDBlinky as it is.' } else { 'Choose A to add them, or press D first to see the games.' }
+    Write-TpmOutcome -Title $title -Status Ok -Done $done.ToArray() -NotChanged 'Your LEDBlinky files were not touched.' -Needs $needs.ToArray() -Next $next -DetailBlocks (Get-TpmLedPlanDetailBlocks -Plan $Plan) -Unattended:$Unattended
+}
+
+function Write-TpmLedResult {
+    param([Parameter(Mandatory)]$Result, [switch]$Unattended)
+    $status = if ($Result.Outcome -eq 'FAILED') { 'Problem' } else { 'Ok' }
+    $done = @()
+    if ($Result.PSObject.Properties['BackupPath'] -and $Result.BackupPath) { $done += ('A saved copy of the LEDBlinky file was made first: {0}' -f (Split-Path -Leaf (Split-Path -Parent $Result.BackupPath))) }
+    $next = if ($Result.Outcome -eq 'SAVED' -and $Result.PSObject.Properties['Added']) { 'To go back, run this step again and choose U.' } else { '' }
+    Write-TpmOutcome -Title $Result.Summary -Status $status -Done $done -Next $next -Unattended:$Unattended
+}
+
+# Local drive roots such as "C:" and "E:" (network drives are left out), using TPM's existing drive check.
+function Get-TpmLedLocalDriveRoots {
+    $info = Get-LocalDriveInfoSafe
+    if ($null -eq $info) { return @() }
+    return @(Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue |
+        Where-Object { $_.Root -and (Test-IsNetworkPath $_.Root -Drives $info) -eq $false -and (Test-Path -LiteralPath $_.Root) } |
+        ForEach-Object { $_.Root.TrimEnd('\') })
+}
+
+# Asks for the LEDBlinky folder (typed, pasted, or B to browse) until it is a real one. Empty answer or closed browser = skip.
+function Read-TpmLedBlinkyFolder {
+    while ($true) {
+        $answer = ([string](Read-PathWithBrowse -Prompt '  LEDBlinky folder (Enter to skip)' -Mode Folder)).Trim().Trim('"')
+        if (-not $answer) { return $null }
+        $problem = Get-TpmLedBlinkyFolderProblem -Path $answer
+        if (-not $problem) { return (Find-TpmLedBlinky -Candidates @($answer)) }
+        if ($problem -eq 'NoFolder') { Write-TpmText -Text 'That folder was not found. Check the path and try again.' -Color Yellow }
+        else { Write-TpmText -Text 'That folder does not have the LEDBlinky control file (LEDBlinkyControls.xml). Pick the folder where LEDBlinky is installed.' -Color Yellow }
+    }
+}
+
+# Finds LEDBlinky quietly in the usual places and prints nothing. Returns the install or $null.
+function Find-TpmLedBlinkyInstall {
+    param([string]$SavedFolder = '', [string]$LaunchBoxRoot = '')
+    $candidates = Get-TpmLedBlinkyCandidateFolders -SavedFolder $SavedFolder -LaunchBoxRoot $LaunchBoxRoot -DriveRoots @(Get-TpmLedLocalDriveRoots) -ProgramFilesFolders @($env:ProgramFiles, ${env:ProgramFiles(x86)})
+    return (Find-TpmLedBlinky -Candidates $candidates)
+}
+
+# Finds LEDBlinky quietly in the usual places. If it is not there, asks once in plain words. Returns the install or $null.
+function Invoke-TpmLedBlinkyLocate {
+    param([string]$SavedFolder = '', [string]$LaunchBoxRoot = '')
+    Write-TpmText -Text 'Optional: lighting for your cabinet.' -Color Cyan -BlankBefore
+    $found = Find-TpmLedBlinkyInstall -SavedFolder $SavedFolder -LaunchBoxRoot $LaunchBoxRoot
+    if ($found) { return $found }
+    Write-TpmText -Text 'Do you use LEDBlinky? Show me where it is.' -Color White
+    Write-TpmText -Text '[F] Show the LEDBlinky folder.' -Color White
+    Write-TpmText -Text '[S] Skip this step.' -Color White
+    if ((Read-TpmChoice -Prompt '  Choice, default S' -Choices @('F', 'S') -Default 'S') -eq 'S') { return $null }
+    return (Read-TpmLedBlinkyFolder)
+}
+# The "Change a color" screen. Shows the colors in words, takes one kind of control, then the games it is for and a color
+# (or R to put TPM's color back). The choice is saved in TPM's own state only. Nothing is written to LEDBlinky here.
+function Invoke-TpmLedChangeColor {
+    param([object[]]$Games = @(), [string]$StateRoot = '', $Cabinet = $null, [string[]]$AskKinds = @())
+    $mine = Read-TpmLedMyColors -StateRoot $StateRoot
+    $state = if ($null -ne $Cabinet) { Get-TpmLedColorState -Cabinet $Cabinet -MyColors $mine } else { $null }
+    $kinds = @(Get-TpmLedKinds)
+    $oneColor = @()
+    if ($null -ne $state) {
+        $rgbOf = @{}; foreach ($s in $state.Kinds) { $rgbOf[$s.Kind] = $s.Rgb }
+        $oneColor = @($kinds | Where-Object { $rgbOf.ContainsKey($_.Kind) -and $rgbOf[$_.Kind] -eq $false })
+        $kinds = @($kinds | Where-Object { $rgbOf.ContainsKey($_.Kind) -and $rgbOf[$_.Kind] -eq $true })
+    }
+    Write-TpmText -Text 'Change a color' -Color Cyan -BlankBefore
+    for ($i = 0; $i -lt $kinds.Count; $i++) {
+        $k = $kinds[$i]
+        $own = $mine.Kinds.ContainsKey($k.Kind)
+        $color = if ($own) { $mine.Kinds[$k.Kind] } else { Get-TpmLedSchemeColor -Name $k.Name -Label $k.Kind }
+        Write-TpmText -Text ('  {0,2}. {1}: {2}{3}' -f ($i + 1), $k.Kind, ([string]$color).ToLowerInvariant(), $(if ($own) { ' (your choice)' } else { '' })) -Color White
+    }
+    foreach ($k in $oneColor) { Write-TpmText -Text ('      {0}: one color only' -f $k.Kind) -Color DarkGray }
+    if ($null -ne $state -and $state.AnyUnknown) { Write-TpmText -Text '   L. Say if your lights show different colors or one color' -Color White }
+    $askK = @(@($AskKinds) + @($mine.Lights.Keys) | Where-Object { $_ } | Select-Object -Unique)
+    if ($askK.Count -gt 0) { Write-TpmText -Text '   K. Say which of your controls light up' -Color White }
+    foreach ($g in @($mine.Games.Keys | Sort-Object)) {
+        $title = @($Games | Where-Object { $_.Key -ieq $g } | ForEach-Object { $_.Title } | Select-Object -First 1)
+        $items = @($mine.Games[$g].Keys | Sort-Object | ForEach-Object { '{0}: {1}' -f $_, $mine.Games[$g][$_].ToLowerInvariant() })
+        $line = '  Only for {0}: {1}' -f $(if ($title) { $title[0] } else { $g }), ($items -join ', ')
+        Write-TpmText -Text $(if ($line.Length -gt 79) { $line.Substring(0, 76) + '...' } else { $line }) -Color DarkCyan
+    }
+    $number = 0
+    $pick = Read-HostSafe '  Number of the control to change (Enter to go back)' -Default ''
+    if (-not $pick) { return }
+    if ($pick -ieq 'L' -and $null -ne $state -and $state.AnyUnknown) { [void](Invoke-TpmLedAskLit -StateRoot $StateRoot); return }
+    if ($pick -ieq 'K' -and $askK.Count -gt 0) { [void](Invoke-TpmLedAskKinds -Kinds $askK -StateRoot $StateRoot -Again); return }
+    if (-not [int]::TryParse($pick, [ref]$number) -or $number -lt 1 -or $number -gt $kinds.Count) { Write-TpmText -Text 'That is not on the list. Nothing was changed.' -Color Yellow; return }
+    $kind = $kinds[$number - 1].Kind
+    $gameKey = ''
+    if ($Games.Count -gt 0 -and (Read-TpmChoice -Prompt ('  {0}: [A] all games or [G] one game? Default A' -f $kind) -Choices @('A', 'G') -Default 'A') -eq 'G') {
+        $found = @()
+        while ($found.Count -ne 1) {
+            $part = Read-HostSafe '  Part of the game name (Enter to go back)' -Default ''
+            if (-not $part) { return }
+            $found = @($Games | Where-Object { $_.Title -like ('*{0}*' -f [System.Management.Automation.WildcardPattern]::Escape($part)) })
+            if ($found.Count -eq 0) { Write-TpmText -Text 'No game with that name is waiting to be added.' -Color Yellow }
+            elseif ($found.Count -gt 12) { Write-TpmText -Text 'That fits too many games. Type more of the name.' -Color Yellow; $found = @() }
+            elseif ($found.Count -gt 1) {
+                foreach ($i in 0..($found.Count - 1)) { Write-TpmText -Text ('  {0,2}. {1}' -f ($i + 1), $found[$i].Title) -Color White }
+                $which = 0
+                $n = Read-HostSafe '  Number of the game (Enter to type again)' -Default ''
+                if ([int]::TryParse($n, [ref]$which) -and $which -ge 1 -and $which -le $found.Count) { $found = @($found[$which - 1]) } else { $found = @() }
+            }
+        }
+        $gameKey = [string]$found[0].Key
+        Write-TpmText -Text ('  Game: {0}' -f $found[0].Title) -Color DarkCyan
+    }
+    $names = @(Get-TpmLedColorNames)
+    foreach ($i in 0..($names.Count - 1)) { Write-TpmText -Text ('  {0,2}. {1}' -f ($i + 1), $names[$i]) -Color White }
+    Write-TpmText -Text "   R. Put back TeknoParrot Manager's color" -Color White
+    $answer = Read-HostSafe '  Color number or name (Enter to go back)' -Default ''
+    if (-not $answer) { return }
+    $index = 0
+    $color = if ($answer -ieq 'R') { '' } elseif ([int]::TryParse($answer, [ref]$index) -and $index -ge 1 -and $index -le $names.Count) { $names[$index - 1] } else { $answer }
+    try {
+        Set-TpmLedMyColor -Mine $mine -Kind $kind -Color $color -GameKey $gameKey
+        Save-TpmLedMyColors -Mine $mine -StateRoot $StateRoot
+        Write-TpmText -Text $(if ($color) { 'Saved. The preview below shows the new color. Nothing was added to LEDBlinky.' } else { "TeknoParrot Manager's color is back. Nothing was added to LEDBlinky." }) -Color DarkCyan
+    } catch {
+        Write-Log "LEDBlinky: color choice not saved -- $_"
+        Write-TpmText -Text ('{0} Nothing was changed.' -f $_.Exception.Message) -Color Yellow
+    }
+}
+
+# Asks once if the lights show different colors or one color when the LED map cannot say, and saves the answer in TPM's own state. Returns the saved
+# answer (Yes = different colors, No = one color) or '' when the player chose to answer later or it could not be saved.
+function Invoke-TpmLedAskLit {
+    param([string]$StateRoot = '')
+    $mine = Read-TpmLedMyColors -StateRoot $StateRoot
+    Write-TpmText -Text 'Do your lights show different colors, or just one color?' -Color White -BlankBefore
+    Write-TpmText -Text '[D] Different colors.' -Color White
+    Write-TpmText -Text '[O] One color.' -Color White
+    Write-TpmText -Text '[L] Ask me later.' -Color White
+    $answer = Read-TpmChoice -Prompt '  Choice, default L' -Choices @('D', 'O', 'L') -Default 'L'
+    if ($answer -eq 'L') { return '' }
+    $mine.Rgb = $(if ($answer -eq 'D') { 'Yes' } else { 'No' })
+    try { Save-TpmLedMyColors -Mine $mine -StateRoot $StateRoot }
+    catch { Write-Log "LEDBlinky: the lighting answer was not saved -- $_"; Write-TpmText -Text ('The answer could not be saved. {0}' -f $_.Exception.Message) -Color Yellow; return '' }
+    Write-TpmText -Text $(if ($answer -eq 'D') { 'Saved: different colors.' } else { 'Saved: one color.' }) -Color DarkCyan
+    return $mine.Rgb
+}
+
+# Asks once per kind of control (joystick, trackball, ...) whether it lights up, for the kinds named in Kinds that have no saved
+# answer. Used only when the LED map cannot say. The answers are kept in TPM's own state next to the color answer; -Again asks
+# about every named kind again so the player can change an answer. Returns $true when something was saved.
+function Invoke-TpmLedAskKinds {
+    param([string[]]$Kinds = @(), [string]$StateRoot = '', [switch]$Again)
+    $mine = Read-TpmLedMyColors -StateRoot $StateRoot
+    $changed = $false
+    foreach ($kind in @(Get-TpmLedLightKinds | Where-Object { $Kinds -contains $_.Kind })) {
+        if (-not $Again -and $mine.Lights.ContainsKey($kind.Kind)) { continue }
+        Write-TpmText -Text $kind.Question -Color White -BlankBefore
+        Write-TpmText -Text '[Y] Yes, it has a light.' -Color White
+        Write-TpmText -Text '[N] No, it has no light.' -Color White
+        Write-TpmText -Text '[L] Ask me later.' -Color White
+        $answer = Read-TpmChoice -Prompt '  Your answer (Enter to ask later)' -Choices @('Y', 'N', 'L') -Default 'L'
+        if ($answer -notin @('Y', 'N')) { continue }
+        $mine.Lights[$kind.Kind] = $(if ($answer -eq 'Y') { 'Yes' } else { 'No' })
+        $changed = $true
+    }
+    if (-not $changed) { return $false }
+    try { Save-TpmLedMyColors -Mine $mine -StateRoot $StateRoot }
+    catch { Write-Log "LEDBlinky: the light answers were not saved -- $_"; Write-TpmText -Text ('The answers could not be saved. {0}' -f $_.Exception.Message) -Color Yellow; return $false }
+    Write-TpmText -Text 'Saved. You can change this from the color screen (M).' -Color DarkCyan
+    return $true
+}
+
+# The optional step shown after LaunchBox: short choices, preview first.
+function Invoke-TpmLedBlinkyStep {
+    param([Parameter(Mandatory)]$Install, [Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)]$Layout, $State = $null, [string[]]$ImageFolders = @())
+    $evidence = $null
+    try { $evidence = Get-TpmControllerEvidence } catch { Write-Log "LEDBlinky: the controller check could not run -- $_" }
+    $lit = Get-TpmLedColorStateFor -ControlsPath $Install.ControlsPath -Evidence $evidence -MyColors (Read-TpmLedMyColors)
+    if ($null -ne $lit -and $lit.AnyUnknown -and -not (Read-TpmLedMyColors).Rgb) {
+        if (Invoke-TpmLedAskLit) { $lit = Get-TpmLedColorStateFor -ControlsPath $Install.ControlsPath -Evidence $evidence -MyColors (Read-TpmLedMyColors) }
+    }
+    $menuKeys = @('P', 'A', 'U', 'C', 'B')
+    $showO = ($null -eq $lit) -or $lit.Matters
+    $showM = ($null -eq $lit) -or $lit.Offered -or $lit.AnyUnknown
+    if ($showO) { $menuKeys += 'O' }
+    if ($showM) { $menuKeys += 'M' }
+    Write-TpmText -Text 'LEDBlinky was found on this PC.' -Color White
+    Write-TpmText -Text '[P] Preview first. No changes.' -Color White
+    Write-TpmText -Text '[A] Add lighting info to LEDBlinky (backed up, can be undone).' -Color White
+    Write-TpmText -Text '[U] Undo the last add.' -Color White
+    Write-TpmText -Text '[C] Use a different LEDBlinky folder.' -Color White
+    if ($showO) { Write-TpmText -Text '[O] Switch between the usual arcade colors and your own colors. Now: the usual arcade colors.' -Color White }
+    if ($showM) { Write-TpmText -Text $(if ($null -eq $lit -or $lit.Offered) { '[M] Change a color (kept for next time).' } else { '[M] Say how your lights show color (kept for next time).' }) -Color White }
+    Write-TpmText -Text '[B] Skip this step.' -Color White
+    $plan = $null
+    $keepOwnColors = $false
+    $buildPlan = {
+        $built = Get-TpmLedExportPlan -UserProfilesDir $UserProfilesDir -ControlsPath $Install.ControlsPath -Evidence $evidence -ImageFolders $ImageFolders -KeepOwnColors:$keepOwnColors -MyColors (Read-TpmLedMyColors)
+        if (@($built.UnknownKinds).Count -gt 0 -and (Invoke-TpmLedAskKinds -Kinds @($built.UnknownKinds))) { $built = Get-TpmLedExportPlan -UserProfilesDir $UserProfilesDir -ControlsPath $Install.ControlsPath -Evidence $evidence -ImageFolders $ImageFolders -KeepOwnColors:$keepOwnColors -MyColors (Read-TpmLedMyColors) }
+        return $built
+    }
+    do {
+        $choice = Read-TpmChoice -Prompt '  Choice, default P' -Choices $menuKeys -Default 'P'
+        if ($choice -eq 'O') {
+            $keepOwnColors = -not $keepOwnColors
+            Write-TpmText -Text $(if ($keepOwnColors) { 'Now using your own colors.' } else { 'Now using the usual arcade colors.' }) -Color DarkCyan
+        }
+        if ($choice -eq 'M') {
+            if ($keepOwnColors) { Write-TpmText -Text 'You are using your own colors now, so a color you pick would not be used. Press O first.' -Color Yellow }
+            else {
+                try {
+                    $plan = Get-TpmLedExportPlan -UserProfilesDir $UserProfilesDir -ControlsPath $Install.ControlsPath -Evidence $evidence -ImageFolders $ImageFolders -MyColors (Read-TpmLedMyColors)
+                    Invoke-TpmLedChangeColor -Games @($plan.Groups) -Cabinet $(if ($plan.Pairing) { $plan.Pairing.Usable } else { $null }) -AskKinds @($plan.UnknownKinds)
+                    $plan = Get-TpmLedExportPlan -UserProfilesDir $UserProfilesDir -ControlsPath $Install.ControlsPath -Evidence $evidence -ImageFolders $ImageFolders -MyColors (Read-TpmLedMyColors)
+                    Write-TpmLedPreview -Plan $plan -Layout $Layout
+                } catch { Write-Log "LEDBlinky color screen failed -- $_"; Write-TpmText -Text ('The color screen stopped. Nothing was changed. {0}' -f $_.Exception.Message) -Color Yellow }
+            }
+        }
+        if ($choice -eq 'P') {
+            try { $plan = & $buildPlan; Write-TpmLedPreview -Plan $plan -Layout $Layout }
+            catch { Write-Log "LEDBlinky preview failed -- $_"; Write-TpmText -Text ('LEDBlinky preview stopped. Nothing was changed. {0}' -f $_.Exception.Message) -Color Yellow }
+        }
+        if ($choice -eq 'C') {
+            $newInstall = Read-TpmLedBlinkyFolder
+            if ($newInstall) {
+                $Install = $newInstall
+                if ($null -ne $State) { $State.Folder = $newInstall.Root }
+                Write-TpmText -Text 'Now using that LEDBlinky folder.' -Color DarkCyan
+            }
+        }
+    } while ($choice -in @('P', 'C', 'O', 'M'))
+    if ($choice -eq 'A') {
+        try { $plan = & $buildPlan } catch { Write-Log "LEDBlinky plan failed -- $_"; Write-TpmText -Text ('LEDBlinky could not be read. Nothing was changed. {0}' -f $_.Exception.Message) -Color Yellow; return }
+        Write-TpmLedPreview -Plan $plan -Layout $Layout -AfterAdd
+        if ($plan.HasEmulator -and $plan.Groups.Count -gt 0) {
+            Write-TpmText -Text 'Close LEDBlinky and its editor first. TeknoParrot Manager will not close them for you.' -Color Yellow -BlankBefore
+            if ((Read-TpmYesNo -Prompt 'Add exactly these entries after saving a copy? (Y/N)' -Default 'N') -eq 'Y') {
+                Write-TpmLedResult -Result (Invoke-TpmLedBlinkyAdd -Install $Install -Plan $plan -Layout $Layout)
+            } else { Write-TpmText -Text 'Nothing was changed.' -Color DarkGray }
+        }
+    } elseif ($choice -eq 'U') {
+        if ((Read-TpmYesNo -Prompt 'Remove the entries this tool added to LEDBlinky last time? (Y/N)' -Default 'N') -eq 'Y') {
+            Write-TpmLedResult -Result (Invoke-TpmLedBlinkyUndo -Install $Install -Layout $Layout)
+        } else { Write-TpmText -Text 'Nothing was changed.' -Color DarkGray }
+    }
+}
+
+# Locates LEDBlinky, runs the lighting step and saves the folder the player chose. The one place that does so: it is called from
+# the end of AutoSync/Register only and from My controls (L). Preview mode and unattended runs skip it.
+function Invoke-TpmLedBlinkyOptionalStep {
+    param([Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)]$Layout, [string]$SavedFolder = '', [string]$LaunchBoxRoot = '', [switch]$PreviewMode, [switch]$Unattended)
+    if ($PreviewMode) { Write-Log 'PreviewMode: LEDBlinky step skipped.'; return }
+    if ($Unattended) { Write-Log 'Unattended: LEDBlinky step skipped.'; return }
+    $state = [pscustomobject]@{ Folder = $SavedFolder }
+    $install = Invoke-TpmLedBlinkyLocate -SavedFolder $SavedFolder -LaunchBoxRoot $LaunchBoxRoot
+    if ($install) {
+        $state.Folder = [string]$install.Root
+        $imageFolders = @()
+        if ($LaunchBoxRoot) { $imageFolders = @('TeknoParrot', 'Arcade') | ForEach-Object { Join-Path (Join-Path $LaunchBoxRoot 'Images') $_ } }
+        Invoke-TpmLedBlinkyStep -Install $install -UserProfilesDir $UserProfilesDir -Layout $Layout -State $state -ImageFolders $imageFolders
+    } else { Write-Log 'LEDBlinky not found or skipped; the lighting step was not run.' }
+    if ([string]$state.Folder -cne $SavedFolder) {
+        $script:ledBlinkyRoot = [string]$state.Folder
+        if (-not (Save-Config)) { Write-Log 'LEDBlinky folder choice could not be saved to the settings file.' }
+    }
 }
 
 # END TpmLed MODULE SECTION
@@ -68884,1086 +70005,6 @@ if ($result.Registered.Count -gt 0 -and $notesIndex.Count -gt 0) {
 }
 
 
-# =============================================================================
-# TpmLed MODULE SECTION: LEDBlinky lighting export  (optional; only offered when LEDBlinky is found)
-# =============================================================================
-# Written so it can be lifted into a .psm1 after 1.0. Everything between this header and the "END TpmLed" marker
-# belongs to it. It holds no script-level variables: all state travels in parameters and returned objects.
-#
-# Public functions (the only ones other code or tests may call):
-#   Core, no screen output:  Get-TpmLedBlinkyCandidateFolders, Get-TpmLedBlinkyFolderProblem, Find-TpmLedBlinky,
-#                            Test-TpmLedBlinkyRunning, Get-TpmLedCabinet, Get-TpmLedControlPairing,
-#                            Get-TpmLedExportPlan, New-TpmLedPreviewFile,
-#                            Invoke-TpmLedBlinkyAdd, Invoke-TpmLedBlinkyUndo
-#   Screens:                 Write-TpmLedPreview, Get-TpmLedPlanDetailBlocks, Invoke-TpmLedBlinkyLocate, Read-TpmLedBlinkyFolder, Get-TpmLedLocalDriveRoots,
-#                            Invoke-TpmLedBlinkyStep
-# Everything else in the section (Get-TpmLed*, New-TpmLedGroupText, Read-TpmLedControlsText, ConvertTo-TpmLedXmlText,
-# Write-TpmLedResult) is private.
-#
-# Dependencies outside the section (must travel with it or be provided):
-#   Core:    Get-TpmLedBlinkyKeyMap (the existing LED key map reader), Get-TpmProfileFriendlyTitle (defined just above, also used by the LaunchBox export), Get-ButtonNodes,
-#            Get-ProfileFamily, Read-Xml, Get-TpmRegisteredProfileFilesWithDiscoveryProgress, Get-TpmAutoSyncSha256,
-#            Write-TpmAtomicTextFile, Test-TpmNoReparsePath, Write-Log
-#   Screens: Write-TpmOutcome, Write-TpmText, Read-TpmChoice, Read-TpmYesNo, Format-TpmGameCount, Get-TpmControllerEvidence (the existing
-#            device check), Read-PathWithBrowse (the
-#            folder picker), Get-LocalDriveInfoSafe, Test-IsNetworkPath (local drive check)
-# The folder the user chose is kept by the caller in TPM settings file (LedBlinkyRoot); the section only receives it
-# as a parameter and reports a changed choice through the State object it is given.
-#
-# What it does: adds one lighting entry per registered game to LEDBlinky's own control file (LEDBlinkyControls.xml),
-# under the "TeknoParrot" emulator group that LEDBlinky already has. Safety rules, all enforced below:
-#   - LEDBlinky is only ever read until the user answers Yes to an exact preview.
-#   - Nothing is written while LEDBlinky or its editor is open, or if the file changed after the preview.
-#   - A verified copy of the file is saved first, and every add can be undone.
-#   - Only entries this tool adds are ever removed. Entries LEDBlinky or the user made are never touched.
-#   - TeknoParrot profiles are only read. LEDs are never driven. Nothing is downloaded.
-# Game key: the profile file name without ".xml". That is the ROM name LaunchBox hands to LEDBlinky for a TeknoParrot
-# game (the profile is the "ROM"). The controls are the ones each profile lists, not a verified requirement list.
-
-# Pure: the usual places LEDBlinky lives, in the order to look. Nothing is touched.
-function Get-TpmLedBlinkyCandidateFolders {
-    param([string]$SavedFolder = '', [string]$LaunchBoxRoot = '', [string[]]$DriveRoots = @(), [string[]]$ProgramFilesFolders = @())
-    $list = New-Object System.Collections.Generic.List[string]
-    if ($SavedFolder) { [void]$list.Add($SavedFolder) }
-    if ($LaunchBoxRoot) {
-        $beside = Split-Path -Parent ($LaunchBoxRoot.TrimEnd('\', '/'))
-        if ($beside) { [void]$list.Add((Join-Path $beside 'LEDBlinky')) }
-    }
-    foreach ($root in @($DriveRoots | Where-Object { $_ })) { [void]$list.Add($root.TrimEnd('\') + '\LEDBlinky') }
-    foreach ($folder in @($ProgramFilesFolders | Where-Object { $_ })) { [void]$list.Add((Join-Path $folder 'LEDBlinky')) }
-    return ,@($list | Select-Object -Unique)
-}
-
-
-# Read-only: the first candidate folder that is a real LEDBlinky folder, or $null when none is.
-function Find-TpmLedBlinky {
-    param([string[]]$Candidates = @())
-    foreach ($folder in @($Candidates | Where-Object { $_ })) {
-        if ((Get-TpmLedBlinkyFolderProblem -Path $folder) -eq '') { return [pscustomobject]@{ Root = $folder; ControlsPath = (Join-Path $folder 'LEDBlinkyControls.xml') } }
-    }
-    return $null
-}
-function Test-TpmLedBlinkyRunning {
-    return (@(Get-Process -Name 'LEDBlinky', 'LEDBlinkyControlsEditor', 'LEDBlinkyConfig' -ErrorAction SilentlyContinue).Count -gt 0)
-}
-
-# Text safe inside an XML attribute and plain ASCII (the control file may be read as ANSI by LEDBlinky).
-function ConvertTo-TpmLedXmlText {
-    param([AllowEmptyString()][string]$Text)
-    $escaped = [System.Security.SecurityElement]::Escape(($Text -replace '[\x00-\x1F]', ' '))
-    $builder = New-Object System.Text.StringBuilder
-    for ($i = 0; $i -lt $escaped.Length; $i++) {
-        $c = $escaped[$i]
-        if ([int]$c -lt 128) { [void]$builder.Append($c) }
-        elseif ([char]::IsHighSurrogate($c) -and ($i + 1) -lt $escaped.Length -and [char]::IsLowSurrogate($escaped[$i + 1])) {
-            [void]$builder.Append(('&#{0};' -f [char]::ConvertToUtf32($c, $escaped[$i + 1]))); $i++
-        } else { [void]$builder.Append(('&#{0};' -f [int]$c)) }
-    }
-    return $builder.ToString()
-}
-
-
-# --- Cabinet side (read-only): what the user's own LEDBlinky setup defines.
-# The controls the user's LEDBlinky knows, read from LEDBlinkyControls.xml text: the TeknoParrot default group first, then
-# the TeknoParrot games, and the other emulators' default groups only when TeknoParrot has no default group of its own.
-# Names are taken exactly as written (any name the user's file uses is kept). Controls that name a main control
-# (CONTROL_...) are IsPrimary.
-function Get-TpmLedCabinet {
-    param([Parameter(Mandatory)][string]$ControlsText)
-    $doc = New-Object System.Xml.XmlDocument
-    $doc.XmlResolver = $null
-    try { $doc.LoadXml($ControlsText) } catch { throw 'The LEDBlinky control file could not be read as XML, so it was left alone.' }
-    $teknoGroups = @($doc.SelectNodes('/dat/emulator[@emuname="TeknoParrot"]/controlGroup'))
-    $defaults = @($teknoGroups | Where-Object { $_.GetAttribute('groupName') -eq 'DEFAULT' })
-    $source = 'the TeknoParrot defaults'
-    if ($defaults.Count -eq 0) { $defaults = @($doc.SelectNodes('/dat/emulator/controlGroup[@groupName="DEFAULT"]')); $source = 'the defaults of your other emulators' }
-    $others = @($teknoGroups | Where-Object { $_.GetAttribute('groupName') -ne 'DEFAULT' })
-    $controls = @{}   # a hashtable literal ignores letter case in its keys, as control names need
-    $names = New-Object System.Collections.Generic.List[string]
-    foreach ($group in (@($defaults) + @($others))) {
-        foreach ($playerNode in @($group.SelectNodes('player'))) {
-            $player = 0
-            [void][int]::TryParse($playerNode.GetAttribute('number'), [ref]$player)
-            foreach ($node in @($playerNode.SelectNodes('control'))) {
-                $name = $node.GetAttribute('name')
-                if (-not $name -or $controls.ContainsKey($name)) { continue }
-                $controls[$name] = [pscustomobject]@{
-                    Name = $name; Player = $player; Voice = $node.GetAttribute('voice')
-                    IsPrimary = (($name -like 'CONTROL_*') -or ($node.GetAttribute('primaryControl') -eq '1'))
-                    InputCodes = $(if ($node.HasAttribute('inputCodes')) { $node.GetAttribute('inputCodes') } else { $null })
-                    Color = $(if ($node.HasAttribute('color')) { $node.GetAttribute('color') } else { $null })
-                }
-                [void]$names.Add($name)
-            }
-        }
-    }
-    $players = @($names | ForEach-Object { $controls[$_].Player } | Where-Object { $_ -gt 0 } | Sort-Object -Unique)
-    return [pscustomobject]@{ Controls = $controls; Names = $names.ToArray(); Players = $players; Source = $source; Held = @() }
-}
-
-# Pure pairing of the cabinet's controls with LEDs. Inputs: the cabinet (Get-TpmLedCabinet), the LED key map
-# (Get-TpmLedBlinkyKeyMap, existing reader of LEDBlinkyInputMap.xml; $null or Found=$false means it was not available) and
-# the controller evidence (Get-TpmControllerEvidence, TpmControllerEvidence/v1; $null or not 'Observed' means no device check).
-# A control is paired when its input codes match exactly one LED label in the key map. Nothing is guessed:
-#   - no LED matches, or more than one fits -> the control is held back (Held) and shown as needing the user's choice;
-#   - a LED no control uses -> LedsWithoutControl;
-#   - a kind of control the devices show but LEDBlinky does not have, or the other way round -> Families (held back too).
-# The device check only looks at the families named below (the evidence today says which kinds of device are connected,
-# not button counts), so richer evidence can be added there later without changing the callers.
-# Returns Usable (a cabinet holding only the controls that may be written, plus Held) and the lists above.
-function Get-TpmLedControlPairing {
-    param([Parameter(Mandatory)]$Cabinet, $KeyMap = $null, $Evidence = $null)
-    $keyMapFound = ($null -ne $KeyMap -and [bool]$KeyMap.Found)
-    $labelsByCode = @{}   # a hashtable literal ignores letter case in its keys, as input codes need
-    $allLabels = New-Object System.Collections.Generic.List[string]
-    if ($keyMapFound) {
-        foreach ($led in @($KeyMap.Controls)) {
-            [void]$allLabels.Add([string]$led.Control)
-            foreach ($code in @($led.InputCodes)) {
-                if (-not $labelsByCode.ContainsKey($code)) { $labelsByCode[$code] = New-Object System.Collections.Generic.List[string] }
-                if (-not $labelsByCode[$code].Contains([string]$led.Control)) { [void]$labelsByCode[$code].Add([string]$led.Control) }
-            }
-        }
-    }
-    $used = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
-    $keep = New-Object System.Collections.Generic.List[string]
-    $held = New-Object System.Collections.Generic.List[object]
-    $pairs = New-Object System.Collections.Generic.List[object]
-    foreach ($name in @($Cabinet.Names)) {
-        $cab = $Cabinet.Controls[$name]
-        $status = 'Unchecked'; $labels = @()
-        if ($keyMapFound) {
-            if ($cab.IsPrimary) {
-                $suffix = $name -replace '^CONTROL_', ''
-                $labels = @($KeyMap.Controls | Where-Object { $_.Control -ieq $suffix -or @($_.InputCodes) -contains $suffix } | ForEach-Object { [string]$_.Control })
-                $status = 'Primary'
-                # A stick's light is the LED its directions use, so a lit stick is found even when its main control has no LED of its own.
-                if ($labels.Count -eq 0 -and (Get-TpmLedLightKind -Name $name) -eq 'Joystick') { $labels = @($KeyMap.Controls | Where-Object { [string]$_.Control -match '(?i)JOY|STICK' } | ForEach-Object { [string]$_.Control }) }
-                if ($labels.Count -eq 0) { $status = 'NoLight' }
-            } else {
-                $codes = @(([string]$cab.InputCodes).Split('|') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-                if ($codes.Count -eq 0) { $status = 'NoInputCode' }
-                else {
-                    $labels = @($codes | ForEach-Object { if ($labelsByCode.ContainsKey($_)) { $labelsByCode[$_] } } | ForEach-Object { $_ } | Select-Object -Unique)
-                    if ($labels.Count -eq 1) { $status = 'Paired' }
-                    elseif ($labels.Count -eq 0) { $status = 'NoLight' }
-                    else { $status = 'Several' }
-                }
-            }
-        }
-        foreach ($label in $labels) { [void]$used.Add($label) }
-        [void]$pairs.Add([pscustomobject]@{ Name = $name; Status = $status; Leds = @($labels) })
-        if ($status -eq 'Several') { [void]$held.Add([pscustomobject]@{ Name = $name; Reason = $status; Candidates = @($labels) }) }
-        elseif ($status -ne 'NoLight') { [void]$keep.Add($name) }
-    }
-    $ledsWithoutControl = @($allLabels | Where-Object { -not $used.Contains($_) })
-    $families = New-Object System.Collections.Generic.List[object]
-    if ($null -ne $Evidence -and [string]$Evidence.EvidenceStatus -eq 'Observed') {
-        $kinds = @(
-            @{ Name = 'Trackball or spinner'; Classes = @('PointerOrTrackball'); Pattern = '(?i)TRACKBALL|DIAL|SPINNER' },
-            @{ Name = 'Light gun'; Classes = @('LightGun'); Pattern = '(?i)LIGHTGUN' },
-            @{ Name = 'Wheel or pedals'; Classes = @('Wheel'); Pattern = '(?i)WHEEL|PEDAL' }
-        )
-        foreach ($kind in $kinds) {
-            $detected = [int](@($Evidence.DeviceObservations | Where-Object { $_.DeviceClass -in $kind.Classes } | Measure-Object -Property Count -Sum).Sum)
-            $mine = @($keep | Where-Object { $_ -match $kind.Pattern })
-            if ($detected -gt 0 -and $mine.Count -eq 0) { [void]$families.Add([pscustomobject]@{ Family = $kind.Name; Status = 'DetectedNoControl'; Controls = @() }) }
-            elseif ($detected -eq 0 -and $mine.Count -gt 0) {
-                [void]$families.Add([pscustomobject]@{ Family = $kind.Name; Status = 'ControlNotDetected'; Controls = $mine })
-                foreach ($m in $mine) { [void]$held.Add([pscustomobject]@{ Name = $m; Reason = 'NotDetected'; Candidates = @() }); [void]$keep.Remove($m) }
-            }
-        }
-    }
-    $usableControls = @{}
-    # Rgb says whether the paired light can show colors: $true, $false (single-color light), or $null when unknown (no map).
-    $rgbByLabel = @{}
-    if ($keyMapFound) { foreach ($led in @($KeyMap.Controls)) { $rgbByLabel[[string]$led.Control] = if ($led.PSObject.Properties['IsRgb']) { [bool]$led.IsRgb } else { $null } } }
-    foreach ($name in $keep) {
-        $copy = $Cabinet.Controls[$name] | Select-Object *
-        $pairLeds = @(($pairs | Where-Object { $_.Name -eq $name } | Select-Object -First 1).Leds)
-        $rgb = $null
-        if ($pairLeds.Count -gt 0 -and @($pairLeds | Where-Object { $null -eq $rgbByLabel[[string]$_] }).Count -eq 0) {
-            $rgb = (@($pairLeds | Where-Object { -not $rgbByLabel[[string]$_] }).Count -eq 0)
-        }
-        Add-Member -InputObject $copy -NotePropertyName Rgb -NotePropertyValue $rgb -Force
-        $usableControls[$name] = $copy
-    }
-    $usable = [pscustomobject]@{ Controls = $usableControls; Names = $keep.ToArray(); Players = $Cabinet.Players; Source = $Cabinet.Source; Held = $held.ToArray(); LightIsRgb = $rgbByLabel; KeyMapFound = $keyMapFound }
-    return [pscustomobject]@{ Usable = $usable; Pairs = $pairs.ToArray(); Held = $held.ToArray(); LedsWithoutControl = $ledsWithoutControl; Families = $families.ToArray(); KeyMapFound = $keyMapFound; DevicesChecked = ($families.Count -gt 0 -or ($null -ne $Evidence -and [string]$Evidence.EvidenceStatus -eq 'Observed')) }
-}
-
-# Matches one profile's controls against the usable cabinet. Only controls that are on the cabinet are written. A control
-# the cabinet does not have is NotOnCabinet. A control that cannot be matched with confidence (several possible cabinet
-# controls, a cabinet control held back by the pairing, or no known kind) is NeedsChoice and is not written.
-function Get-TpmLedGameMatch {
-    param([Parameter(Mandatory)]$ProfileControls, [Parameter(Mandatory)]$Cabinet, [hashtable]$Lights = @{})
-    $written = New-Object System.Collections.Generic.List[object]
-    $notOn = New-Object System.Collections.Generic.List[string]
-    $choice = New-Object System.Collections.Generic.List[object]
-    $heldNames = @($Cabinet.Held | ForEach-Object { $_.Name })
-    $alias = @{ Service = '(?i)SERVICE'; Test = '(?i)(^|_)TEST'; Spinner = '(?i)DIAL|SPINNER'; Pedal = '(?i)PEDAL|GAS|BRAKE|ACCEL'; Trackball = '(?i)TRACKBALL' }
-    $keyMapFound = ($null -ne $Cabinet.PSObject.Properties['KeyMapFound'] -and [bool]$Cabinet.KeyMapFound)
-    $unknown = New-Object System.Collections.Generic.List[string]
-    $addNotOn = { param($label) if (-not $notOn.Contains([string]$label)) { [void]$notOn.Add([string]$label) } }
-    $add = {
-        param($name, $voice, $cab, $label)
-        # With an LED map, a control in the usable cabinet has a light. Without one, a control that is not a plain button has a
-        # light only when the player said so; no answer yet means it is asked about and not written.
-        $kind = if ($keyMapFound) { $null } else { Get-TpmLedLightKind -Name $name }
-        $shown = if ($label) { [string]$label } elseif ($kind) { $kind } else { $name }
-        if ($kind -and $Lights.ContainsKey($kind) -and $Lights[$kind] -eq 'No') { & $addNotOn $shown; return }
-        if ($kind -and -not $Lights.ContainsKey($kind)) {
-            if (-not $unknown.Contains($kind)) { [void]$unknown.Add($kind) }
-            if (@($choice | Where-Object { $_.Label -eq $shown }).Count -eq 0) { [void]$choice.Add([pscustomobject]@{ Label = $shown; Candidates = @() }) }
-            return
-        }
-        $use = if ($null -ne $cab) { $cab } else { $Cabinet.Controls[$name] }
-        if (@($written | Where-Object { $_.Cab.Name -eq $name }).Count -eq 0) { [void]$written.Add([pscustomobject]@{ Cab = $use; Voice = $voice; Label = [string]$label }) }
-    }
-    foreach ($control in @($ProfileControls.Controls)) {
-        if ($control.Exact) {
-            if ($Cabinet.Controls.ContainsKey($control.Exact)) { & $add $control.Exact $control.Voice $null $control.Label }
-            elseif ($heldNames -contains $control.Exact) { [void]$choice.Add([pscustomobject]@{ Label = $control.Label; Candidates = @($control.Exact) }) }
-            else { & $addNotOn $control.Label }
-            continue
-        }
-        if ($alias.ContainsKey($control.Kind)) {
-            $candidates = @($Cabinet.Names | Where-Object { $_ -match $alias[$control.Kind] })
-            if ($control.Player -gt 0) {
-                $mine = @($candidates | Where-Object { $_ -like ('P{0}_*' -f $control.Player) })
-                if ($mine.Count -gt 0) { $candidates = $mine }
-            }
-            if ($candidates.Count -eq 0) {
-                $heldHere = @($heldNames | Where-Object { $_ -match $alias[$control.Kind] })
-                if ($heldHere.Count -gt 0) { [void]$choice.Add([pscustomobject]@{ Label = $control.Label; Candidates = $heldHere }) }
-                elseif ($control.Kind -eq 'Trackball') {
-                    # A trackball has a light only when the LED map has one (or, with no map, the player said so). Rgb stays unknown
-                    # ($null) when there is no map; a single-color trackball light gets no color.
-                    $trackKey = $null
-                    if ($Cabinet.PSObject.Properties['LightIsRgb']) { $trackKey = @($Cabinet.LightIsRgb.Keys | Where-Object { [string]$_ -match '(?i)TRACKBALL' } | Select-Object -First 1)[0] }
-                    if ($keyMapFound -and $null -eq $trackKey) { & $addNotOn $control.Label }
-                    else {
-                        $trackRgb = $null
-                        if ($null -ne $trackKey) { $trackRgb = $Cabinet.LightIsRgb[$trackKey] }
-                        & $add 'CONTROL_TRACKBALL' 'Trackball' ([pscustomobject]@{ Name = 'CONTROL_TRACKBALL'; Voice = 'Trackball'; IsPrimary = $true; Color = 'White'; InputCodes = $null; Player = 0; Rgb = $trackRgb }) $control.Label
-                    }
-                }
-                else { & $addNotOn $control.Label }
-            }
-            elseif ($candidates.Count -eq 1) { & $add $candidates[0] '' $null $control.Label }
-            else { [void]$choice.Add([pscustomobject]@{ Label = $control.Label; Candidates = $candidates }) }
-            continue
-        }
-        [void]$choice.Add([pscustomobject]@{ Label = $control.Label; Candidates = @() })
-    }
-    if ($ProfileControls.Family -eq 'lightgun') {
-        if ($Cabinet.Controls.ContainsKey('CONTROL_LIGHTGUN')) { & $add 'CONTROL_LIGHTGUN' '' }
-        elseif ($heldNames -contains 'CONTROL_LIGHTGUN') { [void]$choice.Add([pscustomobject]@{ Label = 'Light gun'; Candidates = @('CONTROL_LIGHTGUN') }) }
-        else { & $addNotOn 'Light gun' }
-    } elseif (@($ProfileControls.Controls | Where-Object { $_.Kind -eq 'Direction' }).Count -gt 0) {
-        $joystick = @($Cabinet.Names | Where-Object { $_ -match '^CONTROL_(DOUBLE|V)?(JOY|STICK)' }) | Select-Object -First 1
-        if ($joystick) { & $add $joystick '' }
-    }
-    return [pscustomobject]@{ Written = $written.ToArray(); NotOnCabinet = $notOn.ToArray(); NeedsChoice = $choice.ToArray(); Unknown = $unknown.ToArray() }
-}
-
-# The colors for new entries. The game's own control label decides first (Start green, Coin white, Fire and Spin red,
-# Kick and Reload blue, Jump and Boost yellow, Brake red, Help and Menu cyan). A button with no known label gets the usual
-# arcade color for its number: buttons 1 to 4 red, yellow, green, blue, other buttons white. Returns nothing for any other
-# control (keeps its own color).
-function Get-TpmLedSchemeColor {
-    param([Parameter(Mandatory)][string]$Name, [string]$Label = '')
-    $byLabel = @(
-        @('(?i)\b(start)', 'Green'), @('(?i)\b(coin|credit|service|test)', 'White'),
-        @('(?i)\b(brake|cancel)', 'Red'), @('(?i)\b(fire|shoot|trigger|spin|gas|accel|throttle|punch|attack|slash|hit)', 'Red'),
-        @('(?i)\b(kick|reload|grenade|special|shift)', 'Blue'), @('(?i)\b(jump|boost|nitro|turbo|dash|guard|block|slide)', 'Yellow'),
-        @('(?i)\b(help|option|menu|view|camera|map)', 'Cyan'))
-    if ($Name -notmatch '^P[1-4]_JOYSTICK_' -and $Name -ne 'CONTROL_TRACKBALL') {
-        foreach ($rule in $byLabel) { if ($Label -match $rule[0]) { return $rule[1] } }
-    }
-    if ($Name -match '^START[1-4]$') { return 'Green' }
-    if ($Name -match '^P[1-4]_BUTTON([1-7])$') { return @('Red', 'Yellow', 'Green', 'Blue', 'White', 'White', 'White')[[int]$Matches[1] - 1] }
-    if ($Name -match '^COIN[1-4]$' -or $Name -match '^P[1-4]_BUTTON\d+$' -or $Name -eq 'CONTROL_TRACKBALL') { return 'White' }
-    return $null
-}
-
-# The color names LEDBlinky knows (the same names the scheme and the picture color use).
-function Get-TpmLedColorNames { return @('Red', 'Orange', 'Yellow', 'Lime', 'Green', 'Cyan', 'Blue', 'Purple', 'Magenta', 'White') }
-
-# The exact LEDBlinky color name for what the player typed, or $null when LEDBlinky does not know it.
-function Resolve-TpmLedColorName {
-    param([string]$Text)
-    foreach ($name in (Get-TpmLedColorNames)) { if ($Text.Trim() -ieq $name) { return $name } }
-    return $null
-}
-
-# The kinds of control the player can pick a color for. Name is a sample control (for TPM's own color); Pattern is the game's
-# own label words.
-function Get-TpmLedKinds {
-    $list = New-Object System.Collections.Generic.List[object]
-    [void]$list.Add([pscustomobject]@{ Kind = 'Start'; Name = 'START1'; Pattern = '(?i)\bstart' })
-    [void]$list.Add([pscustomobject]@{ Kind = 'Coin'; Name = 'COIN1'; Pattern = '(?i)\b(coin|credit)' })
-    [void]$list.Add([pscustomobject]@{ Kind = 'Fire'; Name = 'P1_BUTTON1'; Pattern = '(?i)\b(fire|shoot|trigger|spin)' })
-    [void]$list.Add([pscustomobject]@{ Kind = 'Jump'; Name = 'P1_BUTTON2'; Pattern = '(?i)\b(jump|boost)' })
-    [void]$list.Add([pscustomobject]@{ Kind = 'Kick'; Name = 'P1_BUTTON4'; Pattern = '(?i)\b(kick|reload)' })
-    [void]$list.Add([pscustomobject]@{ Kind = 'Help'; Name = 'P1_BUTTON5'; Pattern = '(?i)\b(help|option|menu)' })
-    foreach ($n in 1..7) { [void]$list.Add([pscustomobject]@{ Kind = ('Button {0}' -f $n); Name = ('P1_BUTTON{0}' -f $n); Pattern = '' }) }
-    [void]$list.Add([pscustomobject]@{ Kind = 'Joystick'; Name = 'P1_JOYSTICK_UP'; Pattern = '' })
-    [void]$list.Add([pscustomobject]@{ Kind = 'Trackball'; Name = 'CONTROL_TRACKBALL'; Pattern = '' })
-    return $list.ToArray()
-}
-
-# Which kind a control belongs to (Start, Coin, an action word, Button 1 to 7, Joystick or Trackball). $null for the rest.
-function Get-TpmLedColorKind {
-    param([Parameter(Mandatory)][string]$Name, [string]$Label = '')
-    $lightKind = Get-TpmLedLightKind -Name $Name
-    if ($lightKind -in @('Joystick', 'Trackball')) { return $lightKind }
-    foreach ($k in (Get-TpmLedKinds)) { if ($k.Pattern -and $Label -match $k.Pattern) { return $k.Kind } }
-    if ($Name -match '^START[1-4]$') { return 'Start' }
-    if ($Name -match '^COIN[1-4]$') { return 'Coin' }
-    if ($Name -match '^P[1-4]_BUTTON([1-7])$') { return ('Button {0}' -f $Matches[1]) }
-    return $null
-}
-
-# The kinds of control TPM never assumes a light for. Whether one has a light comes from the LED map or, with no map, from the
-# player's one saved answer. Pattern is matched against LEDBlinky control names.
-function Get-TpmLedLightKinds {
-    return @(
-        [pscustomobject]@{ Kind = 'Joystick'; Pattern = '(?i)^P\d_JOYSTICK_|^CONTROL_(DOUBLE|V)?(JOY|STICK)'; Question = 'Does your joystick light up?' },
-        [pscustomobject]@{ Kind = 'Trackball'; Pattern = '(?i)TRACKBALL'; Question = 'Does your trackball light up?' },
-        [pscustomobject]@{ Kind = 'Spinner'; Pattern = '(?i)DIAL|SPINNER'; Question = 'Does your spinner light up?' },
-        [pscustomobject]@{ Kind = 'Pedal'; Pattern = '(?i)PEDAL|GAS|BRAKE|ACCEL'; Question = 'Do your pedals light up?' },
-        [pscustomobject]@{ Kind = 'Light gun'; Pattern = '(?i)LIGHTGUN'; Question = 'Does your light gun light up?' })
-}
-
-# The kind (from Get-TpmLedLightKinds) a control name belongs to, or $null for the rest (buttons, Start, Coin).
-function Get-TpmLedLightKind {
-    param([Parameter(Mandatory)][string]$Name)
-    foreach ($k in (Get-TpmLedLightKinds)) { if ($Name -match $k.Pattern) { return $k.Kind } }
-    return $null
-}
-
-# The player's saved colors (TPM's own state file only). Kinds: kind -> color. Games: game key -> (kind -> color).
-# A missing or unreadable file, or a color LEDBlinky does not know, gives no choice.
-function Read-TpmLedMyColors {
-    param([string]$StateRoot = '')
-    $mine = [pscustomobject]@{ Rgb = ''; Lights = @{}; Kinds = @{}; Games = @{} }
-    $file = Read-TpmControlStateFile -Path (Get-TpmControlStatePath -StateRoot $StateRoot).Colors
-    if ($file.Status -ne 'Ok') { return $mine }
-    $take = {
-        param($source, $target)
-        if ($source -isnot [System.Management.Automation.PSCustomObject]) { return }
-        foreach ($p in $source.PSObject.Properties) {
-            $color = Resolve-TpmLedColorName -Text ([string]$p.Value)
-            if ($color) { $target[[string]$p.Name] = $color }
-        }
-    }
-    $kindsProperty = $file.Data.PSObject.Properties['Kinds']
-    if ($kindsProperty) { & $take $kindsProperty.Value $mine.Kinds }
-    $gamesProperty = $file.Data.PSObject.Properties['Games']
-    if ($gamesProperty -and $gamesProperty.Value -is [System.Management.Automation.PSCustomObject]) {
-        foreach ($g in $gamesProperty.Value.PSObject.Properties) { $one = @{}; & $take $g.Value $one; if ($one.Count -gt 0) { $mine.Games[[string]$g.Name] = $one } }
-    }
-    $rgbProperty = $file.Data.PSObject.Properties['Rgb']
-    if ($rgbProperty -and [string]$rgbProperty.Value -in @('Yes', 'No')) { $mine.Rgb = [string]$rgbProperty.Value }
-    $lightsProperty = $file.Data.PSObject.Properties['Lights']
-    if ($lightsProperty -and $lightsProperty.Value -is [System.Management.Automation.PSCustomObject]) {
-        $known = @(Get-TpmLedLightKinds | ForEach-Object { $_.Kind })
-        foreach ($p in $lightsProperty.Value.PSObject.Properties) { if ([string]$p.Name -in $known -and [string]$p.Value -in @('Yes', 'No')) { $mine.Lights[[string]$p.Name] = [string]$p.Value } }
-    }
-    return $mine
-}
-
-function Save-TpmLedMyColors {
-    param([Parameter(Mandatory)]$Mine, [string]$StateRoot = '')
-    Save-TpmControlStateFile -Path (Get-TpmControlStatePath -StateRoot $StateRoot).Colors -Data ([pscustomobject]@{ Version = 1; Rgb = [string]$Mine.Rgb; Lights = $Mine.Lights; Kinds = $Mine.Kinds; Games = $Mine.Games })
-}
-
-# Sets (or, with an empty Color, removes) the player's color for a kind, or for one game's kind when GameKey is given.
-# Throws a plain message for a color or kind LEDBlinky does not know. Nothing is saved here.
-function Set-TpmLedMyColor {
-    param([Parameter(Mandatory)]$Mine, [Parameter(Mandatory)][string]$Kind, [string]$Color = '', [string]$GameKey = '')
-    $known = @(Get-TpmLedKinds | Where-Object { $_.Kind -ieq $Kind.Trim() } | ForEach-Object { $_.Kind })
-    if ($known.Count -eq 0) { throw ('"{0}" is not a kind of control TeknoParrot Manager can color.' -f $Kind) }
-    $kindName = $known[0]
-    $name = ''
-    if ($Color.Trim()) {
-        $name = Resolve-TpmLedColorName -Text $Color
-        if (-not $name) { throw ('LEDBlinky does not know the color "{0}". Choose one of: {1}.' -f $Color.Trim(), ((Get-TpmLedColorNames) -join ', ')) }
-    }
-    if ($GameKey) {
-        if (-not $Mine.Games.ContainsKey($GameKey)) { if (-not $name) { return }; $Mine.Games[$GameKey] = @{} }
-        if ($name) { $Mine.Games[$GameKey][$kindName] = $name } else { $Mine.Games[$GameKey].Remove($kindName); if ($Mine.Games[$GameKey].Count -eq 0) { $Mine.Games.Remove($GameKey) } }
-    } elseif ($name) { $Mine.Kinds[$kindName] = $name } else { $Mine.Kinds.Remove($kindName) }
-}
-
-# Whether a light can show colors: what the LED map says ($true or $false), else the player's one saved answer
-# (Yes = different colors, No = one color), else $null (unknown, nothing offered).
-function Get-TpmLedEffectiveRgb {
-    param($Rgb, $MyColors = $null)
-    if ($null -ne $Rgb) { return [bool]$Rgb }
-    if ($null -ne $MyColors -and $MyColors.PSObject.Properties['Rgb']) {
-        if ($MyColors.Rgb -eq 'Yes') { return $true }
-        if ($MyColors.Rgb -eq 'No') { return $false }
-    }
-    return $null
-}
-
-# What the usable cabinet says about colors. Kinds: the kinds of control it has, each with its Rgb ($true, $false or $null).
-# Offered: some kind can take a color. Matters: some control is not known to be single-color. AnyUnknown: the LED map did not
-# say for some control, so the player's answer is needed.
-function Get-TpmLedColorState {
-    param([Parameter(Mandatory)]$Cabinet, $MyColors = $null)
-    $kinds = New-Object System.Collections.Generic.List[object]
-    foreach ($k in (Get-TpmLedKinds)) {
-        if (-not $Cabinet.Controls.ContainsKey($k.Name)) {
-            # A trackball the LED map lights is not always one of the cabinet's controls; its light still decides.
-            $trackKey = if ($k.Kind -eq 'Trackball' -and $Cabinet.PSObject.Properties['LightIsRgb']) { @($Cabinet.LightIsRgb.Keys | Where-Object { [string]$_ -match '(?i)TRACKBALL' } | Select-Object -First 1)[0] } else { $null }
-            if ($null -ne $trackKey) { [void]$kinds.Add([pscustomobject]@{ Kind = $k.Kind; Name = $k.Name; Rgb = (Get-TpmLedEffectiveRgb -Rgb $Cabinet.LightIsRgb[$trackKey] -MyColors $MyColors) }) }
-            continue
-        }
-        $raw = $Cabinet.Controls[$k.Name].PSObject.Properties['Rgb']
-        [void]$kinds.Add([pscustomobject]@{ Kind = $k.Kind; Name = $k.Name; Rgb = (Get-TpmLedEffectiveRgb -Rgb $(if ($raw) { $raw.Value } else { $null }) -MyColors $MyColors) })
-    }
-    $all = @($Cabinet.Controls.Values | ForEach-Object { $raw = $_.PSObject.Properties['Rgb']; [pscustomobject]@{ Raw = $(if ($raw) { $raw.Value } else { $null }); Rgb = (Get-TpmLedEffectiveRgb -Rgb $(if ($raw) { $raw.Value } else { $null }) -MyColors $MyColors) } })
-    return [pscustomobject]@{
-        Kinds = $kinds.ToArray()
-        Offered = (@($kinds | Where-Object { $_.Rgb -eq $true }).Count -gt 0)
-        Matters = (@($all | Where-Object { $_.Rgb -ne $false }).Count -gt 0)
-        AnyUnknown = (@($all | Where-Object { $null -eq $_.Raw }).Count -gt 0)
-    }
-}
-
-# The LED map check for a LEDBlinky controls file, shared by the plan and the step's first look.
-function Get-TpmLedPairingFor {
-    param([Parameter(Mandatory)]$Cabinet, [Parameter(Mandatory)][string]$ControlsPath, $Evidence = $null)
-    $folder = Split-Path -Parent $ControlsPath
-    $keyMap = if (Test-Path -LiteralPath (Join-Path $folder 'LEDBlinkyInputMap.xml') -PathType Leaf) { Get-TpmLedBlinkyKeyMap -Root @($folder) } else { $null }
-    return (Get-TpmLedControlPairing -Cabinet $Cabinet -KeyMap $keyMap -Evidence $Evidence)
-}
-
-# Get-TpmLedColorState for a controls file on disk, or $null when the file cannot be read (callers then keep today's behavior).
-function Get-TpmLedColorStateFor {
-    param([Parameter(Mandatory)][string]$ControlsPath, $Evidence = $null, $MyColors = $null)
-    try {
-        $cabinet = Get-TpmLedCabinet -ControlsText (Read-TpmLedControlsText -Path $ControlsPath)
-        return (Get-TpmLedColorState -Cabinet (Get-TpmLedPairingFor -Cabinet $cabinet -ControlsPath $ControlsPath -Evidence $Evidence).Usable -MyColors $MyColors)
-    } catch { return $null }
-}
-
-# The color written for one entry: the player's own choice for this game's control, then the player's choice for this kind of
-# control, then a picture color, then the label/number scheme, then the user's own color.
-# $null when the light is a single-color light (it cannot show a color) or no color is known.
-function Get-TpmLedEntryColor {
-    param([Parameter(Mandatory)]$Entry, [switch]$KeepOwnColors, $MyColors = $null, [string]$Key = '')
-    $rgbProperty = $Entry.Cab.PSObject.Properties['Rgb']
-    $rgb = Get-TpmLedEffectiveRgb -Rgb $(if ($rgbProperty) { $rgbProperty.Value } else { $null }) -MyColors $MyColors
-    if ($rgb -eq $false) { return $null }
-    $label = if ($Entry.PSObject.Properties['Label']) { [string]$Entry.Label } else { '' }
-    if (-not $KeepOwnColors -and $null -ne $MyColors -and $rgb -eq $true) {
-        $kind = Get-TpmLedColorKind -Name ([string]$Entry.Cab.Name) -Label $label
-        if ($kind) {
-            if ($Key -and $MyColors.Games.ContainsKey($Key) -and $MyColors.Games[$Key].ContainsKey($kind)) { return $MyColors.Games[$Key][$kind] }
-            if ($MyColors.Kinds.ContainsKey($kind)) { return $MyColors.Kinds[$kind] }
-        }
-    }
-    $schemeColor = if ($KeepOwnColors) { $null } else { Get-TpmLedSchemeColor -Name ([string]$Entry.Cab.Name) -Label $label }
-    $artColor = if (-not $KeepOwnColors -and $Entry.PSObject.Properties['Color']) { [string]$Entry.Color } else { '' }
-    if ($artColor) { return $artColor }
-    if ($schemeColor) { return $schemeColor }
-    return $Entry.Cab.Color
-}
-
-# Plain words for the preview, such as "Start: green, Spin: red". Buttons with no color are left out.
-function Get-TpmLedColorWords {
-    param([Parameter(Mandatory)][object[]]$Written, [switch]$KeepOwnColors, $MyColors = $null, [string]$Key = '')
-    $words = New-Object System.Collections.Generic.List[string]
-    foreach ($entry in $Written) {
-        $color = Get-TpmLedEntryColor -Entry $entry -KeepOwnColors:$KeepOwnColors -MyColors $MyColors -Key $Key
-        if (-not $color) { continue }
-        $label = if ($entry.PSObject.Properties['Label']) { [string]$entry.Label } else { '' }
-        $name = if ((Get-TpmLedLightKind -Name ([string]$entry.Cab.Name)) -eq 'Joystick') { 'Joystick' } elseif ($label -and $label -notmatch '^P\d') { $label } else { (([string]$entry.Cab.Name -replace '^(P\d_|CONTROL_)', '' -replace '_', ' ') -replace '(?<=[A-Za-z])(?=\d)', ' ').ToLowerInvariant() }
-        $name = $name.Substring(0, 1).ToUpperInvariant() + $name.Substring(1)
-        $item = '{0}: {1}' -f $name, ([string]$color).ToLowerInvariant()
-        if (-not $words.Contains($item)) { [void]$words.Add($item) }
-    }
-    return ($words -join ', ')
-}
-
-# The main color of one picture, as the closest LEDBlinky color name. Grays, near-black and near-white pictures give White.
-function Get-TpmLedColorNameFromImage {
-    param([Parameter(Mandatory)][string]$Path)
-    Add-Type -AssemblyName System.Drawing
-    $stream = $null; $image = $null; $small = $null
-    try {
-        $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
-        $image = [System.Drawing.Image]::FromStream($stream)
-        $small = New-Object System.Drawing.Bitmap $image, 24, 24
-        $weights = @{}
-        $total = 0.0
-        foreach ($x in 0..23) {
-            foreach ($y in 0..23) {
-                $pixel = $small.GetPixel($x, $y)
-                $sat = [double]$pixel.GetSaturation(); $light = [double]$pixel.GetBrightness()
-                if ($sat -lt 0.35 -or $light -lt 0.2 -or $light -gt 0.9) { continue }
-                $hue = [double]$pixel.GetHue()
-                $name = if ($hue -lt 15 -or $hue -ge 345) { 'Red' } elseif ($hue -lt 40) { 'Orange' } elseif ($hue -lt 70) { 'Yellow' } elseif ($hue -lt 100) { 'Lime' } elseif ($hue -lt 170) { 'Green' } elseif ($hue -lt 200) { 'Cyan' } elseif ($hue -lt 260) { 'Blue' } elseif ($hue -lt 300) { 'Purple' } else { 'Magenta' }
-                $weights[$name] = [double]$weights[$name] + $sat
-                $total += $sat
-            }
-        }
-        if ($total -lt 20) { return 'White' }
-        return (@($weights.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 1)[0].Key)
-    } finally {
-        if ($small) { $small.Dispose() }
-        if ($image) { $image.Dispose() }
-        if ($stream) { $stream.Dispose() }
-    }
-}
-
-# The main color of a game's picture in the user's LaunchBox pictures (marquee first). Pictures are only read, never changed
-# or downloaded. Returns nothing when no picture matches the game's name closely enough.
-function Get-TpmLedArtworkColor {
-    param([string[]]$ImageFolders = @(), [Parameter(Mandatory)][string]$Title)
-    $wanted = ConvertTo-TpmLbMediaKey -Text $Title
-    if (-not $wanted) { return $null }
-    foreach ($type in @('Arcade - Marquee', 'Box - Front', 'Screenshot - Game Title', 'Fanart - Background')) {
-        foreach ($folder in $ImageFolders) {
-            $dir = Join-Path $folder $type
-            if (-not (Test-Path -LiteralPath $dir -PathType Container)) { continue }
-            $best = $null; $bestScore = 0.0
-            foreach ($file in @(Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '^\.(png|jpe?g)$' })) {
-                $score = Get-TpmLbMediaSimilarity -Left $wanted -Right (ConvertTo-TpmLbMediaKey -Text $file.BaseName)
-                if ($score -gt $bestScore) { $bestScore = $score; $best = $file }
-            }
-            if ($best -and $bestScore -ge 0.9) {
-                try { return (Get-TpmLedColorNameFromImage -Path $best.FullName) } catch { Write-Log "LEDBlinky: could not read the picture $($best.Name) -- $_" }
-            }
-        }
-    }
-    return $null
-}
-
-# One game's entry, built only from cabinet controls (name and input codes are the user's own; color follows the usual
-# arcade scheme above). The game's own label is used as the spoken word for a button when it has one.
-function New-TpmLedGroupText {
-    param([Parameter(Mandatory)][string]$Key, [Parameter(Mandatory)][string]$Title, [Parameter(Mandatory)][object[]]$Written, [Parameter(Mandatory)][string]$Newline, [switch]$KeepOwnColors, $MyColors = $null)
-    $line = {
-        param($entry)
-        $voice = if ($entry.Voice) { $entry.Voice } else { $entry.Cab.Voice }
-        $text = '        <control name="{0}" voice="{1}"' -f (ConvertTo-TpmLedXmlText $entry.Cab.Name), (ConvertTo-TpmLedXmlText $voice)
-        if ($entry.Cab.IsPrimary) { $text += ' primaryControl="1"' }
-        # With KeepOwnColors the user's own colors are written as they are (no label or number scheme, no picture color).
-        $useColor = Get-TpmLedEntryColor -Entry $entry -KeepOwnColors:$KeepOwnColors -MyColors $MyColors -Key $Key
-        if ($null -ne $useColor) { $text += (' color="{0}"' -f (ConvertTo-TpmLedXmlText $useColor)) }
-        if ($null -ne $entry.Cab.InputCodes) { $text += (' inputCodes="{0}"' -f (ConvertTo-TpmLedXmlText $entry.Cab.InputCodes)) }
-        return ($text + ' />')
-    }
-    $primaries = @($Written | Where-Object { $_.Cab.IsPrimary })
-    $normal = @($Written | Where-Object { -not $_.Cab.IsPrimary } | Sort-Object { $_.Cab.Player })
-    $maxPlayer = [Math]::Max(1, [int](@($normal | ForEach-Object { $_.Cab.Player } | Measure-Object -Maximum).Maximum))
-    $lines = New-Object System.Collections.Generic.List[string]
-    [void]$lines.Add(('    <controlGroup groupName="{0}" voice="{1}" numPlayers="{2}" alternating="0" jukebox="0">' -f (ConvertTo-TpmLedXmlText $Key), (ConvertTo-TpmLedXmlText $Title), $maxPlayer))
-    if ($primaries.Count -gt 0) {
-        [void]$lines.Add('      <player number="0">')
-        foreach ($entry in $primaries) { [void]$lines.Add((& $line $entry)) }
-        [void]$lines.Add('      </player>')
-    }
-    foreach ($player in @($normal | ForEach-Object { $_.Cab.Player } | Sort-Object -Unique)) {
-        [void]$lines.Add(('      <player number="{0}">' -f $player))
-        foreach ($entry in @($normal | Where-Object { $_.Cab.Player -eq $player })) { [void]$lines.Add((& $line $entry)) }
-        [void]$lines.Add('      </player>')
-    }
-    [void]$lines.Add('    </controlGroup>')
-    return ($lines -join $Newline)
-}
-
-# Reads LEDBlinky's control file as text. Refuses a file that would not survive a text round trip byte for byte.
-function Read-TpmLedControlsText {
-    param([Parameter(Mandatory)][string]$Path)
-    $bytes = [System.IO.File]::ReadAllBytes($Path)
-    if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { throw 'The LEDBlinky control file starts with a byte-order mark, so it was left alone.' }
-    $strict = New-Object System.Text.UTF8Encoding($false, $true)
-    try { return $strict.GetString($bytes) } catch { throw 'The LEDBlinky control file is not plain UTF-8 text, so it was left alone.' }
-}
-
-# Where the TeknoParrot emulator group ends inside the control file text. $null when LEDBlinky has no such group.
-function Get-TpmLedEmulatorSpan {
-    param([Parameter(Mandatory)][string]$Text, [string]$Name = 'TeknoParrot')
-    $m = [regex]::Match($Text, ('(?s)<emulator\s+emuname="{0}"[^>/]*>(?<body>.*?)</emulator>' -f [regex]::Escape($Name)))
-    if (-not $m.Success) { return $null }
-    return [pscustomobject]@{ InsertAt = $m.Groups['body'].Index + $m.Groups['body'].Length; Body = $m.Groups['body'].Value }
-}
-
-# Read-only plan: which games would get a new entry, and the exact text that would be added. The entries are built only
-# from controls that the profile uses and the user's own LEDBlinky setup has (and can pair with an LED).
-# Evidence: the controller evidence object (Get-TpmControllerEvidence), or $null when no device check is wanted.
-function Get-TpmLedExportPlan {
-    param([Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string]$ControlsPath, $Evidence = $null, [string[]]$ImageFolders = @(), [switch]$KeepOwnColors, $MyColors = $null)
-    $text = Read-TpmLedControlsText -Path $ControlsPath
-    $newline = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
-    $plan = [pscustomobject]@{
-        HasEmulator = $false; HasCabinet = $false; Cabinet = $null; Pairing = $null; Newline = $newline; InsertAt = 0; KeepOwnColors = [bool]$KeepOwnColors; ColorsMatter = $true; UnknownKinds = (New-Object System.Collections.Generic.List[string])
-        SourceHash = (Get-TpmAutoSyncSha256 -Path $ControlsPath)
-        Groups = (New-Object System.Collections.Generic.List[object]); SkippedExisting = (New-Object System.Collections.Generic.List[string])
-        SkippedNoControls = (New-Object System.Collections.Generic.List[string]); Unreadable = (New-Object System.Collections.Generic.List[string]); BlockText = ''
-    }
-    $span = Get-TpmLedEmulatorSpan -Text $text
-    if ($null -eq $span) { return $plan }
-    $plan.HasEmulator = $true
-    $plan.InsertAt = $span.InsertAt
-    $plan.Cabinet = Get-TpmLedCabinet -ControlsText $text
-    $plan.Pairing = Get-TpmLedPairingFor -Cabinet $plan.Cabinet -ControlsPath $ControlsPath -Evidence $Evidence
-    if ($plan.Pairing.Usable.Names.Count -eq 0) { return $plan }
-    $plan.ColorsMatter = (Get-TpmLedColorState -Cabinet $plan.Pairing.Usable -MyColors $MyColors).Matters
-    $plan.HasCabinet = $true
-    $existing = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
-    foreach ($m in [regex]::Matches($span.Body, '<controlGroup\s+groupName="([^"]*)"')) { [void]$existing.Add([System.Net.WebUtility]::HtmlDecode($m.Groups[1].Value)) }
-    $lights = if ($null -ne $MyColors -and $MyColors.PSObject.Properties['Lights']) { $MyColors.Lights } else { @{} }
-    $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'LEDBlinky preview' -EnumerationErrorAction SilentlyContinue | Sort-Object Name)
-    $blocks = New-Object System.Collections.Generic.List[string]
-    foreach ($file in $files) {
-        try {
-            $doc = Read-Xml $file.FullName
-            if ($null -eq $doc.GameProfile) { continue }
-            if ($existing.Contains($file.BaseName) -or $file.BaseName -ieq 'DEFAULT') { [void]$plan.SkippedExisting.Add($file.BaseName); continue }
-            $match = Get-TpmLedGameMatch -ProfileControls (Get-TpmLedProfileControls -Doc $doc) -Cabinet $plan.Pairing.Usable -Lights $lights
-            foreach ($u in @($match.Unknown)) { if (-not $plan.UnknownKinds.Contains([string]$u)) { [void]$plan.UnknownKinds.Add([string]$u) } }
-            if ($match.Written.Count -eq 0) { [void]$plan.SkippedNoControls.Add($file.BaseName); continue }
-            $title = Get-TpmProfileFriendlyTitle -Doc $doc -BaseName $file.BaseName
-            # A trackball light takes the main color of the game's own picture, when the user's LaunchBox has one.
-            if ($ImageFolders.Count -gt 0 -and -not $KeepOwnColors) {
-                $trackball = @($match.Written | Where-Object { $_.Cab.Name -eq 'CONTROL_TRACKBALL' })
-                if ($trackball.Count -gt 0) {
-                    $artColor = Get-TpmLedArtworkColor -ImageFolders $ImageFolders -Title $title
-                    if ($artColor) { foreach ($t in $trackball) { Add-Member -InputObject $t -NotePropertyName Color -NotePropertyValue $artColor -Force } }
-                }
-            }
-            [void]$blocks.Add((New-TpmLedGroupText -Key $file.BaseName -Title $title -Written $match.Written -Newline $newline -KeepOwnColors:$KeepOwnColors -MyColors $MyColors))
-            $primary = @($match.Written | Where-Object { $_.Cab.IsPrimary } | ForEach-Object { $_.Cab.Name } | Select-Object -First 1)
-            [void]$plan.Groups.Add([pscustomobject]@{ Key = $file.BaseName; Title = $title; Buttons = @($match.Written | Where-Object { -not $_.Cab.IsPrimary }).Count; Primary = ($primary -join ''); Colors = (Get-TpmLedColorWords -Written @($match.Written) -KeepOwnColors:$KeepOwnColors -MyColors $MyColors -Key $file.BaseName); NotOnCabinet = $match.NotOnCabinet; NeedsChoice = $match.NeedsChoice })
-        } catch {
-            [void]$plan.Unreadable.Add($file.BaseName)
-            Write-Log "LEDBlinky plan: skipped $($file.Name) -- $_"
-        }
-    }
-    if ($blocks.Count -gt 0) { $plan.BlockText = $newline + ($blocks -join $newline) }
-    return $plan
-}
-
-# Adds the planned entries. Read first, exact plan checked against the file, verified copy, validated atomic write, undo receipt.
-function Invoke-TpmLedBlinkyAdd {
-    param([Parameter(Mandatory)]$Install, [Parameter(Mandatory)]$Plan, [Parameter(Mandatory)]$Layout)
-    $fail = { param($reason) [pscustomobject]@{ Outcome = 'FAILED'; Added = 0; Summary = $reason; BackupPath = ''; ReceiptPath = '' } }
-    try {
-        if (-not $Plan.HasEmulator -or $Plan.Groups.Count -eq 0) { return (& $fail 'There is nothing to add.') }
-        if (Test-TpmLedBlinkyRunning) { return (& $fail 'LEDBlinky is open. Close LEDBlinky and its editor, then try again. Nothing was changed.') }
-        $path = $Install.ControlsPath
-        if ((Get-TpmAutoSyncSha256 -Path $path) -ne $Plan.SourceHash) { return (& $fail 'The LEDBlinky file changed after the preview. Run the preview again. Nothing was changed.') }
-        $original = Read-TpmLedControlsText -Path $path
-        $backupDir = Join-Path $Layout.Backups ('LEDBlinky-{0}' -f (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
-        [void][System.IO.Directory]::CreateDirectory($backupDir)
-        if (-not (Test-TpmNoReparsePath -Path $backupDir)) { return (& $fail 'The backup folder is not safe to use. Nothing was changed.') }
-        $backupPath = Join-Path $backupDir 'LEDBlinkyControls.xml'
-        [System.IO.File]::Copy($path, $backupPath, $false)
-        if ((Get-TpmAutoSyncSha256 -Path $backupPath) -ne $Plan.SourceHash) { return (& $fail 'The saved copy could not be verified. Nothing was changed.') }
-        $newText = $original.Insert($Plan.InsertAt, $Plan.BlockText)
-        $insertAt = $Plan.InsertAt; $blockText = $Plan.BlockText
-        $validate = {
-            param($written)
-            $check = New-Object System.Xml.XmlDocument
-            $check.XmlResolver = $null
-            $check.LoadXml($written)
-            return ($written.Length -eq ($original.Length + $blockText.Length) -and $written.Remove($insertAt, $blockText.Length) -ceq $original)
-        }.GetNewClosure()
-        Write-TpmAtomicTextFile -Path $path -Text $newText -Validate $validate -Operation 'LEDBlinky control file write'
-        $afterHash = Get-TpmAutoSyncSha256 -Path $path
-        $receiptPath = Join-Path $Layout.State ('LEDBlinky-Undo-{0}.json' -f (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
-        $receipt = [ordered]@{ Path = $path; BackupPath = $backupPath; BeforeSha256 = $Plan.SourceHash; AfterSha256 = $afterHash; Keys = @($Plan.Groups | ForEach-Object { $_.Key }); Inserted = $blockText }
-        try { Write-TpmAtomicTextFile -Path $receiptPath -Text ($receipt | ConvertTo-Json -Depth 4) -Operation 'LEDBlinky undo record' }
-        catch {
-            $receiptError = $_.Exception.Message
-            Write-Log "LEDBlinky undo record failed -- $_"
-            $putBack = { param($written) $check = New-Object System.Xml.XmlDocument; $check.XmlResolver = $null; $check.LoadXml($written); return ($written -ceq $original) }.GetNewClosure()
-            try {
-                Write-TpmAtomicTextFile -Path $path -Text $original -Validate $putBack -Operation 'LEDBlinky rollback'
-                return (& $fail ('The add could not be recorded for undo, so it was taken back and LEDBlinky was left as it was. ' + $receiptError))
-            } catch {
-                return [pscustomobject]@{ Outcome = 'FAILED'; Added = 0; Summary = ('LEDBlinky was changed but the undo record could not be saved, and the file could not be put back. Your saved copy is in the backup folder shown below. ' + $receiptError); BackupPath = $backupPath; ReceiptPath = '' }
-            }
-        }
-        Write-Log ('LEDBlinky add: added={0}; backup={1}; receipt={2}' -f $Plan.Groups.Count, $backupPath, $receiptPath)
-        return [pscustomobject]@{ Outcome = 'SAVED'; Added = $Plan.Groups.Count; Summary = ('Added lighting info for {0} to LEDBlinky.' -f (Format-TpmGameCount -Count $Plan.Groups.Count)); BackupPath = $backupPath; ReceiptPath = $receiptPath }
-    } catch {
-        Write-Log "LEDBlinky add failed -- $_"
-        return (& $fail ('The add stopped and LEDBlinky was left as it was. ' + $_.Exception.Message))
-    }
-}
-
-# Undo: removes exactly the text the last add inserted (and nothing else), after saving the current file.
-function Invoke-TpmLedBlinkyUndo {
-    param([Parameter(Mandatory)]$Install, [Parameter(Mandatory)]$Layout)
-    $result = { param($outcome, $summary) [pscustomobject]@{ Outcome = $outcome; Summary = $summary } }
-    try {
-        $path = $Install.ControlsPath
-        $fullPath = [System.IO.Path]::GetFullPath($path)
-        $receipt = $null; $receiptFile = $null
-        foreach ($candidate in @(Get-ChildItem -LiteralPath $Layout.State -Filter 'LEDBlinky-Undo-*.json' -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '*.undone.json' } | Sort-Object Name -Descending)) {
-            $candidateReceipt = [System.IO.File]::ReadAllText($candidate.FullName) | ConvertFrom-Json
-            if ([string]::Equals([System.IO.Path]::GetFullPath([string]$candidateReceipt.Path), $fullPath, [System.StringComparison]::OrdinalIgnoreCase)) { $receipt = $candidateReceipt; $receiptFile = @($candidate); break }
-        }
-        if ($null -eq $receipt) { return (& $result 'NONE' 'There is nothing to undo.') }
-        if (Test-TpmLedBlinkyRunning) { return (& $result 'FAILED' 'LEDBlinky is open. Close LEDBlinky and its editor, then try again. Nothing was changed.') }
-        $current = Read-TpmLedControlsText -Path $path
-        $inserted = [string]$receipt.Inserted
-        $at = $current.IndexOf($inserted, [System.StringComparison]::Ordinal)
-        if ($at -lt 0 -or $current.IndexOf($inserted, $at + 1, [System.StringComparison]::Ordinal) -ge 0) { return (& $result 'FAILED' 'The entries this tool added are no longer there as one block, so nothing was removed.') }
-        $restored = $current.Remove($at, $inserted.Length)
-        $beforeUndo = Join-Path (Split-Path -Parent ([string]$receipt.BackupPath)) 'LEDBlinkyControls.before-undo.xml'
-        [System.IO.File]::Copy($path, $beforeUndo, $true)
-        $validate = { param($written) $check = New-Object System.Xml.XmlDocument; $check.XmlResolver = $null; $check.LoadXml($written); return ($written -ceq $restored) }.GetNewClosure()
-        Write-TpmAtomicTextFile -Path $path -Text $restored -Validate $validate -Operation 'LEDBlinky undo'
-        Move-Item -LiteralPath $receiptFile[0].FullName -Destination ($receiptFile[0].FullName -replace '\.json$', '.undone.json')
-        Write-Log ('LEDBlinky undo: removed {0} entries' -f @($receipt.Keys).Count)
-        return (& $result 'SAVED' ('Removed the {0} LEDBlinky entries this tool added. Everything else was kept.' -f @($receipt.Keys).Count))
-    } catch {
-        Write-Log "LEDBlinky undo failed -- $_"
-        return (& $result 'FAILED' ('The undo stopped and LEDBlinky was left as it was. ' + $_.Exception.Message))
-    }
-}
-
-# Saves the exact new entries as a separate preview file (never overwrites, never touches LEDBlinky).
-# Returns the file path, or '' when it could not be saved.
-function New-TpmLedPreviewFile {
-    param([Parameter(Mandatory)]$Plan, [Parameter(Mandatory)][string]$ReportsFolder)
-    $reportPath = Join-Path $ReportsFolder ('TeknoParrot-LEDBlinky-Preview-{0}.xml' -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
-    try {
-        $body = '<?xml version="1.0"?>' + $Plan.Newline + '<dat>' + $Plan.Newline + '  <emulator emuname="TeknoParrot" emuDesc="">' + $Plan.BlockText + $Plan.Newline + '  </emulator>' + $Plan.Newline + '</dat>' + $Plan.Newline
-        Write-TpmAtomicTextFile -Path $reportPath -Text $body -Operation 'LEDBlinky preview file'
-        return $reportPath
-    } catch { Write-Log "LEDBlinky preview file not saved -- $_"; return '' }
-}
-# --- Screens: everything below prints or asks; the core above never does. ---
-
-function Get-TpmLedNeedsChoiceCount {
-    param([Parameter(Mandatory)]$Plan)
-    $total = 0
-    if ($null -ne $Plan.Pairing) { $total += @($Plan.Pairing.Held).Count + @($Plan.Pairing.LedsWithoutControl).Count + @($Plan.Pairing.Families | Where-Object { $_.Status -eq 'DetectedNoControl' }).Count }
-    foreach ($group in $Plan.Groups) { $total += ([object[]]@($group.NeedsChoice)).Length }
-    return $total
-}
-
-function Get-TpmLedPlanDetailBlocks {
-    param([Parameter(Mandatory)]$Plan)
-    $blocks = New-Object System.Collections.Generic.List[object]
-    if ($Plan.Pairing) {
-        $pairing = $Plan.Pairing
-        $paired = @($pairing.Pairs | Where-Object { $_.Status -in @('Paired', 'Primary') }).Count
-        $cabinetLines = @(
-            ('Controls found in your LEDBlinky setup: {0} (from {1}).' -f @($Plan.Cabinet.Names).Count, $Plan.Cabinet.Source),
-            $(if ($pairing.KeyMapFound) { ('LED map: found. Controls paired to an LED: {0}.' -f $paired) } else { 'LED map: not found, so controls were not checked against your LEDs.' }),
-            $(if ($pairing.DevicesChecked) { 'Controller check: done (it tells the kinds of devices, not button counts).' } else { 'Controller check: not available, so controls were not checked against your devices.' }),
-            $(if (@($pairing.Pairs | Where-Object { $_.Status -eq 'NoLight' }).Count -gt 0) { 'No light found for: ' + ((@($pairing.Pairs | Where-Object { $_.Status -eq 'NoLight' } | Select-Object -First 12 | ForEach-Object { $_.Name }) -join ', ')) + $(if (@($pairing.Pairs | Where-Object { $_.Status -eq 'NoLight' }).Count -gt 12) { ', ...' } else { '' }) + '. They are not written.' })
-        )
-        [void]$blocks.Add(@{ Heading = 'Your cabinet'; Lines = $cabinetLines })
-        $choiceLines = New-Object System.Collections.Generic.List[string]
-        foreach ($held in @($pairing.Held)) {
-            $why = switch ($held.Reason) {
-                'Several' { 'more than one LED fits (' + (@($held.Candidates) -join ', ') + ')' }
-                default { 'no matching controller was found' }
-            }
-            [void]$choiceLines.Add(('{0}: {1}. Not written.' -f $held.Name, $why))
-        }
-        foreach ($label in @($pairing.LedsWithoutControl)) { [void]$choiceLines.Add(('LED {0}: no control in your LEDBlinky setup uses it.' -f $label)) }
-        foreach ($family in @($pairing.Families | Where-Object { $_.Status -eq 'DetectedNoControl' })) { [void]$choiceLines.Add(('{0}: a controller was found, but LEDBlinky has no matching control.' -f $family.Family)) }
-        if ($choiceLines.Count -gt 0) { [void]$blocks.Add(@{ Heading = 'Needs your choice (cabinet)'; Lines = $choiceLines.ToArray() }) }
-    }
-    [void]$blocks.Add(@{ Heading = 'What gets added'; Lines = @(
-        'Where: the TeknoParrot group in LEDBlinkyControls.xml.',
-        'Each game gets one entry named after its profile file. It lists only controls the game uses that your LEDBlinky setup has.',
-        $(if ($Plan.PSObject.Properties['KeepOwnColors'] -and $Plan.KeepOwnColors) { 'Names, colors and input codes are copied from your own setup. Nothing is lit by this tool.' } elseif ($Plan.PSObject.Properties['ColorsMatter'] -and -not $Plan.ColorsMatter) { 'Names and input codes are copied from your own setup. Nothing is lit by this tool.' } else { 'Names and input codes are copied from your own setup. Colors follow the usual arcade colors (or your game pictures), or the colors you chose. Press M to change a color, or O to use your own setup colors. Nothing is lit by this tool.' })) })
-    $games = @($Plan.Groups | Select-Object -First 40 | ForEach-Object { ('{0} ({1}): {2} lit controls{3}' -f $_.Title, $_.Key, $_.Buttons, $(if ($_.Primary) { ', ' + $_.Primary } else { '' })); if ($_.Colors) { '    Colors: ' + $(if ($_.Colors.Length -gt 62) { $_.Colors.Substring(0, 59) + '...' } else { $_.Colors }) } })
-    if ($Plan.Groups.Count -gt 40) { $games += ('... and {0} more' -f ($Plan.Groups.Count - 40)) }
-    if ($games.Count -gt 0) { [void]$blocks.Add(@{ Heading = 'Games'; Lines = $games }) }
-    $gameChoiceAll = @($Plan.Groups | ForEach-Object { $g = $_; @($g.NeedsChoice) | ForEach-Object { if (@($_.Candidates).Count -gt 0) { '{0}: {1} (could be {2})' -f $g.Title, $_.Label, (@($_.Candidates) -join ', ') } else { '{0}: {1} (no known match)' -f $g.Title, $_.Label } } })
-    $gameChoice = @($gameChoiceAll | Select-Object -First 40)
-    if ($gameChoiceAll.Count -gt 40) { $gameChoice += ('... and {0} more' -f ($gameChoiceAll.Count - 40)) }
-    if ($gameChoice.Count -gt 0) { [void]$blocks.Add(@{ Heading = 'Needs your choice (games)'; Lines = $gameChoice }) }
-    $notOn = @($Plan.Groups | ForEach-Object { @($_.NotOnCabinet) } | Group-Object | Sort-Object Count -Descending | Select-Object -First 30 | ForEach-Object { '{0} ({1})' -f $_.Name, (Format-TpmGameCount -Count $_.Count) })
-    if ($notOn.Count -gt 0) { [void]$blocks.Add(@{ Heading = 'No light found (not written)'; Lines = $notOn }) }
-    $skipLines = @()
-    if ($Plan.SkippedExisting.Count -gt 0) { $skipLines += ('Already in LEDBlinky, left alone: ' + ($Plan.SkippedExisting -join ', ')) }
-    if ($Plan.SkippedNoControls.Count -gt 0) { $skipLines += ('No control on your cabinet matched: ' + ($Plan.SkippedNoControls -join ', ')) }
-    if ($Plan.Unreadable.Count -gt 0) { $skipLines += ('Profile could not be read: ' + ($Plan.Unreadable -join ', ')) }
-    if ($skipLines.Count -gt 0) { [void]$blocks.Add(@{ Heading = 'Left out'; Lines = $skipLines }) }
-    [void]$blocks.Add(@{ Heading = 'What is not proven'; Lines = @(
-        'The controls are the ones each profile lists, not a checked list of what the game needs.',
-        'The game key matches what LaunchBox passes for TeknoParrot games; it has not been tried with a live LEDBlinky.') })
-    return ,@($blocks.ToArray())
-}
-
-# Preview: no write to LEDBlinky. Saves the exact new entries as a separate file (never overwrites) and shows the result.
-function Write-TpmLedPreview {
-    param([Parameter(Mandatory)]$Plan, [Parameter(Mandatory)]$Layout, [switch]$Unattended, [switch]$AfterAdd)
-    Write-Log ('LEDBlinky preview: games={0}; existing={1}; noControls={2}; unreadable={3}' -f $Plan.Groups.Count, $Plan.SkippedExisting.Count, $Plan.SkippedNoControls.Count, $Plan.Unreadable.Count)
-    $done = New-Object System.Collections.Generic.List[string]
-    $needs = New-Object System.Collections.Generic.List[string]
-    if (-not $Plan.HasEmulator) {
-        [void]$needs.Add('LEDBlinky has no TeknoParrot group yet. Open the LEDBlinky Controls Editor, add TeknoParrot as an emulator, then try again.')
-        Write-TpmOutcome -Title 'LEDBlinky is not ready for TeknoParrot yet. Nothing was changed.' -Status Attention -Needs $needs.ToArray() -Unattended:$Unattended
-        return
-    }
-    if (-not $Plan.HasCabinet) {
-        [void]$needs.Add('None of your LEDBlinky controls could be matched yet. Press D to see why. You may need to set up your controls in the LEDBlinky Controls Editor.')
-        Write-TpmOutcome -Title 'LEDBlinky has no controls to match yet. Nothing was changed.' -Status Attention -Needs $needs.ToArray() -DetailBlocks (Get-TpmLedPlanDetailBlocks -Plan $Plan) -Unattended:$Unattended
-        return
-    }
-    if ($Plan.Groups.Count -gt 0) {
-        $reportPath = New-TpmLedPreviewFile -Plan $Plan -ReportsFolder $Layout.Reports
-        if ($reportPath) { [void]$done.Add(('A copy of the new entries was saved: {0}' -f [System.IO.Path]::GetFileName($reportPath))) }
-        else { [void]$needs.Add('The preview file could not be saved. The preview is still correct.') }
-    }
-    if ($Plan.SkippedExisting.Count -gt 0) { [void]$done.Add(('{0} already in LEDBlinky and left alone.' -f (Format-TpmGameCount -Count $Plan.SkippedExisting.Count))) }
-    $choiceCount = Get-TpmLedNeedsChoiceCount -Plan $Plan
-    if ($choiceCount -gt 0) { [void]$needs.Add($(if ($choiceCount -eq 1) { '1 item needs your choice and was not written. Press D to see it.' } else { ('{0} items need your choice and were not written. Press D to see them.' -f $choiceCount) })) }
-    $title = if ($Plan.Groups.Count -eq 0 -and ($Plan.SkippedNoControls.Count -gt 0 -or $Plan.Unreadable.Count -gt 0) -and $Plan.SkippedExisting.Count -eq 0) { 'Preview: nothing could be added. Some games were left out. Press D to see why. Nothing was changed.' } elseif ($Plan.Groups.Count -eq 0) { 'Preview: LEDBlinky already has everything it can use. Nothing would change.' } else { ('Preview: LEDBlinky would get lighting info for {0}. Nothing was changed.' -f (Format-TpmGameCount -Count $Plan.Groups.Count)) }
-    $next = if ($Plan.Groups.Count -eq 0) { '' } elseif ($AfterAdd) { 'Answer Y below to add them, or N to leave LEDBlinky as it is.' } else { 'Choose A to add them, or press D first to see the games.' }
-    Write-TpmOutcome -Title $title -Status Ok -Done $done.ToArray() -NotChanged 'Your LEDBlinky files were not touched.' -Needs $needs.ToArray() -Next $next -DetailBlocks (Get-TpmLedPlanDetailBlocks -Plan $Plan) -Unattended:$Unattended
-}
-
-function Write-TpmLedResult {
-    param([Parameter(Mandatory)]$Result, [switch]$Unattended)
-    $status = if ($Result.Outcome -eq 'FAILED') { 'Problem' } else { 'Ok' }
-    $done = @()
-    if ($Result.PSObject.Properties['BackupPath'] -and $Result.BackupPath) { $done += ('A saved copy of the LEDBlinky file was made first: {0}' -f (Split-Path -Leaf (Split-Path -Parent $Result.BackupPath))) }
-    $next = if ($Result.Outcome -eq 'SAVED' -and $Result.PSObject.Properties['Added']) { 'To go back, run this step again and choose U.' } else { '' }
-    Write-TpmOutcome -Title $Result.Summary -Status $status -Done $done -Next $next -Unattended:$Unattended
-}
-
-# Local drive roots such as "C:" and "E:" (network drives are left out), using TPM's existing drive check.
-function Get-TpmLedLocalDriveRoots {
-    $info = Get-LocalDriveInfoSafe
-    if ($null -eq $info) { return @() }
-    return @(Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue |
-        Where-Object { $_.Root -and (Test-IsNetworkPath $_.Root -Drives $info) -eq $false -and (Test-Path -LiteralPath $_.Root) } |
-        ForEach-Object { $_.Root.TrimEnd('\') })
-}
-
-# Asks for the LEDBlinky folder (typed, pasted, or B to browse) until it is a real one. Empty answer or closed browser = skip.
-function Read-TpmLedBlinkyFolder {
-    while ($true) {
-        $answer = ([string](Read-PathWithBrowse -Prompt '  LEDBlinky folder (Enter to skip)' -Mode Folder)).Trim().Trim('"')
-        if (-not $answer) { return $null }
-        $problem = Get-TpmLedBlinkyFolderProblem -Path $answer
-        if (-not $problem) { return (Find-TpmLedBlinky -Candidates @($answer)) }
-        if ($problem -eq 'NoFolder') { Write-TpmText -Text 'That folder was not found. Check the path and try again.' -Color Yellow }
-        else { Write-TpmText -Text 'That folder does not have the LEDBlinky control file (LEDBlinkyControls.xml). Pick the folder where LEDBlinky is installed.' -Color Yellow }
-    }
-}
-
-# Finds LEDBlinky quietly in the usual places. If it is not there, asks once in plain words. Returns the install or $null.
-function Invoke-TpmLedBlinkyLocate {
-    param([string]$SavedFolder = '', [string]$LaunchBoxRoot = '')
-    Write-TpmText -Text 'Optional: lighting for your cabinet.' -Color Cyan -BlankBefore
-    $candidates = Get-TpmLedBlinkyCandidateFolders -SavedFolder $SavedFolder -LaunchBoxRoot $LaunchBoxRoot -DriveRoots @(Get-TpmLedLocalDriveRoots) -ProgramFilesFolders @($env:ProgramFiles, ${env:ProgramFiles(x86)})
-    $found = Find-TpmLedBlinky -Candidates $candidates
-    if ($found) { return $found }
-    Write-TpmText -Text 'Do you use LEDBlinky? Show me where it is.' -Color White
-    Write-TpmText -Text '[F] Show the LEDBlinky folder.' -Color White
-    Write-TpmText -Text '[S] Skip this step.' -Color White
-    if ((Read-TpmChoice -Prompt '  Choice, default S' -Choices @('F', 'S') -Default 'S') -eq 'S') { return $null }
-    return (Read-TpmLedBlinkyFolder)
-}
-# The "Change a color" screen. Shows the colors in words, takes one kind of control, then the games it is for and a color
-# (or R to put TPM's color back). The choice is saved in TPM's own state only. Nothing is written to LEDBlinky here.
-function Invoke-TpmLedChangeColor {
-    param([object[]]$Games = @(), [string]$StateRoot = '', $Cabinet = $null, [string[]]$AskKinds = @())
-    $mine = Read-TpmLedMyColors -StateRoot $StateRoot
-    $state = if ($null -ne $Cabinet) { Get-TpmLedColorState -Cabinet $Cabinet -MyColors $mine } else { $null }
-    $kinds = @(Get-TpmLedKinds)
-    $oneColor = @()
-    if ($null -ne $state) {
-        $rgbOf = @{}; foreach ($s in $state.Kinds) { $rgbOf[$s.Kind] = $s.Rgb }
-        $oneColor = @($kinds | Where-Object { $rgbOf.ContainsKey($_.Kind) -and $rgbOf[$_.Kind] -eq $false })
-        $kinds = @($kinds | Where-Object { $rgbOf.ContainsKey($_.Kind) -and $rgbOf[$_.Kind] -eq $true })
-    }
-    Write-TpmText -Text 'Change a color' -Color Cyan -BlankBefore
-    for ($i = 0; $i -lt $kinds.Count; $i++) {
-        $k = $kinds[$i]
-        $own = $mine.Kinds.ContainsKey($k.Kind)
-        $color = if ($own) { $mine.Kinds[$k.Kind] } else { Get-TpmLedSchemeColor -Name $k.Name -Label $k.Kind }
-        Write-TpmText -Text ('  {0,2}. {1}: {2}{3}' -f ($i + 1), $k.Kind, ([string]$color).ToLowerInvariant(), $(if ($own) { ' (your choice)' } else { '' })) -Color White
-    }
-    foreach ($k in $oneColor) { Write-TpmText -Text ('      {0}: one color only' -f $k.Kind) -Color DarkGray }
-    if ($null -ne $state -and $state.AnyUnknown) { Write-TpmText -Text '   L. Say if your lights show different colors or one color' -Color White }
-    $askK = @(@($AskKinds) + @($mine.Lights.Keys) | Where-Object { $_ } | Select-Object -Unique)
-    if ($askK.Count -gt 0) { Write-TpmText -Text '   K. Say which of your controls light up' -Color White }
-    foreach ($g in @($mine.Games.Keys | Sort-Object)) {
-        $title = @($Games | Where-Object { $_.Key -ieq $g } | ForEach-Object { $_.Title } | Select-Object -First 1)
-        $items = @($mine.Games[$g].Keys | Sort-Object | ForEach-Object { '{0}: {1}' -f $_, $mine.Games[$g][$_].ToLowerInvariant() })
-        $line = '  Only for {0}: {1}' -f $(if ($title) { $title[0] } else { $g }), ($items -join ', ')
-        Write-TpmText -Text $(if ($line.Length -gt 79) { $line.Substring(0, 76) + '...' } else { $line }) -Color DarkCyan
-    }
-    $number = 0
-    $pick = Read-HostSafe '  Number of the control to change (Enter to go back)' -Default ''
-    if (-not $pick) { return }
-    if ($pick -ieq 'L' -and $null -ne $state -and $state.AnyUnknown) { [void](Invoke-TpmLedAskLit -StateRoot $StateRoot); return }
-    if ($pick -ieq 'K' -and $askK.Count -gt 0) { [void](Invoke-TpmLedAskKinds -Kinds $askK -StateRoot $StateRoot -Again); return }
-    if (-not [int]::TryParse($pick, [ref]$number) -or $number -lt 1 -or $number -gt $kinds.Count) { Write-TpmText -Text 'That is not on the list. Nothing was changed.' -Color Yellow; return }
-    $kind = $kinds[$number - 1].Kind
-    $gameKey = ''
-    if ($Games.Count -gt 0 -and (Read-TpmChoice -Prompt ('  {0}: [A] all games or [G] one game? Default A' -f $kind) -Choices @('A', 'G') -Default 'A') -eq 'G') {
-        $found = @()
-        while ($found.Count -ne 1) {
-            $part = Read-HostSafe '  Part of the game name (Enter to go back)' -Default ''
-            if (-not $part) { return }
-            $found = @($Games | Where-Object { $_.Title -like ('*{0}*' -f [System.Management.Automation.WildcardPattern]::Escape($part)) })
-            if ($found.Count -eq 0) { Write-TpmText -Text 'No game with that name is waiting to be added.' -Color Yellow }
-            elseif ($found.Count -gt 12) { Write-TpmText -Text 'That fits too many games. Type more of the name.' -Color Yellow; $found = @() }
-            elseif ($found.Count -gt 1) {
-                foreach ($i in 0..($found.Count - 1)) { Write-TpmText -Text ('  {0,2}. {1}' -f ($i + 1), $found[$i].Title) -Color White }
-                $which = 0
-                $n = Read-HostSafe '  Number of the game (Enter to type again)' -Default ''
-                if ([int]::TryParse($n, [ref]$which) -and $which -ge 1 -and $which -le $found.Count) { $found = @($found[$which - 1]) } else { $found = @() }
-            }
-        }
-        $gameKey = [string]$found[0].Key
-        Write-TpmText -Text ('  Game: {0}' -f $found[0].Title) -Color DarkCyan
-    }
-    $names = @(Get-TpmLedColorNames)
-    foreach ($i in 0..($names.Count - 1)) { Write-TpmText -Text ('  {0,2}. {1}' -f ($i + 1), $names[$i]) -Color White }
-    Write-TpmText -Text "   R. Put back TeknoParrot Manager's color" -Color White
-    $answer = Read-HostSafe '  Color number or name (Enter to go back)' -Default ''
-    if (-not $answer) { return }
-    $index = 0
-    $color = if ($answer -ieq 'R') { '' } elseif ([int]::TryParse($answer, [ref]$index) -and $index -ge 1 -and $index -le $names.Count) { $names[$index - 1] } else { $answer }
-    try {
-        Set-TpmLedMyColor -Mine $mine -Kind $kind -Color $color -GameKey $gameKey
-        Save-TpmLedMyColors -Mine $mine -StateRoot $StateRoot
-        Write-TpmText -Text $(if ($color) { 'Saved. The preview below shows the new color. Nothing was added to LEDBlinky.' } else { "TeknoParrot Manager's color is back. Nothing was added to LEDBlinky." }) -Color DarkCyan
-    } catch {
-        Write-Log "LEDBlinky: color choice not saved -- $_"
-        Write-TpmText -Text ('{0} Nothing was changed.' -f $_.Exception.Message) -Color Yellow
-    }
-}
-
-# Asks once if the lights show different colors or one color when the LED map cannot say, and saves the answer in TPM's own state. Returns the saved
-# answer (Yes = different colors, No = one color) or '' when the player chose to answer later or it could not be saved.
-function Invoke-TpmLedAskLit {
-    param([string]$StateRoot = '')
-    $mine = Read-TpmLedMyColors -StateRoot $StateRoot
-    Write-TpmText -Text 'Do your lights show different colors, or just one color?' -Color White -BlankBefore
-    Write-TpmText -Text '[D] Different colors.' -Color White
-    Write-TpmText -Text '[O] One color.' -Color White
-    Write-TpmText -Text '[L] Ask me later.' -Color White
-    $answer = Read-TpmChoice -Prompt '  Choice, default L' -Choices @('D', 'O', 'L') -Default 'L'
-    if ($answer -eq 'L') { return '' }
-    $mine.Rgb = $(if ($answer -eq 'D') { 'Yes' } else { 'No' })
-    try { Save-TpmLedMyColors -Mine $mine -StateRoot $StateRoot }
-    catch { Write-Log "LEDBlinky: the lighting answer was not saved -- $_"; Write-TpmText -Text ('The answer could not be saved. {0}' -f $_.Exception.Message) -Color Yellow; return '' }
-    Write-TpmText -Text $(if ($answer -eq 'D') { 'Saved: different colors.' } else { 'Saved: one color.' }) -Color DarkCyan
-    return $mine.Rgb
-}
-
-# Asks once per kind of control (joystick, trackball, ...) whether it lights up, for the kinds named in Kinds that have no saved
-# answer. Used only when the LED map cannot say. The answers are kept in TPM's own state next to the color answer; -Again asks
-# about every named kind again so the player can change an answer. Returns $true when something was saved.
-function Invoke-TpmLedAskKinds {
-    param([string[]]$Kinds = @(), [string]$StateRoot = '', [switch]$Again)
-    $mine = Read-TpmLedMyColors -StateRoot $StateRoot
-    $changed = $false
-    foreach ($kind in @(Get-TpmLedLightKinds | Where-Object { $Kinds -contains $_.Kind })) {
-        if (-not $Again -and $mine.Lights.ContainsKey($kind.Kind)) { continue }
-        Write-TpmText -Text $kind.Question -Color White -BlankBefore
-        Write-TpmText -Text '[Y] Yes, it has a light.' -Color White
-        Write-TpmText -Text '[N] No, it has no light.' -Color White
-        Write-TpmText -Text '[L] Ask me later.' -Color White
-        $answer = Read-TpmChoice -Prompt '  Your answer (Enter to ask later)' -Choices @('Y', 'N', 'L') -Default 'L'
-        if ($answer -notin @('Y', 'N')) { continue }
-        $mine.Lights[$kind.Kind] = $(if ($answer -eq 'Y') { 'Yes' } else { 'No' })
-        $changed = $true
-    }
-    if (-not $changed) { return $false }
-    try { Save-TpmLedMyColors -Mine $mine -StateRoot $StateRoot }
-    catch { Write-Log "LEDBlinky: the light answers were not saved -- $_"; Write-TpmText -Text ('The answers could not be saved. {0}' -f $_.Exception.Message) -Color Yellow; return $false }
-    Write-TpmText -Text 'Saved. You can change this from the color screen (M).' -Color DarkCyan
-    return $true
-}
-
-# The optional step shown after LaunchBox: short choices, preview first.
-function Invoke-TpmLedBlinkyStep {
-    param([Parameter(Mandatory)]$Install, [Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)]$Layout, $State = $null, [string[]]$ImageFolders = @())
-    $evidence = $null
-    try { $evidence = Get-TpmControllerEvidence } catch { Write-Log "LEDBlinky: the controller check could not run -- $_" }
-    $lit = Get-TpmLedColorStateFor -ControlsPath $Install.ControlsPath -Evidence $evidence -MyColors (Read-TpmLedMyColors)
-    if ($null -ne $lit -and $lit.AnyUnknown -and -not (Read-TpmLedMyColors).Rgb) {
-        if (Invoke-TpmLedAskLit) { $lit = Get-TpmLedColorStateFor -ControlsPath $Install.ControlsPath -Evidence $evidence -MyColors (Read-TpmLedMyColors) }
-    }
-    $menuKeys = @('P', 'A', 'U', 'C', 'B')
-    $showO = ($null -eq $lit) -or $lit.Matters
-    $showM = ($null -eq $lit) -or $lit.Offered -or $lit.AnyUnknown
-    if ($showO) { $menuKeys += 'O' }
-    if ($showM) { $menuKeys += 'M' }
-    Write-TpmText -Text 'LEDBlinky was found on this PC.' -Color White
-    Write-TpmText -Text '[P] Preview first. No changes.' -Color White
-    Write-TpmText -Text '[A] Add lighting info to LEDBlinky (backed up, can be undone).' -Color White
-    Write-TpmText -Text '[U] Undo the last add.' -Color White
-    Write-TpmText -Text '[C] Use a different LEDBlinky folder.' -Color White
-    if ($showO) { Write-TpmText -Text '[O] Switch between the usual arcade colors and your own colors. Now: the usual arcade colors.' -Color White }
-    if ($showM) { Write-TpmText -Text $(if ($null -eq $lit -or $lit.Offered) { '[M] Change a color (kept for next time).' } else { '[M] Say how your lights show color (kept for next time).' }) -Color White }
-    Write-TpmText -Text '[B] Skip this step.' -Color White
-    $plan = $null
-    $keepOwnColors = $false
-    $buildPlan = {
-        $built = Get-TpmLedExportPlan -UserProfilesDir $UserProfilesDir -ControlsPath $Install.ControlsPath -Evidence $evidence -ImageFolders $ImageFolders -KeepOwnColors:$keepOwnColors -MyColors (Read-TpmLedMyColors)
-        if (@($built.UnknownKinds).Count -gt 0 -and (Invoke-TpmLedAskKinds -Kinds @($built.UnknownKinds))) { $built = Get-TpmLedExportPlan -UserProfilesDir $UserProfilesDir -ControlsPath $Install.ControlsPath -Evidence $evidence -ImageFolders $ImageFolders -KeepOwnColors:$keepOwnColors -MyColors (Read-TpmLedMyColors) }
-        return $built
-    }
-    do {
-        $choice = Read-TpmChoice -Prompt '  Choice, default P' -Choices $menuKeys -Default 'P'
-        if ($choice -eq 'O') {
-            $keepOwnColors = -not $keepOwnColors
-            Write-TpmText -Text $(if ($keepOwnColors) { 'Now using your own colors.' } else { 'Now using the usual arcade colors.' }) -Color DarkCyan
-        }
-        if ($choice -eq 'M') {
-            if ($keepOwnColors) { Write-TpmText -Text 'You are using your own colors now, so a color you pick would not be used. Press O first.' -Color Yellow }
-            else {
-                try {
-                    $plan = Get-TpmLedExportPlan -UserProfilesDir $UserProfilesDir -ControlsPath $Install.ControlsPath -Evidence $evidence -ImageFolders $ImageFolders -MyColors (Read-TpmLedMyColors)
-                    Invoke-TpmLedChangeColor -Games @($plan.Groups) -Cabinet $(if ($plan.Pairing) { $plan.Pairing.Usable } else { $null }) -AskKinds @($plan.UnknownKinds)
-                    $plan = Get-TpmLedExportPlan -UserProfilesDir $UserProfilesDir -ControlsPath $Install.ControlsPath -Evidence $evidence -ImageFolders $ImageFolders -MyColors (Read-TpmLedMyColors)
-                    Write-TpmLedPreview -Plan $plan -Layout $Layout
-                } catch { Write-Log "LEDBlinky color screen failed -- $_"; Write-TpmText -Text ('The color screen stopped. Nothing was changed. {0}' -f $_.Exception.Message) -Color Yellow }
-            }
-        }
-        if ($choice -eq 'P') {
-            try { $plan = & $buildPlan; Write-TpmLedPreview -Plan $plan -Layout $Layout }
-            catch { Write-Log "LEDBlinky preview failed -- $_"; Write-TpmText -Text ('LEDBlinky preview stopped. Nothing was changed. {0}' -f $_.Exception.Message) -Color Yellow }
-        }
-        if ($choice -eq 'C') {
-            $newInstall = Read-TpmLedBlinkyFolder
-            if ($newInstall) {
-                $Install = $newInstall
-                if ($null -ne $State) { $State.Folder = $newInstall.Root }
-                Write-TpmText -Text 'Now using that LEDBlinky folder.' -Color DarkCyan
-            }
-        }
-    } while ($choice -in @('P', 'C', 'O', 'M'))
-    if ($choice -eq 'A') {
-        try { $plan = & $buildPlan } catch { Write-Log "LEDBlinky plan failed -- $_"; Write-TpmText -Text ('LEDBlinky could not be read. Nothing was changed. {0}' -f $_.Exception.Message) -Color Yellow; return }
-        Write-TpmLedPreview -Plan $plan -Layout $Layout -AfterAdd
-        if ($plan.HasEmulator -and $plan.Groups.Count -gt 0) {
-            Write-TpmText -Text 'Close LEDBlinky and its editor first. TeknoParrot Manager will not close them for you.' -Color Yellow -BlankBefore
-            if ((Read-TpmYesNo -Prompt 'Add exactly these entries after saving a copy? (Y/N)' -Default 'N') -eq 'Y') {
-                Write-TpmLedResult -Result (Invoke-TpmLedBlinkyAdd -Install $Install -Plan $plan -Layout $Layout)
-            } else { Write-TpmText -Text 'Nothing was changed.' -Color DarkGray }
-        }
-    } elseif ($choice -eq 'U') {
-        if ((Read-TpmYesNo -Prompt 'Remove the entries this tool added to LEDBlinky last time? (Y/N)' -Default 'N') -eq 'Y') {
-            Write-TpmLedResult -Result (Invoke-TpmLedBlinkyUndo -Install $Install -Layout $Layout)
-        } else { Write-TpmText -Text 'Nothing was changed.' -Color DarkGray }
-    }
-}
 
 
 
@@ -69988,24 +70029,7 @@ Invoke-TpmLaunchBoxStep
 # =============================================================================
 # OPTIONAL LEDBLINKY LIGHTING  (only when LEDBlinky is found; read-only until the user agrees)
 # =============================================================================
-if ($dryRunActive) {
-    Write-Log "PreviewMode: LEDBlinky step skipped."
-} elseif ($Unattended) {
-    Write-Log "Unattended: LEDBlinky step skipped."
-} else {
-    $ledState = [pscustomobject]@{ Folder = [string]$ledBlinkyRoot }
-    $ledInstall = Invoke-TpmLedBlinkyLocate -SavedFolder $ledState.Folder -LaunchBoxRoot $lbRoot
-    if ($ledInstall) {
-        $ledState.Folder = $ledInstall.Root
-        $ledImageFolders = @()
-        if ($lbRoot) { $ledImageFolders = @('TeknoParrot', 'Arcade') | ForEach-Object { Join-Path (Join-Path $lbRoot 'Images') $_ } }
-        Invoke-TpmLedBlinkyStep -Install $ledInstall -UserProfilesDir $userProfilesDir -Layout $script:TpmOwnedLayout -State $ledState -ImageFolders $ledImageFolders
-    } else { Write-Log "LEDBlinky not found or skipped; the lighting step was not run." }
-    if ([string]$ledState.Folder -cne [string]$ledBlinkyRoot) {
-        $ledBlinkyRoot = [string]$ledState.Folder
-        if (-not (Save-Config)) { Write-Log "LEDBlinky folder choice could not be saved to the settings file." }
-    }
-}
+Invoke-TpmLedBlinkyOptionalStep -UserProfilesDir $userProfilesDir -Layout $script:TpmOwnedLayout -SavedFolder ([string]$ledBlinkyRoot) -LaunchBoxRoot ([string]$lbRoot) -PreviewMode:$dryRunActive -Unattended:$Unattended
 # =============================================================================
 # CROSSHAIR SETUP  (optional)
 # =============================================================================
