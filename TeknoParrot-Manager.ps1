@@ -44877,7 +44877,7 @@ $EmulatorBiosRequirements = @{
     'ElfLdr2'      = @{ EmulatorFolders = @('ElfLdr2') }
     'Lindbergh'    = @{ }    # deprecated: its games moved to ElfLdr2, so no folder is expected for it
     'SegaTools'    = @{ }    # no install folder of its own has been seen; not checked until there is evidence
-    # TeknoChi (19 SEGA Chihiro profiles, all marked development only in TeknoParrot 1.0.0.2343). TeknoParrot 1.0.0.2355 ships the TeknoChi
+    # TeknoChi (21 SEGA Chihiro profiles, marked development only up to TeknoParrot 1.0.0.2355 and released in 1.0.0.2356). TeknoParrot 1.0.0.2355 ships the TeknoChi
     # folder, so it is checked here: an older TeknoParrot has the profiles but no folder, and reads "update TeknoParrot" (NewEmulator). Where
     # TeknoChi reads the Chihiro files is not known, so by owner rule they are the cxbxr row's files, checked and copied in the cxbxr folder
     # (StartupFilesOf; see Get-TpmPrerequisiteTable).
@@ -46377,7 +46377,7 @@ function Test-TpmS11SavedFilesPresent {
 
 # Read-only look at the registered profiles for the Library health check. One read per profile.
 #   (a type that is not in the table is checked by the folder its metadata platform names, or one named like the type)
-#   NotAvailable     games the profile marks DevOnly (development only): TeknoParrot has not released them yet. TeknoChi games are the exception: they ship in this release
+#   NotAvailable     games the profile marks DevOnly (development only): TeknoParrot has not released them yet. TeknoChi games are the exception for installs up to 1.0.0.2355: they ship in this release
 #   EmulatorMissing  games whose type is known but whose emulator folder is not in the TeknoParrot folder (looked for on disk)
 #   NeedsManualExe   games with no executable name, no setup file and no game path: the player must pick the game file
 #   S11Games / S11NoSavedFiles  TeknoS11 arcade games, and those with no saved files yet
@@ -46404,7 +46404,7 @@ function Get-TpmGameTypeReport {
             $typeNode = $profileNode.SelectSingleNode('EmulatorType')
             $type = if ($typeNode) { $typeNode.InnerText.Trim() } else { '' }
             $devNode = $profileNode.SelectSingleNode('DevOnly')
-            # The TeknoChi games are part of the release even though their profiles say development only, so they are never "not available yet".
+            # The TeknoChi games are part of the release even though their profiles say development only (installs up to TeknoParrot 1.0.0.2355), so they are never "not available yet".
             $devOnly = [bool]($devNode -and $devNode.InnerText.Trim() -ieq 'true' -and $type -ine 'TeknoChi')
             if ($table.Count -gt 0 -and $type) {
                 if (-not $rowOf.ContainsKey($type)) {

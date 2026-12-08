@@ -652,13 +652,13 @@ For newly added games in your library, do **Test 70**. For real RPCS3 firmware, 
 4. Use the undo in the bezel menu. Any previous bezel you approved replacing should be back; a bezel you said to keep should never have changed.
 5. If anything failed, open **Create a support package** (menu 17). Send the package, game, graphics type, screen shape and mode, effect name, and a picture of the fit or the missing overlay.
 
-### Test 81: Try the 19 TeknoChi games
+### Test 81: Try the 21 TeknoChi games
 
-1. Use a test copy of current TeknoParrot with the TeknoChi games you own, your own Chihiro startup files, the right controllers, and a LaunchBox test copy. Make a row for each game: Crazy Taxi High Roller; Ghost Squad; Sega Golf Club Network Pro Tour 2005; Sega Golf Club Version 2006: Next Tours; Gundam Battle Operating Simulator; Mahjong Fight Club 2, 3, and 3 Evolution; Ollie King; OutRun 2, OutRun 2 (Revision B), and OutRun 2 Special Tours; Quest of D, Quest of D: The Battle Kingdom, and Quest of D (Ver. 3.02); The House of the Dead III; Virtua Cop 3; Wangan Midnight Maximum Tune; and Wangan Midnight Maximum Tune 2.
+1. Use a test copy of current TeknoParrot with the TeknoChi games you own, your own Chihiro startup files, the right controllers, and a LaunchBox test copy. Make a row for each game: Crazy Taxi High Roller; Ghost Squad; Sega Golf Club Network Pro Tour 2005; Sega Golf Club Version 2006: Next Tours; Gundam Battle Operating Simulator; Mahjong Fight Club 2, 3, and 3 Evolution; Ollie King; OutRun 2, OutRun 2 (Revision B), and OutRun 2 Special Tours; Quest of D, Quest of D: The Battle Kingdom, and Quest of D (Ver. 3.02); The House of the Dead III; Virtua Cop 3; Wangan Midnight Maximum Tune (Export); Wangan Midnight Maximum Tune (Japan); Wangan Midnight Maximum Tune 2 (Export); and Wangan Midnight Maximum Tune 2 (Japan).
 2. Run Register only (menu 2) or AutoSync (menu 1). Check that the results use full game names, check Chihiro startup files, and do not call a game ready if it cannot be used yet. Mark a missing game or a development-only game you cannot run Not tried for launch and controls; write down the reason.
 3. For each game you can run, open its guide in Controls (menu 4). Start the game from TeknoParrot. Try Coin, Start, and the actual play controls listed for that game, including the second player if supported. Record launch and controls separately.
 4. Use LaunchBox (menu 3) to add the games. In LaunchBox, check that each entry points to the matching TeknoChi profile, not another version or the old Chihiro entry. Launch each available game from there too.
-5. If anything failed, open **Create a support package** (menu 17). Send the package and the rows for all 19 games, with launch, controls, LaunchBox path and LaunchBox launch marked separately.
+5. If anything failed, open **Create a support package** (menu 17). Send the package and the rows for all 21 games, with launch, controls, LaunchBox path and LaunchBox launch marked separately.
 
 ### Test 82: Repair Silver Strike and check the Golden Tee database
 
