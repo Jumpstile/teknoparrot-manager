@@ -543,7 +543,7 @@ Describe 'LEDBlinky lighting export' {
 
     It 'a preview where every game was left out does not say LEDBlinky already has everything' {
         $cabinet = [pscustomobject]@{ Names = @('P1_BUTTON1'); Source = 'DEFAULT' }
-        $plan = [pscustomobject]@{ HasEmulator = $true; HasCabinet = $true; Cabinet = $cabinet; Pairing = $null; Newline = "`r`n"; Groups = @(); SkippedExisting = @(); SkippedNoControls = @('SomeGame'); Unreadable = @(); BlockText = '' }
+        $plan = [pscustomobject]@{ HasEmulator = $true; HasCabinet = $true; Cabinet = $cabinet; Pairing = $null; Newline = "`r`n"; Groups = @(); SkippedExisting = @(); SkippedNoControls = @('SomeGame'); Unreadable = @(); BlockText = ''; Updates = @(); ChangedByUser = @(); OwnCount = 0 }
         Write-TpmLedPreview -Plan $plan -Layout ([pscustomobject]@{ Reports = $TestDrive })
         Should -Invoke Write-TpmOutcome -Times 1 -ParameterFilter { $Title -match 'nothing could be added' -and $Title -notmatch 'already has everything' }
     }

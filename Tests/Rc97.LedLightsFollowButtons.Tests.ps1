@@ -210,3 +210,162 @@ Describe 'The optional lighting step' {
         Should -Invoke Save-Config -Times 0 -Exactly
     }
 }
+
+Describe 'Entries TeknoParrot Manager added earlier follow the player''s buttons' {
+    BeforeEach {
+        Mock Write-Log { }
+        Mock Test-TpmLedBlinkyRunning { $false }
+        Mock Write-TpmOutcome { }
+        Mock Get-TpmRegisteredProfileFilesWithDiscoveryProgress { Get-ChildItem -LiteralPath $UserProfilesDir -Filter '*.xml' -File }
+        # Colors are the easiest honest "the lights should change": Start becomes orange for every game.
+        $script:Orange = [pscustomobject]@{ Rgb = 'Yes'; Kinds = @{ Start = 'Orange' }; Games = @{}; Lights = @{} }
+        # A cabinet with two games already added by TPM, one game of the player's own ('MyOwnGame' is in the fixture), and the add saved.
+        function New-LedAddedFixture {
+            $fx = New-LedFixture
+            New-LedProfile -Dir $fx.Profiles -Name 'AkaiKatana'
+            New-LedProfile -Dir $fx.Profiles -Name 'Spikeout'
+            New-LedProfile -Dir $fx.Profiles -Name 'MyOwnGame'
+            $first = Get-TpmLedExportPlan -UserProfilesDir $fx.Profiles -ControlsPath $fx.Controls -StateFolder $fx.Layout.State
+            (Invoke-TpmLedBlinkyAdd -Install $fx.Install -Plan $first -Layout $fx.Layout).Outcome | Should -Be 'SAVED'
+            return $fx
+        }
+        function Get-LedGroupText { param([string]$Text, [string]$Key) [regex]::Match($Text, ('<controlGroup\s+groupName="{0}".*?</controlGroup>' -f $Key), 'Singleline').Value }
+    }
+
+    It 'a game TPM added is refreshed when its lights should change, in one write, and nothing else changes' {
+        $fx = New-LedAddedFixture
+        $before = [System.IO.File]::ReadAllText($fx.Controls)
+        $plan = Get-TpmLedExportPlan -UserProfilesDir $fx.Profiles -ControlsPath $fx.Controls -MyColors $script:Orange -StateFolder $fx.Layout.State
+        $plan.Updates.Count | Should -Be 2
+        $plan.Groups.Count | Should -Be 0
+        @($plan.SkippedExisting) | Should -Be @('MyOwnGame')
+        $script:RealWriter = (Get-Command -Name Write-TpmAtomicTextFile -CommandType Function).ScriptBlock
+        Mock Write-TpmAtomicTextFile { & $script:RealWriter -Path $Path -Text $Text -Validate $Validate -Operation $Operation }
+        $result = Invoke-TpmLedBlinkyAdd -Install $fx.Install -Plan $plan -Layout $fx.Layout
+        $result.Outcome | Should -Be 'SAVED'
+        $result.Updated | Should -Be 2
+        $result.Summary | Should -Be 'Updated the lights for 2 games and added 0 new games. A copy of your LEDBlinky file was saved first. You can undo this.'
+        Should -Invoke Write-TpmAtomicTextFile -Times 1 -Exactly -ParameterFilter { $Operation -eq 'LEDBlinky control file write' }
+        $after = [System.IO.File]::ReadAllText($fx.Controls)
+        (Get-LedGroupText $after 'AkaiKatana') | Should -Match 'name="START1"[^>]*color="Orange"'
+        (Get-LedGroupText $after 'Spikeout') | Should -Match 'name="START1"[^>]*color="Orange"'
+        (Get-LedGroupText $before 'AkaiKatana') | Should -Not -Match 'Orange'
+        # Every byte outside the two refreshed groups is the same as before; the player's own group is untouched.
+        foreach ($key in @('AkaiKatana', 'Spikeout')) { $before = $before.Replace((Get-LedGroupText $before $key), ''); $after = $after.Replace((Get-LedGroupText $after $key), '') }
+        $after | Should -BeExactly $before
+        $receipt = [System.IO.File]::ReadAllText((Get-ChildItem $fx.Layout.State -Filter 'LEDBlinky-Undo-*.json' | Sort-Object Name | Select-Object -Last 1).FullName) | ConvertFrom-Json
+        @($receipt.Replaced).Count | Should -Be 2
+        @($receipt.Replaced)[0].OldText | Should -Match '^<controlGroup'
+    }
+
+    It 'a game the player edited in LEDBlinky is kept as it is and counted; the other games are still refreshed' {
+        $fx = New-LedAddedFixture
+        $text = [System.IO.File]::ReadAllText($fx.Controls)
+        $mine = (Get-LedGroupText $text 'AkaiKatana').Replace('voice="Akai Katana"', 'voice="My own words"').Replace('voice="AkaiKatana"', 'voice="My own words"')
+        $mine | Should -Not -BeExactly (Get-LedGroupText $text 'AkaiKatana')
+        [System.IO.File]::WriteAllText($fx.Controls, $text.Replace((Get-LedGroupText $text 'AkaiKatana'), $mine), (New-Object System.Text.UTF8Encoding $false))
+        $plan = Get-TpmLedExportPlan -UserProfilesDir $fx.Profiles -ControlsPath $fx.Controls -MyColors $script:Orange -StateFolder $fx.Layout.State
+        @($plan.Updates | ForEach-Object { $_.Key }) | Should -Be @('Spikeout')
+        @($plan.ChangedByUser) | Should -Be @('AkaiKatana')
+        Write-TpmLedPreview -Plan $plan -Layout $fx.Layout
+        Should -Invoke Write-TpmOutcome -Times 1 -Exactly -ParameterFilter { ($Done -join ' ') -match '1 game was changed by you in LEDBlinky, so it is left as it is\.' -and ($Done -join ' ') -match '2 games already have lights from TeknoParrot Manager\. 1 of them needs new lights because your buttons changed\.' }
+        (Invoke-TpmLedBlinkyAdd -Install $fx.Install -Plan $plan -Layout $fx.Layout).Outcome | Should -Be 'SAVED'
+        $after = [System.IO.File]::ReadAllText($fx.Controls)
+        (Get-LedGroupText $after 'AkaiKatana') | Should -BeExactly $mine
+        (Get-LedGroupText $after 'Spikeout') | Should -Match 'Orange'
+    }
+
+    It 'nothing is refreshed when the lights would not change' {
+        $fx = New-LedAddedFixture
+        $plan = Get-TpmLedExportPlan -UserProfilesDir $fx.Profiles -ControlsPath $fx.Controls -StateFolder $fx.Layout.State
+        $plan.Updates.Count | Should -Be 0
+        $plan.Groups.Count | Should -Be 0
+        (Invoke-TpmLedBlinkyAdd -Install $fx.Install -Plan $plan -Layout $fx.Layout).Outcome | Should -Be 'FAILED'
+    }
+
+    It 'undo after a refresh gives back the exact bytes from before it, and a second undo takes the first add away' {
+        $fx = New-LedFixture
+        $original = Get-LedHash $fx.Controls
+        New-LedProfile -Dir $fx.Profiles -Name 'AkaiKatana'
+        New-LedProfile -Dir $fx.Profiles -Name 'Spikeout'
+        (Invoke-TpmLedBlinkyAdd -Install $fx.Install -Plan (Get-TpmLedExportPlan -UserProfilesDir $fx.Profiles -ControlsPath $fx.Controls -StateFolder $fx.Layout.State) -Layout $fx.Layout).Outcome | Should -Be 'SAVED'
+        $afterAdd = Get-LedHash $fx.Controls
+        New-LedProfile -Dir $fx.Profiles -Name 'NewGame'
+        $plan = Get-TpmLedExportPlan -UserProfilesDir $fx.Profiles -ControlsPath $fx.Controls -MyColors $script:Orange -StateFolder $fx.Layout.State
+        $plan.Updates.Count | Should -Be 2
+        $plan.Groups.Count | Should -Be 1
+        $result = Invoke-TpmLedBlinkyAdd -Install $fx.Install -Plan $plan -Layout $fx.Layout
+        $result.Outcome | Should -Be 'SAVED'
+        $result.Summary | Should -Match 'Updated the lights for 2 games and added 1 new game\.'
+        Get-LedHash $fx.Controls | Should -Not -Be $afterAdd
+        $undo = Invoke-TpmLedBlinkyUndo -Install $fx.Install -Layout $fx.Layout
+        $undo.Outcome | Should -Be 'SAVED'
+        $undo.Summary | Should -Be 'Put back the lights from before your last change. Everything else was kept.'
+        Get-LedHash $fx.Controls | Should -Be $afterAdd
+        (Invoke-TpmLedBlinkyUndo -Install $fx.Install -Layout $fx.Layout).Outcome | Should -Be 'SAVED'
+        Get-LedHash $fx.Controls | Should -Be $original
+    }
+
+    It 'undo leaves a refreshed game alone when the player changed it since, and says so' {
+        $fx = New-LedAddedFixture
+        $plan = Get-TpmLedExportPlan -UserProfilesDir $fx.Profiles -ControlsPath $fx.Controls -MyColors $script:Orange -StateFolder $fx.Layout.State
+        (Invoke-TpmLedBlinkyAdd -Install $fx.Install -Plan $plan -Layout $fx.Layout).Outcome | Should -Be 'SAVED'
+        $text = [System.IO.File]::ReadAllText($fx.Controls)
+        $akai = Get-LedGroupText $text 'AkaiKatana'
+        [System.IO.File]::WriteAllText($fx.Controls, $text.Replace($akai, $akai.Replace('Orange', 'Purple')), (New-Object System.Text.UTF8Encoding $false))
+        $undo = Invoke-TpmLedBlinkyUndo -Install $fx.Install -Layout $fx.Layout
+        $undo.Outcome | Should -Be 'SAVED'
+        $undo.Summary | Should -Match '1 game was changed by you since, so it was left as it is\.'
+        $now = [System.IO.File]::ReadAllText($fx.Controls)
+        (Get-LedGroupText $now 'AkaiKatana') | Should -Match 'Purple'
+        (Get-LedGroupText $now 'Spikeout') | Should -Not -Match 'Orange'
+    }
+
+    It 'a record from an older release (no Replaced list) still undoes, and its games are still refreshed' {
+        $fx = New-LedAddedFixture
+        $recordFile = Get-ChildItem $fx.Layout.State -Filter 'LEDBlinky-Undo-*.json' | Select-Object -First 1
+        $old = [System.IO.File]::ReadAllText($recordFile.FullName) | ConvertFrom-Json
+        $old.PSObject.Properties.Remove('Replaced')
+        [System.IO.File]::WriteAllText($recordFile.FullName, ($old | ConvertTo-Json -Depth 4))
+        $plan = Get-TpmLedExportPlan -UserProfilesDir $fx.Profiles -ControlsPath $fx.Controls -MyColors $script:Orange -StateFolder $fx.Layout.State
+        $plan.Updates.Count | Should -Be 2
+        $undo = Invoke-TpmLedBlinkyUndo -Install $fx.Install -Layout $fx.Layout
+        $undo.Outcome | Should -Be 'SAVED'
+        $undo.Summary | Should -Be 'Removed the 2 LEDBlinky entries this tool added. Everything else was kept.'
+        [System.IO.File]::ReadAllText($fx.Controls) | Should -Not -Match 'AkaiKatana'
+    }
+
+    It 'if taking the new text out would not give back the original bytes, nothing is written' {
+        $fx = New-LedAddedFixture
+        $before = Get-LedHash $fx.Controls
+        $plan = Get-TpmLedExportPlan -UserProfilesDir $fx.Profiles -ControlsPath $fx.Controls -MyColors $script:Orange -StateFolder $fx.Layout.State
+        $script:RealWriter = (Get-Command -Name Write-TpmAtomicTextFile -CommandType Function).ScriptBlock
+        # The text that would be written has one extra changed byte outside the planned places.
+        Mock Write-TpmAtomicTextFile { & $script:RealWriter -Path $Path -Text $Text.Replace('MyOwnGame', 'MyOwnGamX') -Validate $Validate -Operation $Operation }
+        $result = Invoke-TpmLedBlinkyAdd -Install $fx.Install -Plan $plan -Layout $fx.Layout
+        $result.Outcome | Should -Be 'FAILED'
+        Get-LedHash $fx.Controls | Should -Be $before
+        @(Get-ChildItem $fx.Layout.State -Filter 'LEDBlinky-Undo-*.json' | Where-Object { $_.Name -notlike '*.undone.json' }).Count | Should -Be 1
+    }
+
+    It 'refuses while LEDBlinky is open and when the file changed after the preview; either way nothing is written' {
+        $fx = New-LedAddedFixture
+        $before = Get-LedHash $fx.Controls
+        $plan = Get-TpmLedExportPlan -UserProfilesDir $fx.Profiles -ControlsPath $fx.Controls -MyColors $script:Orange -StateFolder $fx.Layout.State
+        Mock Test-TpmLedBlinkyRunning { $true }
+        (Invoke-TpmLedBlinkyAdd -Install $fx.Install -Plan $plan -Layout $fx.Layout).Outcome | Should -Be 'FAILED'
+        Get-LedHash $fx.Controls | Should -Be $before
+        Mock Test-TpmLedBlinkyRunning { $false }
+        [System.IO.File]::AppendAllText($fx.Controls, ' ')
+        $changed = Get-LedHash $fx.Controls
+        (Invoke-TpmLedBlinkyAdd -Install $fx.Install -Plan $plan -Layout $fx.Layout).Summary | Should -Match 'changed after the preview'
+        Get-LedHash $fx.Controls | Should -Be $changed
+    }
+
+    It 'logs one line for the run' {
+        $fx = New-LedAddedFixture
+        $plan = Get-TpmLedExportPlan -UserProfilesDir $fx.Profiles -ControlsPath $fx.Controls -MyColors $script:Orange -StateFolder $fx.Layout.State
+        (Invoke-TpmLedBlinkyAdd -Install $fx.Install -Plan $plan -Layout $fx.Layout).Outcome | Should -Be 'SAVED'
+        Should -Invoke Write-Log -Times 1 -Exactly -ParameterFilter { $msg -match '^LEDBlinky add/update: added=0 updated=2 kept=1; backup=.+LEDBlinkyControls\.xml; receipt=.+\.json$' }
+    }
+}

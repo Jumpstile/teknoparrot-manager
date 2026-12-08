@@ -59929,11 +59929,75 @@ function Get-TpmLedEmulatorSpan {
     return [pscustomobject]@{ InsertAt = $m.Groups['body'].Index + $m.Groups['body'].Length; Body = $m.Groups['body'].Value }
 }
 
-# Read-only plan: which games would get a new entry, and the exact text that would be added. The entries are built only
-# from controls that the profile uses and the user's own LEDBlinky setup has (and can pair with an LED).
+# Every not-undone LEDBlinky undo record for this control file, newest first (the same filter the undo uses). -First stops at the first.
+function Get-TpmLedReceipts {
+    param([Parameter(Mandatory)][string]$StateFolder, [Parameter(Mandatory)][string]$ControlsPath, [switch]$First)
+    $fullPath = [System.IO.Path]::GetFullPath($ControlsPath)
+    $found = New-Object System.Collections.Generic.List[object]
+    foreach ($candidate in @(Get-ChildItem -LiteralPath $StateFolder -Filter 'LEDBlinky-Undo-*.json' -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '*.undone.json' } | Sort-Object Name -Descending)) {
+        $receipt = [System.IO.File]::ReadAllText($candidate.FullName) | ConvertFrom-Json
+        if ([string]::Equals([System.IO.Path]::GetFullPath([string]$receipt.Path), $fullPath, [System.StringComparison]::OrdinalIgnoreCase)) {
+            [void]$found.Add([pscustomobject]@{ Receipt = $receipt; File = $candidate })
+            if ($First) { break }
+        }
+    }
+    return $found.ToArray()
+}
+
+# The entries TPM added earlier that are still exactly as TPM wrote them. Each undo record names the text it inserted and the text it put
+# in place of an older entry (Replaced); a group counts only when its exact text occurs once in the file. A group the player edited in
+# LEDBlinky is not found exactly and is not returned. Receipts are newest first. Returns game key -> the group's text.
+function Get-TpmLedOwnGroups {
+    param([Parameter(Mandatory)][string]$ControlsText, [object[]]$Receipts = @())
+    $own = @{}   # a hashtable literal ignores letter case in its keys, as game keys need
+    foreach ($receipt in @($Receipts)) {
+        $texts = New-Object System.Collections.Generic.List[string]
+        foreach ($m in [regex]::Matches([string]$receipt.Inserted, '(?s)<controlGroup\s+groupName="[^"]*".*?</controlGroup>')) { [void]$texts.Add($m.Value) }
+        if ($receipt.PSObject.Properties['Replaced']) { foreach ($r in @($receipt.Replaced)) { [void]$texts.Add([string]$r.NewText) } }
+        foreach ($t in $texts) {
+            $nameMatch = [regex]::Match($t, '^<controlGroup\s+groupName="([^"]*)"')
+            if (-not $nameMatch.Success) { continue }
+            $key = [System.Net.WebUtility]::HtmlDecode($nameMatch.Groups[1].Value)
+            if ($own.ContainsKey($key)) { continue }
+            $at = $ControlsText.IndexOf($t, [System.StringComparison]::Ordinal)
+            if ($at -lt 0 -or $ControlsText.IndexOf($t, $at + 1, [System.StringComparison]::Ordinal) -ge 0) { continue }
+            $own[$key] = $t
+        }
+    }
+    return $own
+}
+
+# Applies edits ({ At; Remove; Text }: take out the text Remove at At and put Text there) to the text in one pass.
+function Invoke-TpmLedTextEdits {
+    param([Parameter(Mandatory)][string]$Text, [object[]]$Edits = @())
+    $builder = New-Object System.Text.StringBuilder
+    $position = 0
+    foreach ($edit in @($Edits | Sort-Object At)) {
+        if ($edit.At -lt $position) { throw 'Two changes to the LEDBlinky file overlap.' }
+        [void]$builder.Append($Text, $position, $edit.At - $position)
+        [void]$builder.Append([string]$edit.Text)
+        $position = $edit.At + ([string]$edit.Remove).Length
+    }
+    [void]$builder.Append($Text, $position, $Text.Length - $position)
+    return $builder.ToString()
+}
+
+# The edits that turn the changed text back into the original: the same places, shifted by what earlier edits added or took out.
+function Get-TpmLedReverseEdits {
+    param([object[]]$Edits = @())
+    $shift = 0
+    foreach ($edit in @($Edits | Sort-Object At)) {
+        [pscustomobject]@{ At = $edit.At + $shift; Remove = [string]$edit.Text; Text = [string]$edit.Remove }
+        $shift += ([string]$edit.Text).Length - ([string]$edit.Remove).Length
+    }
+}
+
+# Read-only plan: which games would get a new entry, which entries TPM added earlier would get new lights, and the exact text for both.
+# The entries are built only from controls that the profile uses and the user's own LEDBlinky setup has (and can pair with an LED).
 # Evidence: the controller evidence object (Get-TpmControllerEvidence), or $null when no device check is wanted.
+# StateFolder: where TPM keeps its undo records. Without it no earlier entry is refreshed.
 function Get-TpmLedExportPlan {
-    param([Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string]$ControlsPath, $Evidence = $null, [string[]]$ImageFolders = @(), [switch]$KeepOwnColors, $MyColors = $null)
+    param([Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string]$ControlsPath, $Evidence = $null, [string[]]$ImageFolders = @(), [switch]$KeepOwnColors, $MyColors = $null, [string]$StateFolder = '')
     $text = Read-TpmLedControlsText -Path $ControlsPath
     $newline = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
     $plan = [pscustomobject]@{
@@ -59941,6 +60005,7 @@ function Get-TpmLedExportPlan {
         SourceHash = (Get-TpmAutoSyncSha256 -Path $ControlsPath)
         Groups = (New-Object System.Collections.Generic.List[object]); SkippedExisting = (New-Object System.Collections.Generic.List[string])
         SkippedNoControls = (New-Object System.Collections.Generic.List[string]); Unreadable = (New-Object System.Collections.Generic.List[string]); BlockText = ''
+        Updates = (New-Object System.Collections.Generic.List[object]); ChangedByUser = (New-Object System.Collections.Generic.List[string]); OwnCount = 0
     }
     $span = Get-TpmLedEmulatorSpan -Text $text
     if ($null -eq $span) { return $plan }
@@ -59953,6 +60018,18 @@ function Get-TpmLedExportPlan {
     $plan.HasCabinet = $true
     $existing = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($m in [regex]::Matches($span.Body, '<controlGroup\s+groupName="([^"]*)"')) { [void]$existing.Add([System.Net.WebUtility]::HtmlDecode($m.Groups[1].Value)) }
+    # Entries TPM added earlier: kept as they are when the player edited them, refreshed when they are still exactly as TPM wrote them.
+    $own = @{}; $addedBefore = @{}
+    if ($StateFolder) {
+        try {
+            $receipts = @(Get-TpmLedReceipts -StateFolder $StateFolder -ControlsPath $ControlsPath | ForEach-Object { $_.Receipt })
+            $own = Get-TpmLedOwnGroups -ControlsText $text -Receipts $receipts
+            foreach ($receipt in $receipts) {
+                foreach ($k in @($receipt.Keys)) { $addedBefore[[string]$k] = $true }
+                if ($receipt.PSObject.Properties['Replaced']) { foreach ($r in @($receipt.Replaced)) { $addedBefore[[string]$r.Key] = $true } }
+            }
+        } catch { Write-Log "LEDBlinky plan: the earlier undo records could not be read, so earlier entries are left alone -- $_"; $own = @{}; $addedBefore = @{} }
+    }
     $lights = if ($null -ne $MyColors -and $MyColors.PSObject.Properties['Lights']) { $MyColors.Lights } else { @{} }
     $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'LEDBlinky preview' -EnumerationErrorAction SilentlyContinue | Sort-Object Name)
     $blocks = New-Object System.Collections.Generic.List[string]
@@ -59960,10 +60037,16 @@ function Get-TpmLedExportPlan {
         try {
             $doc = Read-Xml $file.FullName
             if ($null -eq $doc.GameProfile) { continue }
-            if ($existing.Contains($file.BaseName) -or $file.BaseName -ieq 'DEFAULT') { [void]$plan.SkippedExisting.Add($file.BaseName); continue }
+            $exists = ($existing.Contains($file.BaseName) -or $file.BaseName -ieq 'DEFAULT')
+            $isOurs = ($exists -and $own.ContainsKey($file.BaseName))
+            if ($exists -and -not $isOurs) {
+                if ($addedBefore.ContainsKey($file.BaseName)) { [void]$plan.ChangedByUser.Add($file.BaseName); $plan.OwnCount++ }
+                [void]$plan.SkippedExisting.Add($file.BaseName); continue
+            }
+            if ($isOurs) { $plan.OwnCount++ }
             $match = Get-TpmLedGameMatch -ProfileControls (Get-TpmLedProfileControls -Doc $doc) -Cabinet $plan.Pairing.Usable -Lights $lights
             foreach ($u in @($match.Unknown)) { if (-not $plan.UnknownKinds.Contains([string]$u)) { [void]$plan.UnknownKinds.Add([string]$u) } }
-            if ($match.Written.Count -eq 0) { [void]$plan.SkippedNoControls.Add($file.BaseName); continue }
+            if ($match.Written.Count -eq 0) { [void]$(if ($isOurs) { $plan.SkippedExisting.Add($file.BaseName) } else { $plan.SkippedNoControls.Add($file.BaseName) }); continue }
             $title = Get-TpmProfileFriendlyTitle -Doc $doc -BaseName $file.BaseName
             # A trackball light takes the main color of the game's own picture, when the user's LaunchBox has one.
             if ($ImageFolders.Count -gt 0 -and -not $KeepOwnColors) {
@@ -59973,9 +60056,21 @@ function Get-TpmLedExportPlan {
                     if ($artColor) { foreach ($t in $trackball) { Add-Member -InputObject $t -NotePropertyName Color -NotePropertyValue $artColor -Force } }
                 }
             }
-            [void]$blocks.Add((New-TpmLedGroupText -Key $file.BaseName -Title $title -Written $match.Written -Newline $newline -KeepOwnColors:$KeepOwnColors -MyColors $MyColors))
+            $groupText = New-TpmLedGroupText -Key $file.BaseName -Title $title -Written $match.Written -Newline $newline -KeepOwnColors:$KeepOwnColors -MyColors $MyColors
             $primary = @($match.Written | Where-Object { $_.Cab.IsPrimary } | ForEach-Object { $_.Cab.Name } | Select-Object -First 1)
-            [void]$plan.Groups.Add([pscustomobject]@{ Key = $file.BaseName; Title = $title; Buttons = @($match.Written | Where-Object { -not $_.Cab.IsPrimary }).Count; Primary = ($primary -join ''); Colors = (Get-TpmLedColorWords -Written @($match.Written) -KeepOwnColors:$KeepOwnColors -MyColors $MyColors -Key $file.BaseName); NotOnCabinet = $match.NotOnCabinet; NeedsChoice = $match.NeedsChoice })
+            $entry = [pscustomobject]@{ Key = $file.BaseName; Title = $title; Buttons = @($match.Written | Where-Object { -not $_.Cab.IsPrimary }).Count; Primary = ($primary -join ''); Colors = (Get-TpmLedColorWords -Written @($match.Written) -KeepOwnColors:$KeepOwnColors -MyColors $MyColors -Key $file.BaseName); NotOnCabinet = $match.NotOnCabinet; NeedsChoice = $match.NeedsChoice }
+            if ($isOurs) {
+                $newGroup = $groupText.Substring($groupText.IndexOf('<controlGroup', [System.StringComparison]::Ordinal))
+                if ($newGroup -ceq $own[$file.BaseName]) { [void]$plan.SkippedExisting.Add($file.BaseName) }
+                else {
+                    Add-Member -InputObject $entry -NotePropertyName OldText -NotePropertyValue $own[$file.BaseName]
+                    Add-Member -InputObject $entry -NotePropertyName NewText -NotePropertyValue $newGroup
+                    [void]$plan.Updates.Add($entry)
+                }
+                continue
+            }
+            [void]$blocks.Add($groupText)
+            [void]$plan.Groups.Add($entry)
         } catch {
             [void]$plan.Unreadable.Add($file.BaseName)
             Write-Log "LEDBlinky plan: skipped $($file.Name) -- $_"
@@ -59985,35 +60080,46 @@ function Get-TpmLedExportPlan {
     return $plan
 }
 
-# Adds the planned entries. Read first, exact plan checked against the file, verified copy, validated atomic write, undo receipt.
+# Adds the planned entries and refreshes the planned older ones, in ONE write. Read first, exact plan checked against the file, verified
+# copy, validated atomic write (taking the new texts out and putting the old texts back must give the original byte for byte), undo receipt.
 function Invoke-TpmLedBlinkyAdd {
     param([Parameter(Mandatory)]$Install, [Parameter(Mandatory)]$Plan, [Parameter(Mandatory)]$Layout)
-    $fail = { param($reason) [pscustomobject]@{ Outcome = 'FAILED'; Added = 0; Summary = $reason; BackupPath = ''; ReceiptPath = '' } }
+    $fail = { param($reason) [pscustomobject]@{ Outcome = 'FAILED'; Added = 0; Updated = 0; Summary = $reason; BackupPath = ''; ReceiptPath = '' } }
     try {
-        if (-not $Plan.HasEmulator -or $Plan.Groups.Count -eq 0) { return (& $fail 'There is nothing to add.') }
+        $updates = @($Plan.Updates | ForEach-Object { $_ })   # a pipeline, because @() over an empty List[object] fails in Windows PowerShell 5.1
+        if (-not $Plan.HasEmulator -or ($Plan.Groups.Count + $updates.Count) -eq 0) { return (& $fail 'There is nothing to add.') }
         if (Test-TpmLedBlinkyRunning) { return (& $fail 'LEDBlinky is open. Close LEDBlinky and its editor, then try again. Nothing was changed.') }
         $path = $Install.ControlsPath
         if ((Get-TpmAutoSyncSha256 -Path $path) -ne $Plan.SourceHash) { return (& $fail 'The LEDBlinky file changed after the preview. Run the preview again. Nothing was changed.') }
         $original = Read-TpmLedControlsText -Path $path
+        $blockText = [string]$Plan.BlockText
+        $edits = New-Object System.Collections.Generic.List[object]
+        foreach ($u in $updates) {
+            $at = $original.IndexOf([string]$u.OldText, [System.StringComparison]::Ordinal)
+            if ($at -lt 0 -or $original.IndexOf([string]$u.OldText, $at + 1, [System.StringComparison]::Ordinal) -ge 0) { return (& $fail 'An entry this tool added earlier is not exactly as it was at the preview. Run the preview again. Nothing was changed.') }
+            [void]$edits.Add([pscustomobject]@{ At = $at; Remove = [string]$u.OldText; Text = [string]$u.NewText })
+        }
+        if ($blockText) { [void]$edits.Add([pscustomobject]@{ At = $Plan.InsertAt; Remove = ''; Text = $blockText }) }
+        $newText = Invoke-TpmLedTextEdits -Text $original -Edits $edits.ToArray()
         $backupDir = Join-Path $Layout.Backups ('LEDBlinky-{0}' -f (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
         [void][System.IO.Directory]::CreateDirectory($backupDir)
         if (-not (Test-TpmNoReparsePath -Path $backupDir)) { return (& $fail 'The backup folder is not safe to use. Nothing was changed.') }
         $backupPath = Join-Path $backupDir 'LEDBlinkyControls.xml'
         [System.IO.File]::Copy($path, $backupPath, $false)
         if ((Get-TpmAutoSyncSha256 -Path $backupPath) -ne $Plan.SourceHash) { return (& $fail 'The saved copy could not be verified. Nothing was changed.') }
-        $newText = $original.Insert($Plan.InsertAt, $Plan.BlockText)
-        $insertAt = $Plan.InsertAt; $blockText = $Plan.BlockText
+        $reverse = @(Get-TpmLedReverseEdits -Edits $edits.ToArray())
+        $applyEdits = ${function:Invoke-TpmLedTextEdits}   # a closure cannot see script functions by name
         $validate = {
             param($written)
             $check = New-Object System.Xml.XmlDocument
             $check.XmlResolver = $null
             $check.LoadXml($written)
-            return ($written.Length -eq ($original.Length + $blockText.Length) -and $written.Remove($insertAt, $blockText.Length) -ceq $original)
+            return ((& $applyEdits -Text $written -Edits $reverse) -ceq $original)
         }.GetNewClosure()
         Write-TpmAtomicTextFile -Path $path -Text $newText -Validate $validate -Operation 'LEDBlinky control file write'
         $afterHash = Get-TpmAutoSyncSha256 -Path $path
         $receiptPath = Join-Path $Layout.State ('LEDBlinky-Undo-{0}.json' -f (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
-        $receipt = [ordered]@{ Path = $path; BackupPath = $backupPath; BeforeSha256 = $Plan.SourceHash; AfterSha256 = $afterHash; Keys = @($Plan.Groups | ForEach-Object { $_.Key }); Inserted = $blockText }
+        $receipt = [ordered]@{ Path = $path; BackupPath = $backupPath; BeforeSha256 = $Plan.SourceHash; AfterSha256 = $afterHash; Keys = @($Plan.Groups | ForEach-Object { $_.Key }); Inserted = $blockText; Replaced = @($updates | ForEach-Object { [ordered]@{ Key = $_.Key; OldText = [string]$_.OldText; NewText = [string]$_.NewText } }) }
         try { Write-TpmAtomicTextFile -Path $receiptPath -Text ($receipt | ConvertTo-Json -Depth 4) -Operation 'LEDBlinky undo record' }
         catch {
             $receiptError = $_.Exception.Message
@@ -60021,45 +60127,59 @@ function Invoke-TpmLedBlinkyAdd {
             $putBack = { param($written) $check = New-Object System.Xml.XmlDocument; $check.XmlResolver = $null; $check.LoadXml($written); return ($written -ceq $original) }.GetNewClosure()
             try {
                 Write-TpmAtomicTextFile -Path $path -Text $original -Validate $putBack -Operation 'LEDBlinky rollback'
-                return (& $fail ('The add could not be recorded for undo, so it was taken back and LEDBlinky was left as it was. ' + $receiptError))
+                return (& $fail ('The change could not be recorded for undo, so it was taken back and LEDBlinky was left as it was. ' + $receiptError))
             } catch {
-                return [pscustomobject]@{ Outcome = 'FAILED'; Added = 0; Summary = ('LEDBlinky was changed but the undo record could not be saved, and the file could not be put back. Your saved copy is in the backup folder shown below. ' + $receiptError); BackupPath = $backupPath; ReceiptPath = '' }
+                return [pscustomobject]@{ Outcome = 'FAILED'; Added = 0; Updated = 0; Summary = ('LEDBlinky was changed but the undo record could not be saved, and the file could not be put back. Your saved copy is in the backup folder shown below. ' + $receiptError); BackupPath = $backupPath; ReceiptPath = '' }
             }
         }
-        Write-Log ('LEDBlinky add: added={0}; backup={1}; receipt={2}' -f $Plan.Groups.Count, $backupPath, $receiptPath)
-        return [pscustomobject]@{ Outcome = 'SAVED'; Added = $Plan.Groups.Count; Summary = ('Added lighting info for {0} to LEDBlinky.' -f (Format-TpmGameCount -Count $Plan.Groups.Count)); BackupPath = $backupPath; ReceiptPath = $receiptPath }
+        Write-Log ('LEDBlinky add/update: added={0} updated={1} kept={2}; backup={3}; receipt={4}' -f $Plan.Groups.Count, $updates.Count, $Plan.SkippedExisting.Count, $backupPath, $receiptPath)
+        $summary = if ($updates.Count -gt 0) { ('Updated the lights for {0} and added {1} new {2}. A copy of your LEDBlinky file was saved first. You can undo this.' -f (Format-TpmGameCount -Count $updates.Count), $Plan.Groups.Count, $(if ($Plan.Groups.Count -eq 1) { 'game' } else { 'games' })) } else { ('Added lighting info for {0} to LEDBlinky.' -f (Format-TpmGameCount -Count $Plan.Groups.Count)) }
+        return [pscustomobject]@{ Outcome = 'SAVED'; Added = $Plan.Groups.Count; Updated = $updates.Count; Summary = $summary; BackupPath = $backupPath; ReceiptPath = $receiptPath }
     } catch {
         Write-Log "LEDBlinky add failed -- $_"
         return (& $fail ('The add stopped and LEDBlinky was left as it was. ' + $_.Exception.Message))
     }
 }
 
-# Undo: removes exactly the text the last add inserted (and nothing else), after saving the current file.
+# Undo: takes out exactly the text the last add inserted and puts back the older text of each entry it refreshed (and nothing else),
+# after saving the current file. An older undo record has no Replaced list and works as before.
 function Invoke-TpmLedBlinkyUndo {
     param([Parameter(Mandatory)]$Install, [Parameter(Mandatory)]$Layout)
     $result = { param($outcome, $summary) [pscustomobject]@{ Outcome = $outcome; Summary = $summary } }
     try {
         $path = $Install.ControlsPath
-        $fullPath = [System.IO.Path]::GetFullPath($path)
-        $receipt = $null; $receiptFile = $null
-        foreach ($candidate in @(Get-ChildItem -LiteralPath $Layout.State -Filter 'LEDBlinky-Undo-*.json' -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '*.undone.json' } | Sort-Object Name -Descending)) {
-            $candidateReceipt = [System.IO.File]::ReadAllText($candidate.FullName) | ConvertFrom-Json
-            if ([string]::Equals([System.IO.Path]::GetFullPath([string]$candidateReceipt.Path), $fullPath, [System.StringComparison]::OrdinalIgnoreCase)) { $receipt = $candidateReceipt; $receiptFile = @($candidate); break }
-        }
-        if ($null -eq $receipt) { return (& $result 'NONE' 'There is nothing to undo.') }
+        $latest = @(Get-TpmLedReceipts -StateFolder $Layout.State -ControlsPath $path -First)
+        if ($latest.Count -eq 0) { return (& $result 'NONE' 'There is nothing to undo.') }
+        $receipt = $latest[0].Receipt; $receiptFile = @($latest[0].File)
         if (Test-TpmLedBlinkyRunning) { return (& $result 'FAILED' 'LEDBlinky is open. Close LEDBlinky and its editor, then try again. Nothing was changed.') }
         $current = Read-TpmLedControlsText -Path $path
+        $edits = New-Object System.Collections.Generic.List[object]
         $inserted = [string]$receipt.Inserted
-        $at = $current.IndexOf($inserted, [System.StringComparison]::Ordinal)
-        if ($at -lt 0 -or $current.IndexOf($inserted, $at + 1, [System.StringComparison]::Ordinal) -ge 0) { return (& $result 'FAILED' 'The entries this tool added are no longer there as one block, so nothing was removed.') }
-        $restored = $current.Remove($at, $inserted.Length)
+        if ($inserted) {
+            $at = $current.IndexOf($inserted, [System.StringComparison]::Ordinal)
+            if ($at -lt 0 -or $current.IndexOf($inserted, $at + 1, [System.StringComparison]::Ordinal) -ge 0) { return (& $result 'FAILED' 'The entries this tool added are no longer there as one block, so nothing was removed.') }
+            [void]$edits.Add([pscustomobject]@{ At = $at; Remove = $inserted; Text = '' })
+        }
+        $replaced = if ($receipt.PSObject.Properties['Replaced']) { @($receipt.Replaced) } else { @() }
+        $changedSince = 0
+        foreach ($r in $replaced) {
+            $newText = [string]$r.NewText
+            $at = $current.IndexOf($newText, [System.StringComparison]::Ordinal)
+            if ($at -lt 0 -or $current.IndexOf($newText, $at + 1, [System.StringComparison]::Ordinal) -ge 0) { $changedSince++; continue }
+            [void]$edits.Add([pscustomobject]@{ At = $at; Remove = $newText; Text = [string]$r.OldText })
+        }
+        if ($edits.Count -eq 0) { return (& $result 'FAILED' 'The lights this tool updated were changed since, so nothing was put back.') }
+        $restored = Invoke-TpmLedTextEdits -Text $current -Edits $edits.ToArray()
         $beforeUndo = Join-Path (Split-Path -Parent ([string]$receipt.BackupPath)) 'LEDBlinkyControls.before-undo.xml'
         [System.IO.File]::Copy($path, $beforeUndo, $true)
         $validate = { param($written) $check = New-Object System.Xml.XmlDocument; $check.XmlResolver = $null; $check.LoadXml($written); return ($written -ceq $restored) }.GetNewClosure()
         Write-TpmAtomicTextFile -Path $path -Text $restored -Validate $validate -Operation 'LEDBlinky undo'
         Move-Item -LiteralPath $receiptFile[0].FullName -Destination ($receiptFile[0].FullName -replace '\.json$', '.undone.json')
-        Write-Log ('LEDBlinky undo: removed {0} entries' -f @($receipt.Keys).Count)
-        return (& $result 'SAVED' ('Removed the {0} LEDBlinky entries this tool added. Everything else was kept.' -f @($receipt.Keys).Count))
+        Write-Log ('LEDBlinky undo: removed {0} entries; put back {1} entries' -f @($receipt.Keys).Count, ($replaced.Count - $changedSince))
+        if ($replaced.Count -eq 0) { return (& $result 'SAVED' ('Removed the {0} LEDBlinky entries this tool added. Everything else was kept.' -f @($receipt.Keys).Count)) }
+        $done = 'Put back the lights from before your last change. Everything else was kept.'
+        if ($changedSince -gt 0) { $done += $(if ($changedSince -eq 1) { ' 1 game was changed by you since, so it was left as it is.' } else { (' {0} were changed by you since, so they were left as they are.' -f (Format-TpmGameCount -Count $changedSince)) }) }
+        return (& $result 'SAVED' $done)
     } catch {
         Write-Log "LEDBlinky undo failed -- $_"
         return (& $result 'FAILED' ('The undo stopped and LEDBlinky was left as it was. ' + $_.Exception.Message))
@@ -60072,7 +60192,8 @@ function New-TpmLedPreviewFile {
     param([Parameter(Mandatory)]$Plan, [Parameter(Mandatory)][string]$ReportsFolder)
     $reportPath = Join-Path $ReportsFolder ('TeknoParrot-LEDBlinky-Preview-{0}.xml' -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
     try {
-        $body = '<?xml version="1.0"?>' + $Plan.Newline + '<dat>' + $Plan.Newline + '  <emulator emuname="TeknoParrot" emuDesc="">' + $Plan.BlockText + $Plan.Newline + '  </emulator>' + $Plan.Newline + '</dat>' + $Plan.Newline
+        $updatedText = ($Plan.Updates | ForEach-Object { $Plan.Newline + '    ' + $_.NewText }) -join ''
+        $body = '<?xml version="1.0"?>' + $Plan.Newline + '<dat>' + $Plan.Newline + '  <emulator emuname="TeknoParrot" emuDesc="">' + $Plan.BlockText + $updatedText + $Plan.Newline + '  </emulator>' + $Plan.Newline + '</dat>' + $Plan.Newline
         Write-TpmAtomicTextFile -Path $reportPath -Text $body -Operation 'LEDBlinky preview file'
         return $reportPath
     } catch { Write-Log "LEDBlinky preview file not saved -- $_"; return '' }
@@ -60084,6 +60205,7 @@ function Get-TpmLedNeedsChoiceCount {
     $total = 0
     if ($null -ne $Plan.Pairing) { $total += @($Plan.Pairing.Held).Count + @($Plan.Pairing.LedsWithoutControl).Count + @($Plan.Pairing.Families | Where-Object { $_.Status -eq 'DetectedNoControl' }).Count }
     foreach ($group in $Plan.Groups) { $total += ([object[]]@($group.NeedsChoice)).Length }
+    foreach ($group in $Plan.Updates) { $total += ([object[]]@($group.NeedsChoice)).Length }
     return $total
 }
 
@@ -60119,6 +60241,9 @@ function Get-TpmLedPlanDetailBlocks {
     $games = @($Plan.Groups | Select-Object -First 40 | ForEach-Object { ('{0} ({1}): {2} lit controls{3}' -f $_.Title, $_.Key, $_.Buttons, $(if ($_.Primary) { ', ' + $_.Primary } else { '' })); if ($_.Colors) { '    Colors: ' + $(if ($_.Colors.Length -gt 62) { $_.Colors.Substring(0, 59) + '...' } else { $_.Colors }) } })
     if ($Plan.Groups.Count -gt 40) { $games += ('... and {0} more' -f ($Plan.Groups.Count - 40)) }
     if ($games.Count -gt 0) { [void]$blocks.Add(@{ Heading = 'Games'; Lines = $games }) }
+    $refreshed = @($Plan.Updates | Select-Object -First 40 | ForEach-Object { '{0} ({1}): {2} lit controls{3}' -f $_.Title, $_.Key, $_.Buttons, $(if ($_.Primary) { ', ' + $_.Primary } else { '' }) })
+    if ($Plan.Updates.Count -gt 40) { $refreshed += ('... and {0} more' -f ($Plan.Updates.Count - 40)) }
+    if ($refreshed.Count -gt 0) { [void]$blocks.Add(@{ Heading = 'Lights that would be updated'; Lines = $refreshed }) }
     $gameChoiceAll = @($Plan.Groups | ForEach-Object { $g = $_; @($g.NeedsChoice) | ForEach-Object { if (@($_.Candidates).Count -gt 0) { '{0}: {1} (could be {2})' -f $g.Title, $_.Label, (@($_.Candidates) -join ', ') } else { '{0}: {1} (no known match)' -f $g.Title, $_.Label } } })
     $gameChoice = @($gameChoiceAll | Select-Object -First 40)
     if ($gameChoiceAll.Count -gt 40) { $gameChoice += ('... and {0} more' -f ($gameChoiceAll.Count - 40)) }
@@ -60139,7 +60264,7 @@ function Get-TpmLedPlanDetailBlocks {
 # Preview: no write to LEDBlinky. Saves the exact new entries as a separate file (never overwrites) and shows the result.
 function Write-TpmLedPreview {
     param([Parameter(Mandatory)]$Plan, [Parameter(Mandatory)]$Layout, [switch]$Unattended, [switch]$AfterAdd)
-    Write-Log ('LEDBlinky preview: games={0}; existing={1}; noControls={2}; unreadable={3}' -f $Plan.Groups.Count, $Plan.SkippedExisting.Count, $Plan.SkippedNoControls.Count, $Plan.Unreadable.Count)
+    Write-Log ('LEDBlinky preview: games={0}; updates={1}; existing={2}; noControls={3}; unreadable={4}' -f $Plan.Groups.Count, $Plan.Updates.Count, $Plan.SkippedExisting.Count, $Plan.SkippedNoControls.Count, $Plan.Unreadable.Count)
     $done = New-Object System.Collections.Generic.List[string]
     $needs = New-Object System.Collections.Generic.List[string]
     if (-not $Plan.HasEmulator) {
@@ -60152,16 +60277,19 @@ function Write-TpmLedPreview {
         Write-TpmOutcome -Title 'LEDBlinky has no controls to match yet. Nothing was changed.' -Status Attention -Needs $needs.ToArray() -DetailBlocks (Get-TpmLedPlanDetailBlocks -Plan $Plan) -Unattended:$Unattended
         return
     }
-    if ($Plan.Groups.Count -gt 0) {
+    if ($Plan.Groups.Count -gt 0 -or $Plan.Updates.Count -gt 0) {
         $reportPath = New-TpmLedPreviewFile -Plan $Plan -ReportsFolder $Layout.Reports
         if ($reportPath) { [void]$done.Add(('A copy of the new entries was saved: {0}' -f [System.IO.Path]::GetFileName($reportPath))) }
         else { [void]$needs.Add('The preview file could not be saved. The preview is still correct.') }
     }
     if ($Plan.SkippedExisting.Count -gt 0) { [void]$done.Add(('{0} already in LEDBlinky and left alone.' -f (Format-TpmGameCount -Count $Plan.SkippedExisting.Count))) }
+    if ($Plan.Updates.Count -gt 0) { [void]$done.Add(('{0} already {1} lights from TeknoParrot Manager. {2} of them {3} new lights because your buttons changed.' -f (Format-TpmGameCount -Count $Plan.OwnCount), $(if ($Plan.OwnCount -eq 1) { 'has' } else { 'have' }), $Plan.Updates.Count, $(if ($Plan.Updates.Count -eq 1) { 'needs' } else { 'need' }))) }
+    if ($Plan.ChangedByUser.Count -gt 0) { [void]$done.Add($(if ($Plan.ChangedByUser.Count -eq 1) { '1 game was changed by you in LEDBlinky, so it is left as it is.' } else { ('{0} were changed by you in LEDBlinky, so they are left as they are.' -f (Format-TpmGameCount -Count $Plan.ChangedByUser.Count)) })) }
     $choiceCount = Get-TpmLedNeedsChoiceCount -Plan $Plan
     if ($choiceCount -gt 0) { [void]$needs.Add($(if ($choiceCount -eq 1) { '1 item needs your choice and was not written. Press D to see it.' } else { ('{0} items need your choice and were not written. Press D to see them.' -f $choiceCount) })) }
-    $title = if ($Plan.Groups.Count -eq 0 -and ($Plan.SkippedNoControls.Count -gt 0 -or $Plan.Unreadable.Count -gt 0) -and $Plan.SkippedExisting.Count -eq 0) { 'Preview: nothing could be added. Some games were left out. Press D to see why. Nothing was changed.' } elseif ($Plan.Groups.Count -eq 0) { 'Preview: LEDBlinky already has everything it can use. Nothing would change.' } else { ('Preview: LEDBlinky would get lighting info for {0}. Nothing was changed.' -f (Format-TpmGameCount -Count $Plan.Groups.Count)) }
-    $next = if ($Plan.Groups.Count -eq 0) { '' } elseif ($AfterAdd) { 'Answer Y below to add them, or N to leave LEDBlinky as it is.' } else { 'Choose A to add them, or press D first to see the games.' }
+    $changes = $Plan.Groups.Count + $Plan.Updates.Count
+    $title = if ($changes -eq 0 -and ($Plan.SkippedNoControls.Count -gt 0 -or $Plan.Unreadable.Count -gt 0) -and $Plan.SkippedExisting.Count -eq 0) { 'Preview: nothing could be added. Some games were left out. Press D to see why. Nothing was changed.' } elseif ($changes -eq 0) { 'Preview: LEDBlinky already has everything it can use. Nothing would change.' } elseif ($Plan.Updates.Count -eq 0) { ('Preview: LEDBlinky would get lighting info for {0}. Nothing was changed.' -f (Format-TpmGameCount -Count $Plan.Groups.Count)) } elseif ($Plan.Groups.Count -eq 0) { ('Preview: LEDBlinky would get new lights for {0}. Nothing was changed.' -f (Format-TpmGameCount -Count $Plan.Updates.Count)) } else { ('Preview: LEDBlinky would get lighting info for {0} and new lights for {1}. Nothing was changed.' -f (Format-TpmGameCount -Count $Plan.Groups.Count), (Format-TpmGameCount -Count $Plan.Updates.Count)) }
+    $next = if ($changes -eq 0) { '' } elseif ($AfterAdd) { 'Answer Y below to add them, or N to leave LEDBlinky as it is.' } else { 'Choose A to add them, or press D first to see the games.' }
     Write-TpmOutcome -Title $title -Status Ok -Done $done.ToArray() -NotChanged 'Your LEDBlinky files were not touched.' -Needs $needs.ToArray() -Next $next -DetailBlocks (Get-TpmLedPlanDetailBlocks -Plan $Plan) -Unattended:$Unattended
 }
 
@@ -60355,8 +60483,8 @@ function Invoke-TpmLedBlinkyStep {
     $plan = $null
     $keepOwnColors = $false
     $buildPlan = {
-        $built = Get-TpmLedExportPlan -UserProfilesDir $UserProfilesDir -ControlsPath $Install.ControlsPath -Evidence $evidence -ImageFolders $ImageFolders -KeepOwnColors:$keepOwnColors -MyColors (Read-TpmLedMyColors)
-        if (@($built.UnknownKinds).Count -gt 0 -and (Invoke-TpmLedAskKinds -Kinds @($built.UnknownKinds))) { $built = Get-TpmLedExportPlan -UserProfilesDir $UserProfilesDir -ControlsPath $Install.ControlsPath -Evidence $evidence -ImageFolders $ImageFolders -KeepOwnColors:$keepOwnColors -MyColors (Read-TpmLedMyColors) }
+        $built = Get-TpmLedExportPlan -UserProfilesDir $UserProfilesDir -ControlsPath $Install.ControlsPath -StateFolder ([string]$Layout.State) -Evidence $evidence -ImageFolders $ImageFolders -KeepOwnColors:$keepOwnColors -MyColors (Read-TpmLedMyColors)
+        if (@($built.UnknownKinds).Count -gt 0 -and (Invoke-TpmLedAskKinds -Kinds @($built.UnknownKinds))) { $built = Get-TpmLedExportPlan -UserProfilesDir $UserProfilesDir -ControlsPath $Install.ControlsPath -StateFolder ([string]$Layout.State) -Evidence $evidence -ImageFolders $ImageFolders -KeepOwnColors:$keepOwnColors -MyColors (Read-TpmLedMyColors) }
         return $built
     }
     do {
@@ -60369,9 +60497,9 @@ function Invoke-TpmLedBlinkyStep {
             if ($keepOwnColors) { Write-TpmText -Text 'You are using your own colors now, so a color you pick would not be used. Press O first.' -Color Yellow }
             else {
                 try {
-                    $plan = Get-TpmLedExportPlan -UserProfilesDir $UserProfilesDir -ControlsPath $Install.ControlsPath -Evidence $evidence -ImageFolders $ImageFolders -MyColors (Read-TpmLedMyColors)
+                    $plan = Get-TpmLedExportPlan -UserProfilesDir $UserProfilesDir -ControlsPath $Install.ControlsPath -StateFolder ([string]$Layout.State) -Evidence $evidence -ImageFolders $ImageFolders -MyColors (Read-TpmLedMyColors)
                     Invoke-TpmLedChangeColor -Games @($plan.Groups) -Cabinet $(if ($plan.Pairing) { $plan.Pairing.Usable } else { $null }) -AskKinds @($plan.UnknownKinds)
-                    $plan = Get-TpmLedExportPlan -UserProfilesDir $UserProfilesDir -ControlsPath $Install.ControlsPath -Evidence $evidence -ImageFolders $ImageFolders -MyColors (Read-TpmLedMyColors)
+                    $plan = Get-TpmLedExportPlan -UserProfilesDir $UserProfilesDir -ControlsPath $Install.ControlsPath -StateFolder ([string]$Layout.State) -Evidence $evidence -ImageFolders $ImageFolders -MyColors (Read-TpmLedMyColors)
                     Write-TpmLedPreview -Plan $plan -Layout $Layout
                 } catch { Write-Log "LEDBlinky color screen failed -- $_"; Write-TpmText -Text ('The color screen stopped. Nothing was changed. {0}' -f $_.Exception.Message) -Color Yellow }
             }
@@ -60392,7 +60520,7 @@ function Invoke-TpmLedBlinkyStep {
     if ($choice -eq 'A') {
         try { $plan = & $buildPlan } catch { Write-Log "LEDBlinky plan failed -- $_"; Write-TpmText -Text ('LEDBlinky could not be read. Nothing was changed. {0}' -f $_.Exception.Message) -Color Yellow; return }
         Write-TpmLedPreview -Plan $plan -Layout $Layout -AfterAdd
-        if ($plan.HasEmulator -and $plan.Groups.Count -gt 0) {
+        if ($plan.HasEmulator -and ($plan.Groups.Count + $plan.Updates.Count) -gt 0) {
             Write-TpmText -Text 'Close LEDBlinky and its editor first. TeknoParrot Manager will not close them for you.' -Color Yellow -BlankBefore
             if ((Read-TpmYesNo -Prompt 'Add exactly these entries after saving a copy? (Y/N)' -Default 'N') -eq 'Y') {
                 Write-TpmLedResult -Result (Invoke-TpmLedBlinkyAdd -Install $Install -Plan $plan -Layout $Layout)
