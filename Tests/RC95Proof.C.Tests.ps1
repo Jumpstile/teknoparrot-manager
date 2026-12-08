@@ -20,7 +20,7 @@ BeforeAll {
 }
 
 Describe 'Managed log at startup' {
-    It 'uses the default 5 MB cap, keeps one previous log, and keeps logging when rotation is blocked (<Blocked>)' -ForEach @(
+    It 'uses the default 10 MB cap, keeps one previous log, and keeps logging when rotation is blocked (<Blocked>)' -ForEach @(
         @{ Blocked = $false }, @{ Blocked = $true }
     ) {
         $startup = Get-Rc95Statements {
@@ -34,7 +34,7 @@ Describe 'Managed log at startup' {
         [void][IO.Directory]::CreateDirectory($folder)
         $current = Join-Path $folder 'TeknoParrot-Manager.log'
         $previous = Join-Path $folder 'TeknoParrot-Manager.previous.log'
-        [IO.File]::WriteAllText($current, ('a' * (5MB + 1)))
+        [IO.File]::WriteAllText($current, ('a' * (10MB + 1)))
         if ($Blocked) { [void][IO.Directory]::CreateDirectory($previous) }
         else { [IO.File]::WriteAllText($previous, 'older run') }
         $script:TpmOwnedLayout = [pscustomobject]@{ LogPath = $current }
@@ -50,7 +50,7 @@ Describe 'Managed log at startup' {
             Test-Path -LiteralPath $previous -PathType Container | Should -BeTrue
         } else {
             $text.StartsWith('[') | Should -BeTrue
-            (Get-Item -LiteralPath $previous).Length | Should -Be (5MB + 1)
+            (Get-Item -LiteralPath $previous).Length | Should -Be (10MB + 1)
             @(Get-ChildItem -LiteralPath $folder).Count | Should -Be 2
         }
     }

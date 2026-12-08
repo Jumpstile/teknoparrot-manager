@@ -356,8 +356,8 @@ Describe 'New-TpmSupportPackage' {
     It 'keeps the newest part of a main log that is over the size limit' {
         $f = New-SupportFixture
         $filler = ('x' * 98) + "`r`n"
-        $text = 'OLDEST-MARKER' + "`r`n" + ($filler * 56000) + 'NEWEST-MARKER' + "`r`n"
-        $text.Length | Should -BeGreaterThan 5242880
+        $text = 'OLDEST-MARKER' + "`r`n" + ($filler * 110000) + 'NEWEST-MARKER' + "`r`n"
+        $text.Length | Should -BeGreaterThan 10485760
         Write-SupportText (Join-Path $f.Script 'TeknoParrot-Manager.log') $text
         $r = New-TpmSupportPackage -ScriptRoot $f.Script -OutputRoot $f.Output
         $r.Succeeded | Should -BeTrue
@@ -375,8 +375,8 @@ Describe 'New-TpmSupportPackage' {
         $f = New-SupportFixture
         $gameRoot = Add-SupportGame -Fixture $f -Code 'TMNT'
         $filler = ('x' * 98) + "`r`n"
-        $text = 'OLDEST-MARKER' + "`r`n" + ($filler * 56000) + 'password=topsecret NEWEST-MARKER' + "`r`n"
-        $text.Length | Should -BeGreaterThan 5242880
+        $text = 'OLDEST-MARKER' + "`r`n" + ($filler * 110000) + 'password=topsecret NEWEST-MARKER' + "`r`n"
+        $text.Length | Should -BeGreaterThan 10485760
         Write-SupportText (Join-Path $f.Tp 'TeknoParrotUI.log') $text
         Write-SupportText (Join-Path $gameRoot 'BepInEx\LogOutput.log') $text
         $r = New-TpmSupportPackage -ScriptRoot $f.Script -TeknoParrotRoot $f.Tp -UserProfilesDir $f.Profiles -ApprovedGamesRoot $f.Games -OutputRoot $f.Output
@@ -397,7 +397,7 @@ Describe 'New-TpmSupportPackage' {
         # Mutation: treat an oversize file that is not kept as an intended exclusion -> the package says nothing is missing.
         $f = New-SupportFixture
         $filler = ('x' * 98) + "`r`n"
-        Write-SupportText (Join-Path $f.Script 'Reports\TeknoParrot-Manager-TeknoParrotUI-Troubleshooting.txt') ($filler * 56000)
+        Write-SupportText (Join-Path $f.Script 'Reports\TeknoParrot-Manager-TeknoParrotUI-Troubleshooting.txt') ($filler * 110000)
         $r = New-TpmSupportPackage -ScriptRoot $f.Script -OutputRoot $f.Output
         $r.Succeeded | Should -BeTrue
         $r.Partial | Should -BeTrue
