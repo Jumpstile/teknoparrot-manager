@@ -1217,6 +1217,9 @@ function Test-TpmOwnedMigrationStartupAllowed {
 }
 $script:TpmSessionRunId = $null
 $script:LatestTpmWorkflowResult = $null
+$script:TpmSupportShortcutReady = $false   # true only while the interactive main menu loop runs: ? makes a support package at a question (#645)
+$script:TpmSupportShortcutBusy = $false    # true while a support package is being made, so ? cannot start a second one inside it
+$script:TpmSupportHintRow = -1              # console row where the last "Type ?" hint line was printed
 $script:TpmRegistrationLedger = $null       # active durable registration-ledger context (#352/#365)
 $script:TpmStartupIdentity = $null          # runtime artifact identity captured at startup (#365)
 $script:TpmRegistrationLedgerStopLatch = $null   # set when ledger publication fails; survives Close until the next menu workflow (#352)
@@ -4596,6 +4599,7 @@ function Get-TpmSupportManifestText {
         [string]$RunId = '',
         [object]$LatestWorkflowResult = $null,
         [object]$SupportWorkflowSnapshot = $null,
+        [object]$StartedFrom = $null,
         [string[]]$EvidenceLines = @(),
         [string[]]$SystemFactLines = @(),
         [int]$RegisteredGameCount = -1,
@@ -4622,6 +4626,8 @@ function Get-TpmSupportManifestText {
     $supportWorkflowSnapshot = if ($SupportWorkflowSnapshot) { $SupportWorkflowSnapshot } else { $null }
     $lines.Add('Latest workflow result: ' + $(if ($latestWorkflow) { '{0} / {1} / {2}' -f $latestWorkflow.WorkflowKey, $latestWorkflow.State, $latestWorkflow.WorkflowId } else { 'unavailable' })) | Out-Null
     $lines.Add('Support workflow snapshot at archive creation: ' + $(if ($supportWorkflowSnapshot) { '{0} / {1} / {2}' -f $supportWorkflowSnapshot.WorkflowKey, $supportWorkflowSnapshot.State, $supportWorkflowSnapshot.WorkflowId } else { 'unavailable' })) | Out-Null
+    $startedWorkflow = if ($StartedFrom) { $StartedFrom.Workflow } else { $null }
+    $lines.Add('Started from: ' + $(if ($StartedFrom -and $StartedFrom.Place -eq 'Shortcut') { 'the ? shortcut, ' + $(if ($startedWorkflow) { 'during {0} / {1} / step {2} of {3}' -f $startedWorkflow.WorkflowKey, $startedWorkflow.State, $startedWorkflow.ActiveStepNumber, $startedWorkflow.StepCount } else { 'no workflow was running' }) + ', at the question: ' + $StartedFrom.Prompt } else { 'the main menu' })) | Out-Null
     $actionItemsStamp = $null
     $managerLogStamp = $null
     if ($ActionItemsPath -and (Test-Path -LiteralPath $ActionItemsPath -PathType Leaf)) { $actionItemsStamp = (Get-Item -LiteralPath $ActionItemsPath).LastWriteTimeUtc }
@@ -5608,7 +5614,10 @@ function New-TpmSupportPackage {
         [string]$UserName = $env:USERNAME,
         [string]$OverridesPath = '',
         $ZipFolders = $null,
-        [hashtable]$DatIndex = $null
+        [hashtable]$DatIndex = $null,
+        [object]$StartedFromWorkflow = $null,
+        [string]$StartedAtPrompt = '',
+        [switch]$FromShortcut
     )
     $records = New-Object System.Collections.Generic.List[object]
     $errors = New-Object System.Collections.Generic.List[string]
@@ -6028,6 +6037,16 @@ function New-TpmSupportPackage {
                 State = $supportWorkflowSnapshot.State
                 Sequence = $supportWorkflowSnapshot.Sequence
             }
+            StartedFrom = [ordered]@{
+                Place = if ($FromShortcut) { 'Shortcut' } else { 'MainMenu' }
+                Prompt = if ($StartedAtPrompt) { (Redact-TpmSupportText -Text $StartedAtPrompt).Text } else { $null }
+                Workflow = if ($StartedFromWorkflow) {
+                    $startedRecord = ConvertTo-TpmWorkflowEvidenceRecord -Snapshot $StartedFromWorkflow
+                    $startedRecord['ActiveStepNumber'] = $StartedFromWorkflow.ActiveStepNumber
+                    $startedRecord['StepCount'] = $StartedFromWorkflow.StepCount
+                    $startedRecord
+                } else { $null }
+            }
         }
         $workflowEvidencePath = Join-Path $stage 'metadata\workflow-result.json'
         [System.IO.File]::WriteAllText($workflowEvidencePath, ($workflowEvidence | ConvertTo-Json -Depth 6) + "`r`n", (New-Object System.Text.UTF8Encoding($false)))
@@ -6116,7 +6135,7 @@ function New-TpmSupportPackage {
             elseif ($teknoFact -and $teknoFact['Found'] -eq $false) { 'not found' }
             else { 'not available' }
         $teknoHash = if ($teknoFact -and $teknoFact['ExeSha256']) { $teknoFact['ExeSha256'] } else { 'not available' }
-        $manifest = Get-TpmSupportManifestText -Records $records -Errors $errors -GameCodes @($gameCodes) -AffectedGameSummary $AffectedGameSummary -RunId $runId -LatestWorkflowResult $latestWorkflowResult -SupportWorkflowSnapshot $supportWorkflowSnapshot -ActionItemsPath $actionItemsPath -ManagerLogPath $managerLogPath -EvidenceLines $evidenceLines.ToArray() -SystemFactLines $systemFactLines -RegisteredGameCount $registeredGameCount -TeknoParrotVersion $teknoVersion -TeknoParrotExeSha256 $teknoHash
+        $manifest = Get-TpmSupportManifestText -Records $records -Errors $errors -GameCodes @($gameCodes) -AffectedGameSummary $AffectedGameSummary -RunId $runId -LatestWorkflowResult $latestWorkflowResult -SupportWorkflowSnapshot $supportWorkflowSnapshot -StartedFrom $workflowEvidence.StartedFrom -ActionItemsPath $actionItemsPath -ManagerLogPath $managerLogPath -EvidenceLines $evidenceLines.ToArray() -SystemFactLines $systemFactLines -RegisteredGameCount $registeredGameCount -TeknoParrotVersion $teknoVersion -TeknoParrotExeSha256 $teknoHash
         [System.IO.File]::WriteAllText((Join-Path $stage 'MANIFEST.txt'), $manifest, (New-Object System.Text.UTF8Encoding($false)))
         # What the README says about the TPM logs follows what was really collected, not the previous log alone.
         $currentLogIncluded = @($records | Where-Object { $_.Source -eq 'TPM:TeknoParrot-Manager.log' -and $_.Status -eq 'Collected' }).Count -gt 0
@@ -6294,7 +6313,8 @@ function Open-TpmOwnedFolder {
 function Invoke-TpmSupportPackageFollowUp {
     param(
         [Parameter(Mandatory)][string]$PackagePath,
-        [Parameter(Mandatory)][string]$SupportPackagesRoot
+        [Parameter(Mandatory)][string]$SupportPackagesRoot,
+        [string]$BackLabel = 'Back to the main menu'
     )
     if (-not (Test-PathInside $PackagePath $SupportPackagesRoot) -or -not (Test-Path -LiteralPath $PackagePath -PathType Leaf)) {
         Write-Host '  The support ZIP is no longer in the support package folder. A security program may have moved it. Make the package again.' -ForegroundColor Yellow
@@ -6302,7 +6322,7 @@ function Invoke-TpmSupportPackageFollowUp {
     }
     Write-Host ""
     Write-Host "  [O] Open the support package folder"
-    Write-Host "  [B] Back to the main menu"
+    Write-Host "  [B] $BackLabel"
     $choice = Read-TpmChoice -Prompt '  Choose O or B' -Choices @('O', 'B') -Default 'B'
     if ($choice -eq 'O') {
         $openResult = Open-TpmOwnedFolder -Path $SupportPackagesRoot -Label 'support package'
@@ -6314,6 +6334,34 @@ function Invoke-TpmSupportPackageFollowUp {
         return [pscustomobject]@{ Choice = 'O'; Succeeded = $openResult.Succeeded; Path = $openResult.Path; Error = $openResult.Error }
     }
     return [pscustomobject]@{ Choice = 'B'; Succeeded = $true; Path = $SupportPackagesRoot; Error = $null }
+}
+
+# Makes the support package and shows the result and the follow-up question. Menu 17 and the ? shortcut both end here.
+# Busy stays set the whole time so a ? typed in the follow-up question is an ordinary answer, not a second package.
+function Invoke-TpmSupportPackageNow {
+    param(
+        [Parameter(Mandatory)]$Layout,
+        [string]$TeknoParrotRoot = '',
+        [string]$UserProfilesDir = '',
+        [string]$ApprovedGamesRoot = '',
+        [string]$LaunchBoxRoot = '',
+        [switch]$FromShortcut,
+        [object]$StartedFromWorkflow = $null,
+        [string]$StartedAtPrompt = '',
+        [switch]$Unattended
+    )
+    $script:TpmSupportShortcutBusy = $true
+    try {
+        Write-TpmUnhandledErrorsToLog -Where 'before the support package'
+        $supportResult = Invoke-TpmProgressGroup -Title 'Support package' -Action { New-TpmSupportPackage -ScriptRoot $Layout.Root -TeknoParrotRoot $TeknoParrotRoot -UserProfilesDir $UserProfilesDir -ApprovedGamesRoot $ApprovedGamesRoot -LaunchBoxRoot $LaunchBoxRoot -StartedFromWorkflow $StartedFromWorkflow -StartedAtPrompt $StartedAtPrompt -FromShortcut:$FromShortcut }
+        Write-TpmSupportPackageResult -Result $supportResult -Unattended:$Unattended
+        if ($supportResult.PackagePath) {
+            $followUpArgs = if ($FromShortcut) { @{ BackLabel = 'Go back to where you were' } } else { @{} }
+            [void](Invoke-TpmSupportPackageFollowUp -PackagePath $supportResult.PackagePath -SupportPackagesRoot $Layout.SupportPackages @followUpArgs)
+        }
+    } finally {
+        $script:TpmSupportShortcutBusy = $false
+    }
 }
 
 # Create Support Package: the opening text. One plain sentence first; what goes in the ZIP and the optional
@@ -67920,12 +67968,7 @@ $mode = $null
             continue
         }
         if ($supportChoice -eq '1') {
-            Write-TpmUnhandledErrorsToLog -Where 'before the support package'
-            $supportResult = Invoke-TpmProgressGroup -Title 'Support package' -Action { New-TpmSupportPackage -ScriptRoot $script:TpmOwnedLayout.Root -TeknoParrotRoot $tpRoot -UserProfilesDir $userProfilesDir -ApprovedGamesRoot $gamesInstallFolder -LaunchBoxRoot $lbRoot }
-            Write-TpmSupportPackageResult -Result $supportResult -Unattended:$Unattended
-            if ($supportResult.PackagePath) {
-                [void](Invoke-TpmSupportPackageFollowUp -PackagePath $supportResult.PackagePath -SupportPackagesRoot $script:TpmOwnedLayout.SupportPackages)
-            }
+            Invoke-TpmSupportPackageNow -Layout $script:TpmOwnedLayout -TeknoParrotRoot $tpRoot -UserProfilesDir $userProfilesDir -ApprovedGamesRoot $gamesInstallFolder -LaunchBoxRoot $lbRoot -Unattended:$Unattended
         }
         continue
     }
