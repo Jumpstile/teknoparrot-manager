@@ -762,6 +762,60 @@ Describe 'Support package: Quake facts' {
         ($facts | ConvertTo-Json -Depth 6) | Should -Not -Match 'Private Games|Someone'
     }
 
+    It 'lists quake.rc, config.cfg, the nGlide check and the saved games for a Quake fixture, with no private path or password' {
+        $f = New-Rc97QuakeFixture
+        $id1 = Join-Path $f.Game 'ID1'
+        Write-Rc97Text (Join-Path $id1 'quake.rc') "exec default.cfg`r`nexec config.cfg`r`n// C:\Users\Someone\Quake`r`n"
+        [System.IO.File]::WriteAllBytes((Join-Path $id1 's1.sav'), [byte[]](1, 2, 3))
+        [System.IO.File]::WriteAllBytes((Join-Path $id1 's0.sav'), [byte[]](1, 2, 3, 4, 5))
+        [System.IO.File]::WriteAllBytes((Join-Path $id1 'other.dat'), [byte[]](1))
+        $win = Join-Path $TestDrive ('win-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        [void][System.IO.Directory]::CreateDirectory((Join-Path $win 'SysWOW64'))
+        [System.IO.File]::WriteAllBytes((Join-Path $win 'SysWOW64\glide3x.dll'), [byte[]](1, 2))
+        $facts = Get-TpmSupportQuakeFacts -StateRoot $f.State -TeknoParrotRoot $f.Tp -WindowsFolder $win
+        $facts.QuakeRc.Status | Should -Be 'found'
+        $facts.QuakeRc.Text | Should -Match 'exec default.cfg'
+        $facts.QuakeRc.Text | Should -Not -Match 'Someone'
+        $facts.ConfigCfg.Status | Should -Be 'found'
+        $facts.ConfigCfg.Text | Should -Be (Get-Rc97ConfigText)
+        $facts.ConfigCfg.CutAtBytes | Should -Be 0
+        $facts.NGlide.Status | Should -Be 'a Glide file was found, but it does not say nGlide'
+        @($facts.NGlide.Files)[0].File | Should -Be 'glide3x.dll'
+        $facts.Saves.Status | Should -Be 'found'
+        (@($facts.Saves.Files) | ForEach-Object { $_.Name + ':' + $_.SizeBytes }) -join ',' | Should -Be 's0.sav:5,s1.sav:3'
+        ($facts | ConvertTo-Json -Depth 6) | Should -Not -Match 'Someone|Games\\\\Quake'
+    }
+
+    It 'gives one plain line for each item that is missing, and never fails the package' -TestCases @(
+        @{ Name = 'game folder has none of them'; Setup = 'empty' }
+        @{ Name = 'Quake Arcade is not set up'; Setup = 'noprofile' }
+    ) {
+        $f = New-Rc97QuakeFixture
+        Remove-Item -LiteralPath $f.Config -Force
+        if ($Setup -eq 'noprofile') { Remove-Item -LiteralPath $f.Profile -Force }
+        $win = Join-Path $TestDrive ('win-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        [void][System.IO.Directory]::CreateDirectory($win)
+        $facts = Get-TpmSupportQuakeFacts -StateRoot $f.State -TeknoParrotRoot $f.Tp -WindowsFolder $win
+        $facts.QuakeRc.Status | Should -Be 'not found'
+        $facts.ConfigCfg.Status | Should -Be 'not found'
+        $facts.QuakeRc.Note | Should -Not -BeNullOrEmpty
+        $facts.ConfigCfg.Note | Should -Not -BeNullOrEmpty
+        $facts.NGlide.Status | Should -Be 'not found'
+        $facts.Saves.Status | Should -BeIn @('none found', 'not found')
+        $facts.Saves.Note | Should -Not -BeNullOrEmpty
+    }
+
+    It 'cuts a large config.cfg at 64 KB and says so, and does not read it all into the package' {
+        $f = New-Rc97QuakeFixture
+        $line = 'bind "k" "+attack"' + "`r`n"
+        [System.IO.File]::WriteAllText($f.Config, ($line * 20000), $script:Rc97Latin1)
+        $facts = Get-TpmSupportQuakeFacts -StateRoot $f.State -TeknoParrotRoot $f.Tp -WindowsFolder $TestDrive
+        $facts.ConfigCfg.Status | Should -Be 'found'
+        $facts.ConfigCfg.SizeBytes | Should -Be ($line.Length * 20000)
+        $facts.ConfigCfg.CutAtBytes | Should -Be 65536
+        $facts.ConfigCfg.Text.Length | Should -Be 65536
+    }
+
     It 'says "none" for everything when TPM has never changed Quake' {
         $facts = Get-TpmSupportQuakeFacts -StateRoot (Join-Path $TestDrive 'qfacts-empty')
         $facts.UndoRecord.Status | Should -Be 'none'

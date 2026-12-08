@@ -4225,9 +4225,9 @@ function Get-TpmSupportTpoOnlyGames {
 }
 
 # What support needs to see about TPM's change to Quake's key file: the undo record (a path is shown only as its kind), the outcome of the newest
-# attempt, the trackball answer, and the player's answers for Quake's buttons. TPM's own small files only; no game file is read.
+# attempt, the trackball answer, and the player's answers for Quake's buttons. TPM's own small files, plus a read-only look at three of the game's files, the nGlide check and the saved-game list.
 function Get-TpmSupportQuakeFacts {
-    param([Parameter(Mandatory)][string]$StateRoot)
+    param([Parameter(Mandatory)][string]$StateRoot, [string]$TeknoParrotRoot = '', [string]$WindowsFolder = '')
     $folder = Join-Path $StateRoot 'Quake'
     $kind = { param([string]$Path) if ($Path.StartsWith('\\')) { 'network path (redacted)' } elseif ($Path -match '^[A-Za-z]:[\\/]') { 'local or mapped path (redacted)' } else { 'relative or other path (redacted)' } }
     $read = {
@@ -4258,6 +4258,59 @@ function Get-TpmSupportQuakeFacts {
         $choices[$row.Control] = if ($null -eq $answer) { 'not answered' } elseif (-not $answer) { 'nothing' } else { $answer }
     }
     $facts['Choices'] = $choices
+    # Read only, never a write: the game's own quake.rc and config.cfg (first 64 KB, redacted like every other fact), the nGlide check and the saved-game list.
+    $id1 = ''
+    try {
+        $userProfile = if ($TeknoParrotRoot) { Join-Path $TeknoParrotRoot 'UserProfiles\Quake.xml' } else { '' }
+        if ($userProfile -and (Test-Path -LiteralPath $userProfile -PathType Leaf) -and (Get-Item -LiteralPath $userProfile).Length -le 262144) {
+            $gamePath = [System.Net.WebUtility]::HtmlDecode([regex]::Match([System.IO.File]::ReadAllText($userProfile), '<GamePath>([^<]*)</GamePath>').Groups[1].Value).Trim()
+            $configPath = Get-TpmQuakeConfigPath -GamePath $gamePath
+            if ($configPath) { $id1 = [System.IO.Path]::GetDirectoryName($configPath) }
+        }
+    } catch { $id1 = '' }
+    $id1Ok = [bool]($id1 -and (Test-Path -LiteralPath $id1 -PathType Container) -and (Test-TpmNoReparsePath -Path $id1))
+    $noGame = 'Quake Arcade is not set up in TeknoParrot, or its game folder was not found, so this was not read.'
+    $readText = {
+        param([string]$Name)
+        $path = if ($id1Ok) { Join-Path $id1 $Name } else { '' }
+        if (-not $path) { return [ordered]@{ Status = 'not found'; Note = $noGame } }
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or -not (Test-TpmNoReparsePath -Path $path)) { return [ordered]@{ Status = 'not found'; Note = ('{0} was not found in the game''s ID1 folder.' -f $Name) } }
+        try {
+            $cap = 65536
+            $stream = [System.IO.File]::Open($path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+            try {
+                $buffer = New-Object byte[] $cap
+                $got = 0
+                while ($got -lt $cap) { $n = $stream.Read($buffer, $got, $cap - $got); if ($n -le 0) { break }; $got += $n }
+                $size = $stream.Length
+            } finally { $stream.Dispose() }
+            return [ordered]@{ Status = 'found'; SizeBytes = $size; CutAtBytes = $(if ($size -gt $cap) { $cap } else { 0 }); Text = (Redact-TpmSupportText -Text ([System.Text.Encoding]::GetEncoding(28591).GetString($buffer, 0, $got))).Text }
+        } catch { return [ordered]@{ Status = 'not available'; Note = ('{0} could not be read.' -f $Name) } }
+    }
+    $facts['QuakeRc'] = & $readText 'quake.rc'
+    $facts['ConfigCfg'] = & $readText 'config.cfg'
+    $facts['NGlide'] = try {
+        $windows = if ($WindowsFolder) { $WindowsFolder } else { [Environment]::GetFolderPath('Windows') }
+        $glide = @(foreach ($sub in @('SysWOW64', 'System32')) {
+            foreach ($name in @('glide2x.dll', 'glide3x.dll')) {
+                $file = Join-Path (Join-Path $windows $sub) $name
+                if (Test-Path -LiteralPath $file -PathType Leaf) {
+                    $info = (Get-Item -LiteralPath $file).VersionInfo
+                    $label = (Redact-TpmSupportText -Text ('{0} {1}' -f $info.ProductName, $info.CompanyName)).Text.Trim()
+                    [ordered]@{ Folder = $sub; File = $name; ProductAndCompany = $label; SaysNGlide = [bool]($label -match 'nGlide|Zeus') }
+                }
+            }
+        })
+        $verdict = if (@($glide | Where-Object { $_.SaysNGlide }).Count -gt 0) { 'found' } elseif ($glide.Count -gt 0) { 'a Glide file was found, but it does not say nGlide' } else { 'not found' }
+        [ordered]@{ Status = $verdict; Files = $glide; Note = 'Looked for glide2x.dll and glide3x.dll in the Windows system folders. Nothing was installed.' }
+    } catch { [ordered]@{ Status = 'not available'; Note = 'The nGlide check could not be done.' } }
+    $facts['Saves'] = try {
+        if (-not $id1Ok) { [ordered]@{ Status = 'not found'; Note = $noGame } }
+        else {
+            $saves = @(Get-ChildItem -LiteralPath $id1 -Filter 's*.sav' -File -ErrorAction Stop | Sort-Object Name | Select-Object -First 50 | ForEach-Object { [ordered]@{ Name = (Redact-TpmSupportText -Text $_.Name).Text; SizeBytes = [long]$_.Length } })
+            if ($saves.Count -eq 0) { [ordered]@{ Status = 'none found'; Note = 'There are no saved games (s*.sav) in the game''s ID1 folder.' } } else { [ordered]@{ Status = 'found'; Files = $saves } }
+        }
+    } catch { [ordered]@{ Status = 'not available'; Note = 'The saved games could not be listed.' } }
     return $facts
 }
 
@@ -4438,7 +4491,7 @@ function Get-TpmSupportSystemFacts {
             ControllerKinds = @($cabinet.Data.Devices.PSObject.Properties | ForEach-Object { [string]$_.Name })
         }
     }
-    $facts['Quake'] = Invoke-TpmSupportProbe { Get-TpmSupportQuakeFacts -StateRoot (Join-Path $ScriptRoot 'State\Controls') }
+    $facts['Quake'] = Invoke-TpmSupportProbe { Get-TpmSupportQuakeFacts -StateRoot (Join-Path $ScriptRoot 'State\Controls') -TeknoParrotRoot $TeknoParrotRoot }
     $facts['Drives'] = [ordered]@{
         TeknoParrot = Invoke-TpmSupportProbe { Get-TpmSupportDriveFact -Path $TeknoParrotRoot }
         Games = Invoke-TpmSupportProbe { Get-TpmSupportDriveFact -Path $GamesRoot }
