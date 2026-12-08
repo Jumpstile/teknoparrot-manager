@@ -20,7 +20,7 @@ BeforeAll {
         foreach ($answer in $Answers) { $script:answers.Enqueue($answer) }
         $script:onAsk = $null
         $script:fakeRow = 2
-        $script:fakeHeight = 30
+        $script:fakeTop = 0
         $script:rowThrows = $false
     }
 
@@ -54,7 +54,7 @@ Describe 'Type ? at a question: the same question comes back' {
         Mock Write-TpmText { $script:screen.Add([string]$Text) }
         Mock Write-Log {}
         Mock Get-TpmConsoleCursorPosition { [pscustomobject]@{ Left = 0; Top = $script:fakeRow } }
-        Mock Get-TpmSupportShortcutHeight { $script:fakeHeight }
+        Mock Get-TpmSupportShortcutWindowTop { $script:fakeTop }
         Mock Invoke-TpmSupportPackageNow {}
         Mock Write-TpmSupportPackageIntro {}
         Mock Read-TpmSupportMenuChoice { '1' }
@@ -146,17 +146,20 @@ Describe 'The hint line shows again only when the last one is off screen' {
         Initialize-ShortcutTest
         Mock Write-Host { $script:screen.Add((@($Object) -join ' ')) }
         Mock Get-TpmConsoleCursorPosition { if ($script:rowThrows) { throw 'no console' }; [pscustomobject]@{ Left = 0; Top = $script:fakeRow } }
-        Mock Get-TpmSupportShortcutHeight { $script:fakeHeight }
+        Mock Get-TpmSupportShortcutWindowTop { $script:fakeTop }
     }
 
-    It 'is printed the first time, not while it is still on screen, and again after the window is cleared or the hint scrolled away' {
+    It 'is printed the first time, not while it is still on screen, and again after the window is cleared, full, or the hint scrolled away' {
         $hints = { @($script:screen | Where-Object { $_ -match 'Something wrong\? Type \? and press Enter to make a support package\.' }).Count }
         $script:fakeRow = 2;  Write-TpmSupportShortcutHint; (& $hints) | Should -Be 1
         $script:fakeRow = 9;  Write-TpmSupportShortcutHint; (& $hints) | Should -Be 1
         $script:fakeRow = 31; Write-TpmSupportShortcutHint; (& $hints) | Should -Be 1
-        $script:fakeRow = 32; Write-TpmSupportShortcutHint; (& $hints) | Should -Be 2
-        $script:fakeRow = 40; Write-TpmSupportShortcutHint; (& $hints) | Should -Be 2
-        $script:fakeRow = 0;  Write-TpmSupportShortcutHint; (& $hints) | Should -Be 3
+        # The window scrolled: its top is now below the row of the last hint (row 2), so the hint is gone.
+        $script:fakeTop = 10; $script:fakeRow = 40; Write-TpmSupportShortcutHint; (& $hints) | Should -Be 2
+        # A full buffer keeps the cursor on the same row: not provably still there, so it shows again.
+        $script:fakeRow = 40; Write-TpmSupportShortcutHint; (& $hints) | Should -Be 3
+        # The window was cleared: the cursor is above the last hint.
+        $script:fakeTop = 0; $script:fakeRow = 0; Write-TpmSupportShortcutHint; (& $hints) | Should -Be 4
     }
 
     It 'is printed anyway when the console cannot say where the cursor is' {
@@ -214,7 +217,7 @@ Describe 'The ? shortcut keeps the player''s place' {
         $script:logged = New-Object System.Collections.Generic.List[string]
         Mock Write-Log { $script:logged.Add([string]$msg) }
         Mock Get-TpmConsoleCursorPosition { [pscustomobject]@{ Left = 0; Top = $script:fakeRow } }
-        Mock Get-TpmSupportShortcutHeight { $script:fakeHeight }
+        Mock Get-TpmSupportShortcutWindowTop { $script:fakeTop }
         Mock Invoke-TpmProgressGroup { & $Action }
         Mock Write-TpmSupportPackageResult {}
         Mock Invoke-TpmSupportPackageFollowUp {}

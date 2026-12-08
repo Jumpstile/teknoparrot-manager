@@ -6533,15 +6533,17 @@ function Test-TpmSupportShortcutOn {
     return ([bool]$script:TpmSupportShortcutReady -and -not [bool]$script:TpmSupportShortcutBusy -and [bool]$script:TpmOwnedLayout)
 }
 
-function Get-TpmSupportShortcutHeight { return [int][Console]::WindowHeight }
+function Get-TpmSupportShortcutWindowTop { return [int][Console]::WindowTop }
 
-# Prints the hint again only when the last one is no longer on screen: the window was cleared (row above the last
-# one) or the hint scrolled away (a window height or more above). If the console cannot say, it prints anyway.
+# Prints the hint again unless the last one is certainly still on screen: printed on a row above this one and not
+# above the top of the window. A cleared, full or unreadable console prints it again, and so does the first question
+# after each main menu (the loop forgets the row).
 function Write-TpmSupportShortcutHint {
     $row = $null
-    try { $row = [int](Get-TpmConsoleCursorPosition).Top; $height = Get-TpmSupportShortcutHeight } catch { $row = $null }
+    $top = 0
+    try { $row = [int](Get-TpmConsoleCursorPosition).Top; $top = Get-TpmSupportShortcutWindowTop } catch { $row = $null }
     $lastRow = $script:TpmSupportHintRow
-    if ($null -ne $row -and $lastRow -ge 0 -and $row -ge $lastRow -and ($row - $lastRow) -lt $height) { return }
+    if ($null -ne $row -and $lastRow -ge $top -and $lastRow -lt $row) { return }
     Write-Host '  Something wrong? Type ? and press Enter to make a support package.' -ForegroundColor DarkGray
     $script:TpmSupportHintRow = if ($null -ne $row) { $row } else { -1 }
 }
@@ -66964,6 +66966,7 @@ while ($true) {
     Write-TpmUnhandledErrorsToLog -Where 'back at the main menu'
     Reset-TpmRegistrationLedgerStopLatch
     $script:TpmSupportShortcutReady = Test-TpmInteractiveInput -Unattended:$Unattended
+    $script:TpmSupportHintRow = -1
 $mode = $null
 
     # A pending mode either came from a preview/recovery re-entry or from a
