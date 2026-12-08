@@ -218,8 +218,8 @@ Describe 'B644: two versions of one game that share one TeknoParrot profile' {
         Get-Fix41TreeDigest $folder | Should -BeExactly $before
     }
 
-    It 'run: a second version whose program is in a different place gets no Rebuild pointer and is told it cannot be switched yet' {
-        # Mutation: always add the Rebuild pointer -> the player is sent to a Rebuild that refuses the ZIP.
+    It 'run: a second version whose program is in a different place still gets the Rebuild pointer, because Rebuild can switch to it' {
+        # Mutation: ask for the same place again -> Minecraft (5.00 keeps its program in pm\g7\minecraft) loses the pointer it can now use.
         $fx = New-Fix41Fixture
         [void](New-Fix41GameZip -Fixture $fx -Name $script:V307)
         New-Fix41Zip -Path (Join-Path $fx.Zips ($script:V500 + '.zip')) -Entries ([ordered]@{ 'pm/g7/minecraft/game.exe' = 'exe of 5.00'; 'data/level.bin' = 'level' })
@@ -230,13 +230,12 @@ Describe 'B644: two versions of one game that share one TeknoParrot profile' {
         $note = (@($result.FailureNotes) -join "`n")
         $note | Should -Match 'cannot both be set up at the same time'
         $note | Should -Match ([regex]::Escape("'$($script:V307)' was set up and '$($script:V500)' was left as it is"))
-        $note | Should -Match 'cannot switch this game between versions yet'
-        $note | Should -Not -Match 'Rebuild'
-        $note | Should -Not -Match 'Restore backup'
+        $note | Should -Match 'Restore backup and choose 5 \(Rebuild one game from its ZIP\)'
+        $note | Should -Not -Match 'cannot switch'
     }
 
-    It 'game list: a hidden version whose program is in a different place is named but gets no Rebuild pointer' {
-        # Mutation: always add the Rebuild pointer in Get-TpmOtherVersionHiddenNote.
+    It 'game list: a hidden version whose program is in a different place is named and gets the Rebuild pointer' {
+        # Mutation: ask for the same place again in Test-TpmZipCanSwitchTo -> the version is named but the pointer it can use is missing.
         $fx = New-Fix41Fixture
         [void](New-Fix41GameZip -Fixture $fx -Name $script:V307)
         New-Fix41Zip -Path (Join-Path $fx.Zips ($script:V500 + '.zip')) -Entries ([ordered]@{ 'pm/g7/minecraft/game.exe' = 'exe of 5.00' })
@@ -251,8 +250,8 @@ Describe 'B644: two versions of one game that share one TeknoParrot profile' {
         $lines.Count | Should -Be 1
         $lines[0] | Should -Match ([regex]::Escape("'$($script:V500)' is not shown because '$($script:V307)' of the same game is set up"))
         $lines[0] | Should -Match 'cannot both be set up at the same time'
-        $lines[0] | Should -Match 'cannot switch this game between versions yet'
-        $lines[0] | Should -Not -Match 'Rebuild'
+        $lines[0] | Should -Match 'Restore backup and choose 5 \(Rebuild one game from its ZIP\)'
+        $lines[0] | Should -Not -Match 'cannot switch'
         Get-Fix41TreeDigest $folder | Should -BeExactly $before
     }
 
