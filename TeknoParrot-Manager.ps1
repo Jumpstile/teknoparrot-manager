@@ -42055,14 +42055,18 @@ function Get-TpmGameExactLabel {
 
 # The Ignore list: games the player chose to leave out of every step until the player turns them back on. It is saved in the TPM
 # state folder, so it lasts between runs. An unreadable list reads as empty (nothing is hidden by a damaged file).
+# With -TeknoParrotRoot the list is found without a running session (the validation report has none). Reading never creates a folder.
 function Get-TpmIgnoredGamesPath {
+    [CmdletBinding()] param([string]$TeknoParrotRoot = '')
+    if (-not [string]::IsNullOrWhiteSpace($TeknoParrotRoot)) { return (Join-Path ([string](Get-TpmOwnedLayout -TeknoParrotRoot $TeknoParrotRoot).State) 'IgnoredGames.json') }
     $layout = Get-Variable -Name TpmOwnedLayout -Scope Script -ValueOnly -ErrorAction SilentlyContinue
     if ($null -eq $layout -or [string]::IsNullOrWhiteSpace([string]$layout.State)) { return '' }
     return (Join-Path ([string]$layout.State) 'IgnoredGames.json')
 }
 
 function Get-TpmIgnoredGames {
-    $path = Get-TpmIgnoredGamesPath
+    [CmdletBinding()] param([string]$TeknoParrotRoot = '')
+    $path = Get-TpmIgnoredGamesPath -TeknoParrotRoot $TeknoParrotRoot
     if (-not $path -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { return @() }
     try { return @(@(([System.IO.File]::ReadAllText($path) | ConvertFrom-Json -ErrorAction Stop).Games) | ForEach-Object { [string]$_ } | Where-Object { $_ }) }
     catch { Write-Log ('Ignored games: the saved list could not be read, so no game is ignored: {0}' -f $_.Exception.Message); return @() }
@@ -42117,21 +42121,25 @@ function Remove-TpmGameRegistrations {
     return [pscustomobject]@{ Removed = $removed.ToArray(); Failed = $failed.ToArray(); Backup = $backup }
 }
 
-# The one list of games every later all-games step uses (ReShade, GPU fix, dgVoodoo2, controls). Built after registration and
-# path repair: a game whose saved game file is valid is eligible. A game with no valid game file (unresolved), on a drive that is not
-# connected, on the Ignore list or skipped for this run is left out, with the reason. Steps that ask for -EligibleOnly drop the left-out games
-# instead of checking every registration again.
-function Set-TpmValidatedGameList {
-    [CmdletBinding()] param([Parameter(Mandatory)][string]$UserProfilesDir, [string[]]$SkipCodes = @())
-    $ignored = @(Get-TpmIgnoredGames)
+# Sorts every registered game into eligible or left out, and says why. A game whose saved game file is valid is eligible. A game on the
+# Ignore list or skipped is left out first, then a game with no valid game file: 'drive' (its drive is not connected, with the drive letter)
+# or 'unresolved' (no game file). Pure: it reads the profile files and writes nothing (no script variable, no log). Returns Eligible
+# (codes) and Excluded (a case-insensitive dictionary of Code, Reason, Drive, Label, SavedPath). -ProfileFiles lets a caller that already
+# listed the profile folder (with progress on screen) pass its files; without it the folder is listed here.
+function Get-TpmGameEligibility {
+    [CmdletBinding()] param(
+        [Parameter(Mandatory)][string]$UserProfilesDir, [string[]]$IgnoredCodes = @(), [string[]]$SkipCodes = @(),
+        [object[]]$ProfileFiles = @(), [string]$TpRoot = ''
+    )
+    if (-not $PSBoundParameters.ContainsKey('ProfileFiles')) { $ProfileFiles = @(Get-ChildItem -LiteralPath $UserProfilesDir -Filter '*.xml' -File -ErrorAction SilentlyContinue) }
     $eligible = New-Object System.Collections.Generic.List[string]
     $excluded = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([System.StringComparer]::OrdinalIgnoreCase)
-    foreach ($file in @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Validated game list' -EnumerationErrorAction SilentlyContinue | Sort-Object BaseName)) {
+    foreach ($file in @($ProfileFiles | Sort-Object BaseName)) {
         $code = [string]$file.BaseName
         $gamePath = ''
         try { $gameNode = (Read-Xml $file.FullName).SelectSingleNode('/GameProfile/GamePath'); if ($gameNode) { $gamePath = [string]$gameNode.InnerText } } catch { $gamePath = '' }
         $reason = ''
-        if ($ignored -contains $code) { $reason = 'ignored' }
+        if ($IgnoredCodes -contains $code) { $reason = 'ignored' }
         elseif ($SkipCodes -contains $code) { $reason = 'skipped' }
         else {
             $check = Test-TpmGameMutationPath -GamePath $gamePath -RequireLeaf
@@ -42140,10 +42148,19 @@ function Set-TpmValidatedGameList {
         }
         $drive = ''
         if ($reason -eq 'drive') { try { $drive = ([string][System.IO.Path]::GetPathRoot($gamePath.Trim())).TrimEnd('\', '/') } catch { $drive = '' } }
-        $excluded[$code] = [pscustomobject]@{ Code = $code; Reason = $reason; Drive = $drive; Label = (Get-TpmGameExactLabel -Code $code -Path $gamePath) }
+        $excluded[$code] = [pscustomobject]@{ Code = $code; Reason = $reason; Drive = $drive; Label = (Get-TpmGameExactLabel -Code $code -Path $gamePath -TpRoot $TpRoot); SavedPath = $gamePath }
     }
-    $script:TpmValidatedGameList = [pscustomobject]@{ Eligible = $eligible.ToArray(); Excluded = $excluded }
-    Write-Log ('Validated game list: {0} eligible, {1} left out.' -f $eligible.Count, $excluded.Count)
+    return [pscustomobject]@{ Eligible = $eligible.ToArray(); Excluded = $excluded }
+}
+
+# The one list of games every later all-games step uses (ReShade, GPU fix, dgVoodoo2, controls). Built after registration and
+# path repair (see Get-TpmGameEligibility). Steps that ask for -EligibleOnly drop the left-out games
+# instead of checking every registration again.
+function Set-TpmValidatedGameList {
+    [CmdletBinding()] param([Parameter(Mandatory)][string]$UserProfilesDir, [string[]]$SkipCodes = @())
+    $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Validated game list' -EnumerationErrorAction SilentlyContinue)
+    $script:TpmValidatedGameList = Get-TpmGameEligibility -UserProfilesDir $UserProfilesDir -IgnoredCodes @(Get-TpmIgnoredGames) -SkipCodes $SkipCodes -ProfileFiles $files
+    Write-Log ('Validated game list: {0} eligible, {1} left out.' -f @($script:TpmValidatedGameList.Eligible).Count, $script:TpmValidatedGameList.Excluded.Count)
     return $script:TpmValidatedGameList
 }
 
