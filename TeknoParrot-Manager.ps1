@@ -38767,7 +38767,7 @@ function New-TpmManagerUpdateNoOp {
     param([object]$PreState, [string]$ReasonCode, [string]$Summary, [string]$Stage, [string]$Tag)
     return New-TpmManagerUpdateTransactionResult `
         -Outcome 'NO_OP' -ProductState 'UNCHANGED' -Summary $Summary -PreState $PreState -FinalAttempted:$true -FinalPassed:$true `
-        -FinalChecks @('The manager script was not changed: no update was started.') -ReasonCode $ReasonCode `
+        -FinalChecks @('The TeknoParrot Manager script was not changed: no update was started.') -ReasonCode $ReasonCode `
         -TechnicalDetails ([pscustomobject]@{ Stage = $Stage; LatestVersion = $Tag })
 }
 
