@@ -11,6 +11,23 @@
 # Run with: Invoke-Pester -Path .\Tests\TeknoParrot-Manager.Tests.ps1
 
 BeforeAll {
+        # The real-script child-process tests below must never touch the player's own %LOCALAPPDATA%\TeknoParrotManager (the settings locator).
+        # The product asks Windows for that folder (GetFolderPath), which ignores $env:LOCALAPPDATA, so the TestDrive copy of the script is changed to read the
+        # environment variable instead, and the child is started with the variable pointing into TestDrive.
+        function Set-TpmTestScriptLocalAppDataFromEnv {
+            param([Parameter(Mandatory)][string]$Path)
+            $text = [System.IO.File]::ReadAllText($Path)
+            $needle = '[System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::LocalApplicationData)'
+            if (-not $text.Contains($needle)) { throw 'The script no longer asks Windows for the local app data folder in the expected way; update this test helper.' }
+            [System.IO.File]::WriteAllText($Path, $text.Replace($needle, '$env:LOCALAPPDATA'), (New-Object System.Text.UTF8Encoding $false))
+        }
+        function Start-TpmTestChildWithLocalAppData {
+            param([Parameter(Mandatory)][string]$Sandbox, [Parameter(Mandatory)][scriptblock]$Start)
+            [void](New-Item -ItemType Directory -Path $Sandbox -Force)
+            $saved = $env:LOCALAPPDATA
+            $env:LOCALAPPDATA = $Sandbox
+            try { return (& $Start) } finally { $env:LOCALAPPDATA = $saved }
+        }
         function Get-F35FixtureHash {
             param([byte[]]$Bytes)
             $sha = [Security.Cryptography.SHA256]::Create()
@@ -13546,6 +13563,7 @@ Describe "TeknoParrot-Manager.ps1 -Unattended real child-process fixture (issue 
         $fixtureRoot = Join-Path $TestDrive ("unattended-fixture-" + [guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Path $fixtureRoot -Force | Out-Null
         Copy-Item -LiteralPath $scriptPath -Destination (Join-Path $fixtureRoot 'TeknoParrot-Manager.ps1') -Force
+        Set-TpmTestScriptLocalAppDataFromEnv -Path (Join-Path $fixtureRoot 'TeknoParrot-Manager.ps1')
         $sourceScriptsRoot = Join-Path ([System.IO.Path]::GetDirectoryName($scriptPath)) 'scripts'
         $fixtureScriptsRoot = Join-Path $fixtureRoot 'scripts'
         New-Item -ItemType Directory -Path $fixtureScriptsRoot -Force | Out-Null
@@ -13574,7 +13592,7 @@ Describe "TeknoParrot-Manager.ps1 -Unattended real child-process fixture (issue 
         $stdinPath = Join-Path $fixtureRoot 'stdin.empty'
         [IO.File]::WriteAllText($stdinPath, '')
 
-        $process = Start-Process -FilePath (Get-Command pwsh).Source -ArgumentList @('-NoProfile','-NonInteractive','-File',(Join-Path $fixtureRoot 'TeknoParrot-Manager.ps1'),'-Unattended') -WorkingDirectory $fixtureRoot -RedirectStandardInput $stdinPath -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -NoNewWindow -PassThru
+        $process = Start-TpmTestChildWithLocalAppData -Sandbox (Join-Path $fixtureRoot 'LocalAppData') -Start { Start-Process -FilePath (Get-Command pwsh).Source -ArgumentList @('-NoProfile','-NonInteractive','-File',(Join-Path $fixtureRoot 'TeknoParrot-Manager.ps1'),'-Unattended') -WorkingDirectory $fixtureRoot -RedirectStandardInput $stdinPath -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -NoNewWindow -PassThru }
         # Confirmed by direct reproduction under real Windows PowerShell 5.1
         # (its older .NET Framework CLR, not pwsh's): touching .Handle
         # immediately after Start-Process -PassThru forces .NET to open and
@@ -13636,6 +13654,7 @@ Describe "TeknoParrot-Manager.ps1 -Unattended real child-process fixture (issue 
 
         $realScriptPath = Join-Path $fixtureRoot 'TeknoParrot-Manager.ps1'
         Copy-Item -LiteralPath $scriptPath -Destination $realScriptPath -Force
+        Set-TpmTestScriptLocalAppDataFromEnv -Path $realScriptPath
         $sourceScriptsRoot = Join-Path ([System.IO.Path]::GetDirectoryName($scriptPath)) 'scripts'
         $fixtureScriptsRoot = Join-Path $fixtureRoot 'scripts'
         New-Item -ItemType Directory -Path $fixtureScriptsRoot -Force | Out-Null
@@ -13685,7 +13704,7 @@ Describe "TeknoParrot-Manager.ps1 -Unattended real child-process fixture (issue 
         $stdinPath = Join-Path $fixtureRoot 'stdin.empty'
         [IO.File]::WriteAllText($stdinPath, '')
 
-        $process = Start-Process -FilePath (Get-Command pwsh).Source -ArgumentList @('-NoProfile','-NonInteractive','-File',$wrapperPath,'-Unattended') -WorkingDirectory $fixtureRoot -RedirectStandardInput $stdinPath -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -NoNewWindow -PassThru
+        $process = Start-TpmTestChildWithLocalAppData -Sandbox (Join-Path $fixtureRoot 'LocalAppData') -Start { Start-Process -FilePath (Get-Command pwsh).Source -ArgumentList @('-NoProfile','-NonInteractive','-File',$wrapperPath,'-Unattended') -WorkingDirectory $fixtureRoot -RedirectStandardInput $stdinPath -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -NoNewWindow -PassThru }
         [void]$process.Handle
         $exited = $process.WaitForExit(60000)
         if (-not $exited) {
