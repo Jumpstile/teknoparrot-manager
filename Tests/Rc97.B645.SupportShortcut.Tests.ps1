@@ -310,6 +310,8 @@ Describe 'The package shows where it was started from' {
 }
 
 Describe 'Main menu: ? and the help lines' {
+    BeforeEach { Initialize-ShortcutTest }
+
     It 'resolves ? to the support shortcut and every other command as before' {
         (Resolve-MainMenuCommand -InputText '?' -MaxNumber 18) | Should -Be 'S'
         (Resolve-MainMenuCommand -InputText ' ? ' -MaxNumber 18) | Should -Be 'S'
@@ -319,12 +321,24 @@ Describe 'Main menu: ? and the help lines' {
         (Resolve-MainMenuCommand -InputText '??' -MaxNumber 18) | Should -BeNullOrEmpty
     }
 
-    It 'tells the player about ? in Help, under Other, next to the support package line' {
-        $lines = @(Get-MainMenuHelpLines)
+    It 'treats ? as an invalid choice, not the shortcut, wherever the shortcut is off: <Why>' -ForEach @(
+        @{ Why = 'redirected or unattended input (the loop did not turn it on)'; Ready = $false; Busy = $false; HasLayout = $true }
+        @{ Why = 'a support package is being made'; Ready = $true; Busy = $true; HasLayout = $true }
+        @{ Why = 'there is no TPM folder to write the ZIP to'; Ready = $true; Busy = $false; HasLayout = $false }
+    ) {
+        # Who it protects: a scripted run (piped ? then Q) that must never get a ZIP by accident, nor lose its next answer to a package question.
+        Initialize-ShortcutTest -Ready $Ready -Busy $Busy -HasLayout $HasLayout
+        (Resolve-MainMenuCommand -InputText '?' -MaxNumber 18) | Should -BeNullOrEmpty
+        (Resolve-MainMenuCommand -InputText 'Q' -MaxNumber 18) | Should -Be 'Q'
+    }
+
+    It 'tells the player about ? in Help only where it works, under Other, next to the support package line' {
+        $lines = @(Get-MainMenuHelpLines -SupportShortcut)
         $other = [array]::IndexOf($lines, '  Other:')
         $questionLine = [array]::IndexOf($lines, '  ? Type ? and press Enter at any question to make a support package.')
         $questionLine | Should -BeGreaterThan $other
         $lines[$questionLine - 1] | Should -Match 'Create a support package\.'
+        (@(Get-MainMenuHelpLines) -join "`n") | Should -Not -Match 'Type \?'
     }
 
     It 'still shows the full Create Support Package screen for option 17, and ? goes straight to the shortcut' {
@@ -359,5 +373,52 @@ Describe 'No future clash with the ? shortcut' {
             }
         }
         ($offenders -join '; ') | Should -Be ''
+    }
+}
+
+Describe 'Main menu with piped input: ? is an invalid choice, not a support package' {
+    BeforeDiscovery {
+        $script:MenuHosts = @(@{ Name = 'Windows PowerShell 5.1'; Exe = (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') })
+        $pwshCommand = Get-Command -Name pwsh.exe -ErrorAction SilentlyContinue
+        if ($pwshCommand) { $script:MenuHosts += @{ Name = 'PowerShell 7'; Exe = $pwshCommand.Source } }
+    }
+
+    It '<Name>: the real product at the main menu takes ? as an invalid choice, makes no ZIP, and the next piped answer Q still quits' -ForEach $script:MenuHosts {
+        # Who it protects: a script or tester piping answers ("?" then "Q"): the old dispatch made a ZIP and the O/B question after it used up the Q.
+        $fixtureRoot = Join-Path $TestDrive ('menu-' + [guid]::NewGuid().ToString('N'))
+        $scriptsRoot = Join-Path $fixtureRoot 'scripts'
+        $tpRoot = Join-Path $fixtureRoot 'tp'
+        $localAppData = Join-Path $fixtureRoot 'localappdata'
+        New-Item -ItemType Directory -Path $scriptsRoot, (Join-Path $tpRoot 'UserProfiles'), (Join-Path $tpRoot 'GameProfiles'), $localAppData -Force | Out-Null
+        $repoScripts = Join-Path $PSScriptRoot '..\scripts'
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\TeknoParrot-Manager.ps1') -Destination $fixtureRoot
+        foreach ($name in 'TpmRequiredPatchEngine.ps1', 'TpmRequiredPatchRecipes.json', 'TpmProgress.psm1') { Copy-Item -LiteralPath (Join-Path $repoScripts $name) -Destination $scriptsRoot }
+        [System.IO.File]::WriteAllText((Join-Path $tpRoot 'TeknoParrotUi.exe'), '')
+        # No update check and no game-rules download: the child must never use the network.
+        $config = [ordered]@{ TeknoParrotRoot = $tpRoot; GamesInstallFolder = $tpRoot; CheckForUpdatesOnStartup = $false; GameRulesUpdate = $false }
+        [System.IO.File]::WriteAllText((Join-Path $fixtureRoot 'TeknoParrot-Manager.config.json'), ($config | ConvertTo-Json), (New-Object System.Text.UTF8Encoding $false))
+        $stdinPath = Join-Path $fixtureRoot 'stdin.txt'
+        # The saved-settings question (Y) , the DAT index offer (N, never download) and the offer to tidy its own files (N) come first; then the main menu gets ? and Q.
+        [System.IO.File]::WriteAllText($stdinPath, "Y`r`nN`r`nN`r`n?`r`nQ`r`n")
+        $stdoutPath = Join-Path $fixtureRoot 'stdout.txt'
+        $stderrPath = Join-Path $fixtureRoot 'stderr.txt'
+
+        # The child writes its per-user state under LOCALAPPDATA: point it into the fixture so the real ConfigLocator.json is never touched.
+        $savedLocalAppData = $env:LOCALAPPDATA
+        $env:LOCALAPPDATA = $localAppData
+        try {
+            $process = Start-Process -FilePath $Exe -ArgumentList @('-NoProfile', '-File', (Join-Path $fixtureRoot 'TeknoParrot-Manager.ps1')) -WorkingDirectory $fixtureRoot -RedirectStandardInput $stdinPath -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -NoNewWindow -PassThru
+            [void]$process.Handle
+            if (-not $process.WaitForExit(120000)) { try { $process.Kill() } catch {}; throw 'The product did not end within 120 seconds.' }
+            $process.WaitForExit()
+        } finally { $env:LOCALAPPDATA = $savedLocalAppData }
+
+        $stdout = if (Test-Path -LiteralPath $stdoutPath) { [System.IO.File]::ReadAllText($stdoutPath) } else { '' }
+        $childLog = Join-Path $fixtureRoot 'TeknoParrot-Manager.log'
+        $tail = $stdout.Substring([Math]::Max(0, $stdout.Length - 1500)) + $(if (Test-Path -LiteralPath $childLog) { "`n--- log ---`n" + ((Get-Content -LiteralPath $childLog -Tail 12) -join "`n") } else { '' })
+        $process.ExitCode | Should -Be 0 -Because ('the Q after the ? must reach the main menu and quit. Output ended: ' + $tail)
+        @(Get-ChildItem -LiteralPath $fixtureRoot -Recurse -Filter '*.zip' -File -ErrorAction SilentlyContinue).Count | Should -Be 0
+        $stdout | Should -Match 'Invalid choice\. Enter 1-\d+\. Commands: H = Help, L = View Log, Q = Quit\.' -Because ('the notice must not offer ? where it does not work. Output ended: ' + $tail)
+        $stdout | Should -Not -Match 'You are back where you were|Support package created|Input ended unexpectedly'
     }
 }

@@ -66678,7 +66678,7 @@ function Resolve-MainMenuCommand {
         'H' { return 'H' }
         'L' { return 'L' }
         'Q' { return 'Q' }
-        '?' { return 'S' }
+        '?' { if (Test-TpmSupportShortcutOn) { return 'S' }; return $null }   # ? is a command only where the shortcut works, like at any other question
         default { return $null }
     }
 }
@@ -66687,6 +66687,7 @@ function Resolve-MainMenuCommand {
 # Pure: the numbered Help lines. Every option number is looked up by mode in Get-MainMenuItems (the same model the
 # menu renders and its dispatch is drift-checked against), so Help cannot quote a stale number again.
 function Get-MainMenuHelpLines {
+    param([switch]$SupportShortcut)
     $number = @{}
     foreach ($item in @(Get-MainMenuItems)) { $number[[string]$item.Mode] = [int]$item.Number }
     return @(
@@ -66708,7 +66709,7 @@ function Get-MainMenuHelpLines {
         '  Other:'
         ('  {0} Check for updates.' -f $number['CheckForUpdates'])
         ('  {0} Create a support package.' -f $number['Support'])
-        '  ? Type ? and press Enter at any question to make a support package.'
+        if ($SupportShortcut) { '  ? Type ? and press Enter at any question to make a support package.' }
         ('  {0} Exit.' -f $number['Exit'])
     )
 }
@@ -66720,7 +66721,7 @@ function Show-MainMenuHelp {
     Write-Host 'TeknoParrot Manager Help' -ForegroundColor Cyan
     Write-Host '========================' -ForegroundColor Cyan
     Write-Host ''
-    foreach ($helpLine in @(Get-MainMenuHelpLines)) {
+    foreach ($helpLine in @(Get-MainMenuHelpLines -SupportShortcut:(Test-TpmSupportShortcutOn))) {
         if ([string]::IsNullOrWhiteSpace($helpLine)) { Write-Host ''; continue }
         $indent = $helpLine.Length - $helpLine.TrimStart().Length
         $numbered = [regex]::Match($helpLine.Trim(), '^(?<number>\d+(?:-\d+)?) (?<text>.+)$')
@@ -67004,7 +67005,7 @@ $mode = $null
     if ($choiceResult.Redraw) { continue }
     $modeChoice = Resolve-MainMenuCommand -InputText $choiceResult.Value -MaxNumber $menuMaxNumber
     if ($null -eq $modeChoice) {
-        $menuNotice = "Invalid choice. Enter 1-$menuMaxNumber. Commands: H = Help, L = View Log, ? = Support package, Q = Quit."
+        $menuNotice = "Invalid choice. Enter 1-$menuMaxNumber. Commands: H = Help, L = View Log, $(if (Test-TpmSupportShortcutOn) { '? = Support package, ' })Q = Quit."
         continue
     }
     if ($modeChoice -eq 'S') {
