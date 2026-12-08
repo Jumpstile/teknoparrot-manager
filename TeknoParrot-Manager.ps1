@@ -53591,6 +53591,7 @@ function Get-TpmPlainReasonTable {
         'POSTGRES_BUSY' = 'Another TeknoParrot Manager window is changing PostgreSQL, so nothing was changed.'
         'DATABASE_REINITIALIZE_FAILED' = 'The database could not be set up again, so nothing was changed.'
         'REBUILT' = 'The game was rebuilt from its ZIP and checked. Your old folder was kept.'
+        'VERSION_SWITCHED' = 'The game now uses the other version and was checked. Your old folder was kept.'
         'ROLLED_BACK' = 'The rebuild could not finish, so your game was put back as it was.'
         'UNDONE' = 'The rebuild was undone and your old folder is back.'
         'UNDO_UNVERIFIED' = 'The undo stopped and TeknoParrot Manager could not confirm your game folder was put back. Your files are safe.'
@@ -54735,7 +54736,7 @@ function Invoke-TpmRebuildGame {
             [void](Confirm-TpmRegistrationSafetyBackup -State $backupState -UserProfilesDir $profilesDir)
         } catch {
             Write-Log ('Rebuild: stopped before any change; the version switch could not be prepared -- ' + $_.Exception.Message)
-            return (New-TpmResetRestoreResult -Outcome 'FAILED_BEFORE_MUTATION' -ReasonCode 'SWITCH_NOT_READY' -Summary 'Nothing was changed. TeknoParrot Manager could not read the TeknoParrot settings of this game, or could not save a safe copy of them first, so it did not switch versions.')
+            return (New-TpmResetRestoreResult -Outcome 'FAILED_BEFORE_MUTATION' -ReasonCode 'STOPPED_BEFORE_CHANGE' -Summary 'Nothing was changed. TeknoParrot Manager could not read the TeknoParrot settings of this game, or could not save a safe copy of them first, so it did not switch versions.')
         }
         $backupAt = [string](Get-TpmTransactionField -Object $backupState['Backup'] -Name 'Path' -Default '')
         Write-Log ('Rebuild: version switch for {0}: game path {1} -> {2}; safe copy of the settings: {3}.' -f $Game.Name, $plan.OldGamePath, $plan.NewGamePath, $backupAt)
@@ -54775,8 +54776,8 @@ function Invoke-TpmRebuildGame {
                     # The folders were swapped but the settings did not follow (or there is no record to undo with): swap them back, so the game is as it was.
                     Write-Log ('Rebuild: the version switch could not be finished, so the old folder is put back -- ' + $_.Exception.Message)
                     $back = Restore-TpmRebuildKeptFolder -Kept ([pscustomobject]@{ Path = $keptAt; RecordPath = ($keptAt + '.tpm.json'); Record = [pscustomobject]$record }) -InstallFolder $InstallFolder -UserProfilesDir $profilesDir -BackupState $backupState
-                    if ($back.Outcome -ne 'SUCCEEDED') { return (New-TpmResetRestoreResult -Outcome 'ACTION_REQUIRED' -ReasonCode 'SWITCH_NOT_UNDONE' -Summary ('The new game path could not be saved, and putting your old folder back did not finish. Your old folder is kept here: {0}. Before you start the game, check the game folder and the game path in TeknoParrot. A safe copy of your TeknoParrot settings from before is here: {1}. Open the log from the main menu (L) to see why.' -f $keptAt, $backupAt)) }
-                    return (New-TpmResetRestoreResult -Outcome 'ROLLED_BACK_VERIFIED' -ReasonCode 'SWITCH_ROLLED_BACK' -Summary ('The new game path could not be saved, so nothing changed for your game. {0}. A safe copy of your TeknoParrot settings from before is here: {1}' -f ([string]$back.Summary).TrimEnd('.'), $backupAt))
+                    if ($back.Outcome -ne 'SUCCEEDED') { return (New-TpmResetRestoreResult -Outcome 'ACTION_REQUIRED' -ReasonCode 'NEEDS_ATTENTION' -Summary ('The new game path could not be saved, and putting your old folder back did not finish. Your old folder is kept here: {0}. Before you start the game, check the game folder and the game path in TeknoParrot. A safe copy of your TeknoParrot settings from before is here: {1}. Open the log from the main menu (L) to see why.' -f $keptAt, $backupAt)) }
+                    return (New-TpmResetRestoreResult -Outcome 'ROLLED_BACK_VERIFIED' -ReasonCode 'ROLLED_BACK' -Summary ('The new game path could not be saved, so nothing changed for your game. {0}. A safe copy of your TeknoParrot settings from before is here: {1}' -f ([string]$back.Summary).TrimEnd('.'), $backupAt))
                 }
             }
         } else {
@@ -54784,7 +54785,7 @@ function Invoke-TpmRebuildGame {
             $residue = Get-TpmTransactionField -Object $txResult -Name 'Cleanup'
             $residuePaths = @(Get-TpmTransactionField -Object $residue -Name 'ResiduePaths' -Default @())
             if ($residuePaths.Count -gt 0 -and $residuePaths[$residuePaths.Count - 1]) { $keptAt = Join-Path ([string]$residuePaths[$residuePaths.Count - 1]) 'rollback\old-target' }
-            if ($null -ne $plan) { return (New-TpmResetRestoreResult -Outcome 'ACTION_REQUIRED' -ReasonCode 'SWITCH_NEEDS_ATTENTION' -Summary ('The new folder is in place, but the old folder could not be moved to its kept place, so the game path in TeknoParrot was not changed. Your old folder is here: {0}. In TeknoParrot, set the game path of {1} to: {2}. A safe copy of your TeknoParrot settings is here: {3}' -f $keptAt, $Game.Name, $plan.NewGamePath, $backupAt)) }
+            if ($null -ne $plan) { return (New-TpmResetRestoreResult -Outcome 'ACTION_REQUIRED' -ReasonCode 'NEEDS_ATTENTION' -Summary ('The new folder is in place, but the old folder could not be moved to its kept place, so the game path in TeknoParrot was not changed. Your old folder is here: {0}. In TeknoParrot, set the game path of {1} to: {2}. A safe copy of your TeknoParrot settings is here: {3}' -f $keptAt, $Game.Name, $plan.NewGamePath, $backupAt)) }
         }
         if ($null -ne $plan) {
             $switched = 'Done. {0} now uses the other ZIP ({1}). TeknoParrot will start it from its new place: {2}. Your old version is kept here: {3}. Option 2 in this menu puts it back. The folder keeps its old name.' -f $Game.Name, [System.IO.Path]::GetFileName($ZipPath), $plan.NewGamePath, $keptAt
@@ -54857,7 +54858,7 @@ function Restore-TpmRebuildKeptFolder {
             [void](Confirm-TpmRegistrationSafetyBackup -State $BackupState -UserProfilesDir $UserProfilesDir)
         } catch {
             Write-Log ('Rebuild undo: stopped before any change; the settings could not be prepared -- ' + $_.Exception.Message)
-            return (New-TpmResetRestoreResult -Outcome 'FAILED_BEFORE_MUTATION' -ReasonCode 'SWITCH_NOT_READY' -Summary 'Nothing was changed. TeknoParrot Manager could not read the TeknoParrot settings of this game, or could not save a safe copy of them first, so it did not put anything back.')
+            return (New-TpmResetRestoreResult -Outcome 'FAILED_BEFORE_MUTATION' -ReasonCode 'UNDO_STOPPED_BEFORE_CHANGE' -Summary 'Nothing was changed. TeknoParrot Manager could not read the TeknoParrot settings of this game, or could not save a safe copy of them first, so it did not put anything back.')
         }
     }
     $keptRoot = Get-TpmRebuildKeptRoot -InstallFolder $InstallFolder
@@ -54910,7 +54911,7 @@ function Restore-TpmRebuildKeptFolder {
             Write-Log ('Rebuild undo: the game path in {0} is back to {1}; safe copy of the settings: {2}.' -f $profilePath, $oldGamePath, $backupAt)
         } catch {
             Write-Log ('Rebuild undo: the TeknoParrot settings could not be put back -- ' + $_.Exception.Message)
-            return (New-TpmResetRestoreResult -Outcome 'ACTION_REQUIRED' -ReasonCode 'SETTINGS_NOT_UNDONE' -Summary ('Your old folder is back, but TeknoParrot Manager could not put the game path in TeknoParrot back. Before you start the game, set the game path of {0} in TeknoParrot to: {1}{2} A safe copy of your TeknoParrot settings from before is here: {3}. {4}' -f [string]$record.Name, $oldGamePath, $(if ($oldBypass -ne '') { ', and set BypassFilesystemIntegrityTest to: ' + $oldBypass + '.' } else { '.' }), $backupAt, $keptNote) -ChangedItems @($gameFolder))
+            return (New-TpmResetRestoreResult -Outcome 'ACTION_REQUIRED' -ReasonCode 'NEEDS_ATTENTION' -Summary ('Your old folder is back, but TeknoParrot Manager could not put the game path in TeknoParrot back. Before you start the game, set the game path of {0} in TeknoParrot to: {1}{2} A safe copy of your TeknoParrot settings from before is here: {3}. {4}' -f [string]$record.Name, $oldGamePath, $(if ($oldBypass -ne '') { ', and set BypassFilesystemIntegrityTest to: ' + $oldBypass + '.' } else { '.' }), $backupAt, $keptNote) -ChangedItems @($gameFolder))
         }
     }
     return (New-TpmResetRestoreResult -Outcome 'SUCCEEDED' -ReasonCode 'UNDONE' -Summary ('Your old folder is back. ' + $settingsNote + $keptNote) -ChangedItems @($gameFolder, $profilePath))
