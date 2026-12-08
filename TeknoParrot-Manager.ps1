@@ -51060,7 +51060,7 @@ function Get-TpmGameControlGuide {
     elseif ($suggested -gt 0) { [void]$lines.Add(('TeknoParrot Manager can suggest a key for {0} of the {1} controls below.' -f $suggested, $rows.Count)) }
     if ($notSure.Count -gt 0) { [void]$lines.Add('TeknoParrot Manager is not sure what to suggest for: ' + (@($notSure | Select-Object -First 6) -join ', ') + $(if ($notSure.Count -gt 6) { (' and {0} more' -f ($notSure.Count - 6)) } else { '' }) + '.') }
     if ($null -ne $Verification) { foreach ($line in @(Get-TpmVerificationLines -Verification $Verification)) { [void]$lines.Add($line) } }
-    [void]$lines.Add('"Your control" is the cabinet button TeknoParrot Manager uses for it, in the game''s original arcade order. You can change it in Controls. "Set up" means the game has a setting for it. TeknoParrot Manager has not pressed any of them for you.')
+    [void]$lines.Add('"Your control" is the cabinet button TeknoParrot Manager uses for it. You can change it in Controls. "Set up" means the game has a setting for it. TeknoParrot Manager has not pressed any of them for you.')
     if ($showLight) { [void]$lines.Add('"Light" is the color your own LEDBlinky file gives that control. TeknoParrot Manager does not change any lights.') }
     $columns = @('What it does', 'Your control', 'In the game', 'TeknoParrot name')
     if ($showLight) { $columns += 'Light' }
