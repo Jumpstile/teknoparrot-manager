@@ -5475,7 +5475,7 @@ function New-TpmSupportPackage {
         # A report is Stale only when it is older than this run AND older than the log; a report written during this run stays Current.
         $runStartUtc = [datetime]::MaxValue
         try { $runStartUtc = (Get-Process -Id $PID -ErrorAction Stop).StartTime.ToUniversalTime() } catch { Write-Log "Support package: process start time unavailable; treating every report as current -- $($_.Exception.Message)" }
-        $tpmNames = @('TeknoParrot-Manager.log','TeknoParrot-Manager-controls.txt','TeknoParrot-Manager-ActionItems.txt','TeknoParrot-Manager-HealthCheck.txt','TeknoParrot-Manager-Readiness.txt','TPM-Validation-Report.md','TPM-Validation-Report.json','TPM-Certification-Scorecard.md','TPM-Certification-Scorecard.json','TPM-Certification-Final-Outcome.md','TPM-Certification-Final-Outcome.json','TPM-Certification-Manifest.md','TPM-Certification-Manifest.json','TPM-FFB-Plugin-Evidence.json','TeknoParrot-Manager.previous.log')
+        $tpmNames = @('TeknoParrot-Manager.log','TeknoParrot-Manager-controls.txt','TeknoParrot-Manager-ActionItems.txt','TeknoParrot-Manager-HealthCheck.txt','TeknoParrot-Manager-Readiness.txt','TPM-Validation-Report.md','TPM-Validation-Report.json','TPM-Certification-Scorecard.md','TPM-Certification-Scorecard.json','TPM-Certification-Final-Outcome.md','TPM-Certification-Final-Outcome.json','TPM-Certification-Manifest.md','TPM-Certification-Manifest.json','TPM-FFB-Plugin-Evidence.json','TeknoParrot-Manager.previous.log','TeknoParrot-Manager-RegistrationItems.txt')
         $index = 0
         foreach ($name in $tpmNames) {
             $index++
@@ -5897,9 +5897,9 @@ function New-TpmSupportPackage {
         $currentLogIncluded = @($records | Where-Object { $_.Source -eq 'TPM:TeknoParrot-Manager.log' -and $_.Status -eq 'Collected' }).Count -gt 0
         $previousLogRecord = @($records | Where-Object { $_.Source -eq 'TPM:TeknoParrot-Manager.previous.log' } | Select-Object -First 1)
         $previousLogStatus = if ($previousLogRecord.Count -gt 0) { [string]$previousLogRecord[0].Status } else { '' }
-        $logCoverage = if ($previousLogStatus -eq 'Collected' -and $currentLogIncluded) { 'This package includes both (tpm-01 is the current log and the previous log is the last tpm file), so the last runs are covered.' }
+        $logCoverage = if ($previousLogStatus -eq 'Collected' -and $currentLogIncluded) { 'This package includes both (tpm-01 is the current log and tpm-15 is the previous log), so the last runs are covered.' }
             elseif ($previousLogStatus -eq 'NotPresent' -and $currentLogIncluded) { 'No previous log existed yet, so this package includes only the current log (tpm-01).' }
-            else { '{0} {1}' -f $(if ($currentLogIncluded) { 'The current log is included (tpm-01).' } else { 'The current log is not included: it was missing or could not be read safely.' }), $(if ($previousLogStatus -eq 'Collected') { 'The previous log is included (it is the last tpm file).' } elseif ($previousLogStatus -eq 'NotPresent') { 'No previous log existed yet.' } else { 'The previous log is not included: it could not be read safely.' }) }
+            else { '{0} {1}' -f $(if ($currentLogIncluded) { 'The current log is included (tpm-01).' } else { 'The current log is not included: it was missing or could not be read safely.' }), $(if ($previousLogStatus -eq 'Collected') { 'The previous log is included (tpm-15).' } elseif ($previousLogStatus -eq 'NotPresent') { 'No previous log existed yet.' } else { 'The previous log is not included: it could not be read safely.' }) }
         $readme = @(
             'TeknoParrot Manager Support Package'
             ('TeknoParrot version TPM found: ' + $teknoVersion)
