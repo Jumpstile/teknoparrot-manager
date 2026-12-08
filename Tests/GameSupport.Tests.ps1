@@ -146,6 +146,7 @@ Describe 'Coverage tool' {
         $t = Get-TpmCoverageCheckTables -ProductScriptPath $productScript
         $t.PathLimits | Should -Contain 'BBHPro'
         $t.FirmwareEmulators | Should -Contain 'Pcsx2x6'
+        $t.FirmwareEmulators | Should -Contain 'TeknoChi'
         $t.GpuIncompatible.Keys | Should -Contain 'AMD'
     }
 

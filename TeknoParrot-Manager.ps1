@@ -44790,6 +44790,9 @@ $GpuIncompatibleGames = @{
 #                    shared Resolve-Pcsx2Directory search instead)
 #   SourceZipPattern regex for the "[EMU]" archive in the player's own collection that holds
 #                    these files (the Eggman DAT lists that archive's files with sizes and hashes)
+#   StartupFilesOf   another row whose startup files this row uses (TeknoChi uses the cxbxr files). The row still checks its own
+#                    EmulatorFolders. Get-TpmPrerequisiteTable builds the finished row: that row's files, plus FilesFolders (that row's
+#                    folders), where Resolve-TpmPrerequisiteFilesDir checks and copies them.
 # Evidence: Pcsx2x6 - the game's own message ("Please install the PCSX2x6 firmware and place the
 # r27v1602f.7d and r27v1602f.8g files in the pcsx2x6\TeknoParrot\bios folder"). cxbxr - the
 # ConfigureCxbxr check recorded by the game support contract builder in the scripts folder (the cxbxr BIOS file list).
@@ -44874,11 +44877,11 @@ $EmulatorBiosRequirements = @{
     'ElfLdr2'      = @{ EmulatorFolders = @('ElfLdr2') }
     'Lindbergh'    = @{ }    # deprecated: its games moved to ElfLdr2, so no folder is expected for it
     'SegaTools'    = @{ }    # no install folder of its own has been seen; not checked until there is evidence
-    # TeknoChi (19 SEGA Chihiro profiles, all marked development only in TeknoParrot 1.0.0.2343). Evidence from a real install: the
-    # profiles exist, there is NO TeknoChi folder, and a cxbxr folder exists. Owner rule: a new version of an emulator needs the same
-    # prerequisites as the one it replaces, and the owner states the TeknoChi games get their Chihiro BIOS and startup files the same way
-    # the older Chihiro games do. SameAs makes TeknoChi use the cxbxr row (Get-TpmPrerequisiteTable); no list is copied here.
-    'TeknoChi'     = @{ SameAs = 'cxbxr' }
+    # TeknoChi (19 SEGA Chihiro profiles, all marked development only in TeknoParrot 1.0.0.2343). TeknoParrot 1.0.0.2355 ships the TeknoChi
+    # folder, so it is checked here: an older TeknoParrot has the profiles but no folder, and reads "update TeknoParrot" (NewEmulator). Where
+    # TeknoChi reads the Chihiro files is not known, so by owner rule they are the cxbxr row's files, checked and copied in the cxbxr folder
+    # (StartupFilesOf; see Get-TpmPrerequisiteTable).
+    'TeknoChi'     = @{ EmulatorFolders = @('TeknoChi'); NewEmulator = $true; StartupFilesOf = 'cxbxr' }
     'Tekno3DO'     = @{ EmulatorFolders = @('Tekno3DO') }
     'TeknoAGX'     = @{ EmulatorFolders = @('TeknoAGX') }
     'TeknoAir'     = @{ EmulatorFolders = @('TeknoAir') }
@@ -44928,6 +44931,7 @@ $EmulatorBiosRequirements = @{
 }
 
 # The table above, or an empty table when a caller (a test) has not defined it. A row with SameAs is replaced by a copy of the row it names.
+# A row with StartupFilesOf keeps its own folder and NewEmulator but gets the startup files of the row it names, checked in that row's folder.
 function Get-TpmPrerequisiteTable {
     $variable = Get-Variable -Name 'EmulatorBiosRequirements' -ErrorAction SilentlyContinue
     if ($null -eq $variable -or $null -eq $variable.Value) { return @{} }
@@ -44945,8 +44949,16 @@ function Get-TpmPrerequisiteTable {
         }
     }
     $aliases = @($table.Keys | Where-Object { $table[$_] -is [System.Collections.IDictionary] -and $table[$_].Contains('SameAs') -and $table.ContainsKey([string]$table[$_]['SameAs']) })
-    if ($aliases.Count -eq 0) { return $table }
+    $shared = @($table.Keys | Where-Object { $table[$_] -is [System.Collections.IDictionary] -and $table[$_].Contains('StartupFilesOf') -and $table.ContainsKey([string]$table[$_]['StartupFilesOf']) })
+    if ($aliases.Count -eq 0 -and $shared.Count -eq 0) { return $table }
     $table = $table.Clone()
+    foreach ($type in $shared) {
+        $row = $table[[string]$table[$type]['StartupFilesOf']].Clone()
+        $row['FilesFolders'] = @($row['EmulatorFolders'])
+        $row['EmulatorFolders'] = $table[$type]['EmulatorFolders']
+        $row['NewEmulator'] = $table[$type]['NewEmulator']
+        $table[$type] = $row
+    }
     foreach ($type in $aliases) { $table[$type] = $table[[string]$table[$type]['SameAs']] }
     return $table
 }
@@ -45019,6 +45031,18 @@ function Resolve-TpmPrerequisiteEmulatorDir {
     return $null
 }
 
+# The folder where a table entry's startup files are checked and copied, or $null when it is not there. That is the emulator folder, unless
+# the entry has FilesFolders (TeknoChi keeps its Chihiro files in the cxbxr folder): then the first of those folders that exists.
+function Resolve-TpmPrerequisiteFilesDir {
+    param([Parameter(Mandatory)][string]$EmulatorType, [Parameter(Mandatory)]$Requirement, [Parameter(Mandatory)][string]$TeknoParrotRoot)
+    if (-not $Requirement.Contains('FilesFolders')) { return (Resolve-TpmPrerequisiteEmulatorDir -EmulatorType $EmulatorType -Requirement $Requirement -TeknoParrotRoot $TeknoParrotRoot) }
+    foreach ($folder in @($Requirement['FilesFolders'])) {
+        $candidate = Join-Path $TeknoParrotRoot ([string]$folder)
+        if (Test-Path -LiteralPath $candidate -PathType Container) { return $candidate }
+    }
+    return $null
+}
+
 # Existence-only check: the files of one table entry that are not in place under the emulator folder.
 function Get-TpmMissingPrerequisiteFiles {
     param([Parameter(Mandatory)]$Requirement, [Parameter(Mandatory)][string]$EmulatorDir)
@@ -45073,7 +45097,7 @@ function Get-TpmPrerequisiteWarning {
         [object[]]$Profiles = @(),
         [hashtable]$StartupFileCheck = $null
     )
-    $emulatorDir = Resolve-TpmPrerequisiteEmulatorDir -EmulatorType $EmulatorType -Requirement $Requirement -TeknoParrotRoot $TeknoParrotRoot
+    $emulatorDir = Resolve-TpmPrerequisiteFilesDir -EmulatorType $EmulatorType -Requirement $Requirement -TeknoParrotRoot $TeknoParrotRoot
     if (-not $emulatorDir) { return $null }  # emulator folder itself not present -- nothing to check yet
     $gameFiles = $null
     if ($Requirement.Contains('FilesFromProfile')) {
@@ -45133,7 +45157,7 @@ function Get-TpmMissingPrerequisites {
     foreach ($emuType in @($map.Keys | Sort-Object)) {
         if (-not $table.ContainsKey($emuType) -or -not (Test-TpmPrerequisiteNeedsFiles -Requirement $table[$emuType])) { continue }
         # An emulator whose folder is not there yet cannot be checked; say so instead of letting it read as OK.
-        if ($null -ne $NotChecked -and -not (Resolve-TpmPrerequisiteEmulatorDir -EmulatorType $emuType -Requirement $table[$emuType] -TeknoParrotRoot $TeknoParrotRoot)) { [void]$NotChecked.Add($emuType); continue }
+        if ($null -ne $NotChecked -and -not (Resolve-TpmPrerequisiteFilesDir -EmulatorType $emuType -Requirement $table[$emuType] -TeknoParrotRoot $TeknoParrotRoot)) { [void]$NotChecked.Add($emuType); continue }
         $entry = Get-TpmPrerequisiteWarning -EmulatorType $emuType -Requirement $table[$emuType] -TeknoParrotRoot $TeknoParrotRoot -AffectedGames @($map[$emuType]) -Profiles $Profiles
         if ($entry) { [void]$found.Add($entry) }
     }
@@ -45431,7 +45455,7 @@ function Get-TpmPrerequisiteFixPlan {
             foreach ($root in $otherRoots) {
                 if ([string]::IsNullOrWhiteSpace([string]$root)) { continue }
                 if ($ownRoot -and ([System.IO.Path]::GetFullPath([string]$root).TrimEnd('\', '/') -ieq $ownRoot)) { continue }
-                $otherDir = Resolve-TpmPrerequisiteEmulatorDir -EmulatorType ([string]$Warning.EmulatorType) -Requirement $requirement -TeknoParrotRoot ([string]$root)
+                $otherDir = Resolve-TpmPrerequisiteFilesDir -EmulatorType ([string]$Warning.EmulatorType) -Requirement $requirement -TeknoParrotRoot ([string]$root)
                 if (-not $otherDir) { continue }
                 $otherPath = if ([string]::IsNullOrEmpty([string]$missing.RelativeDir)) { Join-Path $otherDir $item.Name } else { Join-Path (Join-Path $otherDir ([string]$missing.RelativeDir)) $item.Name }
                 if (-not (Test-Path -LiteralPath $otherPath -PathType Leaf)) { continue }

@@ -271,6 +271,16 @@ Describe 'FIX132 the check finds missing startup files before the game does' {
         $notChecked.Count | Should -Be 1
         (Get-TpmLibraryHealthPrerequisiteRow -Result ([pscustomobject]@{ PrerequisiteChecked = $true; PrerequisiteCheckFailed = $false; PrerequisiteMissing = @($missing); PrerequisiteNotChecked = @($notChecked) })).Text | Should -Match '^Not checked - 1 emulator is not set up yet'
     }
+
+    It 'reads Not checked for a TeknoChi game when the TeknoChi folder is there but the cxbxr folder, where its Chihiro files are checked, is not (B7h)' {
+        # Who gets hurt: a player with the TeknoChi folder and no cxbxr folder read "OK" although the Chihiro files were never looked at. Mutation: test the TeknoChi folder instead of the cxbxr folder in the not-checked step -> no Not checked entry.
+        $fixture = New-F132Root -Name 'chi' -NoEmulator -EmulatorType 'TeknoChi' -Games @('A')
+        New-Item -ItemType Directory -Path (Join-Path $fixture.Root 'TeknoChi') -Force | Out-Null
+        $notChecked = New-Object System.Collections.ArrayList
+        $missing = @(Get-TpmMissingPrerequisites -Profiles @(Get-ChildItem -LiteralPath $fixture.Profiles -Filter '*.xml') -TeknoParrotRoot $fixture.Root -NotChecked $notChecked)
+        $missing.Count | Should -Be 0
+        @($notChecked) | Should -Be @('TeknoChi')
+    }
 }
 
 Describe 'FIX132 the DAT readers return the [EMU] sets' {
@@ -898,5 +908,39 @@ Describe 'Startup files: one folder question, one Y, and a plain report per pack
         $review = Invoke-TpmPrerequisiteReview -Warnings @(Get-F132Warning -Fixture $fixture) -TpRoot $fixture.Root
         $review.Reviewed | Should -Be 1
         ($script:screen -join "`n") | Should -Match 'Folders searched: none'
+    }
+
+    It 'copies a Chihiro file for a TeknoChi game into the cxbxr folder the warning names, and writes nothing under the TeknoChi folder (B7h)' {
+        # Mutation: check and copy the startup files in the TeknoChi folder instead of the cxbxr folder -> the warning names the TeknoChi folder and the file lands there.
+        $fixture = New-F132Root -Name 'chi' -NoEmulator -EmulatorType 'TeknoChi' -Games @('TeknoChiVirtuaCop3')
+        New-Item -ItemType Directory -Path (Join-Path $fixture.Root 'cxbxr'), (Join-Path $fixture.Root 'TeknoChi') -Force | Out-Null
+        $collection = New-F387Collection
+        $warnings = @(Get-F132Warning -Fixture $fixture)
+        $warnings.Count | Should -Be 1
+        $warnings[0].EmulatorType | Should -Be 'TeknoChi'
+        $chihiro = Join-Path $fixture.Root 'cxbxr\TeknoParrot\EmuMediaBoard\Chihiro'
+        $warnings[0].EmulatorDir | Should -Be (Join-Path $fixture.Root 'cxbxr')
+        $warnings[0].ExpectedDir | Should -Be $chihiro
+        $result = Invoke-TpmPrerequisiteInstall -Plan (Get-F132Plan -Fixture $fixture -Collection $collection) -TpRoot $fixture.Root
+        @($result.Installed).Count | Should -Be 4
+        [System.IO.File]::ReadAllBytes((Join-Path $chihiro 'ic10_g24lc64.bin')) | Should -Be (Get-F387Bytes -Name 'ic10_g24lc64.bin')
+        @(Get-ChildItem -LiteralPath (Join-Path $fixture.Root 'TeknoChi') -Recurse -Force).Count | Should -Be 0
+    }
+
+    It 'finds the Chihiro file for a TeknoChi game in the cxbxr folder of another TeknoParrot copy (B7h)' {
+        # Mutation: look in the other copy's TeknoChi folder -> no source is found for the file.
+        $fixture = New-F132Root -Name 'chi' -NoEmulator -EmulatorType 'TeknoChi' -Games @('TeknoChiVirtuaCop3')
+        New-Item -ItemType Directory -Path (Join-Path $fixture.Root 'cxbxr'), (Join-Path $fixture.Root 'TeknoChi') -Force | Out-Null
+        $other = New-F132Root -Name 'other' -NoEmulator -EmulatorType 'TeknoChi' -Games @()
+        $otherFiles = Join-Path $other.Root 'cxbxr\TeknoParrot\EmuMediaBoard\Chihiro'
+        New-Item -ItemType Directory -Path $otherFiles, (Join-Path $other.Root 'TeknoChi') -Force | Out-Null
+        [System.IO.File]::WriteAllBytes((Join-Path $otherFiles 'ic10_g24lc64.bin'), (Get-F387Bytes -Name 'ic10_g24lc64.bin'))
+        $collection = New-F387Collection
+        Remove-Item -LiteralPath (Join-Path $collection.Folder ($script:F387Zip + '.zip')) -Force
+        $plan = Get-F132Plan -Fixture $fixture -Collection $collection -OtherRoots @($other.Root)
+        $byName = @{}; foreach ($item in $plan.Items) { $byName[$item.Name] = $item }
+        $byName['ic10_g24lc64.bin'].Source | Should -Be 'OtherInstall'
+        $byName['ic10_g24lc64.bin'].SourcePath | Should -Be (Join-Path $otherFiles 'ic10_g24lc64.bin')
+        $byName['pc20_g24lc64.bin'].Source | Should -Be 'None'
     }
 }
