@@ -189,3 +189,39 @@ Describe 'Support package: what AutoSync, the game list and TeknoParrot say abou
         (Get-EvidenceJson $matched.PackagePath 'zip-Other Game' 'supported-versions.json').Note | Should -Match 'no Metadata file'
     }
 }
+
+Describe 'Support package: saved profile elements that the TeknoParrot profile does not have' {
+    It 'lists an element missing from the shipped profile (at most 20 names) and leaves a matching profile out' {
+        # Who it protects: the tester whose profile is valid XML but has a shape TeknoParrot cannot load (#513); today it reads "healthy".
+        $f = New-SupportFixture
+        $gameProfiles = Join-Path $f.Tp 'GameProfiles'
+        Write-SupportText (Join-Path $gameProfiles 'ZZ_Odd.xml') '<GameProfile><GamePath /><ConfigValues /></GameProfile>'
+        Write-SupportText (Join-Path $gameProfiles 'ZZ_Many.xml') '<GameProfile><GamePath /></GameProfile>'
+        Write-SupportText (Join-Path $gameProfiles 'ZZ_Same.xml') '<GameProfile><GamePath /><ConfigValues /></GameProfile>'
+        Write-SupportText (Join-Path $f.Profiles 'ZZ_Odd.xml') '<GameProfile><GamePath>x</GamePath><ConfigValues /><StrayElement>1</StrayElement><Stray2 /></GameProfile>'
+        Write-SupportText (Join-Path $f.Profiles 'ZZ_Many.xml') ('<GameProfile><GamePath />' + ((1..25 | ForEach-Object { '<Extra{0:D2}>1</Extra{0:D2}>' -f $_ }) -join '') + '</GameProfile>')
+        Write-SupportText (Join-Path $f.Profiles 'ZZ_Same.xml') '<GameProfile><GamePath>y</GamePath><ConfigValues /></GameProfile>'
+        $health = Get-TpmSupportUserProfileHealth -Directory $f.Profiles -GameProfilesDir $gameProfiles
+        $health.Summary.Healthy | Should -Be 3
+        $health.Summary.ShapeChecked | Should -Be 3
+        @($health.ShapeDifferences).Count | Should -Be 2
+        $odd = @($health.ShapeDifferences | Where-Object { $_.Code -eq 'ZZ_Odd' })[0]
+        @($odd.ElementsNotInShippedProfile) | Should -Be @('StrayElement', 'Stray2')
+        $many = @($health.ShapeDifferences | Where-Object { $_.Code -eq 'ZZ_Many' })[0]
+        @($many.ElementsNotInShippedProfile).Count | Should -Be 20
+        $many.TotalNotInShippedProfile | Should -Be 25
+    }
+
+    It 'reaches userprofiles-health.json in the package, and says nothing was compared when there is no TeknoParrot profile folder' {
+        # Who it protects: the developer reading the package; "no differences" must never be shown when nothing was compared.
+        $f = New-SupportFixture
+        Write-SupportText (Join-Path $f.Tp 'GameProfiles\ZZ_Odd.xml') '<GameProfile><GamePath /></GameProfile>'
+        Write-SupportText (Join-Path $f.Profiles 'ZZ_Odd.xml') '<GameProfile><GamePath>x</GamePath><StrayElement>1</StrayElement></GameProfile>'
+        $with = New-TpmSupportPackage -ScriptRoot $f.Script -OutputRoot $f.Output -TeknoParrotRoot $f.Tp -UserProfilesDir $f.Profiles -ApprovedGamesRoot $f.Games
+        $json = (Get-SupportZipText $with.PackagePath 'metadata/userprofiles-health.json') | ConvertFrom-Json
+        @($json.ShapeDifferences)[0].ElementsNotInShippedProfile | Should -Be 'StrayElement'
+        $without = Get-TpmSupportUserProfileHealth -Directory $f.Profiles
+        $without.Summary.ShapeChecked | Should -Be 0
+        @($without.ShapeDifferences).Count | Should -Be 0
+    }
+}

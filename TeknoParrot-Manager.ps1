@@ -5984,7 +5984,7 @@ function New-TpmSupportPackage {
         if ($inventoryNote) {
             $profileHealth = [ordered]@{ Status = 'not checked'; Reason = $inventoryNote }
         } else {
-            $profileHealth = Invoke-TpmSupportProbe { Get-TpmSupportUserProfileHealth -Directory $UserProfilesDir -Enumeration $enumeration }
+            $profileHealth = Invoke-TpmSupportProbe { Get-TpmSupportUserProfileHealth -Directory $UserProfilesDir -Enumeration $enumeration -GameProfilesDir $gameProfilesDir }
             if ($profileHealth['Status'] -eq 'not available') {
                 $profileHealth['Reason'] = 'Game profile XML checks could not finish.'
                 [void]$partialReasons.Add($profileHealth['Reason'])
@@ -40957,13 +40957,54 @@ function Get-TpmSupportProfileFiles {
     return [pscustomobject]@{ Files = $files.ToArray(); TemporaryFiles = $temporaryFiles; EnumerationFailure = $failure }
 }
 
+# Names of the elements directly under the root of an XML profile, in file order (names only, never values).
+function Get-TpmSupportRootChildNames {
+    param([Parameter(Mandatory)][byte[]]$Bytes)
+    $names = [System.Collections.Generic.List[string]]::new()
+    $settings = [System.Xml.XmlReaderSettings]::new()
+    $settings.XmlResolver = $null
+    $settings.DtdProcessing = [System.Xml.DtdProcessing]::Prohibit
+    $stream = [System.IO.MemoryStream]::new($Bytes, $false)
+    try {
+        $reader = [System.Xml.XmlReader]::Create($stream, $settings)
+        try {
+            if ($reader.MoveToContent() -eq [System.Xml.XmlNodeType]::Element -and -not $reader.IsEmptyElement) {
+                $rootDepth = $reader.Depth
+                [void]$reader.Read()
+                while (-not $reader.EOF -and $reader.Depth -gt $rootDepth) {
+                    if ($reader.NodeType -eq [System.Xml.XmlNodeType]::Element) { [void]$names.Add($reader.Name); $reader.Skip() } else { [void]$reader.Read() }
+                }
+            }
+        } finally { $reader.Dispose() }
+    } finally { $stream.Dispose() }
+    return $names.ToArray()
+}
+
+# Top-level element names in a saved profile that the shipped TeknoParrot profile does not have (#513): names only, at most MaximumNames, Total counts all.
+# Returns $null when the shipped profile is missing or cannot be read, so "no difference" is never reported without a comparison.
+function Get-TpmSupportElementsNotInShippedProfile {
+    param([Parameter(Mandatory)][byte[]]$SavedBytes, [Parameter(Mandatory)][string]$ShippedPath, [Parameter(Mandatory)][string]$ShippedRoot, [int]$MaximumNames = 20)
+    if (-not (Test-Path -LiteralPath $ShippedPath -PathType Leaf)) { return $null }
+    $opened = Open-TpmSupportSafeFileStream -SourcePath $ShippedPath -AllowedRoot $ShippedRoot -MaximumBytes 16777216
+    try {
+        $memory = [System.IO.MemoryStream]::new()
+        $opened.Stream.CopyTo($memory)
+        $shippedBytes = $memory.ToArray()
+    } finally { $opened.Stream.Dispose() }
+    $shipped = [System.Collections.Generic.HashSet[string]]::new([string[]]@(Get-TpmSupportRootChildNames -Bytes $shippedBytes), [System.StringComparer]::Ordinal)
+    $missing = @(Get-TpmSupportRootChildNames -Bytes $SavedBytes | Where-Object { -not $shipped.Contains($_) } | Select-Object -Unique)
+    return [pscustomobject]@{ Total = $missing.Count; Names = @($missing | Select-Object -First $MaximumNames | ForEach-Object { Get-TpmSupportSafeName -Value $_ }) }
+}
+
 function Get-TpmSupportUserProfileHealth {
-    param([Parameter(Mandatory)][string]$Directory, $Enumeration)
+    param([Parameter(Mandatory)][string]$Directory, $Enumeration, [string]$GameProfilesDir = '')
     if (-not (Test-TpmNoReparsePath -Path $Directory)) { throw 'The game profile folder could not be checked safely.' }
     if ($null -eq $Enumeration) { $Enumeration = Get-TpmSupportProfileFiles -Directory $Directory }
     $healthyCodes = [System.Collections.Generic.List[string]]::new()
     $problems = [System.Collections.Generic.List[object]]::new()
     $utf8BomCount = 0
+    $shapeRows = [System.Collections.Generic.List[object]]::new()
+    $shapeChecked = 0
     $settings = [System.Xml.XmlReaderSettings]::new()
     $settings.XmlResolver = $null
     $settings.DtdProcessing = [System.Xml.DtdProcessing]::Prohibit
@@ -41036,6 +41077,16 @@ function Get-TpmSupportUserProfileHealth {
                         }
                     }
                 } finally { $reader.Dispose() }
+                # A profile can be valid XML and still have a shape TeknoParrot cannot load: list the elements the shipped profile does not have.
+                if ($GameProfilesDir -and $row.ParsesAsXml -and $rootName -ceq 'GameProfile') {
+                    try {
+                        $shape = Get-TpmSupportElementsNotInShippedProfile -SavedBytes $bytes -ShippedPath (Join-Path $GameProfilesDir $file.Name) -ShippedRoot $GameProfilesDir
+                        if ($null -ne $shape) {
+                            $shapeChecked++
+                            if ($shape.Total -gt 0) { [void]$shapeRows.Add([ordered]@{ Code = $code; ElementsNotInShippedProfile = $shape.Names; TotalNotInShippedProfile = $shape.Total }) }
+                        }
+                    } catch { }
+                }
                 if (-not $row.Problem) {
                     [void]$healthyCodes.Add($code)
                     continue
@@ -41072,11 +41123,13 @@ function Get-TpmSupportUserProfileHealth {
         Summary = [ordered]@{
             Total = $Enumeration.Files.Count; Healthy = $healthyCodes.Count; Problems = $problems.Count
             Utf8Bom = $utf8BomCount
+            ShapeChecked = $shapeChecked
             TemporaryFiles = $(if (-not $Enumeration.EnumerationFailure) { $Enumeration.TemporaryFiles })
             EnumerationFailure = $(if ($Enumeration.EnumerationFailure) { 'The game profile folder could not be fully listed.' } else { '' })
         }
         HealthyCodes = $healthyCodes.ToArray()
         Problems = $problems.ToArray()
+        ShapeDifferences = $shapeRows.ToArray()
     }
 }
 
