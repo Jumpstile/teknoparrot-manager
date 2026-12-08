@@ -42153,26 +42153,65 @@ function Get-TpmGameEligibility {
     return [pscustomobject]@{ Eligible = $eligible.ToArray(); Excluded = $excluded }
 }
 
+# Games the player skipped this session (Skip in the unresolved-games choices). Kept for as long as TeknoParrot Manager runs, so a
+# Library health repair that rebuilds the checked list does not forget them. Game codes only; nothing is saved to disk.
+function Get-TpmSessionSkippedGames {
+    [CmdletBinding()] [OutputType([string[]])] param()
+    $set = Get-Variable -Name TpmSessionSkippedGames -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+    if ($null -eq $set) { return @() }
+    return @($set)
+}
+
+function Set-TpmSessionSkippedGames {
+    [CmdletBinding()] param([string[]]$Codes = @(), [switch]$Remove)
+    if ($null -eq (Get-Variable -Name TpmSessionSkippedGames -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) {
+        $script:TpmSessionSkippedGames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    }
+    foreach ($code in @($Codes)) { if ($Remove) { [void]$script:TpmSessionSkippedGames.Remove([string]$code) } else { [void]$script:TpmSessionSkippedGames.Add([string]$code) } }
+}
+
 # The one list of games every later all-games step uses (ReShade, GPU fix, dgVoodoo2, controls). Built after registration and
 # path repair (see Get-TpmGameEligibility). Steps that ask for -EligibleOnly drop the left-out games
-# instead of checking every registration again.
+# instead of checking every registration again. Games skipped this session are always left out, together with -SkipCodes.
 function Set-TpmValidatedGameList {
     [CmdletBinding()] param([Parameter(Mandatory)][string]$UserProfilesDir, [string[]]$SkipCodes = @())
     $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Validated game list' -EnumerationErrorAction SilentlyContinue)
-    $script:TpmValidatedGameList = Get-TpmGameEligibility -UserProfilesDir $UserProfilesDir -IgnoredCodes @(Get-TpmIgnoredGames) -SkipCodes $SkipCodes -ProfileFiles $files
-    Write-Log ('Validated game list: {0} eligible, {1} left out.' -f @($script:TpmValidatedGameList.Eligible).Count, $script:TpmValidatedGameList.Excluded.Count)
-    return $script:TpmValidatedGameList
+    $skip = @(@($SkipCodes) + @(Get-TpmSessionSkippedGames) | Select-Object -Unique)
+    $list = Get-TpmGameEligibility -UserProfilesDir $UserProfilesDir -IgnoredCodes @(Get-TpmIgnoredGames) -SkipCodes $skip -ProfileFiles $files
+    $script:TpmValidatedGameList = $list
+    $byReason = @{ drive = 0; unresolved = 0; ignored = 0; skipped = 0 }
+    foreach ($left in $list.Excluded.Values) { $byReason[[string]$left.Reason]++ }
+    Write-Log ('Validated game list: {0} eligible, {1} left out (drive {2}, no game file {3}, ignored {4}, skipped {5}).' -f @($list.Eligible).Count, $list.Excluded.Count, $byReason.drive, $byReason.unresolved, $byReason.ignored, $byReason.skipped)
+    return $list
 }
 
 # The list is only valid for the registrations it was built from; a step that changes a registration drops it.
 function Clear-TpmValidatedGameList { $script:TpmValidatedGameList = $null }
 
-# Profile files without the games the validated list left out. With no list, every file is returned unchanged.
+# After a repair changed registrations, a list that existed is built again at once (not forgotten), so later steps keep leaving out the
+# same kind of games and take in the games the repair just fixed. If it cannot be built, it is dropped and each step checks for itself.
+function Update-TpmValidatedGameList {
+    [CmdletBinding()] param([Parameter(Mandatory)][string]$UserProfilesDir)
+    try { [void](Set-TpmValidatedGameList -UserProfilesDir $UserProfilesDir) }
+    catch { Write-Log ('Validated game list: could not be built again after the repair, so later steps check every game as before: {0}' -f $_.Exception.Message); Clear-TpmValidatedGameList }
+}
+
+# Profile files without the games the validated list left out. With a list, that list decides. With no list (a new session, or a
+# step that dropped it) the player's own choices still apply: games on the Ignore list and games skipped this session are dropped;
+# a game with a drive or file problem is still left to each step to report. The first time this drops games in a session it says so once.
 function Select-TpmEligibleProfileFiles {
     [CmdletBinding()] [OutputType([object[]])] param([object[]]$Files = @())
     $list = Get-Variable -Name TpmValidatedGameList -Scope Script -ValueOnly -ErrorAction SilentlyContinue
-    if ($null -eq $list) { return @($Files) }
-    return @($Files | Where-Object { -not $list.Excluded.ContainsKey([string]$_.BaseName) })
+    if ($null -ne $list) { return @($Files | Where-Object { -not $list.Excluded.ContainsKey([string]$_.BaseName) }) }
+    $chosen = @(@(Get-TpmIgnoredGames) + @(Get-TpmSessionSkippedGames))
+    if ($chosen.Count -eq 0) { return @($Files) }
+    $kept = @($Files | Where-Object { $chosen -notcontains [string]$_.BaseName })
+    $dropped = @($Files).Count - $kept.Count
+    if ($dropped -gt 0 -and -not (Get-Variable -Name TpmLeftOutNoticeShown -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) {
+        $script:TpmLeftOutNoticeShown = $true
+        Write-TpmText -Text ('{0} left out because you chose that (Ignore list or skipped this time). Library health check (14) shows them.' -f (Format-TpmGameCount -Count $dropped)) -Color DarkGray
+    }
+    return $kept
 }
 
 # Says once, grouped by reason, which games the later steps leave out. Says nothing when every game is eligible.
@@ -42267,6 +42306,7 @@ function Invoke-TpmUnresolvedGameOptions {
         $done = @()
         if ($action -eq 'S') {
             foreach ($code in $codes) { [void]$skipped.Add($code) }
+            Set-TpmSessionSkippedGames -Codes $codes
             $done = $codes
             Write-TpmText -Text ('{0} left out of this run. Nothing was changed.' -f (Format-TpmGameCount -Count $codes.Count)) -Color DarkGray
         } elseif ($action -eq 'I') {
@@ -42280,6 +42320,7 @@ function Invoke-TpmUnresolvedGameOptions {
                 Write-TpmText -Text ('The Ignore list could not be saved, so no game was ignored: {0}' -f $_.Exception.Message) -Color Yellow
             }
         } elseif ($action -eq 'F') {
+            Set-TpmSessionSkippedGames -Codes $codes -Remove   # choosing Fix for a game skipped earlier brings it back into the later steps
             $manual = Invoke-LibraryHealthManualPathRepair -UserProfilesDir $UserProfilesDir -GamesInstallFolder $GamesInstallFolder -BrokenGames ([string[]]$codes)
             $savedByHand = @($manual.ChangedItems | ForEach-Object { [string]$_ })
             Write-Host ("  Saved by hand: {0}." -f (Format-TpmGameCount -Count $savedByHand.Count)) -ForegroundColor $(if ($savedByHand.Count -gt 0) { 'Green' } else { 'DarkGray' })
@@ -42406,6 +42447,7 @@ function Repair-GamePaths {
         $tx=New-TpmProfileTransactionResult -WorkflowKey 'LibraryHealth' -OperationKey 'AutoRepairPaths' -Outcome 'FAILED_BEFORE_MUTATION' -ProductState 'UNCHANGED' -Summary 'Library Health repair stopped before changing profiles because its safety backup could not be verified.' -Items $items -FailedItems @($planCandidates | ForEach-Object Code) -Backup $backup -ReasonCode 'PROFILE_BACKUP_FAILED' -FinalChecks @('No automatic path repair was attempted.')
         return (& $attachReports $tx $plan)
     }
+    $hadValidatedList = ($null -ne (Get-Variable -Name TpmValidatedGameList -Scope Script -ValueOnly -ErrorAction SilentlyContinue))
     Clear-TpmValidatedGameList
     $blocked=@($plan | Where-Object { $_.PSObject.Properties['Conflict'] } | ForEach-Object Code)
     $legacy=Repair-GamePathsLegacy -userProfilesDir $userProfilesDir -installFolder $installFolder -profileIndex $profileIndex -DryRun:$false -ReviewedCandidates $ReviewedCandidates -OnlyGames $OnlyGames -BlockedCodes $blocked
@@ -42441,6 +42483,7 @@ function Repair-GamePaths {
         $finalPassed=$true
     }
     $tx=New-TpmProfileTransactionResult -WorkflowKey 'LibraryHealth' -OperationKey 'AutoRepairPaths' -Outcome $outcome -ProductState $productState -Summary $summary -Items $items -ChangedItems $changed -CompletedItems $changed -FailedItems $failed -SkippedItems $skipped -UnknownItems $unknown -MutationStarted ($changed.Count -gt 0 -or $unknown.Count -gt 0) -MutationCompleted ($outcome -eq 'SUCCEEDED') -Backup $backup -FinalPassed $finalPassed -FinalFailedItems $unknown -ReasonCode $reasonCode -FinalChecks @('Every reported profile status was classified; fixed paths were re-read and validated.')
+    if ($hadValidatedList) { Update-TpmValidatedGameList -UserProfilesDir $userProfilesDir }
     return (& $attachReports $tx $reports)
 }
 # The plain reason shown when two different games would be pointed at one game folder.
@@ -42727,6 +42770,7 @@ function Get-TpmKeptSaveCopyPath {
 # saved until the user confirms the complete selection and the backup succeeds.
 function Invoke-LibraryHealthManualPathRepair {
     param([Parameter(Mandatory)][string]$UserProfilesDir,[Parameter(Mandatory)][string]$GamesInstallFolder,[Parameter(Mandatory)][string[]]$BrokenGames)
+    $hadValidatedList = ($null -ne (Get-Variable -Name TpmValidatedGameList -Scope Script -ValueOnly -ErrorAction SilentlyContinue))
     Clear-TpmValidatedGameList
     $legacy=Invoke-LibraryHealthManualPathRepairLegacy -UserProfilesDir $UserProfilesDir -GamesInstallFolder $GamesInstallFolder -BrokenGames $BrokenGames
     $items=@($BrokenGames)
@@ -42738,6 +42782,7 @@ function Invoke-LibraryHealthManualPathRepair {
     $outcome=if($retained.Count -gt 0){'ACTION_REQUIRED'}elseif($changed.Count -gt 0 -and $failed.Count -gt 0){'PARTIAL_APPLIED'}elseif($changed.Count -gt 0){'SUCCEEDED'}elseif($failed.Count -gt 0){'FAILED_BEFORE_MUTATION'}else{'NO_OP'}
     $summary=if($retained.Count -gt 0){'A game profile was removed while it was being saved and could not be put back. A copy of its new settings was kept; press D to see where, or restore the safety backup.'}elseif($outcome -eq 'FAILED_BEFORE_MUTATION'){'Library Health manual path repair did not save any profile. No profile was changed.'}elseif($outcome -eq 'NO_OP'){'Nothing was saved. No profile was changed.'}else{'Library Health manual path repair completed with a verified transaction result.'}
     $tx=ConvertTo-TpmLegacyTransactionResult -Legacy $legacy -WorkflowKey 'LibraryHealth' -OperationKey 'ManualRepairPaths' -Items $items -ChangedItems $changed -CompletedItems $changed -FailedItems $failed -SkippedItems $skipped -Summary $summary -ReasonCode $(if($retained.Count -gt 0){'PROFILE_FILE_REMOVED'}elseif($outcome -eq 'NO_OP'){'NO_CHANGES_NEEDED'}elseif($outcome -eq 'FAILED_BEFORE_MUTATION'){'MANUAL_REPAIR_FAILED'}else{'PATHS_PROCESSED'}) -Backup $backup -Outcome $outcome -ProductState $(if($retained.Count -gt 0){'UNKNOWN'}elseif($outcome -eq 'SUCCEEDED'){'INTENDED'}elseif($outcome -eq 'PARTIAL_APPLIED'){'PARTIAL_KNOWN'}else{'UNCHANGED'}) -MutationStarted ($changed.Count -gt 0 -or $retained.Count -gt 0) -FinalPassed ($retained.Count -eq 0)
+    if ($hadValidatedList) { Update-TpmValidatedGameList -UserProfilesDir $UserProfilesDir }
     return $tx
 }
 function Invoke-LibraryHealthManualPathRepairLegacy {
@@ -46940,7 +46985,7 @@ function Get-CompatibilityWarnings {
         foreach ($metadataCode in @(Get-TpmMetadataGpuIncompatibleCodes -TeknoParrotRoot $TeknoParrotRoot -Vendor $detectedVendor)) { [void]$gpuList.Add([string]$metadataCode) }
     }
 
-    $profiles = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Compatibility warning profile discovery' -EnumerationErrorAction SilentlyContinue)
+    $profiles = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Compatibility warning profile discovery' -EnumerationErrorAction SilentlyContinue -EligibleOnly)
 
     $profileScanStarted = Get-Date
     $profileScanCurrent = 0
