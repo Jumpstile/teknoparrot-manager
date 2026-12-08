@@ -18853,6 +18853,8 @@ function Read-TpmReShadeTerminalProfile {
     try {
         # FIX347 (#347): 0 = show the page that holds the selected profile; M sets a page number. A hashtable so the callbacks can change it.
         $pageState = @{ Page = 0 }
+        # A compact or paged list is drawn again (M, L) on a cleared window, so the old page does not stay above the new one.
+        $clearNextCatalog = $false
         $showCatalog = $true
         while ($true) {
             # Re-evaluate the HDR gate on every pass: HDR choices appear only while real detection allows them.
@@ -18883,6 +18885,7 @@ function Read-TpmReShadeTerminalProfile {
             if ($showCatalog) {
             $profileCount = $orderedIds.Count
             $lastProfileNumber = [Math]::Max(1, $profileCount)
+            if ($clearNextCatalog) { $clearNextCatalog = $false; Clear-TpmReShadeChooserScreen }
             # Retain the dimensions used for the draw; a resize during output must not bless a mixed-width layout.
             $layoutMetrics = [pscustomobject]@{ Width = 0; Left = 0; Top = 0; Height = 0; BufferWidth = 0; BufferHeight = 0 }
             try { $layoutMetrics = Get-TpmReShadeConsoleGeometrySnapshot -Metrics (Get-TpmConsoleMetrics) } catch {}
@@ -19010,6 +19013,7 @@ function Read-TpmReShadeTerminalProfile {
                 if ($selected -and $PreviewSession) {
                     [void](Sync-TpmReShadeGallerySelection -Session $PreviewSession -ProfileId ([string]$selected.ProfileId))
                 }
+                $pageState.Page = 0
                 continue
             }
             if ($choice -eq 'D') {
@@ -19089,7 +19093,14 @@ function Read-TpmReShadeTerminalProfile {
                 Write-Log 'ReShade profile chooser: canceled before confirmation.'
                 return [pscustomobject]@{ SelectedProfile = $null; Cancelled = $true; PreviewSession = $PreviewSession }
             }
-            if ($choice -eq 'L') { $showCatalog = $true; continue }
+            if ($choice -eq 'L') { $pageState.Page = 0; $clearNextCatalog = ([string]$layout['Tier'] -ne 'Full'); $showCatalog = $true; continue }
+            if ($choice -eq 'M' -and [int]$layout['PageCount'] -gt 1) {
+                # FIX347 (#347): the next page of the list; after the last page it goes back to page 1.
+                $pageState.Page = ([int]$layout['Page'] % [int]$layout['PageCount']) + 1
+                $clearNextCatalog = $true
+                $showCatalog = $true
+                continue
+            }
             if ($choice -eq 'U' -or $choice -eq 'S') {
                 if ($selected -and [string]$selected.ProfileId -in $orderedIds) {
                     return [pscustomobject]@{ SelectedProfile = $selected; Cancelled = $false; CustomPreset = ($choice -eq 'S'); PreviewSession = $PreviewSession }
@@ -19097,7 +19108,7 @@ function Read-TpmReShadeTerminalProfile {
                 Write-Host '  Choose a numbered profile before using it.' -ForegroundColor Yellow
                 continue
             }
-            Write-Host ('  Invalid choice. Use 1-{0}, U, S, N, R, B, D, or L.' -f $lastProfileNumber) -ForegroundColor Yellow
+            Write-Host ('  Invalid choice. Use 1-{0}, U, S, N, R, B, D, {1}.' -f $lastProfileNumber, $(if ([int]$layout['PageCount'] -gt 1) { 'L, or M' } else { 'or L' })) -ForegroundColor Yellow
         }
     } catch {
         # A reopened preview is owned here until the caller receives it; the caller closes the original session.

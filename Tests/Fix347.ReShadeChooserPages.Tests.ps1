@@ -326,4 +326,63 @@ Describe 'FIX347 the chooser on a short window (fake console surface)' {
         @($script:snap['After'].Window | Where-Object { $_ -match '^\s*\[\d+\] \* ' }).Count | Should -Be 1 -Because 'one marker'
         @($script:snap['After'].Window | Where-Object { $_ -match '^  Current selection: Black/White Point Adjustment \[Levels\]$' }).Count | Should -Be 1
     }
+
+    It 'shows the next page for M and goes back to page 1 after the last page, keeping the prompt and bottom rows on screen (<Kind>)' -ForEach @(
+        @{ Kind = 'WindowsTerminal' }
+        @{ Kind = 'Conhost' }
+    ) {
+        # Mutation: remove the 'M' branch from Read-TpmReShadeTerminalProfile -> "Invalid choice" and the page never changes.
+        # Mutation: make the last page show page 2 again instead of page 1 -> the 'Wrapped' screen is on the wrong page.
+        # Mutation: remove the Clear-TpmReShadeChooserScreen call before a repeated draw -> the old page stays above the new one (row 0 and the M count).
+        $script:surface = New-F347Surface -Width 120 -Height 15 -Kind $Kind
+        $original = Get-TpmReShadeProfile -ProfileId 'Original'
+        $pageCount = (Get-TpmReShadeChooserView -Selectable $script:f347Profiles -Selected $original -Metrics ([pscustomobject]@{ Width = 120; Height = 15 }) -Page 1).PageCount
+        $pageCount | Should -BeGreaterOrEqual 3 -Because 'the test needs a window with at least three pages'
+        $plan = New-Object System.Collections.Generic.List[object]
+        [void]$plan.Add($null)
+        for ($page = 1; $page -le $pageCount; $page++) {
+            [void]$plan.Add([scriptblock]::Create("Save-F347Snapshot 'P$page'"))
+            [void]$plan.Add('M'); [void]$plan.Add('ENTER'); [void]$plan.Add($null)
+        }
+        [void]$plan.Add({ Save-F347Snapshot 'Wrapped' })
+        [void]$plan.Add('B'); [void]$plan.Add('ENTER')
+        Set-F347Script -Steps $plan.ToArray()
+        $null = Read-TpmReShadeTerminalProfile -Profiles $script:f347Profiles -DefaultProfileId 'Original'
+        for ($page = 1; $page -le $pageCount; $page++) {
+            $view = Assert-F347Screen -Snapshot $script:snap["P$page"] -Selected $original -Page $page -PromptText '  Choice: '
+            $view.Page | Should -Be $page
+            # M clears the window first: the screen holds this page only, from row 0, with one Choose row that offers M.
+            $script:snap["P$page"].Window[0] | Should -BeExactly ('  ReShade profiles (page {0} of {1})' -f $page, $pageCount)
+            @($script:snap["P$page"].Window | Where-Object { $_ -match '\[M\] More profiles' }).Count | Should -Be 1 -Because "page $page offers M once"
+        }
+        $wrapped = Assert-F347Screen -Snapshot $script:snap['Wrapped'] -Selected $original -Page 1 -PromptText '  Choice: '
+        $wrapped.Page | Should -Be 1
+        $script:snap['Wrapped'].Window[0] | Should -BeExactly ('  ReShade profiles (page 1 of {0})' -f $pageCount)
+    }
+
+    It 'starts on the page that holds the profile chosen so far, and M continues from there' {
+        # Mutation: always start on page 1 in Get-TpmReShadeChooserView -> the chosen last profile is not on the first screen.
+        $script:surface = New-F347Surface -Width 120 -Height 25
+        Set-F347Script -Steps @($null, { Save-F347Snapshot 'First' }, 'M', 'ENTER', $null, { Save-F347Snapshot 'Second' }, 'B', 'ENTER')
+        $null = Read-TpmReShadeTerminalProfile -Profiles $script:f347Profiles -DefaultProfileId 'Levels'
+        $levels = Get-TpmReShadeProfile -ProfileId 'Levels'
+        $first = Assert-F347Screen -Snapshot $script:snap['First'] -Selected $levels -Page 0 -PromptText '  Choice: '
+        $first.Page | Should -Be 2
+        @($script:snap['First'].Window | Where-Object { $_ -match '^\s*\[17\] \* Black/White Point Adjustment' }).Count | Should -Be 1
+        $second = Assert-F347Screen -Snapshot $script:snap['Second'] -Selected $levels -Page 1 -PromptText '  Choice: '
+        $second.Page | Should -Be 1 -Because 'after the last page M goes back to page 1'
+    }
+
+    It 'lists M as a choice in the invalid-choice help only while the list has pages' {
+        # Mutation: leave 'M' out of the invalid-choice help while paged, or add it when everything fits.
+        foreach ($height in @(25, 100)) {
+            $script:surface = New-F347Surface -Width 120 -Height $height -Kind 'Conhost'
+            Set-F347Script -Steps @($null, 'X', 'ENTER')
+            $script:hostAnswers.Enqueue('B')
+            $null = Read-TpmReShadeTerminalProfile -Profiles $script:f347Profiles -DefaultProfileId 'Original'
+            $help = @($script:surface.Rows | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ -like 'Invalid choice.*' })
+            if ($height -eq 25) { $help | Should -Contain 'Invalid choice. Use 1-17, U, S, N, R, B, D, L, or M.' }
+            else { $help | Should -Contain 'Invalid choice. Use 1-17, U, S, N, R, B, D, or L.' }
+        }
+    }
 }
