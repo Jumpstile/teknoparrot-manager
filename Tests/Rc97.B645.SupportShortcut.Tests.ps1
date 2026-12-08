@@ -376,6 +376,65 @@ Describe 'No future clash with the ? shortcut' {
     }
 }
 
+Describe 'Typed-word questions (YES, REMOVE): ? is still the shortcut and never confirms' {
+    BeforeEach {
+        Initialize-ShortcutTest
+        Mock Read-Host {
+            $script:asked.Add([string]$Prompt)
+            if ($script:answers.Count -gt 0) { return $script:answers.Dequeue() }
+            return $null
+        }
+        Mock Exit-TpmProcess { throw 'Input ended: the test ran out of answers.' }
+        Mock Write-Host { $script:screen.Add((@($Object) -join ' ')) }
+        Mock Write-TpmText { $script:screen.Add([string]$Text) }
+        Mock Write-Log {}
+        Mock Get-TpmConsoleCursorPosition { [pscustomobject]@{ Left = 0; Top = $script:fakeRow } }
+        Mock Get-TpmSupportShortcutWindowTop { $script:fakeTop }
+        Mock Invoke-TpmSupportPackageNow {}
+    }
+
+    It 'says in words that ? makes a package and asks again, then returns only the word that was typed' {
+        # Who it protects: a player who types ? at a Type YES question: it must not confirm, must not loop without a word, and must not leave "any other answer cancels" standing as the whole truth.
+        $script:answers.Enqueue('?'); $script:answers.Enqueue('YES')
+        $answer = Read-TpmResetRestoreAnswer -Intro 'Any answer other than YES cancels, and nothing is changed.' -Prompt 'Type YES to put it back'
+        $answer | Should -Be 'YES'
+        Should -Invoke Invoke-TpmSupportPackageNow -Times 1 -Exactly
+        $script:asked.Count | Should -Be 2
+        $script:asked[1] | Should -Be $script:asked[0]
+        Get-ScreenText | Should -Match 'Typing \? makes a support package and asks this question again\. It never confirms\.'
+        Get-ScreenText | Should -Match 'You are back where you were'
+    }
+
+    It 'cancels (does not confirm) when ? is followed by Enter' {
+        $script:answers.Enqueue('?'); $script:answers.Enqueue('')
+        (Confirm-TpmReShadeUndoWord -Word 'YES' -Prompt 'Type YES to undo it' -LogText 'game') | Should -BeFalse
+        Should -Invoke Invoke-TpmSupportPackageNow -Times 1 -Exactly
+        Get-ScreenText | Should -Match 'Canceled\. Nothing was changed\.'
+    }
+
+    It 'does not mention ? where the shortcut is off, and ? is then just not the word' {
+        Initialize-ShortcutTest -Ready $false -Answers @('?')
+        $answer = Read-TpmResetRestoreAnswer -Intro 'Any answer other than YES cancels, and nothing is changed.' -Prompt 'Type YES to put it back'
+        $answer | Should -Be '?'
+        Should -Invoke Invoke-TpmSupportPackageNow -Times 0 -Exactly
+        Get-ScreenText | Should -Not -Match 'Typing \?'
+    }
+
+    It 'puts the same note in front of every other typed-word question that reads with Read-HostSafe' {
+        # The REMOVE, reinitialize and PostgreSQL restore questions are inside large functions; this reads the source so none can lose its note.
+        $tokens = $null; $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot '..\TeknoParrot-Manager.ps1'), [ref]$tokens, [ref]$errors)
+        $asks = @($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Read-HostSafe' -and @($node.CommandElements).Count -gt 1 -and $node.CommandElements[1] -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $node.CommandElements[1].Value -match '^\s*Type (YES|REMOVE)\b' }, $true))
+        $asks.Count | Should -Be 3
+        foreach ($ask in $asks) {
+            $statement = $ask
+            while ($statement.Parent -isnot [System.Management.Automation.Language.NamedBlockAst] -and $statement.Parent -isnot [System.Management.Automation.Language.StatementBlockAst]) { $statement = $statement.Parent }
+            $siblings = @($statement.Parent.Statements)
+            $siblings[[array]::IndexOf($siblings, $statement) - 1].Extent.Text | Should -Be 'Write-TpmSupportShortcutConfirmNote'
+        }
+    }
+}
+
 Describe 'Main menu with piped input: ? is an invalid choice, not a support package' {
     BeforeDiscovery {
         $script:MenuHosts = @(@{ Name = 'Windows PowerShell 5.1'; Exe = (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') })

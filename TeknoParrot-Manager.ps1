@@ -6546,6 +6546,11 @@ function Write-TpmSupportShortcutHint {
     $script:TpmSupportHintRow = if ($null -ne $row) { $row } else { -1 }
 }
 
+# A typed-word question (YES, REMOVE) still gets the shortcut: ? makes a package and asks again, and never confirms.
+function Write-TpmSupportShortcutConfirmNote {
+    if (Test-TpmSupportShortcutOn) { Write-Host '  Typing ? makes a support package and asks this question again. It never confirms.' -ForegroundColor DarkGray }
+}
+
 # Makes a support package from any question, puts the running workflow back exactly as it was, and lets the caller ask
 # the same question again. The workflow is parked (not closed) so the package's own workflow is allowed to start.
 function Invoke-TpmSupportShortcut {
@@ -17585,6 +17590,7 @@ function Invoke-TpmReShadeRemoval {
         }
     }
     Write-Host ''
+    Write-TpmSupportShortcutConfirmNote
     $confirm = (Read-HostSafe '  Type REMOVE to back up and remove verified TeknoParrot Manager-owned files, or press Enter to cancel').Trim().ToUpperInvariant()
     if ($confirm -ne 'REMOVE') {
         Write-Host '  ReShade removal canceled. No files were changed.' -ForegroundColor Yellow
@@ -23608,6 +23614,7 @@ function Invoke-PostgresReinitializeChoice {
     # FIX36B N6: say plainly that current data is replaced, as the restore menu does.
     Write-Host '  WARNING: this REPLACES the current data in every database listed above with the game''s own starting database.' -ForegroundColor Yellow
     Write-Host '  TeknoParrot Manager first saves and checks a copy of the current data. If that copy fails, that database is not changed. After a good reinitialize it keeps that saved copy and does not delete it.' -ForegroundColor Yellow
+    Write-TpmSupportShortcutConfirmNote
     $confirm = Read-HostSafe '  Type YES in all caps to confirm. Anything else cancels.'
     if ($confirm -cne 'YES') {
         Write-Host '  Reinitialize canceled because YES was not typed exactly. Nothing was changed.' -ForegroundColor DarkGray
@@ -55360,6 +55367,7 @@ function Read-TpmResetRestoreAnswer {
     if (-not [string]::IsNullOrWhiteSpace($Intro)) { Write-TpmResetRestoreText -Text $Intro }
     $hasDetails = (@($DetailBlocks | Where-Object { $null -ne $_ }).Count -gt 0)
     if ($hasDetails) { Write-TpmResetRestoreText -Text 'Press D to see the details first.' -Color DarkGray }
+    Write-TpmSupportShortcutConfirmNote
     while ($true) {
         $answer = [string](Read-HostSafe ('  ' + $Prompt))
         if (-not $hasDetails -or $answer.Trim().ToUpperInvariant() -ne 'D') { return $answer }
@@ -62334,6 +62342,7 @@ function Invoke-RestorePostgresBackup {
     Write-Host '             listed above with this backup snapshot.' -ForegroundColor Yellow
     Write-Host '             TeknoParrot Manager first saves a copy of what is there now,' -ForegroundColor Yellow
     Write-Host '             and keeps that copy after a good restore.' -ForegroundColor Yellow
+    Write-TpmSupportShortcutConfirmNote
     $confirm = Read-HostSafe '  Type YES to confirm'
     if ([string]$confirm -notmatch '^(?i:yes)$') {
         Write-Host '  Restore canceled.' -ForegroundColor DarkGray
