@@ -149,3 +149,181 @@ Describe 'FIX347 the chooser view fits the window (pure rows)' {
         }
     }
 }
+
+Describe 'FIX347 the chooser on a short window (fake console surface)' {
+    BeforeAll {
+        # A character-cell console. "WindowsTerminal": the buffer is the window, rows scroll off the top. "Conhost": a tall buffer and a
+        # window that follows the cursor.
+        function New-F347Surface {
+            param([int]$Width = 120, [int]$Height = 30, [ValidateSet('WindowsTerminal', 'Conhost')][string]$Kind = 'WindowsTerminal')
+            $rowsInBuffer = if ($Kind -eq 'WindowsTerminal') { $Height } else { 400 }
+            $rows = New-Object 'string[]' $rowsInBuffer
+            for ($i = 0; $i -lt $rowsInBuffer; $i++) { $rows[$i] = '' }
+            return @{ Kind = $Kind; Width = $Width; Height = $Height; BufferHeight = $rowsInBuffer; Rows = $rows; Row = 0; Col = 0; Top = 0 }
+        }
+        function Move-F347NextRow {
+            $s = $script:surface
+            $s.Col = 0
+            if ($s.Row -lt $s.BufferHeight - 1) {
+                $s.Row++
+            } else {
+                for ($i = 1; $i -lt $s.BufferHeight; $i++) { $s.Rows[$i - 1] = $s.Rows[$i] }
+                $s.Rows[$s.BufferHeight - 1] = ''
+            }
+            if ($s.Row -gt $s.Top + $s.Height - 1) { $s.Top = $s.Row - $s.Height + 1 }
+        }
+        function Add-F347Text {
+            param([AllowEmptyString()][string]$Text)
+            $s = $script:surface
+            foreach ($ch in $Text.ToCharArray()) {
+                if ($ch -eq [char]13) { $s.Col = 0; continue }
+                if ($ch -eq [char]10) { Move-F347NextRow; continue }
+                if ($ch -eq [char]8) { if ($s.Col -gt 0) { $s.Col-- }; continue }
+                if ($s.Col -ge $s.Width) { Move-F347NextRow }
+                $line = ([string]$s.Rows[$s.Row]).PadRight($s.Width)
+                $s.Rows[$s.Row] = $line.Substring(0, $s.Col) + [string]$ch + $line.Substring($s.Col + 1)
+                $s.Col++
+            }
+        }
+        function Save-F347Snapshot {
+            param([string]$Name)
+            $s = $script:surface
+            $window = @(for ($r = $s.Top; $r -lt $s.Top + $s.Height; $r++) { ([string]$s.Rows[$r]).TrimEnd() })
+            $script:snap[$Name] = [pscustomobject]@{ Window = $window; Top = $s.Top; Height = $s.Height; CursorRow = $s.Row; CursorLeft = $s.Col }
+        }
+        # A height-only or width change of the window, the way a conhost window follows its cursor.
+        function Set-F347Size {
+            param([int]$Width = 0, [int]$Height = 0)
+            $s = $script:surface
+            if ($Width -gt 0) { $s.Width = $Width }
+            if ($Height -gt 0) {
+                $s.Height = $Height
+                if ($s.Row -gt $s.Top + $Height - 1) { $s.Top = $s.Row - $Height + 1 }
+            }
+        }
+        function Install-F347SurfaceMocks {
+            Mock Write-TpmConsoleText { Add-F347Text -Text $Text }
+            Mock Write-Host { Add-F347Text -Text ([string]$Object + $(if ($NoNewline) { '' } else { "`n" })) }
+            Mock Get-TpmConsoleCursorPosition { [pscustomobject]@{ Left = $script:surface.Col; Top = $script:surface.Row } }
+            Mock Set-TpmConsoleCursorPosition {
+                $s = $script:surface
+                if ($Left -lt 0 -or $Left -ge $s.Width -or $Top -lt 0 -or $Top -ge $s.BufferHeight) { throw 'cursor outside the console buffer' }
+                $s.Col = $Left
+                $s.Row = $Top
+                if ($s.Row -lt $s.Top) { $s.Top = $s.Row } elseif ($s.Row -gt $s.Top + $s.Height - 1) { $s.Top = $s.Row - $s.Height + 1 }
+            }
+            Mock Get-TpmConsoleMetrics { $s = $script:surface; [pscustomobject]@{ Width = $s.Width; Left = 0; Top = $s.Top; Height = $s.Height; BufferWidth = $s.Width; BufferHeight = $s.BufferHeight } }
+            Mock Read-TpmConsoleRowText {
+                $s = $script:surface
+                if ($Row -lt 0 -or $Row -ge $s.BufferHeight) { throw 'row outside the console buffer' }
+                ([string]$s.Rows[$Row]).PadRight($Left + $Width).Substring($Left, $Width)
+            }
+            Mock Test-TpmConsoleInputRedirected { $false }
+            Mock Start-Sleep {}
+            Mock Write-Log {}
+            # The prompt after a numbered choice (no key polling); the scripted answer is read from the queue, else the chooser ends.
+            Mock Read-HostSafe { if ($script:hostAnswers.Count -gt 0) { return $script:hostAnswers.Dequeue() }; $script:exhausted = $true; 'B' }
+            Mock Get-TpmReShadeHdrGate { [pscustomobject]@{ State = 'HIDDEN'; Visible = $false; Enabled = $false; Reason = 'test'; Fingerprint = '' } }
+            Mock Clear-TpmReShadeChooserScreen {
+                $s = $script:surface
+                for ($r = 0; $r -lt $s.BufferHeight; $r++) { $s.Rows[$r] = '' }
+                $s.Row = 0; $s.Col = 0; $s.Top = 0
+            }
+        }
+        # Steps: $null = idle poll, 'text' = typed characters, 'ENTER', 'BS', scriptblock = run it, then the input loop polls.
+        function Set-F347Script {
+            param([object[]]$Steps)
+            $script:steps = New-Object 'System.Collections.Generic.Queue[object]'
+            foreach ($step in $Steps) { $script:steps.Enqueue($step) }
+            $script:pendingKeys = New-Object 'System.Collections.Generic.Queue[object]'
+            Mock Test-TpmConsoleKeyAvailable {
+                if ($script:pendingKeys.Count -gt 0) { return $true }
+                if ($script:steps.Count -eq 0) { throw 'FIX347 console script exhausted' }
+                $next = $script:steps.Dequeue()
+                if ($next -is [scriptblock]) { & $next; return $false }
+                if ($null -eq $next) { return $false }
+                if ($next -eq 'ENTER') { $script:pendingKeys.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::Enter; KeyChar = [char]13 }); return $true }
+                if ($next -eq 'BS') { $script:pendingKeys.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::Backspace; KeyChar = [char]8 }); return $true }
+                foreach ($ch in ([string]$next).ToCharArray()) { $script:pendingKeys.Enqueue([pscustomobject]@{ Key = [ConsoleKey]::D1; KeyChar = $ch }) }
+                return $true
+            }
+            Mock Read-TpmConsoleKey { $script:pendingKeys.Dequeue() }
+        }
+        function New-F347Session {
+            return [hashtable]::Synchronized(@{ Initialized = $true; Closed = $false; PreviewEnabled = $true; SelectedProfileId = 'Original'; Profiles = $script:f347Profiles; ProfileSelector = $null; ProfileSelectorUpdating = $false; Refresh = { $true } })
+        }
+        # The rows the view must have put on the window just above the prompt: list, bottom rows, then the prompt with its typed text.
+        function Assert-F347Screen {
+            param($Snapshot, $Selected, [int]$Page, [string]$PromptText, [string]$Tier = 'Paged')
+            $metrics = [pscustomobject]@{ Width = $script:surface.Width; Left = 0; Top = 0; Height = $Snapshot.Height; BufferWidth = $script:surface.Width; BufferHeight = $Snapshot.Height }
+            $view = Get-TpmReShadeChooserView -Selectable $script:f347Profiles -Selected $Selected -Metrics $metrics -Page $Page
+            $view.Tier | Should -Be $Tier
+            $expected = @(@($view.Rows) + @($view.Bottom) | ForEach-Object { ([string]$_.Text).TrimEnd() }) + @($PromptText.TrimEnd())
+            $window = @($Snapshot.Window)
+            $promptIndex = [int]$Snapshot.CursorRow - [int]$Snapshot.Top
+            $promptIndex | Should -BeLessOrEqual ($Snapshot.Height - 1) -Because 'the prompt row is on the screen'
+            $start = $promptIndex - $expected.Count + 1
+            $start | Should -BeGreaterOrEqual 0 -Because 'the whole page, Current selection, Choose rows and prompt are inside the window'
+            for ($i = 0; $i -lt $expected.Count; $i++) { $window[$start + $i] | Should -BeExactly $expected[$i] -Because "window row $($start + $i)" }
+            $Snapshot.CursorLeft | Should -Be $PromptText.Length
+            return $view
+        }
+    }
+    BeforeEach {
+        $script:exhausted = $false
+        $script:snap = @{}
+        $script:hostAnswers = New-Object 'System.Collections.Generic.Queue[string]'
+        $script:surface = New-F347Surface
+        Install-F347SurfaceMocks
+    }
+    AfterEach { $script:exhausted | Should -BeFalse -Because 'the scripted console must not run out of steps' }
+
+    It 'picks the same profile as before for every number 1 to 17 typed from page 1 of a short window' {
+        # Mutation: number the profiles per page, or look the typed number up in the rows of the page, in Read-TpmReShadeTerminalProfile.
+        $script:surface = New-F347Surface -Width 120 -Height 20
+        $first = Get-TpmReShadeChooserView -Selectable $script:f347Profiles -Selected $null -Metrics ([pscustomobject]@{ Width = 120; Height = 20 }) -Page 1
+        $first.Tier | Should -Be 'Paged'
+        $first.PageCount | Should -BeGreaterThan 1
+        for ($number = 1; $number -le $script:f347Profiles.Count; $number++) {
+            $script:surface = New-F347Surface -Width 120 -Height 20
+            Set-F347Script -Steps @($null, ([string]$number), 'ENTER')
+            $script:hostAnswers.Enqueue('U')
+            $result = Read-TpmReShadeTerminalProfile -Profiles $script:f347Profiles -DefaultProfileId 'Original'
+            $result.Cancelled | Should -BeFalse
+            $result.SelectedProfile.ProfileId | Should -BeExactly ([string]$script:f347Profiles[$number - 1].ProfileId) -Because "number $number"
+        }
+    }
+
+    It 'redraws the screen as one page when the window gets shorter, and keeps the typed text (<Kind>)' -ForEach @(
+        @{ Kind = 'Conhost' }
+    ) {
+        # Mutation: draw Get-TpmReShadeTerminalMenuLines directly in Update-TpmReShadeTerminalLayoutAfterResize (the old full list) -> the
+        # list is taller than the 20-row window and the page heading and Current selection scroll away.
+        $script:surface = New-F347Surface -Width 120 -Height 60 -Kind $Kind
+        Set-F347Script -Steps @($null, '1', { Save-F347Snapshot 'Before' }, { Set-F347Size -Height 20 }, $null, { Save-F347Snapshot 'After' }, 'BS', 'B', 'ENTER')
+        $result = Read-TpmReShadeTerminalProfile -Profiles $script:f347Profiles -DefaultProfileId 'Original' -PreviewSession (New-F347Session)
+        $result.Cancelled | Should -BeTrue
+        $original = Get-TpmReShadeProfile -ProfileId 'Original'
+        [void](Assert-F347Screen -Snapshot $script:snap['Before'] -Selected $original -Page 0 -PromptText '  Choice: 1' -Tier 'Compact')
+        $view = Assert-F347Screen -Snapshot $script:snap['After'] -Selected $original -Page 0 -PromptText '  Choice: 1' -Tier 'Paged'
+        $script:snap['After'].Window[0] | Should -BeExactly ('  ReShade profiles (page {0} of {1})' -f $view.Page, $view.PageCount) -Because 'the cleared window starts with the page heading'
+    }
+
+    It 'draws a profile chosen in the preview window on the page that holds it, with its marker, Current selection and About it' {
+        # Mutation: keep the page the user was on (or use the in-place marker update) when the selection changes -> the new marker row is
+        # not on the screen and Current selection still names the old profile.
+        $script:surface = New-F347Surface -Width 120 -Height 25
+        $session = New-F347Session
+        Set-F347Script -Steps @($null, '1', { Save-F347Snapshot 'Before' }, { $session['SelectedProfileId'] = 'Levels' }, $null, { Save-F347Snapshot 'After' }, 'BS', 'U', 'ENTER')
+        $result = Read-TpmReShadeTerminalProfile -Profiles $script:f347Profiles -DefaultProfileId 'Original' -PreviewSession $session
+        $result.SelectedProfile.ProfileId | Should -Be 'Levels'
+        $levels = Get-TpmReShadeProfile -ProfileId 'Levels'
+        $before = Assert-F347Screen -Snapshot $script:snap['Before'] -Selected (Get-TpmReShadeProfile -ProfileId 'Original') -Page 0 -PromptText '  Choice: 1'
+        $before.Page | Should -Be 1
+        $after = Assert-F347Screen -Snapshot $script:snap['After'] -Selected $levels -Page 0 -PromptText '  Choice: 1'
+        $after.Page | Should -Be $after.PageCount -Because 'Levels is the last profile, on the last page'
+        @($script:snap['After'].Window | Where-Object { $_ -match '^\s*\[17\] \* Black/White Point Adjustment \[Levels\]$' }).Count | Should -Be 1
+        @($script:snap['After'].Window | Where-Object { $_ -match '^\s*\[\d+\] \* ' }).Count | Should -Be 1 -Because 'one marker'
+        @($script:snap['After'].Window | Where-Object { $_ -match '^  Current selection: Black/White Point Adjustment \[Levels\]$' }).Count | Should -Be 1
+    }
+}

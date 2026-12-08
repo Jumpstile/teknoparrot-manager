@@ -18781,7 +18781,7 @@ function Clear-TpmReShadePromptRows {
 # stays on screen. Input stays end-of-line only, so the cursor is left right after the typed text. It never throws; $false means nothing
 # could be rebuilt (or the size changed again while drawing) and the caller announces instead.
 function Update-TpmReShadeTerminalLayoutAfterResize {
-    param([Parameter(Mandatory)]$Layout, [AllowNull()]$NewProfile, [object[]]$Selectable = @(), [object[]]$HdrUnavailable = @(), [string]$HdrReason = '', [string]$Prompt = '', [string]$InputText = '', [switch]$ClearScreen, [object[]]$IntroLines = @())
+    param([Parameter(Mandatory)]$Layout, [AllowNull()]$NewProfile, [object[]]$Selectable = @(), [object[]]$HdrUnavailable = @(), [string]$HdrReason = '', [string]$Prompt = '', [string]$InputText = '', [switch]$ClearScreen, [int]$Page = 0)
     try {
         $oldLines = @($Layout['Lines'])
         $currentLine = @($oldLines | Where-Object { $_.Kind -eq 'Current' } | Select-Object -Last 1)
@@ -18798,13 +18798,11 @@ function Update-TpmReShadeTerminalLayoutAfterResize {
         $geometry = Get-TpmReShadeConsoleGeometrySnapshot -Metrics $metrics
         $width = [int]$geometry.Width
         if ($width -le 0) { return $false }
-        $currentText = '  Current selection: {0}' -f $(if ($NewProfile) { Get-TpmReShadeProfileDisplayLabel -Entry $NewProfile } else { 'none -- choose a profile in the preview or terminal' })
-        $newCurrent = [pscustomobject]@{ Text = $currentText; Color = 'Yellow'; ProfileId = ''; Kind = 'Current' }
-        $chooseWidth = if ($width -gt 1) { Get-TpmReShadeConsoleTextWidth -Metrics $geometry } else { 0 }
-        $menuLines = @(Get-TpmReShadeTerminalMenuLines -Selectable $Selectable -HdrUnavailable $HdrUnavailable -Selected $NewProfile -HdrReason $HdrReason -TextWidth $chooseWidth)
-        $newLines = @($menuLines) + @($newCurrent) + @(Get-TpmReShadeChooseLines -LastNumber @($Selectable).Count -TextWidth $chooseWidth)
+        # FIX347 (#347): the rows come from the chooser view, so a window too short for the whole list shows the compact or paged form.
+        $view = Get-TpmReShadeChooserView -Selectable $Selectable -HdrUnavailable $HdrUnavailable -HdrReason $HdrReason -Selected $NewProfile -Metrics $geometry -Page $Page
+        $newLines = @($view.Rows) + @($view.Bottom)
         if ($ClearScreen) {
-            Write-TpmReShadeTerminalLines -Lines @($IntroLines) -Width $width
+            Write-TpmReShadeTerminalLines -Lines @($view.Intro) -Width $width
         } else {
             $cursor = Get-TpmConsoleCursorPosition
             Set-TpmConsoleCursorPosition -Left ([int]$geometry.Left) -Top ([int]$cursor.Top)
@@ -18816,6 +18814,9 @@ function Update-TpmReShadeTerminalLayoutAfterResize {
         $Layout['TextWidth'] = Get-TpmReShadeConsoleTextWidth -Metrics $geometry
         $Layout['Geometry'] = $geometry
         $Layout['ExtraRows'] = 0
+        $Layout['Tier'] = [string]$view.Tier
+        $Layout['Page'] = [int]$view.Page
+        $Layout['PageCount'] = [int]$view.PageCount
         Write-TpmConsoleText ($Prompt + ': ' + $InputText)
         # Printing the rebuilt menu can scroll a short viewport. Store the
         # geometry after the draw so that this self-induced WindowTop change
@@ -18850,6 +18851,8 @@ function Read-TpmReShadeTerminalProfile {
     $previewClosedSelectionImported = $false
     $originalPreviewSession = $PreviewSession
     try {
+        # FIX347 (#347): 0 = show the page that holds the selected profile; M sets a page number. A hashtable so the callbacks can change it.
+        $pageState = @{ Page = 0 }
         $showCatalog = $true
         while ($true) {
             # Re-evaluate the HDR gate on every pass: HDR choices appear only while real detection allows them.
@@ -18878,21 +18881,22 @@ function Read-TpmReShadeTerminalProfile {
             $profileCount = $orderedIds.Count
             $lastProfileNumber = [Math]::Max(1, $profileCount)
             if ($showCatalog) {
-            $introLines = @(Get-TpmReShadeChooserIntroLines)
-            Write-TpmReShadeTerminalLines -Lines $introLines
             $profileCount = $orderedIds.Count
             $lastProfileNumber = [Math]::Max(1, $profileCount)
-            $currentSelectionText = '  Current selection: {0}' -f $(if ($selected) { Get-TpmReShadeProfileDisplayLabel -Entry $selected } else { 'none -- choose a profile in the preview or terminal' })
             # Retain the dimensions used for the draw; a resize during output must not bless a mixed-width layout.
             $layoutMetrics = [pscustomobject]@{ Width = 0; Left = 0; Top = 0; Height = 0; BufferWidth = 0; BufferHeight = 0 }
             try { $layoutMetrics = Get-TpmReShadeConsoleGeometrySnapshot -Metrics (Get-TpmConsoleMetrics) } catch {}
-            $chooseWidth = if ([int]$layoutMetrics.Width -gt 1) { Get-TpmReShadeConsoleTextWidth -Metrics $layoutMetrics } else { 0 }
-            $menuLines = @(Get-TpmReShadeTerminalMenuLines -Selectable $selectable -HdrUnavailable $hdrUnavailable -Selected $selected -HdrReason ([string]$hdrGate.Reason) -TextWidth $chooseWidth)
-            $blockLines = @($menuLines) + @([pscustomobject]@{ Text = $currentSelectionText; Color = 'Yellow'; ProfileId = ''; Kind = 'Current' }) + @(Get-TpmReShadeChooseLines -LastNumber $lastProfileNumber -TextWidth $chooseWidth)
+            # FIX347 (#347): the rows that fit this window: the whole list, a compact list, or one page of it (M shows the next page).
+            $view = Get-TpmReShadeChooserView -Selectable $selectable -HdrUnavailable $hdrUnavailable -HdrReason ([string]$hdrGate.Reason) -Selected $selected -Metrics $layoutMetrics -Page ([int]$pageState.Page)
+            Write-TpmReShadeTerminalLines -Lines @($view.Intro)
+            $blockLines = @($view.Rows) + @($view.Bottom)
             Write-TpmReShadeTerminalLines -Lines $blockLines -Width ([int]$layoutMetrics.Width)
             # Natural scrolling changes only the viewport origin, not the dimensions that own the printed rows.
             try { $layoutMetrics.Top = [int](Get-TpmConsoleMetrics).Top } catch {}
             $layout = New-TpmReShadeTerminalLayout -Lines $blockLines -Metrics $layoutMetrics
+            $layout['Tier'] = [string]$view.Tier
+            $layout['Page'] = [int]$view.Page
+            $layout['PageCount'] = [int]$view.PageCount
             # While the prompt waits, follow the preview selector. A change is shown by rewriting the menu marker and the "Current
             # selection" line IN PLACE (no new menu is printed) when the console proves it still shows the recorded rows; otherwise the
             # whole block and the prompt are drawn again with the typed text intact (FIX46), and only if even that fails a one-line
@@ -18935,7 +18939,9 @@ function Read-TpmReShadeTerminalProfile {
             $onUpdate = {
                 param($change, $inputPrompt, $inputLength, $inputText)
                 if ([string]$change.Kind -eq 'Resize') {
-                    $selectedProfile = if ($change.Profile) { $change.Profile } else { $selected }
+                    # The profile the screen shows now (an in-place change made earlier does not update $selected until the choice is read).
+                    if ($change.Profile) { $pageState.Page = 0 }
+                    $selectedProfile = if ($change.Profile) { $change.Profile } else { @($idleSelectable | Where-Object { [string]$_.ProfileId -eq [string]$shownSelection.Id })[0] }
                     if (-not [bool]$change.Retry) { $resizeRetries.Count = 0 }
                     # FIX52 (#384): a SIZE change (width, height or buffer) clears the window and draws the whole chooser screen again at the
                     # new size, like the menus. A scrolled window (only its top moved) keeps the earlier output and gets the block below it.
@@ -18943,7 +18949,7 @@ function Read-TpmReShadeTerminalProfile {
                     foreach ($name in @('Width', 'Height', 'BufferWidth', 'BufferHeight')) {
                         if (-not $change.Geometry -or [int]$change.Geometry.$name -ne [int]$layout['Geometry'].$name) { $sizeChanged = $true }
                     }
-                    $rebuilt = Update-TpmReShadeTerminalLayoutAfterResize -Layout $layout -NewProfile $selectedProfile -Selectable $idleSelectable -HdrUnavailable $idleHdrUnavailable -HdrReason $idleHdrReason -Prompt $inputPrompt -InputText ([string]$inputText) -ClearScreen:$sizeChanged -IntroLines $introLines
+                    $rebuilt = Update-TpmReShadeTerminalLayoutAfterResize -Layout $layout -NewProfile $selectedProfile -Selectable $idleSelectable -HdrUnavailable $idleHdrUnavailable -HdrReason $idleHdrReason -Prompt $inputPrompt -InputText ([string]$inputText) -ClearScreen:$sizeChanged -Page ([int]$pageState.Page)
                     if ($rebuilt) {
                         $observedGeometry.Snapshot = $layout['Geometry']
                         $resizeRetries.Count = 0
@@ -18953,6 +18959,15 @@ function Read-TpmReShadeTerminalProfile {
                         $resizeRetries.Count++
                         $observedGeometry.Snapshot = $null
                     }
+                    return [bool]$rebuilt
+                }
+                if ([string]$layout['Tier'] -ne 'Full') {
+                    # FIX347 (#347): the compact and paged screens show About it for the chosen profile, which an in-place marker update does
+                    # not change, and the profile may be on another page. They are small enough for the window, so the window is cleared and
+                    # drawn again on the page that holds the new selection.
+                    $pageState.Page = 0
+                    $rebuilt = Update-TpmReShadeTerminalLayoutAfterResize -Layout $layout -NewProfile $change.Profile -Selectable $idleSelectable -HdrUnavailable $idleHdrUnavailable -HdrReason $idleHdrReason -Prompt $inputPrompt -InputText ([string]$inputText) -ClearScreen -Page 0
+                    if ($rebuilt) { $observedGeometry.Snapshot = $layout['Geometry'] }
                     return [bool]$rebuilt
                 }
                 $inPlace = Update-TpmReShadeTerminalSelectionInPlace -Layout $layout -NewProfile $change.Profile -Prompt $inputPrompt -BufferLength $inputLength
