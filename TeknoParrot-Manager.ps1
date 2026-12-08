@@ -48051,7 +48051,7 @@ function ConvertTo-TpmQuakeKeyName {
 function Get-TpmQuakeBytesSha256 {
     param([Parameter(Mandatory)][AllowEmptyCollection()][byte[]]$Bytes)
     $sha = [System.Security.Cryptography.SHA256]::Create()
-    try { return ([System.BitConverter]::ToString($sha.ComputeHash($Bytes)) -replace '-', '') } finally { $sha.Dispose() }
+    try { return (($sha.ComputeHash($Bytes) | ForEach-Object { $_.ToString('X2') }) -join '') } finally { $sha.Dispose() }
 }
 
 # Where the game keeps its key file: ID1\config.cfg beside the program the profile names. '' when there is no usable game path.
@@ -48194,7 +48194,7 @@ function Set-TpmGameChoice {
     param([Parameter(Mandatory)]$State, [Parameter(Mandatory)][string]$Game, [Parameter(Mandatory)][string]$Control, [AllowEmptyString()][string]$Action)
     if ($null -eq $State.PSObject.Properties['GameChoices']) { Add-Member -InputObject $State -NotePropertyName GameChoices -NotePropertyValue ([pscustomobject]@{}) -Force }
     if ($null -eq $State.GameChoices.PSObject.Properties[$Game]) { Add-Member -InputObject $State.GameChoices -NotePropertyName $Game -NotePropertyValue ([pscustomobject]@{}) -Force }
-    Add-Member -InputObject $State.GameChoices.$Game -NotePropertyName $Control -NotePropertyValue ([pscustomobject]@{ Action = $Action; Source = 'Asked' }) -Force
+    Add-Member -InputObject $State.GameChoices.PSObject.Properties[$Game].Value -NotePropertyName $Control -NotePropertyValue ([pscustomobject]@{ Action = $Action; Source = 'Asked' }) -Force
 }
 
 # Forgets every saved answer for one game, so it is asked again.
