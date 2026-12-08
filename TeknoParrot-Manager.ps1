@@ -312,8 +312,11 @@ function Write-ManagerBanner {
     Write-Host ""
 }
 
-$startupBannerSize = Get-ManagerBannerViewportSize
-Write-ManagerBanner -Width $startupBannerSize.Width
+# The validation report and the outside-evidence report start their output with the report itself, so the banner is left out for them.
+if (-not $ValidationReport -and -not $MappingEvidenceFile) {
+    $startupBannerSize = Get-ManagerBannerViewportSize
+    Write-ManagerBanner -Width $startupBannerSize.Width
+}
 
 # Windows PowerShell 5.1 packaged launchers can run with module autoloading
 # unavailable or disabled by the host. Its inherited PSModulePath can also
@@ -63475,6 +63478,8 @@ function Get-TpmValidationReport {
     $controlsReadiness = [ordered]@{ Checked = 0; Verified = 0; NotVerified = 0; Missing = 0; Unsupported = 0; Unknown = 0; PlayedByYou = 0 }
     $wizardState = 'NotChecked'
     $warnings = $null
+    $gamesEligible = 0; $leftDriveCount = 0; $leftDrives = @(); $leftNoGameFile = 0; $leftIgnored = 0
+    $lastActionItems = [ordered]@{ Path = ''; LastWrittenUtc = '' }
     if ($rootProblem -eq '') {
         $gameProfilesDir = Join-Path $root 'GameProfiles'
         $userProfilesDir = Join-Path $root 'UserProfiles'
@@ -63485,6 +63490,8 @@ function Get-TpmValidationReport {
         if ($wizardState -ne 'Complete') { [void]$actions.Add('TeknoParrot first-time setup is not marked complete (' + $wizardState + ').') }
         $controlStateRoot = Join-Path (Get-TpmOwnedLayout -TeknoParrotRoot $root).State 'Controls'
         if (Test-Path -LiteralPath $userProfilesDir -PathType Container) {
+            # Games on the player's Ignore list are read from the TeknoParrot folder (no session here). They are left out, not a problem to fix.
+            $ignoredGames = @(Get-TpmIgnoredGames -TeknoParrotRoot $root)
             foreach ($pf in @(Get-ChildItem -LiteralPath $userProfilesDir -Filter '*.xml' -File -ErrorAction SilentlyContinue)) {
                 $registered++
                 try {
@@ -63493,8 +63500,9 @@ function Get-TpmValidationReport {
                 } catch { $unreadable++; continue }
                 $gamePathNode = $doc.GameProfile.SelectSingleNode('GamePath')
                 $gamePath = if ($gamePathNode) { ([string]$gamePathNode.InnerText).Trim() } else { '' }
-                if ([string]::IsNullOrWhiteSpace($gamePath)) { $emptyPath++ }
-                elseif (-not (Test-Path -LiteralPath $gamePath -PathType Leaf)) { $missingPath++ }
+                $isIgnored = ($ignoredGames -contains [string]$pf.BaseName)
+                if (-not $isIgnored -and [string]::IsNullOrWhiteSpace($gamePath)) { $emptyPath++ }
+                elseif (-not $isIgnored -and -not (Test-Path -LiteralPath $gamePath -PathType Leaf)) { $missingPath++ }
                 if (Test-GameNeedsPostgres $doc) {
                     $itGames++
                     if (-not (Test-TpmPostgresSettingsComplete -Doc $doc)) { $itNotSetUp++ }
@@ -63513,8 +63521,27 @@ function Get-TpmValidationReport {
                     if ([string]$assessment.Launch -eq 'ObservedSuccess') { $controlsReadiness.PlayedByYou++ }
                 }
             }
+            # The same sorting every setup step uses (Get-TpmGameEligibility): which games are ready and which are left out, and why.
+            $eligibility = Get-TpmGameEligibility -UserProfilesDir $userProfilesDir -IgnoredCodes $ignoredGames -TpRoot $root
+            $leftOut = @($eligibility.Excluded.Values)
+            $driveLeft = @($leftOut | Where-Object { $_.Reason -eq 'drive' })
+            $gamesEligible = @($eligibility.Eligible).Count
+            $leftDriveCount = $driveLeft.Count
+            $leftDrives = @($driveLeft | ForEach-Object { [string]$_.Drive } | Where-Object { $_ } | Sort-Object -Unique)
+            $leftNoGameFile = @($leftOut | Where-Object { $_.Reason -eq 'unresolved' }).Count
+            $leftIgnored = @($leftOut | Where-Object { $_.Reason -eq 'ignored' }).Count
+            # The "Action required" list a full run saved (read only). The report does not rebuild it: that needs a full run.
+            $savedActionFile = [string](Get-TpmOwnedLayout -TeknoParrotRoot $root).ActionItemsPath
+            if (Test-Path -LiteralPath $savedActionFile -PathType Leaf) {
+                $lastActionItems.Path = $savedActionFile
+                $lastActionItems.LastWrittenUtc = (Get-Item -LiteralPath $savedActionFile).LastWriteTimeUtc.ToString('yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture)
+            }
+            # The compatibility check leaves out the same games as every step: it reads the list while this one call runs, then puts back what was there.
+            $listBeforeReport = Get-Variable -Name TpmValidatedGameList -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+            $script:TpmValidatedGameList = $eligibility
             try { $warnings = Get-CompatibilityWarnings -UserProfilesDir $userProfilesDir -TeknoParrotRoot $root }
             catch { [void]$actions.Add('The compatibility check could not finish: ' + $_.Exception.Message) }
+            finally { $script:TpmValidatedGameList = $listBeforeReport }
         }
         if ($unreadable -gt 0) { [void]$actions.Add(('{0} registered profile(s) could not be read.' -f $unreadable)) }
         if ($emptyPath + $missingPath -gt 0) { [void]$actions.Add(('{0} registered game(s) have no game file at the saved path.' -f ($emptyPath + $missingPath))) }
@@ -63545,6 +63572,8 @@ function Get-TpmValidationReport {
         Settings = [ordered]@{ Path = $configPath; State = $configState; SavedPostgresPassword = $hasSavedPassword }
         Package = [ordered]@{ ShippedFilesChecked = $shipped.Checked; ShippedFilesMissing = @($shipped.Missing); Crosshairs = $crosshairCount }
         Library = [ordered]@{ Registered = $registered; Unreadable = $unreadable; NoGameFile = ($emptyPath + $missingPath); PostgresGames = $itGames; PostgresNotSetUp = $itNotSetUp }
+        Games = [ordered]@{ Eligible = $gamesEligible; LeftOut = [ordered]@{ DriveNotConnected = [pscustomobject]@{ Count = $leftDriveCount; Drives = @($leftDrives) }; NoGameFile = $leftNoGameFile; Ignored = $leftIgnored } }
+        LastActionItems = $lastActionItems
         RawInput = [ordered]@{ RawInput = $rawInput; RawInputTrackball = $rawTrackball }
         ControlsReadiness = $controlsReadiness
         CompatibilityWarnings = $warningCounts
@@ -63566,12 +63595,23 @@ function Format-TpmValidationReportText {
     [void]$lines.Add(('Saved settings: {0} ({1}); saved PostgreSQL password: {2}' -f $Report.Settings.Path, $Report.Settings.State, $(if ($Report.Settings.SavedPostgresPassword) { 'yes' } else { 'no' })))
     [void]$lines.Add(('TeknoParrot first-time setup: {0}; game templates: {1}' -f $Report.TeknoParrot.WizardState, $Report.TeknoParrot.GameTemplates))
     [void]$lines.Add(('Registered games: {0}; unreadable: {1}; no game file: {2}; PostgreSQL games: {3} ({4} not set up)' -f $Report.Library.Registered, $Report.Library.Unreadable, $Report.Library.NoGameFile, $Report.Library.PostgresGames, $Report.Library.PostgresNotSetUp))
+    $left = $Report.Games.LeftOut
+    $driveText = if ([int]$left.DriveNotConnected.Count -gt 0) { ' (' + (@($left.DriveNotConnected.Drives) -join ', ') + ')' } else { '' }
+    [void]$lines.Add(('Games left out of setup steps: {0} on a drive that is not connected{1}; {2} with no game file; {3} on your Ignore list. Games ready: {4}.' -f $left.DriveNotConnected.Count, $driveText, $left.NoGameFile, $left.Ignored, $Report.Games.Eligible))
     [void]$lines.Add(('RawInput: {0} supported, {1} unsupported, {2} unknown. RawInputTrackball: {3} supported, {4} unsupported, {5} unknown.' -f $Report.RawInput.RawInput.Supported, $Report.RawInput.RawInput.Unsupported, $Report.RawInput.RawInput.Unknown, $Report.RawInput.RawInputTrackball.Supported, $Report.RawInput.RawInputTrackball.Unsupported, $Report.RawInput.RawInputTrackball.Unknown))
     $controls = $Report.ControlsReadiness
     [void]$lines.Add(('Controls (games with a reviewed controls list): {0} checked; verified: {1}; not verified: {2}; missing: {3}; unsupported: {4}; unknown: {5}; played and confirmed by you: {6}. This report starts no game, so a launch is not tested.' -f $controls.Checked, $controls.Verified, $controls.NotVerified, $controls.Missing, $controls.Unsupported, $controls.Unknown, $controls.PlayedByYou))
     [void]$lines.Add(('Shipped files checked: {0}; missing: {1}; crosshair images: {2}' -f $Report.Package.ShippedFilesChecked, @($Report.Package.ShippedFilesMissing).Count, $Report.Package.Crosshairs))
     $warn = $Report.CompatibilityWarnings
     [void]$lines.Add(('Compatibility warnings: path too long {0}, wrong DLL {1}, graphics card {2}, missing BIOS {3}, missing component {4}' -f $warn.PathTooLong, $warn.DllMismatch, $warn.GpuIncompatible, $warn.BiosMissing, $warn.ComponentMissing))
+    $savedList = $Report.LastActionItems
+    if ([string]$savedList.Path) {
+        $savedAt = [string]$savedList.LastWrittenUtc
+        try { $savedAt = [datetime]::ParseExact($savedAt, 'yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeUniversal -bor [System.Globalization.DateTimeStyles]::AdjustToUniversal).ToLocalTime().ToString('yyyy-MM-dd HH:mm', [System.Globalization.CultureInfo]::InvariantCulture) } catch { $savedAt = [string]$savedList.LastWrittenUtc }
+        [void]$lines.Add(('Last saved "Action required" list: {0} (saved {1}).' -f $savedList.Path, $savedAt))
+    } else {
+        [void]$lines.Add('Last saved "Action required" list: none yet.')
+    }
     foreach ($item in @($Report.Failures)) { [void]$lines.Add('FAILED: ' + $item) }
     foreach ($item in @($Report.ActionRequired)) { [void]$lines.Add('Action required: ' + $item) }
     if (@(@($Report.ActionRequired) | Where-Object { [string]$_ -like 'PostgreSQL password is not saved*' }).Count -gt 0) {
@@ -63582,6 +63622,7 @@ function Format-TpmValidationReportText {
         foreach ($line in @($recovery.Steps)) { [void]$lines.Add('  ' + $line) }
         [void]$lines.Add('  ' + [string]$recovery.Warning)
     }
+    [void]$lines.Add('This report does not try any fix. To see what a full run would change, run TeknoParrot Manager in preview (Dry run) mode.')
     [void]$lines.Add($(if (@($Report.FilesWritten).Count -gt 0) { 'Files written by this report: ' + (@($Report.FilesWritten) -join ', ') } else { 'Files written by this report: none' }))
     return @($lines)
 }

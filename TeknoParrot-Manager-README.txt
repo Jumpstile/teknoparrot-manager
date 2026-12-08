@@ -5953,27 +5953,36 @@
 
   VALIDATION REPORT (FOR RELEASE AND TEST PCs)
 
-  To check a copy without any questions, run:
+  To check your setup without any questions, open PowerShell in the
+  TeknoParrot Manager folder and run:
 
       .\TeknoParrot-Manager.ps1 -ValidationReport -ValidationRoot "D:\TeknoParrot" -ValidationJsonPath "D:\report.json"
 
   It prints the version and script checksum, the PowerShell and Windows
   versions, your TeknoParrot folder and saved settings (the saved
   PostgreSQL password is only shown as yes or no), TeknoParrot's own
-  first-time setup state, how many games are registered, which games still
-  need PostgreSQL settings, how many profiles support, do not support or
-  do not say whether they support RawInput and RawInputTrackball, how many
-  games with a reviewed controls list have verified, not verified,
-  missing, unsupported or unknown controls (a game counts as verified only
-  after you told TeknoParrot Manager you played it and its controls
-  worked; the report starts no game, so it never tests a launch), the
-  files that ship with TeknoParrot Manager and the compatibility
-  warnings. -ValidationRoot is optional when your settings are saved.
-  -ValidationJsonPath is optional and is the only file it writes. It never
-  changes TeknoParrot, your game profiles, your saved settings or the log.
+  first-time setup state, how many games are registered, how many games
+  are ready and how many are left out of the setup steps (on a drive that
+  is not connected, with no game file, or on your Ignore list), which
+  games still need PostgreSQL settings, how many profiles support, do not
+  support or do not say whether they support RawInput and
+  RawInputTrackball, how many games with a reviewed controls list have
+  verified, not verified, missing, unsupported or unknown controls (a
+  game counts as verified only after you told TeknoParrot Manager you
+  played it and its controls worked; the report starts no game, so it
+  never tests a launch), the files that ship with TeknoParrot Manager,
+  the compatibility warnings, and where the last saved "Action required"
+  list is and when it was saved. A game you put on your Ignore list is
+  not counted as a missing game file and does not make the report ask
+  for action. -ValidationRoot is optional when your settings are saved.
+  -ValidationJsonPath is optional and is the only file it writes. It
+  changes nothing: not TeknoParrot, your game profiles, your saved
+  settings or the log. It starts no game and tries no fix. To see what a
+  full run would change, run TeknoParrot Manager in preview (Dry run)
+  mode.
 
-  Exit codes: 0 pass, 3 action required, 4 failed (for example no
-  TeknoParrot folder), 1 the report could not be made.
+  Exit codes: 0 all good, 3 something needs you, 4 the check failed (for
+  example no TeknoParrot folder), 1 the report could not be made.
 
   CHECK AN OUTSIDE CONTROLLER LIST (ADVANCED)
 
