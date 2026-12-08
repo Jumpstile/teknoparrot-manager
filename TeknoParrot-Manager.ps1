@@ -60563,7 +60563,7 @@ function Invoke-TpmLedBlinkyStep {
             else {
                 try {
                     $plan = Get-TpmLedExportPlan -UserProfilesDir $UserProfilesDir -ControlsPath $Install.ControlsPath -StateFolder ([string]$Layout.State) -Evidence $evidence -ImageFolders $ImageFolders -MyColors (Read-TpmLedMyColors)
-                    Invoke-TpmLedChangeColor -Games @($plan.Groups) -Cabinet $(if ($plan.Pairing) { $plan.Pairing.Usable } else { $null }) -AskKinds @($plan.UnknownKinds)
+                    Invoke-TpmLedChangeColor -Games @($plan.Groups | ForEach-Object { $_ }) -Cabinet $(if ($plan.Pairing) { $plan.Pairing.Usable } else { $null }) -AskKinds @($plan.UnknownKinds)
                     $plan = Get-TpmLedExportPlan -UserProfilesDir $UserProfilesDir -ControlsPath $Install.ControlsPath -StateFolder ([string]$Layout.State) -Evidence $evidence -ImageFolders $ImageFolders -MyColors (Read-TpmLedMyColors)
                     Write-TpmLedPreview -Plan $plan -Layout $Layout
                 } catch { Write-Log "LEDBlinky color screen failed -- $_"; Write-TpmText -Text ('The color screen stopped. Nothing was changed. {0}' -f $_.Exception.Message) -Color Yellow }
