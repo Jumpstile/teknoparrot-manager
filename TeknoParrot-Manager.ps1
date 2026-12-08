@@ -43822,7 +43822,7 @@ function Get-TpmLibraryHealthDetailBlocks {
     $crossGameFolders = @(Get-TpmTransactionField -Object $Result -Name 'CrossGameFolder' -Default @())
     if ($crossGameFolders.Count -gt 0) {
         [void]$blocks.Add(@{ Heading = 'Game folders'; Lines = @($crossGameFolders | ForEach-Object {
-            ('{0} is set to a file inside another game''s folder ({1}). It may start the wrong game or not start. Choose the right game file in TeknoParrotUI, or put the game in its own folder and run Register only.' -f $_.Label, $_.OtherGame)
+            ('{0} is set to a file inside another game''s folder ({1}). It may start the wrong game or not start. Choose the right game file in TeknoParrotUI, or put the game in its own folder (named like its ZIP) and run Register only.' -f $_.Label, $_.OtherGame)
             ('  Profile: {0}' -f $_.Code)
             ('  Saved path: {0}' -f $_.SavedPath)
             ('  Folder: {0}' -f $_.OtherFolder)

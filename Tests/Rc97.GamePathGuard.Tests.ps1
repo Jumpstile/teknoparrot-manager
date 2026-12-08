@@ -27,6 +27,9 @@ BeforeAll {
     $script:FuzzyAutoThreshold = 0.72
     $script:Rc640OldDrive = @('Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'P', 'O', 'N', 'M' | Where-Object { -not (Test-Path -LiteralPath ($_ + ':\')) }) | Select-Object -First 1
     if (-not $script:Rc640OldDrive) { throw 'This test needs one unused drive letter.' }
+    $script:FuzzyTieMargin = 0.1
+    $script:RawThrillsPathLimits = @{}
+    $script:TitleTokenStopWords = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $script:Rc640T6Name = 'Tekken 6 (2007)[Namco System 357][TP]'
     $script:Rc640SdName = 'Super Dragon Ball Z (2005)[Namco System 256][TP]'
     $script:Rc640ZkName = 'Dragon Ball Zenkai Battle Royale (3.26.01)(2017-12-25)[Namco System 357][TP]'
@@ -62,6 +65,11 @@ BeforeAll {
         $dat[(Get-NormalizedGameKey $script:Rc640ZkName)] = [pscustomobject]@{ ProfileCode = 'dbzenkai'; OriginalName = $script:Rc640ZkName; Executable = 'dev_hdd0\game\SCEEXE000\USRDIR\EBOOT.BIN' }
         $lib.Dat = $dat
         return [pscustomobject]$lib
+    }
+    # The profile index Register-GamesLegacy reads: game file name -> the profiles that use it (code and template path).
+    function New-Rc640RegisterIndex {
+        param($Lib)
+        return @{ 'eboot.bin' = @(foreach ($code in @('dbzenkai', 'Tekken6')) { [pscustomobject]@{ Code = $code; TemplatePath = (Join-Path $Lib.Templates ($code + '.xml')) } }) }
     }
     function New-Rc640Guard {
         param($Lib)
@@ -325,7 +333,7 @@ Describe 'Library Health warns about a profile that already points into another 
         $row[0].Color | Should -Be 'Yellow'
         $block = @(Get-TpmLibraryHealthDetailBlocks -Result $result | Where-Object { $_.Heading -eq 'Game folders' })
         $block.Count | Should -Be 1
-        ($block[0].Lines -join "`n") | Should -Match 'It may start the wrong game or not start\. Choose the right game file in TeknoParrotUI'
+        ($block[0].Lines -join "`n") | Should -Match 'It may start the wrong game or not start\. Choose the right game file in TeknoParrotUI, or put the game in its own folder \(named like its ZIP\) and run Register only\.'
         ($block[0].Lines -join "`n") | Should -Not -Match 'Super Dragon Ball Z'
         foreach ($file in Get-ChildItem -LiteralPath $lib.Users -Filter '*.xml') { [System.IO.File]::ReadAllText($file.FullName) | Should -BeExactly $before[$file.Name] }
     }
@@ -339,5 +347,44 @@ Describe 'Library Health warns about a profile that already points into another 
         @(Get-TpmLibraryHealthRows -Result $noList | Where-Object { $_.Area -eq 'Game folders' }).Count | Should -Be 0
         Write-Rc640Text (Join-Path $lib.Users 'dbzenkai.xml') ('<GameProfile><GamePath>' + $lib.CustomExe + '</GamePath></GameProfile>')
         @((Invoke-LibraryHealthCheck -UserProfilesDir $lib.Users -TpRoot $lib.Tp -PathGuard (New-Rc640Guard $lib)).CrossGameFolder).Count | Should -Be 0
+    }
+}
+
+Describe 'Register only fixes a profile that points into another game''s folder (the advice Library Health gives)' {
+    BeforeEach {
+        $script:Rc640Log = New-Object System.Collections.Generic.List[string]
+        Mock Write-Log { [void]$script:Rc640Log.Add([string]$msg) }
+        Mock Write-Host {}
+        Mock Write-TpmCompactExtractionProgress {}
+        Mock Confirm-TpmRegistrationSafetyBackup {}
+    }
+
+    It 'moves dbzenkai from the Tekken 6 file to its own folder once that folder exists, and leaves the Tekken 6 file alone' {
+        $lib = New-Rc640Library
+        Remove-Item -LiteralPath $lib.CustomExe -Force
+        Write-Rc640Text (Join-Path $lib.Users 'dbzenkai.xml') ('<GameProfile><GamePath>' + $lib.T6Exe + '</GamePath><ExecutableName>EBOOT.BIN</ExecutableName></GameProfile>')
+        Write-Rc640Text $lib.ZkExe 'game'
+        $set = New-Object 'System.Collections.Generic.HashSet[string]'
+        foreach ($code in @('dbzenkai', 'Tekken6', 'Tekken6Second')) { [void]$set.Add($code) }
+        $null = Register-GamesLegacy -userProfilesDir $lib.Users -installFolder $lib.Games -profileIndex (New-Rc640RegisterIndex $lib) -gameProfilesDir $lib.Templates `
+            -datIndex $lib.Dat -profileSet $set -tpRootDir $lib.Tp -subFolderMap @{} -DryRun $false -BackupState @{ Backup = [pscustomobject]@{ RootPath = (Join-Path $TestDrive 'backup') } }
+        ([xml][System.IO.File]::ReadAllText((Join-Path $lib.Users 'dbzenkai.xml'))).GameProfile.GamePath | Should -BeExactly $lib.ZkExe
+        $lines = @(Get-Rc640Lines | Where-Object { $_ -like 'GamePath set: dbzenkai *' })
+        $lines.Count | Should -Be 1
+        $lines[0] | Should -BeExactly ("GamePath set: dbzenkai old='{0}' new='{1}' reason=own-folder match=profile-repoint" -f $lib.T6Exe, $lib.ZkExe)
+        [System.IO.File]::ReadAllText($lib.T6Exe) | Should -BeExactly 'game'
+    }
+
+    It 'leaves the profile as it is, and writes nothing for it, while the game has no folder of its own' {
+        $lib = New-Rc640Library
+        Remove-Item -LiteralPath $lib.CustomExe -Force
+        Write-Rc640Text (Join-Path $lib.Users 'dbzenkai.xml') ('<GameProfile><GamePath>' + $lib.T6Exe + '</GamePath><ExecutableName>EBOOT.BIN</ExecutableName></GameProfile>')
+        $before = [System.IO.File]::ReadAllText((Join-Path $lib.Users 'dbzenkai.xml'))
+        $set = New-Object 'System.Collections.Generic.HashSet[string]'
+        foreach ($code in @('dbzenkai', 'Tekken6', 'Tekken6Second')) { [void]$set.Add($code) }
+        $null = Register-GamesLegacy -userProfilesDir $lib.Users -installFolder $lib.Games -profileIndex (New-Rc640RegisterIndex $lib) -gameProfilesDir $lib.Templates `
+            -datIndex $lib.Dat -profileSet $set -tpRootDir $lib.Tp -subFolderMap @{} -DryRun $false -BackupState @{ Backup = [pscustomobject]@{ RootPath = (Join-Path $TestDrive 'backup') } }
+        [System.IO.File]::ReadAllText((Join-Path $lib.Users 'dbzenkai.xml')) | Should -BeExactly $before
+        @(Get-Rc640Lines | Where-Object { $_ -like 'GamePath set: dbzenkai *' }).Count | Should -Be 0
     }
 }
