@@ -517,5 +517,84 @@ BeforeAll {
             $undone.Status | Should -BeExactly 'Restored'
             (Get-FileHash -LiteralPath (Join-Path $game 'rom\shader.farc') -Algorithm SHA256).Hash | Should -BeExactly (Get-VcBytesHash $oldShader)
         }
+
+        # The two fixes a person installs one after the other from the same dotted ZIP: movie first, then the shader (which must accept the movie-fixed program), and both undo.
+        It 'applies the movie fix and then the AMD shader fix from the one dotted ZIP, and undoes both back to the original files' {
+            $originalProgram = [Text.Encoding]::ASCII.GetBytes('elysion synthetic original program; never run')
+            $movieProgram = [Text.Encoding]::ASCII.GetBytes('elysion synthetic movie-fixed program; never run')
+            $oldShader = [Text.Encoding]::ASCII.GetBytes('synthetic NVIDIA shader')
+            $amdShader = [Text.Encoding]::ASCII.GetBytes('synthetic AMD shader')
+            $originalHash = Get-VcBytesHash $originalProgram
+            $movieHash = Get-VcBytesHash $movieProgram
+            $oldShaderHash = Get-VcBytesHash $oldShader
+            $amdHash = Get-VcBytesHash $amdShader
+
+            # The source folder holds ONLY the dotted ZIP, with both members the two recipes read.
+            $zipPath = Join-Path $script:VcSource $script:VcDotted
+            Add-Type -AssemblyName System.IO.Compression -ErrorAction Stop
+            $zipStream = [IO.File]::Create($zipPath)
+            try {
+                $zip = New-Object IO.Compression.ZipArchive($zipStream, [IO.Compression.ZipArchiveMode]::Create)
+                try {
+                    foreach ($member in @(@{ Name = 'project_f-ringedge-release.moviefix.exe'; Bytes = $movieProgram }, @{ Name = 'rom/shader.farc.AMD'; Bytes = $amdShader })) {
+                        $memberStream = $zip.CreateEntry($member.Name).Open()
+                        try { $memberStream.Write($member.Bytes, 0, $member.Bytes.Length) } finally { $memberStream.Dispose() }
+                    }
+                } finally { $zip.Dispose() }
+            } finally { $zipStream.Dispose() }
+            @(Get-ChildItem -LiteralPath $script:VcSource -File).Count | Should -Be 1
+
+            # The real recipes, re-pinned to the synthetic bytes the same way New-VcShaderRecipe does it.
+            $movie = Copy-VcRecipe 'shining-force-cross-elysion-title-movie-self-executable'
+            $movie.Id = 'fixture.elysion.movie'
+            $movie.ProfileId = 'SyntheticElysion'
+            $movie.Executable = 'game.exe'
+            $movie.ExecutableSha256 = $originalHash
+            $movie.SourceSize = $movieProgram.Length
+            $movie.SourceSha1 = Get-VcBytesHash $movieProgram 'SHA1'
+            $movie.SourceSha256 = $movieHash
+            $movie.Operations[0].Target = 'game.exe'
+            $movie.Operations[0].BeforeSha256 = $originalHash
+            $movie.Operations[0].AfterSha256 = $movieHash
+            $movie.Operations[0].PayloadSha256 = $movieHash
+            $shader = New-VcShaderRecipe -ShaderBytes $amdShader -OldHash $oldShaderHash -ProgramHash $originalHash
+            $shader.Id = 'fixture.elysion.amd'
+            $shader | Add-Member -NotePropertyName AlsoAcceptsExecutableSha256 -NotePropertyValue @($movieHash)
+
+            $root = Join-Path $TestDrive ('both-' + [guid]::NewGuid().ToString('N'))
+            $game = Join-Path $root 'g'; $recovery = Join-Path $root 'r'; $protected = Join-Path $root 'x'
+            foreach ($directory in @((Join-Path $game 'rom'),$recovery,$protected)) { [void][IO.Directory]::CreateDirectory($directory) }
+            [IO.File]::WriteAllBytes((Join-Path $game 'game.exe'), $originalProgram)
+            [IO.File]::WriteAllBytes((Join-Path $game 'rom\shader.farc'), $oldShader)
+            $programPath = Join-Path $game 'game.exe'
+            $shaderPath = Join-Path $game 'rom\shader.farc'
+
+            $movieStage = New-TpmRequiredPatchPayloadStage -Entry $movie -SourceRoot $script:VcSource
+            $shaderStage = New-TpmRequiredPatchPayloadStage -Entry $shader -SourceRoot $script:VcSource
+            [IO.Path]::GetFileName([string]$movieStage.SourceArchive) | Should -BeExactly $script:VcDotted
+            [IO.Path]::GetFileName([string]$shaderStage.SourceArchive) | Should -BeExactly $script:VcDotted
+
+            $catalogContent = [pscustomobject]@{Schema=3; Entries=@($movie,$shader)} | ConvertTo-Json -Depth 20
+            $evidence = [pscustomobject]@{ Adapters=@([pscustomobject]@{Name='AMD Radeon synthetic fixture'}); ActiveAdapterIndex=0; ActiveAdapterName='AMD Radeon synthetic fixture'; ActiveGpuConfidence='INFERRED'; MultiGpuAmbiguous=$false }
+            $movieInputs = @{ CatalogContent=$catalogContent; CatalogSha256=(Get-TpmPatchTextSha256 $catalogContent); ProfileId='SyntheticElysion'; PatchId='fixture.elysion.movie'; GameRoot=$game; PayloadRoot=$movieStage.Root; RecoveryRoot=$recovery; ProtectedRoots=@($protected) }
+            $shaderInputs = $movieInputs.Clone(); $shaderInputs.PatchId = 'fixture.elysion.amd'; $shaderInputs.PayloadRoot = $shaderStage.Root; $shaderInputs.HardwareEvidence = $evidence
+
+            $appliedMovie = Invoke-TpmCatalogPatch @movieInputs -Confirm:$false
+            $appliedMovie.Status | Should -BeExactly 'Applied'
+            (Get-FileHash -LiteralPath $programPath -Algorithm SHA256).Hash | Should -BeExactly $movieHash
+            $appliedShader = Invoke-TpmCatalogPatch @shaderInputs -Confirm:$false
+            $appliedShader.Status | Should -BeExactly 'Applied'
+            (Get-FileHash -LiteralPath $shaderPath -Algorithm SHA256).Hash | Should -BeExactly $amdHash
+            (Get-FileHash -LiteralPath $programPath -Algorithm SHA256).Hash | Should -BeExactly $movieHash
+
+            # Undo in the reverse order; undo is never given the graphics card evidence.
+            $undoShaderInputs = $shaderInputs.Clone(); $undoShaderInputs.Remove('HardwareEvidence')
+            (Undo-TpmCatalogPatch @undoShaderInputs -RecoveryDirectory $appliedShader.RecoveryDirectory -Confirm:$false).Status | Should -BeExactly 'Restored'
+            (Get-FileHash -LiteralPath $shaderPath -Algorithm SHA256).Hash | Should -BeExactly $oldShaderHash
+            (Get-FileHash -LiteralPath $programPath -Algorithm SHA256).Hash | Should -BeExactly $movieHash
+            (Undo-TpmCatalogPatch @movieInputs -RecoveryDirectory $appliedMovie.RecoveryDirectory -Confirm:$false).Status | Should -BeExactly 'Restored'
+            (Get-FileHash -LiteralPath $programPath -Algorithm SHA256).Hash | Should -BeExactly $originalHash
+            (Get-FileHash -LiteralPath $shaderPath -Algorithm SHA256).Hash | Should -BeExactly $oldShaderHash
+        }
     }
 }
