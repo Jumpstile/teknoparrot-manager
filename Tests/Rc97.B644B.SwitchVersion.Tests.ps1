@@ -312,6 +312,43 @@ Describe 'B644B: Rebuild switches a game between two versions that share one Tek
         $kept[0].Record.PSObject.Properties['OldBypassFilesystemIntegrityTest'] | Should -BeNullOrEmpty
     }
 
+    It 'finds the file check setting whichever way the settings file orders its name, value and type (<Order>)' -ForEach @(
+        @{ Order = 'name, value, type'; Block = "      <FieldName>BypassFilesystemIntegrityTest</FieldName>`r`n      <FieldValue>0</FieldValue>`r`n      <FieldType>Bool</FieldType>" }
+        @{ Order = 'value, name, type'; Block = "      <FieldValue>0</FieldValue>`r`n      <FieldName>BypassFilesystemIntegrityTest</FieldName>`r`n      <FieldType>Bool</FieldType>" }
+    ) {
+        # Mutation: look for the value only after the name -> a settings file that orders them the other way cannot be switched.
+        $fx = New-B644bFixture
+        $text = Get-B644bProfileText -GamePath (Join-Path $fx.Folder 'gamedump.exec') -Bypass '0'
+        $standard = "      <FieldName>BypassFilesystemIntegrityTest</FieldName>`r`n      <FieldType>Bool</FieldType>`r`n      <FieldValue>0</FieldValue>"
+        $text.Contains($standard) | Should -BeTrue
+        [IO.File]::WriteAllText($fx.ProfilePath, $text.Replace($standard, $Block), [System.Text.UTF8Encoding]::new($true))
+
+        $result = Invoke-B644bSwitch -Fixture $fx
+
+        $result.Outcome | Should -Be 'SUCCEEDED' -Because ([string]$result.Summary)
+        Get-B644bProfileValue $fx "/GameProfile/ConfigValues/FieldInformation[FieldName='BypassFilesystemIntegrityTest']/FieldValue" | Should -Be '1'
+        Get-B644bProfileValue $fx "/GameProfile/ConfigValues/FieldInformation[FieldName='TPCheckAndFixBadDump']/FieldValue" | Should -Be '0'
+    }
+
+    It 'does not switch when the settings file cannot be edited exactly (two game paths), and changes nothing' {
+        # Mutation: edit the first game path it finds -> a settings file with two game paths is changed in the wrong place.
+        $fx = New-B644bFixture
+        $text = [IO.File]::ReadAllText($fx.ProfilePath)
+        [IO.File]::WriteAllText($fx.ProfilePath, $text.Replace('  <GamePath2 />', '  <GamePath>X:\other\gamedump.exec</GamePath>'), [System.Text.UTF8Encoding]::new($true))
+        $folderBefore = Get-B644bTreeDigest $fx.Folder
+        $profileBefore = Get-B644bProfileHash $fx
+
+        $result = Invoke-B644bSwitch -Fixture $fx
+
+        $result.Outcome | Should -Be 'FAILED_BEFORE_MUTATION'
+        $result.ReasonCode | Should -Be 'SWITCH_NOT_READY'
+        $result.Summary | Should -Match '^Nothing was changed'
+        Get-B644bTreeDigest $fx.Folder | Should -BeExactly $folderBefore
+        Get-B644bProfileHash $fx | Should -BeExactly $profileBefore
+        Test-Path -LiteralPath $fx.KeptRoot | Should -BeFalse
+        Should -Invoke Expand-ZipFileSafe -Times 0 -Exactly
+    }
+
     It 'turns the game''s own file check off in the same save, records the old value, and option 2 puts the old value back' {
         # Mutation: record nothing for the setting -> option 2 leaves the check off for a game that had it on.
         $fx = New-B644bFixture -Bypass '0'
