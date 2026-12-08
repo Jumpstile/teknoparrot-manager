@@ -65543,7 +65543,10 @@ function Invoke-TpmFfbSetupMode {
         [void](Clear-TpmWorkflowFooter -Context $status)
         $plugin = Invoke-TpmProgressGroup -Title 'Force feedback plugin setup' -Action { Invoke-FFBPluginSetup -UserProfilesDir $UserProfilesDir -CacheDir $ffbCacheRoot -NativeEnabledCodes $nativeCodes -TpRoot $TpRoot -EvidencePath $evidencePath -ProtectedRoots @($zipSource, $zipSourceSupplementary) -DeviceGuid ([string]$wheel.DeviceGuid) }
         if (-not ($plugin -and $plugin.Succeeded)) {
-            [void](Set-TpmWorkflowFailure -Context $status -FailureId 'ffb-plugin-failed' -Message 'The optional force-feedback plugin could not complete safely.' -DataSafety 'TeknoParrot Manager reported an error or incomplete accounting while handling the optional plugin.' -RecoveryActions @(@{ Id = 'Acknowledge'; Label = 'Return to menu' }))
+            $onlyUnreachable = ($plugin -and [string](Get-TpmTransactionField -Object $plugin -Name 'Reason' -Default '') -ceq 'BLOCKED_SKIPS' -and [int](Get-TpmTransactionField -Object $plugin -Name 'SkippedDllMissing' -Default 0) -eq 0 -and [int](Get-TpmTransactionField -Object $plugin -Name 'MissingDevice' -Default 0) -eq 0 -and @(Get-TpmTransactionField -Object $plugin -Name 'SourceFolderGames' -Default @()).Count -eq 0)
+            $failMessage = if ($onlyUnreachable) { 'The free FFB plugin was not added to any game, because some game folders could not be reached.' } else { 'The optional force-feedback plugin could not complete safely.' }
+            $failSafety = if ($onlyUnreachable) { 'The games that were skipped were not changed.' } else { 'TeknoParrot Manager reported an error or incomplete accounting while handling the optional plugin.' }
+            [void](Set-TpmWorkflowFailure -Context $status -FailureId 'ffb-plugin-failed' -Message $failMessage -DataSafety $failSafety -RecoveryActions @(@{ Id = 'Acknowledge'; Label = 'Return to menu' }))
             [void](Read-HostSafe 'Press Enter to acknowledge the force-feedback result')
             [void](Acknowledge-TpmWorkflowFailure -Context $status -FailureId 'ffb-plugin-failed')
             [void](Stop-TpmWorkflowStatus -Context $status -Reason 'Force-feedback setup stopped')
