@@ -265,18 +265,29 @@ Describe 'The ? shortcut keeps the player''s place' {
         ($script:logged -join "`n") | Should -Match 'Support shortcut used at a question \(AutoSync, step one\)\.'
     }
 
-    It 'says the package could not be made, keeps the place, and asks the same question again' {
-        # Who it protects: a tester whose package fails (disk full) and who still needs to finish the question they were on.
+    It 'says in plain words that the package could not be made, keeps the place, asks the same question again, and shows the technical detail only behind D' {
+        # Who it protects: a tester whose package fails (disk full): plain words first, the technical text only when asked for.
         $ctx = New-ParkedWorkflow
         Mock Invoke-TpmSupportPackageNow { throw 'disk full' }
-        $script:answers.Enqueue('?'); $script:answers.Enqueue('N')
+        $script:answers.Enqueue('?'); $script:answers.Enqueue(''); $script:answers.Enqueue('N')
         $answer = Read-TpmWorkflowInput -Context $ctx -Prompt 'Go on? (Y/N)'
         $answer | Should -Be 'N'
         [object]::ReferenceEquals($script:ActiveTpmWorkflowStatus, $ctx) | Should -BeTrue
-        $script:asked.Count | Should -Be 2
-        $script:asked[1] | Should -Be $script:asked[0]
+        $script:asked.Count | Should -Be 3
+        $script:asked[2] | Should -Be $script:asked[0]
+        $script:asked[1] | Should -Match '\[D\] Details'
         Get-ScreenText | Should -Match 'The support package could not be made\. Your place is kept\.'
         Get-ScreenText | Should -Match 'You are back where you were\. Nothing was changed\.'
+        Get-ScreenText | Should -Not -Match 'disk full'
+        ($script:logged -join "`n") | Should -Match 'could not be made -- disk full'
+    }
+
+    It 'shows the technical detail when D is pressed' {
+        $ctx = New-ParkedWorkflow
+        Mock Invoke-TpmSupportPackageNow { throw 'disk full' }
+        $script:answers.Enqueue('?'); $script:answers.Enqueue('d'); $script:answers.Enqueue('N')
+        Read-TpmWorkflowInput -Context $ctx -Prompt 'Go on? (Y/N)' | Should -Be 'N'
+        Get-ScreenText | Should -Match 'disk full'
     }
 }
 
@@ -432,6 +443,37 @@ Describe 'Typed-word questions (YES, REMOVE): ? is still the shortcut and never 
             $siblings = @($statement.Parent.Statements)
             $siblings[[array]::IndexOf($siblings, $statement) - 1].Extent.Text | Should -Be 'Write-TpmSupportShortcutConfirmNote'
         }
+    }
+}
+
+Describe 'A failed log write never puts the raw error on the screen' {
+    BeforeEach {
+        Initialize-ShortcutTest
+        Mock Read-Host {
+            $script:asked.Add([string]$Prompt)
+            if ($script:answers.Count -gt 0) { return $script:answers.Dequeue() }
+            return $null
+        }
+        Mock Exit-TpmProcess { throw 'Input ended: the test ran out of answers.' }
+        Mock Write-Host { $script:screen.Add((@($Object) -join ' ')) }
+        Mock Write-TpmText { $script:screen.Add([string]$Text) }
+        Mock Get-TpmConsoleCursorPosition { [pscustomobject]@{ Left = 0; Top = $script:fakeRow } }
+        Mock Get-TpmSupportShortcutWindowTop { $script:fakeTop }
+        Mock Invoke-TpmSupportPackageNow { throw 'disk full' }
+        $script:logPath = $TestDrive
+        $script:logWarnShown = $false
+    }
+    AfterEach { $script:logPath = Join-Path $TestDrive 'test.log' }
+
+    It 'keeps the failure text off the screen until D, even though the log cannot be written' {
+        # Who it protects: a tester whose disk is full or read-only: the package fails AND the log cannot take the line.
+        Write-Log 'probe: this one is echoed because the log cannot be written'
+        Get-ScreenText | Should -Match 'UNLOGGED'
+        $script:screen.Clear()
+        $script:answers.Enqueue('?'); $script:answers.Enqueue(''); $script:answers.Enqueue('N')
+        Read-HostSafe -Prompt '  Go on? (Y/N)' | Should -Be 'N'
+        Get-ScreenText | Should -Match 'The support package could not be made\. Your place is kept\.'
+        Get-ScreenText | Should -Not -Match 'disk full'
     }
 }
 

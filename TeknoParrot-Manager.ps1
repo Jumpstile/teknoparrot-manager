@@ -1252,11 +1252,11 @@ function Invoke-TpmLogRotation {
 }
 
 function Write-Log {
-    param([string]$msg)
+    param([string]$msg, [switch]$NoEcho)   # NoEcho: the text is technical detail for a Details view; if the log cannot take it, it is not shown on screen
     if (Get-Variable -Name TpmValidationReportActive -Scope Script -ValueOnly -ErrorAction SilentlyContinue) { return }   # the read-only validation report writes no log
     $line = "[{0}] [RunId={1}] {2}" -f (Get-Date).ToString("yyyy-MM-dd HH:mm:ss", [System.Globalization.CultureInfo]::InvariantCulture), (Get-TpmSessionRunId), $msg
     if ([string]::IsNullOrWhiteSpace($logPath)) {
-        Write-Host ("  [UNLOGGED] {0}" -f $msg) -ForegroundColor DarkGray
+        if (-not $NoEcho) { Write-Host ("  [UNLOGGED] {0}" -f $msg) -ForegroundColor DarkGray }
         return
     }
     try {
@@ -1274,7 +1274,7 @@ function Write-Log {
         }
         # Echo every entry that cannot be archived so nothing is silently lost.
         # The [UNLOGGED] prefix distinguishes these from normal script output.
-        Write-Host ("  [UNLOGGED] {0}" -f $msg) -ForegroundColor DarkGray
+        if (-not $NoEcho) { Write-Host ("  [UNLOGGED] {0}" -f $msg) -ForegroundColor DarkGray }
     }
 }
 
@@ -6565,8 +6565,10 @@ function Invoke-TpmSupportShortcut {
     } catch [System.Management.Automation.PipelineStoppedException] {
         throw
     } catch {
-        Write-Log ("Support shortcut: the support package could not be made -- {0}" -f $_.Exception.Message)
+        $detail = [string]$_.Exception.Message
+        Write-Log ("Support shortcut: the support package could not be made -- {0}" -f $detail) -NoEcho
         Write-TpmText -Text 'The support package could not be made. Your place is kept.' -Color Yellow
+        if ((Read-HostSafe '  [D] Details, or press Enter to continue' -NoSupportShortcut) -ieq 'D') { Show-TpmDetailBlocks -Blocks @(@{ Heading = 'What went wrong'; Lines = @($detail) }) }
     } finally {
         $script:ActiveTpmWorkflowStatus = $parked
     }
