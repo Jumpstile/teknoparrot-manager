@@ -40872,6 +40872,21 @@ function Register-Games {
     }
     return $registrationResult
 }
+# The install-root folder that holds $Path and the Eggman list entry that folder is named after: Leaf and Entry, or $null when the path is
+# outside the install root, directly in it, or the list does not name the folder. Shared by Get-TpmPathFolderGame and Test-TpmPathInOtherGameFolder.
+function Get-TpmDatEntryForPathFolder {
+    param([string]$Path, [string]$InstallFolder, [hashtable]$DatIndex)
+    try {
+        $root = [System.IO.Path]::GetFullPath($InstallFolder).TrimEnd([char[]]"\/")
+        $full = [System.IO.Path]::GetFullPath($Path)
+        if (-not (Test-PathInside -child $full -parent $root)) { return $null }
+        $leaf = ($full.Substring($root.Length).TrimStart([char[]]"\/") -split '[\\/]')[0]
+        if ([string]::IsNullOrWhiteSpace($leaf)) { return $null }
+        $entry = Get-DatEntryForZipName -RawZipName (Get-TpmZipBaseName $leaf) -DatIndex $DatIndex
+        if ($null -eq $entry) { return $null }
+        return [pscustomobject]@{ Leaf = $leaf; Entry = $entry }
+    } catch { return $null }
+}
 # #640: which game the Eggman list says owns the games-folder folder that holds $Path. Context holds InstallFolder and DatIndex, and
 # optionally GameProfilesDir and ProfileSet, so a list code that registration maps to a local profile name counts as the same game.
 # Returns Codes (every profile code the list gives that folder, plus the local names they resolve to), Name and Folder, or $null when
@@ -40880,14 +40895,11 @@ function Register-Games {
 function Get-TpmPathFolderGame {
     param([string]$Path, [hashtable]$Context)
     if ($null -eq $Context -or -not $Context.DatIndex -or $Context.DatIndex.Count -eq 0 -or [string]::IsNullOrWhiteSpace($Path) -or [string]::IsNullOrWhiteSpace([string]$Context.InstallFolder)) { return $null }
+    $folder = Get-TpmDatEntryForPathFolder -Path $Path -InstallFolder ([string]$Context.InstallFolder) -DatIndex $Context.DatIndex
+    if ($null -eq $folder) { return $null }
+    $entry = $folder.Entry
+    $leaf = $folder.Leaf
     try {
-        $root = [System.IO.Path]::GetFullPath([string]$Context.InstallFolder).TrimEnd([char[]]"\/")
-        $full = [System.IO.Path]::GetFullPath($Path)
-        if (-not (Test-PathInside -child $full -parent $root)) { return $null }
-        $leaf = ($full.Substring($root.Length).TrimStart([char[]]"\/") -split '[\\/]')[0]
-        if ([string]::IsNullOrWhiteSpace($leaf)) { return $null }
-        $entry = Get-DatEntryForZipName -RawZipName (Get-TpmZipBaseName $leaf) -DatIndex $Context.DatIndex
-        if ($null -eq $entry) { return $null }
         $named = New-Object System.Collections.Generic.List[object]
         [void]$named.Add($entry)
         if ($entry.PSObject.Properties['Alternates'] -and $entry.Alternates) { foreach ($alternate in $entry.Alternates) { [void]$named.Add($alternate) } }
@@ -44748,16 +44760,9 @@ function Resolve-TpmAutoSyncNewGameFolder {
 function Test-TpmPathInOtherGameFolder {
     param([string]$Path, [string]$InstallFolder, $DatEntry, [hashtable]$DatIndex)
     if ($null -eq $DatEntry -or -not $DatIndex -or $DatIndex.Count -eq 0 -or [string]::IsNullOrWhiteSpace($Path) -or [string]::IsNullOrWhiteSpace($InstallFolder)) { return $false }
-    try {
-        $root = [System.IO.Path]::GetFullPath($InstallFolder).TrimEnd([char[]]"\/")
-        $full = [System.IO.Path]::GetFullPath($Path)
-        if (-not (Test-PathInside -child $full -parent $root)) { return $false }
-        $leaf = ($full.Substring($root.Length).TrimStart([char[]]"\/") -split '[\\/]')[0]
-        if ([string]::IsNullOrWhiteSpace($leaf)) { return $false }
-        $folderEntry = Get-DatEntryForZipName -RawZipName (Get-TpmZipBaseName $leaf) -DatIndex $DatIndex
-        if ($null -eq $folderEntry -or [string]::IsNullOrWhiteSpace([string]$folderEntry.ProfileCode)) { return $false }
-        return ([string]$folderEntry.ProfileCode -ine [string]$DatEntry.ProfileCode)
-    } catch { return $false }
+    $folder = Get-TpmDatEntryForPathFolder -Path $Path -InstallFolder $InstallFolder -DatIndex $DatIndex
+    if ($null -eq $folder -or [string]::IsNullOrWhiteSpace([string]$folder.Entry.ProfileCode)) { return $false }
+    return ([string]$folder.Entry.ProfileCode -ine [string]$DatEntry.ProfileCode)
 }
 
 # Folder-name matching (Get-StagingFolderMap above) cannot recognize a
