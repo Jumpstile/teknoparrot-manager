@@ -8,13 +8,16 @@
 BeforeAll {
     $script:f276Script = (Resolve-Path (Join-Path $PSScriptRoot '..\TeknoParrot-Manager.ps1')).Path
     $script:f276Host = (Get-Process -Id $PID).Path
-    # Every file and folder under a path: files with size and write time, folders by name only (Windows may update a folder's own time late,
-    # which is not a change by the report). Equal text = nothing was added, removed or changed.
+    # Every file and folder under a path with its write time (files: size too). Folder times are read through the folder itself (a directory
+    # listing can show a stale folder time on Windows), after a short wait so the fixture's own writes have settled. Equal text = nothing
+    # was added, removed or changed, not even a folder's own time.
     function Get-F276Snapshot {
         param([string]$Path)
+        Start-Sleep -Milliseconds 1000
         $base = (Resolve-Path -LiteralPath $Path).Path.TrimEnd('\')
         return ((Get-ChildItem -LiteralPath $Path -Recurse -Force | Sort-Object FullName | ForEach-Object {
-            if ($_.PSIsContainer) { 'D|{0}' -f $_.FullName.Substring($base.Length) } else { 'F|{0}|{1}|{2}' -f $_.FullName.Substring($base.Length), $_.Length, $_.LastWriteTimeUtc.Ticks }
+            if ($_.PSIsContainer) { 'D|{0}|{1}' -f $_.FullName.Substring($base.Length), [System.IO.Directory]::GetLastWriteTimeUtc($_.FullName).Ticks }
+            else { 'F|{0}|{1}|{2}' -f $_.FullName.Substring($base.Length), $_.Length, [System.IO.File]::GetLastWriteTimeUtc($_.FullName).Ticks }
         }) -join "`n")
     }
 }

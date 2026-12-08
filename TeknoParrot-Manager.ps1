@@ -43433,7 +43433,7 @@ function Get-TpmLibraryHealthRows {
         [void]$rows.Add((New-TpmLibraryHealthRow -Area 'Game drive' -Text ('Needs attention - {0} {1} on a drive that is not connected. Reconnect the drive.{2}' -f (Format-TpmGameCount -Count $driveCount), $(if ($driveCount -eq 1) { 'is' } else { 'are' }), $driveChoiceText) -Color 'Yellow'))
     }
     if ([int]$Result.Registered -eq 0) {
-        [void]$rows.Add((New-TpmLibraryHealthRow -Area 'Game paths' -Text 'No games found' -Color 'Yellow'))
+        [void]$rows.Add((New-TpmLibraryHealthRow -Area 'Game paths' -Text $(if (@(Get-TpmTransactionField -Object $Result -Name 'Ignored' -Default @()).Count -gt 0) { 'Not checked - every game is on your Ignore list' } else { 'No games found' }) -Color 'Yellow'))
     } elseif ($needsPath -gt 0) {
         [void]$rows.Add((New-TpmLibraryHealthRow -Area 'Game paths' -Text ('Needs attention - {0} {1} a new path' -f (Format-TpmGameCount -Count $needsPath), $(if ($needsPath -eq 1) { 'needs' } else { 'need' })) -Color 'Yellow'))
     } elseif (@($Result.Valid).Count -eq 0) {
@@ -43571,6 +43571,8 @@ function Get-TpmLibraryHealthSummaryLines {
         )
     }
     if ([int]$Result.Registered -eq 0) {
+        $allIgnored = @(Get-TpmTransactionField -Object $Result -Name 'Ignored' -Default @()).Count
+        if ($allIgnored -gt 0) { return @(@{ Text = ('{0} on your Ignore list. They were not checked. Press G to see them or turn them back on.' -f (Format-TpmGameCount -Count $allIgnored)); Color = 'Yellow' }) }
         return @(@{ Text = 'No registered games were found, so no game path was checked.'; Color = 'Yellow' })
     }
     $incomplete = ([bool](Get-TpmTransactionField -Object $Result -Name 'OptionalCoverageUnavailable' -Default $false)) -or

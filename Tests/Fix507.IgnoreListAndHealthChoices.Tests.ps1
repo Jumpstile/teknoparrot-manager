@@ -98,6 +98,20 @@ Describe 'Ignore list, Library health and the per-game choices (issue 507)' {
         Should -Invoke Read-TpmChoice -ParameterFilter { $Choices -notcontains 'G' } -Times 1 -Exactly
     }
 
+    It 'when every game is on the Ignore list the health view says so, not "No games found"' {
+        New-F507Game -Code 'Only' -GamePath (Join-Path $script:f507Games 'Only\missing.exe')
+        Set-TpmIgnoredGames -Codes @('Only')
+
+        $result = Invoke-LibraryHealthCheck -UserProfilesDir $script:f507Profiles -TpRoot $script:f507Root
+
+        [int]$result.Registered | Should -Be 0
+        @($result.Ignored) | Should -Be @('Only')
+        $rows = @(Get-TpmLibraryHealthRows -Result $result)
+        @($rows | ForEach-Object { $_.Text }) | Should -Contain 'Not checked - every game is on your Ignore list'
+        @($rows | ForEach-Object { $_.Text }) | Should -Not -Contain 'No games found'
+        (@(Get-TpmLibraryHealthSummaryLines -Result $result -Rows $rows) | ForEach-Object { $_.Text }) | Should -Contain '1 game on your Ignore list. They were not checked. Press G to see them or turn them back on.'
+    }
+
     It 'the review turns one of three games back on, keeps the other two, and the next checked list takes the returned game in' {
         foreach ($code in @('One', 'Two', 'Three')) { New-F507Game -Code $code -GamePath (New-F507GameFile ($code + '\game.exe')) }
         Set-TpmIgnoredGames -Codes @('One', 'Two', 'Three')

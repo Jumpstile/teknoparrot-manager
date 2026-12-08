@@ -1621,7 +1621,9 @@
   MORE DETAIL: Postgres setup, maintenance and recovery (modes 12, 14, 15)
   ------------------------------------------------------------------------
 
-  Mode 14, Library health check. It is read-only. It first reports how
+  Mode 14, Library health check. The check itself changes nothing; the
+  menu choices after it change something only when you pick them, and
+  each one asks or shows a preview first. It first reports how
   many registered profiles have a valid, broken, or empty GamePath and
   lists broken profile codes by name. It also checks every game database
   (except games set to Internal storage) and shows "Problem - <game>" for
