@@ -391,6 +391,12 @@ Describe 'Standard arcade keys' {
         # Start and Button 1 are both open, so both are pressed to check.
         $two = & $run @('P1ButtonStart', 'P1Button1', 'P1Button2') @('1', 'Left Ctrl')
         $two | Should -Match 'Both buttons sent the standard keys'
+        # Start and Button 1 are both cleared by hand, so no press is asked to check: the plain "no check button" line shows, the "did not see" line does not, and the standard keys are not used.
+        $none = & $run @('P1Button2') @('Left Ctrl') @('P1ButtonStart', 'P1Button1')
+        $none | Should -Match 'No check button is set'
+        $none | Should -Not -Match 'did not see the check button'
+        $none | Should -Not -Match 'To check, press'
+        $none | Should -Not -Match 'sent the standard key'
     }
 }
 
