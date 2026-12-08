@@ -3158,11 +3158,8 @@ function Redact-TpmSupportText {
         } elseif ($pattern -match 'postgres') {
             $value = [regex]::Replace($value, $pattern, '$1<redacted-uri>')
         } else {
-            $value = [regex]::Replace($value, $pattern, {
-                param($match)
-                $name = $match.Groups[1].Value
-                return ($name + '=<redacted>')
-            })
+            # A replacement string, not a script block: a script block cost about 0.7 ms per pattern per call, which made a 330-game package take minutes.
+            $value = [regex]::Replace($value, $pattern, '$1=<redacted>')
         }
         if ($value -ne $before) { $count++ }
     }
