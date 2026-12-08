@@ -44354,8 +44354,10 @@ function Get-TpmTeknoChiTwinTable {
         TeknoChiOutRun2SP                  = @('or2sp')
         TeknoChiTheHouseOfTheDeadIII       = @('HOTD3')
         TeknoChiVirtuaCop3                 = @('vc3')
-        TeknoChiWanganMidnightMaximumTune  = @('WMMT1', 'WMMT1J')
-        TeknoChiWanganMidnightMaximumTune2 = @('WMMT2', 'WMMT2j')
+        TeknoChiWanganMidnightMaximumTune       = @('WMMT1')
+        TeknoChiWanganMidnightMaximumTuneJapan  = @('WMMT1J')
+        TeknoChiWanganMidnightMaximumTune2      = @('WMMT2')
+        TeknoChiWanganMidnightMaximumTune2Japan = @('WMMT2j')
     }
 }
 
@@ -44400,11 +44402,12 @@ function Get-TpmRepairFolderConflicts {
 
 # TeknoChi is the newer TeknoParrot module for the same SEGA Chihiro games the older cxbxr profiles run. A TeknoChi profile names no
 # game file of its own, and the game list names only the older profile code. So once the player's game is registered under the older
-# profile, its TeknoChi twin gets the SAME game file. The table pairs each TeknoChi profile with its older code(s) by game name and
-# by the older profile's game file name. Where two older versions share one twin (export and Japan versions), only the version the
-# player's own game registered is used: when both are registered, or neither, nothing is written. An existing twin is only filled
-# in if it has no game file yet. Games with no older profile (Ghost Squad, MJ2, MJ3, MJ3 Evolution, Quest of D) are not in the table:
-# no game file is invented for them.
+# profile, its TeknoChi twin gets the SAME game file. The table pairs each TeknoChi profile with its older code by game name and by
+# the older profile's game file name. Each Export and each Japan version has its own TeknoChi profile (TeknoParrot 1.0.0.2355 and later),
+# so each twin has one older code. A twin whose TeknoChi profile is not installed (an older TeknoParrot) is skipped by the template check,
+# so there a Japan-only game fills no TeknoChi profile. The check for more than one registered older version stays for safety. An existing
+# twin is only filled in if it has no game file yet. Games with no older profile (Ghost Squad, MJ2, MJ3, MJ3 Evolution, Quest of D) are
+# not in the table: no game file is invented for them.
 function Register-TpmTeknoChiTwins {
     param(
         [Parameter(Mandatory)]$Registered, [Parameter(Mandatory)]$Already, [Parameter(Mandatory)][hashtable]$SeenCodes, [Parameter(Mandatory)][hashtable]$ClaimedBy,

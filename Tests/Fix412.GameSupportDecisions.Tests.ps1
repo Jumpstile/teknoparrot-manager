@@ -228,7 +228,7 @@ Describe 'Game Notes names the extra archives, the linked profile and a game tha
 Describe 'TeknoChi decisions match the markdown table' {
     It 'has one JSON row per TeknoChi profile with every field filled, and the markdown table has the same rows word for word' {
         $rows = @($script:f412Decisions.Profiles | Where-Object { $_.Loader -eq 'TeknoChi' })
-        $rows.Count | Should -Be 19
+        $rows.Count | Should -Be 21
         $markdown = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\docs\GAME-SUPPORT-DECISIONS.md') -Raw
         foreach ($row in $rows) {
             $row.Profile | Should -Not -BeNullOrEmpty
@@ -239,6 +239,6 @@ Describe 'TeknoChi decisions match the markdown table' {
             $markdown.Contains($line) | Should -BeTrue -Because ('markdown table row for ' + $row.Profile)
         }
         $tableRows = @($markdown -split "`r?`n" | Where-Object { $_ -match '^\| TeknoChi' })
-        $tableRows.Count | Should -Be 19
+        $tableRows.Count | Should -Be 21
     }
 }
