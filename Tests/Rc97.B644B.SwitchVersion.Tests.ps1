@@ -254,7 +254,7 @@ Describe 'B644B: Rebuild switches a game between two versions that share one Tek
         $result = Invoke-B644bSwitch -Fixture $fx
 
         $result.Outcome | Should -Be 'FAILED_BEFORE_MUTATION'
-        $result.ReasonCode | Should -Be 'SWITCH_NOT_READY'
+        $result.ReasonCode | Should -Be 'STOPPED_BEFORE_CHANGE'
         $result.Summary | Should -Match '^Nothing was changed'
         Get-B644bTreeDigest $fx.Folder | Should -BeExactly $folderBefore
         Get-B644bProfileHash $fx | Should -BeExactly $profileBefore
@@ -342,7 +342,7 @@ Describe 'B644B: Rebuild switches a game between two versions that share one Tek
         $result = Invoke-B644bSwitch -Fixture $fx
 
         $result.Outcome | Should -Be 'FAILED_BEFORE_MUTATION'
-        $result.ReasonCode | Should -Be 'SWITCH_NOT_READY'
+        $result.ReasonCode | Should -Be 'STOPPED_BEFORE_CHANGE'
         $result.Summary | Should -Match '^Nothing was changed'
         Get-B644bTreeDigest $fx.Folder | Should -BeExactly $folderBefore
         Get-B644bProfileHash $fx | Should -BeExactly $profileBefore
@@ -449,7 +449,7 @@ Describe 'B644B: Rebuild switches a game between two versions that share one Tek
         $back = Restore-TpmRebuildKeptFolder -Kept $kept[0] -InstallFolder $fx.Games -UserProfilesDir $fx.Profiles
 
         $back.Outcome | Should -Be 'ACTION_REQUIRED'
-        $back.ReasonCode | Should -Be 'SETTINGS_NOT_UNDONE'
+        $back.ReasonCode | Should -Be 'NEEDS_ATTENTION'
         $back.Summary | Should -Match '^Your old folder is back, but TeknoParrot Manager could not put the game path in TeknoParrot back'
         $back.Summary | Should -Match ([regex]::Escape((Join-Path $fx.Folder 'gamedump.exec')))
         $back.Summary | Should -Match 'A safe copy of your TeknoParrot settings from before is here: '
