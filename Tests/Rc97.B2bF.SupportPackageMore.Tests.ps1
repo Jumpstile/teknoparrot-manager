@@ -2,6 +2,25 @@
 
 BeforeAll {
     . (Join-Path $PSScriptRoot 'SupportPackage.Bootstrap.ps1')
+
+    function New-TestZip {
+        param([string]$Path, [hashtable]$Entries)
+        [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($Path))
+        $stream = [System.IO.File]::Create($Path)
+        $archive = New-Object System.IO.Compression.ZipArchive($stream, [System.IO.Compression.ZipArchiveMode]::Create)
+        try {
+            foreach ($name in $Entries.Keys) {
+                $entryStream = $archive.CreateEntry($name).Open()
+                try { $bytes = New-Object byte[] ([int]$Entries[$name]); $entryStream.Write($bytes, 0, $bytes.Length) } finally { $entryStream.Dispose() }
+            }
+        } finally { $archive.Dispose(); $stream.Dispose() }
+    }
+    # A line that starts with "[" is written as it is; any other line is stamped as written in run "run-1".
+    function Write-RefusalLog {
+        param($Fixture, [string[]]$Lines)
+        $stamped = foreach ($line in $Lines) { if ($line.StartsWith('[')) { $line } else { '[2026-12-01 10:00:00] [RunId=run-1] ' + $line } }
+        Write-SupportText (Join-Path $Fixture.Script 'TeknoParrot-Manager.log') (($stamped -join "`r`n") + "`r`n")
+    }
 }
 
 Describe 'Support package: the saved registration action list' {
@@ -25,25 +44,6 @@ Describe 'Support package: the saved registration action list' {
 }
 
 Describe 'Support package: the file list of a game ZIP AutoSync refused' {
-    BeforeAll {
-        function New-TestZip {
-            param([string]$Path, [hashtable]$Entries)
-            [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($Path))
-            $stream = [System.IO.File]::Create($Path)
-            $archive = New-Object System.IO.Compression.ZipArchive($stream, [System.IO.Compression.ZipArchiveMode]::Create)
-            try {
-                foreach ($name in $Entries.Keys) {
-                    $entryStream = $archive.CreateEntry($name).Open()
-                    try { $bytes = New-Object byte[] ([int]$Entries[$name]); $entryStream.Write($bytes, 0, $bytes.Length) } finally { $entryStream.Dispose() }
-                }
-            } finally { $archive.Dispose(); $stream.Dispose() }
-        }
-        function Write-RefusalLog {
-            param($Fixture, [string[]]$Lines)
-            $stamped = foreach ($line in $Lines) { '[2026-12-01 10:00:00] [RunId=run-1] ' + $line }
-            Write-SupportText (Join-Path $Fixture.Script 'TeknoParrot-Manager.log') (($stamped -join "`r`n") + "`r`n")
-        }
-    }
 
     It 'gives a refused game zip-layout.txt with every path and size, and an extracted game none' {
         # Who it protects: a tester whose game was refused before any folder existed (#644); the file list shows where the game program sits in the ZIP.
@@ -110,5 +110,82 @@ Describe 'Support package: the file list of a game ZIP AutoSync refused' {
         $entries = Get-SupportZipEntries $r.PackagePath
         (Get-SupportZipText $r.PackagePath (@($entries | Where-Object { $_ -like 'metadata/games/zip-Missing Game/zip-layout.txt' })[0])) | Should -Match 'was not found in the ZIP folders saved in TeknoParrot Manager'
         (Get-SupportZipText $r.PackagePath (@($entries | Where-Object { $_ -like 'metadata/games/zip-Broken Game/zip-layout.txt' })[0])) | Should -Match 'could not be read'
+    }
+}
+
+Describe 'Support package: what AutoSync, the game list and TeknoParrot say about a refused ZIP' {
+    BeforeAll {
+        function New-DatIndexFor {
+            param([string]$Code, [string[]]$Names)
+            $first = [pscustomobject]@{ ProfileCode = $Code; Executable = 'game.exec'; OriginalName = $Names[0]; Alternates = (New-Object System.Collections.Generic.List[object]) }
+            foreach ($other in @($Names | Select-Object -Skip 1)) { [void]$first.Alternates.Add([pscustomobject]@{ ProfileCode = $Code; Executable = 'game.exec'; OriginalName = $other }) }
+            return @{ (Get-NormalizedGameKey $Names[0]) = $first }
+        }
+        function Get-EvidenceJson {
+            param($Package, [string]$ZipFolderLike, [string]$File)
+            $entry = @(Get-SupportZipEntries $Package | Where-Object { $_ -like ('metadata/games/' + $ZipFolderLike + '/' + $File) })[0]
+            $entry | Should -Not -BeNullOrEmpty
+            return ((Get-SupportZipText $Package $entry) | ConvertFrom-Json)
+        }
+    }
+
+    It 'holds the list entry, the log lines, the saved AutoSync record, the version list and the last Rebuild for a ZIP that shares a profile with another ZIP' {
+        # Who it protects: the Minecraft Dungeons Arcade tester (#644): 3.07 and 5.00 share one TeknoParrot profile, and the reply needs to name both versions.
+        $f = New-SupportFixture
+        $zips = Join-Path $f.Root 'Zips'
+        New-TestZip (Join-Path $zips 'Minecraft Dungeons Arcade (3.07).zip') @{ 'gamedump.exec' = 10 }
+        New-TestZip (Join-Path $zips 'Minecraft Dungeons Arcade (5.00).zip') @{ 'pm/g7/minecraft/gamedump.exec' = 20 }
+        $dat = New-DatIndexFor 'Minecraft' @('Minecraft Dungeons Arcade (3.07)', 'Minecraft Dungeons Arcade (5.00)')
+        Write-SupportText (Join-Path $f.Games 'TeknoParrot-Manager.syncstate.json') ('{"Minecraft Dungeons Arcade (3.07)":{"NasSize":10,"LocalPath":"' + ((Join-Path $f.Games 'Minecraft Dungeons Arcade (3.07)') -replace '\\', '\\') + '"},"Minecraft Dungeons Arcade (5.00)":{"NasSize":20,"NasLastModified":"2026-12-06T10:00:00Z"}}')
+        Write-SupportText (Join-Path $f.Tp 'Metadata\Minecraft.json') '{"game_name":"Minecraft Dungeons Arcade","supported_versions":["3.07","5.00"]}'
+        Write-RefusalLog $f @(
+            "[2026-12-05 09:00:00] [RunId=run-0] Rebuild: Minecraft Dungeons Arcade finished with FAILED (AMBIGUOUS_EXTRACTION_ROOT). Old folder kept at: not kept. DAT check: ok.",
+            "[2026-12-06 09:00:00] [RunId=run-0] AutoSync: 'Minecraft Dungeons Arcade (5.00)' counted as already extracted; no ZIP work. Folder used: C:\Users\Someone\Games\Minecraft Dungeons Arcade (3.07) (verify existing folder)",
+            "AutoSync: refused unproven extraction root for 'Minecraft Dungeons Arcade (5.00)': no existing folder or profile identity confirms the extraction root"
+        )
+        $r = New-TpmSupportPackage -ScriptRoot $f.Script -OutputRoot $f.Output -TeknoParrotRoot $f.Tp -ApprovedGamesRoot $f.Games -ZipFolders @($zips) -DatIndex $dat -ComputerName 'TESTPC01' -UserName 'TesterAnna'
+        $r.Succeeded | Should -BeTrue
+        $folder = 'zip-Minecraft Dungeons Arcade (5.00)'
+        (Get-SupportZipText $r.PackagePath ('metadata/games/' + $folder + '/zip-layout.txt')) | Should -Match 'pm\\g7\\minecraft\\gamedump\.exec'
+        $datEntry = Get-EvidenceJson $r.PackagePath $folder 'dat-entry.json'
+        $datEntry.ProfileCode | Should -Be 'Minecraft'
+        $datEntry.OriginalName | Should -Be 'Minecraft Dungeons Arcade (5.00)'
+        @($datEntry.Alternates | ForEach-Object { $_.OriginalName }) | Should -Be @('Minecraft Dungeons Arcade (3.07)')
+        $lines = Get-EvidenceJson $r.PackagePath $folder 'autosync-log-lines.json'
+        @($lines.Lines).Count | Should -Be 2
+        ($lines.Lines -join "`n") | Should -Match 'Folder used: <user-profile>'
+        ($lines.Lines -join "`n") | Should -Not -Match 'Someone'
+        $lines.Note | Should -BeNullOrEmpty
+        (Get-EvidenceJson $r.PackagePath $folder 'syncstate-entry.json').Entry.NasSize | Should -Be 20
+        @((Get-EvidenceJson $r.PackagePath $folder 'supported-versions.json').SupportedVersions) | Should -Be @('3.07', '5.00')
+        $rebuild = (Get-SupportZipText $r.PackagePath 'metadata/last-rebuild.json') | ConvertFrom-Json
+        ($rebuild.Lines -join "`n") | Should -Match 'finished with FAILED \(AMBIGUOUS_EXTRACTION_ROOT\)'
+    }
+
+    It 'says in one plain line what is missing and still builds the package when no source is there' {
+        # Who it protects: a tester with no game list loaded, no AutoSync record, no TeknoParrot Metadata file and no Rebuild; the package must say so, not fail.
+        $f = New-SupportFixture
+        $zips = Join-Path $f.Root 'Zips'
+        New-TestZip (Join-Path $zips 'Some Game.zip') @{ 'Some.exe' = 1 }
+        Write-RefusalLog $f @("AutoSync: refused 'Some Game' -- not in the published selection manifest.")
+        $r = New-TpmSupportPackage -ScriptRoot $f.Script -OutputRoot $f.Output -TeknoParrotRoot $f.Tp -ApprovedGamesRoot $f.Games -ZipFolders @($zips) -DatIndex @{}
+        $r.Succeeded | Should -BeTrue
+        $folder = 'zip-Some Game'
+        (Get-EvidenceJson $r.PackagePath $folder 'dat-entry.json').Note | Should -Match 'No game list \(DAT\) was loaded'
+        (Get-EvidenceJson $r.PackagePath $folder 'syncstate-entry.json').Note | Should -Match 'no AutoSync record file'
+        (Get-EvidenceJson $r.PackagePath $folder 'supported-versions.json').Note | Should -Match 'no profile code'
+        (Get-EvidenceJson $r.PackagePath $folder 'autosync-log-lines.json').Note | Should -Match 'no "already extracted" line'
+        ((Get-SupportZipText $r.PackagePath 'metadata/last-rebuild.json') | ConvertFrom-Json).Note | Should -Match 'no Rebuild line'
+    }
+
+    It 'names a missing TeknoParrot Metadata file and a game list that has no entry for the ZIP' {
+        $f = New-SupportFixture
+        $zips = Join-Path $f.Root 'Zips'
+        New-TestZip (Join-Path $zips 'Other Game.zip') @{ 'Other.exe' = 1 }
+        Write-RefusalLog $f @("AutoSync: refused 'Other Game' -- not in the published selection manifest.")
+        $r = New-TpmSupportPackage -ScriptRoot $f.Script -OutputRoot $f.Output -TeknoParrotRoot $f.Tp -ApprovedGamesRoot $f.Games -ZipFolders @($zips) -DatIndex (New-DatIndexFor 'Unrelated' @('Unrelated Game (1.0)'))
+        (Get-EvidenceJson $r.PackagePath 'zip-Other Game' 'dat-entry.json').Note | Should -Match 'no entry that matches'
+        $matched = New-TpmSupportPackage -ScriptRoot $f.Script -OutputRoot $f.Output -TeknoParrotRoot $f.Tp -ApprovedGamesRoot $f.Games -ZipFolders @($zips) -DatIndex (New-DatIndexFor 'OtherCode' @('Other Game'))
+        (Get-EvidenceJson $matched.PackagePath 'zip-Other Game' 'supported-versions.json').Note | Should -Match 'no Metadata file'
     }
 }

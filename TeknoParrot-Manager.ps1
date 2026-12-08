@@ -4769,6 +4769,16 @@ function Read-TpmSupportXmlFile {
         return $doc
     } finally { $opened.Stream.Dispose() }
 }
+# One safe read of a JSON file: inside its approved folder, no links, size capped. Returns the parsed object.
+function Read-TpmSupportJsonFile {
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$AllowedRoot, [int64]$MaximumBytes = 16777216)
+    $opened = Open-TpmSupportSafeFileStream -SourcePath $Path -AllowedRoot $AllowedRoot -MaximumBytes $MaximumBytes
+    try {
+        $reader = New-Object System.IO.StreamReader($opened.Stream, [System.Text.Encoding]::UTF8, $true)
+        return ($reader.ReadToEnd() | ConvertFrom-Json -ErrorAction Stop)
+    } finally { $opened.Stream.Dispose() }
+}
+
 
 # Game codes the TPM log warned about, read from the redacted log copies already in the package folder (never the live log).
 # Reads "WARN [AREA] REASON: text code=<code>" and "AutoSync: refused '<name>'" (matched to a game by its code or title).
@@ -5198,10 +5208,14 @@ function Get-TpmSupportZipLayoutText {
     return ($text -join "`r`n") + "`r`n"
 }
 
-# The evidence for one refused ZIP, in its own folder metadata\games\zip-<ZIP name>: the ZIP's file list. A ZIP that cannot be found or read
-# gets one plain line instead. Never throws for a missing source.
+# The evidence for one refused ZIP, in its own folder metadata\games\zip-<ZIP name> (#644): the ZIP's file list (zip-layout.txt), its entry in the
+# game list (dat-entry.json), the AutoSync log lines that name it (autosync-log-lines.json), AutoSync's saved record of it (syncstate-entry.json)
+# and the versions TeknoParrot lists for its profile (supported-versions.json). A source that is missing gives one plain line, never an error.
 function Write-TpmSupportZipEvidence {
-    param([Parameter(Mandatory)][string]$ZipName, $ZipFolders = @(), [Parameter(Mandatory)][string]$StageDirectory, [Parameter(Mandatory)]$Records)
+    param(
+        [Parameter(Mandatory)][string]$ZipName, $ZipFolders = @(), [hashtable]$DatIndex = $null, $LogLines = @(), $SyncState = $null, [string]$SyncStateNote = '',
+        [string]$TeknoParrotRoot = '', [Parameter(Mandatory)][string]$StageDirectory, [Parameter(Mandatory)]$Records
+    )
     $baseName = $ZipName -replace '(?i)\.zip$', ''
     $folderName = 'zip-' + (Get-TpmSupportSafeName -Value $baseName -KeepLabel)
     $unique = $folderName
@@ -5227,24 +5241,108 @@ function Write-TpmSupportZipEvidence {
         }
     }
     [System.IO.File]::WriteAllText((Join-Path $folder 'zip-layout.txt'), ((Redact-TpmSupportText -Text $layout).Text.TrimEnd() + "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
-    Add-TpmSupportRecord -Records $Records -Source ('AutoSync ZIP: ' + (Redact-TpmSupportText -Text $baseName).Text) -Status Collected -Destination ($relative + '\zip-layout.txt') -Detail 'File list of a ZIP AutoSync refused; nothing was unpacked.'
+
+    # The game list entry: the profile code and name it matched, and the other entries that read the same once the year and tags are dropped.
+    $dat = [ordered]@{ Zip = $baseName; ProfileCode = ''; OriginalName = ''; Alternates = @(); Note = '' }
+    if ($null -eq $DatIndex -or $DatIndex.Count -eq 0) {
+        $dat.Note = 'No game list (DAT) was loaded, so there is no list entry to show for this ZIP.'
+    } else {
+        $entry = Get-DatEntryForZipName -RawZipName $baseName -DatIndex $DatIndex
+        if ($null -eq $entry) {
+            $dat.Note = 'The game list has no entry that matches this ZIP name.'
+        } else {
+            $dat.ProfileCode = [string]$entry.ProfileCode
+            $dat.OriginalName = [string]$entry.OriginalName
+            $primary = $DatIndex[(Get-NormalizedGameKey $baseName)]
+            $sameKey = New-Object System.Collections.Generic.List[object]
+            [void]$sameKey.Add($primary)
+            $alternatesProperty = $primary.PSObject.Properties['Alternates']
+            if ($null -ne $alternatesProperty -and $null -ne $alternatesProperty.Value) { foreach ($alternate in $alternatesProperty.Value) { [void]$sameKey.Add($alternate) } }
+            $dat.Alternates = @($sameKey | Where-Object { -not ([string]$_.ProfileCode -ceq $dat.ProfileCode -and [string]$_.OriginalName -ceq $dat.OriginalName) } | ForEach-Object { [ordered]@{ ProfileCode = [string]$_.ProfileCode; OriginalName = [string]$_.OriginalName } })
+        }
+    }
+    Write-TpmSupportMetadataJson -StageDirectory $StageDirectory -Name ('games\' + $unique + '\dat-entry.json') -Object $dat
+
+    # The AutoSync lines that name this ZIP, with the folder a hidden ZIP resolved to ("... counted as already extracted ... Folder used: ...").
+    $zipLines = @($LogLines | Where-Object { ([string]$_.Text).StartsWith('AutoSync') -and ([string]$_.Text).IndexOf($baseName, [System.StringComparison]::OrdinalIgnoreCase) -ge 0 } | Select-Object -Last 20 | ForEach-Object { [string]$_.Text })
+    $logNote = if ($zipLines.Count -eq 0) { 'The TPM log has no AutoSync line that names this ZIP.' } elseif (@($zipLines | Where-Object { $_ -match 'already extracted|Folder used' }).Count -eq 0) { 'The TPM log has no "already extracted" line for this ZIP.' } else { '' }
+    Write-TpmSupportMetadataJson -StageDirectory $StageDirectory -Name ('games\' + $unique + '\autosync-log-lines.json') -Object ([ordered]@{ Zip = $baseName; Lines = $zipLines; Note = $logNote })
+
+    # What AutoSync saved about this ZIP (its size and date, and the folder it set up).
+    $stateRecord = [ordered]@{ Zip = $baseName; Entry = $null; Note = $SyncStateNote }
+    if (-not $SyncStateNote) {
+        $stateProperty = $SyncState.PSObject.Properties[$baseName]
+        if ($stateProperty) { $stateRecord.Entry = $stateProperty.Value } else { $stateRecord.Note = 'The AutoSync record file has no entry for this ZIP.' }
+    }
+    Write-TpmSupportMetadataJson -StageDirectory $StageDirectory -Name ('games\' + $unique + '\syncstate-entry.json') -Object $stateRecord
+
+    # Both versions of a game that shares one TeknoParrot profile show up in TeknoParrot's own Metadata file.
+    $versions = [ordered]@{ ProfileCode = $dat.ProfileCode; SupportedVersions = @(); Note = '' }
+    if (-not $dat.ProfileCode) {
+        $versions.Note = 'The game list gave no profile code for this ZIP, so TeknoParrot''s version list was not looked up.'
+    } elseif ($dat.ProfileCode -notmatch '^[A-Za-z0-9_.\-]+$' -or $dat.ProfileCode -match '^\.+$') {
+        $versions.Note = 'The profile code has characters that a file name cannot hold, so it was not looked up.'
+    } elseif ([string]::IsNullOrWhiteSpace($TeknoParrotRoot)) {
+        $versions.Note = 'The TeknoParrot folder was not available.'
+    } else {
+        $metadataPath = Join-Path (Join-Path $TeknoParrotRoot 'Metadata') ($dat.ProfileCode + '.json')
+        if (-not (Test-Path -LiteralPath $metadataPath -PathType Leaf)) {
+            $versions.Note = 'TeknoParrot has no Metadata file for this profile code.'
+        } else {
+            try {
+                $metadata = Read-TpmSupportJsonFile -Path $metadataPath -AllowedRoot $TeknoParrotRoot -MaximumBytes 262144
+                $versionsProperty = if ($null -ne $metadata) { $metadata.PSObject.Properties['supported_versions'] } else { $null }
+                if ($null -eq $versionsProperty) { $versions.Note = 'The TeknoParrot Metadata file has no supported_versions list.' }
+                else {
+                    $versions.SupportedVersions = @($versionsProperty.Value)
+                    if ($versions.SupportedVersions.Count -lt 2) { $versions.Note = 'TeknoParrot lists one version or none for this profile.' }
+                }
+            } catch { $versions.Note = 'The TeknoParrot Metadata file could not be read safely.' }
+        }
+    }
+    Write-TpmSupportMetadataJson -StageDirectory $StageDirectory -Name ('games\' + $unique + '\supported-versions.json') -Object $versions
+    Add-TpmSupportRecord -Records $Records -Source ('AutoSync ZIP: ' + (Redact-TpmSupportText -Text $baseName).Text) -Status Collected -Destination ($relative + '\zip-layout.txt') -Detail 'File list and AutoSync facts for a ZIP AutoSync refused; nothing was unpacked.'
 }
 
-# Evidence for every ZIP AutoSync refused or could not unpack in its last run (#644). Nothing is written when there is none.
+# The last Rebuild lines of the TPM log: the ZIP chosen, the outcome and the reason (#644).
+function Get-TpmSupportLastRebuild {
+    param($LogLines = @())
+    $lines = @($LogLines | Where-Object { ([string]$_.Text) -match '^Rebuild( undo)?:' } | Select-Object -Last 10 | ForEach-Object { [string]$_.Text })
+    return [ordered]@{
+        SchemaVersion = 1; Lines = $lines
+        Note = $(if ($lines.Count -eq 0) { 'The TPM log files in this package have no Rebuild line.' } else { 'The last Rebuild lines of the TPM log: the ZIP chosen, the outcome and the reason.' })
+    }
+}
+
+# Evidence for every ZIP AutoSync refused or could not unpack in its last run, and the last Rebuild (#644). ZIP evidence is written only when there is a refused ZIP.
 function Write-TpmSupportAutoSyncZipEvidence {
     param(
-        [Parameter(Mandatory)][string]$StageDirectory, [Parameter(Mandatory)]$Records, $LedgerProjection = $null, $ZipFolders = $null,
-        [System.Collections.Generic.List[string]]$PartialReasons = $null
+        [Parameter(Mandatory)][string]$StageDirectory, [Parameter(Mandatory)]$Records, $LedgerProjection = $null, $ZipFolders = $null, [hashtable]$DatIndex = $null,
+        [string]$GamesRoot = '', [string]$TeknoParrotRoot = '', [System.Collections.Generic.List[string]]$PartialReasons = $null
     )
     $logLines = @(Get-TpmSupportLogLines -Records $Records -DiagnosticsDirectory (Join-Path $StageDirectory 'diagnostics'))
+    Write-TpmSupportMetadataJson -StageDirectory $StageDirectory -Name 'last-rebuild.json' -Object (Get-TpmSupportLastRebuild -LogLines $logLines)
     $names = @(Get-TpmSupportRefusedZipNames -LedgerProjection $LedgerProjection -LogLines $logLines)
     if ($names.Count -eq 0) { return }
     if ($null -eq $ZipFolders) {
         $config = Get-TpmConfigDocument
         $ZipFolders = @($config['ZipSourceFolder'], $config['ZipSourceSupplementaryFolder'])
     }
+    if ($null -eq $DatIndex) { $DatIndex = Get-Variable -Name datIndex -Scope Script -ValueOnly -ErrorAction SilentlyContinue }
+    $syncState = $null
+    $syncStateNote = ''
+    if ([string]::IsNullOrWhiteSpace($GamesRoot)) {
+        $syncStateNote = 'No Games folder was set, so the AutoSync record file was not looked for.'
+    } elseif (-not (Test-Path -LiteralPath (Join-Path $GamesRoot 'TeknoParrot-Manager.syncstate.json') -PathType Leaf)) {
+        $syncStateNote = 'There is no AutoSync record file in the Games folder.'
+    } else {
+        try {
+            $syncState = Read-TpmSupportJsonFile -Path (Join-Path $GamesRoot 'TeknoParrot-Manager.syncstate.json') -AllowedRoot $GamesRoot
+            if ($null -eq $syncState) { $syncStateNote = 'The AutoSync record file is empty.' }
+        } catch { $syncStateNote = 'The AutoSync record file could not be read safely.' }
+    }
     foreach ($name in $names) {
-        try { Write-TpmSupportZipEvidence -ZipName $name -ZipFolders $ZipFolders -StageDirectory $StageDirectory -Records $Records }
+        try { Write-TpmSupportZipEvidence -ZipName $name -ZipFolders $ZipFolders -DatIndex $DatIndex -LogLines $logLines -SyncState $syncState -SyncStateNote $syncStateNote -TeknoParrotRoot $TeknoParrotRoot -StageDirectory $StageDirectory -Records $Records }
         catch {
             $shownName = (Redact-TpmSupportText -Text $name).Text
             Add-TpmSupportRecord -Records $Records -Source ('AutoSync ZIP: ' + $shownName) -Status CollectionFailed -Detail 'The evidence for this refused ZIP could not be written.'
@@ -5510,7 +5608,8 @@ function New-TpmSupportPackage {
         [string]$ComputerName = $env:COMPUTERNAME,
         [string]$UserName = $env:USERNAME,
         [string]$OverridesPath = '',
-        $ZipFolders = $null
+        $ZipFolders = $null,
+        [hashtable]$DatIndex = $null
     )
     $records = New-Object System.Collections.Generic.List[object]
     $errors = New-Object System.Collections.Generic.List[string]
@@ -5866,7 +5965,7 @@ function New-TpmSupportPackage {
                 [void]$partialReasons.Add('Registration details for games outside the Games folder could not be written.')
             }
         }
-        try { Write-TpmSupportAutoSyncZipEvidence -StageDirectory $stage -Records $records -LedgerProjection $ledgerProjection -ZipFolders $ZipFolders -PartialReasons $partialReasons }
+        try { Write-TpmSupportAutoSyncZipEvidence -StageDirectory $stage -Records $records -LedgerProjection $ledgerProjection -ZipFolders $ZipFolders -DatIndex $DatIndex -GamesRoot $ApprovedGamesRoot -TeknoParrotRoot $TeknoParrotRoot -PartialReasons $partialReasons }
         catch {
             Add-TpmSupportRecord -Records $records -Source 'AutoSync ZIP evidence' -Status CollectionFailed -Detail 'The evidence for refused ZIPs could not be written.'
             [void]$partialReasons.Add('The evidence for refused ZIPs could not be written.')
@@ -6048,6 +6147,7 @@ function New-TpmSupportPackage {
             'Every game file starts with the full game name. The short game id stays in brackets so a file can be matched to its record.'
             'Crash dumps, Windows error report folders, save files and TeknoParrot Manager''s own settings file are never included. tpm-settings.json lists your settings with the saved password shown only as yes or no.'
             'must-collect.json lists the games that need attention and why. Each of those games has a folder under metadata\games with its two profile files (private values removed), every control and its key, and its game folder''s file names.'
+            'When AutoSync refuses a game ZIP, metadata\games\zip-<ZIP name> lists the files inside that ZIP (zip-layout.txt) and holds what the game list, the AutoSync log and TeknoParrot say about it. last-rebuild.json shows the last Rebuild. If something could not be found, the file says so in one line.'
             ''
             'No ROMs, game executables, arbitrary DLLs, passwords, API keys, or unrelated personal files are included.'
             'If evidence is partial, the ZIP may still be useful to send for support.'
