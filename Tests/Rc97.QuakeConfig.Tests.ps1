@@ -18,9 +18,12 @@ BeforeAll {
     . $functionFile
     . (Join-Path $PSScriptRoot 'TpmExtractedScriptState.ps1')
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $script:DisplayVersion = 'v1.0 RC8'
-    $script:ScriptVersion = '1.0'
-    $script:ReleaseCandidateLabel = 'RC8'
+    # The version labels come from the product script itself, so the fixture never goes stale at the next release candidate.
+    $scriptText = [System.IO.File]::ReadAllText($scriptPath)
+    $script:ScriptVersion = [regex]::Match($scriptText, '(?m)^\$ScriptVersion\s*=\s*"([^"]+)"').Groups[1].Value
+    $script:ReleaseCandidateLabel = [regex]::Match($scriptText, '(?m)^\$ReleaseCandidateLabel\s*=\s*"([^"]+)"').Groups[1].Value
+    $script:DisplayVersion = 'v{0} {1}' -f $script:ScriptVersion, $script:ReleaseCandidateLabel
+    if (-not $script:ScriptVersion -or -not $script:ReleaseCandidateLabel) { throw 'Rc97 test bootstrap could not read the version labels.' }
     $script:ActiveTpmWorkflowStatus = $null
     $script:PostgresRecoveryStatus = $null
     $script:TpmWorkflowRendering = $false
