@@ -3548,13 +3548,13 @@ function Test-TpmSupportTextContent {
     } else {
         $encoding = New-Object System.Text.UTF8Encoding($false, $true)
         $encodingName = 'UTF-8'
-        $nulCount = @($Bytes | Where-Object { $_ -eq 0 }).Count
-        if ($nulCount -gt 0) { return [pscustomobject]@{ Safe = $false; Reason = 'Material NUL-byte content without a text BOM'; Encoding = $null; Text = $null } }
+        $nulAt = [System.Array]::IndexOf($Bytes, [byte]0)
+        if ($nulAt -ge 0) { return [pscustomobject]@{ Safe = $false; Reason = 'Material NUL-byte content without a text BOM'; Encoding = $null; Text = $null } }
     }
     try {
         $text = $encoding.GetString($Bytes, $offset, $Bytes.Length - $offset)
-        $controlCount = @([char[]]$text | Where-Object { [int]$_ -lt 32 -and [int]$_ -notin @(9,10,13,27) }).Count
-        if ($controlCount -gt 0) { return [pscustomobject]@{ Safe = $false; Reason = 'Material binary/control-byte content'; Encoding = $null; Text = $null } }
+        $hasControl = [regex]::IsMatch($text, '[\x00-\x08\x0B\x0C\x0E-\x1A\x1C-\x1F]')
+        if ($hasControl) { return [pscustomobject]@{ Safe = $false; Reason = 'Material binary/control-byte content'; Encoding = $null; Text = $null } }
         return [pscustomobject]@{ Safe = $true; Reason = 'text'; Encoding = $encodingName; Text = $text }
     } catch {
         return [pscustomobject]@{ Safe = $false; Reason = 'Invalid or materially non-text encoding'; Encoding = $null; Text = $null }
