@@ -5216,7 +5216,7 @@ function Write-TpmSupportZipEvidence {
         [Parameter(Mandatory)][string]$ZipName, $ZipFolders = @(), [hashtable]$DatIndex = $null, $LogLines = @(), $SyncState = $null, [string]$SyncStateNote = '',
         [string]$TeknoParrotRoot = '', [Parameter(Mandatory)][string]$StageDirectory, [Parameter(Mandatory)]$Records
     )
-    $baseName = $ZipName -replace '(?i)\.zip$', ''
+    $baseName = if ($ZipName.EndsWith('.zip', [System.StringComparison]::OrdinalIgnoreCase)) { $ZipName.Substring(0, $ZipName.Length - 4) } else { $ZipName }
     $folderName = 'zip-' + (Get-TpmSupportSafeName -Value $baseName -KeepLabel)
     $unique = $folderName
     $suffix = 1
