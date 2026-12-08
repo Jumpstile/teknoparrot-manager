@@ -44309,27 +44309,25 @@ function Get-TpmAutoSyncClaimKeys {
     return @(Get-TpmExtractedGameFolderCandidateKeys -RawZipName $RawZipName -DatIndex $DatIndex)
 }
 
-# True when both ZIPs hold the game program (a name from the game list's Executable field) at the same path inside the ZIP.
-# Rebuild only accepts a ZIP that has the program where the set-up version has it. Anything unreadable counts as no.
-function Test-TpmZipsShareProgramPath {
+# True when a rebuild from the second ZIP would pass the program check on a folder set up from the first: the second ZIP holds the first
+# one's game program at the same place, or exactly one file named like it (another version of the game keeps it elsewhere). The names
+# come from the game list's Executable field. Anything unreadable counts as no.
+function Test-TpmZipCanSwitchTo {
     param([string]$FirstZipPath, [string]$SecondZipPath, $DatEntry)
     if ($null -eq $DatEntry) { return $false }
-    $names = @(([string]$DatEntry.Executable) -split '\|' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    $names = @(([string]$DatEntry.Executable) -split '\|' | ForEach-Object { [System.IO.Path]::GetFileName($_.Trim().Replace('/', '\')) } | Where-Object { $_ })
     if ($names.Count -eq 0) { return $false }
     try {
-        $found = foreach ($zipPath in @($FirstZipPath, $SecondZipPath)) {
-            ,@(@((Get-TpmAutoSyncZipInventory -ZipPath $zipPath -SkipHash).Entries) | Where-Object {
-                -not [bool](Get-TpmTransactionField -Object $_ -Name 'IsDirectory') -and ($names -contains [System.IO.Path]::GetFileName(([string]$_.RelativePath).Replace('/', '\')))
-            } | ForEach-Object { ([string]$_.RelativePath).Replace('/', '\').ToLowerInvariant() })
-        }
-        return (@(@($found)[0] | Where-Object { @($found)[1] -contains $_ }).Count -gt 0)
+        $first = @(Get-TpmZipProgramEntries -Inventory (Get-TpmAutoSyncZipInventory -ZipPath $FirstZipPath -SkipHash) -RelativePath '' -MovedProgramNames $names)
+        if ($first.Count -ne 1) { return $false }
+        return (@(Get-TpmZipProgramEntries -Inventory (Get-TpmAutoSyncZipInventory -ZipPath $SecondZipPath -SkipHash) -RelativePath ([string]$first[0].RelativePath) -MovedProgramNames $names).Count -eq 1)
     } catch { return $false }
 }
 
 # The last sentence for the "two versions, one profile" messages: the Rebuild pointer only when it can work.
 function Get-TpmVersionSwitchText {
     param([string]$FirstZipPath, [string]$SecondZipPath, $DatEntry)
-    if (Test-TpmZipsShareProgramPath -FirstZipPath $FirstZipPath -SecondZipPath $SecondZipPath -DatEntry $DatEntry) {
+    if (Test-TpmZipCanSwitchTo -FirstZipPath $FirstZipPath -SecondZipPath $SecondZipPath -DatEntry $DatEntry) {
         return 'To switch, open Restore backup and choose 5 (Rebuild one game from its ZIP). Your current folder is kept and can be put back.'
     }
     return 'TeknoParrot Manager cannot switch this game between versions yet.'
@@ -54964,12 +54962,14 @@ function Invoke-TpmRebuildOneGame {
     $zip = $zips[0]
     if ($zips.Count -gt 1 -and $Batch) { return (& $nothingChanged 'MORE_THAN_ONE_ZIP' ('More than one ZIP fits {0}. Nothing was changed. Use "Rebuild one game" to choose the ZIP.' -f $Game.Name)) }
     if ($zips.Count -gt 1) {
-        $rows = @($zips | ForEach-Object { '{0} ({1})' -f $_.Name, (Format-TpmRebuildSize -Bytes ([int64]$_.Length)) })
+        $rows = @($zips | ForEach-Object { '{0} ({1}){2}' -f $_.Name, (Format-TpmRebuildSize -Bytes ([int64]$_.Length)), $(if ((Get-TpmRebuildProgram -Game $Game -ZipPath ([string]$_.FullName)).Passes) { '' } else { ' - cannot be used here: it does not have the game program TeknoParrot needs' }) })
         $picked = Read-TpmNumberedListChoice -Rows $rows -Prompt '  Choose a number, or B to go back' -Heading 'More than one ZIP fits this game. Which one do you want to use?'
         if ($picked -lt 0) { return (New-TpmResetRestoreResult -Outcome 'NO_OP' -ReasonCode 'USER_CANCELLED' -Summary 'Canceled. Nothing was changed.') }
         $zip = $zips[$picked]
     }
     $rawName = [System.IO.Path]::GetFileNameWithoutExtension([string]$zip.Name)
+    $program = if ($Batch) { $null } else { Get-TpmRebuildProgram -Game $Game -ZipPath ([string]$zip.FullName) }
+    $switching = ($null -ne $program -and $program.Moved)
     if (-not $Batch) { Write-TpmResetRestoreText -Text 'Looking at the ZIP...' -Color DarkGray }
     $datFiles = Get-TpmDatFilesForGame -GameName $rawName -EggmanDatZip $EggmanDatZip -DatFilePath $DatFilePath -SupplementaryDatPath $SupplementaryDatPath
     if ($null -eq $datFiles) { $datFiles = @() } else { $datFiles = @($datFiles) }
@@ -55000,8 +55000,16 @@ function Invoke-TpmRebuildOneGame {
     Write-TpmResetRestoreText -Text '1. The ZIP is unpacked and checked in a temporary folder on the same drive.' -Indent 4 -HangingIndent 3
     Write-TpmResetRestoreText -Text '2. Your current folder is renamed and kept. Nothing is copied or deleted.' -Indent 4 -HangingIndent 3
     Write-TpmResetRestoreText -Text '3. The new folder takes its place.' -Indent 4 -HangingIndent 3
+    if ($switching) { Write-TpmResetRestoreText -Text '4. The game path in TeknoParrot changes, so TeknoParrot starts the game from its new place.' -Indent 4 -HangingIndent 3 }
     Write-TpmResetRestoreText -Text ('Your old folder will be kept in: {0}' -f $preview.KeptRoot)
-    Write-TpmResetRestoreText -Text 'If anything goes wrong, your old folder is put back. The TeknoParrot settings for this game are not changed.' -Color DarkGray
+    if ($switching) {
+        Write-TpmResetRestoreText -Text 'This ZIP is another version of the game: it keeps the game program in a different place. The game will use this ZIP instead.' -Color Yellow
+        Write-TpmResetRestoreText -Text 'Your old version is kept. In this menu, option 2 puts it back.'
+        Write-TpmResetRestoreText -Text 'Before the game path changes, TeknoParrot Manager saves and checks a safe copy of your TeknoParrot settings. If the game has the setting BypassFilesystemIntegrityTest, it also turns off the game''s own file check, so the game starts cleanly. Nothing else in TeknoParrot changes.'
+        Write-TpmResetRestoreText -Text 'If anything goes wrong, your old folder is put back.' -Color DarkGray
+    } else {
+        Write-TpmResetRestoreText -Text 'If anything goes wrong, your old folder is put back. The TeknoParrot settings for this game are not changed.' -Color DarkGray
+    }
     $datLine = if ($preview.DatState -eq 'Match') { 'The ZIP matches the DAT list.' } else { 'The DAT list was not used for this game (it is not set up, not found, or does not list this game), so the ZIP was checked against itself only.' }
     Write-TpmResetRestoreText -Text $datLine -Color DarkGray
     $blocks = @(@{ Heading = 'Technical details'; Lines = @(
@@ -55014,10 +55022,10 @@ function Invoke-TpmRebuildOneGame {
         ('Old folder will be kept in: {0}' -f $preview.KeptRoot)
     ) })
     Write-Host ''
-    $confirm = Read-TpmResetRestoreAnswer -Intro 'Any answer other than YES cancels, and nothing is changed.' -Prompt 'Type YES to rebuild this game' -DetailBlocks $blocks
+    $confirm = Read-TpmResetRestoreAnswer -Intro 'Any answer other than YES cancels, and nothing is changed.' -Prompt $(if ($switching) { 'Type YES to switch this game to this ZIP' } else { 'Type YES to rebuild this game' }) -DetailBlocks $blocks
     if ($confirm.Trim().ToUpperInvariant() -ne 'YES') { return (New-TpmResetRestoreResult -Outcome 'NO_OP' -ReasonCode 'USER_DECLINED' -Summary 'Canceled. Nothing was changed.') }
     }
-    return (Invoke-TpmRebuildGame -Game $Game -ZipPath ([string]$zip.FullName) -InstallFolder $InstallFolder -SyncStatePath $SyncStatePath -DatFiles $datFiles)
+    return (Invoke-TpmRebuildGame -Game $Game -ZipPath ([string]$zip.FullName) -InstallFolder $InstallFolder -SyncStatePath $SyncStatePath -DatFiles $datFiles -AllowVersionSwitch:(-not $Batch))
 }
 
 # Rebuild several chosen games. Each game is checked first and listed as ready or skipped (with the reason). One YES and
@@ -55183,7 +55191,7 @@ function Invoke-TpmRebuildMenu {
                         if ($confirm.Trim().ToUpperInvariant() -ne 'YES') {
                             $result = New-TpmResetRestoreResult -Outcome 'NO_OP' -ReasonCode 'USER_DECLINED' -Summary 'Canceled. Nothing was changed.'
                         } elseif ($choice -eq '2') {
-                            $result = Restore-TpmRebuildKeptFolder -Kept $kept -InstallFolder $InstallFolder
+                            $result = Restore-TpmRebuildKeptFolder -Kept $kept -InstallFolder $InstallFolder -UserProfilesDir $UserProfilesDir
                         } else {
                             $result = Remove-TpmRebuildKeptFolder -Kept $kept -InstallFolder $InstallFolder
                         }
