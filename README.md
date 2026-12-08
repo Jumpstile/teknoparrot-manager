@@ -3401,6 +3401,9 @@ It is one ZIP file with safe diagnostics inside.
 
 6. Press **O** to open the `<TeknoParrotRoot>\TeknoParrotManager\SupportPackages\` folder, or **B** to return to the main menu.
 
+At almost any question, type **?** and press Enter to make a support package. Then you come back to the same question.
+It does not work while TeknoParrot Manager waits for a key press (controls) or a password.
+
 If some optional diagnostics were missing, the ZIP is marked as partial.
 If a collection or ZIP step fails, you never see a success message.
 A failed package with no ZIP does not offer the folder-opening follow-up.
