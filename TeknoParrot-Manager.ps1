@@ -41506,7 +41506,9 @@ function Register-GamesLegacy {
             if ($bestScore -lt $FuzzyAutoThreshold -or -not $bestCode) { continue }
             # A different sequel number is a different game, however alike the names read ("Time Crisis 5" is not "TimeCrisis4").
             $bestCodeTitle = [regex]::Replace([regex]::Replace([string]$bestCode, '(?<=[a-z])(?=[A-Z])', ' '), '(?<=[A-Z])(?=[A-Z][a-z])', ' ')
-            if ((Get-TpmBezelNumberText $origName) -ne (Get-TpmBezelNumberText $bestCodeTitle)) {
+            # Only for the codes in the exe table: a trailing "Ver. N.N" is a release name, not a sequel number (the Exlesia "Zenith Ver. 2.0" folder).
+            $sequelFolderName = if ($pass3ExecutableFallback.ContainsKey([string]$bestCode)) { [regex]::Replace($origName, '\s+Ver\.?\s*\d+(\.\d+)*\s*(?=[\(\[]|$)', ' ') } else { $origName }
+            if ((Get-TpmBezelNumberText $sequelFolderName) -ne (Get-TpmBezelNumberText $bestCodeTitle)) {
                 Write-Log ("Code (pass3): rejected fuzzy candidate '{0}' for folder '{1}' -- different sequel number (score {2:F2})" -f $bestCode, $origName, $bestScore)
                 continue
             }

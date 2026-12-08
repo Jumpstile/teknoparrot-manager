@@ -212,14 +212,14 @@ BeforeAll {
     }
 
     function Invoke-B5bPass3 {
-        param([Parameter(Mandatory)][string]$FolderName, [string[]]$Files)
+        param([Parameter(Mandatory)][string]$FolderName, [string[]]$Files, [string]$Code = 'ShiningForceCrossExlesia')
         $root = Join-Path $TestDrive ('b5b-reg-' + [guid]::NewGuid().ToString('N'))
         $games = Join-Path $root 'Games'; $userProfiles = Join-Path $root 'UserProfiles'; $gameProfiles = Join-Path $root 'GameProfiles'; $tpRoot = Join-Path $root 'TeknoParrot'
         New-Item -ItemType Directory -Path $games, $userProfiles, $gameProfiles, $tpRoot -Force | Out-Null
         foreach ($file in $Files) { [void](New-B5bFile -Path (Join-Path $games (Join-Path $FolderName $file))) }
-        [void](New-B5bTemplate -Dir $gameProfiles -Code 'ShiningForceCrossExlesia' -ExecutableName '')
+        [void](New-B5bTemplate -Dir $gameProfiles -Code $Code -ExecutableName '')
         $profileSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-        [void]$profileSet.Add('ShiningForceCrossExlesia')
+        [void]$profileSet.Add($Code)
         $state = @{ Backup = $null; Done = $false; Error = $null }
         $result = @(Register-GamesLegacy -userProfilesDir $userProfiles -installFolder $games -profileIndex @{} -gameProfilesDir $gameProfiles -datIndex @{} -profileSet $profileSet -DryRun $false -tpRootDir $tpRoot -subFolderMap @{} -BackupState $state)
         return $result[0]
@@ -268,14 +268,16 @@ BeforeAll {
         [IO.Path]::GetFileName($result.Registered[0].GamePath) | Should -BeExactly 'zz-other.exe'
     }
 
-    # Pinned on purpose: the sequel-number check rejects the "Zenith Ver. 2.0" folder name, and the matcher is left alone. The folder stays on the
-    # "not matched" list, nothing is written, and the player adds the game in TeknoParrotUI (the Action Required file says how).
-    It 'leaves a folder named like the Zenith ZIP unmatched and writes nothing' {
+    # The sequel-number check ignores a trailing "Ver. N.N" only for the codes in the exe table (Exlesia); every other rejection is unchanged.
+    It 'registers a folder named like the real Zenith ZIP to Exlesia with its exe, and still rejects a Ver. suffix with a different sequel number for any other game' {
         $folder = 'Shining Force - Cross Exlesia Zenith Ver. 2.0 (3.10.00 Ver. D)(2015-01-23)(JPN)[Sega RingEdge][TP]'
-        $result = Invoke-B5bPass3 -FolderName $folder -Files @('project_f-ringedge-release.exe', 'project_f-ringedge-release.moviefix.exe')
-        @($result.Registered).Count | Should -Be 0
-        @($result.Unmatched) | Should -Contain $folder
-        Should -Invoke Save-XmlMaybe -Times 0 -Exactly
+        $result = Invoke-B5bPass3 -FolderName $folder -Files @('mfetcher.exe', 'project_f-ringedge-release.moviefix.exe', 'project_f-ringedge-release.exe')
+        @($result.Registered).Count | Should -Be 1
+        $result.Registered[0].Code | Should -BeExactly 'ShiningForceCrossExlesia'
+        [IO.Path]::GetFileName($result.Registered[0].GamePath) | Should -BeExactly 'project_f-ringedge-release.exe'
+        $other = Invoke-B5bPass3 -FolderName 'Cobalt Strike 2 Ver. 1.0' -Files @('cobalt.exe') -Code 'CobaltStrike'
+        @($other.Registered).Count | Should -Be 0
+        @($script:b5bLog | Where-Object { $_ -like "*rejected fuzzy candidate 'CobaltStrike'*different sequel number*" }).Count | Should -Be 1
     }
 
     It 'reads only the Standalone games from the saved guide copy, and nothing when the copy is missing or unreadable' {
