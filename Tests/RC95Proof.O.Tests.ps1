@@ -20,7 +20,7 @@ BeforeAll {
     }
 
     $functionFile = Join-Path $TestDrive 'rc95o-functions.ps1'
-    $pieces = @('Select-TpmEligibleProfileFiles', 'Get-TpmRegisteredProfileFilesWithDiscoveryProgress', 'Get-TpmBezelGames', 'Invoke-CursorHideSetup') | ForEach-Object { (Get-RC95OFunction -Name $_).Extent.Text }
+    $pieces = @('Select-TpmEligibleProfileFiles', 'Get-TpmIgnoredGames', 'Get-TpmIgnoredGamesPath', 'Get-TpmSessionSkippedGames', 'Get-TpmRegisteredProfileFilesWithDiscoveryProgress', 'Get-TpmBezelGames', 'Invoke-CursorHideSetup') | ForEach-Object { (Get-RC95OFunction -Name $_).Extent.Text }
     Set-Content -LiteralPath $functionFile -Value ($pieces -join "`r`n`r`n") -Encoding utf8
     . $functionFile
 
