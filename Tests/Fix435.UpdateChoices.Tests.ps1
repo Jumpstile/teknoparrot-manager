@@ -23,8 +23,8 @@ BeforeAll {
     $DryRun = $false
 
     function New-UcRelease {
-        param([string]$Tag = 'v1.0-RC9.6', [string]$HtmlUrl = $null)
-        if ($null -eq $HtmlUrl) { $HtmlUrl = "https://github.com/Jumpstile/teknoparrot-manager/releases/tag/$Tag" }
+        param([string]$Tag = 'v1.0-RC9.6', [string]$HtmlUrl = '<default>')
+        if ($HtmlUrl -eq '<default>') { $HtmlUrl = "https://github.com/Jumpstile/teknoparrot-manager/releases/tag/$Tag" }
         return [pscustomobject]@{ TagName = $Tag; Name = $Tag; Body = 'Notes line one.'; HtmlUrl = $HtmlUrl; AssetName = 'x.zip'; DownloadUrl = "https://github.com/Jumpstile/teknoparrot-manager/releases/download/$Tag/x.zip"; SizeBytes = 1048576; Digest = '' }
     }
     function Get-UcReason { param($Result) return [string](Get-TpmTransactionField -Object $Result -Name 'ReasonCode' -Default '') }
@@ -32,7 +32,7 @@ BeforeAll {
     function Get-UcReleaseFor {
         param([string]$HtmlUrl, [string]$Tag = 'v1.0-RC9.6')
         $api = @{ tag_name = $Tag; name = $Tag; body = 'b'; html_url = $HtmlUrl; assets = @(@{ name = 'TeknoParrot.Manager.v1.zip'; size = 5; browser_download_url = "https://github.com/Jumpstile/teknoparrot-manager/releases/download/$Tag/TeknoParrot.Manager.v1.zip" }) } | ConvertTo-Json -Depth 5
-        Mock Invoke-TpmWebRequestSilently { [pscustomobject]@{ Content = $api } }
+        $script:UcApi = $api
         return Get-ManagerUpdateRelease -MaxAttempts 1
     }
 }
@@ -56,10 +56,12 @@ Describe 'Update choices' {
         Mock Read-TpmChoice { $script:UcAsked++; if ($script:UcAnswers.Count -eq 0) { return $Default }; return $script:UcAnswers.Dequeue() }
         Mock Install-TpmManagerRelease { 'INSTALLED' }
         Mock Open-TpmWebPage { $true }
-        Mock Get-ManagerUpdateRelease { New-UcRelease }
+        Mock Invoke-TpmWebRequestSilently { [pscustomobject]@{ Content = $script:UcApi } }
     }
 
     Context 'Startup' {
+        BeforeEach { Mock Get-ManagerUpdateRelease { New-UcRelease } }
+
         It 'N: nothing is installed, that release is remembered, and TPM carries on' {
             # Mutation: install on N, or forget the choice (TPM would ask on every start).
             $script:UcAnswers.Enqueue('N')
@@ -140,7 +142,7 @@ Describe 'Update choices' {
             Mock Save-TpmSkippedManagerRelease { $false }
             $script:UcAnswers.Enqueue('N')
             $result = Invoke-StartupUpdateCheck -ScriptPath $script:UcScript
-            $script:UcScreen | Should -Contain '  TeknoParrot Manager could not save this choice, so it may ask again next time.'.Trim()
+            $script:UcScreen | Should -Contain 'TeknoParrot Manager could not save this choice, so it may ask again next time.'
             Complete-TpmManagerUpdate -Result $result -Caller Startup -ScriptPath $script:UcScript | Should -BeNullOrEmpty
         }
     }
@@ -164,6 +166,7 @@ Describe 'Update choices' {
 
         It 'if the browser cannot open, shows the address and asks again' {
             # Mutation: say the notes are open when they are not.
+            Mock Get-ManagerUpdateRelease { New-UcRelease }
             Mock Open-TpmWebPage { $false }
             $script:UcAnswers.Enqueue('V'); $script:UcAnswers.Enqueue('N')
             $null = Invoke-StartupUpdateCheck -ScriptPath $script:UcScript
@@ -173,6 +176,8 @@ Describe 'Update choices' {
     }
 
     Context 'Menu 16' {
+        BeforeEach { Mock Get-ManagerUpdateRelease { New-UcRelease } }
+
         It 'asks; N changes nothing and writes no skip file; Y installs' {
             # Mutation: install without asking, or let menu N hide the release at the next start.
             $script:UcAnswers.Enqueue('N')

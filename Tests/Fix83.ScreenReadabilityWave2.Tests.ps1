@@ -775,11 +775,13 @@ Describe 'FIX83 item 18: Check for Updates' {
         @($lines | Where-Object { $_ -like '*older*' }).Count | Should -Be 0
     }
 
-    It 'starts the update when a newer release exists and does not call it the newest version' {
+    It 'asks, then on Y starts the update when a newer release exists and does not call it the newest version' {
         # Mutation: treat every release as not newer.
         Install-F83Mocks
         Mock Get-ManagerUpdateRelease { return [pscustomobject]@{ TagName = 'v1.0-RC9'; Name = 'v1.0 RC9'; Body = 'Notes.'; AssetName = 'x.zip'; DownloadUrl = 'https://github.com/Jumpstile/teknoparrot-manager/releases/download/v1.0-RC9/x.zip'; SizeBytes = 1; Digest = ('sha256:' + ('0' * 64)) } }
         Mock Install-TpmManagerRelease { return [pscustomobject]@{ Marker = 'install started' } }
+        Mock Test-TpmInteractiveInput { $true }
+        Mock Read-TpmChoice { 'Y' }
         $result = Invoke-CheckForUpdates -ScriptPath $script:F83UpdatePath
         $result.Marker | Should -BeExactly 'install started'
         Should -Invoke Install-TpmManagerRelease -Times 1 -Exactly -ParameterFilter { $TargetDisplay -eq 'v1.0 RC9' }

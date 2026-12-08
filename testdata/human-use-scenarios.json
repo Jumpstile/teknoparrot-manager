@@ -14,15 +14,15 @@
     "expectedStateChange": false
   },
   {
-    "id": "update-available-installs-by-itself",
+    "id": "update-available-asks-first",
     "journey": "update-check",
-    "goal": "User sees TPM update itself with no question to answer.",
+    "goal": "User is asked Y, N or V first, and TPM updates only after Y.",
     "requiredPhrases": [
+      "Update now",
       "Updating TeknoParrot Manager to"
     ],
     "forbiddenPhrases": [
       "(Y/N)",
-      "Y/N/V",
       "Press Enter to exit",
       "yourself"
     ],

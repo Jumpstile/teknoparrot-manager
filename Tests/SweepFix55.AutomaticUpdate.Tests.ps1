@@ -1,8 +1,8 @@
 #Requires -Module Pester
 
-# Automatic self-update: TPM installs a newer release by itself (no Y/N/V question) and then starts the new version itself.
-#   startup check - a newer release is installed with no question; nothing is shown when offline, already current, or on a bad answer
-#   menu 16       - the same install, one result line, and one pause before the menu redraws (the redraw clears the screen)
+# Self-update: after a typed Y (Y/N/V question, see Fix435.UpdateChoices) TPM installs a newer release and then starts the new version itself.
+#   startup check - a newer release is installed after a typed Y; nothing is shown when offline, already current, or on a bad answer
+#   menu 16       - the same question and install, one result line, and one pause before the menu redraws (the redraw clears the screen)
 #   handler       - restart is decided by ProductState: an installed update restarts even when cleanup left files; only UNKNOWN stops
 #   safety        - a folder TPM cannot write to and a second window that is already updating stop the update before any download
 # The product is never run: function definitions and two named top-level statements (the startup hook and the menu 16 block) are
@@ -159,9 +159,14 @@ public class TpmTestAbandonedLock {
         return $lock
     }
 
+    # The Y/N/V question screen is tested in Fix435.UpdateChoices; these tests are about what follows the answer.
+    function Get-AuScreenWithoutQuestion {
+        return @($script:AuScreen | Where-Object { $_ -notmatch '^(A new version of TeknoParrot Manager is ready\.|You have: |New version: |[YNVD] = )' })
+    }
+
     # What the player sees of menu 16 apart from its header and "Checking for updates...".
     function Get-AuMenuResultLines {
-        return @($script:AuScreen | Where-Object { $_ -notin @('', '--------------------------------------------', ' Check for Updates', '  Checking for updates...') })
+        return @(Get-AuScreenWithoutQuestion | Where-Object { $_ -notin @('', '--------------------------------------------', ' Check for Updates', '  Checking for updates...') })
     }
 }
 
@@ -174,9 +179,11 @@ Describe 'Automatic self-update' {
         Mock Write-Host { [void]$script:AuScreen.Add([string]($Object -join ' ')) }
         Mock Write-TpmText { [void]$script:AuScreen.Add([string]$Text) }
         Mock Write-Log { [void]$script:AuLog.Add([string]$msg) }
-        Mock Read-TpmChoice { throw 'No question may be asked.' }
+        Mock Read-TpmChoice { 'Y' }   # the player types Y; tests about the question itself are in Fix435.UpdateChoices
         Mock Read-TpmYesNo { throw 'No question may be asked.' }
         Mock Read-HostSafe { '' }
+        Mock Test-TpmInteractiveInput { $true }
+        Mock Get-TpmManagerUpdateSkipPath { Join-Path $TestDrive 'no-skip\skipped-release.json' }
         Mock Start-TpmChildAndWait { $script:AuChild = [pscustomobject]@{ FilePath = $FilePath; Arguments = $Arguments; UpdatedFrom = $env:TPM_UPDATED_FROM }; return 0 }
         Mock New-Object { $script:AuLock } -ParameterFilter { $TypeName -eq 'System.Threading.Mutex' }
         $script:AuRoot = Join-Path $TestDrive ('au-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
@@ -190,13 +197,14 @@ Describe 'Automatic self-update' {
         $script:TpmUpdatedFrom = ''
     }
 
-    Context 'The startup update check installs a newer release by itself' {
-        It 'asks no question, runs the install once and shows "Updating TeknoParrot Manager to"' {
-            # Mutation: put the Y/N/V loop (Read-TpmChoice) or the Y/N question (Read-TpmYesNo) back before the install -> the startup waits for an answer.
+    Context 'The startup update check installs a newer release after a typed Y' {
+        It 'asks Y/N/V once and, on Y, runs the install once and shows "Updating TeknoParrot Manager to"' {
+            # Mutation: drop the question (an update would install with no answer), or install on any answer but Y.
             Mock Get-ManagerUpdateRelease { New-AuRelease }
+            Mock Read-TpmChoice { 'Y' }
             Mock Invoke-ManagerUpdateInstall { New-AuInstallResult -Kind Installed }
             $null = Invoke-AuStartup -Root $script:AuRoot
-            Should -Invoke Read-TpmChoice -Times 0 -Exactly
+            Should -Invoke Read-TpmChoice -Times 1 -Exactly
             Should -Invoke Read-TpmYesNo -Times 0 -Exactly
             Should -Invoke Invoke-ManagerUpdateInstall -Times 1 -Exactly
             $script:AuScreen | Should -Contain '  Updating TeknoParrot Manager to v1.0 RC9.6...'
@@ -259,14 +267,15 @@ Describe 'Automatic self-update' {
         }
     }
 
-    Context 'Menu 16 installs a newer release by itself and keeps its result readable' {
-        It 'asks no question and installs the newer release' {
-            # Mutation: put Read-TpmYesNo ("Update to ... now? (Y/N)") back in Invoke-CheckForUpdates.
+    Context 'Menu 16 installs a newer release after a typed Y and keeps its result readable' {
+        It 'asks Y/N/V once and installs the newer release on Y' {
+            # Mutation: install without the question in Invoke-CheckForUpdates.
             Mock Get-ManagerUpdateRelease { New-AuRelease }
+            Mock Read-TpmChoice { 'Y' }
             Mock Invoke-ManagerUpdateInstall { New-AuInstallResult -Kind Installed }
             $code = Invoke-AuMenu -Root $script:AuRoot
             Should -Invoke Read-TpmYesNo -Times 0 -Exactly
-            Should -Invoke Read-TpmChoice -Times 0 -Exactly
+            Should -Invoke Read-TpmChoice -Times 1 -Exactly
             Should -Invoke Invoke-ManagerUpdateInstall -Times 1 -Exactly
             $code | Should -Be 0
             # The new TPM starts at once: no "Press Enter" stands between the update and the restart.
@@ -444,7 +453,7 @@ Describe 'Automatic self-update' {
             Mock Invoke-TpmDownload { [System.IO.File]::WriteAllBytes($DestinationPath, $script:AuZip); return $true }
             $code = Invoke-AuStartup -Root $script:AuRoot
             [System.IO.File]::ReadAllText($script:AuScript) | Should -BeExactly $newScript
-            @($script:AuScreen) | Should -BeExactly @('  Updating TeknoParrot Manager to v1.0 RC9.6...', '  TeknoParrot Manager updated to v1.0 RC9.6. Restarting.')
+            @(Get-AuScreenWithoutQuestion) | Should -BeExactly @('  Updating TeknoParrot Manager to v1.0 RC9.6...', '  TeknoParrot Manager updated to v1.0 RC9.6. Restarting.')
             Should -Invoke Start-TpmChildAndWait -Times 1 -Exactly
             $code | Should -Be 0
         }
