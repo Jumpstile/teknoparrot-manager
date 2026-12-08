@@ -18359,9 +18359,11 @@ function Get-TpmReShadeMenuTitlePrefix {
 # ("[D] Details" alone on the next row). The options are wrapped at option boundaries for the text width instead; continuation rows are
 # indented under the first option. TextWidth 0 (width unknown) keeps the single row.
 function Get-TpmReShadeChooseLines {
-    param([int]$LastNumber = 1, [int]$TextWidth = 0, [switch]$Short)
+    param([int]$LastNumber = 1, [int]$TextWidth = 0, [switch]$Short, [switch]$More)
     $prefix = '  Choose: '
     $options = @(('[1-{0}] Select profile' -f [Math]::Max(1, $LastNumber)), '[U] Use selected profile', '[S] Custom preset', '[N] Skip ReShade -- no changes', '[R] Reopen preview', '[B] Back', '[D] Details')
+    # FIX347 (#347): -More adds the paging key, shown only while the list has more than one page.
+    if ($More) { $options += '[M] More profiles' }
     if ($Short) { $options = @('[U] Use it', ('[1-{0}] Change profile' -f [Math]::Max(1, $LastNumber)), '[S] Custom preset', '[B] Back', '[D] Details', '[L] Show list') }
     $indent = ' ' * $prefix.Length
     $rows = New-Object System.Collections.Generic.List[string]
@@ -18377,6 +18379,135 @@ function Get-TpmReShadeChooseLines {
     }
     [void]$rows.Add($current)
     return @($rows | ForEach-Object { [pscustomobject]@{ Text = [string]$_; Color = 'White'; ProfileId = ''; Kind = 'Choose' } })
+}
+
+# FIX347 (#347): which rows of the ReShade chooser fit the window, so a short or small window never scrolls the top of the list away.
+# Tier Full = today's intro and menu (everything fits). Compact = no intro, one row per profile under the group headings, and the chosen
+# profile's description (About it, at most 2 rows). Paged = Compact cut into pages; -Page 0 shows the page that holds the selected profile.
+# Profile numbers stay the numbers of the whole list on every page and headings are never numbered. A window height that is not known
+# (0) keeps Full. Rows = the list part, Bottom = Current selection, About it and the Choose rows, Intro = the intro rows (Full only).
+# Pure: reads nothing from the console; -Metrics is the geometry snapshot (Width, Height).
+function Get-TpmReShadeChooserView {
+    param(
+        [object[]]$Selectable = @(), [object[]]$HdrUnavailable = @(), [string]$HdrReason = '', $Selected = $null,
+        [object]$Metrics = $null, [int]$Page = 0
+    )
+    $width = 0
+    $height = 0
+    if ($Metrics) {
+        $width = [int]$Metrics.Width
+        if ($Metrics.PSObject.Properties['Height']) { $height = [int]$Metrics.Height }
+    }
+    $textWidth = if ($width -gt 1) { [Math]::Max(1, $width - 1) } else { 0 }
+    $newRow = { param($text, $color, $profileId = '', $kind = 'Text') [pscustomobject]@{ Text = [string]$text; Color = [string]$color; ProfileId = [string]$profileId; Kind = [string]$kind } }
+    $rowCount = {
+        param($rows)
+        $total = 0
+        foreach ($countedRow in @($rows)) { $total += Get-TpmConsoleRowCount -Text ([string]$countedRow.Text) -Width $textWidth }
+        return $total
+    }
+    $lastNumber = [Math]::Max(1, @($Selectable).Count)
+    $current = & $newRow ('  Current selection: {0}' -f $(if ($Selected) { Get-TpmReShadeProfileDisplayLabel -Entry $Selected } else { 'none -- choose a profile in the preview or terminal' })) 'Yellow' '' 'Current'
+    $limit = $height - 1
+
+    $intro = @(Get-TpmReShadeChooserIntroLines)
+    $menu = @(Get-TpmReShadeTerminalMenuLines -Selectable $Selectable -HdrUnavailable $HdrUnavailable -Selected $Selected -HdrReason $HdrReason -TextWidth $textWidth)
+    $bottom = @($current) + @(Get-TpmReShadeChooseLines -LastNumber $lastNumber -TextWidth $textWidth)
+    if ($height -le 0 -or ((& $rowCount $intro) + (& $rowCount $menu) + (& $rowCount $bottom) + 1) -le $limit) {
+        return [pscustomobject]@{ Tier = 'Full'; Intro = $intro; Rows = $menu; Bottom = $bottom; Page = 1; PageCount = 1 }
+    }
+
+    # Compact rows, kept in blocks (a group heading, or one profile with its wrapped title rows) so a page never cuts a profile in two.
+    $blocks = New-Object System.Collections.Generic.List[object]
+    $addBlock = {
+        param($heading, $profileId, $text, $color, $first, $hang)
+        $rows = New-Object System.Collections.Generic.List[object]
+        $kind = if ($profileId) { 'Title' } else { 'Text' }
+        foreach ($text1 in @(Get-TpmReShadeHangingRows -Text $text -Width $textWidth -FirstPrefix $first -HangPrefix $hang)) {
+            [void]$rows.Add((& $newRow $text1 $color $profileId $kind))
+            $profileId = ''
+            $kind = 'Text'
+        }
+        [void]$blocks.Add([pscustomobject]@{ Heading = [bool]$heading; ProfileId = [string]$rows[0].ProfileId; Rows = @($rows.ToArray()) })
+    }
+    $number = 0
+    $lastGroup = ''
+    foreach ($entry in @($Selectable)) {
+        $groupLabel = Get-TpmReShadeProfileGroupLabel -Group (Get-TpmReShadeProfileTextField -Entry $entry -Name 'Group')
+        if ($groupLabel -and $groupLabel -ne $lastGroup) {
+            & $addBlock $true '' $groupLabel 'Cyan' '  ' '  '
+            $lastGroup = $groupLabel
+        }
+        $number++
+        $marker = if ($Selected -and [string]$Selected.ProfileId -eq [string]$entry.ProfileId) { '*' } else { ' ' }
+        $titlePrefix = Get-TpmReShadeMenuTitlePrefix -Number $number -Marker $marker
+        & $addBlock $false ([string]$entry.ProfileId) (Get-TpmReShadeProfileDisplayLabel -Entry $entry) $(if ($marker -eq '*') { 'Yellow' } else { 'White' }) $titlePrefix (' ' * $titlePrefix.Length)
+    }
+    if (@($HdrUnavailable).Count -gt 0) {
+        & $addBlock $true '' (Get-TpmReShadeProfileGroupLabel -Group 'Hdr') 'Cyan' '  ' '  '
+        & $addBlock $false '' ('Not available right now: {0}' -f $HdrReason) 'DarkYellow' '      ' '      '
+        foreach ($entry in @($HdrUnavailable)) { & $addBlock $false '' ('(unavailable) {0}' -f (Get-TpmReShadeProfileDisplayLabel -Entry $entry)) 'DarkGray' '      ' '      ' }
+    }
+
+    # About it: the selected profile's description, at most 2 rows (the full text stays under D). Two rows are always kept free so the
+    # pages do not move when the selection changes.
+    $about = New-Object System.Collections.Generic.List[object]
+    if ($Selected) {
+        $cost = Get-TpmReShadeProfileCostText -ProfileDefinition $Selected
+        $description = if ($cost) { '{0} Cost: {1}.' -f $Selected.Description, $cost } else { [string]$Selected.Description }
+        $aboutRows = @(Get-TpmReShadeHangingRows -Text $description -Width $textWidth -FirstPrefix '  About it: ' -HangPrefix (' ' * 12))
+        for ($i = 0; $i -lt [Math]::Min(2, $aboutRows.Count); $i++) {
+            $aboutText = [string]$aboutRows[$i]
+            if ($i -eq 1 -and $aboutRows.Count -gt 2) { $aboutText = $aboutText.Substring(0, [Math]::Min($aboutText.Length, [Math]::Max(1, $textWidth - 3))).TrimEnd() + '...' }
+            [void]$about.Add((& $newRow $aboutText 'DarkGray' '' 'About'))
+        }
+    }
+    $fixedRows = (& $rowCount @($current)) + 2 + 1   # Current selection, About it, the prompt row
+    $chooseRows = @(Get-TpmReShadeChooseLines -LastNumber $lastNumber -TextWidth $textWidth)
+    $listRows = 1
+    foreach ($block in $blocks) { $listRows += $block.Rows.Count }
+    if (($listRows + $fixedRows + (& $rowCount $chooseRows)) -le $limit) {
+        $compactRows = New-Object System.Collections.Generic.List[object]
+        [void]$compactRows.Add((& $newRow '  ReShade profiles' 'Cyan'))
+        foreach ($block in $blocks) { foreach ($blockRow in $block.Rows) { [void]$compactRows.Add($blockRow) } }
+        return [pscustomobject]@{ Tier = 'Compact'; Intro = @(); Rows = @($compactRows.ToArray()); Bottom = (@($current) + @($about.ToArray()) + $chooseRows); Page = 1; PageCount = 1 }
+    }
+
+    # Paged. A group heading never ends a page: one that would land in the last 3 rows of a page, or has no room for the first profile
+    # under it, starts the next page instead. A page always takes at least one block, so a tiny window still moves forward.
+    $chooseRows = @(Get-TpmReShadeChooseLines -LastNumber $lastNumber -TextWidth $textWidth -More)
+    $capacity = [Math]::Max(1, $limit - ($fixedRows + (& $rowCount $chooseRows)) - 1)
+    $pages = New-Object System.Collections.Generic.List[object]
+    $pageBlocks = New-Object System.Collections.Generic.List[object]
+    $used = 0
+    for ($b = 0; $b -lt $blocks.Count; $b++) {
+        $block = $blocks[$b]
+        $need = $block.Rows.Count
+        if ($block.Heading -and ($b + 1) -lt $blocks.Count) { $need += $blocks[$b + 1].Rows.Count }
+        if ($pageBlocks.Count -gt 0 -and ($used + $need -gt $capacity -or ($block.Heading -and $used -ge $capacity - 3))) {
+            [void]$pages.Add($pageBlocks)
+            $pageBlocks = New-Object System.Collections.Generic.List[object]
+            $used = 0
+        }
+        [void]$pageBlocks.Add($block)
+        $used += $block.Rows.Count
+    }
+    if ($pageBlocks.Count -gt 0) { [void]$pages.Add($pageBlocks) }
+    $pageCount = [Math]::Max(1, $pages.Count)
+    $pageNumber = $Page
+    if ($pageNumber -le 0) {
+        $pageNumber = 1
+        if ($Selected) {
+            for ($p = 0; $p -lt $pages.Count; $p++) {
+                if (@($pages[$p] | Where-Object { $_.ProfileId -eq [string]$Selected.ProfileId }).Count -gt 0) { $pageNumber = $p + 1; break }
+            }
+        }
+    }
+    $pageNumber = [Math]::Min($pageCount, [Math]::Max(1, $pageNumber))
+    $pagedRows = New-Object System.Collections.Generic.List[object]
+    [void]$pagedRows.Add((& $newRow ('  ReShade profiles (page {0} of {1})' -f $pageNumber, $pageCount) 'Cyan'))
+    if ($pages.Count -gt 0) { foreach ($block in $pages[$pageNumber - 1]) { foreach ($blockRow in $block.Rows) { [void]$pagedRows.Add($blockRow) } } }
+    return [pscustomobject]@{ Tier = 'Paged'; Intro = @(); Rows = @($pagedRows.ToArray()); Bottom = (@($current) + @($about.ToArray()) + $chooseRows); Page = $pageNumber; PageCount = $pageCount }
 }
 
 # Writes line records cut into rows of at most width-1 characters. FIX52 (issue #384): the width is the LIVE window width,
