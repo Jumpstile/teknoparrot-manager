@@ -460,6 +460,9 @@ function Initialize-TpmOwnedLayout {
 # protected PostgreSQL resume uses only the settings file its parent recorded
 # (Get-PostgresRecoveryResumeConfigPath).
 function Get-TpmConfigLocatorPath {
+    # Tests only. Keeps test runs away from the real per-user file.
+    $testLocatorPath = [System.Environment]::GetEnvironmentVariable('TPM_TEST_CONFIG_LOCATOR_PATH')
+    if (-not [string]::IsNullOrWhiteSpace($testLocatorPath) -and $testLocatorPath -match '^(?:[A-Za-z]:\\|\\\\)') { return $testLocatorPath }
     $localAppData = [System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::LocalApplicationData)
     if ([string]::IsNullOrWhiteSpace($localAppData)) { $localAppData = [System.Environment]::GetEnvironmentVariable('LOCALAPPDATA') }
     if ([string]::IsNullOrWhiteSpace($localAppData)) { return $null }
