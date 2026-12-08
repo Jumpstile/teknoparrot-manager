@@ -6527,11 +6527,13 @@ function Test-TpmSupportShortcutOn {
     return ([bool]$script:TpmSupportShortcutReady -and -not [bool]$script:TpmSupportShortcutBusy -and [bool]$script:TpmOwnedLayout)
 }
 
+function Get-TpmSupportShortcutHeight { return [int][Console]::WindowHeight }
+
 # Prints the hint again only when the last one is no longer on screen: the window was cleared (row above the last
 # one) or the hint scrolled away (a window height or more above). If the console cannot say, it prints anyway.
 function Write-TpmSupportShortcutHint {
     $row = $null
-    try { $row = [int](Get-TpmConsoleCursorPosition).Top; $height = [int](Get-ConsoleContentHeight) } catch { $row = $null }
+    try { $row = [int](Get-TpmConsoleCursorPosition).Top; $height = Get-TpmSupportShortcutHeight } catch { $row = $null }
     $lastRow = $script:TpmSupportHintRow
     if ($null -ne $row -and $lastRow -ge 0 -and $row -ge $lastRow -and ($row - $lastRow) -lt $height) { return }
     Write-Host '  Something wrong? Type ? and press Enter to make a support package.' -ForegroundColor DarkGray

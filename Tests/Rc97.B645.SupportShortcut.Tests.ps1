@@ -53,7 +53,7 @@ Describe 'Type ? at a question: the same question comes back' {
         Mock Write-TpmText { $script:screen.Add([string]$Text) }
         Mock Write-Log {}
         Mock Get-TpmConsoleCursorPosition { [pscustomobject]@{ Left = 0; Top = $script:fakeRow } }
-        Mock Get-ConsoleContentHeight { $script:fakeHeight }
+        Mock Get-TpmSupportShortcutHeight { $script:fakeHeight }
         Mock Invoke-TpmSupportPackageNow {}
         Mock Write-TpmSupportPackageIntro {}
         Mock Read-TpmSupportMenuChoice { '1' }
@@ -145,7 +145,7 @@ Describe 'The hint line shows again only when the last one is off screen' {
         Initialize-ShortcutTest
         Mock Write-Host { $script:screen.Add((@($Object) -join ' ')) }
         Mock Get-TpmConsoleCursorPosition { if ($script:rowThrows) { throw 'no console' }; [pscustomobject]@{ Left = 0; Top = $script:fakeRow } }
-        Mock Get-ConsoleContentHeight { $script:fakeHeight }
+        Mock Get-TpmSupportShortcutHeight { $script:fakeHeight }
     }
 
     It 'is printed the first time, not while it is still on screen, and again after the window is cleared or the hint scrolled away' {
@@ -212,7 +212,7 @@ Describe 'The ? shortcut keeps the player''s place' {
         Mock Write-TpmText { $script:screen.Add([string]$Text) }
         Mock Write-Log {}
         Mock Get-TpmConsoleCursorPosition { [pscustomobject]@{ Left = 0; Top = $script:fakeRow } }
-        Mock Get-ConsoleContentHeight { $script:fakeHeight }
+        Mock Get-TpmSupportShortcutHeight { $script:fakeHeight }
         Mock Invoke-TpmProgressGroup { & $Action }
         Mock Write-TpmSupportPackageResult {}
         Mock Invoke-TpmSupportPackageFollowUp {}

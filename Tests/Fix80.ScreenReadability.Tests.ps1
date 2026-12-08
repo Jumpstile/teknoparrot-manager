@@ -524,7 +524,7 @@ Describe 'FIX80 Create Support Package (audit item 14)' {
     It 'no longer redraws the workflow footer after the support package' {
         # Mutation: restore the Render-TpmWorkflowStatus call that leaked the footer into the output.
         @(Get-F80Calls -Name 'Render-TpmWorkflowStatus').Count | Should -Be 0
-        @(Get-F80Calls -Name 'Write-TpmSupportPackageResult').Count | Should -Be 1
+        @(Get-F80Calls -Name 'Write-TpmSupportPackageResult' -AnyScope).Count | Should -Be 1
     }
 }
 
