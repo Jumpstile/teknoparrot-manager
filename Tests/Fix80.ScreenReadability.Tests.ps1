@@ -723,6 +723,7 @@ Describe 'FIX80 LaunchBox step (audit item 16)' {
         Set-Content -LiteralPath (Join-Path $script:lbRoot 'LaunchBox.exe') -Value 'fixture'
         Mock Get-TpmGamesDbPath { Join-Path $script:lbRoot 'LaunchBox.exe' }
         Mock Invoke-TpmLaunchBoxMediaStep {}
+        Mock Invoke-TpmLaunchBoxStartMinimizedStep {}
         Mock Invoke-LaunchBoxDirectWrite {
             if (-not $PlanOnly) { throw 'Add wrote without approval.' }
             $result = New-F80LaunchBoxResult
@@ -738,6 +739,7 @@ Describe 'FIX80 LaunchBox step (audit item 16)' {
         (Get-F80Flat) | Should -Match 'same preview you just saw.*Add 4 new game entries'
         $script:F80Prompts[-1] | Should -Match 'Make these changes after a verified backup'
         $script:F80Defaults[-1] | Should -BeExactly 'N'
+        Should -Invoke Invoke-TpmLaunchBoxStartMinimizedStep -Times 1 -Exactly -ParameterFilter { $LbRoot -eq $script:lbRoot }
     }
 }
 
