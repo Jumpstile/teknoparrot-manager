@@ -66720,7 +66720,7 @@ function Get-MainMenuHelpLines {
         '  Other:'
         ('  {0} Check for updates.' -f $number['CheckForUpdates'])
         ('  {0} Create a support package.' -f $number['Support'])
-        if ($SupportShortcut) { '  ? Type ? and press Enter at any question to make a support package.' }
+        if ($SupportShortcut) { '  ? Type ? and press Enter at most questions to make a support package.' }
         ('  {0} Exit.' -f $number['Exit'])
     )
 }

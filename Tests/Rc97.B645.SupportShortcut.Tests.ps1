@@ -343,13 +343,14 @@ Describe 'Main menu: ? and the help lines' {
         (Resolve-MainMenuCommand -InputText 'Q' -MaxNumber 18) | Should -Be 'Q'
     }
 
-    It 'tells the player about ? in Help only where it works, under Other, next to the support package line' {
+    It 'tells the player about ? in Help only where it works, under Other, next to the support package line, saying most questions' {
         $lines = @(Get-MainMenuHelpLines -SupportShortcut)
         $other = [array]::IndexOf($lines, '  Other:')
-        $questionLine = [array]::IndexOf($lines, '  ? Type ? and press Enter at any question to make a support package.')
+        $questionLine = [array]::IndexOf($lines, '  ? Type ? and press Enter at most questions to make a support package.')
         $questionLine | Should -BeGreaterThan $other
         $lines[$questionLine - 1] | Should -Match 'Create a support package\.'
         (@(Get-MainMenuHelpLines) -join "`n") | Should -Not -Match 'Type \?'
+        ($lines -join "`n") | Should -Not -Match 'any question'
     }
 
     It 'still shows the full Create Support Package screen for option 17, and ? goes straight to the shortcut' {
