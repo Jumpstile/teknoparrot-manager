@@ -183,7 +183,7 @@ Describe 'B644: two versions of one game that share one TeknoParrot profile' {
         @(Get-Fix41Residue $fx).Count | Should -Be 0
         $note = (@($result.FailureNotes) -join "`n")
         $note | Should -Match 'one game profile for both versions'
-        $note | Should -Match 'only one can be set up at a time'
+        $note | Should -Match 'cannot both be set up at the same time'
         $note | Should -Match ([regex]::Escape("'$first' was set up and '$second' was left as it is"))
         $note | Should -Match 'Restore backup and choose 5 \(Rebuild one game from its ZIP\)'
         $note | Should -Match 'current folder is kept and can be put back'
@@ -215,6 +215,44 @@ Describe 'B644: two versions of one game that share one TeknoParrot profile' {
         $lines[0] | Should -Match ([regex]::Escape("'$($script:V500)' is not shown because '$($script:V307)' of the same game is set up"))
         $lines[0] | Should -Match 'Restore backup and choose 5 \(Rebuild one game from its ZIP\)'
         @($lines | Where-Object { $_ -like "*'$($script:V307)' is not shown*" }).Count | Should -Be 0
+        Get-Fix41TreeDigest $folder | Should -BeExactly $before
+    }
+
+    It 'run: a second version whose program is in a different place gets no Rebuild pointer and is told it cannot be switched yet' {
+        # Mutation: always add the Rebuild pointer -> the player is sent to a Rebuild that refuses the ZIP.
+        $fx = New-Fix41Fixture
+        [void](New-Fix41GameZip -Fixture $fx -Name $script:V307)
+        New-Fix41Zip -Path (Join-Path $fx.Zips ($script:V500 + '.zip')) -Entries ([ordered]@{ 'pm/g7/minecraft/game.exe' = 'exe of 5.00'; 'data/level.bin' = 'level' })
+
+        $result = Invoke-Fix41AutoSync -Fixture $fx -DatIndex $script:SharedDat
+
+        $result.Synced | Should -Be 1 -Because (Get-Fix41Diagnostic $result)
+        $note = (@($result.FailureNotes) -join "`n")
+        $note | Should -Match 'cannot both be set up at the same time'
+        $note | Should -Match ([regex]::Escape("'$($script:V307)' was set up and '$($script:V500)' was left as it is"))
+        $note | Should -Match 'cannot switch this game between versions yet'
+        $note | Should -Not -Match 'Rebuild'
+        $note | Should -Not -Match 'Restore backup'
+    }
+
+    It 'game list: a hidden version whose program is in a different place is named but gets no Rebuild pointer' {
+        # Mutation: always add the Rebuild pointer in Get-TpmOtherVersionHiddenNote.
+        $fx = New-Fix41Fixture
+        [void](New-Fix41GameZip -Fixture $fx -Name $script:V307)
+        New-Fix41Zip -Path (Join-Path $fx.Zips ($script:V500 + '.zip')) -Entries ([ordered]@{ 'pm/g7/minecraft/game.exe' = 'exe of 5.00' })
+        $folder = Join-Path $fx.Games $script:V307
+        [void][IO.Directory]::CreateDirectory($folder)
+        [IO.File]::WriteAllText((Join-Path $folder 'game.exe'), 'exe of 3.07')
+        $before = Get-Fix41TreeDigest $folder
+
+        $null = Select-GamesInteractive -zipSource $fx.Zips -installFolder $fx.Games -datIndex $script:SharedDat -userProfilesDir $fx.Profiles
+
+        $lines = @($script:b644Lines | Where-Object { $_ -like '*is not shown because*' })
+        $lines.Count | Should -Be 1
+        $lines[0] | Should -Match ([regex]::Escape("'$($script:V500)' is not shown because '$($script:V307)' of the same game is set up"))
+        $lines[0] | Should -Match 'cannot both be set up at the same time'
+        $lines[0] | Should -Match 'cannot switch this game between versions yet'
+        $lines[0] | Should -Not -Match 'Rebuild'
         Get-Fix41TreeDigest $folder | Should -BeExactly $before
     }
 
