@@ -5226,12 +5226,15 @@ function Write-TpmSupportZipEvidence {
     [void][System.IO.Directory]::CreateDirectory($folder)
     $zipFile = $null
     foreach ($zipFolder in @($ZipFolders)) {
-        if ([string]::IsNullOrWhiteSpace([string]$zipFolder) -or -not (Test-Path -LiteralPath ([string]$zipFolder) -PathType Container) -or -not (Test-TpmNoReparsePath -Path ([string]$zipFolder))) { continue }
-        $zipFile = Get-ChildItem -LiteralPath ([string]$zipFolder) -Filter '*.zip' -File -ErrorAction SilentlyContinue | Where-Object { $_.BaseName -ieq $baseName -and ($_.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -eq 0 } | Select-Object -First 1
-        if ($zipFile) { break }
+        # One direct lookup, not a folder listing: the ZIP folder is often a slow network share. A name with path characters is never looked up.
+        if ([string]::IsNullOrWhiteSpace([string]$zipFolder) -or $baseName.IndexOfAny([System.IO.Path]::GetInvalidFileNameChars()) -ge 0) { continue }
+        $candidate = Join-Path ([string]$zipFolder) ($baseName + '.zip')
+        if (-not (Test-Path -LiteralPath $candidate -PathType Leaf) -or -not (Test-TpmNoReparsePath -Path $candidate)) { continue }
+        $zipFile = Get-Item -LiteralPath $candidate -Force
+        break
     }
     if (-not $zipFile) {
-        $layout = 'The ZIP named "{0}" was not found in the ZIP folders saved in TeknoParrot Manager, so its file list could not be read.' -f $baseName
+        $layout = 'The ZIP named "{0}" was not found in the ZIP folders saved in TeknoParrot Manager (or it could not be opened safely), so its file list could not be read.' -f $baseName
     } else {
         try { $layout = Get-TpmSupportZipLayoutText -ZipPath $zipFile.FullName }
         catch {
