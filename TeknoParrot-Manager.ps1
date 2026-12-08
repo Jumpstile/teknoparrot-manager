@@ -10431,7 +10431,7 @@ function Select-GamesInteractive {
     # not-yet-extracted. The picker only shows the not-yet-extracted ones.
     $alreadyExtracted = @()
     $toExtract        = @()
-    $otherVersionNotes = @(); $allZipNames = @($all | ForEach-Object { $_.BaseName })
+    $otherVersionNotes = @(); $zipPaths = @{}; foreach ($listedZip in $all) { $zipPaths[$listedZip.BaseName] = $listedZip.FullName }
     $classificationStarted = Get-Date
     $classificationCurrent = 0
     $classificationCurrentDone = $false
@@ -10442,7 +10442,7 @@ function Select-GamesInteractive {
             $existingPath = Resolve-ExtractedGameFolder -RawZipName $zip.BaseName -InstallFolder $installFolder -FolderMap $normalizedFolderMap -DatIndex $datIndex -UserProfilesDir $userProfilesDir
             if ($existingPath) {
                 $alreadyExtracted += $zip
-                $versionNote = Get-TpmOtherVersionHiddenNote -ZipName $zip.BaseName -FolderPath $existingPath -AllZipNames $allZipNames -DatIndex $datIndex
+                $versionNote = Get-TpmOtherVersionHiddenNote -ZipName $zip.BaseName -FolderPath $existingPath -ZipPaths $zipPaths -DatIndex $datIndex
                 if ($versionNote) { $otherVersionNotes += $versionNote }
             } else { $toExtract += $zip }
         }
@@ -10636,7 +10636,7 @@ function Select-GamesInteractiveCombined {
     $sourceMap   = @{}
     $alreadyMain = 0; $alreadySupp = 0
     $toExtractMain = @(); $toExtractSupp = @()
-    $otherVersionNotes = @(); $allZipNames = @($allMain + $allSupp | ForEach-Object { $_.BaseName })
+    $otherVersionNotes = @(); $zipPaths = @{}; foreach ($listedZip in @($allMain + $allSupp)) { $zipPaths[$listedZip.BaseName] = $listedZip.FullName }
     $classificationTotal = $allMain.Count + $allSupp.Count
     $classificationCurrent = 0
     $classificationStarted = Get-Date
@@ -10648,7 +10648,7 @@ function Select-GamesInteractiveCombined {
             $existing = Resolve-ExtractedGameFolder -RawZipName $zip.BaseName -InstallFolder $installFolder -FolderMap $normalizedFolderMap -DatIndex $datIndex -UserProfilesDir $userProfilesDir
             if ($existing) {
                 $alreadyMain++
-                $versionNote = Get-TpmOtherVersionHiddenNote -ZipName $zip.BaseName -FolderPath $existing -AllZipNames $allZipNames -DatIndex $datIndex
+                $versionNote = Get-TpmOtherVersionHiddenNote -ZipName $zip.BaseName -FolderPath $existing -ZipPaths $zipPaths -DatIndex $datIndex
                 if ($versionNote) { $otherVersionNotes += $versionNote }
             } else { $toExtractMain += $zip; $sourceMap[$zip.BaseName] = 'Main' }
         }
@@ -10660,7 +10660,7 @@ function Select-GamesInteractiveCombined {
             $existing = Resolve-ExtractedGameFolder -RawZipName $zip.BaseName -InstallFolder $installFolder -FolderMap $normalizedFolderMap -DatIndex $datIndex -UserProfilesDir $userProfilesDir
             if ($existing) {
                 $alreadySupp++
-                $versionNote = Get-TpmOtherVersionHiddenNote -ZipName $zip.BaseName -FolderPath $existing -AllZipNames $allZipNames -DatIndex $datIndex
+                $versionNote = Get-TpmOtherVersionHiddenNote -ZipName $zip.BaseName -FolderPath $existing -ZipPaths $zipPaths -DatIndex $datIndex
                 if ($versionNote) { $otherVersionNotes += $versionNote }
             } else { $toExtractSupp += $zip; $sourceMap[$zip.BaseName] = 'Supp' }
         }
@@ -27432,7 +27432,8 @@ function Invoke-AutoSync {
         if ($rootRefusalReason) {
             if ($otherVersionZip) {
                 # Two versions of one game share one TeknoParrot profile: the first was set up, this one is left alone. Not an unsafe-path refusal.
-                $versionText = ('TeknoParrot has one game profile for both versions of this game, so only one can be set up at a time. ''{0}'' was set up and ''{1}'' was left as it is. To switch, open Restore backup and choose 5 (Rebuild one game from its ZIP). Your current folder is kept and can be put back.' -f $otherVersionZip, $rawName)
+                $versionText = ('TeknoParrot has one game profile for both versions of this game, so they cannot both be set up at the same time. ''{0}'' was set up and ''{1}'' was left as it is. ' -f $otherVersionZip, $rawName) +
+                    (Get-TpmVersionSwitchText -FirstZipPath ([string]$newFolderPlan.OtherZipPath) -SecondZipPath ([string]$zip.FullName) -DatEntry (Get-DatEntryForZipName -RawZipName $rawName -DatIndex $datIndex))
                 Write-Host "  $versionText" -ForegroundColor Yellow
                 Write-Log ("AutoSync: left '{0}' as it is: {1}" -f $rawName, $versionText)
                 [void]$failureNotes.Add($versionText)
@@ -27478,7 +27479,7 @@ function Invoke-AutoSync {
             if (-not $needsSync) { $needsSync = $true; $reason = 'not extracted' }
             foreach ($claimKey in @(Get-TpmAutoSyncClaimKeys -RawZipName $rawName -DatIndex $datIndex)) {
                 [void]$claimedNewFolderKeys.Add([string]$claimKey)
-                if (-not $claimedBy.ContainsKey([string]$claimKey)) { $claimedBy[[string]$claimKey] = $rawName }
+                if (-not $claimedBy.ContainsKey([string]$claimKey)) { $claimedBy[[string]$claimKey] = $zip }
             }
         }
 
@@ -44298,18 +44299,44 @@ function Get-TpmAutoSyncClaimKeys {
     return @(Get-TpmExtractedGameFolderCandidateKeys -RawZipName $RawZipName -DatIndex $DatIndex)
 }
 
+# True when both ZIPs hold the game program (a name from the game list's Executable field) at the same path inside the ZIP.
+# Rebuild only accepts a ZIP that has the program where the set-up version has it. Anything unreadable counts as no.
+function Test-TpmZipsShareProgramPath {
+    param([string]$FirstZipPath, [string]$SecondZipPath, $DatEntry)
+    if ($null -eq $DatEntry) { return $false }
+    $names = @(([string]$DatEntry.Executable) -split '\|' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if ($names.Count -eq 0) { return $false }
+    try {
+        $found = foreach ($zipPath in @($FirstZipPath, $SecondZipPath)) {
+            ,@(@((Get-TpmAutoSyncZipInventory -ZipPath $zipPath -SkipHash).Entries) | Where-Object {
+                -not [bool](Get-TpmTransactionField -Object $_ -Name 'IsDirectory') -and ($names -contains [System.IO.Path]::GetFileName(([string]$_.RelativePath).Replace('/', '\')))
+            } | ForEach-Object { ([string]$_.RelativePath).Replace('/', '\').ToLowerInvariant() })
+        }
+        return (@(@($found)[0] | Where-Object { @($found)[1] -contains $_ }).Count -gt 0)
+    } catch { return $false }
+}
+
+# The last sentence for the "two versions, one profile" messages: the Rebuild pointer only when it can work.
+function Get-TpmVersionSwitchText {
+    param([string]$FirstZipPath, [string]$SecondZipPath, $DatEntry)
+    if (Test-TpmZipsShareProgramPath -FirstZipPath $FirstZipPath -SecondZipPath $SecondZipPath -DatEntry $DatEntry) {
+        return 'To switch, open Restore backup and choose 5 (Rebuild one game from its ZIP). Your current folder is kept and can be put back.'
+    }
+    return 'TeknoParrot Manager cannot switch this game between versions yet.'
+}
+
 # Game-list line for a hidden ZIP whose folder was set up from a different ZIP of the same TeknoParrot profile (both ZIPs
-# have the same game-list profile code). Returns '' when the ZIP is not that case.
+# have the same game-list profile code). Returns '' when the ZIP is not that case. ZipPaths maps ZIP name to ZIP file path.
 function Get-TpmOtherVersionHiddenNote {
-    param([string]$ZipName, [string]$FolderPath, [string[]]$AllZipNames, [hashtable]$DatIndex = $null)
+    param([string]$ZipName, [string]$FolderPath, [hashtable]$ZipPaths, [hashtable]$DatIndex = $null)
     $folderName = [System.IO.Path]::GetFileName($FolderPath.TrimEnd([char[]]"\/"))
     if ($folderName -ieq $ZipName) { return '' }
-    $otherZip = @($AllZipNames | Where-Object { $_ -ieq $folderName })[0]
+    $otherZip = @($ZipPaths.Keys | Where-Object { $_ -ieq $folderName })[0]
     if (-not $otherZip) { return '' }
     $mine = Get-DatEntryForZipName -RawZipName $ZipName -DatIndex $DatIndex
     $theirs = Get-DatEntryForZipName -RawZipName $otherZip -DatIndex $DatIndex
     if (-not $mine -or -not $theirs -or [string]::IsNullOrWhiteSpace([string]$mine.ProfileCode) -or [string]$mine.ProfileCode -ine [string]$theirs.ProfileCode) { return '' }
-    return ("'{0}' is not shown because '{1}' of the same game is set up, and TeknoParrot has one profile for both. To switch, open Restore backup and choose 5 (Rebuild one game from its ZIP)." -f $ZipName, $otherZip)
+    return ("'{0}' is not shown because '{1}' of the same game is set up. TeknoParrot has one profile for both, so they cannot both be set up at the same time. {2}" -f $ZipName, $otherZip, (Get-TpmVersionSwitchText -FirstZipPath ([string]$ZipPaths[$otherZip]) -SecondZipPath ([string]$ZipPaths[$ZipName]) -DatEntry $mine))
 }
 
 # Folder-map keys that identify a ZIP's game folder: the ZIP name, the name
@@ -44473,7 +44500,8 @@ function Resolve-TpmAutoSyncNewGameFolder {
             if ($ClaimedKeys.Contains([string]$key)) {
                 if ($ClaimedBy -and $ownProfileCode -and $key -ieq $ownProfileCode -and $ClaimedBy.ContainsKey([string]$key)) {
                     # Same TeknoParrot profile, other version: one profile can point at one folder, so this ZIP is left alone.
-                    return [pscustomobject]@{ Path = $null; Reason = 'another version of this game was already set up in this run'; OtherZip = [string]$ClaimedBy[[string]$key] }
+                    $firstZip = $ClaimedBy[[string]$key]
+                    return [pscustomobject]@{ Path = $null; Reason = 'another version of this game was already set up in this run'; OtherZip = [string]$firstZip.BaseName; OtherZipPath = [string]$firstZip.FullName }
                 }
                 return (& $refuse 'another ZIP in this run already created a new folder for the same game')
             }
