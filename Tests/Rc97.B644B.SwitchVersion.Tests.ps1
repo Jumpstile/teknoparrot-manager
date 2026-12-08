@@ -161,13 +161,14 @@ AfterAll {
 Describe 'B644B: Rebuild switches a game between two versions that share one TeknoParrot settings file' {
     BeforeEach {
         $script:b644bRows = @()
+        $script:b644bPick = '5.00'
         $script:b644bLines = New-Object System.Collections.Generic.List[string]
         Mock Write-Host { }
         Mock Write-TpmResetRestoreText { [void]$script:b644bLines.Add([string]$Text) }
         Mock Get-TpmFolderProcesses { @() }
         Mock Get-TpmDatFilesForGame { $null }
         Mock Read-TpmResetRestoreAnswer { 'YES' }
-        Mock Read-TpmNumberedListChoice { $script:b644bRows = @($Rows); $pick = -1; for ($i = 0; $i -lt @($Rows).Count; $i++) { if (@($Rows)[$i] -like '*5.00*') { $pick = $i } }; return $pick }
+        Mock Read-TpmNumberedListChoice { $script:b644bRows = @($Rows); $pick = -1; for ($i = 0; $i -lt @($Rows).Count; $i++) { if (@($Rows)[$i] -like ('*' + $script:b644bPick + '*')) { $pick = $i } }; return $pick }
         Mock Expand-ZipFileSafe { & $script:b644bRealExpand @PesterBoundParameters }
     }
     AfterEach {
@@ -406,6 +407,33 @@ Describe 'B644B: Rebuild switches a game between two versions that share one Tek
         $again.Outcome | Should -Be 'SUCCEEDED' -Because ([string]$again.Summary)
         Get-B644bTreeDigest $fx.Folder | Should -BeExactly $afterSwitchFolder
         Get-B644bProfileHash $fx | Should -BeExactly $afterSwitchProfile
+    }
+
+    It 'after the kept folder is deleted, Rebuild from the 3.07 ZIP switches back, and Rebuild from the ZIP the game was set up from changes no settings' {
+        # Mutation: look for the registered program only at the first version's place -> a game that now holds 5.00 cannot be rebuilt or switched back.
+        $fx = New-B644bFixture
+        $newProgram = Join-Path $fx.Folder 'pm\g7\minecraft\gamedump.exec'
+        $oldProgram = Join-Path $fx.Folder 'gamedump.exec'
+        $result = Invoke-B644bSwitch -Fixture $fx
+        $result.Outcome | Should -Be 'SUCCEEDED' -Because ([string]$result.Summary)
+        $afterSwitchProfile = Get-B644bProfileHash $fx
+        # The player deletes the kept 3.07 folder (Rebuild menu, option 3) to free the space.
+        $kept = @(Get-TpmRebuildKeptFolders -InstallFolder $fx.Games)
+        (Remove-TpmRebuildKeptFolder -Kept $kept[0] -InstallFolder $fx.Games).Outcome | Should -Be 'SUCCEEDED'
+        [IO.File]::WriteAllText((Join-Path $fx.Folder 'pm\g7\minecraft\gamelog.txt'), 'written by the game')
+
+        $same = Invoke-B644bSwitch -Fixture $fx
+
+        $same.ReasonCode | Should -Be 'REBUILT' -Because ([string]$same.Summary)
+        Get-B644bProfileHash $fx | Should -BeExactly $afterSwitchProfile
+        $script:b644bPick = '3.07'
+
+        $back = Invoke-B644bSwitch -Fixture $fx
+
+        $back.ReasonCode | Should -Be 'VERSION_SWITCHED' -Because ([string]$back.Summary)
+        [IO.File]::ReadAllText($oldProgram) | Should -BeExactly 'exec 3.07'
+        Test-Path -LiteralPath $newProgram | Should -BeFalse
+        Get-B644bProfileValue $fx '/GameProfile/GamePath' | Should -BeExactly $oldProgram
     }
 
     It 'an undo that cannot save the settings says which part is back and where the safe copy is' {
