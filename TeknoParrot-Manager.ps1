@@ -5132,6 +5132,127 @@ function Get-TpmSupportFolderCompare {
     }
 }
 
+# The TPM log copies in the package folder as lines, older log first, each with the run id it was written under (never the live log).
+function Get-TpmSupportLogLines {
+    param($Records, [string]$DiagnosticsDirectory)
+    $lines = New-Object System.Collections.Generic.List[object]
+    foreach ($source in @('TPM:TeknoParrot-Manager.previous.log', 'TPM:TeknoParrot-Manager.log')) {
+        $record = $Records | Where-Object { $_.Status -eq 'Collected' -and $_.Source -eq $source } | Select-Object -First 1
+        if (-not $record) { continue }
+        foreach ($line in [System.IO.File]::ReadLines((Join-Path $DiagnosticsDirectory $record.Destination))) {
+            if ($line -match '^\[[^\]]*\] \[RunId=(?<run>[^\]]*)\] (?<text>.*)$') { [void]$lines.Add([pscustomobject]@{ RunId = $Matches['run']; Text = $Matches['text'] }) }
+            else { [void]$lines.Add([pscustomobject]@{ RunId = ''; Text = [string]$line }) }
+        }
+    }
+    return $lines.ToArray()
+}
+
+# Game ZIPs AutoSync refused or could not unpack in its last run (#441, #467, #644): the units the registration ledger marks as refused
+# or failed before any write (newest ledger operation that has one), plus the refusals in the log lines of the last AutoSync run.
+# A ZIP that was extracted is never listed. There is no limit on how many ZIPs are listed.
+function Get-TpmSupportRefusedZipNames {
+    param($LedgerProjection = $null, $LogLines = @())
+    $names = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    if ($LedgerProjection) {
+        $isRefused = { param($unit) ([string]$unit.Extraction -eq 'REFUSED') -or ([string]$unit.State -in @('FAILED_BEFORE_WRITE', 'WRITE_ATTEMPTED_UNVERIFIED') -and [string]$unit.Reason -like 'EXTRACTION_*') }
+        $operations = @(@($LedgerProjection.Ledger.Operations) | Where-Object { @(@($_.Units) | Where-Object { & $isRefused $_ }).Count -gt 0 } | Sort-Object { [string]$_.StartedUtc })
+        if ($operations.Count -gt 0) {
+            foreach ($unit in @($operations[-1].Units)) {
+                if ((& $isRefused $unit) -and -not [string]::IsNullOrWhiteSpace([string]$unit.Folder)) { [void]$names.Add(([string]$unit.Folder).Trim()) }
+            }
+        }
+    }
+    $autoSyncLines = @($LogLines | Where-Object { $_.RunId -and ([string]$_.Text).StartsWith('AutoSync') })
+    if ($autoSyncLines.Count -gt 0) {
+        $lastRun = [string]$autoSyncLines[-1].RunId
+        foreach ($line in $autoSyncLines) {
+            if ([string]$line.RunId -ceq $lastRun -and [string]$line.Text -match "^AutoSync: (?:refused (?:unproven extraction root for |a nested target for )?|could not finish )'(?<name>[^']+)'") { [void]$names.Add($Matches['name'].Trim()) }
+        }
+    }
+    return @($names | Sort-Object)
+}
+
+# The file list of one game ZIP as text (#441, #467, #644): size and path of every file, read from the ZIP only, paths redacted,
+# at most MaximumBytes. Throws when the ZIP cannot be read (the caller says so in plain words).
+function Get-TpmSupportZipLayoutText {
+    param([Parameter(Mandatory)][string]$ZipPath, [int]$MaximumBytes = 65536)
+    $inventory = Get-TpmAutoSyncZipInventory -ZipPath $ZipPath -SkipHash
+    $files = @($inventory.Entries | Where-Object { -not $_.IsDirectory })
+    $encoding = [System.Text.UTF8Encoding]::new($false)
+    $text = New-Object System.Collections.Generic.List[string]
+    [void]$text.Add((Redact-TpmSupportText -Text ('ZIP: ' + [System.IO.Path]::GetFileName($ZipPath))).Text)
+    [void]$text.Add(('Files in this ZIP: {0}. Size when unpacked: {1} bytes.' -f $files.Count, $inventory.TotalBytes))
+    [void]$text.Add('This list was read from the ZIP only. Nothing was unpacked.')
+    [void]$text.Add('Each line is the size in bytes, then the path inside the ZIP.')
+    $used = $encoding.GetByteCount(($text -join "`r`n") + "`r`n")
+    $listed = 0
+    foreach ($file in $files) {
+        $line = (Redact-TpmSupportText -Text ('{0,12}  {1}' -f $file.Length, $file.RelativePath)).Text
+        $lineBytes = $encoding.GetByteCount($line) + 2
+        if ($used + $lineBytes + 160 -gt $MaximumBytes) { break }
+        [void]$text.Add($line)
+        $used += $lineBytes
+        $listed++
+    }
+    if ($listed -lt $files.Count) { [void]$text.Add(('({0} more files are not listed because this list is limited to {1} KB.)' -f ($files.Count - $listed), [int]($MaximumBytes / 1024))) }
+    return ($text -join "`r`n") + "`r`n"
+}
+
+# The evidence for one refused ZIP, in its own folder metadata\games\zip-<ZIP name>: the ZIP's file list. A ZIP that cannot be found or read
+# gets one plain line instead. Never throws for a missing source.
+function Write-TpmSupportZipEvidence {
+    param([Parameter(Mandatory)][string]$ZipName, $ZipFolders = @(), [Parameter(Mandatory)][string]$StageDirectory, [Parameter(Mandatory)]$Records)
+    $baseName = $ZipName -replace '(?i)\.zip$', ''
+    $folderName = 'zip-' + (Get-TpmSupportSafeName -Value $baseName -KeepLabel)
+    $unique = $folderName
+    $suffix = 1
+    while (Test-Path -LiteralPath (Join-Path $StageDirectory ('metadata\games\' + $unique))) { $suffix++; $unique = '{0}-{1:D2}' -f $folderName, $suffix }
+    $relative = 'metadata\games\' + $unique
+    $folder = Join-Path $StageDirectory $relative
+    [void][System.IO.Directory]::CreateDirectory($folder)
+    $zipFile = $null
+    foreach ($zipFolder in @($ZipFolders)) {
+        if ([string]::IsNullOrWhiteSpace([string]$zipFolder) -or -not (Test-Path -LiteralPath ([string]$zipFolder) -PathType Container) -or -not (Test-TpmNoReparsePath -Path ([string]$zipFolder))) { continue }
+        $zipFile = Get-ChildItem -LiteralPath ([string]$zipFolder) -Filter '*.zip' -File -ErrorAction SilentlyContinue | Where-Object { $_.BaseName -ieq $baseName -and ($_.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -eq 0 } | Select-Object -First 1
+        if ($zipFile) { break }
+    }
+    if (-not $zipFile) {
+        $layout = 'The ZIP named "{0}" was not found in the ZIP folders saved in TeknoParrot Manager, so its file list could not be read.' -f $baseName
+    } else {
+        try { $layout = Get-TpmSupportZipLayoutText -ZipPath $zipFile.FullName }
+        catch {
+            $reason = ((Redact-TpmSupportText -Text ([string]$_.Exception.Message)).Text -replace '\s+', ' ').Trim()
+            if ($reason.Length -gt 200) { $reason = $reason.Substring(0, 200) }
+            $layout = 'The file list of the ZIP named "{0}" could not be read: {1}' -f $baseName, $reason
+        }
+    }
+    [System.IO.File]::WriteAllText((Join-Path $folder 'zip-layout.txt'), ((Redact-TpmSupportText -Text $layout).Text.TrimEnd() + "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
+    Add-TpmSupportRecord -Records $Records -Source ('AutoSync ZIP: ' + (Redact-TpmSupportText -Text $baseName).Text) -Status Collected -Destination ($relative + '\zip-layout.txt') -Detail 'File list of a ZIP AutoSync refused; nothing was unpacked.'
+}
+
+# Evidence for every ZIP AutoSync refused or could not unpack in its last run (#644). Nothing is written when there is none.
+function Write-TpmSupportAutoSyncZipEvidence {
+    param(
+        [Parameter(Mandatory)][string]$StageDirectory, [Parameter(Mandatory)]$Records, $LedgerProjection = $null, $ZipFolders = $null,
+        [System.Collections.Generic.List[string]]$PartialReasons = $null
+    )
+    $logLines = @(Get-TpmSupportLogLines -Records $Records -DiagnosticsDirectory (Join-Path $StageDirectory 'diagnostics'))
+    $names = @(Get-TpmSupportRefusedZipNames -LedgerProjection $LedgerProjection -LogLines $logLines)
+    if ($names.Count -eq 0) { return }
+    if ($null -eq $ZipFolders) {
+        $config = Get-TpmConfigDocument
+        $ZipFolders = @($config['ZipSourceFolder'], $config['ZipSourceSupplementaryFolder'])
+    }
+    foreach ($name in $names) {
+        try { Write-TpmSupportZipEvidence -ZipName $name -ZipFolders $ZipFolders -StageDirectory $StageDirectory -Records $Records }
+        catch {
+            $shownName = (Redact-TpmSupportText -Text $name).Text
+            Add-TpmSupportRecord -Records $Records -Source ('AutoSync ZIP: ' + $shownName) -Status CollectionFailed -Detail 'The evidence for this refused ZIP could not be written.'
+            if ($null -ne $PartialReasons) { [void]$PartialReasons.Add(('The evidence for the refused ZIP {0} could not be written.' -f $shownName)) }
+        }
+    }
+}
+
 # The folders around the TeknoParrot folder and at the root of its drive and the Games drive (#638): names only, so a wrong library can be seen.
 function Get-TpmSupportLibraryPlaces {
     param([string]$TeknoParrotRoot = '', [string]$GamesRoot = '')
@@ -5388,7 +5509,8 @@ function New-TpmSupportPackage {
         [string]$LaunchBoxRoot = '',
         [string]$ComputerName = $env:COMPUTERNAME,
         [string]$UserName = $env:USERNAME,
-        [string]$OverridesPath = ''
+        [string]$OverridesPath = '',
+        $ZipFolders = $null
     )
     $records = New-Object System.Collections.Generic.List[object]
     $errors = New-Object System.Collections.Generic.List[string]
@@ -5743,6 +5865,11 @@ function New-TpmSupportPackage {
                 Add-TpmSupportRecord -Records $records -Source 'Games outside the Games folder:registration details' -Status CollectionFailed -Detail 'The registration details for games outside the Games folder could not be written.' -EvidenceClass Current
                 [void]$partialReasons.Add('Registration details for games outside the Games folder could not be written.')
             }
+        }
+        try { Write-TpmSupportAutoSyncZipEvidence -StageDirectory $stage -Records $records -LedgerProjection $ledgerProjection -ZipFolders $ZipFolders -PartialReasons $partialReasons }
+        catch {
+            Add-TpmSupportRecord -Records $records -Source 'AutoSync ZIP evidence' -Status CollectionFailed -Detail 'The evidence for refused ZIPs could not be written.'
+            [void]$partialReasons.Add('The evidence for refused ZIPs could not be written.')
         }
         $dispositionCounts = [ordered]@{}
         foreach ($dispositionName in @('SNAPSHOT_INCLUDED','UNSAFE','UNREADABLE_OR_MALFORMED','NOT_PRESENT','INTENTIONALLY_OMITTED')) {
