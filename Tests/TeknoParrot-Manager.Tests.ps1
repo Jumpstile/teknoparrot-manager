@@ -18788,8 +18788,11 @@ Describe "Focused RC8 remediation contracts" {
         $supportStart = $source.IndexOf('if ($mode -eq "Support")', [StringComparison]::Ordinal)
         $nextModeStart = $source.IndexOf('if ($mode -eq "Controls")', $supportStart, [StringComparison]::Ordinal)
         $supportMode = $source.Substring($supportStart, $nextModeStart - $supportStart)
-        $supportMode | Should -Match 'Write-TpmSupportPackageResult'
-        $supportMode | Should -Match 'Invoke-TpmSupportPackageFollowUp'
+        $supportMode | Should -Match 'Invoke-TpmSupportPackageNow'
+        $packageStepStart = $source.IndexOf('function Invoke-TpmSupportPackageNow', [StringComparison]::Ordinal)
+        $packageStep = $source.Substring($packageStepStart, 1500)
+        $packageStep | Should -Match 'Write-TpmSupportPackageResult'
+        $packageStep | Should -Match 'Invoke-TpmSupportPackageFollowUp'
         $supportMode | Should -Not -Match 'Render-TpmWorkflowStatus'
         $supportMode | Should -Not -Match 'Write-Host "  What failed:'
         $supportMode | Should -Not -Match 'Choice, default O'
