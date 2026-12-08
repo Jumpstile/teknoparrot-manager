@@ -545,4 +545,60 @@ Describe 'The guide, the lights and the apply plan name the same button' {
         (Get-TpmGameControlGuide -Doc (Read-Xml $path) -Title 'Letter Game' -Cabinet (New-LedCabinet)).OrderFrom | Should -Be 'the game''s own control list'
         (Get-TpmGameControlGuide -Doc (Read-Xml $path) -Title 'Letter Game' -Cabinet (New-LedCabinet -Arrangement @{ 'LetterButtonA|None' = 'P1Button2' })).OrderFrom | Should -Match '^(your answer and the game''s own control list|the game''s own control list and your answer)$'
     }
+
+    It 'the game guide does not claim an original arcade order' {
+        $path = New-LedGame -Name 'LetterGame' -Controls @(@('Button 1', 'P1Button1', 'empty'))
+        $guide = Get-TpmGameControlGuide -Doc (Read-Xml $path) -Title 'Letter Game' -Cabinet (New-LedCabinet)
+        $note = @($guide.Lines | Where-Object { $_ -like '"Your control"*' })
+        $note.Count | Should -Be 1
+        $note[0] | Should -Not -Match 'original arcade order'
+        $note[0] | Should -Match '^"Your control" is the cabinet button TeknoParrot Manager uses for it\. You can change it in Controls\.'
+    }
+}
+
+Describe 'The LEDBlinky step says only what is true' {
+    BeforeEach {
+        Mock Write-Log { }
+        Mock Test-TpmLedBlinkyRunning { $false }
+        Mock Write-TpmOutcome { }
+        Mock Write-Host { }
+        Mock Get-TpmControllerEvidence { $null }
+        Mock Get-TpmRegisteredProfileFilesWithDiscoveryProgress { Get-ChildItem -LiteralPath $UserProfilesDir -Filter '*.xml' -File }
+        $script:ShownLines = New-Object System.Collections.Generic.List[string]
+        Mock Write-TpmText { $script:ShownLines.Add([string]$Text) }
+        $script:Orange = [pscustomobject]@{ Rgb = 'Yes'; Kinds = @{ Start = 'Orange' }; Games = @{}; Lights = @{} }
+        Mock Read-TpmLedMyColors { $script:Orange }
+        function New-LedAddedStepFixture {
+            $fx = New-LedFixture
+            New-LedProfile -Dir $fx.Profiles -Name 'AkaiKatana'
+            $first = Get-TpmLedExportPlan -UserProfilesDir $fx.Profiles -ControlsPath $fx.Controls -StateFolder $fx.Layout.State
+            (Invoke-TpmLedBlinkyAdd -Install $fx.Install -Plan $first -Layout $fx.Layout).Outcome | Should -Be 'SAVED'
+            return $fx
+        }
+    }
+
+    It 'after a refresh-only add, U asks to undo the last change, not only the last add' {
+        $fx = New-LedAddedStepFixture
+        $plan = Get-TpmLedExportPlan -UserProfilesDir $fx.Profiles -ControlsPath $fx.Controls -MyColors $script:Orange -StateFolder $fx.Layout.State
+        $plan.Groups.Count | Should -Be 0
+        $plan.Updates.Count | Should -Be 1
+        (Invoke-TpmLedBlinkyAdd -Install $fx.Install -Plan $plan -Layout $fx.Layout).Outcome | Should -Be 'SAVED'
+        Mock Read-TpmChoice { 'U' }
+        $script:AskedPrompt = $null
+        Mock Read-TpmYesNo { $script:AskedPrompt = $Prompt; 'N' }
+        Invoke-TpmLedBlinkyStep -Install $fx.Install -UserProfilesDir $fx.Profiles -Layout $fx.Layout
+        $script:AskedPrompt | Should -Be 'Undo the last change this tool made to LEDBlinky? (Y/N)'
+    }
+
+    It 'the color screen opens when there are no new games, and does not stop with an error' {
+        $fx = New-LedAddedStepFixture
+        $script:Answers = New-Object System.Collections.Queue
+        foreach ($a in @('M', 'B')) { $script:Answers.Enqueue($a) }
+        Mock Read-TpmChoice { $script:Answers.Dequeue() }
+        Mock Invoke-TpmLedChangeColor { }
+        Mock Write-TpmLedPreview { }
+        Invoke-TpmLedBlinkyStep -Install $fx.Install -UserProfilesDir $fx.Profiles -Layout $fx.Layout
+        Should -Invoke Invoke-TpmLedChangeColor -Times 1 -Exactly
+        @($script:ShownLines | Where-Object { $_ -like 'The color screen stopped*' }).Count | Should -Be 0
+    }
 }
