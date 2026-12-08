@@ -3315,7 +3315,7 @@ The menu shows `[F] Fix`, `[R] Remove`, `[S] Skip`, `[I] Ignore`, and `[D] Detai
 | **I (Ignore)** | Adds the games to your Ignore list. "Later steps leave them out until you turn them back on. Nothing else was changed." If the list cannot be saved, it says no game was ignored. | The games stay registered. Ignored games are not asked about again. |
 | **D (Details)** | Shows every game with its old saved path and the files that were considered, then returns to the list. | Nothing. |
 
-After the repair step, if your Ignore list is not empty, you see "Games on your Ignore list (N)". Type A to bring all of them back, or numbers like 1,3 or 2-4. Plain Enter changes nothing. You see "N back on. They are checked again from the next step." The same screen opens from the Library health check with G.
+After the repair step, if your Ignore list is not empty, you see "N on your Ignore list are left out of every step. Turn them back on now? (Y/N)". Plain Enter is N. Y empties the list ("The Ignore list is empty again.").
 
 After this, ReShade, GPU fix setup, dgVoodoo2, BepInEx, the force feedback plugin and the controller steps use one list of ready games. A game with no game file, on a drive that is not connected, skipped or ignored is named once ("N games left out of the next steps") and is not warned about in every step.
 
