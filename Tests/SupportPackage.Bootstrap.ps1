@@ -72,3 +72,8 @@ function Get-SupportAllZipText {
     foreach ($name in (Get-SupportZipEntries $Path)) { if ($name -notmatch "/$") { [void]$all.AppendLine($name); [void]$all.AppendLine([string](Get-SupportZipText $Path $name)) } }
     return $all.ToString()
 }
+
+if (-not (Get-Command Get-MpThreatDetection -ErrorAction SilentlyContinue)) { function global:Get-MpThreatDetection { } }
+# The real validation report and Windows Security lookup take about 10 seconds per package; they have their own tests.
+Mock Get-MpThreatDetection { @() }
+Mock Get-TpmValidationReport { [pscustomobject]@{ Result = ([string]"Pass") } }

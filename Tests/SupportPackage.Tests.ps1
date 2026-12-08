@@ -22,6 +22,10 @@ BeforeAll {
     $script:TpmWorkflowRendering = $false
     $script:logPath = Join-Path $TestDrive 'test.log'
     $script:logWarnShown = $false
+    if (-not (Get-Command Get-MpThreatDetection -ErrorAction SilentlyContinue)) { function global:Get-MpThreatDetection { } }
+    # The real validation report and Windows Security lookup take about 10 seconds per package; they have their own tests.
+    Mock Get-MpThreatDetection { @() }
+    Mock Get-TpmValidationReport { [pscustomobject]@{ Result = 'Pass' } }
 
     function New-SupportFixture {
         $root = Join-Path $TestDrive ('support-' + [guid]::NewGuid().ToString('N'))
