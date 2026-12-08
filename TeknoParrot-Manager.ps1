@@ -4153,6 +4153,36 @@ function Read-TpmParrotDataSafe {
     } catch { return $null }
 }
 
+# The sign-in check may read ONE value from ParrotData.xml: /ParrotData/IsLoggedIn. This streams the file and skips every other element
+# without returning it, so no document of the file (and so no account value) is ever built. Returns the trimmed text, or '' when the file
+# is missing, unsafe, has a DTD, or does not hold exactly one such element.
+function Read-TpmParrotDataIsLoggedIn {
+    param([Parameter(Mandatory)][string]$Root)
+    $path = Join-Path $Root 'ParrotData.xml'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return '' }
+    try {
+        $opened = Open-TpmSupportSafeFileStream -SourcePath $path -AllowedRoot $Root -MaximumBytes 1MB
+        try {
+            $settings = [System.Xml.XmlReaderSettings]::new()
+            $settings.XmlResolver = $null
+            $settings.DtdProcessing = [System.Xml.DtdProcessing]::Prohibit
+            $reader = [System.Xml.XmlReader]::Create($opened.Stream, $settings)
+            try {
+                [void]$reader.MoveToContent()
+                if ($reader.NodeType -ne [System.Xml.XmlNodeType]::Element -or $reader.LocalName -cne 'ParrotData' -or $reader.IsEmptyElement) { return '' }
+                [void]$reader.Read()
+                $values = New-Object System.Collections.Generic.List[string]
+                while (-not $reader.EOF -and $reader.NodeType -ne [System.Xml.XmlNodeType]::EndElement) {
+                    if ($reader.NodeType -ne [System.Xml.XmlNodeType]::Element) { [void]$reader.Read(); continue }
+                    if ($reader.LocalName -ceq 'IsLoggedIn') { [void]$values.Add($reader.ReadElementContentAsString()) } else { $reader.Skip() }
+                }
+                if ($values.Count -eq 1) { return $values[0].Trim() }
+                return ''
+            } finally { $reader.Dispose() }
+        } finally { $opened.Stream.Dispose() }
+    } catch { return '' }
+}
+
 function Get-TpmSupportTeknoParrotSettings {
     param([string]$Root)
     if (-not (Test-Path -LiteralPath (Join-Path $Root 'ParrotData.xml') -PathType Leaf)) { return [ordered]@{ Status = 'not found' } }
@@ -63713,9 +63743,7 @@ function Test-TpmTpoSignIn {
         if (-not (Test-TpmGameTpoExclusive -Code $Code -GameProfilesDir $GameProfilesDir)) { return $result }
         $result.TpoOnly = $true
         $result.Lines = @(('{0} only runs through TeknoParrot Online. Sign in to TeknoParrot Online in TeknoParrotUI before you play.' -f (Get-TpmGameTitle -Code $Code -TpRoot $TeknoParrotRoot)))
-        $doc = Read-TpmParrotDataSafe -Root $TeknoParrotRoot
-        $nodes = @(if ($null -ne $doc) { $doc.SelectNodes('/ParrotData/IsLoggedIn') })
-        if ($nodes.Count -eq 1 -and $nodes[0].InnerText.Trim() -ceq 'false') {
+        if ((Read-TpmParrotDataIsLoggedIn -Root $TeknoParrotRoot) -ceq 'false') {
             $result.SignIn = 'No'
             $result.Lines = @($result.Lines) + 'TeknoParrotUI''s settings say you are not signed in.'
         }

@@ -203,14 +203,14 @@ Describe 'Test-TpmTpoSignIn: a TeknoParrot Online game says so, and never claims
     }
 
     It 'never opens ParrotData.xml for a game that is not TeknoParrot Online only, or has no game file' {
-        Mock Read-TpmParrotDataSafe { throw 'ParrotData.xml must not be opened for this game' }
+        Mock Read-TpmParrotDataIsLoggedIn { throw 'ParrotData.xml must not be opened for this game' }
         $tp = New-Rc97TpoFixture
         foreach ($code in @('Sega', 'NoSuchGame')) {
             $r = Test-TpmTpoSignIn -TeknoParrotRoot $tp -Code $code
             $r.TpoOnly | Should -BeFalse
             @($r.Lines).Count | Should -Be 0
         }
-        Should -Invoke Read-TpmParrotDataSafe -Times 0 -Exactly
+        Should -Invoke Read-TpmParrotDataIsLoggedIn -Times 0 -Exactly
     }
 
     It 'keeps the account values in ParrotData.xml out of the result and the log' {
@@ -218,6 +218,16 @@ Describe 'Test-TpmTpoSignIn: a TeknoParrot Online game says so, and never claims
         $r = Test-TpmTpoSignIn -TeknoParrotRoot $tp -Code 'Quake'
         $everything = (($r | ConvertTo-Json -Depth 5 -Compress) + ' ' + ($script:Rc97Log -join ' '))
         $everything | Should -Not -Match 'RC97-ONLINE'
+    }
+
+    It 'reads only the IsLoggedIn value: no document of ParrotData.xml is built, and the streaming reader returns nothing else' {
+        Mock Read-TpmParrotDataSafe { throw 'the whole file must never be loaded for the sign-in check' }
+        $tp = New-Rc97TpoFixture
+        (Test-TpmTpoSignIn -TeknoParrotRoot $tp -Code 'Quake').SignIn | Should -Be 'No'
+        Should -Invoke Read-TpmParrotDataSafe -Times 0 -Exactly
+        Read-TpmParrotDataIsLoggedIn -Root $tp | Should -BeExactly 'false'
+        $tp2 = New-Rc97TpoFixture -IsLoggedInXml '<IsLoggedIn>true</IsLoggedIn><IsLoggedIn>false</IsLoggedIn>'
+        Read-TpmParrotDataIsLoggedIn -Root $tp2 | Should -BeExactly ''
     }
 }
 
