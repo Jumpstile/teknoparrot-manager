@@ -47675,6 +47675,27 @@ function Test-TpmLearnedRowsReadBack {
     return $true
 }
 
+# What each control of a game means (which cabinet control it stands for): by its words first and its id second (see
+# Get-TpmLearnedControlMeaning), and for a lettered control the player's own answer. Source says where a meaning came from:
+# ProfileOrder (the game's own control list) or PlayerAnswer. Seen counts the controls that have each meaning (Service controls may
+# share one). The learned-key apply, the guides and the lights all read it here, so they name the same button.
+function Get-TpmControlMeanings {
+    param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Nodes, [hashtable]$Arrangement = $null)
+    $meaning = @{}; $seen = @{}; $source = @{}
+    foreach ($control in $Nodes) {
+        $controlId = Get-ButtonKey $control
+        if (-not $controlId -or $controlId -cnotlike '*|None') { continue }
+        $found = Get-TpmLearnedControlMeaning -Mapping ([string]$controlId).Split('|')[0] -Label (Get-TpmNodeText -Node $control -Name 'ButtonName')
+        $from = 'ProfileOrder'
+        # A lettered control (Button A) is whichever of the player's buttons the player said it is.
+        if (-not $found -and $Arrangement -and $Arrangement.ContainsKey([string]$controlId)) { $found = [string]$Arrangement[[string]$controlId]; $from = 'PlayerAnswer' }
+        $meaning[$controlId] = $found
+        if ($found) { $source[$controlId] = $from }
+        if ($found -and $found -cnotmatch '^Service\d*$') { $seen[$found] = 1 + [int]$seen[$found] }
+    }
+    return [pscustomobject]@{ Meaning = $meaning; Seen = $seen; Source = $source }
+}
+
 function Get-TpmLearnedGameLines {
     param($Plan, $Template, $Keys, [string]$Policy, $Own, [hashtable]$Arrangement = $null)
     $doc = $Plan.Doc
@@ -47705,19 +47726,10 @@ function Get-TpmLearnedGameLines {
     $slotResults = New-Object 'System.Collections.Generic.List[object]'
     # The cabinet has one Service button, so its key goes to every Service control of the game (Service1, Service2, ...) that is a service button.
     $sourceOf = { param([string]$Id) if ($Id -cmatch '^Service\d*\|None$') { 'Service1|None' } else { $Id } }
-    # What each of the game's controls means, by its words first and its id second (see Get-TpmLearnedControlMeaning).
-    # Two controls with the same meaning cannot be told apart, so neither is written. Service controls may share one meaning.
-    $meaningOf = @{}
-    $meaningCount = @{}
-    foreach ($control in $defined) {
-        $controlId = Get-ButtonKey $control
-        if (-not $controlId -or $controlId -cnotlike '*|None') { continue }
-        $found = Get-TpmLearnedControlMeaning -Mapping ([string]$controlId).Split('|')[0] -Label (Get-TpmNodeText -Node $control -Name 'ButtonName')
-        # A lettered control (Button A) is whichever of the player's buttons the player said it is.
-        if (-not $found -and $Arrangement -and $Arrangement.ContainsKey([string]$controlId)) { $found = [string]$Arrangement[[string]$controlId] }
-        $meaningOf[$controlId] = $found
-        if ($found -and $found -cnotmatch '^Service\d*$') { $meaningCount[$found] = 1 + [int]$meaningCount[$found] }
-    }
+    # What each of the game's controls means (see Get-TpmControlMeanings). Two controls with the same meaning cannot be told apart, so neither is written.
+    $meanings = Get-TpmControlMeanings -Nodes $defined -Arrangement $Arrangement
+    $meaningOf = $meanings.Meaning
+    $meaningCount = $meanings.Seen
     foreach ($control in $defined) {
         $id = Get-ButtonKey $control
         $label = Get-TpmNodeText -Node $control -Name 'ButtonName'
@@ -50879,35 +50891,54 @@ function Get-TpmVerificationLines {
 }
 
 # --- Cabinet inventory and control guides (#267) ----------------------------
-# What to suggest for one control of a game. State: Suggested (the player taught TPM a key for it), NotLearned (TPM knows which
-# control it is, but not its key) or NotSure. TPM only names a key for a standard arcade control: coin, start, test, service,
-# a numbered button, or a direction the game plainly calls a direction. A direction the game calls something else ("Menu Up",
-# "Volume Down") and any control TPM has no rule for are NotSure. TPM never guesses.
-function Get-TpmGameKeyChoice {
-    param([Parameter(Mandatory)]$Control, [Parameter(Mandatory)]$Cabinet)
-    $id = switch ($Control.Kind) {
-        'Button' { [string]$Control.Mapping }
-        'Direction' { [string]$Control.Mapping }
-        'Start' { 'P{0}ButtonStart' -f $Control.Player }
-        'Coin' { 'Coin{0}' -f $Control.Player }
-        'Service' { 'Service' }
-        'Test' { 'Test' }
-        default { '' }
+# What the cabinet button for each control of a game is, by the one meaning rule the learned-key apply uses (Get-TpmControlMeanings):
+# the game's own control list, or the player's own answer for a lettered control. TPM names a button only when one of those says so.
+# Per control: GameLabel, Mapping, Kind, Player, PhysicalId (the cabinet control: P1Button2, P1ButtonStart, Coin1, Test, Service, Card,
+# or ''), Key (what the player taught for it), State (Assigned, AskPlayer, NotOnCabinet, CardNotSet, NoMeaning) and Source
+# (ProfileOrder, PlayerAnswer, or ''). A lettered control with no answer is AskPlayer; a control TPM cannot place is NoMeaning.
+function Get-TpmGameControlAssignment {
+    param([Parameter(Mandatory)]$Doc, [Parameter(Mandatory)]$Cabinet, $ProfileControls = $null)
+    if ($null -eq $ProfileControls) { $ProfileControls = Get-TpmLedProfileControls -Doc $Doc }
+    $meanings = Get-TpmControlMeanings -Nodes @(Get-ButtonNodes $Doc) -Arrangement (Get-TpmCabinetArrangement -State $Cabinet)
+    foreach ($control in @($ProfileControls.Controls)) {
+        $id = [string]$control.Mapping + '|None'
+        $physical = if ($meanings.Meaning.ContainsKey($id)) { [string]$meanings.Meaning[$id] } else { '' }
+        $from = if ($meanings.Source.ContainsKey($id)) { [string]$meanings.Source[$id] } else { '' }
+        # TPM learns keys for 8 buttons a player at most. A numbered button past that stays on the game's own number, as the lights always did.
+        if (-not $physical -and $id -cmatch '^P[1-4]Button(?:9|[1-9]\d+)\|None$') { $physical = [string]$control.Mapping; $from = 'ProfileOrder' }
+        $state = 'Assigned'
+        if (-not $physical) { $state = if ($id -cmatch '^[A-Za-z]+Button[A-Z]\|None$') { 'AskPlayer' } else { 'NoMeaning' } }
+        elseif (($physical -cnotmatch '^Service\d*$' -and $meanings.Seen[$physical] -gt 1) -or
+            ($physical -cmatch 'Button(Up|Down|Left|Right)$' -and -not (Test-TpmDirectionName -Name ([string]$control.Label)) -and -not (Get-TpmLearnedControlMeaning -Mapping ([string]$control.Mapping) -Label ([string]$control.Label) -LabelOnly))) { $physical = ''; $state = 'NoMeaning' }
+        elseif ($physical -ceq 'Card') { if (-not (Get-TpmCabinetKey -State $Cabinet -Control 'Card')) { $state = 'CardNotSet' } }
+        elseif ($physical -cmatch '^(?:P|Coin)(\d)') {
+            $player = [int]$Matches[1]
+            $number = if ($physical -cmatch '^P\d+Button(\d+)$') { [int]$Matches[1] } else { 0 }
+            # Only when the player said how big the cabinet is.
+            if (($Cabinet.Players -gt 0 -and $player -gt $Cabinet.Players) -or ($Cabinet.ButtonsPerPlayer -gt 0 -and $number -gt $Cabinet.ButtonsPerPlayer)) { $state = 'NotOnCabinet' }
+        }
+        if ($physical -cmatch '^Service\d*$') { $physical = 'Service' }
+        [pscustomobject]@{
+            GameLabel = [string]$control.Label; Mapping = [string]$control.Mapping; Kind = [string]$control.Kind; Player = [int]$control.Player
+            PhysicalId = $physical; Key = $(if ($physical) { Get-TpmCabinetKey -State $Cabinet -Control $physical } else { '' })
+            State = $state; Source = $(if ($physical) { $from } else { '' })
+        }
     }
-    if (-not $id) { return [pscustomobject]@{ State = 'NotSure'; Text = 'I''m not sure' } }
-    # The cabinet has fewer players or buttons than the game lists: say so instead of "Not learned yet". Only when the player said how big the cabinet is.
-    if ($Cabinet.Players -gt 0 -and $Control.Kind -in @('Button', 'Direction', 'Start', 'Coin') -and [int]$Control.Player -gt $Cabinet.Players) {
-        return [pscustomobject]@{ State = 'NoControl'; Text = ('Your cabinet has no player {0}' -f $Control.Player) }
+}
+
+# The words for the "Your control" cell of a guide, by the control's state.
+function Get-TpmAssignmentText {
+    param([Parameter(Mandatory)]$Assignment)
+    switch ([string]$Assignment.State) {
+        'AskPlayer' { return 'Pick a button for this: Controls > Learn my arcade buttons' }
+        'NotOnCabinet' { return 'Your cabinet has no button for this' }
+        'CardNotSet' { return 'Card button not set' }
+        'NoMeaning' { return 'I''m not sure what this does' }
     }
-    if ($Cabinet.ButtonsPerPlayer -gt 0 -and $Control.Kind -eq 'Button' -and [int]$Control.Number -gt $Cabinet.ButtonsPerPlayer) {
-        return [pscustomobject]@{ State = 'NoControl'; Text = ('Your cabinet has no button {0}' -f $Control.Number) }
-    }
-    if ($Control.Kind -eq 'Direction' -and -not (Test-TpmDirectionName -Name ([string]$Control.Label))) {
-        return [pscustomobject]@{ State = 'NotSure'; Text = ('I''m not sure (the game calls this "{0}")' -f $Control.Label) }
-    }
-    $key = Get-TpmCabinetKey -State $Cabinet -Control $id
-    if ($key) { return [pscustomobject]@{ State = 'Suggested'; Text = ('Key: ' + $key) } }
-    return [pscustomobject]@{ State = 'NotLearned'; Text = 'Not learned yet' }
+    $id = [string]$Assignment.PhysicalId
+    $who = if ($id -cmatch '^P([2-4])') { 'Player ' + $Matches[1] + ' ' } else { '' }
+    $name = if ($id -cmatch 'Button(\d+)$') { 'Button ' + $Matches[1] } elseif ($id -cmatch 'Button(Up|Down|Left|Right)$') { 'Joystick ' + $Matches[1].ToLowerInvariant() } elseif ($id -cmatch 'ButtonStart$') { 'Start' } elseif ($id -cmatch '^Coin([1-4])$') { 'Coin' + $(if ($Matches[1] -ne '1') { ' ' + $Matches[1] }) } elseif ($id -ceq 'Card') { 'Card button' } else { $id }
+    return ('{0}{1} ({2})' -f $who, $name, $(if ($Assignment.Key) { 'key: ' + $Assignment.Key } else { 'key not learned yet' }))
 }
 
 # The colors the player's own LEDBlinky file gives to the controls of one game (LED control name -> color), read from the
@@ -50987,6 +51018,8 @@ function Get-TpmGameControlGuide {
         if ($mapping -and -not $bound.ContainsKey($mapping.InnerText.Trim())) { $bound[$mapping.InnerText.Trim()] = (Test-ButtonIsBound $button) }
     }
     $profileControls = Get-TpmLedProfileControls -Doc $Doc
+    $assignments = @(Get-TpmGameControlAssignment -Doc $Doc -Cabinet $Cabinet -ProfileControls $profileControls)
+    $orderFrom = New-Object System.Collections.Generic.List[string]
     # Which kind of device a control needs comes from Get-TpmControlDeviceClass (the one device-kind table).
     $showLight = ($null -ne $LedColors -and $LedColors.Count -gt 0)
     $rows = New-Object System.Collections.Generic.List[object]
@@ -50998,9 +51031,11 @@ function Get-TpmGameControlGuide {
             $answer = Get-TpmCabinetDeviceAnswer -State $Cabinet -Class $deviceClass
             $yours = $(if ($answer -eq $true) { 'Your ' + (@(Get-TpmDeviceKinds | Where-Object { $_.Class -eq $deviceClass })[0].Label -replace '^an? ', '') } elseif ($answer -eq $false) { 'You said you do not have one' } else { 'Not answered yet' })
         } else {
-            $choice = Get-TpmGameKeyChoice -Control $control -Cabinet $Cabinet
-            $yours = $choice.Text
-            if ($choice.State -eq 'Suggested') { $suggested++ } elseif ($choice.State -eq 'NotSure') { [void]$notSure.Add([string]$control.Label) }
+            $assigned = @($assignments | Where-Object { $_.Mapping -ceq [string]$control.Mapping })[0]
+            $yours = Get-TpmAssignmentText -Assignment $assigned
+            if ($assigned.State -eq 'Assigned' -and $assigned.Key) { $suggested++ } elseif ($assigned.State -eq 'NoMeaning') { [void]$notSure.Add([string]$control.Label) }
+            $from = $(if ($assigned.Source -ceq 'PlayerAnswer') { 'your answer' } elseif ($assigned.Source -ceq 'ProfileOrder') { 'the game''s own control list' } else { '' })
+            if ($from -and -not $orderFrom.Contains($from)) { [void]$orderFrom.Add($from) }
         }
         $inGame = $(if ($bound.ContainsKey([string]$control.Mapping) -and $bound[[string]$control.Mapping]) { 'Set up' } else { 'Not set up yet' })
         $cells = @([string]$control.Label, $yours, $inGame, [string]$control.Mapping)
@@ -51025,13 +51060,13 @@ function Get-TpmGameControlGuide {
     elseif ($suggested -gt 0) { [void]$lines.Add(('TeknoParrot Manager can suggest a key for {0} of the {1} controls below.' -f $suggested, $rows.Count)) }
     if ($notSure.Count -gt 0) { [void]$lines.Add('TeknoParrot Manager is not sure what to suggest for: ' + (@($notSure | Select-Object -First 6) -join ', ') + $(if ($notSure.Count -gt 6) { (' and {0} more' -f ($notSure.Count - 6)) } else { '' }) + '.') }
     if ($null -ne $Verification) { foreach ($line in @(Get-TpmVerificationLines -Verification $Verification)) { [void]$lines.Add($line) } }
-    [void]$lines.Add('"Key" is what you taught TeknoParrot Manager. "Set up" means the game has a setting for it. TeknoParrot Manager has not pressed any of them for you.')
+    [void]$lines.Add('"Your control" is the cabinet button TeknoParrot Manager uses for it, in the game''s original arcade order. You can change it in Controls. "Set up" means the game has a setting for it. TeknoParrot Manager has not pressed any of them for you.')
     if ($showLight) { [void]$lines.Add('"Light" is the color your own LEDBlinky file gives that control. TeknoParrot Manager does not change any lights.') }
     $columns = @('What it does', 'Your control', 'In the game', 'TeknoParrot name')
     if ($showLight) { $columns += 'Light' }
     $devices = @()
     try { $devices = @(Get-TpmGuideDevices -Doc $Doc -Cabinet $Cabinet -LedColors $LedColors -Baseline $Baseline) } catch { Write-Log ('Controls: the pictures for {0} could not be made: {1}' -f $Title, $_.Exception.Message) }
-    return [pscustomobject]@{ Title = ('Controls for ' + $Title); Lines = @($lines.ToArray()); FitLines = $fit; Columns = $columns; Rows = @($rows.ToArray()); Devices = $devices }
+    return [pscustomobject]@{ Title = ('Controls for ' + $Title); Lines = @($lines.ToArray()); FitLines = $fit; Columns = $columns; Rows = @($rows.ToArray()); Devices = $devices; OrderFrom = ($orderFrom -join ' and ') }
 }
 
 # The cabinet as a page: one row per control TPM knows a key for.
@@ -51096,6 +51131,7 @@ function ConvertTo-TpmGuideColor {
 function Get-TpmGuideDevices {
     param([Parameter(Mandatory)]$Doc, [Parameter(Mandatory)]$Cabinet, [hashtable]$LedColors = $null, $Baseline = $null)
     $profileControls = Get-TpmLedProfileControls -Doc $Doc
+    $assignments = @(Get-TpmGameControlAssignment -Doc $Doc -Cabinet $Cabinet -ProfileControls $profileControls)
     $family = [string]$profileControls.Family
     $controls = New-Object System.Collections.Generic.List[object]
     $analogOf = @{}
@@ -51134,8 +51170,8 @@ function Get-TpmGuideDevices {
                 'Service' { $role = 'Service'; $where = 'Service button' }
                 'Test' { $role = 'Test'; $where = 'Test button' }
             }
-            $choice = Get-TpmGameKeyChoice -Control $control -Cabinet $Cabinet
-            if ($choice.State -eq 'Suggested') { $key = [string]$choice.Text }
+            $assigned = @($assignments | Where-Object { $_.Mapping -ceq $mapping })[0]
+            if ($assigned -and $assigned.State -eq 'Assigned' -and $assigned.Key) { $key = 'Key: ' + $assigned.Key }
         }
         $css = ''
         $colorText = ''
@@ -51470,7 +51506,9 @@ function Invoke-TpmGuideOffer {
         Write-Log ('Controls: saved the guide {0}.' -f $path)
         Write-TpmText -Text 'Saved. Your page is in this folder:' -Color Green
         Write-TpmText -Text (Split-Path -Parent $path) -Indent 4
-        Show-TpmDetailBlocks -Blocks @([pscustomobject]@{ Heading = 'Details'; Lines = @('File: ' + (Split-Path -Leaf $path), 'The page needs no internet and runs no program. Every picture is part of the page itself.', 'To print it, open the page in your browser and press Ctrl+P.') })
+        $details = @('File: ' + (Split-Path -Leaf $path), 'The page needs no internet and runs no program. Every picture is part of the page itself.', 'To print it, open the page in your browser and press Ctrl+P.')
+        if ($Guide.PSObject.Properties['OrderFrom'] -and $Guide.OrderFrom) { $details += ('Button order comes from: ' + $Guide.OrderFrom) }
+        Show-TpmDetailBlocks -Blocks @([pscustomobject]@{ Heading = 'Details'; Lines = $details })
         if ((Read-TpmYesNo -Prompt '  Open it now? (Y/N)' -Default 'Y') -eq 'Y') {
             try { Start-Process -FilePath $path -ErrorAction Stop | Out-Null } catch { Write-TpmText -Text 'Windows could not open it. Open that file yourself to print it.' -Color Yellow }
         }
@@ -59526,11 +59564,22 @@ function Get-TpmLedControlPairing {
     return [pscustomobject]@{ Usable = $usable; Pairs = $pairs.ToArray(); Held = $held.ToArray(); LedsWithoutControl = $ledsWithoutControl; Families = $families.ToArray(); KeyMapFound = $keyMapFound; DevicesChecked = ($families.Count -gt 0 -or ($null -ne $Evidence -and [string]$Evidence.EvidenceStatus -eq 'Observed')) }
 }
 
+# The LEDBlinky control name for a cabinet button of the assignment (P1Button2 -> P1_BUTTON2, P1ButtonUp -> P1_JOYSTICK_UP,
+# P1ButtonStart -> START1, Coin1 -> COIN1), or '' when it has none (Test, Service and Card are matched by kind or asked about).
+function ConvertTo-TpmLedControlName {
+    param([string]$PhysicalId)
+    if ($PhysicalId -cmatch '^P([1-4])Button([1-9]\d*)$') { return ('P{0}_BUTTON{1}' -f $Matches[1], [int]$Matches[2]) }
+    if ($PhysicalId -cmatch '^P([1-4])Button(Up|Down|Left|Right)$') { return ('P{0}_JOYSTICK_{1}' -f $Matches[1], $Matches[2].ToUpperInvariant()) }
+    if ($PhysicalId -cmatch '^P([1-4])ButtonStart$') { return ('START' + $Matches[1]) }
+    if ($PhysicalId -cmatch '^Coin([1-4])$') { return ('COIN' + $Matches[1]) }
+    return ''
+}
+
 # Matches one profile's controls against the usable cabinet. Only controls that are on the cabinet are written. A control
 # the cabinet does not have is NotOnCabinet. A control that cannot be matched with confidence (several possible cabinet
 # controls, a cabinet control held back by the pairing, or no known kind) is NeedsChoice and is not written.
 function Get-TpmLedGameMatch {
-    param([Parameter(Mandatory)]$ProfileControls, [Parameter(Mandatory)]$Cabinet, [hashtable]$Lights = @{})
+    param([Parameter(Mandatory)]$ProfileControls, [Parameter(Mandatory)]$Cabinet, [hashtable]$Lights = @{}, [object[]]$Assignment = @())
     $written = New-Object System.Collections.Generic.List[object]
     $notOn = New-Object System.Collections.Generic.List[string]
     $choice = New-Object System.Collections.Generic.List[object]
@@ -59554,10 +59603,23 @@ function Get-TpmLedGameMatch {
         $use = if ($null -ne $cab) { $cab } else { $Cabinet.Controls[$name] }
         if (@($written | Where-Object { $_.Cab.Name -eq $name }).Count -eq 0) { [void]$written.Add([pscustomobject]@{ Cab = $use; Voice = $voice; Label = [string]$label }) }
     }
+    $assigned = @{}
+    foreach ($a in $Assignment) { $assigned[[string]$a.Mapping] = $a }
     foreach ($control in @($ProfileControls.Controls)) {
-        if ($control.Exact) {
-            if ($Cabinet.Controls.ContainsKey($control.Exact)) { & $add $control.Exact $control.Voice $null $control.Label }
-            elseif ($heldNames -contains $control.Exact) { [void]$choice.Add([pscustomobject]@{ Label = $control.Label; Candidates = @($control.Exact) }) }
+        $exact = [string]$control.Exact
+        $voice = $control.Voice
+        # Buttons, directions, Start, Coin and a control the game names its own way (a lettered Pokken button, the card button) are lit on the
+        # cabinet button the assignment puts them on. A control with no assigned button is asked about, never guessed.
+        $mine = $assigned[[string]$control.Mapping]
+        if ($null -ne $mine -and $control.Kind -in @('Button', 'Direction', 'Start', 'Coin', 'Other')) {
+            if ($mine.State -eq 'NotOnCabinet') { & $addNotOn $control.Label; continue }
+            $exact = if ($mine.State -eq 'Assigned') { ConvertTo-TpmLedControlName -PhysicalId $mine.PhysicalId } else { '' }
+            if (-not $exact) { [void]$choice.Add([pscustomobject]@{ Label = $control.Label; Candidates = @() }); continue }
+            if ($control.Kind -eq 'Other' -and -not $voice -and ([string]$control.Label).Length -le 30) { $voice = [string]$control.Label }
+        }
+        if ($exact) {
+            if ($Cabinet.Controls.ContainsKey($exact)) { & $add $exact $voice $null $control.Label }
+            elseif ($heldNames -contains $exact) { [void]$choice.Add([pscustomobject]@{ Label = $control.Label; Candidates = @($exact) }) }
             else { & $addNotOn $control.Label }
             continue
         }
@@ -59997,7 +60059,7 @@ function Get-TpmLedReverseEdits {
 # Evidence: the controller evidence object (Get-TpmControllerEvidence), or $null when no device check is wanted.
 # StateFolder: where TPM keeps its undo records. Without it no earlier entry is refreshed.
 function Get-TpmLedExportPlan {
-    param([Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string]$ControlsPath, $Evidence = $null, [string[]]$ImageFolders = @(), [switch]$KeepOwnColors, $MyColors = $null, [string]$StateFolder = '')
+    param([Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string]$ControlsPath, $Evidence = $null, [string[]]$ImageFolders = @(), [switch]$KeepOwnColors, $MyColors = $null, [string]$StateFolder = '', $CabinetState = $null)
     $text = Read-TpmLedControlsText -Path $ControlsPath
     $newline = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
     $plan = [pscustomobject]@{
@@ -60031,6 +60093,8 @@ function Get-TpmLedExportPlan {
         } catch { Write-Log "LEDBlinky plan: the earlier undo records could not be read, so earlier entries are left alone -- $_"; $own = @{}; $addedBefore = @{} }
     }
     $lights = if ($null -ne $MyColors -and $MyColors.PSObject.Properties['Lights']) { $MyColors.Lights } else { @{} }
+    # The player's own cabinet answers: which of their buttons each game control is (see Get-TpmGameControlAssignment).
+    $cabinetState = if ($null -ne $CabinetState) { $CabinetState } else { Read-TpmCabinetState }
     $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'LEDBlinky preview' -EnumerationErrorAction SilentlyContinue | Sort-Object Name)
     $blocks = New-Object System.Collections.Generic.List[string]
     foreach ($file in $files) {
@@ -60044,7 +60108,8 @@ function Get-TpmLedExportPlan {
                 [void]$plan.SkippedExisting.Add($file.BaseName); continue
             }
             if ($isOurs) { $plan.OwnCount++ }
-            $match = Get-TpmLedGameMatch -ProfileControls (Get-TpmLedProfileControls -Doc $doc) -Cabinet $plan.Pairing.Usable -Lights $lights
+            $profileControls = Get-TpmLedProfileControls -Doc $doc
+            $match = Get-TpmLedGameMatch -ProfileControls $profileControls -Cabinet $plan.Pairing.Usable -Lights $lights -Assignment @(Get-TpmGameControlAssignment -Doc $doc -Cabinet $cabinetState -ProfileControls $profileControls)
             foreach ($u in @($match.Unknown)) { if (-not $plan.UnknownKinds.Contains([string]$u)) { [void]$plan.UnknownKinds.Add([string]$u) } }
             if ($match.Written.Count -eq 0) { [void]$(if ($isOurs) { $plan.SkippedExisting.Add($file.BaseName) } else { $plan.SkippedNoControls.Add($file.BaseName) }); continue }
             $title = Get-TpmProfileFriendlyTitle -Doc $doc -BaseName $file.BaseName
@@ -60522,6 +60587,7 @@ function Invoke-TpmLedBlinkyStep {
         Write-TpmLedPreview -Plan $plan -Layout $Layout -AfterAdd
         if ($plan.HasEmulator -and ($plan.Groups.Count + $plan.Updates.Count) -gt 0) {
             Write-TpmText -Text 'Close LEDBlinky and its editor first. TeknoParrot Manager will not close them for you.' -Color Yellow -BlankBefore
+            Write-TpmText -Text 'Lights follow the buttons each game uses on your cabinet.' -Color DarkCyan
             if ((Read-TpmYesNo -Prompt 'Add exactly these entries after saving a copy? (Y/N)' -Default 'N') -eq 'Y') {
                 Write-TpmLedResult -Result (Invoke-TpmLedBlinkyAdd -Install $Install -Plan $plan -Layout $Layout)
             } else { Write-TpmText -Text 'Nothing was changed.' -Color DarkGray }

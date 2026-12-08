@@ -89,6 +89,45 @@ BeforeAll {
     function Get-LedHash { param([string]$Path) (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash }
     function Get-LedBlock { param($Plan) return [string]$Plan.BlockText }
     function Get-LedDetailText { param($Plan) return ((Get-TpmLedPlanDetailBlocks -Plan $Plan | ForEach-Object { $_.Heading; $_.Lines }) -join "`n") }
+    function Write-TpmCompactExtractionProgress { param([Parameter(ValueFromRemainingArguments)]$Ignored) }
+
+    $script:KeyboardGuid = '6f1d2b61-d5a0-11cf-bfc7-444553540000'
+    $script:HideXml = '<HideWithDirectInput>false</HideWithDirectInput><HideWithXInput>false</HideWithXInput><HideWithRawInput>false</HideWithRawInput><HideWithRawInputTrackball>false</HideWithRawInputTrackball><HideWithKeyboardForAxis>false</HideWithKeyboardForAxis><HideWithoutProMode>false</HideWithoutProMode>'
+    $script:DiFlags = '<IsAxis>false</IsAxis><IsAxisMinus>false</IsAxisMinus><IsFullAxis>false</IsFullAxis><PovDirection>0</PovDirection><IsReverseAxis>false</IsReverseAxis>'
+
+    # Controls: @(Label, Mapping, State). State: 'empty', 'key:<Button>:<Name>' (a DirectInput keyboard key), 'pad' (a real joystick button) or 'raw:<KeyName>' (a RawInput keyboard key).
+    function script:New-FuGame {
+        param([string]$Dir, [string]$GameDir, [string]$Name, [object[]]$Controls, [string]$Api = 'DirectInput')
+        $wrap = '<?xml version="1.0" encoding="utf-8"?><GameProfile><EmulationProfile>Emu</EmulationProfile><GameProfileRevision>5</GameProfileRevision><ExecutableName>game</ExecutableName><ConfigValues><FieldInformation><CategoryName>General</CategoryName><FieldName>Input API</FieldName><FieldValue>{0}</FieldValue><FieldOptions><string>{3}</string><string>XInput</string></FieldOptions></FieldInformation></ConfigValues><JoystickButtons>{1}</JoystickButtons></GameProfile>'
+        $template = ($Controls | ForEach-Object { '<JoystickButtons><ButtonName>{0}</ButtonName><InputMapping>{1}</InputMapping><AnalogType>None</AnalogType>{2}</JoystickButtons>' -f $_[0], $_[1], $script:HideXml }) -join ''
+        $saved = ($Controls | ForEach-Object {
+            if ($_[2] -like 'key:*') {
+                $parts = $_[2].Split(':')
+                '<JoystickButtons><ButtonName>{0}</ButtonName><DirectInputButton><Button>{3}</Button>{5}<JoystickGuid>{6}</JoystickGuid></DirectInputButton><InputMapping>{1}</InputMapping><AnalogType>None</AnalogType><BindNameDi>Keyboard Button {4}</BindNameDi><BindName>Keyboard Button {4}</BindName>{2}</JoystickButtons>' -f $_[0], $_[1], $script:HideXml, $parts[1], $parts[2], $script:DiFlags, $script:KeyboardGuid
+            }
+            elseif ($_[2] -eq 'pad') {
+                '<JoystickButtons><ButtonName>{0}</ButtonName><DirectInputButton><Button>54</Button>{3}<JoystickGuid>00000000-0000-4000-8000-000000000001</JoystickGuid></DirectInputButton><InputMapping>{1}</InputMapping><AnalogType>None</AnalogType><BindNameDi>Joystick Buttons6</BindNameDi><BindName>Joystick Buttons6</BindName>{2}</JoystickButtons>' -f $_[0], $_[1], $script:HideXml, $script:DiFlags
+            }
+            elseif ($_[2] -like 'raw:*') {
+                $keyName = $_[2].Substring(4)
+                '<JoystickButtons><ButtonName>{0}</ButtonName><RawInputButton><DevicePath>kbd</DevicePath><DeviceType>Keyboard</DeviceType><MouseButton>None</MouseButton><KeyboardKey>{2}</KeyboardKey></RawInputButton><InputMapping>{1}</InputMapping><AnalogType>None</AnalogType><BindNameXi></BindNameXi><BindNameRi> {2}</BindNameRi><BindName></BindName>{3}</JoystickButtons>' -f $_[0], $_[1], $keyName, $script:HideXml
+            }
+            else { '<JoystickButtons><ButtonName>{0}</ButtonName><InputMapping>{1}</InputMapping><AnalogType>None</AnalogType>{2}</JoystickButtons>' -f $_[0], $_[1], $script:HideXml }
+        }) -join ''
+        [System.IO.File]::WriteAllText((Join-Path $GameDir ($Name + '.xml')), ($wrap -f $Api, $template, '', $Api), (New-Object System.Text.UTF8Encoding $false))
+        $path = Join-Path $Dir ($Name + '.xml')
+        [System.IO.File]::WriteAllText($path, ($wrap -f $Api, $saved, '', $Api), (New-Object System.Text.UTF8Encoding $false))
+        return $path
+    }
+
+    function script:Invoke-FuApply {
+        param([string]$Path, [hashtable]$Keys, [string]$Policy = 'Fill', [switch]$Save, [hashtable]$Arrangement = $null)
+        $apply = @{ UserProfilesDir = $script:Dir; ProfilePath = $Path; GameProfilesDir = $script:Game; StateRoot = $script:Root; Layout = @(); LearnedPolicy = $Policy; LearnedKeys = $Keys }
+        if ($Arrangement) { $apply.LearnedArrangement = $Arrangement }
+        $preview = Invoke-TpmBaselineApply @apply
+        if ($Save) { return (Invoke-TpmBaselineApply @apply -ExpectedSignature $preview.Signature -DryRun $false) }
+        return $preview
+    }
 }
 
 Describe 'My controls offers the lighting step only when LEDBlinky is there' {
@@ -367,5 +406,143 @@ Describe 'Entries TeknoParrot Manager added earlier follow the player''s buttons
         $plan = Get-TpmLedExportPlan -UserProfilesDir $fx.Profiles -ControlsPath $fx.Controls -MyColors $script:Orange -StateFolder $fx.Layout.State
         (Invoke-TpmLedBlinkyAdd -Install $fx.Install -Plan $plan -Layout $fx.Layout).Outcome | Should -Be 'SAVED'
         Should -Invoke Write-Log -Times 1 -Exactly -ParameterFilter { $msg -match '^LEDBlinky add/update: added=0 updated=2 kept=1; backup=.+LEDBlinkyControls\.xml; receipt=.+\.json$' }
+    }
+}
+
+Describe 'The guide, the lights and the apply plan name the same button' {
+    BeforeEach {
+        Mock Write-Log { }
+        Mock Test-TpmLedBlinkyRunning { $false }
+        Mock Write-TpmOutcome { }
+        Mock Write-TpmText { }
+        Mock Get-Process {} -ParameterFilter { $Name -eq 'TeknoParrotUi' }
+        Mock Get-TpmRegisteredProfileFilesWithDiscoveryProgress { Get-ChildItem -LiteralPath $UserProfilesDir -Filter '*.xml' -File }
+        $script:Root = Join-Path $TestDrive ('r-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
+        $script:Dir = Join-Path $script:Root 'UserProfiles'
+        $script:Game = Join-Path $script:Root 'GameProfiles'
+        [void][System.IO.Directory]::CreateDirectory($script:Dir)
+        [void][System.IO.Directory]::CreateDirectory($script:Game)
+        # The player's cabinet: the keys learned for the given buttons, the card key (or none) and the answers for lettered controls.
+        function New-LedCabinet {
+            param([hashtable]$Keys = @{}, [hashtable]$Arrangement = @{}, [int]$Buttons = 0)
+            $cabinet = Read-TpmCabinetState -StateRoot (Join-Path $TestDrive ('cab-' + [guid]::NewGuid().ToString('N')))
+            $records = @{}
+            foreach ($name in $Keys.Keys) { $records[$name] = @{ Key = $Keys[$name]; Source = 'PressedByPlayer' } }
+            if ($records.Count -gt 0) { Set-TpmCabinetKeys -State $cabinet -Keys $records -ButtonsPerPlayer $Buttons }
+            foreach ($mapping in $Arrangement.Keys) { Set-TpmCabinetArrangement -State $cabinet -Mapping $mapping -Control $Arrangement[$mapping] }
+            return $cabinet
+        }
+        # One game as the guide, the lights and the apply plan each read it: a profile in the player's UserProfiles and the game's own file.
+        function New-LedGame {
+            param([string]$Name, [object[]]$Controls, $Fx = $null)
+            $path = New-FuGame -Dir $script:Dir -GameDir $script:Game -Name $Name -Controls $Controls
+            if ($Fx) { Copy-Item -LiteralPath $path -Destination (Join-Path $Fx.Profiles ($Name + '.xml')) }
+            return $path
+        }
+        function Get-LedCells { param($Guide, [string]$Mapping) @($Guide.Rows | Where-Object { $_.Cells[3] -ceq $Mapping })[0].Cells }
+    }
+
+    It 'a lettered control the player placed on Button 2 shows Button 2 in the guide, lights P1_BUTTON2 and is planned for Button 2' {
+        $fx = New-LedFixture
+        $path = New-LedGame -Name 'LetterGame' -Fx $fx -Controls @(, @('Button A', 'LetterButtonA', 'empty')) 
+        $cabinet = New-LedCabinet -Keys @{ P1Button2 = 'Left Shift'; P1Button1 = 'Left Ctrl' } -Arrangement @{ 'LetterButtonA|None' = 'P1Button2' }
+        $guide = Get-TpmGameControlGuide -Doc (Read-Xml $path) -Title 'Letter Game' -Cabinet $cabinet
+        (Get-LedCells $guide 'LetterButtonA')[1] | Should -Be 'Button 2 (key: Left Shift)'
+        $plan = Get-TpmLedExportPlan -UserProfilesDir $fx.Profiles -ControlsPath $fx.Controls -CabinetState $cabinet -StateFolder $fx.Layout.State
+        $plan.BlockText | Should -Match 'name="P1_BUTTON2" voice="Button A"'
+        $plan.BlockText | Should -Not -Match 'name="P1_BUTTON1"'
+        $preview = Invoke-FuApply -Path $path -Keys @{ 'P1Button2|None' = 'LShiftKey' } -Arrangement @{ 'LetterButtonA|None' = 'P1Button2' }
+        @($preview.Slots | Where-Object { $_.Mapping -ceq 'LetterButtonA|None' })[0].Meaning | Should -BeExactly 'P1Button2'
+        (@(Get-TpmGameControlAssignment -Doc (Read-Xml $path) -Cabinet $cabinet)[0]).Source | Should -Be 'PlayerAnswer'
+    }
+
+    It 'a Pokken-style game: its own names do not block the lights, its lettered button is lit where the player put it, and the card button has its own words' {
+        $fx = New-LedFixture
+        $controls = @(@('Player 1 Up', 'PokkenButtonUp', 'empty'), @('Start', 'PokkenButtonStart', 'empty'), @('Button A', 'PokkenButtonA', 'empty'), @('Insert AIME Card', 'ExtensionOne13', 'empty'))
+        $path = New-LedGame -Name 'FightGame' -Fx $fx -Controls $controls
+        $cabinet = New-LedCabinet -Keys @{ P1ButtonUp = 'Up arrow'; P1ButtonStart = '1'; P1Button3 = 'A'; Card = '7' } -Arrangement @{ 'PokkenButtonA|None' = 'P1Button3' }
+        $guide = Get-TpmGameControlGuide -Doc (Read-Xml $path) -Title 'Fight Game' -Cabinet $cabinet
+        (Get-LedCells $guide 'PokkenButtonUp')[1] | Should -Be 'Joystick up (key: Up arrow)'
+        (Get-LedCells $guide 'PokkenButtonStart')[1] | Should -Be 'Start (key: 1)'
+        (Get-LedCells $guide 'PokkenButtonA')[1] | Should -Be 'Button 3 (key: A)'
+        (Get-LedCells $guide 'ExtensionOne13')[1] | Should -Be 'Card button (key: 7)'
+        $plan = Get-TpmLedExportPlan -UserProfilesDir $fx.Profiles -ControlsPath $fx.Controls -CabinetState $cabinet -StateFolder $fx.Layout.State
+        foreach ($name in @('P1_JOYSTICK_UP', 'START1', 'P1_BUTTON3')) { $plan.BlockText | Should -Match ('name="{0}"' -f $name) }
+        # TPM has no LED to give the card button, so it is asked about and never written.
+        @($plan.Groups[0].NeedsChoice | ForEach-Object { $_.Label }) | Should -Be @('Insert AIME Card')
+    }
+
+    It 'a card button the player skipped says so, and is not written to LEDBlinky' {
+        $fx = New-LedFixture
+        $path = New-LedGame -Name 'FightGame' -Fx $fx -Controls @(@('Button 1', 'P1Button1', 'empty'), @('Insert AIME Card', 'ExtensionOne13', 'empty'))
+        $cabinet = New-LedCabinet -Keys @{ P1Button1 = 'Left Ctrl' }
+        $guide = Get-TpmGameControlGuide -Doc (Read-Xml $path) -Title 'Fight Game' -Cabinet $cabinet
+        (Get-LedCells $guide 'ExtensionOne13')[1] | Should -Be 'Card button not set'
+        $plan = Get-TpmLedExportPlan -UserProfilesDir $fx.Profiles -ControlsPath $fx.Controls -CabinetState $cabinet -StateFolder $fx.Layout.State
+        $plan.BlockText | Should -Match 'name="P1_BUTTON1"'
+        $plan.BlockText | Should -Not -Match 'Card'
+        @($plan.Groups[0].NeedsChoice | ForEach-Object { $_.Label }) | Should -Be @('Insert AIME Card')
+        (Get-TpmLedNeedsChoiceCount -Plan $plan) | Should -BeGreaterThan 0
+    }
+
+    It 'a lettered control with no answer is never written to LEDBlinky and the guide tells the player where to pick a button' {
+        $fx = New-LedFixture
+        $path = New-LedGame -Name 'LetterGame' -Fx $fx -Controls @(@('Button 1', 'P1Button1', 'empty'), @('Button B', 'LetterButtonB', 'empty'))
+        $cabinet = New-LedCabinet -Keys @{ P1Button1 = 'Left Ctrl' }
+        $guide = Get-TpmGameControlGuide -Doc (Read-Xml $path) -Title 'Letter Game' -Cabinet $cabinet
+        (Get-LedCells $guide 'LetterButtonB')[1] | Should -Be 'Pick a button for this: Controls > Learn my arcade buttons'
+        $plan = Get-TpmLedExportPlan -UserProfilesDir $fx.Profiles -ControlsPath $fx.Controls -CabinetState $cabinet -StateFolder $fx.Layout.State
+        ([regex]::Matches($plan.BlockText, '<control name=')).Count | Should -Be 1
+        @($plan.Groups[0].NeedsChoice | ForEach-Object { $_.Label }) | Should -Be @('Button B')
+        @(Get-TpmGameControlAssignment -Doc (Read-Xml $path) -Cabinet $cabinet | Where-Object { $_.Mapping -ceq 'LetterButtonB' })[0].State | Should -Be 'AskPlayer'
+    }
+
+    It 'a button the player''s cabinet does not have is said so in the guide and listed as not on the cabinet, not lit' {
+        $fx = New-LedFixture
+        $path = New-LedGame -Name 'BigGame' -Fx $fx -Controls @(@('Button 1', 'P1Button1', 'empty'), @('Button 3', 'P1Button3', 'empty'))
+        $cabinet = New-LedCabinet -Keys @{ P1Button1 = 'Left Ctrl'; P1Button2 = 'Left Alt' } -Buttons 2
+        $guide = Get-TpmGameControlGuide -Doc (Read-Xml $path) -Title 'Big Game' -Cabinet $cabinet
+        (Get-LedCells $guide 'P1Button3')[1] | Should -Be 'Your cabinet has no button for this'
+        $plan = Get-TpmLedExportPlan -UserProfilesDir $fx.Profiles -ControlsPath $fx.Controls -CabinetState $cabinet -StateFolder $fx.Layout.State
+        $plan.BlockText | Should -Not -Match 'name="P1_BUTTON3"'
+        @($plan.Groups[0].NotOnCabinet) | Should -Be @('Button 3')
+    }
+
+    It 'a direction the game calls something else is not lit, and a numbered button past 8 keeps the game''s own number' {
+        $fx = New-LedFixture -Buttons 16
+        $path = New-LedGame -Name 'OddGame' -Fx $fx -Controls @(@('Menu Down', 'P1ButtonDown', 'empty'), @('Button 12', 'P1Button12', 'empty'))
+        $cabinet = New-LedCabinet
+        $plan = Get-TpmLedExportPlan -UserProfilesDir $fx.Profiles -ControlsPath $fx.Controls -CabinetState $cabinet -StateFolder $fx.Layout.State
+        $plan.BlockText | Should -Match 'name="P1_BUTTON12"'
+        $plan.BlockText | Should -Not -Match 'JOYSTICK_DOWN'
+        @($plan.Groups[0].NeedsChoice | ForEach-Object { $_.Label }) | Should -Be @('Menu Down')
+        $guide = Get-TpmGameControlGuide -Doc (Read-Xml $path) -Title 'Odd Game' -Cabinet $cabinet
+        (Get-LedCells $guide 'P1ButtonDown')[1] | Should -Be 'I''m not sure what this does'
+    }
+
+    It 'a player who moves a lettered button gets the lights of a game added earlier refreshed, and undo puts the old light back' {
+        $fx = New-LedFixture
+        $path = New-LedGame -Name 'LetterGame' -Fx $fx -Controls @(, @('Button A', 'LetterButtonA', 'empty'))
+        $before = New-LedCabinet -Keys @{ P1Button2 = 'Left Shift'; P1Button3 = 'A' } -Arrangement @{ 'LetterButtonA|None' = 'P1Button2' }
+        $first = Get-TpmLedExportPlan -UserProfilesDir $fx.Profiles -ControlsPath $fx.Controls -CabinetState $before -StateFolder $fx.Layout.State
+        (Invoke-TpmLedBlinkyAdd -Install $fx.Install -Plan $first -Layout $fx.Layout).Outcome | Should -Be 'SAVED'
+        $afterAdd = Get-LedHash $fx.Controls
+        $moved = New-LedCabinet -Keys @{ P1Button2 = 'Left Shift'; P1Button3 = 'A' } -Arrangement @{ 'LetterButtonA|None' = 'P1Button3' }
+        $plan = Get-TpmLedExportPlan -UserProfilesDir $fx.Profiles -ControlsPath $fx.Controls -CabinetState $moved -StateFolder $fx.Layout.State
+        @($plan.Updates | ForEach-Object { $_.Key }) | Should -Be @('LetterGame')
+        $plan.Groups.Count | Should -Be 0
+        (Invoke-TpmLedBlinkyAdd -Install $fx.Install -Plan $plan -Layout $fx.Layout).Outcome | Should -Be 'SAVED'
+        $text = [System.IO.File]::ReadAllText($fx.Controls)
+        $group = [regex]::Match($text, '<controlGroup\s+groupName="LetterGame".*?</controlGroup>', 'Singleline').Value
+        $group | Should -Match 'name="P1_BUTTON3"'
+        $group | Should -Not -Match 'name="P1_BUTTON2"'
+        (Invoke-TpmLedBlinkyUndo -Install $fx.Install -Layout $fx.Layout).Outcome | Should -Be 'SAVED'
+        Get-LedHash $fx.Controls | Should -Be $afterAdd
+    }
+
+    It 'the guide says where the button order comes from' {
+        $path = New-LedGame -Name 'LetterGame' -Controls @(@('Button 1', 'P1Button1', 'empty'), @('Button A', 'LetterButtonA', 'empty'))
+        (Get-TpmGameControlGuide -Doc (Read-Xml $path) -Title 'Letter Game' -Cabinet (New-LedCabinet)).OrderFrom | Should -Be 'the game''s own control list'
+        (Get-TpmGameControlGuide -Doc (Read-Xml $path) -Title 'Letter Game' -Cabinet (New-LedCabinet -Arrangement @{ 'LetterButtonA|None' = 'P1Button2' })).OrderFrom | Should -Match '^(your answer and the game''s own control list|the game''s own control list and your answer)$'
     }
 }
