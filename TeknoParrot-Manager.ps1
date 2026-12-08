@@ -37569,10 +37569,21 @@ function Get-ManagerUpdateRelease {
                 Write-Log "CheckForUpdates: refusing non-release GitHub asset URL: $($asset.browser_download_url)"
                 return $null
             }
+            # The release's own page (for the V choice): same checks as the download address, and the last part of the path must be this exact tag.
+            $htmlUrl = ''
+            $pageUri = $null
+            $tagPrefix = '/Jumpstile/teknoparrot-manager/releases/tag/'
+            if ([System.Uri]::TryCreate([string]$release.html_url, [System.UriKind]::Absolute, [ref]$pageUri) -and
+                $pageUri.Scheme -eq 'https' -and $pageUri.Host -eq 'github.com' -and [string]::IsNullOrEmpty($pageUri.UserInfo) -and
+                $pageUri.AbsolutePath.StartsWith($tagPrefix, [System.StringComparison]::Ordinal) -and
+                [System.Uri]::UnescapeDataString($pageUri.AbsolutePath.Substring($tagPrefix.Length)) -ceq [string]$release.tag_name) {
+                $htmlUrl = $pageUri.GetLeftPart([System.UriPartial]::Path)
+            }
             return [pscustomobject]@{
                 TagName     = $release.tag_name
                 Name        = $release.name
                 Body        = $release.body
+                HtmlUrl     = $htmlUrl
                 AssetName   = $asset.name
                 DownloadUrl = $asset.browser_download_url
                 SizeBytes   = [int64]$asset.size
@@ -38604,7 +38615,8 @@ function Install-TpmManagerRelease {
 
 # Acts on the result of an update attempt for the startup check and menu 16. Returns $null when TPM carries on, or the exit code to
 # exit with. Decided by ProductState, not Outcome: INTENDED (the new files are installed, even if cleanup left something behind)
-# restarts; only UNKNOWN (files not proven) stops, so old code never keeps running over files that may be mixed. Nothing is asked.
+# restarts; only UNKNOWN (files not proven) stops, so old code never keeps running over files that may be mixed. Nothing is asked here:
+# the question (Y/N/V) was already answered in Invoke-StartupUpdateCheck or Invoke-CheckForUpdates, and only a typed Y reaches an install.
 function Complete-TpmManagerUpdate {
     param(
         [Parameter(Mandatory)]$Result,
@@ -38673,10 +38685,95 @@ function Write-TpmUpToDateNotice {
     if ($Comparison -gt 0) { Write-TpmText -Text ('The latest public release is {0}, which is older.' -f $LatestDisplay) -Color DarkGray }
 }
 
-# Compares $ScriptVersion against the latest GitHub release and, if a newer
-# one exists, installs it: the player chose Check for Updates, so nothing more
-# is asked. Returns TPM.TransactionResult.v1 for every outcome;
-# Complete-TpmManagerUpdate decides what happens next.
+# Opens a web address in the default browser. Returns $false when Windows cannot (the caller shows the address instead).
+function Open-TpmWebPage {
+    param([Parameter(Mandatory)][string]$Url)
+    try { Start-Process -FilePath $Url -ErrorAction Stop | Out-Null; return $true }
+    catch { Write-Log "Could not open $Url -- $($_.Exception.Message)"; return $false }
+}
+
+# "Not now" for one release, kept per Windows user under %LOCALAPPDATA%\TeknoParrotManager\Updates. Never in config.json: the update check
+# runs before the saved-settings question, and a settings write there could replace settings the player has not accepted yet.
+function Get-TpmManagerUpdateSkipPath {
+    $localAppData = [System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::LocalApplicationData)
+    if ([string]::IsNullOrWhiteSpace($localAppData)) { return $null }
+    return (Join-Path $localAppData 'TeknoParrotManager\Updates\skipped-release.json')
+}
+
+# The skipped release tag, or '' when there is none or the file is missing, too big or broken. Never throws.
+function Read-TpmSkippedManagerRelease {
+    try {
+        $path = Get-TpmManagerUpdateSkipPath
+        if (-not $path -or -not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path -Force).Length -gt 4096) { return '' }
+        return [string]((Get-Content -LiteralPath $path -Raw -ErrorAction Stop | ConvertFrom-Json).SkippedReleaseTag)
+    } catch { return '' }
+}
+
+function Save-TpmSkippedManagerRelease {
+    param([Parameter(Mandatory)][string]$TagName)
+    try {
+        $path = Get-TpmManagerUpdateSkipPath
+        if (-not $path) { return $false }
+        [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $path))
+        $json = [pscustomobject]@{ SkippedReleaseTag = $TagName; SkippedAt = (Get-TpmLedgerTimestamp) } | ConvertTo-Json
+        [void](Write-TpmAtomicTextFile -Path $path -Text $json -Operation 'update skip choice')
+        return $true
+    } catch { Write-Log "ManagerUpdate: could not save the skipped release -- $($_.Exception.Message)"; return $false }
+}
+
+# The one Y/N/V question for a newer release, shared by the startup check and menu 16. Returns 'Y' or 'N'; Enter means N, so nothing
+# installs without a typed Y. V opens that release's own page (or shows its notes here), D shows details; both ask again.
+function Read-TpmManagerUpdateChoice {
+    param([Parameter(Mandatory)]$Release, [Parameter(Mandatory)][string]$LatestDisplay, [Parameter(Mandatory)][ValidateSet('Startup', 'Menu')][string]$Caller)
+    $tag = [string]$Release.TagName
+    Write-Log "ManagerUpdate: asked about $tag ($Caller)."
+    $notNow = if ($Caller -eq 'Startup') { "I won't ask again until there is a newer version." } else { 'Nothing changes.' }
+    while ($true) {
+        Write-TpmText -Text 'A new version of TeknoParrot Manager is ready.' -BlankBefore
+        Write-TpmText -Text ('You have: {0}' -f (Get-ManagerDisplayVersion))
+        Write-TpmText -Text ('New version: {0}' -f $LatestDisplay)
+        Write-TpmText -Text "Y = Update now. Only TeknoParrot Manager's own files change, and a backup is kept." -BlankBefore -HangingIndent 4
+        Write-TpmText -Text ('N = Not now. {0}' -f $notNow) -HangingIndent 4
+        Write-TpmText -Text "V = See what's new. It opens in your web browser." -HangingIndent 4
+        Write-TpmText -Text 'D = Details' -HangingIndent 4
+        $answer = Read-TpmChoice -Prompt '  Your choice (Y/N/V/D)' -Choices @('Y', 'N', 'V', 'D') -Default 'N'
+        if ($answer -eq 'Y' -or $answer -eq 'N') { Write-Log "ManagerUpdate: player chose $answer for $tag."; return $answer }
+        if ($answer -eq 'D') {
+            $skipPath = if ($Caller -eq 'Startup') { Get-TpmManagerUpdateSkipPath } else { $null }
+            Write-TpmText -Text ('Latest version: {0}' -f $tag) -BlankBefore
+            Write-TpmText -Text ('Release page: {0}' -f $(if ($Release.HtmlUrl) { $Release.HtmlUrl } else { 'not available' }))
+            Write-TpmText -Text ('Download: {0} ({1:N1} MB)' -f $Release.AssetName, ([double]$Release.SizeBytes / 1MB))
+            if ($skipPath) { Write-TpmText -Text ('Not now is saved in: {0}' -f $skipPath) }
+            Write-TpmText -Text ('Backups go in: {0}' -f (Join-Path $PSScriptRoot 'UpdateBackups'))
+        } elseif ($Release.HtmlUrl) {
+            if (Open-TpmWebPage -Url $Release.HtmlUrl) {
+                Write-Log "ManagerUpdate: opened release notes $($Release.HtmlUrl)"
+                Write-TpmText -Text 'The notes are open in your web browser.' -BlankBefore
+            } else {
+                Write-TpmText -Text 'Windows could not open your web browser. You can type this address into it:' -Color Yellow -BlankBefore
+                Write-TpmText -Text ([string]$Release.HtmlUrl)
+            }
+        } else {
+            Write-Log 'ManagerUpdate: release notes shown in the window.'
+            $notes = ([string]$Release.Body).Trim()
+            Write-TpmText -Text ''
+            if ($notes) { foreach ($line in ($notes -split '\r?\n')) { Write-TpmText -Text $line } } else { Write-TpmText -Text 'This version has no notes.' }
+        }
+    }
+}
+
+# A newer release was found and nothing was installed (the player said not now, already did, or nobody can answer).
+function New-TpmManagerUpdateNoOp {
+    param([object]$PreState, [string]$ReasonCode, [string]$Summary, [string]$Stage, [string]$Tag)
+    return New-TpmManagerUpdateTransactionResult `
+        -Outcome 'NO_OP' -ProductState 'UNCHANGED' -Summary $Summary -PreState $PreState -FinalAttempted:$true -FinalPassed:$true `
+        -FinalChecks @('The manager script was not changed: no update was started.') -ReasonCode $ReasonCode `
+        -TechnicalDetails ([pscustomobject]@{ Stage = $Stage; LatestVersion = $Tag })
+}
+
+# Compares $ScriptVersion against the latest GitHub release and, if a newer one exists, asks Y/N/V (Read-TpmManagerUpdateChoice).
+# Only a typed Y installs. Menu 16 ignores the "not now" file: the player asked for this check. Returns TPM.TransactionResult.v1
+# for every outcome; Complete-TpmManagerUpdate decides what happens next.
 function Invoke-CheckForUpdates {
     param([Parameter(Mandatory)][string]$ScriptPath)
     $preState = Get-ManagerUpdatePreState -Path $ScriptPath
@@ -38722,7 +38819,15 @@ function Invoke-CheckForUpdates {
             -ReasonCode 'UPDATE_ALREADY_CURRENT' `
             -TechnicalDetails ([pscustomobject]@{ Stage='ReleaseComparison'; CurrentVersion=$localVersion; LatestVersion=$release.TagName })
     }
-    return Install-TpmManagerRelease -ScriptPath $ScriptPath -Release $release -TargetDisplay $latestDisplay
+    if (-not (Test-TpmInteractiveInput)) {
+        Write-TpmText -Text ('A new version ({0}) is ready. Start TeknoParrot Manager in a window to update.' -f $latestDisplay)
+        return New-TpmManagerUpdateNoOp -PreState $preState -ReasonCode 'UPDATE_NEEDS_ANSWER' -Summary 'Nobody can answer the update question, so nothing was installed.' -Stage 'ReleaseQuestion' -Tag ([string]$release.TagName)
+    }
+    if ((Read-TpmManagerUpdateChoice -Release $release -LatestDisplay $latestDisplay -Caller Menu) -eq 'Y') {
+        return Install-TpmManagerRelease -ScriptPath $ScriptPath -Release $release -TargetDisplay $latestDisplay
+    }
+    Write-TpmText -Text 'Not updated.' -BlankBefore
+    return New-TpmManagerUpdateNoOp -PreState $preState -ReasonCode 'UPDATE_REMIND_LATER' -Summary 'The player chose not now. Nothing was installed.' -Stage 'ReleaseQuestion' -Tag ([string]$release.TagName)
 }
 
 # =============================================================================
@@ -39182,12 +39287,13 @@ function Invoke-TpmGameRulesStartup {
 # check. Uses a single short-timeout attempt (Get-ManagerUpdateRelease
 # -MaxAttempts 1 -TimeoutSec 5) so an unreachable GitHub cannot noticeably
 # delay launching the script -- unlike the menu option, nobody explicitly
-# asked for this check, so it must not be allowed to hang. Never prompts and
-# prints nothing when already current or offline. When a newer release exists
-# it installs it by itself (Install-TpmManagerRelease, the same backup-first
-# install as the menu option); never calls exit itself -- the caller
-# (top-level script code) passes the result to Complete-TpmManagerUpdate,
-# which restarts TPM into the new version.
+# asked for this check, so it must not be allowed to hang. Prints nothing when
+# already current, offline, or when the player already said "not now" for this
+# release. When a newer release exists it asks Y/N/V (Read-TpmManagerUpdateChoice);
+# only a typed Y installs (Install-TpmManagerRelease, the same backup-first
+# install as the menu option). N is remembered for that release (skipped-release.json);
+# never calls exit itself -- the caller (top-level script code) passes the
+# result to Complete-TpmManagerUpdate, which restarts TPM into the new version.
 function Invoke-StartupUpdateCheck {
     param([Parameter(Mandatory)][string]$ScriptPath)
     $preState = Get-ManagerUpdatePreState -Path $ScriptPath
@@ -39228,8 +39334,23 @@ function Invoke-StartupUpdateCheck {
             -TechnicalDetails ([pscustomobject]@{ Stage='StartupReleaseComparison'; CurrentVersion=$localVersion; LatestVersion=$release.TagName })
     }
     $latestDisplay = ConvertTo-ManagerDisplayVersionFromTag -VersionText $release.TagName
-    Write-Log "StartupUpdateCheck: update available (v$ScriptVersion -> $($release.TagName))."
-    return Install-TpmManagerRelease -ScriptPath $ScriptPath -Release $release -TargetDisplay $latestDisplay
+    $tag = [string]$release.TagName
+    if ($tag -ieq (Read-TpmSkippedManagerRelease)) {
+        Write-Log "StartupUpdateCheck: $tag is newer, but the player chose not now for this version."
+        return New-TpmManagerUpdateNoOp -PreState $preState -ReasonCode 'UPDATE_SKIPPED_BY_PLAYER' -Summary 'The player chose not now for this version.' -Stage 'StartupSkipped' -Tag $tag
+    }
+    if (-not (Test-TpmInteractiveInput)) {
+        Write-Log "StartupUpdateCheck: $tag is newer, but nobody can answer the question, so nothing was installed."
+        return New-TpmManagerUpdateNoOp -PreState $preState -ReasonCode 'UPDATE_NEEDS_ANSWER' -Summary 'Nobody can answer the update question, so nothing was installed.' -Stage 'StartupQuestion' -Tag $tag
+    }
+    Write-Log "StartupUpdateCheck: update available (v$ScriptVersion -> $tag)."
+    if ((Read-TpmManagerUpdateChoice -Release $release -LatestDisplay $latestDisplay -Caller Startup) -eq 'Y') {
+        return Install-TpmManagerRelease -ScriptPath $ScriptPath -Release $release -TargetDisplay $latestDisplay
+    }
+    $saved = Save-TpmSkippedManagerRelease -TagName $tag
+    Write-TpmText -Text 'Not updated. You can update any time from the menu: Check for Updates.' -BlankBefore
+    if (-not $saved) { Write-TpmText -Text 'TeknoParrot Manager could not save this choice, so it may ask again next time.' -Color Yellow }
+    return New-TpmManagerUpdateNoOp -PreState $preState -ReasonCode 'UPDATE_REMIND_LATER' -Summary 'The player chose not now. Nothing was installed.' -Stage 'StartupQuestion' -Tag $tag
 }
 
 # =============================================================================
@@ -63567,7 +63688,7 @@ if (Test-Path -LiteralPath $configPath) {
 }
 
 # Startup update check (CheckForUpdatesOnStartup, default true). Never runs in -Unattended mode or in the elevated PostgreSQL resume.
-# It installs a newer release by itself (nothing is asked) and restarts TPM into it. Skipped on the one run an update just started,
+# When a newer release exists it asks Y/N/V first; only a typed Y installs, and TPM then restarts into it. Skipped on the one run an update just started,
 # and when TPM runs from a temporary folder (opened from inside a ZIP): an update there would only change a throwaway copy and
 # repeat on every start.
 $runningFromTemp = $PSScriptRoot.StartsWith([System.IO.Path]::GetTempPath(), [System.StringComparison]::OrdinalIgnoreCase)
