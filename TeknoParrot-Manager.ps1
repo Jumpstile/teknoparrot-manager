@@ -34884,6 +34884,7 @@ function Get-TpmFfbSetupEndingView {
             [void]$done.Add('FFB Blaster: no game needed a change.')
         }
     }
+    $nativeCleaned = if ($null -ne $Plugin) { [int](Get-TpmTransactionField -Object $Plugin -Name 'NativeCleaned' -Default 0) } else { 0 }
     if (-not $PluginChosen) {
         [void]$done.Add('The free FFB plugin was skipped.')
     } elseif ($null -ne $Plugin -and [bool](Get-TpmTransactionField -Object $Plugin -Name 'Declined' -Default $false)) {
@@ -34900,10 +34901,12 @@ function Get-TpmFfbSetupEndingView {
         [void]$blocks.Add(@{ Heading = 'Free FFB plugin'; Lines = $pluginLines })
     } elseif ($null -ne $Plugin -and [int](Get-TpmTransactionField -Object $Plugin -Name 'SkippedCollision' -Default 0) -gt 0) {
         [void]$done.Add('The free FFB plugin was skipped for games that already have one of its files. Those files were left alone.')
-    } elseif ($null -ne $Plugin -and [int](Get-TpmTransactionField -Object $Plugin -Name 'NativeCleaned' -Default 0) -gt 0) {
-        [void]$done.Add(('The old free FFB plugin files were removed from {0}. FFB Blaster stays on.' -f (Format-TpmGameCount -Count ([int]$Plugin.NativeCleaned))))
-    } else {
+    } elseif ($nativeCleaned -eq 0) {
         [void]$done.Add('The free FFB plugin: no game needed a change.')
+    }
+    # Old plugin files can be removed from one game while the plugin goes into another: say both.
+    if ($PluginChosen -and $nativeCleaned -gt 0 -and -not [bool](Get-TpmTransactionField -Object $Plugin -Name 'Declined' -Default $false)) {
+        [void]$done.Add(('The old free FFB plugin files were removed from {0}. FFB Blaster stays on.' -f (Format-TpmGameCount -Count $nativeCleaned)))
     }
     $next = if ($anySet) { 'Start a game and check that your wheel or stick pushes back. Run Force feedback again after you add more games.' } else { 'Run Force feedback again after you add more games or change your setup.' }
     return @{ Title = 'Force feedback setup is finished.'; Status = 'Ok'; Done = $done.ToArray(); Next = $next; DetailBlocks = $blocks.ToArray() }
