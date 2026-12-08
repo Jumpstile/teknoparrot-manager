@@ -513,6 +513,26 @@ Describe 'Quake Arcade key file' {
         Get-Rc97Hex $f.Config | Should -Be $original
     }
 
+    It 'when the undo record cannot be saved after a second change, undo says there is nothing to undo and does not offer the older safety copy' {
+        $f = New-Rc97QuakeFixture
+        Save-Rc97Cabinet -Fixture $f -Choices @{ Exit = 'quit' }
+        (Invoke-Rc97Quake -Fixture $f).Status | Should -Be 'Changed'
+        $older = @(Get-Rc97Folders $f 'backup-*')
+        $older.Count | Should -Be 1
+        Test-Path -LiteralPath (Join-Path $f.State 'Quake\receipt.json') | Should -BeTrue
+        $second = $script:Rc97Layout.Clone(); $second['P1Button1'] = 'M'
+        Save-Rc97Cabinet -Fixture $f -Layout $second -Choices @{ Exit = 'quit' }
+        Mock Write-TpmAtomicTextFile { throw 'the disk said no' } -ParameterFilter { $Path -like '*receipt.json' }
+        $r = Invoke-Rc97Quake -Fixture $f -Layout $second -Policy Replace
+        $r.Status | Should -Be 'Changed'
+        ($r.Lines -join ' ') | Should -Match 'could not save the record'
+        Test-Path -LiteralPath (Join-Path $f.State 'Quake\receipt.json') | Should -BeFalse
+        Mock Read-TpmResetRestoreAnswer { throw 'the player must not be asked about an older safety copy' }
+        $undo = Undo-TpmQuakeConfigChange -StateRoot $f.State
+        $undo.Outcome | Should -Be 'NO_OP'
+        $undo.Summary | Should -Be 'TeknoParrot Manager has not changed Quake''s keys, so there is nothing to undo.'
+    }
+
     It 'refuses while Quake or TeknoParrotUI is open, before any copy, safety copy or test is made' -TestCases @(
         @{ Name = 'a program runs from the Quake folder'; Folder = $true }
         @{ Name = 'TeknoParrotUI is running'; Folder = $false }

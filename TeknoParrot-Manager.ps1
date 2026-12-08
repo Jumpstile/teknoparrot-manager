@@ -48519,6 +48519,8 @@ function Invoke-TpmQuakeConfigApply {
         } catch {
             $note = 'TeknoParrot Manager could not save the record that lets you undo this change. The old file is kept in: ' + $backupDir
             Write-Log ('Quake config: the undo record could not be saved -- ' + $_.Exception.Message)
+            # An older record would point at the older safety copy and make undo untrue, so it goes too.
+            Remove-Item -LiteralPath (Join-Path $quakeState 'receipt.json') -Force -ErrorAction SilentlyContinue
         }
         Save-TpmQuakeAttempt -Folder $quakeState -Outcome 'Changed'
         $parts = @(if (@($changedLines | Where-Object { $_.Control -ne 'FreePlay' }).Count -gt 0) { 'set your cabinet keys' }; if (@($changedLines | Where-Object { $_.Control -eq 'FreePlay' }).Count -gt 0) { 'turned on Free Play' })
