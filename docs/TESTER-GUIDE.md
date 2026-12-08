@@ -577,7 +577,7 @@ These tests try the new parts of RC9. Do them first if you are short on time.
 5. Only if you want to try the undo itself: do it again, type YES, then run Register only (menu 2). You passed if the screen then says the PlayStation 3 startup files are missing again and asks you once to install them. Run Test 64 again to put the firmware back.
 6. It failed if the screen removes anything before you type YES, if it removes anything other than the firmware folder TeknoParrot Manager made, or if it ends in an error.
 
-## More checks on the test PC: tests 72 to 88
+## More checks on the test PC: tests 72 to 89
 
 Use copies in a separate test folder for these checks. Do not point TPM at your main game, database, or LaunchBox folders. If you do not have what a test needs, mark it Not tried and say what was missing.
 
@@ -710,6 +710,18 @@ For newly added games in your library, do **Test 70**. For real RPCS3 firmware, 
 3. On that same TPM version, disconnect the test PC. Start TPM with the saved update. Check that it still reaches the menu and uses the saved mapping. Compare the time to a run that uses the same settings but has no saved update. There should be no new line or extra wait for the emulator types file itself. A separate message about not reaching the game rules is not an emulator types message.
 4. Close TPM and set `GameRulesUpdate` to `false` in the test copy of `TeknoParrot-Manager.config.json`. Start TPM and check again. It should ignore the saved update and go back to the check you saw before the update was available. Put the original config setting back when done.
 5. If anything failed, open **Create a support package** (menu 17). Send the package, type and folder names, update version, the on/off results, offline times, and any new line. Do not send keys or secrets.
+
+### Test 89: Switch Minecraft Dungeons Arcade between 3.07 and 5.00, and back
+
+1. Use a test copy of TeknoParrot with Minecraft Dungeons Arcade 3.07 already set up by TPM, and copies of both ZIPs (`Minecraft Dungeons Arcade (3.07)...` and `Minecraft Dungeons Arcade (5.00)...`) in your game ZIP folder. In TeknoParrot, write down the Minecraft game path. Open its game settings and write down the setting BypassFilesystemIntegrityTest (TeknoParrot shows it by that name; it is usually off). Start the 3.07 game once and check that it reaches the title screen.
+2. Run AutoSync (menu 1). The 5.00 ZIP should not be set up as a second game. The game list should say that 5.00 is not shown because 3.07 is set up, and tell you to use Restore backup, then 5, to switch to it.
+3. Open Restore backup (menu 15), then type 5 (Rebuild one game from its ZIP). In the screen that opens, type 1 (Rebuild one game from its ZIP). Choose Minecraft Dungeons Arcade, then pick the 5.00 ZIP. Read the screen before you answer. It should say that the game will use this other ZIP, that your 3.07 copy is kept, and that option 2 in this menu puts it back.
+4. Type YES and wait for it to finish. You passed this part if the result says the game now uses the other ZIP, that TPM turned off the game's own file check so it starts cleanly, and that option 2 puts it back. It also says the folder keeps its old name.
+5. In TeknoParrot, check the Minecraft game path. It should now end in `pm\g7\minecraft\gamedump.exec`. BypassFilesystemIntegrityTest should be on. Your controls and every other setting should be the same as before.
+6. Start the game from TeknoParrot (or LaunchBox). Wait up to 3 minutes. You passed if it shows "Welcome to Minecraft v05.00" and then the title screen or the attract video, with no "FileSystem integrity test failed" screen.
+7. Close the game. Open Restore backup (menu 15), type 5, then type 2 (Put an old folder back). Pick the Minecraft entry and type YES.
+8. In TeknoParrot, check that the game path and BypassFilesystemIntegrityTest are exactly what you wrote down in step 1. Start the game. It should show "Welcome to Minecraft v03.07" and reach the title screen.
+9. You failed if any step changed something before you typed YES, if a game path points at a folder that does not exist, if 5.00 stops on the file check screen, if any other TeknoParrot game setting or control changed, or if step 7 did not put 3.07 back. If anything failed, open **Create a support package** (menu 17). Send the package and say which step failed and what the screen said.
 
 ### Owner checks
 
