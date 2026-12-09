@@ -1,7 +1,7 @@
 #Requires -Module Pester
 
 # RC9.5 lane B: proof for the AutoSync staging difference message (#467) and every option for an unresolved game (#507).
-# Synthetic folders under $TestDrive only. Prompts, the Ignore list, profile removal and the manual repair are mocked.
+# Synthetic folders under $TestDrive only. Prompts, the Ignore list and profile removal are mocked; the manual repair (Fix) runs for real on a disposable profile.
 # Each game folder is created and must still exist after the option runs: no option may delete game files.
 # What this CANNOT prove: a run on the tester's real library, or the real prompt screens.
 
@@ -150,11 +150,18 @@ Describe 'RC95 lane B #507: every option for an unresolved game keeps the game f
     }
 
     It 'fix: a game saved by hand is reported as fixed and keeps its files' {
-        Mock Read-TpmChoice { 'F' }
+        # The real manual repair is run (only its questions are mocked), so its result has the real shape: the saved games are under Mutation.
+        # F once, then S: a game that is still listed is skipped, so the test fails instead of asking for F for ever.
+        $script:proofBChoices = @('F')
+        Mock Read-TpmChoice { if ($script:proofBChoices.Count -gt 0) { $script:proofBChoices[0]; $script:proofBChoices = @($script:proofBChoices | Select-Object -Skip 1) } else { 'S' } }
         Mock Read-HostSafe { '1' }
-        Mock Invoke-LibraryHealthManualPathRepair { [pscustomobject]@{ ChangedItems = @('ProofGame'); FailedItems = @(); Backup = [pscustomobject]@{ RootPath = $null } } }
+        Mock Read-TpmYesNo { 'Y' }
+        Mock Read-PathWithBrowse { $script:proofBGameFile }
+        $profilePath = Join-Path $script:proofBProfiles 'ProofGame.xml'
+        [IO.File]::WriteAllText($profilePath, ('<GameProfile><GamePath>{0}</GamePath><ExecutableName>proof.exe</ExecutableName></GameProfile>' -f $script:proofBRow.PreviousPath))
         $result = Invoke-TpmUnresolvedGameOptions -Reports @($script:proofBRow) -UserProfilesDir $script:proofBProfiles -GamesInstallFolder $script:proofBGames -Interactive
         @($result.Fixed) | Should -Be @('ProofGame')
+        (Read-Xml -Path $profilePath).GameProfile.GamePath | Should -Be ([IO.Path]::GetFullPath($script:proofBGameFile))
         Test-Path -LiteralPath $script:proofBGameFile | Should -BeTrue
     }
 
