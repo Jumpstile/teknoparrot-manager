@@ -59950,7 +59950,8 @@ function Get-TpmMatchMaker {
         if ($label -match ('(?i)^' + [regex]::Escape($maker) + '\b')) { return $(if ($maker -eq 'IT') { 'Incredible Technologies' } else { $maker }) }
     }
     $first = ($label -split '\s+')[0]
-    if ($first -match "^[A-Za-z][A-Za-z0-9&'-]{2,}$" -and $first -inotin @('PC', 'Linux', 'Windows', 'System', 'Arcade', 'Game', 'Based', 'Console', 'Unknown')) { return $first }
+    # A TeknoParrot loader or package name ("TeknoBankP", "TeknoFunkyBee") is a module, not a company.
+    if ($first -match "^[A-Za-z][A-Za-z0-9&'-]{2,}$" -and $first -inotin @('PC', 'Linux', 'Windows', 'System', 'Arcade', 'Game', 'Based', 'Console', 'Unknown') -and $first -notmatch '^Tekno') { return $first }
     return ''
 }
 
@@ -62339,6 +62340,11 @@ function New-TpmLaunchBoxGroupPlan {
             foreach ($other in $others) {
                 $priority++
                 $versionLabel = Get-TpmLaunchBoxVersionLabel -Region $other.Region -EmulatorType $(if ($other.Region) { '' } else { Get-TpmProfileEmulatorType -ProfilePath $other.ProfilePath }) -Code $other.Code
+                # Two versions of one region (Japan on the old loader and Japan on TeknoChi) would carry the same name: the loader tells them apart.
+                if ($other.Region -and @($others | Where-Object { $_.Region -eq $other.Region }).Count -gt 1) {
+                    $loader = Get-TpmProfileEmulatorType -ProfilePath $other.ProfilePath
+                    if ($loader) { $versionLabel = '{0}, {1}' -f $versionLabel, $loader }
+                }
                 $versionName = '{0} ({1})' -f $other.Title, $versionLabel
                 $app = $doc.CreateElement('AdditionalApplication')
                 $fields = [ordered]@{

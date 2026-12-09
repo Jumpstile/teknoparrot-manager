@@ -90,6 +90,16 @@ Describe 'Game matching engine: certain only when the names say so' {
         $result.Evidence | Should -Match 'TeknoParrot'
     }
 
+    It 'never takes a TeknoParrot package name as the maker, but keeps it as the hardware' {
+        # Mutation: drop the Tekno check in Get-TpmMatchMaker -> LaunchBox Developer is filled with "TeknoBankP".
+        foreach ($package in @('TeknoBankP', 'TeknoFunkyBee', 'TeknoTimeLimit')) {
+            $subject = New-TpmMatchSubject -Code 'bankp_bankp' -MetadataName 'Bank Panic' -MetadataYear 1984 -MetadataPlatform $package
+            $subject.Maker | Should -BeExactly ''
+            $subject.Hardware | Should -BeExactly $package
+        }
+        (New-TpmMatchSubject -Code 'x' -MetadataName 'Too Spicy' -MetadataPlatform 'SEGA Chihiro').Maker | Should -BeExactly 'Sega'
+    }
+
     It 'a different year or number is a different game: Golden Tee Live 2020 is not 2022, and 2021 is not in the list at all' {
         (Resolve-GmeCase -MetadataName 'Golden Tee Live 2022' -Year 2022).Match.Id | Should -Be '3'
         (Resolve-GmeCase -MetadataName 'Golden Tee Live 2020' -Year 2020 -Platform 'IT Nighthawk').Match.Id | Should -Be '2'
