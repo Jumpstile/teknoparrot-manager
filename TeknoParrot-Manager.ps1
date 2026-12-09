@@ -63022,6 +63022,11 @@ function Invoke-RestoreLaunchBoxBackup {
             $delete = -not $record.Exists -and $before.Exists
             if ($delete) {
                 # A file TPM created is removed only while its bytes still match what TPM wrote and the user agrees. Otherwise it stays untouched and is reported; the other members are still restored.
+                # The creation hash comes from the snapshot's own library; for another library it proves nothing about this one.
+                if ($restoreIntoOther) {
+                    $kept += [pscustomobject]@{ Path=$record.RelativePath; Reason='the snapshot came from a different LaunchBox folder, so TeknoParrot Manager cannot tell whether it added this file here; it may be your own copy' }
+                    continue
+                }
                 if ($record.CreatedHash -notmatch '^[A-Fa-f0-9]{64}$' -or $before.Hash -ne $record.CreatedHash) {
                     $kept += [pscustomobject]@{ Path=$record.RelativePath; Reason='it changed after TeknoParrot Manager created it (LaunchBox or the user modified it); TeknoParrot Manager never deletes a changed file' }
                     continue

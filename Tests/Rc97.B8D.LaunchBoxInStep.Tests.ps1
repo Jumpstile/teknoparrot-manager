@@ -668,4 +668,36 @@ Describe '#421: Restore brings back a playlist that was removed' {
         $listed = @($script:B8dRows | Where-Object { $_ -match '^\s+\d+\) ' } | ForEach-Object { ($_ -split '\s+')[2] })
         ($listed -join '|') | Should -BeExactly ((@($names)[7..0]) -join '|')
     }
+
+    It 'restoring into a different library never offers to delete a file it cannot show it added there' -TestCases @(@{ Same = $false }, @{ Same = $true }) {
+        param($Same)
+        # Mutation: treat the snapshot's creation hash as proof for any library -> the player's own copy in the other library is offered for deletion and removed.
+        $one = New-B8dFixture -Games @(@{ Id = 'g1'; Title = 'One'; Code = 'One' })
+        $two = New-B8dFixture -Games @(@{ Id = 'g1'; Title = 'One'; Code = 'One' })
+        $rel = 'Data\Platforms\Extra.xml'
+        $extraOne = Join-Path $one.Root $rel
+        $item = [pscustomobject]@{ RelativePath = $rel; Before = (Get-TpmLaunchBoxFileState $extraOne); AfterHash = $null }
+        [System.IO.File]::WriteAllText($extraOne, '<LaunchBox />')
+        $item.AfterHash = (Get-TpmLaunchBoxFileState $extraOne).Hash
+        Remove-Item -LiteralPath $extraOne
+        [void](Backup-LaunchBoxFiles -lbRoot $one.Root -Items @($item) -BackupRoot $one.Backups)
+        $target = if ($Same) { $one } else { $two }
+        $targetFile = Join-Path $target.Root $rel
+        [System.IO.File]::WriteAllText($targetFile, '<LaunchBox />')
+        $script:B8dPrompts = @()
+        Mock Read-TpmChoice { '1' }
+        Mock Read-TpmYesNo { $script:B8dPrompts += [string]$Prompt; 'Y' }
+        Mock Write-Host {}
+        $r = Invoke-RestoreLaunchBoxBackup -lbRoot $target.Root -BackupRoot $one.Backups
+        $removeAsks = @($script:B8dPrompts | Where-Object { $_ -like 'Remove the file*' }).Count
+        if ($Same) {
+            $removeAsks | Should -Be 1
+            Test-Path -LiteralPath $targetFile | Should -BeFalse
+        } else {
+            $removeAsks | Should -Be 0
+            Test-Path -LiteralPath $targetFile | Should -BeTrue
+            $r.Outcome | Should -BeExactly 'PARTIAL'
+            @($r.KeptFiles | ForEach-Object { $_.Reason }) -join ' ' | Should -Match 'different LaunchBox folder'
+        }
+    }
 }
