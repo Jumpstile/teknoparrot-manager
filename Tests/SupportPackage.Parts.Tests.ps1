@@ -69,6 +69,24 @@ Describe 'Support package: settings and the extra files' {
         $text | Should -Not -Match 'Someone'
     }
 
+    It 'lists a game the player chose to Skip this session as skipped, not eligible' {
+        # Who it protects: a tester who skipped a game whose drive was away, reconnected the drive, and made a package in the same session.
+        # The setup steps leave that game out, and the file listed it as eligible.
+        # Mutation: leave -SkipCodes out of the Get-TpmGameEligibility call in New-TpmSupportPackage -> SKIPPED1 is listed as eligible.
+        $f = New-SupportFixture
+        [void](Add-SupportGame $f 'GOODGAME')
+        [void](Add-SupportGame $f 'SKIPPED1')
+        Set-TpmSessionSkippedGames -Codes @('SKIPPED1')
+        try {
+            $r = New-TpmSupportPackage -ScriptRoot $f.Script -OutputRoot $f.Output -TeknoParrotRoot $f.Tp -UserProfilesDir $f.Profiles -ApprovedGamesRoot $f.Games
+        } finally { Set-TpmSessionSkippedGames -Codes @('SKIPPED1') -Remove }
+        $doc = (Get-SupportZipText $r.PackagePath 'metadata/game-eligibility.json') | ConvertFrom-Json
+        $doc.Status | Should -Be 'checked'
+        @($doc.Eligible) | Should -Contain 'GOODGAME'
+        @($doc.Eligible) | Should -Not -Contain 'SKIPPED1'
+        @($doc.Excluded | Where-Object Code -eq 'SKIPPED1')[0].Reason | Should -Be 'skipped'
+    }
+
     It 'keeps every private value out of every file and keeps the keyboard device id' {
         # Who it protects: every tester who posts the ZIP in public (#639 privacy sweep).
         $f = New-SupportFixture
