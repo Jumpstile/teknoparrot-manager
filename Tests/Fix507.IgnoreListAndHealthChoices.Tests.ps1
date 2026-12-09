@@ -207,4 +207,47 @@ Describe 'Ignore list, Library health and the per-game choices (issue 507)' {
         $reports[0].Platform | Should -BeExactly 'TestPlatform'
         $reports[0].Exe | Should -BeExactly 'game.exe'
     }
+
+    It 'an Ignore list file that cannot be read is left as it is: adding or turning back on a game is refused with a plain message' {
+        # Who loses: a player whose IgnoredGames.json has a typo (a missing bracket) and who ignores one more game; the old list was replaced by one game.
+        # Mutation: read the list without -Strict in Set-TpmIgnoredGames -> the damaged file is replaced and its entries are lost.
+        Set-TpmIgnoredGames -Codes @('Old1', 'Old2')
+        $listPath = Get-TpmIgnoredGamesPath
+        [System.IO.File]::WriteAllText($listPath, '{ "Schema": 1, "Games": [ "Old1", "Old2"')
+        $damaged = [System.IO.File]::ReadAllBytes($listPath)
+
+        { Set-TpmIgnoredGames -Codes @('New1') } | Should -Throw '*could not be read, so it was left as it is*'
+        { Set-TpmIgnoredGames -Codes @('Old1') -Remove } | Should -Throw '*could not be read, so it was left as it is*'
+
+        [System.IO.File]::ReadAllBytes($listPath) | Should -Be $damaged
+        @(Get-ChildItem -LiteralPath (Split-Path -Parent $listPath) -Filter 'IgnoredGames*' -File).Count | Should -Be 1
+    }
+
+    It 'Ignore in the unresolved games list on a damaged Ignore list says no game was ignored and keeps the file' {
+        Set-TpmIgnoredGames -Codes @('Old1')
+        $listPath = Get-TpmIgnoredGamesPath
+        [System.IO.File]::WriteAllText($listPath, '{ "Games": [ "Old1"')
+        $damaged = [System.IO.File]::ReadAllBytes($listPath)
+        $row = [pscustomobject]@{ Code = 'Broken'; Status = 'not-found'; PreviousPath = ($script:f507Old + ':\Games\Broken\game.exe'); Reason = 'the game file was not found'; Exe = 'game.exe'; Platform = 'TeknoParrot' }
+        $script:f507Choices = New-Object 'System.Collections.Generic.Queue[string]'
+        $script:f507Choices.Enqueue('I')
+        $script:f507Choices.Enqueue('S')
+        Mock Read-TpmChoice { $script:f507Choices.Dequeue() }
+        Mock Read-HostSafe { 'A' }
+
+        $options = Invoke-TpmUnresolvedGameOptions -Reports @($row) -UserProfilesDir $script:f507Profiles -GamesInstallFolder $script:f507Games -Interactive
+
+        @($options.Ignored).Count | Should -Be 0
+        @($script:f507Said | Where-Object { $_ -like 'The Ignore list could not be saved, so no game was ignored:*could not be read, so it was left as it is*' }).Count | Should -Be 1
+        [System.IO.File]::ReadAllBytes($listPath) | Should -Be $damaged
+    }
+
+    It 'a readable list keeps its games when another one is added, and a missing list file is created' {
+        Set-TpmIgnoredGames -Codes @('Old1')
+        Set-TpmIgnoredGames -Codes @('New1')
+        @(Get-TpmIgnoredGames | Sort-Object) | Should -Be @('New1', 'Old1')
+        Remove-Item -LiteralPath (Get-TpmIgnoredGamesPath) -Force
+        Set-TpmIgnoredGames -Codes @('Fresh1')
+        @(Get-TpmIgnoredGames) | Should -Be @('Fresh1')
+    }
 }

@@ -44312,20 +44312,28 @@ function Get-TpmIgnoredGamesPath {
 }
 
 function Get-TpmIgnoredGames {
-    [CmdletBinding()] param([string]$TeknoParrotRoot = '')
+    [CmdletBinding()] param([string]$TeknoParrotRoot = '', [switch]$Strict)
     $path = Get-TpmIgnoredGamesPath -TeknoParrotRoot $TeknoParrotRoot
     if (-not $path -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { return @() }
     try { return @(@(([System.IO.File]::ReadAllText($path) | ConvertFrom-Json -ErrorAction Stop).Games) | ForEach-Object { [string]$_ } | Where-Object { $_ }) }
-    catch { Write-Log ('Ignored games: the saved list could not be read, so no game is ignored: {0}' -f $_.Exception.Message); return @() }
+    catch {
+        # -Strict (the writer): an unreadable list is not an empty one, so the caller stops instead of replacing it.
+        if ($Strict) { throw }
+        Write-Log ('Ignored games: the saved list could not be read, so no game is ignored: {0}' -f $_.Exception.Message); return @()
+    }
 }
 
 # Adds (or, with -Remove, takes out) game codes and saves the list. Throws when the list could not be saved, so no caller reports a
-# game as ignored when it was not.
+# game as ignored when it was not. A list file that cannot be read is left as it is (never replaced by a new list): it throws too.
 function Set-TpmIgnoredGames {
     [CmdletBinding()] param([string[]]$Codes = @(), [switch]$Remove)
     $path = Get-TpmIgnoredGamesPath
     if (-not $path) { throw 'TeknoParrot Manager has no settings folder yet, so the Ignore list cannot be saved.' }
-    $current = @(Get-TpmIgnoredGames)
+    try { $current = @(Get-TpmIgnoredGames -Strict) }
+    catch {
+        Write-Log ('Ignored games: the saved list could not be read, so it was left as it is: {0}' -f $_.Exception.Message)
+        throw ('Your Ignore list file ({0}) could not be read, so it was left as it is and nothing was changed. Fix or rename it, then try again.' -f $path)
+    }
     $next = if ($Remove) { @($current | Where-Object { $Codes -notcontains $_ }) } else { @($current + @($Codes | Where-Object { $_ -match '^[\w.\-]+$' }) | Select-Object -Unique) }
     [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($path))
     Write-TpmAtomicTextFile -Path $path -Text ([pscustomobject]@{ Schema = 1; Games = @($next | Sort-Object) } | ConvertTo-Json -Depth 3) -Operation 'Ignore list'
