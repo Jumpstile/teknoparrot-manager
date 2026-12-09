@@ -131,6 +131,36 @@ Describe 'Change a control by hand: pad buttons' {
         (Read-TpmOwnControls -StateRoot $script:State).Items.Count | Should -Be 0
     }
 
+    It 'a safety backup that fails while TeknoParrotUI saves the game leaves the newer settings alone and says nothing was changed' {
+        # Mutation: put the earlier bytes back in the failure path -> the newer settings are overwritten.
+        $script:NewerText = [System.IO.File]::ReadAllText($script:Path) + '<!-- saved by TeknoParrotUI meanwhile -->'
+        Mock New-TpmVerifiedUserProfilesBackup { [System.IO.File]::WriteAllText($script:Path, $script:NewerText, (New-Object System.Text.UTF8Encoding $false)); [pscustomobject]@{ Verified = $false; Path = '' } }
+        $set = Set-TpmManualPadBinding -UserProfilesDir $script:Dir -ProfilePath $script:Path -Mapping 'P1Button2' -Code 32768 -SwitchApi $true -StateRoot $script:State
+        $set.Status | Should -Be 'Failed'
+        [System.IO.File]::ReadAllText($script:Path) | Should -BeExactly $script:NewerText
+        (Read-TpmOwnControls -StateRoot $script:State).Items.Count | Should -Be 0
+    }
+
+    It 'a game saved by TeknoParrotUI while the backup was made is not written over even when the backup passed' {
+        # Mutation: skip the check that the file is still what was read -> the change is written over the newer settings.
+        $script:NewerText = [System.IO.File]::ReadAllText($script:Path) + '<!-- saved by TeknoParrotUI meanwhile -->'
+        Mock New-TpmVerifiedUserProfilesBackup { [System.IO.File]::WriteAllText($script:Path, $script:NewerText, (New-Object System.Text.UTF8Encoding $false)); [pscustomobject]@{ Verified = $true; Path = '' } }
+        $set = Set-TpmManualPadBinding -UserProfilesDir $script:Dir -ProfilePath $script:Path -Mapping 'P1Button2' -Code 32768 -SwitchApi $true -StateRoot $script:State
+        $set.Status | Should -Be 'Failed'
+        $set.Reason | Should -Match 'changed while'
+        [System.IO.File]::ReadAllText($script:Path) | Should -BeExactly $script:NewerText
+    }
+
+    It 'refuses to change a game while TeknoParrotUI is open and leaves it byte for byte' {
+        # Mutation: drop the open-window check -> the change is saved while TeknoParrotUI can overwrite it.
+        $before = Get-CbhBytes $script:Path
+        Mock Test-TpmTeknoParrotUiRunning { $true }
+        $set = Set-TpmManualPadBinding -UserProfilesDir $script:Dir -ProfilePath $script:Path -Mapping 'P1Button2' -Code 32768 -SwitchApi $true -StateRoot $script:State
+        $set.Status | Should -Be 'Failed'
+        $set.Reason | Should -Match 'TeknoParrotUI was open'
+        Get-CbhBytes $script:Path | Should -Be $before
+    }
+
     It 'leaves a game alone, byte for byte, when the list of hand-set controls cannot be read' {
         [System.IO.File]::WriteAllText((Get-TpmControlStatePath -StateRoot $script:State).Own, '{ not json', (New-Object System.Text.UTF8Encoding $false))
         $before = Get-CbhBytes $script:Path

@@ -52258,6 +52258,25 @@ function Get-TpmBindingWords {
     return ($parts -join ' and ')
 }
 
+# For the by-hand pad and trackball changes. Just before the new file replaces the old one, the game file must still be exactly the bytes that
+# were read (TeknoParrotUI may have saved the game meanwhile) and TeknoParrotUI must be closed. Throws a plain sentence otherwise; nothing is written yet.
+function Assert-TpmProfileStillAsRead {
+    param([string]$Path, [byte[]]$Original)
+    if ([System.Convert]::ToBase64String([System.IO.File]::ReadAllBytes($Path)) -cne [System.Convert]::ToBase64String($Original)) { throw 'Your game settings changed while TeknoParrot Manager was working. Nothing was changed. Try again.' }
+    if (Test-TpmTeknoParrotUiRunning) { throw 'TeknoParrotUI was open. Nothing in this game was saved.' }
+}
+
+# Puts the earlier bytes back after a failed read-back, but only over the exact file this change saved ($WrittenSha). When nothing was saved yet
+# there is nothing to put back, and a newer save by someone else is never overwritten. $true when the file holds the earlier bytes afterwards.
+function Restore-TpmWrittenProfile {
+    param([string]$Path, [byte[]]$Original, [string]$WrittenSha)
+    if (-not $WrittenSha) { return $true }
+    try {
+        if ((Get-FileHash -LiteralPath $Path -Algorithm SHA256 -ErrorAction Stop).Hash -ieq $WrittenSha) { [System.IO.File]::WriteAllBytes($Path, $Original) }
+        return ([System.Convert]::ToBase64String([System.IO.File]::ReadAllBytes($Path)) -ceq [System.Convert]::ToBase64String($Original))
+    } catch { return $false }
+}
+
 # Sets one game control's Xbox button by hand (Code is a pad button code, or -1 for no button) and remembers it as the player's own.
 # Order: read, verified backup, write, read back and compare, put the old bytes back if the check fails. Status: Changed, NoChange, Failed.
 function Set-TpmManualPadBinding {
@@ -52288,6 +52307,7 @@ function Set-TpmManualPadBinding {
     if ($current -eq $Code -and -not $needApi -and ($null -eq $xi -or [int]$buttonCode.InnerText.Trim() -le [int16]::MaxValue)) { $result.Status = 'NoChange' }
     else {
         $original = [System.IO.File]::ReadAllBytes($ProfilePath)
+        $staged = @{ Sha = '' }
         try {
             $result.Backup = New-TpmVerifiedUserProfilesBackup -UserProfilesDir $UserProfilesDir -Label 'ControlByHand'
             if (-not $result.Backup.Verified) { throw 'The safety backup could not be verified.' }
@@ -52297,7 +52317,11 @@ function Set-TpmManualPadBinding {
             if ($null -ne $xi) { [void]$node.RemoveChild($xi) }
             if ($Code -ge 0) { Add-TpmXInputBinding -Doc $doc -ButtonNode $node -Code $Code -XInputIndex $padIndex }
             if ($needApi -and -not (Set-ProfileInputApi $doc 'XInput')) { throw 'The input type could not be switched to XInput.' }
-            Save-XmlMaybe $doc $ProfilePath $false
+            Save-Xml -doc $doc -path $ProfilePath -RequireExisting -Validate {
+                param([string]$StagedPath)
+                Assert-TpmProfileStillAsRead -Path $ProfilePath -Original $original
+                $staged.Sha = (Get-FileHash -LiteralPath $StagedPath -Algorithm SHA256 -ErrorAction Stop).Hash
+            }
             $back = Read-Xml $ProfilePath
             $backNodes = @(Get-ButtonNodes $back)
             $problem = ''
@@ -52315,10 +52339,8 @@ function Set-TpmManualPadBinding {
             if ($problem) { throw ('The saved profile did not read back correctly. ' + $problem) }
             $result.Status = 'Changed'
         } catch {
-            [System.IO.File]::WriteAllBytes($ProfilePath, $original)
             $result.Status = 'Failed'; $result.Reason = $_.Exception.Message
-            $restored = [System.IO.File]::ReadAllBytes($ProfilePath)
-            if ([System.Convert]::ToBase64String($restored) -ne [System.Convert]::ToBase64String($original)) { $result.Reason += ' The original file could not be put back exactly. Use Restore backup in the main menu.' }
+            if (-not (Restore-TpmWrittenProfile -Path $ProfilePath -Original $original -WrittenSha $staged.Sha)) { $result.Reason += ' The original file could not be put back exactly. Use Restore backup in the main menu.' }
             return $result
         }
     }
@@ -53214,6 +53236,7 @@ function Set-TpmTrackballBinding {
     $nodes = @(Get-ButtonNodes $doc)
     $index = [array]::IndexOf($nodes, $node)
     $original = [System.IO.File]::ReadAllBytes($ProfilePath)
+    $staged = @{ Sha = '' }
     try {
         if ($null -ne $BackupState -and $null -ne $BackupState.Backup) { $result.Backup = $BackupState.Backup }
         else {
@@ -53236,7 +53259,11 @@ function Set-TpmTrackballBinding {
             if ($null -eq $e) { $e = $doc.CreateElement($name); [void]$node.InsertAfter($e, $anchor) }
             $e.InnerText = [string]$DeviceName; $anchor = $e
         }
-        Save-XmlMaybe $doc $ProfilePath $false
+        Save-Xml -doc $doc -path $ProfilePath -RequireExisting -Validate {
+            param([string]$StagedPath)
+            Assert-TpmProfileStillAsRead -Path $ProfilePath -Original $original
+            $staged.Sha = (Get-FileHash -LiteralPath $StagedPath -Algorithm SHA256 -ErrorAction Stop).Hash
+        }
         $backNodes = @(Get-ButtonNodes (Read-Xml $ProfilePath))
         $problem = ''
         if ($backNodes.Count -ne $beforeXml.Count) { $problem = 'The saved profile has a different number of controls.' }
@@ -53249,10 +53276,8 @@ function Set-TpmTrackballBinding {
         if ($problem) { throw ('The saved profile did not read back correctly. ' + $problem) }
         $result.Status = 'Changed'
     } catch {
-        [System.IO.File]::WriteAllBytes($ProfilePath, $original)
         $result.Status = 'Failed'; $result.Reason = $_.Exception.Message
-        $restored = [System.IO.File]::ReadAllBytes($ProfilePath)
-        if ([System.Convert]::ToBase64String($restored) -ne [System.Convert]::ToBase64String($original)) { $result.Reason += ' The original file could not be put back exactly. Use Restore backup in the main menu.' }
+        if (-not (Restore-TpmWrittenProfile -Path $ProfilePath -Original $original -WrittenSha $staged.Sha)) { $result.Reason += ' The original file could not be put back exactly. Use Restore backup in the main menu.' }
     }
     return $result
 }
