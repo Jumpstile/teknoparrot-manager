@@ -5554,6 +5554,7 @@ function Get-TpmSupportLibraryPlaces {
     return @($places | Sort-Object -Unique)
 }
 
+# Counts and names for each place. Only the Games folder and folders that hold [TP] game folders are named; every other folder is counted and never named.
 function Get-TpmSupportLibraryDiscovery {
     param($Places = @(), [string]$GamesRoot = '', [int]$MaximumFolders = 100, [int]$CountLimit = 2000)
     $configured = if ($GamesRoot) { try { [System.IO.Path]::GetFullPath($GamesRoot).TrimEnd('\', '/') } catch { '' } } else { '' }
@@ -5561,13 +5562,17 @@ function Get-TpmSupportLibraryDiscovery {
     foreach ($place in @($Places)) {
         $folders = New-Object System.Collections.Generic.List[object]
         $counted = 0
+        $examined = 0
         $note = ''
         try {
             $skipped = 0
             foreach ($child in ([System.IO.DirectoryInfo]::new([string]$place)).EnumerateDirectories()) {
                 if (($child.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { $skipped++; continue }
                 $counted++
-                if ($folders.Count -ge $MaximumFolders) { continue }
+                $isConfigured = ($configured -ne '' -and $child.FullName.TrimEnd('\', '/') -ieq $configured)
+                # At most MaximumFolders folders are looked into (the Games folder always is); the rest are only counted.
+                if ($examined -ge $MaximumFolders -and -not $isConfigured) { continue }
+                $examined++
                 $childCount = 0; $tpCount = 0
                 try {
                     foreach ($inner in $child.EnumerateDirectories()) {
@@ -5576,9 +5581,10 @@ function Get-TpmSupportLibraryDiscovery {
                         if ($childCount -ge $CountLimit) { break }
                     }
                 } catch { $childCount = -1 }
+                if (-not $isConfigured -and $tpCount -eq 0) { continue }
                 [void]$folders.Add([ordered]@{
                     Name = $child.Name; ChildFolders = $childCount; ChildFoldersWithTpInName = $tpCount; CountStoppedAtLimit = ($childCount -ge $CountLimit)
-                    IsConfiguredGamesFolder = ($configured -ne '' -and $child.FullName.TrimEnd('\', '/') -ieq $configured)
+                    IsConfiguredGamesFolder = $isConfigured
                 })
             }
             if ($skipped -gt 0) { $note = ('{0} linked folder(s) were skipped.' -f $skipped) }
