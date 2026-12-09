@@ -3128,6 +3128,15 @@ function Read-TpmWorkflowInput {
 }
 function Get-TpmSupportSafeName {
     param([Parameter(Mandatory)][string]$Value, [switch]$KeepLabel)
+    # The PC name and the Windows user name (3+ characters, whole words; a dot, dash, space or underscore ends a word) become the words computer and user,
+    # as they do inside the files, so a file named after the PC or the user does not carry the name into the ZIP.
+    $privateNames = Get-Variable -Name TpmSupportPrivateNames -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+    if ($privateNames) {
+        foreach ($privateName in @(@{ Name = [string]$privateNames.Computer; Word = 'computer' }, @{ Name = [string]$privateNames.User; Word = 'user' })) {
+            if ($privateName.Name.Trim().Length -lt 3) { continue }
+            $Value = [regex]::Replace($Value, '(?i)(?<![A-Za-z0-9])' + [regex]::Escape($privateName.Name.Trim()) + '(?![A-Za-z0-9])', $privateName.Word)
+        }
+    }
     $safe = [regex]::Replace($Value, $(if ($KeepLabel) { '[^A-Za-z0-9_.() -]' } else { '[^A-Za-z0-9_.-]' }), '_')
     if ([string]::IsNullOrWhiteSpace($safe)) { $safe = 'item' }
     if ($safe -match '(?i)\.txt\.txt$') { $safe = $safe.Substring(0, $safe.Length - 4) }
@@ -3182,7 +3191,7 @@ function Redact-TpmSupportText {
         foreach ($privateName in @(@{ Name = [string]$privateNames.Computer; Mark = '<computer>' }, @{ Name = [string]$privateNames.User; Mark = '<user>' })) {
             if ($privateName.Name.Trim().Length -lt 3) { continue }
             $before = $value
-            $value = [regex]::Replace($value, '(?i)(?<![A-Za-z0-9_<])' + [regex]::Escape($privateName.Name.Trim()) + '(?![A-Za-z0-9_>])', $privateName.Mark)
+            $value = [regex]::Replace($value, '(?i)(?<![A-Za-z0-9<])' + [regex]::Escape($privateName.Name.Trim()) + '(?![A-Za-z0-9>])', $privateName.Mark)
             if ($value -ne $before) { $count++ }
         }
     }
