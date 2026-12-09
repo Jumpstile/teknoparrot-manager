@@ -530,22 +530,40 @@ Describe 'Main menu with piped input: ? is an invalid choice, not a support pack
         $stdoutPath = Join-Path $fixtureRoot 'stdout.txt'
         $stderrPath = Join-Path $fixtureRoot 'stderr.txt'
 
-        # The child writes its per-user state under LOCALAPPDATA: point it into the fixture so the real ConfigLocator.json is never touched.
+        # The product writes ConfigLocator.json under the user's real local data folder, and changing LOCALAPPDATA does not move it. This test never runs the child
+        # unless the product can be told to write its locator into the fixture; the real per-user ConfigLocator.json must not be touched by a test run.
+        [System.IO.File]::ReadAllText((Join-Path $fixtureRoot 'TeknoParrot-Manager.ps1')) | Should -Match 'TPM_CONFIG_LOCATOR_PATH' -Because 'without the override the child would write the real ConfigLocator.json'
+        $fixtureLocator = Join-Path $fixtureRoot 'locator\ConfigLocator.json'
         $savedLocalAppData = $env:LOCALAPPDATA
+        $savedLocator = $env:TPM_CONFIG_LOCATOR_PATH
         $env:LOCALAPPDATA = $localAppData
+        $env:TPM_CONFIG_LOCATOR_PATH = $fixtureLocator
         try {
             $process = Start-Process -FilePath $Exe -ArgumentList @('-NoProfile', '-File', (Join-Path $fixtureRoot 'TeknoParrot-Manager.ps1')) -WorkingDirectory $fixtureRoot -RedirectStandardInput $stdinPath -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -NoNewWindow -PassThru
             [void]$process.Handle
             if (-not $process.WaitForExit(120000)) { try { $process.Kill() } catch {}; throw 'The product did not end within 120 seconds.' }
             $process.WaitForExit()
-        } finally { $env:LOCALAPPDATA = $savedLocalAppData }
+        } finally { $env:LOCALAPPDATA = $savedLocalAppData; $env:TPM_CONFIG_LOCATOR_PATH = $savedLocator }
 
         $stdout = if (Test-Path -LiteralPath $stdoutPath) { [System.IO.File]::ReadAllText($stdoutPath) } else { '' }
         $childLog = Join-Path $fixtureRoot 'TeknoParrot-Manager.log'
         $tail = $stdout.Substring([Math]::Max(0, $stdout.Length - 1500)) + $(if (Test-Path -LiteralPath $childLog) { "`n--- log ---`n" + ((Get-Content -LiteralPath $childLog -Tail 12) -join "`n") } else { '' })
         $process.ExitCode | Should -Be 0 -Because ('the Q after the ? must reach the main menu and quit. Output ended: ' + $tail)
+        Test-Path -LiteralPath $fixtureLocator | Should -BeTrue -Because 'the child wrote its locator into the fixture, not into the real per-user folder'
         @(Get-ChildItem -LiteralPath $fixtureRoot -Recurse -Filter '*.zip' -File -ErrorAction SilentlyContinue).Count | Should -Be 0
         $stdout | Should -Match 'Invalid choice\. Enter 1-\d+\. Commands: H = Help, L = View Log, Q = Quit\.' -Because ('the notice must not offer ? where it does not work. Output ended: ' + $tail)
         $stdout | Should -Not -Match 'You are back where you were|Support package created|Input ended unexpectedly'
+    }
+}
+
+Describe 'The settings locator path' {
+    It 'follows TPM_CONFIG_LOCATOR_PATH when a test sets it, and is the per-user folder otherwise' {
+        $saved = $env:TPM_CONFIG_LOCATOR_PATH
+        try {
+            $env:TPM_CONFIG_LOCATOR_PATH = (Join-Path $TestDrive 'own\ConfigLocator.json')
+            Get-TpmConfigLocatorPath | Should -Be (Join-Path $TestDrive 'own\ConfigLocator.json')
+            $env:TPM_CONFIG_LOCATOR_PATH = $null
+            Get-TpmConfigLocatorPath | Should -Match 'TeknoParrotManager\\State\\ConfigLocator\.json$'
+        } finally { $env:TPM_CONFIG_LOCATOR_PATH = $saved }
     }
 }
