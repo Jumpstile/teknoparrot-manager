@@ -388,3 +388,58 @@ Describe 'Register only fixes a profile that points into another game''s folder 
         @(Get-Rc640Lines | Where-Object { $_ -like 'GamePath set: dbzenkai *' }).Count | Should -Be 0
     }
 }
+
+# #511, the tester's Tekken 7 case: the base game and Fated Retribution are both saved on the Fated Retribution Round 2 (4.20) file, because
+# all three profiles share the file name TekkenGame-Win64-Shipping.exe. This fixture gives each folder its own list code. It is NOT proof of
+# the real Eggman list: if the real list gives one shared code to all three folders, the warning cannot tell them apart (owner decision).
+Describe 'Library Health warns about Tekken 7 and Tekken 7 Fated Retribution saved on the Round 2 file (#511)' {
+    BeforeEach {
+        $script:Rc640Said = New-Object System.Collections.Generic.List[string]
+        Mock Write-Host { [void]$script:Rc640Said.Add([string]($Object -join ' ')) }
+        Mock Write-TpmText { [void]$script:Rc640Said.Add(([string]$Prefix + [string]$Text)) }
+        Mock Write-Log { [void]$script:Rc640Said.Add([string]$msg) }
+        Mock Write-TpmCompactExtractionProgress {}
+        Mock Read-Host { 'B' }
+        Mock Get-Service { [pscustomobject]@{ Status = 'Stopped' } }
+        Mock Start-Service { throw 'Health Check must never start a service.' }
+        Mock Stop-Service { throw 'Health Check must never stop a service.' }
+        $script:PostgresServiceName = 'RC97-test-service-must-never-exist'
+        $script:FFBBlasterUnsupportedPlatforms = @('pcsx2x6')
+        $script:FFBBlasterNamePattern = 'ffb.*blaster|blaster.*ffb'
+    }
+
+    It 'flags Tekken7 and Tekken7FR as set to the Round 2 folder, not Tekken7R2 itself, and changes no profile byte' {
+        $root = Join-Path $TestDrive ('rc511-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        $tp = Join-Path $root 'TeknoParrot'
+        $users = Join-Path $tp 'UserProfiles'
+        $templates = Join-Path $tp 'GameProfiles'
+        $games = Join-Path $root 'Games'
+        $script:PostgresBinDir = Join-Path $tp 'pgsql'
+        $folders = [ordered]@{
+            Tekken7   = 'Tekken 7 (1.2)(2015)[Namco ES3X][TP]'
+            Tekken7FR = 'Tekken 7 Fated Retribution (1.06.00)(2016)[Namco ES3X][TP]'
+            Tekken7R2 = 'Tekken 7 Fated Retribution Round 2 (4.20, TR2 15.01)(2019)[Namco ES3X][TP]'
+        }
+        $exeName = 'TekkenGame-Win64-Shipping.exe'
+        $round2Exe = Join-Path (Join-Path $games $folders['Tekken7R2']) $exeName
+        Write-Rc640Text $round2Exe 'game'
+        $dat = @{}
+        $set = New-Object 'System.Collections.Generic.HashSet[string]'
+        foreach ($code in $folders.Keys) {
+            Write-Rc640Text (Join-Path $templates ($code + '.xml')) ('<GameProfile><GamePath></GamePath><ExecutableName>' + $exeName + '</ExecutableName></GameProfile>')
+            Write-Rc640Text (Join-Path $users ($code + '.xml')) ('<GameProfile><GamePath>' + $round2Exe + '</GamePath><ExecutableName>' + $exeName + '</ExecutableName></GameProfile>')
+            $dat[(Get-NormalizedGameKey $folders[$code])] = [pscustomobject]@{ ProfileCode = $code; OriginalName = $folders[$code]; Executable = $exeName }
+            [void]$set.Add($code)
+        }
+        $before = @{}
+        foreach ($file in Get-ChildItem -LiteralPath $users -Filter '*.xml') { $before[$file.Name] = [System.IO.File]::ReadAllText($file.FullName) }
+        $guard = New-TpmPathGuard -InstallFolder $games -DatIndex $dat -GameProfilesDir $templates -ProfileSet $set
+        $result = Invoke-LibraryHealthCheck -UserProfilesDir $users -TpRoot $tp -PathGuard $guard
+        @($result.CrossGameFolder | ForEach-Object { $_.Code } | Sort-Object) | Should -Be @('Tekken7', 'Tekken7FR')
+        foreach ($flagged in @($result.CrossGameFolder)) { $flagged.OtherGame | Should -Be 'Tekken 7 Fated Retribution Round 2' }
+        $row = @(Get-TpmLibraryHealthRows -Result $result | Where-Object { $_.Area -eq 'Game folders' })
+        $row.Count | Should -Be 1
+        $row[0].Text | Should -BeLike 'Needs attention - 2 games are set to a file inside another game''s folder.*'
+        foreach ($file in Get-ChildItem -LiteralPath $users -Filter '*.xml') { [System.IO.File]::ReadAllText($file.FullName) | Should -BeExactly $before[$file.Name] }
+    }
+}
