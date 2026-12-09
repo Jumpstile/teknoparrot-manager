@@ -6,8 +6,8 @@
 .DESCRIPTION
     Converts the Markdown guide to HTML (with the screenshots next to it) and prints it
     to PDF with Microsoft Edge in headless mode. Run this whenever the guide changes,
-    then commit the PDF. The release package ships the committed PDF, and for the user guide
-    a test fails if the PDF is older than the guide it was built from.
+    then commit the PDF and its .source-sha256 stamp (docs\). The release package ships the committed PDF, and a test fails if the PDF
+    is older than the guide it was built from (the Tester Guide is checked only in release candidate and beta builds).
 #>
 [CmdletBinding()]
 param(
@@ -31,7 +31,7 @@ $root = [System.IO.Path]::GetFullPath($SourceRoot)
 $docs = Join-Path $root 'docs'
 $markdownPath = Join-Path $docs $(if ($Guide -eq 'Tester') { 'TESTER-GUIDE.md' } else { 'USER-GUIDE.md' })
 $pdfPath = Join-Path $root "TeknoParrot-Manager-$Guide-Guide.pdf"
-$stampPath = Join-Path $docs 'TeknoParrot-Manager-User-Guide.source-sha256'
+$stampPath = Join-Path $docs "TeknoParrot-Manager-$Guide-Guide.source-sha256"
 if (-not (Test-Path -LiteralPath $markdownPath -PathType Leaf)) { throw "GUIDE_MISSING: $markdownPath" }
 
 $edge = @(
@@ -79,7 +79,7 @@ a { color: #0b5a63; }
         if (Test-Path -LiteralPath $htmlPath) { Remove-Item -LiteralPath $htmlPath -Force }
     }
     $hash = (Get-FileHash -LiteralPath $markdownPath -Algorithm SHA256).Hash
-    if ($Guide -eq 'User') { [System.IO.File]::WriteAllText($stampPath, $hash + "`n", (New-Object System.Text.UTF8Encoding($false))) }
+    [System.IO.File]::WriteAllText($stampPath, $hash + "`n", (New-Object System.Text.UTF8Encoding($false)))
     [pscustomobject]@{ Pdf = $pdfPath; Bytes = (Get-Item -LiteralPath $pdfPath).Length; SourceSha256 = $hash }
 } finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }

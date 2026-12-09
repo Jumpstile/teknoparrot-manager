@@ -90,6 +90,7 @@ $script:TpmIndependentProgressTasks = @{}
 # again at 0.98 -- this line is easy to miss because it's far from the
 # header comment block at the top of the file. Check it every version bump.)
 $ScriptVersion = "1.0"
+# Holds an RC or Beta label (for example RC9.7 or Beta1), or "" for a stable release.
 $ReleaseCandidateLabel = "RC9.6"
 $DisplayVersion = "v$ScriptVersion $ReleaseCandidateLabel"
 
@@ -37462,7 +37463,7 @@ function Get-ManagerVersionIdentity {
         throw 'the TPM version is empty.'
     }
     $label = $ReleaseCandidateLabel.Trim()
-    if ($label -and $label -notmatch '^(?i:RC)[1-9][0-9]*(?:\.[0-9]+)?$') {
+    if ($label -and $label -notmatch '^(?i:RC|BETA)[1-9][0-9]*(?:\.[0-9]+)?$') {
         throw "Release-candidate label '$ReleaseCandidateLabel' is invalid."
     }
     $identity = if ($label) { "$base-$($label.ToUpperInvariant())" } else { $base }
@@ -37686,7 +37687,7 @@ function Get-ManagerScriptVersionIdentityFromContent {
 
 function Get-ManagerVersionParts {
     param([Parameter(Mandatory)][string]$VersionText)
-    $match = [regex]::Match($VersionText.Trim(), '^(?i:v)?(?<base>[0-9]+(?:\.[0-9]+){1,3})(?:-(?i:RC)(?<candidate>[1-9][0-9]*)(?:\.(?<minor>[0-9]+))?)?$')
+    $match = [regex]::Match($VersionText.Trim(), '^(?i:v)?(?<base>[0-9]+(?:\.[0-9]+){1,3})(?:-(?<kind>(?i:RC|BETA))(?<candidate>[1-9][0-9]*)(?:\.(?<minor>[0-9]+))?)?$')
     if (-not $match.Success) {
         throw "Version '$VersionText' is not a supported manager version identity."
     }
@@ -37697,8 +37698,11 @@ function Get-ManagerVersionParts {
     } catch {
         throw "Version '$VersionText' is not a supported manager version identity."
     }
+    # Order for one base version: Beta (1), then RC (2), then the stable release (3).
+    $kindRank = if (-not $match.Groups['kind'].Success) { 3 } elseif ($match.Groups['kind'].Value -ieq 'BETA') { 1 } else { 2 }
     return [pscustomobject]@{
         BaseVersion = $baseVersion
+        KindRank = $kindRank
         CandidateNumber = $candidateNumber
         CandidateMinor = $candidateMinor
     }
@@ -37715,14 +37719,12 @@ function Compare-ManagerVersionText {
     if ($baseComparison -ne 0) {
         return $baseComparison
     }
-    if ($null -eq $a.CandidateNumber -and $null -eq $b.CandidateNumber) {
-        return 0
+    $kindComparison = [int]$a.KindRank.CompareTo($b.KindRank)
+    if ($kindComparison -ne 0) {
+        return $kindComparison
     }
     if ($null -eq $a.CandidateNumber) {
-        return 1
-    }
-    if ($null -eq $b.CandidateNumber) {
-        return -1
+        return 0
     }
     $candidateComparison = [int]$a.CandidateNumber.CompareTo($b.CandidateNumber)
     if ($candidateComparison -ne 0) {
@@ -46332,14 +46334,20 @@ function Get-TpmGameFileSet {
 }
 
 # The ZIPs of a set that are not beside the game file (an empty list when all are there, or when the name is not a set). When the file
-# given is not the set's own game ZIP (for example its parent ZIP), the game ZIP is what is missing.
+# given is not the set's own game ZIP (for example its parent ZIP), the game ZIP is what is missing. Only Library Health passes
+# -AcceptSavedPartnerInGameFolder: a saved partner ZIP in a [TP] game folder with no game ZIP beside it is a merged set that holds the
+# game (the same rule as the DAT registration and Game Path Repair), so nothing is missing. Registration never passes it.
 function Get-TpmMissingGameSetFiles {
-    param([string]$GamePath, [string]$ExecutableName)
+    param([string]$GamePath, [string]$ExecutableName, [switch]$AcceptSavedPartnerInGameFolder)
     $set = Get-TpmGameFileSet -ExecutableName $ExecutableName
     if (-not $set.IsSet -or [string]::IsNullOrWhiteSpace($GamePath)) { return @() }
     try { $folder = [System.IO.Path]::GetDirectoryName($GamePath.Trim()); $leaf = [System.IO.Path]::GetFileName($GamePath.Trim()) } catch { return @() }
     if ([string]::IsNullOrEmpty($folder)) { return @() }
-    if (@($set.Choices | Where-Object { $_ -ieq $leaf }).Count -eq 0) { return @($set.Choices) }
+    if (@($set.Choices | Where-Object { $_ -ieq $leaf }).Count -eq 0) {
+        if ($AcceptSavedPartnerInGameFolder -and @($set.Partners | Where-Object { $_ -ieq $leaf }).Count -gt 0 -and (Get-TpmGameFolderName -GamePath $GamePath.Trim()) -and
+            -not (Test-Path -LiteralPath ([System.IO.Path]::Combine($folder, $set.Choices[0])) -PathType Leaf -ErrorAction SilentlyContinue)) { return @() }
+        return @($set.Choices)
+    }
     return @($set.Partners | Where-Object { -not (Test-Path -LiteralPath ([System.IO.Path]::Combine($folder, $_)) -PathType Leaf -ErrorAction SilentlyContinue) })
 }
 
@@ -47124,7 +47132,7 @@ function Get-TpmGameSupportSummary {
             $gamePathNode = $doc.GameProfile.SelectSingleNode('GamePath')
             $exeNameNode = $doc.GameProfile.SelectSingleNode('ExecutableName')
             $gamePathText = $(if ($null -ne $gamePathNode) { $gamePathNode.InnerText.Trim() } else { '' })
-            $setMissing = (@(Get-TpmMissingGameSetFiles -GamePath $gamePathText -ExecutableName $(if ($null -ne $exeNameNode) { $exeNameNode.InnerText.Trim() } else { '' })).Count -gt 0)
+            $setMissing = (@(Get-TpmMissingGameSetFiles -GamePath $gamePathText -ExecutableName $(if ($null -ne $exeNameNode) { $exeNameNode.InnerText.Trim() } else { '' }) -AcceptSavedPartnerInGameFolder).Count -gt 0)
             # A ZIP the guide says must stay beside the game ZIP (a BIOS ZIP such as qsound.zip or neogeo.zip).
             if (-not $setMissing -and $partnerZips.ContainsKey($code) -and $gamePathText) {
                 try { $gameFolder = [System.IO.Path]::GetDirectoryName($gamePathText) } catch { $gameFolder = '' }
