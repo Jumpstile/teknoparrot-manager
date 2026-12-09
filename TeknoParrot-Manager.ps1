@@ -39197,7 +39197,7 @@ function Invoke-BepInExUpdateCheckLegacy {
 # See docs/AUTO_UPDATE.md for the full design. This mirrors the standalone
 # tools/Invoke-TpmAutoUpdate.ps1 helper's logic (same release asset pattern,
 # same content-validation checks, same read-only pre-check) but inlined here
-# as plain functions that install without a question (the player chose menu 16
+# as plain functions that install only after a typed Y (Read-TpmManagerUpdateChoice asks Y/N/V first; the player chose menu 16
 # or left the startup check on) instead of -CheckOnly/-Apply switches. TPM is NOT a single-file
 # runtime: it ships required modules under scripts\ plus tools and data, so
 # a multi-file release package (see Test-ManagerUpdatePackageIsSingleScript)
@@ -62898,7 +62898,7 @@ function Invoke-TpmLaunchBoxChangeStep {
     $platforms = @(Get-TpmLaunchBoxStepPlatforms -LbRoot $root -Ask:($Kind -eq 'Group'))
     if ($platforms.Count -eq 0) { return }
     Invoke-TpmLaunchBoxAdoptStep -LbRoot $root -PlatformNames $platforms
-    $intro = if ($Kind -eq 'Group') { 'Regions and versions of the same game become one game with a version picker. Only games it looks after are grouped. The default version follows the region you chose in Region setup when the game is grouped. A game that is already grouped keeps its default; to change it, use Restore, then group again.' } else { 'Moved profiles get their new location and old TeknoParrot Manager names are made clean, for the games it looks after. A game whose TeknoParrot profile is gone is only removed if you say yes.' }
+    $intro = if ($Kind -eq 'Group') { 'Regions and versions of the same game become one game with a version picker. Only games it looks after are grouped. The default version follows the region you chose in Region setup when the game is grouped. A game that is already grouped keeps its default.' } else { 'Moved profiles get their new location and old TeknoParrot Manager names are made clean, for the games it looks after. A game whose TeknoParrot profile is gone is only removed if you say yes.' }
     Write-TpmText -Text ('First TeknoParrot Manager only reads your LaunchBox files. ' + $intro) -Color DarkCyan
     $withRemovals = ($Kind -eq 'Sync')
     $plan = Invoke-TpmLaunchBoxLibraryChange -Kind $Kind -UserProfilesDir $UserProfilesDir -LbRoot $root -PlatformNames $platforms -TpRoot $TpRoot -DatIndex $DatIndex -PlanOnly -WithRemovals:$withRemovals
@@ -70897,7 +70897,7 @@ function Get-MainMenuSections {
         Header = 'Application'
         Column = 'Right'
         Items  = @(
-            [pscustomobject]@{ Number = 16; Mode = 'CheckForUpdates'; Label = 'Check for Updates'; ShortDesc = 'Check the latest GitHub release and install it.'; FullDesc = @('Check the latest GitHub release and install', 'a newer version by itself. TeknoParrot Manager', 'backs up its own files first and restarts itself', 'when done.') }
+            [pscustomobject]@{ Number = 16; Mode = 'CheckForUpdates'; Label = 'Check for Updates'; ShortDesc = 'Check the latest GitHub release and install it.'; FullDesc = @('Check the latest GitHub release. If a newer', 'one exists, TeknoParrot Manager asks Y, N or V.', 'Only Y installs it: it backs up its own files', 'first, then restarts itself when done.') }
             [pscustomobject]@{ Number = 17; Mode = 'Support'; Label = 'Create Support Package'; ShortDesc = 'Gather safe logs and reports into one ZIP.'; FullDesc = @('Gather safe TeknoParrot Manager, TeknoParrot, and game diagnostics', 'into one ZIP you can send when asking for help.') }
             [pscustomobject]@{ Number = 18; Mode = 'Exit'; Label = 'Exit'; ShortDesc = ''; FullDesc = @() }
         )

@@ -2,7 +2,7 @@
 
 Status: the standalone helper and the Check for Updates menu item (16) are part of v1.0 RC8.1, v1.0 RC8.2, v1.0 RC8.3, v1.0 RC8.4, v1.0 RC9, v1.0 RC9.1, v1.0 RC9.2, v1.0 RC9.3, v1.0 RC9.4, v1.0 RC9.5 and v1.0 RC9.6. This guide is for v1.0 RC9.6. The latest published release is v1.0 RC9.5: https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.5. The previous published release is v1.0 RC9.4: https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.4. The older published releases are v1.0 RC9.3, RC9.2, RC9.1, RC9, RC8.4, RC8.3, RC8.2, RC8.1 and RC7. RC8 was a tester build and was never published. Final Version 1.0 has not been published yet. All releases: https://github.com/Jumpstile/teknoparrot-manager/releases
 
-RC8.1 to RC9.5 show the new version and ask before they install it. From RC9.6 on, Check for Updates and the startup check install the newer release by themselves and restart.
+RC8.1 to RC9.5 show the new version and ask before they install it. RC9.6 installed it without asking. From RC9.7 on, Check for Updates and the startup check ask again: Y updates now, N is not now, V shows what is new, and only a typed Y installs the update.
 
 The v0.99.38 and v1.0-RC3 live-verification references below are historical.
 They are not current download instructions.
@@ -291,7 +291,7 @@ It follows the flow originally planned here.
 
 1. Choose "Check for Updates" (option 16) at the main menu. You will see "Check for Updates", then `Checking for updates...`. Next: wait for the check to finish. The check itself changes nothing and saves no backup.
 2. If you are up to date, you will see `You have the newest version (...).` Next: press Enter to return to the menu.
-3. If a newer version exists, you will see `Updating TeknoParrot Manager to <latest>...` and a progress bar. You are not asked anything: TPM downloads the update and checks it, checks what is inside, backs up every file it replaces, and installs it and checks it.
+3. If a newer version exists, you will see `A new version of TeknoParrot Manager is ready.` and the question `Your choice (Y/N/V/D)`. Y updates now, N is not now (Enter means N), V opens the release page in your web browser, and D shows details. Only a typed Y goes on: you then see `Updating TeknoParrot Manager to <latest>...` and a progress bar while TPM downloads the update and checks it, checks what is inside, backs up every file it replaces, and installs it and checks it. After N you see `Not updated.` and go back to the menu.
 4. When it is done you will see `TeknoParrot Manager updated to <latest>. Restarting.` The new version starts in the same window. Next: nothing; you do not start it again yourself.
 
 **If it cannot update** (one plain line, and your current version is unchanged):
@@ -384,7 +384,7 @@ It never runs in `-Unattended` mode.
 
 1. If you are already up to date, nothing is shown. The menu appears.
 2. If GitHub cannot be reached or the check is too slow, nothing is shown. The menu appears.
-3. If a newer version exists, you will see `Updating TeknoParrot Manager to <latest>...` and a progress bar. You are not asked anything. Then you will see `TeknoParrot Manager updated to <latest>. Restarting.` and the new version starts in the same window.
+3. If a newer version exists and you have not already answered N for that release, TPM asks the same question as menu 16 (`Your choice (Y/N/V/D)`). Only a typed Y goes on: you then see `Updating TeknoParrot Manager to <latest>...` and a progress bar. Then you will see `TeknoParrot Manager updated to <latest>. Restarting.` and the new version starts in the same window. N is remembered for that release, so TPM asks again only when a newer release exists.
 4. If the update does not work, you will see `TeknoParrot Manager could not update this time. Your current version is unchanged.` and TPM starts as usual.
 5. If TPM's folder is read-only, or another TPM window is already updating, nothing is shown (it is logged) and TPM starts as usual.
 

@@ -47,7 +47,7 @@ in the gate's pass/fail decision).
 
 - **Human workflow simulation** (`VirtualBetaTester.HumanWorkflow.Tests.ps1`):
   the 4 scenarios in `testdata/human-use-scenarios.json` that have a runnable
-  screen (startup, update installs by itself, read-only update failure, main menu)
+  screen (startup, update asks before it installs, read-only update failure, main menu)
   drive real function
   calls (`Invoke-CheckForUpdates`, and the main menu's choice-validation
   block extracted via the safe temp-file AST pattern) with scripted
@@ -72,9 +72,10 @@ in the gate's pass/fail decision).
 
 ### Phase 1.5 -- expanded decision paths, AutoSync idempotency, preview safety
 
-- The startup update check installs a newer release by itself with no question,
-  shows nothing when offline or already current, and decides restart or stop
-  from the install's product state (`SweepFix55.AutomaticUpdate.Tests.ps1`).
+- The startup update check asks Y, N or V and installs a newer release only
+  after a typed Y, shows nothing when offline or already current, and decides
+  restart or stop from the install's product state
+  (`SweepFix55.AutomaticUpdate.Tests.ps1`).
 - `Resolve-ExtractedGameFolder` (the shared resolver AutoSync itself calls)
   gives an identical answer across two simulated passes with zero
   filesystem changes -- deliberately narrower than the full `Register-Games`

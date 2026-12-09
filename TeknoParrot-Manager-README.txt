@@ -270,7 +270,8 @@
 
   - Check for Updates (menu option 16). Looks on GitHub for a newer release.
     It checks the download and looks inside the ZIP first. If a newer one
-    exists, TPM installs it by itself and starts the new version.
+    exists, TPM asks Y, N or V. Only a typed Y installs it and starts the
+    new version.
 
   - Safe by design. It backs up first, never deletes your games, and logs
     everything.
@@ -1039,8 +1040,8 @@
     up.
 
   - Check for Updates. Manually checks the latest GitHub release against
-    the version you're running. If a newer one exists, it installs it by
-    itself (nothing to answer) and starts the new version.
+    the version you're running. If a newer one exists, it asks Y, N or V.
+    Only a typed Y installs it and starts the new version.
 
     An update may temporarily clear only the target read-only
     attribute and restores it after the attempt.
@@ -2014,8 +2015,8 @@
 
   16) Check for Updates
        Checks by hand for the newest GitHub release and compares it with
-       the version you are running. If a newer one exists, it installs it
-       by itself and starts the new version.
+       the version you are running. If a newer one exists, it asks Y, N or
+       V. Only a typed Y installs it and starts the new version.
 
        See CHECK FOR UPDATES below for full details.
 
@@ -2756,8 +2757,8 @@
         a backup. You pick the version. Only games that are certainly
         the same game are grouped. The default version follows the
         region you chose in Region setup (menu 11) when the game is
-        grouped. A game already grouped keeps its default; to change
-        it, use Restore, then group again. Restore puts them back.
+        grouped. A game already grouped keeps its default. Restore puts
+        them back.
 
     S   Keeps LaunchBox in step with TeknoParrot, after a preview and a
         backup. Moved profiles get the new location and old TeknoParrot
@@ -5007,9 +5008,11 @@
     Mode 16 checks GitHub for the newest TeknoParrot Manager release. It
     compares it with the version you are running.
 
-    If a newer version exists, TPM installs it by itself and starts the new
-    version for you. You are not asked anything. A quiet check at startup
-    does the same. See "Automatic check at startup" below.
+    If a newer version exists, TPM asks Y, N or V. Y updates now, N is not
+    now (Enter means N), and V shows what is new in your web browser. Only
+    a typed Y installs the update and starts the new version for you. A
+    quiet check at startup asks the same question. See "Automatic check at
+    startup" below.
 
     If you are already up to date, it says "You have the newest version"
     and waits for Enter. Then you are back at the menu.
@@ -5141,16 +5144,18 @@
 
     If you are up to date, or GitHub cannot be reached, nothing is shown.
 
-    If a newer version exists, TPM installs it by itself, the same way as
-    mode 16, and starts the new version in the same window. You are not
-    asked anything. You see "Updating TeknoParrot Manager to" and the new
-    version, a progress bar, and then "TeknoParrot Manager updated to" and
-    the new version. If the update does not work, you see
-    "TeknoParrot Manager could not update this time. Your current version
-    is unchanged." and TPM starts as usual. If TPM's folder is read-only, or
-    another TPM window is already updating, TPM skips the update without a
-    message and starts as usual. It also skips the update when TPM was
-    opened from inside a ZIP, because that is only a temporary copy.
+    If a newer version exists, TPM asks the same Y, N or V question as mode
+    16. N is remembered for that release, so TPM asks again only when a
+    newer one exists. Only a typed Y installs the update and starts the new
+    version in the same window. After Y you see "Updating TeknoParrot
+    Manager to" and the new version, a progress bar, and then "TeknoParrot
+    Manager updated to" and the new version. If the update does not work,
+    you see "TeknoParrot Manager could not update this time. Your current
+    version is unchanged." and TPM starts as usual. If TPM's folder is
+    read-only, or another TPM window is already updating, TPM skips the
+    update without a message and starts as usual. It also skips the update
+    when TPM was opened from inside a ZIP, because that is only a temporary
+    copy.
 
     To turn this off, set CheckForUpdatesOnStartup to false in the config
     file. Then check by hand with mode 16.
