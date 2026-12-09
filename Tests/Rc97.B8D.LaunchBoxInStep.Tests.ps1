@@ -633,12 +633,17 @@ Describe '#421: Restore brings back a playlist that was removed' {
         $file = Join-Path $fx.Playlists 'TeknoParrot Namco Super System 23.xml'
         $hash = (Get-FileHash -LiteralPath $file).Hash
         $doc = [xml][System.IO.File]::ReadAllText($fx.Platform)
-        Start-Sleep -Milliseconds 1200   # backups are named by the second: make the removal's backup the newest, which is choice 1
+        $base = Get-TpmLaunchBoxBackupRoot -BackupRoot $fx.Backups -LaunchBoxRoot $fx.Root
+        $oldBackups = @(Get-ChildItem -LiteralPath $base -Directory | ForEach-Object { $_.Name })
         [void]$doc.DocumentElement.RemoveChild($doc.SelectSingleNode("/LaunchBox/Game[ID='g2']"))
         $doc.Save($fx.Platform)
         (Invoke-B8dEnrich -Fixture $fx).Outcome | Should -BeExactly 'SAVED'
         Test-Path -LiteralPath $file | Should -BeFalse
-        Mock Read-TpmChoice { '1' }
+        $all = @(Get-ChildItem -LiteralPath $base -Directory | ForEach-Object { $_.Name } | Sort-Object -Descending)
+        $mine = @($all | Where-Object { $oldBackups -notcontains $_ })
+        $mine.Count | Should -Be 1
+        $script:B8dPick = [string]([array]::IndexOf($all, $mine[0]) + 1)   # the backup taken by the removal, chosen by name
+        Mock Read-TpmChoice { $script:B8dPick }
         Mock Read-TpmYesNo { 'Y' }
         Mock Write-Host {}
         $undo = Invoke-RestoreLaunchBoxBackup -lbRoot $fx.Root -BackupRoot $fx.Backups
