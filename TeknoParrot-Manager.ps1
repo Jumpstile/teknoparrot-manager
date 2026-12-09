@@ -29047,6 +29047,7 @@ function Invoke-AutoSync {
             try {
                 $storedPathFull = [System.IO.Path]::GetFullPath($storedPath)
                 if (-not (Test-PathInside $storedPathFull $installFolder)) { $storedIgnoreWhy = 'is outside the games folder' }
+                elseif (-not (Test-Path -LiteralPath $storedPathFull)) { $storedIgnoreWhy = 'names a folder that no longer exists' }
             } catch {
                 $storedIgnoreWhy = 'could not be read as a folder path'
             }
