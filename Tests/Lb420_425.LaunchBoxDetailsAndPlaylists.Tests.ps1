@@ -74,8 +74,17 @@ BeforeAll {
         return $map
     }
 
+    # Every TeknoParrot game in the fixture is looked after, except the IDs in -NotOwned (an entry the user made or imported).
+    function Set-Lb420Owned {
+        param($Fixture, [string[]]$NotOwned = @())
+        $doc = [xml][System.IO.File]::ReadAllText($Fixture.Platform)
+        $games = @($doc.SelectNodes('/LaunchBox/Game') | Where-Object { $_.Emulator -eq 'emu-1' -and $NotOwned -notcontains $_.ID } | ForEach-Object { [pscustomobject]@{ Id = [string]$_.ID; Platform = 'TeknoParrot'; ProfileFile = [System.IO.Path]::GetFileName([string]$_.ApplicationPath) } })
+        [void](Add-TpmLaunchBoxOwnedGames -LbRoot $Fixture.Root -BackupRoot $Fixture.Backups -Games $games)
+    }
+
     function Invoke-Lb420 {
-        param($Fixture, [switch]$PlanOnly, [hashtable]$DatIndex = $null)
+        param($Fixture, [switch]$PlanOnly, [hashtable]$DatIndex = $null, [string[]]$NotOwned = @())
+        Set-Lb420Owned -Fixture $Fixture -NotOwned $NotOwned
         $result = Invoke-TpmLaunchBoxEnrich -UserProfilesDir $Fixture.Profiles -LbRoot $Fixture.Root -PlatformNames @('TeknoParrot') -BackupRoot $Fixture.Backups -TpRoot $Fixture.Tp -DatIndex $DatIndex -PlanOnly:$PlanOnly
         if ($result.Outcome -eq 'FAILED') { throw ('LaunchBox step failed: ' + ($result.Errors -join '; ')) }
         return $result
@@ -161,6 +170,35 @@ Describe 'LB420/421: details and playlists' {
         (Get-Lb420Game $fx 'g5').Developer | Should -BeExactly 'My Studio'
         (Get-Lb420Game $fx 'g6').ReleaseDate | Should -BeExactly '2005-05-05T00:00:00-04:00'
         (Get-Lb420Game $fx 'g6').Developer | Should -BeExactly 'Sega'
+    }
+
+    It 'an entry TeknoParrot Manager does not look after gets no year or developer, and the preview says so' {
+        # Mutation: fill every TeknoParrot-emulator entry -> an entry the user made or imported gets details it did not ask for.
+        $fx = New-Lb420Fixture -ExtraGameXml (New-Lb420Game 'g5' 'My own Tekken' 'Tekken')
+        $preview = Invoke-Lb420 -Fixture $fx -PlanOnly -NotOwned @('g5')
+        (@(Format-TpmLaunchBoxEnrichLine -Plan $preview.EnrichPlan) -join "`n") | Should -Match 'Left as they are: 1 game that TeknoParrot Manager does not look after'
+        $w = Invoke-Lb420 -Fixture $fx -NotOwned @('g5')
+        $w.Outcome | Should -BeExactly 'SAVED'
+        $mine = Get-Lb420Game $fx 'g5'
+        $mine.SelectSingleNode('ReleaseDate') | Should -BeNullOrEmpty
+        $mine.SelectSingleNode('Developer') | Should -BeNullOrEmpty
+        (Get-Lb420Game $fx 'g3').ReleaseDate | Should -BeExactly '1998-01-01'
+    }
+
+    It 'with no list nothing is filled in, and a list that cannot be read stops the step before any change' {
+        # Mutation: treat a missing or damaged list as "everything is looked after" -> details land on entries nobody agreed to.
+        $fx = New-Lb420Fixture
+        $none = Invoke-TpmLaunchBoxEnrich -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups -TpRoot $fx.Tp -PlanOnly
+        $none.EnrichPlan.FilledGames | Should -Be 0
+        (@(Format-TpmLaunchBoxEnrichLine -Plan $none.EnrichPlan) -join "`n") | Should -Match 'Left as they are: 3 games'
+        Set-Lb420Owned -Fixture $fx
+        [System.IO.File]::WriteAllText((Get-TpmLaunchBoxOwnedPath -LbRoot $fx.Root -BackupRoot $fx.Backups), 'broken')
+        $hash = (Get-FileHash -LiteralPath $fx.Platform).Hash
+        $bad = Invoke-TpmLaunchBoxEnrich -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups -TpRoot $fx.Tp
+        $bad.Outcome | Should -BeExactly 'FAILED'
+        ($bad.Errors -join ' ') | Should -Match 'could not be read'
+        (Get-FileHash -LiteralPath $fx.Platform).Hash | Should -BeExactly $hash
+        Test-Path -LiteralPath $fx.Playlists | Should -BeFalse
     }
 
     It 'puts games in the right playlists using only tags the script already knows' {
@@ -482,5 +520,50 @@ Describe 'LB420/421: the real LaunchBox file format' {
         @($doc.SelectNodes('/LaunchBox/PlaylistGame')).Count | Should -Be 1
         $doc.SelectSingleNode('/LaunchBox/Playlist/PlaylistId').InnerText | Should -BeExactly 'x'
         $doc.SelectSingleNode('/LaunchBox/Playlist/AutoPopulate').InnerText | Should -BeExactly 'false'
+    }
+}
+
+Describe 'LB420: the one question that lets TeknoParrot Manager look after entries already in LaunchBox' {
+    BeforeEach {
+        Mock Write-Log {}
+        Mock Write-TpmText {}
+        Mock Read-TpmYesNo { 'Y' }
+    }
+
+    It 'asks once with yes as the default, adopts every unlisted TeknoParrot entry, and asks again only when more appear' {
+        # Mutation: ask on every run, default to no, or adopt another emulator's entry -> nagging, a silent no, or entries nobody agreed to.
+        $fx = New-Lb420Fixture
+        Invoke-TpmLaunchBoxAdoptStep -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups
+        Should -Invoke Read-TpmYesNo -Times 1 -Exactly -ParameterFilter { $Default -eq 'Y' }
+        $owned = Read-TpmLaunchBoxOwned -LbRoot $fx.Root -BackupRoot $fx.Backups
+        (@($owned.Games | ForEach-Object { $_.Id } | Sort-Object)) | Should -Be @('g1', 'g2', 'g3')
+        $owned.Games[0].How | Should -BeExactly 'Adopted'
+        $owned.AdoptAskedCount | Should -Be 0
+        Invoke-TpmLaunchBoxAdoptStep -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups
+        Should -Invoke Read-TpmYesNo -Times 1 -Exactly
+        [System.IO.File]::WriteAllText($fx.Platform, [System.IO.File]::ReadAllText($fx.Platform).Replace('</LaunchBox>', ((New-Lb420Game 'g7' 'Newer' 'GhostSquad') + '</LaunchBox>')))
+        Invoke-TpmLaunchBoxAdoptStep -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups
+        Should -Invoke Read-TpmYesNo -Times 2 -Exactly
+        @((Read-TpmLaunchBoxOwned -LbRoot $fx.Root -BackupRoot $fx.Backups).Games).Count | Should -Be 4
+    }
+
+    It 'answering no leaves the entries alone and the same entries are not asked about again' {
+        Mock Read-TpmYesNo { 'N' }
+        $fx = New-Lb420Fixture
+        Invoke-TpmLaunchBoxAdoptStep -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups
+        $owned = Read-TpmLaunchBoxOwned -LbRoot $fx.Root -BackupRoot $fx.Backups
+        @($owned.Games).Count | Should -Be 0
+        $owned.AdoptAskedCount | Should -Be 3
+        Invoke-TpmLaunchBoxAdoptStep -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups
+        Should -Invoke Read-TpmYesNo -Times 1 -Exactly
+    }
+
+    It 'does not offer an entry that is already listed but now points at another profile' {
+        # Mutation: offer it again -> the user's re-pointed entry is pulled back under care by one Enter.
+        $fx = New-Lb420Fixture
+        Invoke-TpmLaunchBoxAdoptStep -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups
+        [System.IO.File]::WriteAllText($fx.Platform, [System.IO.File]::ReadAllText($fx.Platform).Replace('UserProfiles\GhostSquad.xml', 'UserProfiles\Tekken.xml'))
+        $owned = Read-TpmLaunchBoxOwned -LbRoot $fx.Root -BackupRoot $fx.Backups
+        @(Get-TpmLaunchBoxUnlistedGames -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -Owned $owned).Count | Should -Be 0
     }
 }
