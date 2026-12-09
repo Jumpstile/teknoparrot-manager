@@ -406,6 +406,15 @@ Describe 'A different encoder than when the buttons were learned' {
         (Get-TpmEncoderCount -Evidence ([pscustomobject]@{ EvidenceStatus = 'SourceUnavailable'; DeviceObservations = @() })) | Should -Be -1
     }
 
+    It 'a device list that could not be read is saved as unknown, so a later encoder is not called a change' {
+        # Mutation: count 0 when the device list failed -> the later look says it saw none when the buttons were learned.
+        $failed = [pscustomobject]@{ EvidenceStatus = 'Observed'; ReasonCodes = @('DeviceListUnavailable'); DeviceObservations = @() }
+        $then = Get-TpmEncoderCount -Evidence $failed
+        $then | Should -Be -1
+        $cabinet = [pscustomobject]@{ EncodersWhenLearned = $then; Keys = [pscustomobject]@{ Coin1 = 'x' } }
+        (Get-TpmEncoderChangeNotice -Cabinet $cabinet -EncodersNow 1) | Should -Be ''
+    }
+
     It 'loads a saved cabinet file from before this field existed as "unknown"' {
         $state = New-Folder
         [System.IO.File]::WriteAllText((Get-TpmControlStatePath -StateRoot $state).Cabinet, '{"Version":1,"Devices":{},"Players":2,"ButtonsPerPlayer":6,"Keys":{}}', (New-Object System.Text.UTF8Encoding $false))

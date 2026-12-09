@@ -54022,10 +54022,13 @@ function Test-TpmStandardKeysSpotCheck {
     return [pscustomobject]@{ Passed = $true; Reason = ''; Got = ''; Checked = $checks.Count }
 }
 
-# How many arcade encoders detection can see right now at Medium or High confidence; -1 when detection could not look.
+# How many arcade encoders detection can see right now at Medium or High confidence; -1 when detection could not look (also when the
+# Windows device list could not be read, because then "none" would be a guess).
 function Get-TpmEncoderCount {
     param($Evidence)
     if ($null -eq $Evidence -or [string]$Evidence.EvidenceStatus -ne 'Observed') { return -1 }
+    $reasons = $Evidence.PSObject.Properties['ReasonCodes']
+    if ($null -ne $reasons -and @($reasons.Value) -contains 'DeviceListUnavailable') { return -1 }
     return [int](@($Evidence.DeviceObservations | Where-Object { $_.DeviceClass -eq 'ArcadeEncoder' -and $_.Confidence -in @('High', 'Medium') } | Measure-Object -Property Count -Sum).Sum)
 }
 
