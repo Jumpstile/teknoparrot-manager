@@ -639,15 +639,65 @@ Describe '#421: Restore brings back a playlist that was removed' {
         $doc.Save($fx.Platform)
         (Invoke-B8dEnrich -Fixture $fx).Outcome | Should -BeExactly 'SAVED'
         Test-Path -LiteralPath $file | Should -BeFalse
-        $all = @(Get-ChildItem -LiteralPath $base -Directory | ForEach-Object { $_.Name } | Sort-Object -Descending)
-        $mine = @($all | Where-Object { $oldBackups -notcontains $_ })
+        $mine = @(Get-ChildItem -LiteralPath $base -Directory | ForEach-Object { $_.Name } | Where-Object { $oldBackups -notcontains $_ })
         $mine.Count | Should -Be 1
-        $script:B8dPick = [string]([array]::IndexOf($all, $mine[0]) + 1)   # the backup taken by the removal, chosen by name
-        Mock Read-TpmChoice { $script:B8dPick }
+        # The player takes the top row of the list. Mutation: sort same-second backups by their random id -> the top row can be the older snapshot and the playlist does not come back.
+        $script:B8dRows = @()
+        Mock Read-TpmChoice { '1' }
         Mock Read-TpmYesNo { 'Y' }
-        Mock Write-Host {}
+        Mock Write-Host { $script:B8dRows += [string]$Object }
         $undo = Invoke-RestoreLaunchBoxBackup -lbRoot $fx.Root -BackupRoot $fx.Backups
+        @($script:B8dRows | Where-Object { $_ -match '^\s+1\) ' })[0] | Should -Match ([regex]::Escape($mine[0]))
         $undo.Outcome | Should -BeExactly 'SAVED'
         (Get-FileHash -LiteralPath $file).Hash | Should -BeExactly $hash
+    }
+
+    It 'backups made one right after another are listed newest first' {
+        # Mutation: name backups by the second and a random id only -> same-second backups come out in random order and the top row can be an older snapshot.
+        $fx = New-B8dFixture -Games @(@{ Id = 'g1'; Title = 'One'; Code = 'One' })
+        $names = @()
+        for ($n = 1; $n -le 8; $n++) {
+            [System.IO.File]::WriteAllText($fx.Platform, ('<LaunchBox><n>{0}</n></LaunchBox>' -f $n))
+            $item = [pscustomobject]@{ RelativePath = 'Data\Platforms\TeknoParrot.xml'; Before = (Get-TpmLaunchBoxFileState $fx.Platform); AfterHash = $null }
+            $names += [System.IO.Path]::GetFileName([string](Backup-LaunchBoxFiles -lbRoot $fx.Root -Items @($item) -BackupRoot $fx.Backups).Path)
+        }
+        $script:B8dRows = @()
+        Mock Read-TpmChoice { 'B' }
+        Mock Write-Host { $script:B8dRows += [string]$Object }
+        [void](Invoke-RestoreLaunchBoxBackup -lbRoot $fx.Root -BackupRoot $fx.Backups)
+        $listed = @($script:B8dRows | Where-Object { $_ -match '^\s+\d+\) ' } | ForEach-Object { ($_ -split '\s+')[2] })
+        ($listed -join '|') | Should -BeExactly ((@($names)[7..0]) -join '|')
+    }
+
+    It 'restoring into a different library never offers to delete a file it cannot show it added there' -TestCases @(@{ Same = $false }, @{ Same = $true }) {
+        param($Same)
+        # Mutation: treat the snapshot's creation hash as proof for any library -> the player's own copy in the other library is offered for deletion and removed.
+        $one = New-B8dFixture -Games @(@{ Id = 'g1'; Title = 'One'; Code = 'One' })
+        $two = New-B8dFixture -Games @(@{ Id = 'g1'; Title = 'One'; Code = 'One' })
+        $rel = 'Data\Platforms\Extra.xml'
+        $extraOne = Join-Path $one.Root $rel
+        $item = [pscustomobject]@{ RelativePath = $rel; Before = (Get-TpmLaunchBoxFileState $extraOne); AfterHash = $null }
+        [System.IO.File]::WriteAllText($extraOne, '<LaunchBox />')
+        $item.AfterHash = (Get-TpmLaunchBoxFileState $extraOne).Hash
+        Remove-Item -LiteralPath $extraOne
+        [void](Backup-LaunchBoxFiles -lbRoot $one.Root -Items @($item) -BackupRoot $one.Backups)
+        $target = if ($Same) { $one } else { $two }
+        $targetFile = Join-Path $target.Root $rel
+        [System.IO.File]::WriteAllText($targetFile, '<LaunchBox />')
+        $script:B8dPrompts = @()
+        Mock Read-TpmChoice { '1' }
+        Mock Read-TpmYesNo { $script:B8dPrompts += [string]$Prompt; 'Y' }
+        Mock Write-Host {}
+        $r = Invoke-RestoreLaunchBoxBackup -lbRoot $target.Root -BackupRoot $one.Backups
+        $removeAsks = @($script:B8dPrompts | Where-Object { $_ -like 'Remove the file*' }).Count
+        if ($Same) {
+            $removeAsks | Should -Be 1
+            Test-Path -LiteralPath $targetFile | Should -BeFalse
+        } else {
+            $removeAsks | Should -Be 0
+            Test-Path -LiteralPath $targetFile | Should -BeTrue
+            $r.Outcome | Should -BeExactly 'PARTIAL'
+            @($r.KeptFiles | ForEach-Object { $_.Reason }) -join ' ' | Should -Match 'different LaunchBox folder'
+        }
     }
 }

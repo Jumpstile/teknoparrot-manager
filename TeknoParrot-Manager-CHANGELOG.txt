@@ -68,8 +68,8 @@
     games gone from TeknoParrot (you say yes). TeknoChi versions say TeknoChi.
   - The ReShade chooser fits the window and has the M key to step through
     pages. The crosshair preview window stays on the screen.
-  - Restore backup has plain names for six more saved copies. Bezel and
-    force feedback texts are clearer.
+  - Restore backup lists the newest copy first and has plain names for six
+    more saved copies. Bezel and force feedback texts are clearer.
   - Shining Force Cross Elysion and Exlesia: title-movie fixes. The
     Elysion shader recipes accept ZIP names with "Ver. C".
   - Long lines on screen now wrap at word boundaries in a narrow window.

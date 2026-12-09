@@ -39770,36 +39770,58 @@ function Get-TpmInterruptedUpdateFolders {
 
 # At start: one short notice when an earlier update was cut off. Notice only: the folder is never removed here, because it can hold
 # the only copy of files that were moved aside. The log names the folders and the backup to copy back.
+# An update writes .tpm-update-backup into its staging folder: empty until its backup exists, then the name of that backup folder. So the
+# backup is the update's own, never a guess from times. A folder without the file comes from an older version: what it changed cannot be told.
 function Write-TpmInterruptedUpdateNotice {
     param([Parameter(Mandatory)][string]$ProgramDir)
     $folders = @(Get-TpmInterruptedUpdateFolders -ProgramDir $ProgramDir)
     if ($folders.Count -eq 0) { return }
-    $allBackups = @(Get-ChildItem -LiteralPath (Join-Path $ProgramDir 'UpdateBackups') -Directory -Filter 'TeknoParrotManager_*' -ErrorAction SilentlyContinue)
-    # Only a backup made by the cut-off update itself counts. Its folder is made after the staging folder (and before any installed file is replaced),
-    # so an older backup (from an earlier, finished update) must not be offered as the way back: copying it would put an older version over this one.
-    # With several leftover folders, the newest one is the update that was cut off last; use its start time and name that folder.
-    # Several backups can be newer than that start (a later update that was rolled back or failed makes its own). The OLDEST of them is the one
-    # made by the cut-off update: a newer one holds the files as they are now, so copying it back would change nothing.
+    # With several leftover folders, the newest one is the update that was cut off last.
     $newestFolder = @($folders | ForEach-Object { Get-Item -LiteralPath $_ -Force } | Sort-Object -Property CreationTimeUtc -Descending | Select-Object -First 1)[0]
-    $cutOffStartUtc = $newestFolder.CreationTimeUtc
-    $cutOffBackup = @($allBackups | Where-Object { $_.CreationTimeUtc -ge $cutOffStartUtc } | Sort-Object -Property CreationTimeUtc, Name | Select-Object -First 1)
-    $newestPath = if ($cutOffBackup.Count -gt 0) { [string]$cutOffBackup[0].FullName } else { '' }
-    Write-Log ("Interrupted update: found {0} unfinished update folder(s): {1}. Backup to copy back: {2}" -f $folders.Count, ($folders -join '; '), $(if ($newestPath) { $newestPath } else { 'none' }))
+    $backupRoot = Join-Path $ProgramDir 'UpdateBackups'
+    $recorded = $null
+    try {
+        $recordPath = Join-Path $newestFolder.FullName '.tpm-update-backup'
+        if (Test-Path -LiteralPath $recordPath -PathType Leaf) {
+            $recordText = [System.IO.File]::ReadAllText($recordPath).Trim()
+            if ($recordText -eq '' -or $recordText -match '^TeknoParrotManager_[\w\-]+$') { $recorded = $recordText }
+        }
+    } catch { $recorded = $null }
+    $newestPath = if ($recorded) { Join-Path $backupRoot $recorded } else { '' }
+    $backupFound = [bool]($newestPath -and (Test-Path -LiteralPath $newestPath -PathType Container))
+    $logBackup = if ($backupFound) { $newestPath } elseif ($null -eq $recorded) { 'unknown (older update folder)' } elseif ($recorded -eq '') { 'none' } else { 'missing' }
+    Write-Log ("Interrupted update: found {0} unfinished update folder(s): {1}. Backup to copy back: {2}" -f $folders.Count, ($folders -join '; '), $logBackup)
     if ($Unattended) { return }
     Write-Host ''
     Write-Host '  An earlier update of TeknoParrot Manager did not finish.' -ForegroundColor Yellow
-    if (-not $newestPath) {
+    if ($recorded -eq '') {
         Write-TpmText -Text 'It stopped before it changed any program file, so your files are all from one version.' -Color Yellow -Indent 2
         Write-TpmText -Text 'You can keep using the program, or run the update again: choose 16 (Check for Updates).' -Color Cyan -Indent 2
         Write-Host ('  TeknoParrot Manager keeps the folder {0} on purpose. You can delete that folder yourself. This notice then stops.' -f $newestFolder.Name) -ForegroundColor DarkGray
         return
     }
-    Write-Host '  Some files may be a mix of old and new versions.' -ForegroundColor Yellow
-    Write-Host '  If the program works, you can keep using it.' -ForegroundColor Yellow
-    Write-Host '  To go back to the old files: open the UpdateBackups folder next to this' -ForegroundColor Cyan
-    Write-Host '  program, open the TeknoParrotManager_ folder named below, and copy its files' -ForegroundColor Cyan
-    Write-Host '  back over the program folder (same folder names).' -ForegroundColor Cyan
-    if ($newestPath) { Write-Host ('  Backup to copy back: {0}' -f $newestPath) -ForegroundColor DarkGray }
+    if ($backupFound) {
+        Write-Host '  Some files may be a mix of old and new versions.' -ForegroundColor Yellow
+        Write-Host '  If the program works, you can keep using it.' -ForegroundColor Yellow
+        Write-Host '  To go back to the old files: open the UpdateBackups folder next to this' -ForegroundColor Cyan
+        Write-Host '  program, open the TeknoParrotManager_ folder named below, and copy its files' -ForegroundColor Cyan
+        Write-Host '  back over the program folder (same folder names).' -ForegroundColor Cyan
+        Write-Host ('  Backup to copy back: {0}' -f $newestPath) -ForegroundColor DarkGray
+    } else {
+        # Not known: an older update folder, or the backup it named is gone. Say what is known and do not point at a backup that may belong to another update.
+        Write-TpmText -Text ('That update started on {0}. TeknoParrot Manager cannot tell whether it changed any program file, so some files may be a mix of old and new versions.' -f $newestFolder.CreationTime.ToString('yyyy-MM-dd HH:mm', [System.Globalization.CultureInfo]::InvariantCulture)) -Color Yellow -Indent 2
+        if ($recorded) {
+            Write-TpmText -Text ('The backup that update made, {0}, is not in the UpdateBackups folder any more.' -f $recorded) -Color Yellow -Indent 2
+        } else {
+            $madeSince = @(Get-ChildItem -LiteralPath $backupRoot -Directory -Filter 'TeknoParrotManager_*' -ErrorAction SilentlyContinue | Where-Object { $_.CreationTimeUtc -ge $newestFolder.CreationTimeUtc } | Sort-Object -Property CreationTimeUtc, Name)
+            if ($madeSince.Count -gt 0) {
+                Write-TpmText -Text ('Backups made in the UpdateBackups folder since then: {0}. TeknoParrot Manager cannot tell which of them, if any, belongs to that update, so it does not point at one.' -f (($madeSince | ForEach-Object { $_.Name }) -join ', ')) -Color Yellow -Indent 2
+            } else {
+                Write-TpmText -Text 'No backup was made in the UpdateBackups folder since then.' -Color Yellow -Indent 2
+            }
+        }
+        Write-Host '  If the program works, you can keep using it.' -ForegroundColor Yellow
+    }
     Write-Host '  Or run the update again: choose 16 (Check for Updates).' -ForegroundColor Cyan
     Write-Host ('  TeknoParrot Manager keeps the folder {0} on purpose and never deletes it: it can hold your old files.' -f $newestFolder.Name) -ForegroundColor DarkGray
     Write-Host '  After you have put the old files back (or are sure you do not need them),' -ForegroundColor DarkGray
@@ -40023,6 +40045,8 @@ function Invoke-ManagerUpdateInstall {
             # While this update runs, the staging folder holds this marker open. A second window or the next start can then tell
             # a running update from one that was cut off (the marker of a cut-off update is no longer held open).
             $stagingLock = [System.IO.File]::Open((Join-Path $stagingDir '.tpm-update-running'), [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+            # The next start reads this to know which backup is this update's own: empty now, the backup folder's name once it exists.
+            [System.IO.File]::WriteAllText((Join-Path $stagingDir '.tpm-update-backup'), '')
             $entryHashes = @{}
             Expand-ZipFileSafe -ZipPath $downloadedZipPath -DestDir $stagingDir -GameName 'TeknoParrot Manager update' -EntryHashes $entryHashes
             foreach ($packageFile in $packageFiles) {
@@ -40099,6 +40123,7 @@ function Invoke-ManagerUpdateInstall {
         Write-Log "CheckForUpdates: verified manager-script backup at $backupPath"
         if ($multiFile) {
             $backupDir = [System.IO.Path]::GetDirectoryName($backupPath)
+            [System.IO.File]::WriteAllText((Join-Path $stagingDir '.tpm-update-backup'), [System.IO.Path]::GetFileName($backupDir))
             $multiDetails.BackupFolder = $backupDir
             # New-ManagerUpdateBackup saved the main script; every other file the update replaces goes into the same folder.
             foreach ($changed in @($plan.Install | Where-Object { $_.Kind -eq 'Changed' -and $_.Path -ine 'TeknoParrot-Manager.ps1' })) {
@@ -44319,7 +44344,7 @@ function Remove-TpmGameRegistrations {
         $gamePath = ''
         try { $gameNode = (Read-Xml $profilePath).SelectSingleNode('/GameProfile/GamePath'); if ($gameNode) { $gamePath = [string]$gameNode.InnerText } } catch { $gamePath = '' }
         if ($gamePath -and (Test-TpmGameMutationPath -GamePath $gamePath -RequireLeaf).Valid) { [void]$failed.Add([pscustomobject]@{ Code = $code; Reason = 'its game file is found now, so it was not removed' }); continue }
-        [void]$targets.Add([pscustomobject]@{ Code = $code; Path = $profilePath })
+        [void]$targets.Add([pscustomobject]@{ Code = $code; Path = $profilePath; GamePath = $gamePath })
     }
     if ($targets.Count -eq 0) { return [pscustomobject]@{ Removed = @(); Failed = $failed.ToArray(); Backup = $null } }
     $backup = New-TpmVerifiedUserProfilesBackup -UserProfilesDir $UserProfilesDir -Label 'RemoveRegistration'
@@ -44328,6 +44353,8 @@ function Remove-TpmGameRegistrations {
         return [pscustomobject]@{ Removed = @(); Failed = $failed.ToArray(); Backup = $backup }
     }
     foreach ($target in $targets) {
+        # The drive can come back while the backup runs, so the game file is checked again right before the delete.
+        if ($target.GamePath -and (Test-TpmGameMutationPath -GamePath $target.GamePath -RequireLeaf).Valid) { [void]$failed.Add([pscustomobject]@{ Code = $target.Code; Reason = 'its game file came back while the safety backup was being made, so it was not removed' }); continue }
         try {
             [System.IO.File]::Delete([string]$target.Path)
             if (Test-Path -LiteralPath $target.Path) { throw 'the file is still there after the removal' }
@@ -56748,7 +56775,8 @@ function Restore-TpmRestorePointAll {
                 return (New-TpmResetRestoreResult -Outcome $undoneOutcome -ReasonCode $(if ([string]$profilesResult.ReasonCode -in @('CHANGED_SINCE_PREVIEW','LINK_INSIDE_USERPROFILES','CANNOT_READ_SETTINGS')) { [string]$profilesResult.ReasonCode } else { 'PROFILES_RESTORE_NOT_COMPLETED' }) -Summary ('The game settings could not be put back: {0} Everything was left as it was just before.' -f [string]$profilesResult.Summary) -SafetyRestorePoint $safety.Path)
             }
             if ($configReplaced -and -not $settingsBack) { $script:TpmConfigRestoreRestartRequired = $true }
-            return (New-TpmResetRestoreResult -Outcome 'ACTION_REQUIRED' -ReasonCode 'PROFILES_RESTORE_NEEDS_ATTENTION' -Summary ('The restore did not finish cleanly: {0} A checked copy of your game settings from just before is kept in: {1}' -f [string]$profilesResult.Summary, $safety.ProfilesBackupPath) -SafetyRestorePoint $safety.Path -RestartRequired ($configReplaced -and -not $settingsBack))
+            $settingsLine = if (-not $configReplaced) { '' } elseif ($settingsBack) { ' Your TeknoParrot Manager settings were put back to how they were before this restore.' } else { ' Your TeknoParrot Manager settings could not be put back to how they were before this restore, so they are still the restored ones.' }
+            return (New-TpmResetRestoreResult -Outcome 'ACTION_REQUIRED' -ReasonCode 'PROFILES_RESTORE_NEEDS_ATTENTION' -Summary ('The restore did not finish cleanly: {0} A checked copy of your game settings from just before is kept in: {1}{2}' -f [string]$profilesResult.Summary, $safety.ProfilesBackupPath, $settingsLine) -SafetyRestorePoint $safety.Path -RestartRequired ($configReplaced -and -not $settingsBack))
         }
     }
     if ($configReplaced) { $script:TpmConfigRestoreRestartRequired = $true }
@@ -58737,6 +58765,7 @@ function Invoke-TpmRebuildGame {
         return (New-TpmResetRestoreResult -Outcome 'NO_OP' -ReasonCode 'ALREADY_MATCHES' -Summary $noChangeText)
     }
     if ($effective -eq 'SUCCEEDED') {
+        $undoNote = ''
         if ($keptAt) {
             try {
                 $record = [ordered]@{ SchemaVersion = 1; CreatedUtc = (Get-Date).ToUniversalTime().ToString('o'); GameFolder = [string]$Game.Folder; KeptFolder = $keptAt; Code = [string]$Game.Code; Name = [string]$Game.Name; Zip = $ZipPath }
@@ -58747,7 +58776,7 @@ function Invoke-TpmRebuildGame {
                 Write-TpmAtomicTextFile -Path ($keptAt + '.tpm.json') -Text (($record | ConvertTo-Json -Depth 4) + "`r`n") -Operation 'rebuild record write'
                 if ($null -ne $plan) { [void](Set-TpmProfileProgram -ProfilePath $profilePath -GamePath $plan.NewGamePath -Bypass '1') }
             } catch {
-                if ($null -eq $plan) { Write-Log ('Rebuild: the record of the kept folder could not be saved (the folder is still there) -- ' + $_.Exception.Message) }
+                if ($null -eq $plan) { $undoNote = ' Undo is not available for this rebuild, because TeknoParrot Manager could not save its note about the old folder. To go back, move the old folder back yourself.'; Write-Log ('Rebuild: the record of the kept folder could not be saved (the folder is still there) -- ' + $_.Exception.Message) }
                 else {
                     # The folders were swapped but the settings did not follow (or there is no record to undo with): swap them back, so the game is as it was.
                     Write-Log ('Rebuild: the version switch could not be finished, so the old folder is put back -- ' + $_.Exception.Message)
@@ -58768,7 +58797,7 @@ function Invoke-TpmRebuildGame {
             if ($plan.BypassChanged) { $switched += ' TeknoParrot Manager turned off the game''s own file check so it starts cleanly. Option 2 puts that back too.' }
             return (New-TpmResetRestoreResult -Outcome 'SUCCEEDED' -ReasonCode 'VERSION_SWITCHED' -Summary $switched -ChangedItems @([string]$Game.Folder, $profilePath))
         }
-        return (New-TpmResetRestoreResult -Outcome 'SUCCEEDED' -ReasonCode 'REBUILT' -Summary ('Done. {0} was rebuilt from its ZIP and checked. Your old folder was not deleted. It is kept here: {1}' -f $Game.Name, $keptAt) -ChangedItems @([string]$Game.Folder))
+        return (New-TpmResetRestoreResult -Outcome 'SUCCEEDED' -ReasonCode 'REBUILT' -Summary ('Done. {0} was rebuilt from its ZIP and checked. Your old folder was not deleted. It is kept here: {1}{2}' -f $Game.Name, $keptAt, $undoNote) -ChangedItems @([string]$Game.Folder))
     }
     if ($effective -eq 'ROLLED_BACK_VERIFIED') {
         return (New-TpmResetRestoreResult -Outcome 'ROLLED_BACK_VERIFIED' -ReasonCode 'ROLLED_BACK' -Summary 'The rebuild did not finish. Your old folder was put back exactly as it was.')
@@ -59354,7 +59383,10 @@ function Backup-LaunchBoxFiles {
     if (@($Items).Count -eq 0) { throw 'Cannot back up an empty LaunchBox target inventory.' }
     $backupBase = Get-TpmLaunchBoxBackupRoot -BackupRoot $BackupRoot -LaunchBoxRoot $lbRoot
     if (Test-PathInside -child $backupBase -parent $lbRoot) { throw 'LaunchBox safety backups must be outside the library root.' }
-    $id = (Get-Date).ToString('yyyy-MM-dd_HH-mm-ss', [System.Globalization.CultureInfo]::InvariantCulture) + '-' + [guid]::NewGuid().ToString('N')
+    # Newest sorts first by name: seconds, then 100-nanosecond ticks (never repeated in this session), then the GUID. Older names (seconds, then GUID) still sort by their seconds.
+    $backupTicks = [Math]::Max((Get-Date).Ticks, [long]$script:TpmLaunchBoxBackupLastTicks + 1)
+    $script:TpmLaunchBoxBackupLastTicks = $backupTicks
+    $id = (New-Object System.DateTime -ArgumentList ([long]$backupTicks)).ToString('yyyy-MM-dd_HH-mm-ss-fffffff', [System.Globalization.CultureInfo]::InvariantCulture) + '-' + [guid]::NewGuid().ToString('N')
     $incompleteParent = Join-Path $backupBase '.tpm-incomplete'
     $incomplete = Join-Path $incompleteParent $id
     Assert-TpmNoReparseWriteTarget -Path $incomplete -Operation 'LaunchBox backup staging'
@@ -63062,6 +63094,11 @@ function Invoke-RestoreLaunchBoxBackup {
             $delete = -not $record.Exists -and $before.Exists
             if ($delete) {
                 # A file TPM created is removed only while its bytes still match what TPM wrote and the user agrees. Otherwise it stays untouched and is reported; the other members are still restored.
+                # The creation hash comes from the snapshot's own library; for another library it proves nothing about this one.
+                if ($restoreIntoOther) {
+                    $kept += [pscustomobject]@{ Path=$record.RelativePath; Reason='the snapshot came from a different LaunchBox folder, so TeknoParrot Manager cannot tell whether it added this file here; it may be your own copy' }
+                    continue
+                }
                 if ($record.CreatedHash -notmatch '^[A-Fa-f0-9]{64}$' -or $before.Hash -ne $record.CreatedHash) {
                     $kept += [pscustomobject]@{ Path=$record.RelativePath; Reason='it changed after TeknoParrot Manager created it (LaunchBox or the user modified it); TeknoParrot Manager never deletes a changed file' }
                     continue
