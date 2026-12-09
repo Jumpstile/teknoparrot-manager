@@ -32,8 +32,8 @@
     folders inside a ZIP folder with no game ZIPs, names the games it hides
     and shows plain counts.
   - Register only says which games folder was not found.
-  - AutoSync no longer gets stuck on a game whose saved folder record is
-    outside the games folder.
+  - Kollon's disc image is found, and Library health lists games with none.
+  - AutoSync no longer sticks on a saved folder record outside the games folder.
   - Library health has Fix, Remove, Skip and Ignore. The Ignore list is
     shown and changed one game at a time. Games you ignored or skipped
     stay out of every later step.
