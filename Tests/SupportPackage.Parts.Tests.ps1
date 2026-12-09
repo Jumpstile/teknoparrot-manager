@@ -40,7 +40,7 @@ Describe 'Support package: settings and the extra files' {
         @(Get-SupportZipEntries $r.PackagePath | Where-Object { $_ -match '(?i)config' }).Count | Should -Be 0
     }
 
-    It 'copies the overrides and the Ignore list and says plainly that the eligibility list is not available yet' {
+    It 'copies the overrides and the Ignore list and says plainly that the eligibility list is not available when no games folder is given' {
         $f = New-SupportFixture
         Write-SupportText (Join-Path $f.Script 'TeknoParrot-Manager.overrides.json') '{"noSync":["Some Game"],"datFile":"C:\\Users\\Someone\\dat.xml"}'
         Write-SupportText (Join-Path $f.Script 'State\IgnoredGames.json') '{"Codes":["AAA"]}'
@@ -49,10 +49,24 @@ Describe 'Support package: settings and the extra files' {
         (Get-SupportZipText $r.PackagePath 'metadata/overrides.json') | Should -Match 'noSync'
         (Get-SupportZipText $r.PackagePath 'metadata/overrides.json') | Should -Not -Match 'Someone'
         (Get-SupportZipText $r.PackagePath 'metadata/ignored-games.json') | Should -Match 'AAA'
-        ((Get-SupportZipText $r.PackagePath 'metadata/game-eligibility.json') | ConvertFrom-Json).Status | Should -Be 'not available in this version'
+        ((Get-SupportZipText $r.PackagePath 'metadata/game-eligibility.json') | ConvertFrom-Json).Status | Should -Be 'not available' -Because 'no registered games folder was given, so the real eligibility check is not run (it would ask for the folder on the console)'
         $validation = (Get-SupportZipText $r.PackagePath 'metadata/validation-report.json')
         $validation | Should -Match 'checked'
         $validation | Should -Not -Match 'Someone'
+    }
+
+    It 'lists which games the setup steps use and which they leave out, with no saved folder path' {
+        # Who it protects: a tester whose package must say why a game was left out, without the player's folder names or a console prompt.
+        $f = New-SupportFixture
+        [void](Add-SupportGame $f 'GOODGAME')
+        Write-SupportText (Join-Path $f.Profiles 'GONE.xml') '<GameProfile><GamePath>C:\Users\Someone\Games\Gone\gone.exe</GamePath></GameProfile>'
+        $r = New-TpmSupportPackage -ScriptRoot $f.Script -OutputRoot $f.Output -TeknoParrotRoot $f.Tp -UserProfilesDir $f.Profiles -ApprovedGamesRoot $f.Games
+        $text = Get-SupportZipText $r.PackagePath 'metadata/game-eligibility.json'
+        $doc = $text | ConvertFrom-Json
+        $doc.Status | Should -Be 'checked'
+        @($doc.Eligible) | Should -Contain 'GOODGAME'
+        @($doc.Excluded | Where-Object Code -eq 'GONE').Count | Should -Be 1
+        $text | Should -Not -Match 'Someone'
     }
 
     It 'keeps every private value out of every file and keeps the keyboard device id' {

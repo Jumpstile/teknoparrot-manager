@@ -3198,7 +3198,8 @@ function ConvertTo-TpmSupportRedactedObject {
     if ($Depth -le 0) { return (Redact-TpmSupportText -Text ([string]$Object)).Text }
     if ($Object -is [System.Collections.IDictionary]) {
         $copy = [ordered]@{}
-        foreach ($key in @($Object.Keys)) { $copy[(Redact-TpmSupportText -Text ([string]$key)).Text] = ConvertTo-TpmSupportRedactedObject -Object $Object[$key] -Depth ($Depth - 1) }
+        # GetEnumerator, not .Keys: a dictionary with an entry named Keys (the saved controls choice has one) answers .Keys with that entry.
+        foreach ($entry in @($Object.GetEnumerator())) { $copy[(Redact-TpmSupportText -Text ([string]$entry.Key)).Text] = ConvertTo-TpmSupportRedactedObject -Object $entry.Value -Depth ($Depth - 1) }
         return $copy
     }
     if ($Object -is [System.Collections.IEnumerable]) {
@@ -6237,7 +6238,11 @@ function New-TpmSupportPackage {
         Copy-TpmSupportTextFile -Records $records -SourcePath $overridesFile -AllowedRoot ([System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath($overridesFile))) -SourceLabel 'TPM:overrides' -StageDirectory (Join-Path $stage 'metadata') -DestinationName 'overrides.json' -MaximumBytes 262144 -DestinationPrefix 'metadata\' -PartialReasons $partialReasons
         Copy-TpmSupportTextFile -Records $records -SourcePath (Join-Path $ScriptRoot 'State\IgnoredGames.json') -AllowedRoot (Join-Path $ScriptRoot 'State') -SourceLabel 'TPM:IgnoredGames' -StageDirectory (Join-Path $stage 'metadata') -DestinationName 'ignored-games.json' -MaximumBytes 262144 -DestinationPrefix 'metadata\' -PartialReasons $partialReasons
         $settingsDoc = Invoke-TpmSupportProbe { Get-TpmSupportTpmSettings }
-        $eligibilityDoc = if (Get-Command -Name 'Get-TpmGameEligibility' -ErrorAction SilentlyContinue) { Invoke-TpmSupportProbe { Get-TpmGameEligibility } } else { [ordered]@{ Status = 'not available in this version' } }
+        # Get-TpmGameEligibility needs the registered-games folder; called bare it would ask for it on the console. Paths (SavedPath) are left out.
+        $eligibilityDoc = if (-not (Get-Command -Name 'Get-TpmGameEligibility' -ErrorAction SilentlyContinue)) { [ordered]@{ Status = 'not available in this version' } }
+            elseif (-not $profilesSafeForLedger) { [ordered]@{ Status = 'not available'; Reason = 'No registered games folder was given or it could not be checked safely.' } }
+            else { Invoke-TpmSupportProbe { $eligibility = Get-TpmGameEligibility -UserProfilesDir $UserProfilesDir -IgnoredCodes @(Get-TpmIgnoredGames -TeknoParrotRoot $TeknoParrotRoot) -TpRoot $TeknoParrotRoot; [ordered]@{ Status = 'checked'; Eligible = @($eligibility.Eligible); Excluded = @($eligibility.Excluded.Values | Sort-Object Code | ForEach-Object { [ordered]@{ Code = [string]$_.Code; Reason = [string]$_.Reason; Drive = [string]$_.Drive; Label = [string]$_.Label } }) } }
+            }
         $validationDoc = Invoke-TpmSupportProbe { @(Get-TpmValidationReport -ScriptPath $PSCommandPath -ScriptRoot $PSScriptRoot -TeknoParrotRoot $TeknoParrotRoot)[-1] }
         $changeDoc = Invoke-TpmSupportProbe { Get-TpmSupportChangeRecords -StateDirectory (Join-Path $ScriptRoot 'State') }
         $lastApply = @{}
