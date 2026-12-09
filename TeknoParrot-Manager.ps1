@@ -43142,6 +43142,8 @@ function Register-GamesLegacy {
             # and is only flipped false at the genuinely-unresolved "shared"
             # ambiguous outcomes further down. See issue #10.
             $resolved = $true
+            # The profile this file registered in the branch below (not one that was only found); its same-ZIP siblings are listed after the branch.
+            $sharedPick = ''
 
             # Exact-path check first, ahead of any fuzzy-name matching: if an
             # existing UserProfile already points its GamePath at this exact
@@ -43237,6 +43239,7 @@ function Register-GamesLegacy {
                             FuzzyScore  = [Math]::Round($bestFuzzyScore, 2)
                             FuzzyFolder = $folderName
                         })
+                        $sharedPick = $code
                         Write-Log "Registered (fuzzy $([Math]::Round($bestFuzzyScore,2))) $code -> $($exe.FullName)  [folder: $folderName]"
                     } catch {
                         $saveFailure = Resolve-TpmRegistrationSaveFailure -WriteAttempted $registrationWriteAttempted -PreState $preWriteState -Message $_.Exception.Message
@@ -43340,6 +43343,7 @@ function Register-GamesLegacy {
                                                 GamePath = $exeToUse
                                                 DatMatch = $true
                                             })
+                                            $sharedPick = $datCode
                                             Write-Log "Registered (dat/exact) $datCode -> $exeToUse"
                                         } catch {
                                             $saveFailure = Resolve-TpmRegistrationSaveFailure -WriteAttempted $registrationWriteAttempted -PreState $preWriteState -Message $_.Exception.Message
@@ -43380,6 +43384,22 @@ function Register-GamesLegacy {
                         })
                         $resolved = $false
                     }
+                }
+            }
+            # Another profile that names this very same ZIP is not proven by it: the file cannot say which of the games the player has.
+            # The sibling is listed (with the profile that took the file), never registered from the same file name alone. The list's own
+            # second profile (GameProfile2) still registers in the second-profile pass, which removes the sibling line again.
+            if ($sharedPick -and $exe.Extension -ieq '.zip') {
+                $pickExeName = [string]@($matchList | Where-Object { [string]$_.Code -ieq $sharedPick })[0].ExeName
+                foreach ($sibling in @($matchList | Where-Object { [string]$_.Code -ine $sharedPick -and $pickExeName -and [string]$_.ExeName -ieq $pickExeName -and -not $seenCodes.ContainsKey([string]$_.Code) -and -not $preExistingCodes.Contains([string]$_.Code) })) {
+                    [void]$ambiguous.Add([pscustomobject]@{
+                        Exe       = $exe.FullName
+                        Codes     = [string]$sibling.Code
+                        BestGuess = $sharedPick
+                        BestScore = 1.0
+                        Reason    = 'sibling'
+                        ClaimedBy = $sharedPick
+                    })
                 }
             }
             # Only mark the folder as accounted for if this exe's own outcome
@@ -43882,14 +43902,20 @@ function Register-GamesLegacy {
         $folderName = ($rel -split '\\')[0]
         $folderKey  = $folderName -replace '\.(teknoparrot|parrot|game)$', ''
         $claimKey = ([string]$_.ClaimedBy) -replace '\.(teknoparrot|parrot|game)$', ''
-        if ($_.Reason -eq 'duplicate') { $claimKey -ine $folderKey } else { -not $matchedFolders.ContainsKey($folderKey) }
+        if ($_.Reason -eq 'sibling') { $true } elseif ($_.Reason -eq 'duplicate') { $claimKey -ine $folderKey } else { -not $matchedFolders.ContainsKey($folderKey) }
     })
 
     # The second profile the list names for a folder (GameProfile2), after the first one is registered or found.
     if ($datIndex.Count -gt 0 -and $gameProfilesDir -and -not (Test-TpmRegistrationLedgerStopped)) {
         Register-TpmDatSecondProfiles -Registered $registered -Already $already -SeenCodes $seenCodes -ClaimedBy $codeClaimedBy -ExeFiles $exeFiles -InstallBase $installBase -DatIndex $datIndex -GameProfilesDir $gameProfilesDir -ProfileSet $profileSet -UserProfilesDir $userProfilesDir -DryRun $DryRun -MutationRecords $mutationRecords -BackupState $BackupState -ProfileGamePathBlank $profileGamePathBlank
+    }
+    # The TeknoChi twin step only follows an older profile that is already registered, so it does not need the Eggman list: a run without
+    # the list still gives the TeknoChi profile its older twin's game file.
+    if ($gameProfilesDir -and -not (Test-TpmRegistrationLedgerStopped)) {
         Register-TpmTeknoChiTwins -Registered $registered -Already $already -SeenCodes $seenCodes -ClaimedBy $codeClaimedBy -GameProfilesDir $gameProfilesDir -UserProfilesDir $userProfilesDir -DryRun $DryRun -MutationRecords $mutationRecords -BackupState $BackupState -ProfileGamePathBlank $profileGamePathBlank
     }
+    # A sibling the second-profile pass registered is no longer unresolved.
+    $ambiguous = @($ambiguous | Where-Object { [string]$_.Reason -ne 'sibling' -or -not $seenCodes.ContainsKey([string]$_.Codes) })
     $unmatched = @($allExeFolders.Keys | Where-Object { -not $matchedFolders.ContainsKey($_) } | Sort-Object)
     $evidenceStopped = (-not $DryRun -and (Test-TpmRegistrationLedgerStopped))
     $unattemptedFolders = @()
@@ -43908,10 +43934,6 @@ function Register-GamesLegacy {
 function Invoke-ManualRegistrationChoices {
     param(
         [Parameter(Mandatory)][hashtable]$ManualRegData,
-    }
-    # The TeknoChi twin step only follows an older profile that is already registered, so it does not need the Eggman list: a run without
-    # the list still gives the TeknoChi profile its older twin's game file.
-    if ($gameProfilesDir -and -not (Test-TpmRegistrationLedgerStopped)) {
         [Parameter(Mandatory)][string]$UserProfilesDir,
         [Parameter(Mandatory)][string]$GameProfilesDir,
         [Parameter(Mandatory)][string]$InstallFolder,
@@ -46368,6 +46390,8 @@ function Get-DatEntryForZipName {
     param([string]$RawZipName, [hashtable]$DatIndex)
     if (-not $DatIndex -or $DatIndex.Count -eq 0) { return $null }
     $normZip = Get-NormalizedGameKey $RawZipName
+    # A loose ZIP keeps its .zip ending in the name; the list names the set without it.
+    if (-not $DatIndex.ContainsKey($normZip) -and $RawZipName -match '\.zip$') { $normZip = Get-NormalizedGameKey ($RawZipName -replace '\.zip$', '') }
     if (-not $DatIndex.ContainsKey($normZip)) { return $null }
     $primary = $DatIndex[$normZip]
     # Games whose names differ only by year or bracket tags share one key. The one whose full name equals the ZIP name wins.
@@ -46509,7 +46533,8 @@ function Register-TpmDatSecondProfiles {
         $templatePath = Join-Path $GameProfilesDir ($second + '.xml')
         if (-not (Test-Path -LiteralPath $templatePath -PathType Leaf)) { Write-Log ("DatIndex (second profile): no GameProfiles template for '{0}' -- folder {1}" -f $second, $folderKey); continue }
         $folderFull = Join-Path $InstallBase $folderName
-        $inFolder = @($ExeFiles | Where-Object { ([string]$_.FullName).StartsWith($folderFull + '\', [System.StringComparison]::OrdinalIgnoreCase) })
+        # A loose ZIP in the game root is its own "folder": the file itself counts as the folder's game file.
+        $inFolder = @($ExeFiles | Where-Object { ([string]$_.FullName) -ieq $folderFull -or ([string]$_.FullName).StartsWith($folderFull + '\', [System.StringComparison]::OrdinalIgnoreCase) })
         $names = @((Get-TpmGameFileSet -ExecutableName ([string](Get-PrimaryExecutableName $templatePath))).Choices)
         $gameFile = ''
         if ($names.Count -gt 0) {
@@ -46661,6 +46686,12 @@ function Register-TpmTeknoChiTwins {
         if ($found.Count -gt 1) { Write-Log ("TeknoChi twin: {0} was left alone because more than one older version ({1}) is registered, so the right one is unclear" -f $twin, (($found | ForEach-Object { $_.Code }) -join ', ')); continue }
         $older = [string]$found[0].Code
         $gameFile = [string]$found[0].GamePath
+        # The TeknoChi profile names its own launch file. The older profile's file must be one of them, or the file is not proven to be this game's.
+        $newerNames = @((Get-TpmGameFileSet -ExecutableName ([string](Get-PrimaryExecutableName $templatePath))).Choices)
+        if ($newerNames.Count -gt 0 -and @($newerNames | Where-Object { [string]$_ -ieq [System.IO.Path]::GetFileName($gameFile) }).Count -eq 0) {
+            Write-Log ("TeknoChi twin: {0} was left alone because its game file is named {1}, not {2} (the file of {3})" -f $twin, ($newerNames -join ' or '), [System.IO.Path]::GetFileName($gameFile), $older)
+            continue
+        }
         $folderName = [string]$ClaimedBy[$older]
         if (-not $folderName) { $folderName = Split-Path -Leaf (Split-Path -Parent $gameFile) }
         $SeenCodes[$twin] = $true
@@ -46686,12 +46717,6 @@ function Register-TpmTeknoChiTwins {
 # a folder. When the game list names the ZIP's game, only its profile code is claimed: the lossy normalized names read the
 # same for different games (for example an "APM3 Edition" whose profile code reads like the original game's name), and
 # claiming them made the second game look like a duplicate of the first. Without a list entry the ZIP's own names are claimed.
-        # The TeknoChi profile names its own launch file. The older profile's file must be one of them, or the file is not proven to be this game's.
-        $newerNames = @((Get-TpmGameFileSet -ExecutableName ([string](Get-PrimaryExecutableName $templatePath))).Choices)
-        if ($newerNames.Count -gt 0 -and @($newerNames | Where-Object { [string]$_ -ieq [System.IO.Path]::GetFileName($gameFile) }).Count -eq 0) {
-            Write-Log ("TeknoChi twin: {0} was left alone because its game file is named {1}, not {2} (the file of {3})" -f $twin, ($newerNames -join ' or '), [System.IO.Path]::GetFileName($gameFile), $older)
-            continue
-        }
 function Get-TpmAutoSyncClaimKeys {
     param([string]$RawZipName, [hashtable]$DatIndex = $null)
     $entry = Get-DatEntryForZipName -RawZipName $RawZipName -DatIndex $DatIndex
@@ -67421,6 +67446,12 @@ function New-TpmActionRequiredReportText {
             [void]$builder.AppendLine("")
             [void]$builder.AppendLine("  Game     : $fn")
             [void]$builder.AppendLine("  Run      : $($ai.ExeName)")
+            if ($ai.Reason -eq "sibling") {
+                [void]$builder.AppendLine("  Note     : '$($ai.Profiles)' uses the same game file as '$($ai.ClaimedBy)', which was registered.")
+                [void]$builder.AppendLine("             The file name cannot tell which of these games you have, so nothing was registered for it.")
+                [void]$builder.AppendLine("             If you own this game too, add it yourself in TeknoParrotUI and choose this file.")
+                continue
+            }
             if ($ai.Reason -eq "duplicate") {
                 $claimedBy = if ($ai.ClaimedBy) { $ai.ClaimedBy } else { "another folder" }
                 [void]$builder.AppendLine("  Note     : profile '$($ai.Profiles)' is already used by: $claimedBy")
@@ -75013,6 +75044,14 @@ if ($hasAnyAction) {
             $exeName = $info.ExeName
             Write-Host "  Game   : $folderName" -ForegroundColor Yellow
             Write-Host "  Run    : $exeName" -ForegroundColor DarkGray
+            if ($info.Reason -eq "sibling") {
+                Write-Host ("  Note   : '{0}' uses the same game file as '{1}', which was registered." -f $info.Profiles, $info.ClaimedBy) -ForegroundColor Cyan
+                Write-Host "           The file name cannot tell which of these games you have, so nothing" -ForegroundColor DarkCyan
+                Write-Host "           was registered for it. If you own this game too, add it yourself in" -ForegroundColor DarkCyan
+                Write-Host "           TeknoParrotUI and choose this file." -ForegroundColor DarkCyan
+                Write-Host ""
+                continue
+            }
             if ($info.Reason -eq "duplicate") {
                 $claimedBy = if ($info.ClaimedBy) { $info.ClaimedBy } else { "another folder" }
                 Write-Host ("  Note   : profile '{0}' is already used by: {1}" -f $info.Profiles, $claimedBy) -ForegroundColor Cyan

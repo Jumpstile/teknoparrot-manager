@@ -73,6 +73,48 @@ BeforeAll {
     $script:bankp = @{ bankp_bankp = 'bankp.zip'; bankp_bankpt = 'bankp.zip'; bankp_combh = 'combh.zip' }
 }
 
+Describe 'Profiles that share one launch ZIP' {
+    It 'registers only the profile the Eggman list names for the ZIP, and lists the other as not registered' -ForEach @(
+        @{ Layout = 'a loose ZIP'; File = 'bankp.zip' },
+        @{ Layout = 'a ZIP in its own folder'; File = 'bankp\bankp.zip' }
+    ) {
+        $run = Invoke-FxgRegister -Profiles $script:bankp -Files @($File) -DatGames @(@{ Name = 'bankp'; Profile = 'bankp_bankp'; Profile2 = '' })
+        Get-FxgCodes $run | Should -Be @('bankp_bankp')
+        Test-Path -LiteralPath (Join-Path $run.Users 'bankp_bankpt.xml') | Should -BeFalse
+        $left = @($run.Result.Ambiguous)
+        $left.Count | Should -Be 1
+        $left[0].Codes | Should -Be 'bankp_bankpt'
+        $left[0].Reason | Should -Be 'sibling'
+        $left[0].ClaimedBy | Should -Be 'bankp_bankp'
+        $left[0].Exe | Should -BeLike '*\bankp.zip'
+    }
+
+    It 'registers both profiles when the list names both, also for a loose ZIP' -ForEach @(
+        @{ Layout = 'a loose ZIP'; File = 'bankp.zip' },
+        @{ Layout = 'a ZIP in its own folder'; File = 'bankp\bankp.zip' }
+    ) {
+        $run = Invoke-FxgRegister -Profiles $script:bankp -Files @($File) -DatGames @(@{ Name = 'bankp'; Profile = 'bankp_bankp'; Profile2 = 'bankp_bankpt' })
+        Get-FxgCodes $run | Should -Be @('bankp_bankp', 'bankp_bankpt')
+        @($run.Result.Registered | ForEach-Object { $_.GamePath } | Sort-Object -Unique).Count | Should -Be 1
+        @($run.Result.Ambiguous).Count | Should -Be 0
+    }
+
+    It 'claims neither profile without a list, lists both as one choice, and still registers a ZIP only one profile names' {
+        $run = Invoke-FxgRegister -Profiles $script:bankp -Files @('bankp.zip', 'combh.zip')
+        Get-FxgCodes $run | Should -Be @('bankp_combh')
+        @($run.Result.Ambiguous).Count | Should -Be 1
+        $run.Result.Ambiguous[0].Codes | Should -Be 'bankp_bankp, bankp_bankpt'
+        Test-Path -LiteralPath (Join-Path $run.Users 'bankp_bankp.xml') | Should -BeFalse
+        Test-Path -LiteralPath (Join-Path $run.Users 'bankp_bankpt.xml') | Should -BeFalse
+    }
+
+    It 'does not list a sibling the player already registered' {
+        $run = Invoke-FxgRegister -Profiles $script:bankp -Files @('bankp.zip') -DatGames @(@{ Name = 'bankp'; Profile = 'bankp_bankp'; Profile2 = '' }) -Existing @{ bankp_bankpt = 'D:\old\bankp.zip' }
+        Get-FxgCodes $run | Should -Be @('bankp_bankp')
+        @($run.Result.Ambiguous).Count | Should -Be 0
+    }
+}
+
 Describe 'TeknoChi twin step without the Eggman list' {
     BeforeAll {
         $script:hotd = @{ HOTD3 = 'hod3xb.xbe'; TeknoChiTheHouseOfTheDeadIII = 'hod3xb.xbe' }
