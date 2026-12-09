@@ -17,6 +17,7 @@ BeforeAll {
     . $functionFile
     . (Join-Path $PSScriptRoot 'TpmExtractedScriptState.ps1')
     . (Join-Path $PSScriptRoot 'TpmFakePostgresInterpret.ps1')
+    Mock Get-TpmResetRestoreLineWidth { 240 }   # Write-TpmText wraps at the window width; these screens are checked unwrapped, as before
     # The script variables these tests set are put back when the file ends.
     $script:RbPrior = @{}
     foreach ($name in @('postgresSuperPasswordEncrypted', 'PostgresServiceName', 'PostgresBinDir')) {

@@ -17,6 +17,7 @@ BeforeAll {
     Get-Module -Name TpmProgress -All | Remove-Module -Force -ErrorAction SilentlyContinue
     . $functionFile
     . (Join-Path $PSScriptRoot 'TpmExtractedScriptState.ps1')
+    Mock Get-TpmResetRestoreLineWidth { 240 }   # Write-TpmText wraps at the window width; these screens are checked unwrapped, as before
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $script:ActiveTpmWorkflowStatus = $null

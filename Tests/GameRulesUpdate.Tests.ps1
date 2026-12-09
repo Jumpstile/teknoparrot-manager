@@ -18,10 +18,11 @@ BeforeAll {
     $tokens = $null; $parseErrors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:GrProduction, [ref]$tokens, [ref]$parseErrors)
     if ($parseErrors.Count -gt 0) { throw 'Game rules tests could not parse the production script.' }
-    $functionText = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and ($n.Name -like '*TpmGameRule*' -or $n.Name -in @('Get-TpmVerifiedGameRules', 'Test-TpmPlainFolderName')) }, $true) | ForEach-Object { $_.Extent.Text }) -join "`r`n`r`n"
+    $functionText = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and ($n.Name -like '*TpmGameRule*' -or $n.Name -in @('Get-TpmVerifiedGameRules', 'Test-TpmPlainFolderName', 'Write-TpmText', 'Split-TextForMenuWidth', 'Get-TpmResetRestoreLineWidth', 'Get-ConsoleContentWidth')) }, $true) | ForEach-Object { $_.Extent.Text }) -join "`r`n`r`n"
     $file = Join-Path $TestDrive 'game-rules-functions.ps1'
     [System.IO.File]::WriteAllText($file, $functionText, (New-Object System.Text.UTF8Encoding $false))
     . $file
+    Mock Get-TpmResetRestoreLineWidth { 240 }   # Write-TpmText wraps at the window width; these screens are checked unwrapped, as before
     function Write-Log { param([string]$msg) }   # stand-in so the product logger can be mocked; the real one is not loaded
 
     $script:TpmGameRulesMaxBytes = 1048576

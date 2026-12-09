@@ -321,6 +321,7 @@ Describe 'FIX36 PostgreSQL password safety' {
         $script:Fix36Out = New-Object System.Collections.Generic.List[string]
         $script:Fix36ServiceStatus = 'Running'
         Mock Write-Host { [void]$script:Fix36Out.Add([string]$Object) }
+        Mock Get-TpmResetRestoreLineWidth { 200 }
         Mock Write-Log {}
         Mock Get-Service { [pscustomobject]@{ Name = $Name; Status = $script:Fix36ServiceStatus } }
     }

@@ -14,7 +14,7 @@ BeforeAll {
     $parseErrors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$tokens, [ref]$parseErrors)
     if ($parseErrors.Count -gt 0) { throw 'FIX405 bootstrap could not parse the production script.' }
-    $wanted = @('Request-TpmReShadeSourceDll', 'Request-TpmDgVoodoo2SourceDir', 'Resolve-ReShadeDllAcquisition')
+    $wanted = @('Request-TpmReShadeSourceDll', 'Request-TpmDgVoodoo2SourceDir', 'Resolve-ReShadeDllAcquisition', 'Write-TpmText', 'Split-TextForMenuWidth', 'Get-TpmResetRestoreLineWidth', 'Get-ConsoleContentWidth')
     $functions = @($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $wanted -contains $args[0].Name }, $true))
     if ($functions.Count -ne $wanted.Count) { throw 'FIX405 could not find the shared acquisition functions.' }
     $functionFile = Join-Path $TestDrive 'fix405-functions.ps1'
