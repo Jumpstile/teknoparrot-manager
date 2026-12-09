@@ -3782,7 +3782,7 @@ See [Registration Evidence Ledger](#registration-evidence-ledger).
 
 
 If something goes wrong, you can send the helpers a support package.
-It is one ZIP file with safe diagnostics inside.
+It is a ZIP file with safe diagnostics inside. If your diagnostics are very large, it is split into more than one ZIP file.
 
 **To create it:**
 
@@ -3792,9 +3792,9 @@ It is one ZIP file with safe diagnostics inside.
 
 3. In TeknoParrot Manager, choose **17) Create Support Package** from the main menu. You will see three choices. Next: type `1` and press Enter.
 
-4. Wait while it gathers the diagnostics. Next: it creates one ZIP in the `<TeknoParrotRoot>\TeknoParrotManager\SupportPackages\` folder under your TeknoParrot folder.
+4. Wait while it gathers the diagnostics. Next: it creates a ZIP (or, for very large diagnostics, several ZIPs that end in `-part1.zip`, `-part2.zip` and so on) in the `<TeknoParrotRoot>\TeknoParrotManager\SupportPackages\` folder under your TeknoParrot folder.
 
-5. You will see whether the ZIP was created, and its exact path. This is the file to send when you ask for help. Look through it before you send it.
+5. You will see whether the ZIP was created, and its exact path. This is the file to send when you ask for help. If it says "Saved as 2 files" (or more), send ALL of the files: each one holds a different part of the diagnostics. Look through them before you send them.
 
 6. Press **O** to open the `<TeknoParrotRoot>\TeknoParrotManager\SupportPackages\` folder, or **B** to return to the main menu.
 
@@ -3900,7 +3900,7 @@ Preserve all copies and migration reports.
 ## Support / Contributing
 
 Found a problem?
-Choose **Create Support Package** in TeknoParrot Manager and send us the ZIP it creates.
+Choose **Create Support Package** in TeknoParrot Manager and send us the ZIP it creates (all of the ZIP files, if it makes more than one).
 It gathers safe diagnostics automatically.
 Manual log attachments are an advanced fallback.
 
@@ -3939,7 +3939,7 @@ You do it yourself, on purpose, with the steps below, and you turn the safety ch
 - Do not delete the folder that holds your game databases. It can hold saved scores.
 - If the service will not start after step 6, check that your copy of `pg_hba.conf` is the one you saved in step 2.
 - If Postgres setup still rejects the new password, repeat the steps and type the new password carefully.
-- Choose **Create Support Package** in TeknoParrot Manager and send the ZIP when you ask for help.
+- Choose **Create Support Package** in TeknoParrot Manager and send the ZIP when you ask for help (all of the ZIP files, if it makes more than one).
 
 ---
 

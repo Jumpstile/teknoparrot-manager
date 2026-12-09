@@ -782,7 +782,7 @@ Write these five things in your issue. Reports with all five can be fixed fast.
 | What really happened | Black screen, then it closed |
 | Screenshot or photo | Attach it |
 
-Also make the support report (the help file). Right after the problem, do not close the program. At the main menu, type 17 and press Enter (Create Support Package). It makes a file. Attach that file to your GitHub issue. This is extremely important. If the program already closed or crashed, start TeknoParrot Manager again and make the support report right away, and write in your issue that it crashed.
+Also make the support report (the help file). Right after the problem, do not close the program. At the main menu, type 17 and press Enter (Create Support Package). It shows three choices. Type 1 and press Enter (Create Support Package). It makes a ZIP file. If it says it saved more than one file (for example "Saved as 2 files"), send ALL of them. Attach every file to your GitHub issue. This is extremely important. If the program already closed or crashed, start TeknoParrot Manager again and make the support report right away, and write in your issue that it crashed.
 
 Please do not:
 
