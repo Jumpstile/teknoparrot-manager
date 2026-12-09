@@ -49310,11 +49310,10 @@ function Read-TpmSavedGuideRows {
     return $null
 }
 
-# Library Health "Game support" (issues #351 and #389). Per emulator: how many registered games there are, how many have their
-# game file, how many have setup steps in the Game Notes file, and how many need the player (game file missing, a second game
-# file that is not chosen, or PostgreSQL settings missing). Read-only. GuideRows is the saved guide copy, or $null.
-function Get-TpmGameSupportSummary {
-    param([object[]]$ProfileFiles = @(), [string[]]$ValidCodes = @(), [string[]]$PostgresNeededCodes = @(), [object[]]$GuideRows = $null)
+# What the saved guide copy says about each game: Steps (profile code -> true when the game has setup steps) and PartnerZips (profile code ->
+# the ZIPs, such as a BIOS ZIP, that must stay beside the game ZIP). GuideRows is the saved copy, or $null. Reads nothing itself.
+function Get-TpmGuideSetupIndex {
+    param([object[]]$GuideRows = $null)
     $steps = @{}
     $partnerZips = @{}
     foreach ($game in @($GuideRows)) {
@@ -49335,6 +49334,49 @@ function Get-TpmGameSupportSummary {
                 (Get-TpmGuideText -Row $entry.Row -Name 'test_exe')) { $steps[$code] = $true }
         }
     }
+    return [pscustomobject]@{ Steps = $steps; PartnerZips = $partnerZips }
+}
+
+# Why a game cannot start, from files only: the game file is missing, the second game file is not chosen, files of the game set are missing, a ZIP the
+# guide says must stay beside the game ZIP is missing, or PostgreSQL settings are still needed. Returns reasons (Code, Detail); none means ready.
+# Library Health ("needs you") and the LaunchBox Needs setup note both use it, so the two screens cannot disagree about a game.
+# FileFound is the caller's own game-file check. PartnerZips comes from Get-TpmGuideSetupIndex.
+function Get-TpmGameReadinessReasons {
+    param([Parameter(Mandatory)]$Doc, [Parameter(Mandatory)][string]$Code, [bool]$FileFound, [hashtable]$PartnerZips = @{}, [bool]$PostgresNeeded = $false)
+    $reasons = New-Object System.Collections.Generic.List[object]
+    if (-not $FileFound) { [void]$reasons.Add([pscustomobject]@{ Code = 'GameFileMissing'; Detail = '' }) }
+    else {
+        $twoNode = $Doc.GameProfile.SelectSingleNode('HasTwoExecutables')
+        if ($null -ne $twoNode -and $twoNode.InnerText.Trim() -eq 'true') {
+            $secondNode = $Doc.GameProfile.SelectSingleNode('GamePath2')
+            $secondPath = $(if ($null -ne $secondNode) { $secondNode.InnerText.Trim() } else { '' })
+            if ([string]::IsNullOrWhiteSpace($secondPath) -or -not (Test-Path -LiteralPath $secondPath -PathType Leaf)) { [void]$reasons.Add([pscustomobject]@{ Code = 'SecondFileNotChosen'; Detail = '' }) }
+        }
+        $gamePathNode = $Doc.GameProfile.SelectSingleNode('GamePath')
+        $exeNameNode = $Doc.GameProfile.SelectSingleNode('ExecutableName')
+        $gamePathText = $(if ($null -ne $gamePathNode) { $gamePathNode.InnerText.Trim() } else { '' })
+        $missingSet = @(Get-TpmMissingGameSetFiles -GamePath $gamePathText -ExecutableName $(if ($null -ne $exeNameNode) { $exeNameNode.InnerText.Trim() } else { '' }) -AcceptSavedPartnerInGameFolder)
+        if ($missingSet.Count -gt 0) { [void]$reasons.Add([pscustomobject]@{ Code = 'GameSetFilesMissing'; Detail = ($missingSet -join ', ') }) }
+        elseif ($PartnerZips.ContainsKey($Code) -and $gamePathText) {
+            try { $gameFolder = [System.IO.Path]::GetDirectoryName($gamePathText) } catch { $gameFolder = '' }
+            if ($gameFolder) {
+                $missingZips = @($PartnerZips[$Code] | Where-Object { -not (Test-Path -LiteralPath ([System.IO.Path]::Combine($gameFolder, $_)) -PathType Leaf -ErrorAction SilentlyContinue) })
+                if ($missingZips.Count -gt 0) { [void]$reasons.Add([pscustomobject]@{ Code = 'PartnerZipMissing'; Detail = ($missingZips -join ', ') }) }
+            }
+        }
+    }
+    if ($PostgresNeeded) { [void]$reasons.Add([pscustomobject]@{ Code = 'PostgresSettings'; Detail = '' }) }
+    return @($reasons.ToArray())
+}
+
+# Library Health "Game support" (issues #351 and #389). Per emulator: how many registered games there are, how many have their
+# game file, how many have setup steps in the Game Notes file, and how many need the player (game file missing, a second game
+# file that is not chosen, or PostgreSQL settings missing). Read-only. GuideRows is the saved guide copy, or $null.
+function Get-TpmGameSupportSummary {
+    param([object[]]$ProfileFiles = @(), [string[]]$ValidCodes = @(), [string[]]$PostgresNeededCodes = @(), [object[]]$GuideRows = $null)
+    $index = Get-TpmGuideSetupIndex -GuideRows $GuideRows
+    $steps = $index.Steps
+    $partnerZips = $index.PartnerZips
     $emulators = @{}
     $needsYou = New-Object System.Collections.Generic.List[string]
     foreach ($pf in @($ProfileFiles)) {
@@ -49350,26 +49392,8 @@ function Get-TpmGameSupportSummary {
         $fileFound = ($ValidCodes -contains $code)
         if ($fileFound) { $row.FilesFound++ }
         if ($steps.ContainsKey($code)) { $row.StepsShown++ }
-        $secondMissing = $false
-        $twoNode = $doc.GameProfile.SelectSingleNode('HasTwoExecutables')
-        if ($fileFound -and $null -ne $twoNode -and $twoNode.InnerText.Trim() -eq 'true') {
-            $secondNode = $doc.GameProfile.SelectSingleNode('GamePath2')
-            $secondPath = $(if ($null -ne $secondNode) { $secondNode.InnerText.Trim() } else { '' })
-            $secondMissing = ([string]::IsNullOrWhiteSpace($secondPath) -or -not (Test-Path -LiteralPath $secondPath -PathType Leaf))
-        }
-        $setMissing = $false
-        if ($fileFound) {
-            $gamePathNode = $doc.GameProfile.SelectSingleNode('GamePath')
-            $exeNameNode = $doc.GameProfile.SelectSingleNode('ExecutableName')
-            $gamePathText = $(if ($null -ne $gamePathNode) { $gamePathNode.InnerText.Trim() } else { '' })
-            $setMissing = (@(Get-TpmMissingGameSetFiles -GamePath $gamePathText -ExecutableName $(if ($null -ne $exeNameNode) { $exeNameNode.InnerText.Trim() } else { '' }) -AcceptSavedPartnerInGameFolder).Count -gt 0)
-            # A ZIP the guide says must stay beside the game ZIP (a BIOS ZIP such as qsound.zip or neogeo.zip).
-            if (-not $setMissing -and $partnerZips.ContainsKey($code) -and $gamePathText) {
-                try { $gameFolder = [System.IO.Path]::GetDirectoryName($gamePathText) } catch { $gameFolder = '' }
-                if ($gameFolder) { $setMissing = (@($partnerZips[$code] | Where-Object { -not (Test-Path -LiteralPath ([System.IO.Path]::Combine($gameFolder, $_)) -PathType Leaf -ErrorAction SilentlyContinue) }).Count -gt 0) }
-            }
-        }
-        if (-not $fileFound -or $secondMissing -or $setMissing -or ($PostgresNeededCodes -contains $code)) {
+        $reasons = @(Get-TpmGameReadinessReasons -Doc $doc -Code $code -FileFound $fileFound -PartnerZips $partnerZips -PostgresNeeded ($PostgresNeededCodes -contains $code))
+        if ($reasons.Count -gt 0) {
             $row.NeedsYou++
             [void]$needsYou.Add((Get-TpmGameDisplayLabel -ProfilePath $pf.FullName -Fallback $code))
         }
@@ -61211,11 +61235,13 @@ function Get-TpmProfileGameKind {
     return $kind
 }
 
-# What stops each game from starting, in plain words with the next step: a game file that is not found, startup files (firmware) that
-# are missing, BepInEx that the profile needs and the game folder does not have. Profile code (lower case) -> list of lines. Reads files
-# only: nothing is run and no database is contacted. A game whose profile cannot be read (damaged, locked, or not a game profile at all) is not called ready: it gets a line that says so.
+# What stops each game from starting, in plain words with the next step: the reasons Library Health also counts (Get-TpmGameReadinessReasons: game
+# file, second game file, game set files, a ZIP that must stay beside the game ZIP, PostgreSQL settings), startup files (firmware) that are missing,
+# and BepInEx that the profile needs and the game folder does not have. Profile code (lower case) -> list of lines. Reads files only: nothing is run
+# and no database is contacted. A game whose profile cannot be read is not called ready: it gets a line that says so. A check that could not run
+# never says "ready": the profile codes it could not check are added to NotChecked.
 function Get-TpmSetupProblems {
-    [CmdletBinding()] param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$ProfileFiles, [string]$TpRoot = '')
+    [CmdletBinding()] param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$ProfileFiles, [string]$TpRoot = '', [System.Collections.Generic.List[string]]$NotChecked = $null)
     $problems = @{}
     $add = {
         param([string]$Code, [string]$Line)
@@ -61223,14 +61249,26 @@ function Get-TpmSetupProblems {
         if (-not $problems.ContainsKey($key)) { $problems[$key] = New-Object System.Collections.Generic.List[string] }
         [void]$problems[$key].Add($Line)
     }
+    # The saved guide copy tells which ZIPs must stay beside a game ZIP. No saved copy, or one that cannot be read, means no such check (as in Library Health).
+    try { $partnerZips = (Get-TpmGuideSetupIndex -GuideRows (Read-TpmSavedGuideRows)).PartnerZips } catch { $partnerZips = @{}; Write-Log ('LaunchBox setup check: the saved guide copy could not be used: {0}' -f $_.Exception.Message) }
     foreach ($file in $ProfileFiles) {
         try {
             $doc = Read-Xml $file.FullName
             if ($null -eq $doc.GameProfile) { throw 'The file is not a game profile.' }
             $gamePath = (Get-XmlChildText $doc.GameProfile 'GamePath').Trim()
-            if (-not $gamePath -or -not [System.IO.File]::Exists((ConvertTo-TpmAutoSyncLongPath -Path $gamePath))) {
-                & $add $file.BaseName 'The game file was not found. Run Library health check (menu 14) to repair its path.'
-            } elseif ((Get-XmlChildText $doc.GameProfile 'RequiresBepInEx').Trim() -ieq 'true' -and -not (Get-BepInExInstalledVersion -ExeDir ([System.IO.Path]::GetDirectoryName($gamePath)))) {
+            $fileFound = [bool]($gamePath -and [System.IO.File]::Exists((ConvertTo-TpmAutoSyncLongPath -Path $gamePath)))
+            $postgresNeeded = ((Test-GameNeedsPostgres $doc) -and -not (Test-TpmPostgresSettingsComplete $doc))
+            foreach ($reason in @(Get-TpmGameReadinessReasons -Doc $doc -Code $file.BaseName -FileFound $fileFound -PartnerZips $partnerZips -PostgresNeeded $postgresNeeded)) {
+                $line = switch ($reason.Code) {
+                    'GameFileMissing' { 'The game file was not found. Run Library health check (menu 14) to repair its path.' }
+                    'SecondFileNotChosen' { 'The second game file is not chosen yet. Open the game in TeknoParrot and choose it, or run Library health check (menu 14).' }
+                    'GameSetFilesMissing' { 'Some files of the game set are missing: {0}. Copy them into the game folder.' -f $reason.Detail }
+                    'PartnerZipMissing' { '{0} must be in the same folder as the game ZIP. Copy it there.' -f $reason.Detail }
+                    'PostgresSettings' { 'This game needs PostgreSQL. Open Postgres setup (menu 12) in TeknoParrot Manager to set it up.' }
+                }
+                & $add $file.BaseName $line
+            }
+            if ($fileFound -and (Get-XmlChildText $doc.GameProfile 'RequiresBepInEx').Trim() -ieq 'true' -and -not (Get-BepInExInstalledVersion -ExeDir ([System.IO.Path]::GetDirectoryName($gamePath)))) {
                 & $add $file.BaseName 'Needs BepInEx in the game folder. Use the BepInEx step in TeknoParrot Manager.'
             }
         } catch {
@@ -61243,7 +61281,10 @@ function Get-TpmSetupProblems {
             foreach ($entry in @(Get-TpmMissingPrerequisites -Profiles $ProfileFiles -TeknoParrotRoot $TpRoot)) {
                 foreach ($code in @($entry.AffectedGames)) { & $add ([string]$code) ('Needs {0}: {1} is missing. Library health check (menu 14) shows where it goes.' -f $entry.Label, (@($entry.MissingFiles) -join ', ')) }
             }
-        } catch { Write-Log ('LaunchBox setup check: the startup files could not be checked: {0}' -f $_.Exception.Message) }
+        } catch {
+            Write-Log ('LaunchBox setup check: the startup files could not be checked: {0}' -f $_.Exception.Message)
+            if ($null -ne $NotChecked) { foreach ($file in $ProfileFiles) { [void]$NotChecked.Add($file.BaseName.ToLowerInvariant()) } }
+        }
     }
     $result = @{}
     foreach ($key in $problems.Keys) { $result[$key] = $problems[$key].ToArray() }
@@ -61357,7 +61398,7 @@ function New-TpmLaunchBoxEnrichPlan {
     param(
         [Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string]$LbRoot, [Parameter(Mandatory)][string]$EmulatorId,
         [Parameter(Mandatory)][string[]]$PlatformNames, [string]$TpRoot = '', [hashtable]$DatIndex = $null, $Index = $null,
-        [hashtable]$SetupProblems = $null, [switch]$SkipDetails, [switch]$SkipPlaylists, $Owned = $null
+        [hashtable]$SetupProblems = $null, [switch]$SkipDetails, [switch]$SkipPlaylists, $Owned = $null, [string[]]$NotChecked = @()
     )
     $plans = New-Object System.Collections.Generic.List[object]
     $changes = New-Object System.Collections.Generic.List[object]
@@ -61365,6 +61406,7 @@ function New-TpmLaunchBoxEnrichPlan {
     $infoCache = @{}
     $datByCode = Get-TpmDatEntriesByCode -DatIndex $DatIndex
     $filledGames = 0; $flagged = 0; $cleared = 0; $notLooked = 0; $needsSetup = 0; $notesTakenOut = 0; $rowsTakenOut = 0; $playlistsRemoved = 0
+    $notCheckedTitles = New-Object System.Collections.Generic.List[string]
     $tpIds = @{}
     foreach ($name in $PlatformNames) {
         $safe = Get-SafeLaunchBoxPlatformFileName $name
@@ -61410,11 +61452,17 @@ function New-TpmLaunchBoxEnrichPlan {
             }
             $problems = @()
             if ($null -ne $SetupProblems) {
-                if (-not $info.Exists) { $problems = @('The TeknoParrot profile for this game is missing. Register the game again.') }
+                if (-not $info.Exists) { $problems = @('The game was removed from TeknoParrot. Choose S in the LaunchBox step to remove it from LaunchBox, or register the game again.') }
                 elseif ($SetupProblems.ContainsKey($key)) { $problems = @($SetupProblems[$key]) }
-                $noteChange = Update-TpmLaunchBoxSetupNote -Node $game -Problems $problems
-                if ($noteChange -eq 'Flagged') { $flagged++; [void]$changes.Add([pscustomobject]@{ Kind = 'SetupFlag'; Title = $title; Name = ''; Count = 0; Fields = @($problems) }) }
-                elseif ($noteChange -eq 'Cleared') { $cleared++; [void]$changes.Add([pscustomobject]@{ Kind = 'SetupCleared'; Title = $title; Name = ''; Count = 0; Fields = @() }) }
+                if ($NotChecked -contains $key -and $problems.Count -eq 0) {
+                    # A check could not run, so "no problem found" is not "ready": the note stays exactly as it is, and a game that has the note stays in Needs setup.
+                    [void]$notCheckedTitles.Add($title)
+                    $problems = @(if ((Get-XmlChildText $game 'Notes').Contains('[TeknoParrot Manager: needs setup]')) { 'not checked' })
+                } else {
+                    $noteChange = Update-TpmLaunchBoxSetupNote -Node $game -Problems $problems
+                    if ($noteChange -eq 'Flagged') { $flagged++; [void]$changes.Add([pscustomobject]@{ Kind = 'SetupFlag'; Title = $title; Name = ''; Count = 0; Fields = @($problems) }) }
+                    elseif ($noteChange -eq 'Cleared') { $cleared++; [void]$changes.Add([pscustomobject]@{ Kind = 'SetupCleared'; Title = $title; Name = ''; Count = 0; Fields = @() }) }
+                }
             }
             $entry = [pscustomobject]@{ Id = $gameId; Title = $title; Platform = (Get-XmlChildText $game 'Platform'); FileName = $fileName; DbId = (Get-XmlChildText $game 'DatabaseID') }
             $listNames = @()
@@ -61481,7 +61529,7 @@ function New-TpmLaunchBoxEnrichPlan {
     }
     return [pscustomobject]@{
         Plans = $plans.ToArray(); Changes = $changes.ToArray()
-        FilledGames = $filledGames; PlaylistsNew = $playlistsNew; PlaylistsUpdated = $playlistsUpdated; PlaylistsRemoved = $playlistsRemoved; SetupFlagged = $flagged; SetupCleared = $cleared; NotLookedAfter = $notLooked; NeedsSetup = $needsSetup; NotesTakenOut = $notesTakenOut; RowsTakenOut = $rowsTakenOut
+        FilledGames = $filledGames; PlaylistsNew = $playlistsNew; PlaylistsUpdated = $playlistsUpdated; PlaylistsRemoved = $playlistsRemoved; SetupFlagged = $flagged; SetupCleared = $cleared; NotLookedAfter = $notLooked; NeedsSetup = $needsSetup; NotesTakenOut = $notesTakenOut; RowsTakenOut = $rowsTakenOut; NotChecked = @($notCheckedTitles.ToArray()); SetupSkipped = ($null -eq $SetupProblems)
     }
 }
 
@@ -61504,6 +61552,8 @@ function Format-TpmLaunchBoxEnrichLine {
         }
     }
     if ($Plan.PSObject.Properties['RowsTakenOut'] -and [int]$Plan.RowsTakenOut -gt 0) { [void]$lines.Add(('Taken out of TeknoParrot playlists: games TeknoParrot Manager did not add ({0})' -f [int]$Plan.RowsTakenOut)) }
+    if ($Plan.PSObject.Properties['NotChecked'] -and @($Plan.NotChecked).Count -gt 0) { [void]$lines.Add(('Not checked this time, notes left as they were: {0}. TeknoParrot Manager could not check the startup files.' -f (@($Plan.NotChecked) -join ', '))) }
+    if ($Plan.PSObject.Properties['SetupSkipped'] -and $Plan.SetupSkipped) { [void]$lines.Add('Needs setup notes were not checked this time (the TeknoParrot profiles folder was not found), so every note was left as it was.') }
     if ($Plan.PSObject.Properties['NotLookedAfter'] -and [int]$Plan.NotLookedAfter -gt 0) { [void]$lines.Add(('Left as they are: {0} that TeknoParrot Manager does not look after. It does not fill in their year or developer.' -f (Format-TpmGameCount -Count ([int]$Plan.NotLookedAfter)))) }
     return $lines.ToArray()
 }
@@ -61555,8 +61605,9 @@ function Invoke-TpmLaunchBoxEnrich {
         $gamesDb = Get-TpmGamesDbForLaunchBox -LaunchBoxRoot $root
         $owned = Read-TpmLaunchBoxOwned -LbRoot $root -BackupRoot $BackupRoot
         $setup = $null
-        if ($UserProfilesDir -and (Test-Path -LiteralPath $UserProfilesDir -PathType Container)) { $setup = Get-TpmSetupProblems -ProfileFiles @(Get-ChildItem -LiteralPath $UserProfilesDir -Filter '*.xml' -File -ErrorAction Stop) -TpRoot $TpRoot }
-        $plan = New-TpmLaunchBoxEnrichPlan -UserProfilesDir $UserProfilesDir -LbRoot $root -EmulatorId (Get-XmlChildText $emulatorNode[0] 'ID') -PlatformNames $PlatformNames -TpRoot $TpRoot -DatIndex $DatIndex -Index $gamesDb.Index -SetupProblems $setup -SkipDetails:$SkipDetails -SkipPlaylists:$SkipPlaylists -Owned $owned
+        $notChecked = New-Object System.Collections.Generic.List[string]
+        if ($UserProfilesDir -and (Test-Path -LiteralPath $UserProfilesDir -PathType Container)) { $setup = Get-TpmSetupProblems -ProfileFiles @(Get-ChildItem -LiteralPath $UserProfilesDir -Filter '*.xml' -File -ErrorAction Stop) -TpRoot $TpRoot -NotChecked $notChecked }
+        $plan = New-TpmLaunchBoxEnrichPlan -UserProfilesDir $UserProfilesDir -LbRoot $root -EmulatorId (Get-XmlChildText $emulatorNode[0] 'ID') -PlatformNames $PlatformNames -TpRoot $TpRoot -DatIndex $DatIndex -Index $gamesDb.Index -SetupProblems $setup -NotChecked @($notChecked.ToArray()) -SkipDetails:$SkipDetails -SkipPlaylists:$SkipPlaylists -Owned $owned
         foreach ($line in (Format-TpmLaunchBoxEnrichLine -Plan $plan)) { Write-Log ('LaunchBox details and playlists: ' + $line) }
         $changedPlans = @($plan.Plans | Where-Object { $_.Changed })
         if ($PlanOnly) {

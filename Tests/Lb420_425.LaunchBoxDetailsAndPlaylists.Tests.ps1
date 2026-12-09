@@ -382,7 +382,7 @@ Describe 'LB425: games that are not ready to play' {
     It 'says the profile is missing when a LaunchBox game has no profile any more' {
         $fx = New-Lb420Fixture -ExtraGameXml (New-Lb420Game 'g6' 'Gone' 'Gone')
         $r = Invoke-Lb420 -Fixture $fx -PlanOnly
-        (@(Format-TpmLaunchBoxEnrichLine -Plan $r.EnrichPlan) -join "`n") | Should -Match 'Gone: will be marked Needs setup. The TeknoParrot profile for this game is missing'
+        (@(Format-TpmLaunchBoxEnrichLine -Plan $r.EnrichPlan) -join "`n") | Should -Match 'Gone: will be marked Needs setup. The game was removed from TeknoParrot. Choose S in the LaunchBox step'
     }
 
     It 'a game with startup files missing for its emulator is marked with the file names' {

@@ -538,3 +538,81 @@ Describe '#424: pictures never double up, only for games TeknoParrot Manager loo
         }
     }
 }
+
+Describe '#425: Needs setup uses the same reasons as Library Health, and a check that could not run never says "ready"' {
+    BeforeAll {
+        # Writes a profile with a game file (unless -NoFile), and optional second-game-file and PostgreSQL settings.
+        function New-B8dReadinessProfile {
+            param($Fx, [string]$Code, [switch]$NoFile, [switch]$TwoExe, [switch]$NeedsPostgres, [string]$Folder = '')
+            $dir = if ($Folder) { $Folder } else { Join-Path (Join-Path (Split-Path $Fx.Root -Parent) 'Games') $Code }
+            [void][System.IO.Directory]::CreateDirectory($dir)
+            $exe = Join-Path $dir ($Code + '.zip')
+            if (-not $NoFile) { [System.IO.File]::WriteAllText($exe, 'x') }
+            $two = if ($TwoExe) { '<HasTwoExecutables>true</HasTwoExecutables><GamePath2></GamePath2>' } else { '' }
+            $pg = if ($NeedsPostgres) { '<ConfigValues><FieldInformation><CategoryName>Postgres</CategoryName><FieldName>DbName</FieldName><FieldValue></FieldValue></FieldInformation></ConfigValues>' } else { '' }
+            [System.IO.File]::WriteAllText((Join-Path $Fx.Profiles ($Code + '.xml')), ('<GameProfile><GameName>Game {0}</GameName><EmulatorType>TeknoParrot</EmulatorType>{1}<GamePath>{2}</GamePath>{3}</GameProfile>' -f $Code, $two, $exe, $pg))
+        }
+    }
+    BeforeEach {
+        Mock Write-Log {}
+        Mock Test-LaunchBoxRunning { $false }
+        Mock Wait-TpmForProcessClose { $true }
+        Mock Write-TpmCompactExtractionProgress {}
+    }
+
+    It 'Library Health and LaunchBox give the same answer about which games need you' {
+        # Mutation: keep a separate, shorter list of reasons in the LaunchBox code -> Library Health says a game needs you while LaunchBox calls it ready.
+        $fx = New-B8dFixture -Games @(@{ Id = 'g1'; Title = 'Ready'; Code = 'Ready' })
+        $codes = @('Ready', 'NoFile', 'Second', 'BiosGap', 'BiosOk', 'Pg')
+        New-B8dReadinessProfile -Fx $fx -Code 'Ready'
+        New-B8dReadinessProfile -Fx $fx -Code 'NoFile' -NoFile
+        New-B8dReadinessProfile -Fx $fx -Code 'Second' -TwoExe
+        New-B8dReadinessProfile -Fx $fx -Code 'BiosGap'
+        $okFolder = Join-Path (Split-Path $fx.Root -Parent) 'Games\BiosOk'
+        [void][System.IO.Directory]::CreateDirectory($okFolder)
+        [System.IO.File]::WriteAllText((Join-Path $okFolder 'qsound.zip'), 'x')
+        New-B8dReadinessProfile -Fx $fx -Code 'BiosOk' -Folder $okFolder
+        New-B8dReadinessProfile -Fx $fx -Code 'Pg' -NeedsPostgres
+        $script:b8dGuide = @(
+            [pscustomobject]@{ profile_name = 'BiosGap'; game_name = 'Bios Gap'; general_issues = 'Select BiosGap.zip. Keep qsound.zip in the same folder.' }
+            [pscustomobject]@{ profile_name = 'BiosOk'; game_name = 'Bios Ok'; general_issues = 'Select BiosOk.zip. Keep qsound.zip in the same folder.' })
+        Mock Read-TpmSavedGuideRows { $script:b8dGuide }
+        $files = @(Get-ChildItem -LiteralPath $fx.Profiles -Filter '*.xml' | Where-Object { $codes -contains $_.BaseName })
+        $valid = @($files | Where-Object { $_.BaseName -ne 'NoFile' } | ForEach-Object { $_.BaseName })
+        $pgNeeded = @($files | Where-Object { $d = Read-Xml $_.FullName; (Test-GameNeedsPostgres $d) -and -not (Test-TpmPostgresSettingsComplete $d) } | ForEach-Object { $_.BaseName })
+        $health = Get-TpmGameSupportSummary -ProfileFiles $files -ValidCodes $valid -PostgresNeededCodes $pgNeeded -GuideRows $script:b8dGuide
+        $healthCodes = @($health.NeedsYouNames | ForEach-Object { $_ -replace '^Game ', '' } | Sort-Object)
+        $problems = Get-TpmSetupProblems -ProfileFiles $files
+        $lbCodes = @($problems.Keys | ForEach-Object { $name = $_; ($codes | Where-Object { $_ -ieq $name }) } | Sort-Object)
+        ($lbCodes -join ',') | Should -BeExactly ($healthCodes -join ',')
+        ($lbCodes -join ',') | Should -BeExactly 'BiosGap,NoFile,Pg,Second'
+        ($problems['second'] -join ' ') | Should -Match 'second game file is not chosen yet'
+        ($problems['biosgap'] -join ' ') | Should -Match 'qsound\.zip must be in the same folder as the game ZIP'
+        ($problems['pg'] -join ' ') | Should -Match 'needs PostgreSQL\. Open Postgres setup'
+    }
+
+    It 'a startup-file check that fails keeps the note exactly as it is, and says so' {
+        # Mutation: treat a failed check as "no problems" -> a correct Needs setup note is cleared and the game is called ready.
+        $fx = New-B8dFixture -Games @(@{ Id = 'g1'; Title = 'One'; Code = 'One' }, @{ Id = 'g2'; Title = 'Two'; Code = 'Two' })
+        Set-B8dOwned -Fixture $fx -Ids @('g1', 'g2')
+        $doc = [xml][System.IO.File]::ReadAllText($fx.Platform)
+        [void](Update-TpmLaunchBoxSetupNote -Node $doc.SelectSingleNode("/LaunchBox/Game[ID='g1']") -Problems @('Needs PS2 BIOS: bios.bin is missing.'))
+        $doc.Save($fx.Platform)
+        $noteBefore = [string]$doc.SelectSingleNode("/LaunchBox/Game[ID='g1']/Notes").InnerText
+        Mock Get-TpmMissingPrerequisites { throw 'the BIOS folder could not be read' }
+        $r = Invoke-TpmLaunchBoxEnrich -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups -TpRoot $fx.Tp -PlanOnly
+        $lines = @(Format-TpmLaunchBoxEnrichLine -Plan $r.EnrichPlan) -join "`n"
+        $lines | Should -Not -Match 'is ready now'
+        $lines | Should -Match 'Not checked this time, notes left as they were: One, Two'
+        $w = Invoke-TpmLaunchBoxEnrich -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups -TpRoot $fx.Tp
+        [string](([xml][System.IO.File]::ReadAllText($fx.Platform)).SelectSingleNode("/LaunchBox/Game[ID='g1']/Notes").InnerText) | Should -BeExactly $noteBefore
+        (Get-B8dPlaylistIds -Fixture $fx -Name 'Needs setup') | Should -Be @('g1')
+    }
+
+    It 'with no TeknoParrot profiles folder no note changes and the preview says so' {
+        $fx = New-B8dFixture -Games @(@{ Id = 'g1'; Title = 'One'; Code = 'One' })
+        Set-B8dOwned -Fixture $fx -Ids @('g1')
+        $r = Invoke-TpmLaunchBoxEnrich -UserProfilesDir (Join-Path $fx.Root 'no-such-folder') -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups -TpRoot $fx.Tp -PlanOnly
+        (@(Format-TpmLaunchBoxEnrichLine -Plan $r.EnrichPlan) -join "`n") | Should -Match 'Needs setup notes were not checked this time'
+    }
+}
