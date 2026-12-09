@@ -161,6 +161,37 @@ Describe 'Change a control by hand: pad buttons' {
         Get-CbhBytes $script:Path | Should -Be $before
     }
 
+    It 'clear a pad 2 button, then put it back: it comes back on pad 2' {
+        # Mutation: restore on controller 0 -> the button comes back on the first pad.
+        [System.IO.File]::WriteAllText($script:Path, ([System.IO.File]::ReadAllText($script:Path)).Replace('<XInputIndex>0</XInputIndex>', '<XInputIndex>1</XInputIndex>'), (New-Object System.Text.UTF8Encoding $false))
+        (Set-TpmManualPadBinding -UserProfilesDir $script:Dir -ProfilePath $script:Path -Mapping 'Coin1' -Code -1 -StateRoot $script:State).Status | Should -Be 'Changed'
+        (Get-CbhNode (Read-Xml $script:Path) 'Coin1').XInputButton | Should -BeNullOrEmpty
+        (Restore-TpmOwnPadChoice -UserProfilesDir $script:Dir -ProfilePath $script:Path -Mapping 'Coin1' -Layout @() -StateRoot $script:State).Status | Should -Be 'Changed'
+        $binding = (Get-CbhNode (Read-Xml $script:Path) 'Coin1').XInputButton
+        $binding.ButtonCode | Should -Be '99'
+        $binding.XInputIndex | Should -Be '1'
+    }
+
+    It 'choosing a button after clearing a pad 2 button puts it on pad 2' {
+        [System.IO.File]::WriteAllText($script:Path, ([System.IO.File]::ReadAllText($script:Path)).Replace('<XInputIndex>0</XInputIndex>', '<XInputIndex>1</XInputIndex>'), (New-Object System.Text.UTF8Encoding $false))
+        [void](Set-TpmManualPadBinding -UserProfilesDir $script:Dir -ProfilePath $script:Path -Mapping 'Coin1' -Code -1 -StateRoot $script:State)
+        (Set-TpmManualPadBinding -UserProfilesDir $script:Dir -ProfilePath $script:Path -Mapping 'Coin1' -Code 4096 -StateRoot $script:State).Status | Should -Be 'Changed'
+        (Get-CbhNode (Read-Xml $script:Path) 'Coin1').XInputButton.XInputIndex | Should -Be '1'
+    }
+
+    It 'put TPM''s choice back refuses a pad button another control on the same pad now uses' {
+        # Mutation: no conflict check in the setter -> both controls end up on the same button.
+        [void](Set-TpmManualPadBinding -UserProfilesDir $script:Dir -ProfilePath $script:Path -Mapping 'Coin1' -Code 4096 -StateRoot $script:State)
+        [void](Set-TpmManualPadBinding -UserProfilesDir $script:Dir -ProfilePath $script:Path -Mapping 'P1Button2' -Code 99 -StateRoot $script:State)
+        $back = Restore-TpmOwnPadChoice -UserProfilesDir $script:Dir -ProfilePath $script:Path -Mapping 'Coin1' -Layout @() -StateRoot $script:State
+        $back.Status | Should -Be 'Failed'
+        $back.Reason | Should -Match 'already used for Missile'
+        $doc = Read-Xml $script:Path
+        (Get-CbhNode $doc 'Coin1').XInputButton.ButtonCode | Should -Be '4096'
+        (Get-CbhNode $doc 'P1Button2').XInputButton.ButtonCode | Should -Be '99'
+        (Get-TpmOwnControl -Own (Read-TpmOwnControls -StateRoot $script:State) -Game 'Game1' -Control 'Coin1') | Should -Not -BeNullOrEmpty
+    }
+
     It 'leaves a game alone, byte for byte, when the list of hand-set controls cannot be read' {
         [System.IO.File]::WriteAllText((Get-TpmControlStatePath -StateRoot $script:State).Own, '{ not json', (New-Object System.Text.UTF8Encoding $false))
         $before = Get-CbhBytes $script:Path

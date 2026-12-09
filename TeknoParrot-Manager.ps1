@@ -52277,6 +52277,30 @@ function Restore-TpmWrittenProfile {
     } catch { return $false }
 }
 
+# The pad a control is on (0 = first pad): the pad of its own pad button or, after the player cleared that button, the pad the saved mark remembers
+# (the mark's Previous is "code" or "code:pad").
+function Get-TpmControlPadIndex {
+    param($Node, $Mark = $null)
+    $padNode = $Node.SelectSingleNode('XInputButton/XInputIndex')
+    if ($null -ne $padNode -and -not [string]::IsNullOrWhiteSpace($padNode.InnerText)) { return $padNode.InnerText.Trim() }
+    if ($null -eq $Node.SelectSingleNode('XInputButton') -and $null -ne $Mark -and [string]$Mark.Previous -match '^-?\d+:(\d+)$') { return $Matches[1] }
+    return '0'
+}
+
+# The name of another control on the same pad that already uses this pad button, or '' when the button is free there.
+function Get-TpmPadButtonUser {
+    param($Nodes, $Node, [int]$Code, [string]$PadIndex)
+    foreach ($other in @($Nodes)) {
+        if ([object]::ReferenceEquals($other, $Node) -or (Get-TpmNodeText -Node $other -Name 'XInputButton/IsButton') -notin @('true', '1') -or (Get-TpmControlPadIndex -Node $other) -ne $PadIndex) { continue }
+        $existing = (Get-TpmNodeText -Node $other -Name 'XInputButton/ButtonCode') -as [int]
+        if ($null -ne $existing -and ($existing -band 0xffff) -eq $Code) {
+            $nameNode = $other.SelectSingleNode('ButtonName')
+            return $(if ($null -ne $nameNode -and -not [string]::IsNullOrWhiteSpace($nameNode.InnerText)) { $nameNode.InnerText.Trim() } else { 'another control' })
+        }
+    }
+    return ''
+}
+
 # Sets one game control's Xbox button by hand (Code is a pad button code, or -1 for no button) and remembers it as the player's own.
 # Order: read, verified backup, write, read back and compare, put the old bytes back if the check fails. Status: Changed, NoChange, Failed.
 function Set-TpmManualPadBinding {
@@ -52293,19 +52317,20 @@ function Set-TpmManualPadBinding {
     $node = $node[0]
     $index = [array]::IndexOf($nodes, $node)
     $xi = $node.SelectSingleNode('XInputButton')
-    $current = -1; $padIndex = '0'
+    $current = -1
     if ($null -ne $xi) {
         $isButton = $xi.SelectSingleNode('IsButton'); $buttonCode = $xi.SelectSingleNode('ButtonCode')
         if ($null -eq $isButton -or $null -eq $buttonCode -or $isButton.InnerText.Trim() -notin @('true', '1')) { $result.Reason = 'This control uses a controller trigger or stick. TeknoParrot Manager does not change those. Use TeknoParrotUI.'; return $result }
         $current = ([int]$buttonCode.InnerText.Trim()) -band 0xffff
-        # The new button stays on the controller the old one was on (a player 2 button stays on pad 2).
-        $oldPad = $xi.SelectSingleNode('XInputIndex')
-        if ($null -ne $oldPad -and -not [string]::IsNullOrWhiteSpace($oldPad.InnerText)) { $padIndex = $oldPad.InnerText.Trim() }
     }
+    # The new button stays on the controller the old one was on (a player 2 button stays on pad 2), also after the player cleared it.
+    $padIndex = Get-TpmControlPadIndex -Node $node -Mark (Get-TpmOwnControl -Own (Read-TpmOwnControls -StateRoot $StateRoot) -Game $game -Control $Mapping)
     $api = [string](Get-ProfileInputApi $doc)
     $needApi = ($SwitchApi -and $Code -ge 0 -and $api -ne 'XInput' -and $api -ne 'MergedInput')
     if ($current -eq $Code -and -not $needApi -and ($null -eq $xi -or [int]$buttonCode.InnerText.Trim() -le [int16]::MaxValue)) { $result.Status = 'NoChange' }
     else {
+        $user = $(if ($Code -ge 0) { Get-TpmPadButtonUser -Nodes $nodes -Node $node -Code $Code -PadIndex $padIndex })
+        if ($user) { $result.Reason = ('That pad button is already used for {0}. Change that control first. Nothing was changed.' -f $user); return $result }
         $original = [System.IO.File]::ReadAllBytes($ProfilePath)
         $staged = @{ Sha = '' }
         try {
@@ -52345,7 +52370,7 @@ function Set-TpmManualPadBinding {
         }
     }
     if ($Mark) {
-        try { Set-TpmOwnControl -Game $game -Control $Mapping -Kind Pad -Value ([string]$Code) -Previous ([string]$current) -StateRoot $StateRoot }
+        try { Set-TpmOwnControl -Game $game -Control $Mapping -Kind Pad -Value ([string]$Code) -Previous ([string]$current + $(if ($current -ge 0 -and $padIndex -ne '0') { ':' + $padIndex })) -StateRoot $StateRoot }
         catch { $result.Reason = 'The change was made, but TeknoParrot Manager could not remember it as your own choice, so a later layout run may change it again.' }
     }
     return $result
@@ -52360,7 +52385,7 @@ function Restore-TpmOwnPadChoice {
     if ($null -eq $mark) { return [pscustomobject]@{ Status = 'NoChange'; Reason = ''; Backup = $null } }
     $row = @(@($Layout) | Where-Object { [string]$_.Mapping -ceq $Mapping } | Select-Object -First 1)
     $target = -1
-    if ($row.Count -gt 0) { $target = [int]$row[0].Code } else { [void][int]::TryParse([string]$mark.Previous, [ref]$target) }
+    if ($row.Count -gt 0) { $target = [int]$row[0].Code } else { [void][int]::TryParse(([string]$mark.Previous -split ':')[0], [ref]$target) }
     $result = Set-TpmManualPadBinding -UserProfilesDir $UserProfilesDir -ProfilePath $ProfilePath -Mapping $Mapping -Code $target -Mark $false -StateRoot $StateRoot
     if ($result.Status -ne 'Failed') { Remove-TpmOwnControl -Game $game -Control $Mapping -StateRoot $StateRoot }
     return $result
@@ -52428,8 +52453,6 @@ function Invoke-TpmChangeControlScreen {
     $preset = 'Xbox'; $layout = @()
     if ($BaselineStateDir) { $baseline = Read-TpmBaseline -StateDir $BaselineStateDir; if ($null -ne $baseline) { $preset = [string]$baseline.Preset; $layout = @(Get-TpmBaselineLayout -Baseline $baseline) } }
     $padButtons = Get-TpmPadButtons
-    # The pad a control is on (0 = first pad). A new pad button is saved on the pad the control is already on, so only another control on that pad can be using the same button.
-    $padOf = { param($buttonNode) $padNode = $buttonNode.SelectSingleNode('XInputButton/XInputIndex'); if ($null -eq $padNode -or [string]::IsNullOrWhiteSpace($padNode.InnerText)) { '0' } else { $padNode.InnerText.Trim() } }
     $keyIds = @(Get-TpmCabinetControlList -Players 4 -Buttons 8 | ForEach-Object { [string]$_.Control })
     while ($true) {
         try { $doc = Read-Xml $path } catch { Write-TpmText -Text (Get-TpmBaselineReasonText 'Unreadable') -Color Yellow; return }
@@ -52500,16 +52523,8 @@ function Invoke-TpmChangeControlScreen {
                     $padIndex = Read-TpmNumberedListChoice -Rows $padRows -Prompt ('  Which pad button for {0}? (number, or B to go back)' -f $name) -Heading 'Pad buttons:' -Visible $padRows.Count
                     if ($padIndex -lt 0) { Write-TpmText -Text 'Nothing changed.' -Color DarkGray; continue }
                     $code = [int]@($padButtons.Values)[$padIndex]
-                    $thisPad = & $padOf $node
-                    $other = @($nodes | Where-Object {
-                        if ($_ -ne $node -and (Get-TpmNodeText -Node $_ -Name 'XInputButton/IsButton') -in @('true', '1') -and (& $padOf $_) -eq $thisPad) {
-                            $existing = (Get-TpmNodeText -Node $_ -Name 'XInputButton/ButtonCode') -as [int]
-                            $null -ne $existing -and ($existing -band 0xffff) -eq $code
-                        }
-                    } | Select-Object -First 1)
-                    if ($other.Count -gt 0) {
-                        $otherNameNode = $other[0].SelectSingleNode('ButtonName')
-                        $otherName = if ($null -ne $otherNameNode -and -not [string]::IsNullOrWhiteSpace($otherNameNode.InnerText)) { $otherNameNode.InnerText.Trim() } else { 'another control' }
+                    $otherName = Get-TpmPadButtonUser -Nodes $nodes -Node $node -Code $code -PadIndex (Get-TpmControlPadIndex -Node $node -Mark (Get-TpmOwnControl -Own $own -Game $game.Code -Control $mapping))
+                    if ($otherName) {
                         Write-TpmText -Text ('That pad button is already used for {0}. Pick a different button, or change that control first. Nothing was changed.' -f $otherName) -Color Yellow; continue
                     }
                 }
