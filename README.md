@@ -2427,7 +2427,7 @@ Only `Data\Emulators.xml`, `Data\Platforms.xml` and `Data\Platforms\<name>.xml` 
 
 **PARTIAL restore rule, in detail.** A snapshot can record that a file did not exist before TeknoParrot Manager's write, meaning it created that file.
 
-On restore it removes such a file only if its bytes are still exactly what TeknoParrot Manager wrote and you answer `Y` to "Remove the file ...? TeknoParrot Manager added it earlier and you have not changed it." (default N).
+On restore it removes such a file only if its bytes are still exactly what TeknoParrot Manager wrote and you answer `Y` to "Remove the file ...? TeknoParrot Manager added it earlier and you have not changed it." (default N). A snapshot taken from a different LaunchBox folder proves nothing about the files in this one, so there TeknoParrot Manager leaves such a file in place and lists it for you to review.
 
 If the file changed (you or LaunchBox edited it) or you decline, TeknoParrot Manager keeps it untouched. It restores the other files in the snapshot. It reports the restore as `PARTIAL` with a "Needs review: ... was left in place because ..." line for each kept file. Kept files are not copied into the safety snapshot because TeknoParrot Manager does not modify them.
 
