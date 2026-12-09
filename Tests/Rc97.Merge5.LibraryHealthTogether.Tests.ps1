@@ -147,16 +147,23 @@ Describe 'A Kollon-style game with no second game file: Library Health and the L
         Test-Path -LiteralPath (Join-Path $lib.Playlists 'TeknoParrot Needs setup.xml') | Should -BeFalse
     }
 
-    It 'a game already marked Needs setup that you then put on the Ignore list loses the note and leaves the playlist' {
+    It 'a game already marked Needs setup that you then put on the Ignore list loses the note and leaves the playlist, and the preview names the Ignore list as the reason' {
         # Mutation: take the Ignore-list filter out of Invoke-TpmLaunchBoxEnrich -> the ignored game keeps its note and stays in the playlist.
+        # Mutation: word the removal as "is ready now" (or as "does not look after this game") -> the preview gives a reason that is not true: the game still cannot start.
         $lib = New-M5Library
         $first = Invoke-TpmLaunchBoxEnrich -UserProfilesDir $lib.Users -LbRoot $lib.Lb -PlatformNames @('TeknoParrot') -BackupRoot $lib.Backups -TpRoot $lib.Tp
         $first.Outcome | Should -BeExactly 'SAVED'
         Test-Path -LiteralPath (Join-Path $lib.Playlists 'TeknoParrot Needs setup.xml') | Should -BeTrue
         [void][System.IO.Directory]::CreateDirectory((Join-Path $lib.Tp 'TeknoParrotManager\State'))
         [System.IO.File]::WriteAllText((Join-Path $lib.Tp 'TeknoParrotManager\State\IgnoredGames.json'), '{"Schema":1,"Games":["KOLLONC"]}')
+        $preview = Invoke-TpmLaunchBoxEnrich -UserProfilesDir $lib.Users -LbRoot $lib.Lb -PlatformNames @('TeknoParrot') -BackupRoot $lib.Backups -TpRoot $lib.Tp -PlanOnly
+        $said = @(Format-TpmLaunchBoxEnrichLine -Plan $preview.EnrichPlan) -join "`n"
+        $said | Should -Match 'Kollon: its Needs setup note will be taken out, because this game is on your Ignore list'
+        $said | Should -Not -Match 'ready now'
+        (Format-TpmLaunchBoxEnrichTitle -Plan $preview.EnrichPlan -Preview) | Should -Not -Match 'ready again'
         $second = Invoke-TpmLaunchBoxEnrich -UserProfilesDir $lib.Users -LbRoot $lib.Lb -PlatformNames @('TeknoParrot') -BackupRoot $lib.Backups -TpRoot $lib.Tp
         $second.Outcome | Should -Not -BeExactly 'FAILED'
+        (@(Format-TpmLaunchBoxEnrichLine -Plan $second.EnrichPlan -Written) -join "`n") | Should -Match 'Kollon: its Needs setup note was taken out, because this game is on your Ignore list'
         $platform = [xml][System.IO.File]::ReadAllText($lib.Platform)
         [string]$platform.SelectSingleNode("/LaunchBox/Game[ID='g-kollon']/Notes").InnerText | Should -Not -Match 'needs setup'
         Test-Path -LiteralPath (Join-Path $lib.Playlists 'TeknoParrot Needs setup.xml') | Should -BeFalse

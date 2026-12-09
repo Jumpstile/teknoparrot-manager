@@ -385,6 +385,17 @@ Describe 'LB425: games that are not ready to play' {
         (@(Format-TpmLaunchBoxEnrichLine -Plan $r.EnrichPlan) -join "`n") | Should -Match 'Gone: will be marked Needs setup. The game was removed from TeknoParrot. Choose S in the LaunchBox step'
     }
 
+    It 'says the real reason when it takes an old Needs setup note off a game it does not look after' {
+        # Mutation: always name the Ignore list as the reason for taking a note out -> an entry the user made is said to be on the Ignore list.
+        $fx = New-Lb420Fixture -ExtraGameXml (New-Lb420Game 'g5' 'My own Tekken' 'Tekken')
+        $doc = [xml][System.IO.File]::ReadAllText($fx.Platform)
+        [void](Update-TpmLaunchBoxSetupNote -Node $doc.SelectSingleNode("/LaunchBox/Game[ID='g5']") -Problems @('The game file was not found.'))
+        $doc.Save($fx.Platform)
+        $said = @(Format-TpmLaunchBoxEnrichLine -Plan (Invoke-Lb420 -Fixture $fx -PlanOnly -NotOwned @('g5')).EnrichPlan) -join "`n"
+        $said | Should -Match 'My own Tekken: its Needs setup note will be taken out, because TeknoParrot Manager does not look after this game'
+        $said | Should -Not -Match 'Ignore list'
+    }
+
     It 'a game with startup files missing for its emulator is marked with the file names' {
         $fx = New-Lb420Fixture
         $table = @{ FakeEmu = @{ Label = 'PlayStation 2 BIOS'; RequiredFiles = @('bios.bin'); RelativeDir = 'bios'; EmulatorFolders = @('FakeEmu') } }

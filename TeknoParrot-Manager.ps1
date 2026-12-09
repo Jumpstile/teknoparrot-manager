@@ -61503,8 +61503,9 @@ function New-TpmLaunchBoxEnrichPlan {
                 } elseif ([string]::IsNullOrWhiteSpace((Get-XmlChildText $game 'ReleaseDate')) -or [string]::IsNullOrWhiteSpace((Get-XmlChildText $game 'Developer'))) { $notLooked++ }
             }
             # An entry TeknoParrot Manager does not look after, and a game on the Ignore list, is never flagged or put in a playlist; a Needs setup note it has is taken out. Its playlist rows go when the playlists are rebuilt below (its ID is in $tpIds).
-            if (($IgnoredCodes -contains $code) -or -not (Test-TpmLaunchBoxOwnedGame -Owned $Owned -Node $game)) {
-                if ($null -ne $SetupProblems -and (Update-TpmLaunchBoxSetupNote -Node $game -Problems @()) -eq 'Cleared') { $notesTakenOut++; [void]$changes.Add([pscustomobject]@{ Kind = 'NoteTakenOut'; Title = $title; Name = ''; Count = 0; Fields = @() }) }
+            $ignored = $IgnoredCodes -contains $code
+            if ($ignored -or -not (Test-TpmLaunchBoxOwnedGame -Owned $Owned -Node $game)) {
+                if ($null -ne $SetupProblems -and (Update-TpmLaunchBoxSetupNote -Node $game -Problems @()) -eq 'Cleared') { $notesTakenOut++; [void]$changes.Add([pscustomobject]@{ Kind = 'NoteTakenOut'; Title = $title; Name = ''; Count = 0; Fields = @(); Ignored = $ignored }) }
                 continue
             }
             $problems = @()
@@ -61603,7 +61604,7 @@ function Format-TpmLaunchBoxEnrichLine {
             'PlaylistNew' { [void]$lines.Add(('Playlist {0}: {1} made with {2}' -f $change.Name, $(if ($Written) { 'was' } else { 'will be' }), (Format-TpmGameCount -Count ([int]$change.Count)))) }
             'PlaylistUpdated' { [void]$lines.Add(('Playlist {0}: {1} updated to {2}{3}' -f $change.Name, $(if ($Written) { 'was' } else { 'will be' }), (Format-TpmGameCount -Count ([int]$change.Count)), $(if ([int]$change.Kept -gt 0) { '; your {0} added by hand stay' -f [int]$change.Kept } else { '' }))) }
             'PlaylistRemoved' { [void]$lines.Add(('Playlist TeknoParrot {0}: {1} removed. {2}' -f $change.Name, $(if ($Written) { 'was' } else { 'will be' }), $(if ([int]$change.Count -gt 0) { 'Only {0} left; it stays in LaunchBox.' -f (Format-TpmGameCount -Count ([int]$change.Count)) } else { 'None of its games are left.' }))) }
-            'NoteTakenOut' { [void]$lines.Add(('{0}: its Needs setup note {1} taken out, because TeknoParrot Manager does not look after this game' -f $change.Title, $(if ($Written) { 'was' } else { 'will be' }))) }
+            'NoteTakenOut' { [void]$lines.Add(('{0}: its Needs setup note {1} taken out, because {2}' -f $change.Title, $(if ($Written) { 'was' } else { 'will be' }), $(if ($change.Ignored) { 'this game is on your Ignore list' } else { 'TeknoParrot Manager does not look after this game' }))) }
             'PlaylistSkipped' { [void]$lines.Add(('Playlist TeknoParrot {0}: left alone, because it is not one TeknoParrot Manager made' -f $change.Name)) }
             'PlaylistOldName' { [void]$lines.Add(('Playlist {0}: already exists under that name, so it was left as it is and no new one was made' -f $change.Name)) }
         }
