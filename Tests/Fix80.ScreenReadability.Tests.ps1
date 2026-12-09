@@ -430,9 +430,9 @@ Describe 'FIX80 Create Support Package (audit item 14)' {
         $lines | Should -Contain '  3) Return to the main menu'
         (Get-F80Flat) | Should -Not -Match 'allowlisted|ambient|intake|beside this script|\bTPM\b'
         (Get-F80Flat) | Should -Match 'Press D to see how'
-        # Mutation: say TPM hides a user name -> a name that sits in a log as plain text is still in the ZIP and the player is told otherwise.
-        (Get-F80Flat) | Should -Match 'hides passwords and Windows user folder paths'
-        (Get-F80Flat) | Should -Not -Match 'user name'
+        # Mutation: say TPM removes something it does not remove (the PC name, the Windows user name, e-mail addresses) -> the player shares a ZIP believing it is clean.
+        (Get-F80Flat) | Should -Match 'Passwords, your Windows user name, your PC name and e-mail addresses are removed'
+        (Get-F80Flat) | Should -Match 'the games that need attention'
         (Get-F80Flat) | Should -Match 'Look through the ZIP before you share it in public'
     }
 
@@ -455,7 +455,7 @@ Describe 'FIX80 Create Support Package (audit item 14)' {
         $script:F80Prompts.Count | Should -Be 2
         $script:F80Prompts[0] | Should -BeExactly '  Choose 1-3, or D for the steps'
         $text = Get-F80Flat
-        foreach ($fact in @('Troubleshooting', 'Save information to a text file', 'TeknoParrot-Manager-TeknoParrotUI-Troubleshooting.txt', 'Included: allowlisted current-run evidence plus labeled ambient diagnostics.', 'Never included: game files, credentials, or arbitrary folders.')) {
+        foreach ($fact in @('Troubleshooting', 'Save information to a text file', 'TeknoParrot-Manager-TeknoParrotUI-Troubleshooting.txt', 'Included: TeknoParrot Manager logs and reports, TeknoParrot logs, your control settings, and the settings and folder lists of games that need attention.', 'Never included: game files, save files, passwords, or your TeknoParrot Online sign-in.')) {
             $text | Should -Match ([regex]::Escape($fact))
         }
     }
@@ -524,7 +524,7 @@ Describe 'FIX80 Create Support Package (audit item 14)' {
     It 'no longer redraws the workflow footer after the support package' {
         # Mutation: restore the Render-TpmWorkflowStatus call that leaked the footer into the output.
         @(Get-F80Calls -Name 'Render-TpmWorkflowStatus').Count | Should -Be 0
-        @(Get-F80Calls -Name 'Write-TpmSupportPackageResult').Count | Should -Be 1
+        @(Get-F80Calls -Name 'Write-TpmSupportPackageResult' -AnyScope).Count | Should -Be 1
     }
 }
 

@@ -3798,6 +3798,9 @@ It is one ZIP file with safe diagnostics inside.
 
 6. Press **O** to open the `<TeknoParrotRoot>\TeknoParrotManager\SupportPackages\` folder, or **B** to return to the main menu.
 
+At almost any question, type **?** and press Enter to make a support package. Then you come back to the same question.
+It does not work while TeknoParrot Manager waits for a key press (controls) or a password.
+
 If some optional diagnostics were missing, the ZIP is marked as partial.
 If a collection or ZIP step fails, you never see a success message.
 A failed package with no ZIP does not offer the folder-opening follow-up.
@@ -3832,7 +3835,7 @@ Original UserProfile XML is never copied.
 Support packages also carry registration and identity evidence under `metadata\`:
 
 - `registration-ledger.json` is an allowlisted, redacted view of the [registration ledger](#registration-evidence-ledger). Work an earlier run never closed shows as `INTERRUPTED_UNKNOWN (derived ...)`, never as success. Absolute paths are reduced to `<absolute>\leaf` or `<install-root>`. Each mapping notes whether the saved profile still matches the intended mapping. `fatal-record.json` and `transaction-facts.json` are the matching redacted fatal-error and transaction records.
-- `profile-inventory.json` gives every registered profile a disposition (`SNAPSHOT_INCLUDED`, `UNSAFE`, `UNREADABLE_OR_MALFORMED`, `NOT_PRESENT`, or `INTENTIONALLY_OMITTED`) with totals. Profiles named by the ledger go first and are exempt from the 200-profile cutoff. Once 200 profiles have been collected, any further profile that the ledger does not name is listed and counted but not inspected, and the package is marked partial with the reason.
+- `profile-inventory.json` gives every registered profile a disposition (`SNAPSHOT_INCLUDED`, `UNSAFE`, `UNREADABLE_OR_MALFORMED`, `NOT_PRESENT`, or `INTENTIONALLY_OMITTED`) with totals. There is no limit on the number of games: every registered game that TeknoParrot Manager can read safely gets a snapshot, so a large library is complete. A big package is split into several ZIP parts instead of leaving games out. Profiles named by the ledger go first. A profile is left out only when its game folder is outside the Games folder, its path is unsafe, or it cannot be read, and the row says why.
 - `runtime-identity.json` is what TeknoParrot Manager can prove about the running copy: startup script path, length and SHA-256, PowerShell version and edition, OS, process architecture, and the version label (see "Package identity limits" in the ledger section).
 
 A corrupt ledger, a profile listing that did not finish, or a metadata file over its 4 MiB limit makes the package partial.

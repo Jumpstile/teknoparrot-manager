@@ -1224,6 +1224,9 @@ function Test-TpmOwnedMigrationStartupAllowed {
 }
 $script:TpmSessionRunId = $null
 $script:LatestTpmWorkflowResult = $null
+$script:TpmSupportShortcutReady = $false   # true only while the interactive main menu loop runs: ? makes a support package at a question (#645)
+$script:TpmSupportShortcutBusy = $false    # true while a support package is being made, so ? cannot start a second one inside it
+$script:TpmSupportHintRow = -1              # console row where the last "Type ?" hint line was printed
 $script:TpmRegistrationLedger = $null       # active durable registration-ledger context (#352/#365)
 $script:TpmStartupIdentity = $null          # runtime artifact identity captured at startup (#365)
 $script:TpmRegistrationLedgerStopLatch = $null   # set when ledger publication fails; survives Close until the next menu workflow (#352)
@@ -1256,11 +1259,11 @@ function Invoke-TpmLogRotation {
 }
 
 function Write-Log {
-    param([string]$msg)
+    param([string]$msg, [switch]$NoEcho)   # NoEcho: the text is technical detail for a Details view; if the log cannot take it, it is not shown on screen
     if (Get-Variable -Name TpmValidationReportActive -Scope Script -ValueOnly -ErrorAction SilentlyContinue) { return }   # the read-only validation report writes no log
     $line = "[{0}] [RunId={1}] {2}" -f (Get-Date).ToString("yyyy-MM-dd HH:mm:ss", [System.Globalization.CultureInfo]::InvariantCulture), (Get-TpmSessionRunId), $msg
     if ([string]::IsNullOrWhiteSpace($logPath)) {
-        Write-Host ("  [UNLOGGED] {0}" -f $msg) -ForegroundColor DarkGray
+        if (-not $NoEcho) { Write-Host ("  [UNLOGGED] {0}" -f $msg) -ForegroundColor DarkGray }
         return
     }
     try {
@@ -1273,12 +1276,12 @@ function Write-Log {
         if (-not $script:logWarnShown) {
             Write-Host "  WARNING: Cannot write to log file -- this run will not be archived." -ForegroundColor Yellow
             Write-Host "  Log path : $logPath" -ForegroundColor DarkGray
-            Write-Host "  Error    : $($_.Exception.Message)" -ForegroundColor DarkGray
+            Write-Host "  Reason   : the log file could not be opened for writing." -ForegroundColor DarkGray
             $script:logWarnShown = $true
         }
         # Echo every entry that cannot be archived so nothing is silently lost.
         # The [UNLOGGED] prefix distinguishes these from normal script output.
-        Write-Host ("  [UNLOGGED] {0}" -f $msg) -ForegroundColor DarkGray
+        if (-not $NoEcho) { Write-Host ("  [UNLOGGED] {0}" -f $msg) -ForegroundColor DarkGray }
     }
 }
 
@@ -3154,6 +3157,7 @@ function Redact-TpmSupportText {
         '(?<![\w.:@/-])(?:[A-Za-z*][\w.*-]*|\d{1,3}(?:\.\d{1,3}){3}):(?:\d{1,5}|\*):[^:\s]*:[^:\s]*:\S+',
         '(?i)[A-Z]:\\Users\\[^\\"''<>|:*?\r\n]+(?:\\[^\\"''<>|:*?\r\n]+)*',
         '(?i)[A-Z]:/Users/[^/"''<>|:*?\r\n]+(?:/[^/"''<>|:*?\r\n]+)*',
+        '(?i)[A-Z]:\\\\Users\\\\[^\\"''<>|:*?\r\n]+(?:\\\\[^\\"''<>|:*?\r\n]+)*',
         '(?i)\\\\[^\\"''<>|:*?\r\n]+\\[^\\"''<>|:*?\r\n]+(?:\\[^\\"''<>|:*?\r\n]+)*'
     )
     foreach ($pattern in $patterns) {
@@ -3164,15 +3168,50 @@ function Redact-TpmSupportText {
         } elseif ($pattern -match 'postgres') {
             $value = [regex]::Replace($value, $pattern, '$1<redacted-uri>')
         } else {
-            $value = [regex]::Replace($value, $pattern, {
-                param($match)
-                $name = $match.Groups[1].Value
-                return ($name + '=<redacted>')
-            })
+            # A replacement string, not a script block: a script block cost about 0.7 ms per pattern per call, which made a 330-game package take minutes.
+            $value = [regex]::Replace($value, $pattern, '$1=<redacted>')
         }
         if ($value -ne $before) { $count++ }
     }
+    # E-mail addresses, then the PC name and Windows user name (whole words, 3+ characters), set once per support package.
+    $before = $value
+    $value = [regex]::Replace($value, '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', '<email>')
+    if ($value -ne $before) { $count++ }
+    $privateNames = Get-Variable -Name TpmSupportPrivateNames -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+    if ($privateNames) {
+        foreach ($privateName in @(@{ Name = [string]$privateNames.Computer; Mark = '<computer>' }, @{ Name = [string]$privateNames.User; Mark = '<user>' })) {
+            if ($privateName.Name.Trim().Length -lt 3) { continue }
+            $before = $value
+            $value = [regex]::Replace($value, '(?i)(?<![A-Za-z0-9_<])' + [regex]::Escape($privateName.Name.Trim()) + '(?![A-Za-z0-9_>])', $privateName.Mark)
+            if ($value -ne $before) { $count++ }
+        }
+    }
     return [pscustomobject]@{ Text = $value; RedactionCount = $count }
+}
+
+# Every string inside an object goes through Redact-TpmSupportText before the object becomes JSON. JSON doubles every
+# backslash, so redacting the finished JSON text would miss Windows user folder paths.
+function ConvertTo-TpmSupportRedactedObject {
+    param($Object, [int]$Depth = 10)
+    if ($null -eq $Object) { return $null }
+    if ($Object -is [string]) { return (Redact-TpmSupportText -Text $Object).Text }
+    if ($Depth -le 0) { return (Redact-TpmSupportText -Text ([string]$Object)).Text }
+    if ($Object -is [System.Collections.IDictionary]) {
+        $copy = [ordered]@{}
+        foreach ($key in @($Object.Keys)) { $copy[(Redact-TpmSupportText -Text ([string]$key)).Text] = ConvertTo-TpmSupportRedactedObject -Object $Object[$key] -Depth ($Depth - 1) }
+        return $copy
+    }
+    if ($Object -is [System.Collections.IEnumerable]) {
+        $items = New-Object System.Collections.Generic.List[object]
+        foreach ($item in $Object) { [void]$items.Add((ConvertTo-TpmSupportRedactedObject -Object $item -Depth ($Depth - 1))) }
+        return ,$items.ToArray()
+    }
+    if ($Object -is [System.Management.Automation.PSCustomObject]) {
+        $copy = [ordered]@{}
+        foreach ($property in $Object.PSObject.Properties) { $copy[$property.Name] = ConvertTo-TpmSupportRedactedObject -Object $property.Value -Depth ($Depth - 1) }
+        return $copy
+    }
+    return $Object
 }
 function Get-TpmSupportNativeType {
     if (-not ('TpmSupportNativeMethods' -as [type])) {
@@ -3729,7 +3768,8 @@ function Copy-TpmSupportTextFile {
         [int64]$MaximumBytes = 10485760,
         [switch]$KeepNewest,
         [System.Collections.Generic.List[string]]$PartialReasons = $null,
-        [ValidateSet('Current','Ambient','Stale')][string]$EvidenceClass = 'Current'
+        [ValidateSet('Current','Ambient','Stale')][string]$EvidenceClass = 'Current',
+        [string]$DestinationPrefix = ''
     )
     if (-not (Test-Path -LiteralPath $SourcePath -PathType Leaf)) {
         Add-TpmSupportRecord -Records $Records -Source $SourceLabel -Status NotPresent -Detail 'Expected diagnostic file was not present.' -EvidenceClass $EvidenceClass
@@ -3765,19 +3805,19 @@ function Copy-TpmSupportTextFile {
             return
         }
         $redacted = Redact-TpmSupportText -Text $content.Text
-        if ($opened.Truncated) { $redacted.Text = 'Older lines were left out because this log is over ' + [string][int]($MaximumBytes / 1MB) + ' MB. The newest lines follow.' + "`r`n" + $redacted.Text }
+        if ($opened.Truncated) { $redacted.Text = 'Older lines were left out because this file is over ' + $(if ($MaximumBytes -ge 1MB) { [string][int]($MaximumBytes / 1MB) + ' MB' } else { [string][int]($MaximumBytes / 1KB) + ' KB' }) + '. The newest lines follow.' + "`r`n" + $redacted.Text }
         $baseName = [System.IO.Path]::GetFileNameWithoutExtension($DestinationName)
         $extension = [System.IO.Path]::GetExtension($DestinationName)
         $candidate = $DestinationName
         $suffix = 1
         while ((Test-Path -LiteralPath (Join-Path $StageDirectory $candidate) -PathType Leaf) -or
-               @($Records | Where-Object { $_.Status -eq 'Collected' -and $_.Destination -eq $candidate }).Count -gt 0) {
+               @($Records | Where-Object { $_.Status -eq 'Collected' -and $_.Destination -eq ($DestinationPrefix + $candidate) }).Count -gt 0) {
             $suffix++
             $candidate = '{0}-{1:D2}{2}' -f $baseName, $suffix, $extension
         }
         $destination = Join-Path $StageDirectory $candidate
         [System.IO.File]::WriteAllText($destination, $redacted.Text, (New-Object System.Text.UTF8Encoding($false)))
-        Add-TpmSupportRecord -Records $Records -Source $SourceLabel -Status Collected -Destination $candidate -Detail ('Allowlisted text diagnostic collected as ' + $content.Encoding + '.') -Redactions $redacted.RedactionCount -EvidenceClass $EvidenceClass
+        Add-TpmSupportRecord -Records $Records -Source $SourceLabel -Status Collected -Destination ($DestinationPrefix + $candidate) -Detail ('Allowlisted text diagnostic collected as ' + $content.Encoding + '.') -Redactions $redacted.RedactionCount -EvidenceClass $EvidenceClass
     } catch {
         $status = if ($_.Exception.Message -match 'exceeded the safe size limit') { 'IntentionallyExcluded' } elseif ($_.Exception.Message -match 'identity|reparse|escaped|root') { 'RejectedUnsafeContent' } else { 'CollectionFailed' }
         Add-TpmSupportRecord -Records $Records -Source $SourceLabel -Status $status -Detail 'The allowlisted diagnostic could not be read or redacted safely.' -EvidenceClass $EvidenceClass
@@ -4214,6 +4254,21 @@ function Get-TpmSupportTeknoParrotSettings {
             }
         }
     }
+    $loggedIn = @($doc.SelectNodes('//IsLoggedIn'))
+    $facts['IsLoggedIn'] = if ($loggedIn.Count -eq 1 -and $loggedIn[0].InnerText.Trim() -in @('true', 'false')) { $loggedIn[0].InnerText.Trim() -eq 'true' } else { 'not recorded' }
+    # Every other setting TeknoParrotUI keeps, so new settings show up without a TPM change. Names that may hold a person, a key or an account are hidden.
+    $known = @('Language', 'UpdateChannel', 'FirstTimeSetupComplete', 'DatXmlLocation', 'GameProfilesPath', 'MetadataPath', 'GamesPath', 'IsLoggedIn')
+    $other = [ordered]@{}
+    foreach ($child in @($doc.DocumentElement.ChildNodes)) {
+        if ($child.NodeType -ne [System.Xml.XmlNodeType]::Element -or $known -contains $child.Name -or $other.Contains($child.Name)) { continue }
+        $isGroup = @($child.ChildNodes | Where-Object { $_.NodeType -eq [System.Xml.XmlNodeType]::Element }).Count -gt 0
+        $raw = ([string]$child.InnerText).Trim()
+        $shown = (Redact-TpmSupportText -Text $raw).Text
+        $other[$child.Name] = if ($isGroup) { '<hidden, group of settings>' }
+            elseif ($child.Name -match '(?i)user|pass|token|secret|mail|auth|key|guid|oid|serial|name|online' -or $shown.Length -gt 200) { '<hidden, {0} characters>' -f $raw.Length }
+            else { $shown }
+    }
+    $facts['OtherSettings'] = $other
     return $facts
 }
 
@@ -4322,6 +4377,60 @@ function Get-TpmSupportQuakeFacts {
         }
     } catch { [ordered]@{ Status = 'not available'; Note = 'The saved games could not be listed.' } }
     return $facts
+}
+
+# Codes of the TeknoParrot profiles that only work through TeknoParrot Online. Each profile is read in small pieces and the read stops at the first match or at 64 KB.
+function Get-TpmSupportTpoOnlyCodes {
+    param([string]$GameProfilesDir)
+    $codes = New-Object System.Collections.Generic.List[string]
+    if ([string]::IsNullOrWhiteSpace($GameProfilesDir) -or -not (Test-Path -LiteralPath $GameProfilesDir -PathType Container)) { return $codes.ToArray() }
+    if (-not (Test-TpmNoReparsePath -Path $GameProfilesDir)) { throw 'The TeknoParrot GameProfiles folder could not be checked safely.' }
+    foreach ($file in ([System.IO.DirectoryInfo]::new($GameProfilesDir)).EnumerateFiles('*.xml')) {
+        if (($file.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+        try {
+            $stream = [System.IO.File]::Open($file.FullName, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+            try {
+                $buffer = New-Object byte[] 16384
+                $text = New-Object System.Text.StringBuilder
+                $total = 0
+                while ($total -lt 65536) {
+                    $read = $stream.Read($buffer, 0, $buffer.Length)
+                    if ($read -le 0) { break }
+                    $total += $read
+                    [void]$text.Append([System.Text.Encoding]::UTF8.GetString($buffer, 0, $read))
+                    if ($text.ToString() -match '(?i)<IsTpoExclusive>\s*true\s*</IsTpoExclusive>') { [void]$codes.Add((Get-TpmSupportSafeName $file.BaseName)); break }
+                }
+            } finally { $stream.Dispose() }
+        } catch { }
+    }
+    return $codes.ToArray()
+}
+
+# Whether TeknoParrot is running now, and which copy (#631): this TeknoParrot folder or another one. The path itself is never recorded.
+function Get-TpmSupportRunningFacts {
+    param([string]$TeknoParrotRoot = '')
+    $items = New-Object System.Collections.Generic.List[object]
+    foreach ($process in @(Get-Process -Name 'TeknoParrotUi', 'TeknoParrot*' -ErrorAction SilentlyContinue | Sort-Object Id -Unique)) {
+        $startTime = 'not available'; $fileVersion = 'not available'; $pathKind = 'not available'
+        try { $startTime = $process.StartTime.ToString('o') } catch { }
+        try {
+            $module = $process.MainModule
+            $fileVersion = [string]$module.FileVersionInfo.FileVersion
+            $pathKind = if ($TeknoParrotRoot -and (Test-PathInside -child ([string]$module.FileName) -parent $TeknoParrotRoot)) { 'this TeknoParrot folder' } else { 'another folder (redacted)' }
+        } catch { }
+        [void]$items.Add([ordered]@{ Pid = [int]$process.Id; StartTimeLocal = $startTime; FileVersion = $fileVersion; PathKind = $pathKind })
+    }
+    return [ordered]@{ Count = $items.Count; Items = $items.ToArray() }
+}
+
+# Windows Security detections of the last 30 days (at most 30), so a game file that was quarantined mid-extraction can be seen (#467). Read only.
+function Get-TpmSupportDefenderDetections {
+    param([int]$Days = 30, [int]$Maximum = 30)
+    $since = (Get-Date).AddDays(-$Days)
+    $rows = @(Get-MpThreatDetection -ErrorAction Stop | Where-Object { $_.InitialDetectionTime -ge $since } | Sort-Object InitialDetectionTime -Descending | Select-Object -First $Maximum | ForEach-Object {
+        [ordered]@{ Time = $_.InitialDetectionTime.ToString('o'); ThreatId = [string]$_.ThreatID; Resources = @($_.Resources | ForEach-Object { (Redact-TpmSupportText -Text ([string]$_)).Text }) }
+    })
+    return [ordered]@{ Days = $Days; Count = $rows.Count; Detections = $rows }
 }
 
 # Read only the already-redacted copies that will be in this ZIP. Older TPM builds did not always log the version.
@@ -4485,6 +4594,7 @@ function Get-TpmSupportSystemFacts {
             GameProfiles = Invoke-TpmSupportProbe { Get-TpmSupportInstalledGameCodes -Directory (Join-Path $TeknoParrotRoot 'GameProfiles') -Extension '.xml' }
             Metadata = Invoke-TpmSupportProbe { Get-TpmSupportInstalledGameCodes -Directory (Join-Path $TeknoParrotRoot 'Metadata') -Extension '.json' }
             TpoOnlyGames = Invoke-TpmSupportProbe { Get-TpmSupportTpoOnlyGames -Root $TeknoParrotRoot }
+            Running = Invoke-TpmSupportProbe { Get-TpmSupportRunningFacts -TeknoParrotRoot $TeknoParrotRoot }
         }
     }
     $facts['GameControllers'] = Invoke-TpmSupportProbe {
@@ -4521,6 +4631,7 @@ function Get-TpmSupportSystemFacts {
         $status = Get-MpComputerStatus -ErrorAction Stop
         [ordered]@{ RealTimeProtectionEnabled = [bool]$status.RealTimeProtectionEnabled; AntivirusEnabled = [bool]$status.AntivirusEnabled }
     }
+    $facts['DefenderDetections'] = Invoke-TpmSupportProbe { Get-TpmSupportDefenderDetections }
     $facts['DownloadedFileBlocks'] = Invoke-TpmSupportProbe {
         if ([string]::IsNullOrWhiteSpace($TeknoParrotRoot)) { return [ordered]@{ Status = 'not available'; Reason = 'No TeknoParrot folder was given.' } }
         $files = @(Get-TpmSupportBoundedFiles -Root $TeknoParrotRoot -MaxDepth 3 | Where-Object { $_.Extension -in @('.exe', '.dll', '.zip', '.7z') } | Select-Object -First 2000)
@@ -4625,7 +4736,7 @@ function Get-TpmSupportOutsideGamesText {
     $lines = New-Object System.Collections.Generic.List[string]
     [void]$lines.Add('Games with folders TeknoParrot Manager did not look inside')
     [void]$lines.Add('TeknoParrot Manager did not collect log files for these games. Nothing was copied from inside their folders. User names and network names are removed from paths.')
-    foreach ($game in @($Games | Select-Object -First 200)) {
+    foreach ($game in @($Games)) {
         [void]$lines.Add('')
         [void]$lines.Add('Game: ' + (Redact-TpmSupportText -Text ([string]$game.Label)).Text)
         [void]$lines.Add('  Id: ' + (Redact-TpmSupportText -Text ([string]$game.Code)).Text)
@@ -4644,7 +4755,6 @@ function Get-TpmSupportOutsideGamesText {
         [void]$lines.Add('  Game folder: ' + $(if ($folder) { (Redact-TpmSupportText -Text $folder).Text } else { 'not available' }))
         if ($game.NotSafe) { [void]$lines.Add('  Note: this folder is inside the Games folder, but TeknoParrot Manager could not read it safely (it may be a link, or not reachable).') }
     }
-    if (@($Games).Count -gt 200) { [void]$lines.Add(''); [void]$lines.Add(('{0} more games are not listed here.' -f (@($Games).Count - 200))) }
     return (($lines -join "`r`n") + "`r`n")
 }
 
@@ -4659,6 +4769,7 @@ function Get-TpmSupportManifestText {
         [string]$RunId = '',
         [object]$LatestWorkflowResult = $null,
         [object]$SupportWorkflowSnapshot = $null,
+        [object]$StartedFrom = $null,
         [string[]]$EvidenceLines = @(),
         [string[]]$SystemFactLines = @(),
         [int]$RegisteredGameCount = -1,
@@ -4685,6 +4796,8 @@ function Get-TpmSupportManifestText {
     $supportWorkflowSnapshot = if ($SupportWorkflowSnapshot) { $SupportWorkflowSnapshot } else { $null }
     $lines.Add('Latest workflow result: ' + $(if ($latestWorkflow) { '{0} / {1} / {2}' -f $latestWorkflow.WorkflowKey, $latestWorkflow.State, $latestWorkflow.WorkflowId } else { 'unavailable' })) | Out-Null
     $lines.Add('Support workflow snapshot at archive creation: ' + $(if ($supportWorkflowSnapshot) { '{0} / {1} / {2}' -f $supportWorkflowSnapshot.WorkflowKey, $supportWorkflowSnapshot.State, $supportWorkflowSnapshot.WorkflowId } else { 'unavailable' })) | Out-Null
+    $startedWorkflow = if ($StartedFrom) { $StartedFrom.Workflow } else { $null }
+    $lines.Add('Started from: ' + $(if ($StartedFrom -and $StartedFrom.Place -eq 'Shortcut') { 'the ? shortcut, ' + $(if ($startedWorkflow) { 'during {0} / {1} / step {2} of {3}' -f $startedWorkflow.WorkflowKey, $startedWorkflow.State, $startedWorkflow.ActiveStepNumber, $startedWorkflow.StepCount } else { 'no workflow was running' }) + ', at ' + $StartedFrom.At } else { 'the main menu' })) | Out-Null
     $actionItemsStamp = $null
     $managerLogStamp = $null
     if ($ActionItemsPath -and (Test-Path -LiteralPath $ActionItemsPath -PathType Leaf)) { $actionItemsStamp = (Get-Item -LiteralPath $ActionItemsPath).LastWriteTimeUtc }
@@ -4817,6 +4930,843 @@ $lines.Add('This ZIP may still be useful for support when only partial evidence 
     }
     return ($lines -join "`r`n") + "`r`n"
 }
+# One safe read of a profile XML file: inside its approved folder, no links, size capped, no external entities.
+function Read-TpmSupportXmlFile {
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$AllowedRoot, [int64]$MaximumBytes = 16777216)
+    $opened = Open-TpmSupportSafeFileStream -SourcePath $Path -AllowedRoot $AllowedRoot -MaximumBytes $MaximumBytes
+    try {
+        $doc = New-Object System.Xml.XmlDocument
+        $doc.XmlResolver = $null
+        $doc.Load($opened.Stream)
+        return $doc
+    } finally { $opened.Stream.Dispose() }
+}
+# One safe read of a JSON file: inside its approved folder, no links, size capped. Returns the parsed object.
+function Read-TpmSupportJsonFile {
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$AllowedRoot, [int64]$MaximumBytes = 16777216)
+    $opened = Open-TpmSupportSafeFileStream -SourcePath $Path -AllowedRoot $AllowedRoot -MaximumBytes $MaximumBytes
+    try {
+        $reader = New-Object System.IO.StreamReader($opened.Stream, [System.Text.Encoding]::UTF8, $true)
+        return ($reader.ReadToEnd() | ConvertFrom-Json -ErrorAction Stop)
+    } finally { $opened.Stream.Dispose() }
+}
+
+
+# Game codes the TPM log warned about, read from the redacted log copies already in the package folder (never the live log).
+# Reads "WARN [AREA] REASON: text code=<code>" and "AutoSync: refused '<name>'" (matched to a game by its code or title).
+function Get-TpmSupportLogWarnings {
+    param($Records, [string]$DiagnosticsDirectory, $NameToCode = @{})
+    $found = New-Object System.Collections.Generic.List[object]
+    foreach ($source in @('TPM:TeknoParrot-Manager.previous.log', 'TPM:TeknoParrot-Manager.log')) {
+        $record = $Records | Where-Object { $_.Status -eq 'Collected' -and $_.Source -eq $source } | Select-Object -First 1
+        if (-not $record) { continue }
+        foreach ($line in [System.IO.File]::ReadLines((Join-Path $DiagnosticsDirectory $record.Destination))) {
+            if ($line -match 'WARN \[(?<area>[A-Z]+)\] (?<reason>[A-Z_]+): .*?\bcode=(?<code>[\w.-]+)') {
+                [void]$found.Add([pscustomobject]@{ Code = $Matches['code']; Reason = $Matches['reason'] })
+            } elseif ($line -match "AutoSync: refused '(?<name>[^']+)'") {
+                $key = $Matches['name'].Trim().ToLowerInvariant()
+                if ($NameToCode.ContainsKey($key)) { [void]$found.Add([pscustomobject]@{ Code = [string]$NameToCode[$key]; Reason = 'AUTOSYNC_REFUSED' }) }
+            }
+        }
+    }
+    return $found.ToArray()
+}
+
+# Profiles whose game file sits in a folder another profile also uses (#640, #441): code -> the other codes.
+# Two profiles on the same game file are a twin pair (one game, two profiles) and a known twin code is skipped, so only different games count.
+function Get-TpmSupportSharedFolderMap {
+    param($Entries, [string]$GamesRoot = '', $TwinCodes = @())
+    $byFolder = @{}
+    foreach ($entry in @($Entries)) {
+        if ([string]::IsNullOrWhiteSpace([string]$entry.GamePath)) { continue }
+        try {
+            $exeFull = [System.IO.Path]::GetFullPath([string]$entry.GamePath)
+            $folder = [System.IO.Path]::GetDirectoryName($exeFull)
+            if (-not $folder) { continue }
+            $top = $folder
+            if ($GamesRoot -and (Test-PathInside -child $folder -parent $GamesRoot) -and $folder.TrimEnd('\','/') -ine ([System.IO.Path]::GetFullPath($GamesRoot)).TrimEnd('\','/')) {
+                $relative = $folder.Substring(([System.IO.Path]::GetFullPath($GamesRoot)).TrimEnd('\','/').Length).TrimStart('\','/')
+                $top = Join-Path ([System.IO.Path]::GetFullPath($GamesRoot)) ($relative -split '[\\/]')[0]
+            }
+        } catch { continue }
+        $key = $top.TrimEnd('\','/').ToLowerInvariant()
+        if (-not $byFolder.ContainsKey($key)) { $byFolder[$key] = New-Object System.Collections.Generic.List[object] }
+        [void]$byFolder[$key].Add([pscustomobject]@{ Code = [string]$entry.Code; Exe = $exeFull.ToLowerInvariant() })
+    }
+    $twins = @($TwinCodes | ForEach-Object { ([string]$_).ToLowerInvariant() })
+    $result = @{}
+    foreach ($members in $byFolder.Values) {
+        foreach ($member in $members) {
+            $others = @($members | Where-Object { $_.Code -ine $member.Code -and $_.Exe -ne $member.Exe -and ($twins -notcontains $_.Code.ToLowerInvariant() -and $twins -notcontains $member.Code.ToLowerInvariant()) } | ForEach-Object { $_.Code })
+            if ($others.Count -gt 0) { $result[$member.Code] = $others }
+        }
+    }
+    return $result
+}
+
+# Games that need attention and why (#639 part 0). Something TPM did that failed or warned (ledger, log) comes first,
+# then games whose controls are partial, missing or unknown, then games that share a folder. The list has no size limit.
+function Get-TpmSupportMustCollectCodes {
+    param($AuditRows = @(), $LedgerProjection = $null, $LogWarnings = @(), $SharedFolders = @{})
+    $games = [ordered]@{}
+    $add = {
+        param([string]$Code, [string]$Reason, [int]$Priority)
+        if ([string]::IsNullOrWhiteSpace($Code)) { return }
+        $key = $Code.ToLowerInvariant()
+        if (-not $games.Contains($key)) { $games[$key] = [pscustomobject]@{ Code = $Code; Reasons = (New-Object System.Collections.Generic.List[string]); Priority = $Priority; Index = $games.Count } }
+        if ($Priority -lt $games[$key].Priority) { $games[$key].Priority = $Priority }
+        if (-not $games[$key].Reasons.Contains($Reason)) { [void]$games[$key].Reasons.Add($Reason) }
+    }
+    if ($LedgerProjection) {
+        foreach ($op in @($LedgerProjection.Ledger.Operations)) {
+            foreach ($mapping in @($op.Mappings)) {
+                if ([string]$mapping.State -ne 'VERIFIED') { & $add ([string]$mapping.Code) ('ledger:' + [string]$mapping.State) 0 }
+            }
+        }
+    }
+    foreach ($warning in @($LogWarnings)) { & $add ([string]$warning.Code) ('log:' + [string]$warning.Reason) 0 }
+    foreach ($row in @($AuditRows)) {
+        if ([string]$row.Structural -in @('Partial', 'Missing', 'Unknown', 'Unsupported')) { & $add ([string]$row.Code) ('controls:{0}:{1}' -f $row.Structural, $row.Why) 1 }
+    }
+    foreach ($code in @($SharedFolders.Keys)) { & $add ([string]$code) 'path:shared-folder' 2 }
+    return @($games.Values | Sort-Object Priority, Index | ForEach-Object { [pscustomobject]@{ Code = $_.Code; Reasons = $_.Reasons.ToArray(); Priority = $_.Priority } })
+}
+
+# Learned controller data (#639 part 1): what TPM saved about the cabinet and the controls, so "why did TPM leave this game alone"
+# can be answered from the ZIP. controller-salt.txt is a secret and is never copied; led-colors.json is not needed.
+function Copy-TpmSupportControlState {
+    param([Parameter(Mandatory)][string]$ScriptRoot, [Parameter(Mandatory)][string]$StageDirectory, [Parameter(Mandatory)]$Records, [System.Collections.Generic.List[string]]$PartialReasons = $null)
+    $stateDir = Join-Path $ScriptRoot 'State'
+    $target = Join-Path $StageDirectory 'metadata\controls'
+    [void][System.IO.Directory]::CreateDirectory($target)
+    foreach ($item in @(
+        @{ Source = 'Controls\cabinet.json'; Name = 'cabinet.json' }
+        @{ Source = 'ControllerBaseline.json'; Name = 'ControllerBaseline.json' }
+        @{ Source = 'Controls\own-controls.json'; Name = 'own-controls.json' }
+        @{ Source = 'Controls\control-evidence.json'; Name = 'control-evidence.json' }
+    )) {
+        Copy-TpmSupportTextFile -Records $Records -SourcePath (Join-Path $stateDir $item.Source) -AllowedRoot $stateDir -SourceLabel ('TPM controls:' + $item.Name) -StageDirectory $target -DestinationName $item.Name -MaximumBytes 262144 -DestinationPrefix 'metadata\controls\' -PartialReasons $PartialReasons
+    }
+    if (Test-Path -LiteralPath (Join-Path $stateDir 'Controls\controller-salt.txt') -PathType Leaf) {
+        Add-TpmSupportRecord -Records $Records -Source 'TPM controls:controller-salt.txt' -Status IntentionallyExcluded -Detail 'Secret used to make controller fingerprints; never sent.'
+    }
+    if (@(Get-ChildItem -LiteralPath $target -Force).Count -eq 0) { Remove-Item -LiteralPath $target -Force }
+}
+
+# One row per game the controls check read: what it decided, how many control entries are set, and the Input API.
+# CountRule says which rule made the numbers, so a reader never mixes "entries with a key" and "controls that mean something" (#631).
+function Get-TpmSupportControlsEvidence {
+    param($AuditRows = @(), $ControlDetails = @{}, [bool]$AuditRan = $false, $LastApply = @{})
+    $games = New-Object System.Collections.Generic.List[object]
+    foreach ($row in @($AuditRows | Sort-Object { [string]$_.Code })) {
+        $detail = $ControlDetails[[string]$row.Code]
+        [void]$games.Add([ordered]@{
+            Code = [string]$row.Code; Title = [string]$row.Title; Structural = [string]$row.Structural; Why = [string]$row.Why
+            WhyText = (Get-TpmControlCoverageWhyText -Why ([string]$row.Why))
+            Set = $(if ($detail) { $detail.Set } else { $null }); Total = $(if ($detail) { $detail.Total } else { $null })
+            Missing = @($row.Missing); OptionalMissing = @($row.OptionalMissing)
+            InputApi = $(if ($detail) { $detail.InputApi } else { '' }); LastApply = $LastApply[[string]$row.Code]
+        })
+    }
+    return [ordered]@{
+        SchemaVersion = 1; CountRule = 'entries'
+        ControlsAudit = $(if ($AuditRan) { 'run' } else { 'not run: no TeknoParrot GameProfiles folder' })
+        Games = $games.ToArray()
+    }
+}
+
+# Every control entry of a profile as plain values (#639 parts 2 and 3). A control with no RawInput, DirectInput or XInput child is an empty slot.
+function Get-TpmSupportControlEntries {
+    param($Document)
+    $entries = New-Object System.Collections.Generic.List[object]
+    if ($null -eq $Document) { return $entries.ToArray() }
+    $text = { param($node, [string]$path) $found = $node.SelectSingleNode($path); if ($found) { ([string]$found.InnerText).Trim() } else { '' } }
+    foreach ($button in @(Get-ButtonNodes $Document)) {
+        $guid = & $text $button 'DirectInputButton/JoystickGuid'
+        if (-not $guid) { $guid = & $text $button 'JoystickGuid' }
+        [void]$entries.Add([pscustomobject]@{
+            ButtonName = (& $text $button 'ButtonName'); InputMapping = (& $text $button 'InputMapping'); AnalogType = (& $text $button 'AnalogType')
+            BindName = (& $text $button 'BindName'); BindNameDi = (& $text $button 'BindNameDi'); Button = (& $text $button 'DirectInputButton/Button')
+            JoystickGuid = $guid; RawInput = ($null -ne $button.SelectSingleNode('RawInputButton')); XInput = ($null -ne $button.SelectSingleNode('XInputButton'))
+            Bound = [bool](Test-ButtonIsBound $button)
+        })
+    }
+    return $entries.ToArray()
+}
+
+# Keyboard keys a profile uses: the control, the key name, the DirectInput button number, and Conflict when one player has the same key on two controls (#632).
+function Get-TpmSupportKeyboardRows {
+    param($Entries)
+    $rows = New-Object System.Collections.Generic.List[object]
+    foreach ($entry in @($Entries)) {
+        if ($entry.JoystickGuid -ine '6f1d2b61-d5a0-11cf-bfc7-444553540000' -and $entry.BindName -notlike 'Keyboard*') { continue }
+        $player = ''
+        if ($entry.ButtonName -match '^(?:Player\s*|P)(\d)\b' -or $entry.InputMapping -match '^P(\d)') { $player = $Matches[1] }
+        [void]$rows.Add([pscustomobject]@{ Control = $entry.ButtonName; BindName = $entry.BindName; BindNameDi = $entry.BindNameDi; Button = $entry.Button; Player = $player; Conflict = $false })
+    }
+    foreach ($group in @($rows | Group-Object { '{0}|{1}' -f $_.Player, $(if ($_.BindNameDi) { $_.BindNameDi } else { $_.BindName }) })) {
+        if ($group.Count -gt 1) { foreach ($member in $group.Group) { $member.Conflict = $true } }
+    }
+    return $rows.ToArray()
+}
+
+# True only when another program holds the file open without sharing it. Opens for reading and closes at once; never writes.
+function Test-TpmSupportFileLocked {
+    param([Parameter(Mandatory)][string]$Path)
+    try { $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::None); $stream.Dispose(); return $false }
+    catch [System.IO.IOException] { return (($_.Exception.HResult -band 0xFFFF) -in @(32, 33)) }
+    catch { return $false }
+}
+
+# A readable copy of a profile XML for a person: every text value and attribute through the redactor, the TeknoParrot Online ID and
+# any password-like field emptied. Device paths, device GUIDs and key names stay, because they show which device a key is bound to.
+function Save-TpmSupportRedactedXml {
+    param([Parameter(Mandatory)][System.Xml.XmlDocument]$Document, [Parameter(Mandatory)][string]$Path)
+    $count = 0
+    foreach ($node in @($Document.SelectNodes('//text()'))) {
+        $redacted = Redact-TpmSupportText -Text ([string]$node.Value)
+        if ($redacted.Text -ne [string]$node.Value) { $node.Value = $redacted.Text; $count++ }
+    }
+    foreach ($attribute in @($Document.SelectNodes('//@*'))) {
+        $redacted = Redact-TpmSupportText -Text ([string]$attribute.Value)
+        if ($redacted.Text -ne [string]$attribute.Value) { $attribute.Value = $redacted.Text; $count++ }
+    }
+    foreach ($onlineId in @($Document.SelectNodes('//OnlineID'))) { if ($onlineId.InnerText) { $onlineId.InnerText = '<redacted>'; $count++ } }
+    foreach ($field in @($Document.SelectNodes('//FieldInformation'))) {
+        $category = $field.SelectSingleNode('CategoryName'); $fieldName = $field.SelectSingleNode('FieldName'); $fieldValue = $field.SelectSingleNode('FieldValue')
+        $label = ('{0} {1}' -f $(if ($category) { $category.InnerText } else { '' }), $(if ($fieldName) { $fieldName.InnerText } else { '' }))
+        if ($fieldValue -and $fieldValue.InnerText -and $label -match '(?i)pass(word)?|secret|token|credential|api.?key|connection.?string') { $fieldValue.InnerText = '<redacted>'; $count++ }
+    }
+    $settings = New-Object System.Xml.XmlWriterSettings
+    $settings.Indent = $true
+    $settings.IndentChars = '  '
+    $settings.OmitXmlDeclaration = $true
+    $writer = New-Object System.IO.StringWriter
+    $xmlWriter = [System.Xml.XmlWriter]::Create($writer, $settings)
+    try { $Document.Save($xmlWriter) } finally { $xmlWriter.Dispose() }
+    [System.IO.File]::WriteAllText($Path, $writer.ToString() + "`r`n", (New-Object System.Text.UTF8Encoding($false)))
+    return $count
+}
+
+# Names, sizes and dates of the files under a game folder, up to 3 levels deep and 600 entries, newest files first (#639 part 4, #637).
+# Folders that hold files are listed as [dir]. At most 200 lines; the rest are counted, never dropped without a word.
+function Get-TpmSupportFolderListText {
+    param($Files, [int]$MaximumLines = 200, [string]$Note = '')
+    $lines = New-Object System.Collections.Generic.List[string]
+    $directories = @($Files | ForEach-Object { $parts = @($_.Relative -split '[\\/]'); for ($depth = 1; $depth -lt $parts.Count; $depth++) { ($parts[0..($depth - 1)] -join '\') } } | Sort-Object -Unique)
+    foreach ($directory in $directories) { [void]$lines.Add('[dir]  ' + $directory) }
+    foreach ($file in @($Files | Sort-Object LastWriteTimeUtc -Descending)) {
+        [void]$lines.Add(('{0} UTC  {1,12}  {2}' -f $file.LastWriteTimeUtc.ToString('yyyy-MM-dd HH:mm', [System.Globalization.CultureInfo]::InvariantCulture), $file.Size, $file.Relative))
+    }
+    $text = New-Object System.Collections.Generic.List[string]
+    [void]$text.Add('Files and folders up to 3 levels deep (at most 600 entries are read), folders first, then files newest first.')
+    if ($Note) { [void]$text.Add($Note) }
+    foreach ($line in @($lines | Select-Object -First $MaximumLines)) { [void]$text.Add($line) }
+    if ($lines.Count -gt $MaximumLines) { [void]$text.Add(('({0} more not listed)' -f ($lines.Count - $MaximumLines))) }
+    return (Redact-TpmSupportText -Text ($text -join "`r`n")).Text + "`r`n"
+}
+
+# TPM's own rule row for a game, which rules file it came from, and the name TPM uses to find the game in the guide (#639 part 4).
+# TPM does not carry the guide text itself, so none is copied.
+function Get-TpmSupportGuideNote {
+    param([Parameter(Mandatory)][string]$Code, [Parameter(Mandatory)]$Game, [string]$RulesRoot = '')
+    $overlay = $script:TpmGameRulesOverlay
+    $row = $null
+    if ($null -ne $overlay -and $overlay.Games.ContainsKey($Code)) { $row = [ordered]@{ Disposition = [string]$overlay.Games[$Code].Disposition; Reason = [string]$overlay.Games[$Code].Reason } }
+    $rulesPath = if ($RulesRoot) { Join-Path $RulesRoot 'game-rules.json' } else { '' }
+    return [ordered]@{
+        SchemaVersion = 1; Code = $Code; GameNotesEntryName = $(if ($Game.Title) { $Game.Title } else { $Code })
+        RulesSource = $(if ($null -ne $overlay) { 'updated copy' } else { 'built in only; no updated rules were loaded' })
+        RulesVersion = $(if ($null -ne $overlay) { [string]$overlay.Version } else { 'not recorded' })
+        RulesFileSha256 = $(if ($null -ne $overlay -and $rulesPath -and (Test-Path -LiteralPath $rulesPath -PathType Leaf)) { (Get-FileHash -LiteralPath $rulesPath -Algorithm SHA256).Hash } else { 'not recorded' })
+        Row = $row
+    }
+}
+
+# The game's own folder (#639 part 4): a file list for every game, and copies of a few small settings files for games inside the Games folder.
+# Games outside the Games folder get the list only. Files over 64 KB, binary files, save files and plugin code are never copied.
+function Write-TpmSupportGameFolderEvidence {
+    param(
+        [Parameter(Mandatory)]$Game, [string]$GameRoot = '', [string]$ApprovedGamesRoot = '', [Parameter(Mandatory)][string]$EvidenceFolder,
+        [Parameter(Mandatory)][string]$Relative, [Parameter(Mandatory)]$Records
+    )
+    if (-not $GameRoot) { return }
+    if (-not (Test-Path -LiteralPath $GameRoot -PathType Container)) {
+        Add-TpmSupportRecord -Records $Records -Source ($Game.Source + ':game folder list') -Status NotPresent -Detail 'The game folder named in the profile was not found.'
+        return
+    }
+    if (-not (Test-TpmNoReparsePath -Path $GameRoot)) {
+        Add-TpmSupportRecord -Records $Records -Source ($Game.Source + ':game folder list') -Status IntentionallyExcluded -Detail 'The game folder is reparse-backed or inaccessible.'
+        return
+    }
+    $rootFull = [System.IO.Path]::GetFullPath($GameRoot).TrimEnd('\', '/')
+    $inside = [bool]($ApprovedGamesRoot -and (Test-PathInside -child $rootFull -parent $ApprovedGamesRoot))
+    $files = @(Get-TpmSupportFolderFiles -Root $rootFull)
+    $note = if ($inside) { '' } else { 'File contents were not copied because this game is outside your Games folder.' }
+    [System.IO.File]::WriteAllText((Join-Path $EvidenceFolder 'folder-list.txt'), (Get-TpmSupportFolderListText -Files $files -Note $note), (New-Object System.Text.UTF8Encoding($false)))
+    Add-TpmSupportRecord -Records $Records -Source ($Game.Source + ':game folder list') -Status Collected -Destination ($Relative + '\folder-list.txt') -Detail 'File names, sizes and dates only.'
+    if (-not $inside) { return }
+    $first = @('ID1\config.cfg', 'ID1\quake.rc')
+    $settingsFiles = @($files | Where-Object { [System.IO.Path]::GetExtension($_.Relative) -in @('.cfg', '.rc', '.ini', '.bat', '.txt', '.log', '.json') -and $_.Relative -notmatch '(?i)^BepInEx[\\/](?:core|plugins)[\\/]' })
+    $tooBig = @($settingsFiles | Where-Object { $_.Size -gt 65536 })
+    if ($tooBig.Count -gt 0) {
+        Add-TpmSupportRecord -Records $Records -Source ($Game.Source + ':settings files over 64 KB') -Status IntentionallyExcluded -Detail ('{0} settings-type file(s) were not copied because they are over 64 KB; they are named in folder-list.txt.' -f $tooBig.Count)
+    }
+    $chosen = @($settingsFiles | Where-Object { $_.Size -le 65536 } | Sort-Object @{ Expression = { if ($first -contains ($_.Relative -replace '/', '\')) { 0 } else { 1 } } }, @{ Expression = 'LastWriteTimeUtc'; Descending = $true } | Select-Object -First 12)
+    foreach ($settingsFile in $chosen) {
+        Copy-TpmSupportTextFile -Records $Records -SourcePath $settingsFile.FullName -AllowedRoot $rootFull -SourceLabel ($Game.Source + ':' + $settingsFile.Relative) -StageDirectory $EvidenceFolder -DestinationName (Get-TpmSupportDiagnosticName -Prefix 'cfg-' -Value (Get-TpmSupportSafeName $settingsFile.Relative)) -MaximumBytes 65536 -EvidenceClass Ambient -DestinationPrefix ($Relative + '\')
+    }
+}
+
+# Files under a folder (names, sizes, dates), at most 3 levels deep and 600 entries; links are never followed.
+function Get-TpmSupportFolderFiles {
+    param([Parameter(Mandatory)][string]$Root)
+    $rootFull = [System.IO.Path]::GetFullPath($Root).TrimEnd('\', '/')
+    return @(Get-TpmSupportBoundedFiles -Root $rootFull -MaxDepth 3 -MaximumEntries 600 | ForEach-Object {
+        [pscustomobject]@{ Relative = $_.FullName.Substring($rootFull.Length).TrimStart('\', '/'); Size = $_.Length; LastWriteTimeUtc = $_.LastWriteTimeUtc; FullName = $_.FullName }
+    })
+}
+
+# AutoSync refusals that name two folders (#637), from the redacted log copies: the last few, with the folders as shown in the log.
+# Reads "AutoSync: refused '<name>' at step <step> -- <reason>; stored='<folder>' resolved='<folder>'".
+function Get-TpmSupportRefusedFolderPairs {
+    param($Records, [string]$DiagnosticsDirectory, [int]$Last = 20)
+    $pairs = New-Object System.Collections.Generic.List[object]
+    foreach ($source in @('TPM:TeknoParrot-Manager.previous.log', 'TPM:TeknoParrot-Manager.log')) {
+        $record = $Records | Where-Object { $_.Status -eq 'Collected' -and $_.Source -eq $source } | Select-Object -First 1
+        if (-not $record) { continue }
+        foreach ($line in [System.IO.File]::ReadLines((Join-Path $DiagnosticsDirectory $record.Destination))) {
+            if ($line -match "AutoSync: refused '(?<name>[^']+)'.*stored='(?<a>[^']*)' resolved='(?<b>[^']*)'") {
+                [void]$pairs.Add([pscustomobject]@{ Name = $Matches['name']; StoredShown = $Matches['a']; ResolvedShown = $Matches['b'] })
+            }
+        }
+    }
+    return @($pairs | Select-Object -Last $Last)
+}
+
+# Compares the file lists of two game folders: same names and sizes or not, counts, total sizes, and the first differences.
+function Compare-TpmSupportFolders {
+    param([Parameter(Mandatory)][string]$FolderA, [Parameter(Mandatory)][string]$FolderB, [int]$MaximumDifferences = 15)
+    $a = @(Get-TpmSupportFolderFiles -Root $FolderA)
+    $b = @(Get-TpmSupportFolderFiles -Root $FolderB)
+    $inA = @{}; foreach ($file in $a) { $inA[$file.Relative.ToLowerInvariant()] = $file }
+    $inB = @{}; foreach ($file in $b) { $inB[$file.Relative.ToLowerInvariant()] = $file }
+    $differences = New-Object System.Collections.Generic.List[string]
+    foreach ($key in @($inA.Keys | Sort-Object)) {
+        if (-not $inB.ContainsKey($key)) { [void]$differences.Add('only in the first folder: ' + $inA[$key].Relative) }
+        elseif ($inA[$key].Size -ne $inB[$key].Size) { [void]$differences.Add(('size differs: {0} ({1} and {2} bytes)' -f $inA[$key].Relative, $inA[$key].Size, $inB[$key].Size)) }
+    }
+    foreach ($key in @($inB.Keys | Sort-Object)) { if (-not $inA.ContainsKey($key)) { [void]$differences.Add('only in the second folder: ' + $inB[$key].Relative) } }
+    return [ordered]@{
+        SameFileList = ($differences.Count -eq 0); CountA = $a.Count; CountB = $b.Count
+        SizeA = [int64](($a | Measure-Object -Property Size -Sum).Sum); SizeB = [int64](($b | Measure-Object -Property Size -Sum).Sum)
+        DiffCount = $differences.Count; FirstDiffs = @($differences | Select-Object -First $MaximumDifferences)
+    }
+}
+
+# Look-alike game folders (#637): for each recent AutoSync refusal that names two folders, a comparison of the real folders and both file lists.
+# The folders in the log are redacted, so they are only used to pick among folders that really exist under the Games folder (and the saved
+# AutoSync record for that ZIP); nothing is ever opened from the log text.
+function Get-TpmSupportFolderCompare {
+    param($Records, [string]$DiagnosticsDirectory, [string]$GamesRoot = '', [Parameter(Mandatory)][string]$StageDirectory)
+    $rows = New-Object System.Collections.Generic.List[object]
+    $pairs = @(Get-TpmSupportRefusedFolderPairs -Records $Records -DiagnosticsDirectory $DiagnosticsDirectory)
+    if ($pairs.Count -gt 0 -and $GamesRoot -and (Test-Path -LiteralPath $GamesRoot -PathType Container) -and (Test-TpmNoReparsePath -Path $GamesRoot)) {
+        $state = $null
+        $statePath = Join-Path $GamesRoot 'TeknoParrot-Manager.syncstate.json'
+        if (Test-Path -LiteralPath $statePath -PathType Leaf) { try { $state = Get-Content -LiteralPath $statePath -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json } catch { $state = $null } }
+        $candidates = New-Object System.Collections.Generic.List[string]
+        foreach ($first in @(Get-ChildItem -LiteralPath $GamesRoot -Directory -Force -ErrorAction SilentlyContinue | Where-Object { ($_.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -eq 0 })) {
+            [void]$candidates.Add($first.FullName)
+            foreach ($second in @(Get-ChildItem -LiteralPath $first.FullName -Directory -Force -ErrorAction SilentlyContinue | Where-Object { ($_.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -eq 0 })) { [void]$candidates.Add($second.FullName) }
+        }
+        $match = {
+            param([string]$Shown, [string]$FromState)
+            $options = @($FromState) + @($candidates)
+            foreach ($option in $options) {
+                if ($option -and (Test-Path -LiteralPath $option -PathType Container) -and (Test-PathInside -child $option -parent $GamesRoot) -and ((Redact-TpmSupportText -Text $option).Text -ieq $Shown)) { return $option }
+            }
+            return ''
+        }
+        $number = 0
+        foreach ($pair in $pairs) {
+            $number++
+            $stateEntry = if ($state) { $state.PSObject.Properties[$pair.Name] } else { $null }
+            $storedPath = if ($stateEntry -and $stateEntry.Value.LocalPath) { [string]$stateEntry.Value.LocalPath } else { '' }
+            $folderA = & $match $pair.StoredShown $storedPath
+            $folderB = & $match $pair.ResolvedShown ''
+            if (-not $folderA -or -not $folderB -or -not (Test-TpmNoReparsePath -Path $folderA) -or -not (Test-TpmNoReparsePath -Path $folderB)) {
+                [void]$rows.Add([ordered]@{ Game = $pair.Name; Compared = $false; Why = 'the folders named in the log could not be matched to a saved record'; StoredFolder = $pair.StoredShown; ResolvedFolder = $pair.ResolvedShown })
+                continue
+            }
+            $compare = Compare-TpmSupportFolders -FolderA $folderA -FolderB $folderB
+            $compare['Game'] = $pair.Name; $compare['Compared'] = $true; $compare['StoredFolder'] = $pair.StoredShown; $compare['ResolvedFolder'] = $pair.ResolvedShown
+            $listFolder = Join-Path $StageDirectory 'metadata\folder-compare'
+            [void][System.IO.Directory]::CreateDirectory($listFolder)
+            [System.IO.File]::WriteAllText((Join-Path $listFolder ('pair{0}-stored.txt' -f $number)), (Get-TpmSupportFolderListText -Files @(Get-TpmSupportFolderFiles -Root $folderA)), (New-Object System.Text.UTF8Encoding($false)))
+            [System.IO.File]::WriteAllText((Join-Path $listFolder ('pair{0}-resolved.txt' -f $number)), (Get-TpmSupportFolderListText -Files @(Get-TpmSupportFolderFiles -Root $folderB)), (New-Object System.Text.UTF8Encoding($false)))
+            [void]$rows.Add($compare)
+        }
+    }
+    return [ordered]@{
+        SchemaVersion = 1; Pairs = $rows.ToArray()
+        Note = $(if ($pairs.Count -eq 0) { 'No refusal that names two folders was found in the TPM log.' } else { ('{0} refusal(s) that name two folders were found in the TPM log.' -f $pairs.Count) })
+    }
+}
+
+# The TPM log copies in the package folder as lines, older log first, each with the run id it was written under (never the live log).
+function Get-TpmSupportLogLines {
+    param($Records, [string]$DiagnosticsDirectory)
+    $lines = New-Object System.Collections.Generic.List[object]
+    foreach ($source in @('TPM:TeknoParrot-Manager.previous.log', 'TPM:TeknoParrot-Manager.log')) {
+        $record = $Records | Where-Object { $_.Status -eq 'Collected' -and $_.Source -eq $source } | Select-Object -First 1
+        if (-not $record) { continue }
+        foreach ($line in [System.IO.File]::ReadLines((Join-Path $DiagnosticsDirectory $record.Destination))) {
+            if ($line -match '^\[[^\]]*\] \[RunId=(?<run>[^\]]*)\] (?<text>.*)$') { [void]$lines.Add([pscustomobject]@{ RunId = $Matches['run']; Text = $Matches['text'] }) }
+            else { [void]$lines.Add([pscustomobject]@{ RunId = ''; Text = [string]$line }) }
+        }
+    }
+    return $lines.ToArray()
+}
+
+# Game ZIPs AutoSync refused or could not unpack in its last run (#441, #467, #644): the units the registration ledger marks as refused
+# or failed before any write (newest ledger operation that has one), plus the refusals in the log lines of the last AutoSync run.
+# A ZIP that was extracted is never listed. There is no limit on how many ZIPs are listed.
+function Get-TpmSupportRefusedZipNames {
+    param($LedgerProjection = $null, $LogLines = @())
+    $names = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    if ($LedgerProjection) {
+        $isRefused = { param($unit) ([string]$unit.Extraction -eq 'REFUSED') -or ([string]$unit.State -in @('FAILED_BEFORE_WRITE', 'WRITE_ATTEMPTED_UNVERIFIED') -and [string]$unit.Reason -like 'EXTRACTION_*') }
+        $operations = @(@($LedgerProjection.Ledger.Operations) | Where-Object { @(@($_.Units) | Where-Object { & $isRefused $_ }).Count -gt 0 } | Sort-Object { [string]$_.StartedUtc })
+        if ($operations.Count -gt 0) {
+            foreach ($unit in @($operations[-1].Units)) {
+                if ((& $isRefused $unit) -and -not [string]::IsNullOrWhiteSpace([string]$unit.Folder)) { [void]$names.Add(([string]$unit.Folder).Trim()) }
+            }
+        }
+    }
+    $autoSyncLines = @($LogLines | Where-Object { $_.RunId -and ([string]$_.Text).StartsWith('AutoSync') })
+    if ($autoSyncLines.Count -gt 0) {
+        $lastRun = [string]$autoSyncLines[-1].RunId
+        foreach ($line in $autoSyncLines) {
+            if ([string]$line.RunId -ceq $lastRun -and [string]$line.Text -match "^AutoSync: (?:refused (?:unproven extraction root for |a nested target for )?|could not finish )'(?<name>[^']+)'") { [void]$names.Add($Matches['name'].Trim()) }
+        }
+    }
+    return @($names | Sort-Object)
+}
+
+# The file list of one game ZIP as text (#441, #467, #644): size and path of every file, read from the ZIP only, paths redacted,
+# at most MaximumBytes. Throws when the ZIP cannot be read (the caller says so in plain words).
+function Get-TpmSupportZipLayoutText {
+    param([Parameter(Mandatory)][string]$ZipPath, [int]$MaximumBytes = 65536)
+    $inventory = Get-TpmAutoSyncZipInventory -ZipPath $ZipPath -SkipHash
+    $files = @($inventory.Entries | Where-Object { -not $_.IsDirectory })
+    $encoding = [System.Text.UTF8Encoding]::new($false)
+    $text = New-Object System.Collections.Generic.List[string]
+    [void]$text.Add((Redact-TpmSupportText -Text ('ZIP: ' + [System.IO.Path]::GetFileName($ZipPath))).Text)
+    [void]$text.Add(('Files in this ZIP: {0}. Size when unpacked: {1} bytes.' -f $files.Count, $inventory.TotalBytes))
+    [void]$text.Add('This list was read from the ZIP only. Nothing was unpacked.')
+    [void]$text.Add('Each line is the size in bytes, then the path inside the ZIP.')
+    $used = $encoding.GetByteCount(($text -join "`r`n") + "`r`n")
+    $listed = 0
+    foreach ($file in $files) {
+        $line = (Redact-TpmSupportText -Text ('{0,12}  {1}' -f $file.Length, $file.RelativePath)).Text
+        $lineBytes = $encoding.GetByteCount($line) + 2
+        if ($used + $lineBytes + 160 -gt $MaximumBytes) { break }
+        [void]$text.Add($line)
+        $used += $lineBytes
+        $listed++
+    }
+    if ($listed -lt $files.Count) { [void]$text.Add(('({0} more files are not listed because this list is limited to {1} KB.)' -f ($files.Count - $listed), [int]($MaximumBytes / 1024))) }
+    return ($text -join "`r`n") + "`r`n"
+}
+
+# The evidence for one refused ZIP, in its own folder metadata\games\zip-<ZIP name> (#644): the ZIP's file list (zip-layout.txt), its entry in the
+# game list (dat-entry.json), the AutoSync log lines that name it (autosync-log-lines.json), AutoSync's saved record of it (syncstate-entry.json)
+# and the versions TeknoParrot lists for its profile (supported-versions.json). A source that is missing gives one plain line, never an error.
+function Write-TpmSupportZipEvidence {
+    param(
+        [Parameter(Mandatory)][string]$ZipName, $ZipFolders = @(), [hashtable]$DatIndex = $null, $LogLines = @(), $SyncState = $null, [string]$SyncStateNote = '',
+        [string]$TeknoParrotRoot = '', [Parameter(Mandatory)][string]$StageDirectory, [Parameter(Mandatory)]$Records
+    )
+    $baseName = if ($ZipName.EndsWith('.zip', [System.StringComparison]::OrdinalIgnoreCase)) { $ZipName.Substring(0, $ZipName.Length - 4) } else { $ZipName }
+    $folderName = 'zip-' + (Get-TpmSupportSafeName -Value $baseName -KeepLabel)
+    $unique = $folderName
+    $suffix = 1
+    while (Test-Path -LiteralPath (Join-Path $StageDirectory ('metadata\games\' + $unique))) { $suffix++; $unique = '{0}-{1:D2}' -f $folderName, $suffix }
+    $relative = 'metadata\games\' + $unique
+    $folder = Join-Path $StageDirectory $relative
+    [void][System.IO.Directory]::CreateDirectory($folder)
+    $zipFile = $null
+    foreach ($zipFolder in @($ZipFolders)) {
+        # One direct lookup, not a folder listing: the ZIP folder is often a slow network share. A name with path characters is never looked up.
+        if ([string]::IsNullOrWhiteSpace([string]$zipFolder) -or $baseName.IndexOfAny([System.IO.Path]::GetInvalidFileNameChars()) -ge 0) { continue }
+        $candidate = Join-Path ([string]$zipFolder) ($baseName + '.zip')
+        if (-not (Test-Path -LiteralPath $candidate -PathType Leaf) -or -not (Test-TpmNoReparsePath -Path $candidate)) { continue }
+        $zipFile = Get-Item -LiteralPath $candidate -Force
+        break
+    }
+    if (-not $zipFile) {
+        $layout = 'The ZIP named "{0}" was not found in the ZIP folders saved in TeknoParrot Manager (or it could not be opened safely), so its file list could not be read.' -f $baseName
+    } else {
+        try { $layout = Get-TpmSupportZipLayoutText -ZipPath $zipFile.FullName }
+        catch {
+            $reason = ((Redact-TpmSupportText -Text ([string]$_.Exception.Message)).Text -replace '\s+', ' ').Trim()
+            if ($reason.Length -gt 200) { $reason = $reason.Substring(0, 200) }
+            $layout = 'The file list of the ZIP named "{0}" could not be read: {1}' -f $baseName, $reason
+        }
+    }
+    [System.IO.File]::WriteAllText((Join-Path $folder 'zip-layout.txt'), ((Redact-TpmSupportText -Text $layout).Text.TrimEnd() + "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
+
+    # The game list entry: the profile code and name it matched, and the other entries that read the same once the year and tags are dropped.
+    $dat = [ordered]@{ Zip = $baseName; ProfileCode = ''; OriginalName = ''; Alternates = @(); Note = '' }
+    if ($null -eq $DatIndex -or $DatIndex.Count -eq 0) {
+        $dat.Note = 'No game list (DAT) was loaded, so there is no list entry to show for this ZIP.'
+    } else {
+        $entry = Get-DatEntryForZipName -RawZipName $baseName -DatIndex $DatIndex
+        if ($null -eq $entry) {
+            $dat.Note = 'The game list has no entry that matches this ZIP name.'
+        } else {
+            $dat.ProfileCode = [string]$entry.ProfileCode
+            $dat.OriginalName = [string]$entry.OriginalName
+            $primary = $DatIndex[(Get-NormalizedGameKey $baseName)]
+            $sameKey = New-Object System.Collections.Generic.List[object]
+            [void]$sameKey.Add($primary)
+            $alternatesProperty = $primary.PSObject.Properties['Alternates']
+            if ($null -ne $alternatesProperty -and $null -ne $alternatesProperty.Value) { foreach ($alternate in $alternatesProperty.Value) { [void]$sameKey.Add($alternate) } }
+            $dat.Alternates = @($sameKey | Where-Object { -not ([string]$_.ProfileCode -ceq $dat.ProfileCode -and [string]$_.OriginalName -ceq $dat.OriginalName) } | ForEach-Object { [ordered]@{ ProfileCode = [string]$_.ProfileCode; OriginalName = [string]$_.OriginalName } })
+        }
+    }
+    Write-TpmSupportMetadataJson -StageDirectory $StageDirectory -Name ('games\' + $unique + '\dat-entry.json') -Object $dat
+
+    # The AutoSync lines that name this ZIP, with the folder a hidden ZIP resolved to ("... counted as already extracted ... Folder used: ...").
+    $zipLines = @($LogLines | Where-Object { ([string]$_.Text).StartsWith('AutoSync') -and ([string]$_.Text).IndexOf($baseName, [System.StringComparison]::OrdinalIgnoreCase) -ge 0 } | Select-Object -Last 20 | ForEach-Object { [string]$_.Text })
+    $logNote = if ($zipLines.Count -eq 0) { 'The TPM log has no AutoSync line that names this ZIP.' } elseif (@($zipLines | Where-Object { $_ -match 'already extracted|Folder used' }).Count -eq 0) { 'The TPM log has no "already extracted" line for this ZIP.' } else { '' }
+    Write-TpmSupportMetadataJson -StageDirectory $StageDirectory -Name ('games\' + $unique + '\autosync-log-lines.json') -Object ([ordered]@{ Zip = $baseName; Lines = $zipLines; Note = $logNote })
+
+    # What AutoSync saved about this ZIP (its size and date, and the folder it set up).
+    $stateRecord = [ordered]@{ Zip = $baseName; Entry = $null; Note = $SyncStateNote }
+    if (-not $SyncStateNote) {
+        $stateProperty = $SyncState.PSObject.Properties[$baseName]
+        if ($stateProperty) { $stateRecord.Entry = $stateProperty.Value } else { $stateRecord.Note = 'The AutoSync record file has no entry for this ZIP.' }
+    }
+    Write-TpmSupportMetadataJson -StageDirectory $StageDirectory -Name ('games\' + $unique + '\syncstate-entry.json') -Object $stateRecord
+
+    # Both versions of a game that shares one TeknoParrot profile show up in TeknoParrot's own Metadata file.
+    $versions = [ordered]@{ ProfileCode = $dat.ProfileCode; SupportedVersions = @(); Note = '' }
+    if (-not $dat.ProfileCode) {
+        $versions.Note = 'The game list gave no profile code for this ZIP, so TeknoParrot''s version list was not looked up.'
+    } elseif ($dat.ProfileCode -notmatch '^[A-Za-z0-9_.\-]+$' -or $dat.ProfileCode -match '^\.+$') {
+        $versions.Note = 'The profile code has characters that a file name cannot hold, so it was not looked up.'
+    } elseif ([string]::IsNullOrWhiteSpace($TeknoParrotRoot)) {
+        $versions.Note = 'The TeknoParrot folder was not available.'
+    } else {
+        $metadataPath = Join-Path (Join-Path $TeknoParrotRoot 'Metadata') ($dat.ProfileCode + '.json')
+        if (-not (Test-Path -LiteralPath $metadataPath -PathType Leaf)) {
+            $versions.Note = 'TeknoParrot has no Metadata file for this profile code.'
+        } else {
+            try {
+                $metadata = Read-TpmSupportJsonFile -Path $metadataPath -AllowedRoot $TeknoParrotRoot -MaximumBytes 262144
+                $versionsProperty = if ($null -ne $metadata) { $metadata.PSObject.Properties['supported_versions'] } else { $null }
+                if ($null -eq $versionsProperty) { $versions.Note = 'The TeknoParrot Metadata file has no supported_versions list.' }
+                else {
+                    $versions.SupportedVersions = @($versionsProperty.Value)
+                    if ($versions.SupportedVersions.Count -lt 2) { $versions.Note = 'TeknoParrot lists one version or none for this profile.' }
+                }
+            } catch { $versions.Note = 'The TeknoParrot Metadata file could not be read safely.' }
+        }
+    }
+    Write-TpmSupportMetadataJson -StageDirectory $StageDirectory -Name ('games\' + $unique + '\supported-versions.json') -Object $versions
+    Add-TpmSupportRecord -Records $Records -Source ('AutoSync ZIP: ' + (Redact-TpmSupportText -Text $baseName).Text) -Status Collected -Destination ($relative + '\zip-layout.txt') -Detail 'File list and AutoSync facts for a ZIP AutoSync refused; nothing was unpacked.'
+}
+
+# The last Rebuild lines of the TPM log: the ZIP chosen, the outcome and the reason (#644).
+function Get-TpmSupportLastRebuild {
+    param($LogLines = @())
+    $lines = @($LogLines | Where-Object { ([string]$_.Text) -match '^Rebuild( undo)?:' } | Select-Object -Last 10 | ForEach-Object { [string]$_.Text })
+    return [ordered]@{
+        SchemaVersion = 1; Lines = $lines
+        Note = $(if ($lines.Count -eq 0) { 'The TPM log files in this package have no Rebuild line.' } else { 'The last Rebuild lines of the TPM log: the ZIP chosen, the outcome and the reason.' })
+    }
+}
+
+# Evidence for every ZIP AutoSync refused or could not unpack in its last run, and the last Rebuild (#644). ZIP evidence is written only when there is a refused ZIP.
+function Write-TpmSupportAutoSyncZipEvidence {
+    param(
+        [Parameter(Mandatory)][string]$StageDirectory, [Parameter(Mandatory)]$Records, $LedgerProjection = $null, $ZipFolders = $null, [hashtable]$DatIndex = $null,
+        [string]$GamesRoot = '', [string]$TeknoParrotRoot = '', [System.Collections.Generic.List[string]]$PartialReasons = $null
+    )
+    $logLines = @(Get-TpmSupportLogLines -Records $Records -DiagnosticsDirectory (Join-Path $StageDirectory 'diagnostics'))
+    Write-TpmSupportMetadataJson -StageDirectory $StageDirectory -Name 'last-rebuild.json' -Object (Get-TpmSupportLastRebuild -LogLines $logLines)
+    $names = @(Get-TpmSupportRefusedZipNames -LedgerProjection $LedgerProjection -LogLines $logLines)
+    if ($names.Count -eq 0) { return }
+    if ($null -eq $ZipFolders) {
+        $config = Get-TpmConfigDocument
+        $ZipFolders = @($config['ZipSourceFolder'], $config['ZipSourceSupplementaryFolder'])
+    }
+    if ($null -eq $DatIndex) { $DatIndex = Get-Variable -Name datIndex -Scope Script -ValueOnly -ErrorAction SilentlyContinue }
+    $syncState = $null
+    $syncStateNote = ''
+    if ([string]::IsNullOrWhiteSpace($GamesRoot)) {
+        $syncStateNote = 'No Games folder was set, so the AutoSync record file was not looked for.'
+    } elseif (-not (Test-Path -LiteralPath (Join-Path $GamesRoot 'TeknoParrot-Manager.syncstate.json') -PathType Leaf)) {
+        $syncStateNote = 'There is no AutoSync record file in the Games folder.'
+    } else {
+        try {
+            $syncState = Read-TpmSupportJsonFile -Path (Join-Path $GamesRoot 'TeknoParrot-Manager.syncstate.json') -AllowedRoot $GamesRoot
+            if ($null -eq $syncState) { $syncStateNote = 'The AutoSync record file is empty.' }
+        } catch { $syncStateNote = 'The AutoSync record file could not be read safely.' }
+    }
+    foreach ($name in $names) {
+        try { Write-TpmSupportZipEvidence -ZipName $name -ZipFolders $ZipFolders -DatIndex $DatIndex -LogLines $logLines -SyncState $syncState -SyncStateNote $syncStateNote -TeknoParrotRoot $TeknoParrotRoot -StageDirectory $StageDirectory -Records $Records }
+        catch {
+            $shownName = (Redact-TpmSupportText -Text $name).Text
+            Add-TpmSupportRecord -Records $Records -Source ('AutoSync ZIP: ' + $shownName) -Status CollectionFailed -Detail 'The evidence for this refused ZIP could not be written.'
+            if ($null -ne $PartialReasons) { [void]$PartialReasons.Add(('The evidence for the refused ZIP {0} could not be written.' -f $shownName)) }
+        }
+    }
+}
+
+# The folders around the TeknoParrot folder and at the root of its drive and the Games drive (#638): names only, so a wrong library can be seen.
+function Get-TpmSupportLibraryPlaces {
+    param([string]$TeknoParrotRoot = '', [string]$GamesRoot = '')
+    $places = New-Object System.Collections.Generic.List[string]
+    foreach ($root in @($TeknoParrotRoot, $GamesRoot)) {
+        if ([string]::IsNullOrWhiteSpace($root)) { continue }
+        try {
+            $full = [System.IO.Path]::GetFullPath($root).TrimEnd('\', '/')
+            if ($root -eq $TeknoParrotRoot) { $parent = [System.IO.Path]::GetDirectoryName($full); if ($parent) { $places.Add($parent) } }
+            $driveRoot = [System.IO.Path]::GetPathRoot($full)
+            if ($driveRoot -and -not $driveRoot.StartsWith('\\')) { $places.Add($driveRoot) }
+        } catch { }
+    }
+    return @($places | Sort-Object -Unique)
+}
+
+function Get-TpmSupportLibraryDiscovery {
+    param($Places = @(), [string]$GamesRoot = '', [int]$MaximumFolders = 100, [int]$CountLimit = 2000)
+    $configured = if ($GamesRoot) { try { [System.IO.Path]::GetFullPath($GamesRoot).TrimEnd('\', '/') } catch { '' } } else { '' }
+    $placeRows = New-Object System.Collections.Generic.List[object]
+    foreach ($place in @($Places)) {
+        $folders = New-Object System.Collections.Generic.List[object]
+        $counted = 0
+        $note = ''
+        try {
+            $skipped = 0
+            foreach ($child in ([System.IO.DirectoryInfo]::new([string]$place)).EnumerateDirectories()) {
+                if (($child.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { $skipped++; continue }
+                $counted++
+                if ($folders.Count -ge $MaximumFolders) { continue }
+                $childCount = 0; $tpCount = 0
+                try {
+                    foreach ($inner in $child.EnumerateDirectories()) {
+                        $childCount++
+                        if ($inner.Name -like '*[[]TP[]]*') { $tpCount++ }
+                        if ($childCount -ge $CountLimit) { break }
+                    }
+                } catch { $childCount = -1 }
+                [void]$folders.Add([ordered]@{
+                    Name = $child.Name; ChildFolders = $childCount; ChildFoldersWithTpInName = $tpCount; CountStoppedAtLimit = ($childCount -ge $CountLimit)
+                    IsConfiguredGamesFolder = ($configured -ne '' -and $child.FullName.TrimEnd('\', '/') -ieq $configured)
+                })
+            }
+            if ($skipped -gt 0) { $note = ('{0} linked folder(s) were skipped.' -f $skipped) }
+        } catch { $note = 'This place could not be listed.' }
+        [void]$placeRows.Add([ordered]@{ Place = [string]$place; FoldersSeen = $counted; FoldersListed = $folders.Count; Folders = $folders.ToArray(); Note = $note })
+    }
+    return [ordered]@{ SchemaVersion = 1; TpmSuggestion = 'none in this version'; Places = $placeRows.ToArray() }
+}
+
+# Evidence folder for one game that needs attention (#639 parts 2, 3): its saved and TeknoParrot profile files (private values removed,
+# as .xml.txt so a person can open them), every control entry with its key, and facts about both files and the game's files.
+function Write-TpmSupportGameEvidence {
+    param(
+        [Parameter(Mandatory)][string]$Code, [Parameter(Mandatory)]$Game, [string]$UserProfilesDir = '', [string]$GameProfilesDir = '', [string]$ApprovedGamesRoot = '',
+        [Parameter(Mandatory)][string]$StageDirectory, [Parameter(Mandatory)]$Records, [System.Collections.Generic.List[string]]$PartialReasons = $null,
+        $SharedFolderWith = @(), [int64]$MaximumXmlBytes = 262144, $TpoOnlyCodes = $null, [string]$SignedIn = 'not recorded'
+    )
+    $relative = 'metadata\games\' + $Game.FileKey
+    $folder = Join-Path $StageDirectory $relative
+    [void][System.IO.Directory]::CreateDirectory($folder)
+    $fileFacts = [ordered]@{}
+    $docs = @{}
+    foreach ($kind in @(@{ Name = 'userprofile'; Dir = $UserProfilesDir; Label = 'saved profile' }, @{ Name = 'gameprofile'; Dir = $GameProfilesDir; Label = 'TeknoParrot profile' })) {
+        $fact = [ordered]@{ Exists = $false }
+        $path = if ($kind.Dir) { Join-Path $kind.Dir ($Code + '.xml') } else { '' }
+        if ($path -and (Test-Path -LiteralPath $path -PathType Leaf)) {
+            $item = Get-Item -LiteralPath $path -Force
+            $fact = [ordered]@{
+                Exists = $true; Size = $item.Length; LastWriteTimeUtc = $item.LastWriteTimeUtc.ToString('o'); Attributes = $item.Attributes.ToString()
+                LockedByOtherProgram = $(if (Test-TpmNoReparsePath -Path $path) { Test-TpmSupportFileLocked -Path $path } else { 'not checked' })
+                OtherFilesWithThisCode = @(Get-ChildItem -LiteralPath $kind.Dir -Filter ($Code + '*.xml*') -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ine ($Code + '.xml') } | Select-Object -First 50 | ForEach-Object { $_.Name })
+            }
+            $source = '{0}:{1} XML' -f $Game.Source, $kind.Label
+            try {
+                $doc = Read-TpmSupportXmlFile -Path $path -AllowedRoot $kind.Dir -MaximumBytes $MaximumXmlBytes
+                $docs[$kind.Name] = $doc
+                $redactions = Save-TpmSupportRedactedXml -Document $doc.CloneNode($true) -Path (Join-Path $folder ($kind.Name + '.xml.txt'))
+                Add-TpmSupportRecord -Records $Records -Source $source -Status Collected -Destination ($relative + '\' + $kind.Name + '.xml.txt') -Detail 'Profile file with private values removed.' -Redactions $redactions
+            } catch {
+                $tooBig = ($_.Exception.Message -match 'exceeded the safe size limit')
+                Add-TpmSupportRecord -Records $Records -Source $source -Status $(if ($tooBig) { 'IntentionallyExcluded' } else { 'CollectionFailed' }) -Detail $(if ($tooBig) { 'The profile file is over 256 KB.' } else { 'The profile file could not be read safely.' })
+                if ($null -ne $PartialReasons) { [void]$PartialReasons.Add(('The {0} of {1} was left out because {2}.' -f $kind.Label, $Game.Label, $(if ($tooBig) { 'it is over 256 KB' } else { 'it could not be read safely' }))) }
+            }
+        }
+        $fileFacts[$kind.Name] = $fact
+    }
+    $userEntries = @(Get-TpmSupportControlEntries -Document $docs['userprofile'])
+    $shippedEntries = @(Get-TpmSupportControlEntries -Document $docs['gameprofile'])
+    $inputApi = ''
+    foreach ($apiDoc in @($docs['userprofile'], $docs['gameprofile'])) { if (-not $inputApi -and $apiDoc) { $inputApi = [string](Get-ProfileInputApi $apiDoc) } }
+    $describe = {
+        param($entry)
+        if ($null -eq $entry) { return 'not in this file' }
+        'bind "{0}"; DirectInput "{1}" button {2}; device {3}; RawInput {4}; XInput {5}; empty slot {6}' -f $entry.BindName, $entry.BindNameDi, $(if ($entry.Button) { $entry.Button } else { '-' }), $(if ($entry.JoystickGuid) { $entry.JoystickGuid } else { '-' }), $(if ($entry.RawInput) { 'yes' } else { 'no' }), $(if ($entry.XInput) { 'yes' } else { 'no' }), $(if ($entry.Bound) { 'no' } else { 'yes' })
+    }
+    $keyed = [ordered]@{}
+    foreach ($side in @(@{ Name = 'saved'; Entries = $userEntries }, @{ Name = 'shipped'; Entries = $shippedEntries })) {
+        $seen = @{}
+        foreach ($entry in $side.Entries) {
+            $base = '{0} ({1}, {2})' -f $entry.ButtonName, $entry.InputMapping, $(if ($entry.AnalogType) { $entry.AnalogType } else { 'no analog type' })
+            $seen[$base] = 1 + [int]$seen[$base]
+            $key = if ($seen[$base] -gt 1) { '{0} #{1}' -f $base, $seen[$base] } else { $base }
+            if (-not $keyed.Contains($key)) { $keyed[$key] = @{ saved = $null; shipped = $null } }
+            $keyed[$key][$side.Name] = $entry
+        }
+    }
+    $lines = New-Object System.Collections.Generic.List[string]
+    [void]$lines.Add(('Input API: {0}' -f $(if ($inputApi) { $inputApi } else { 'not recorded' })))
+    [void]$lines.Add(('Control entries: {0} in the saved profile, {1} in the TeknoParrot profile.' -f $userEntries.Count, $shippedEntries.Count))
+    foreach ($key in $keyed.Keys) { [void]$lines.Add(('{0} | saved: {1} | shipped: {2}' -f $key, (& $describe $keyed[$key].saved), (& $describe $keyed[$key].shipped))) }
+    [System.IO.File]::WriteAllText((Join-Path $folder 'controls.txt'), ((Redact-TpmSupportText -Text ($lines -join "`r`n")).Text + "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
+    Add-TpmSupportRecord -Records $Records -Source ($Game.Source + ':control entries') -Status Collected -Destination ($relative + '\controls.txt') -Detail 'Every control entry and its key.'
+    $pathFacts = [ordered]@{}
+    $gameRoot = ''
+    foreach ($field in @('GamePath', 'GamePath2')) {
+        $node = if ($docs['userprofile']) { $docs['userprofile'].SelectSingleNode('/GameProfile/' + $field) } else { $null }
+        $raw = if ($node) { ([string]$node.InnerText).Trim() } else { '' }
+        $pathFact = [ordered]@{ Path = (Redact-TpmSupportText -Text $raw).Text; IsSet = ($raw -ne ''); Exists = $null; Is64Bit = $null; InsideGamesFolder = $null }
+        if ($raw) {
+            try {
+                $full = [System.IO.Path]::GetFullPath($raw)
+                if ($field -eq 'GamePath') { $gameRoot = [System.IO.Path]::GetDirectoryName($full) }
+                $pathFact.Exists = (Test-Path -LiteralPath $full -PathType Leaf)
+                $pathFact.InsideGamesFolder = [bool]($ApprovedGamesRoot -and (Test-PathInside -child $full -parent $ApprovedGamesRoot))
+                if ($pathFact.Exists -and $full -like '*.exe' -and (Test-TpmNoReparsePath -Path $full)) {
+                    $architecture = Get-ExeArchitecture -ExePath $full
+                    $pathFact.Is64Bit = $(if ($architecture) { [string]$architecture } else { 'not recognized' })
+                }
+            } catch { $pathFact.Exists = 'could not be checked' }
+        }
+        $pathFacts[$field] = $pathFact
+    }
+    Write-TpmSupportGameFolderEvidence -Game $Game -GameRoot $gameRoot -ApprovedGamesRoot $ApprovedGamesRoot -EvidenceFolder $folder -Relative $relative -Records $Records
+    Write-TpmSupportMetadataJson -StageDirectory $StageDirectory -Name ('games\' + $Game.FileKey + '\guide-note.json') -Object (Get-TpmSupportGuideNote -Code $Code -Game $Game -RulesRoot (Get-TpmGameRulesDataRoot))
+    Add-TpmSupportRecord -Records $Records -Source ($Game.Source + ':guide note') -Status Collected -Destination ($relative + '\guide-note.json') -Detail 'TPM''s own rule row for this game and which rules file it came from.'
+    $profileIs64 = if ($docs['userprofile']) { $docs['userprofile'].SelectSingleNode('/GameProfile/Is64Bit') } else { $null }
+    $evidence = [ordered]@{
+        SchemaVersion = 1; Code = $Code; Files = $fileFacts; GameFiles = $pathFacts
+        ProfileSaysIs64Bit = $(if ($profileIs64) { [string]$profileIs64.InnerText } else { 'not recorded' })
+        SharedFolderWith = @($SharedFolderWith | Where-Object { $_ }); WrongFolderRule = $(if (@($SharedFolderWith | Where-Object { $_ }).Count -gt 0) { 'shared-folder' } else { 'none found' })
+        DatCheck = 'not run: no game list loaded'
+        PlayFacts = [ordered]@{
+            TpoOnly = $(if ($null -eq $TpoOnlyCodes) { 'not checked' } elseif (@($TpoOnlyCodes) -contains $Code) { 'yes' } else { 'no' })
+            SignedIn = $SignedIn; GameFileExists = $pathFacts['GamePath'].Exists
+        }
+    }
+    Write-TpmSupportMetadataJson -StageDirectory $StageDirectory -Name ('games\' + $Game.FileKey + '\profile-evidence.json') -Object $evidence
+    Add-TpmSupportRecord -Records $Records -Source ($Game.Source + ':file and folder facts') -Status Collected -Destination ($relative + '\profile-evidence.json') -Detail 'Facts about the profile files and the game files.'
+    return [pscustomobject]@{ Code = $Code; Folder = $relative; Entries = $userEntries; Document = $docs['userprofile']; Evidence = $evidence }
+}
+
+# TPM's own settings with secrets removed (#639): every folder setting as a redacted path with whether it exists and what kind of drive it is on,
+# the on/off settings as they are, and the saved PostgreSQL password as yes or no only. The password itself never leaves the PC.
+function Get-TpmSupportTpmSettings {
+    $config = Get-TpmConfigDocument
+    $read = { param([string]$name) if ($config.Contains($name) -and $null -ne $config[$name]) { $config[$name] } else { 'not recorded' } }
+    $paths = New-Object System.Collections.Generic.List[object]
+    foreach ($name in @('TeknoParrotRoot', 'ZipSourceFolder', 'ZipSourceSupplementaryFolder', 'GamesInstallFolder', 'RetroBat', 'ReShadeSourceDll', 'DgVoodoo2SourceDir', 'EggmanDatZip', 'DatFilePath', 'SupplementaryDatPath', 'LaunchBoxRoot', 'LedBlinkyRoot')) {
+        $value = if ($config.Contains($name) -and $null -ne $config[$name]) { (@($config[$name]) -join '; ') } else { '' }
+        $exists = $null; $kind = $null
+        if ($value -and $value -notmatch ';') {
+            try { $exists = [bool](Test-Path -LiteralPath $value) } catch { $exists = 'could not be checked' }
+            try { $kind = Get-TpmSupportPathDriveType -Path $value } catch { $kind = 'unknown' }
+        }
+        [void]$paths.Add([ordered]@{ Setting = $name; IsSet = ($value -ne ''); Path = $value; Exists = $exists; DriveKind = $kind })
+    }
+    return [ordered]@{
+        SchemaVersion = 1; Paths = $paths.ToArray()
+        IncludeSupplementary = (& $read 'IncludeSupplementary'); CheckForUpdatesOnStartup = (& $read 'CheckForUpdatesOnStartup')
+        GameRulesUpdate = (& $read 'GameRulesUpdate'); UnattendedMode = (& $read 'UnattendedMode')
+        PostgresPasswordSaved = (-not [string]::IsNullOrWhiteSpace([string]$config['PostgresSuperPasswordEncrypted']))
+    }
+}
+
+# Compressed size of one file, measured by compressing it into memory; used to plan numbered parts without guessing.
+function Get-TpmSupportCompressedSize {
+    param([Parameter(Mandatory)][string]$Path)
+    $memory = New-Object System.IO.MemoryStream
+    try {
+        $source = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+        try {
+            $deflate = New-Object System.IO.Compression.DeflateStream($memory, [System.IO.Compression.CompressionLevel]::Optimal, $true)
+            try { $source.CopyTo($deflate) } finally { $deflate.Dispose() }
+        } finally { $source.Dispose() }
+        return ([int64]$memory.Length + 512)
+    } finally { $memory.Dispose() }
+}
+
+# Splits the finished package folder into numbered ZIP parts that each stay under the part size (#639: no game is ever dropped to save space).
+# The most useful files go in part 1. Every part holds MANIFEST.txt (with a line saying which part it is) and README.txt. Returns the temp ZIP paths in order.
+function New-TpmSupportZipParts {
+    param([Parameter(Mandatory)][string]$StageDirectory, [Parameter(Mandatory)][string]$TempFolder, [int64]$PartSizeBytes = 20971520, [Parameter(Mandatory)][string]$ManifestText)
+    $stageFull = [System.IO.Path]::GetFullPath($StageDirectory).TrimEnd('\', '/')
+    $all = @(Get-ChildItem -LiteralPath $stageFull -Recurse -File -Force | ForEach-Object { [pscustomobject]@{ File = $_; Entry = ($_.FullName.Substring($stageFull.Length).TrimStart('\', '/') -replace '\\', '/') } })
+    $readme = @($all | Where-Object { $_.Entry -eq 'README.txt' })
+    $priority = { param([string]$entry) if ($entry -match '^metadata/games/') { 2 } elseif ($entry -match '^(?:metadata/[^/]+|metadata/controls/.+|diagnostics/tpm-.+|diagnostics/windows-events\.txt|diagnostics/tpui-.+)$') { 1 } else { 3 } }
+    $files = @($all | Where-Object { $_.Entry -notin @('README.txt', 'MANIFEST.txt') } | Sort-Object @{ Expression = { & $priority $_.Entry } }, @{ Expression = { $_.File.CreationTimeUtc } }, Entry)
+    $manifestFile = Join-Path $TempFolder ('tpm-support-manifest-' + [guid]::NewGuid().ToString('N') + '.txt')
+    [System.IO.File]::WriteAllText($manifestFile, $ManifestText, (New-Object System.Text.UTF8Encoding($false)))
+    try { $fixed = (Get-TpmSupportCompressedSize -Path $manifestFile) + $(if ($readme.Count -gt 0) { Get-TpmSupportCompressedSize -Path $readme[0].File.FullName } else { 0 }) + 4096 }
+    finally { Remove-Item -LiteralPath $manifestFile -Force -ErrorAction SilentlyContinue }
+    $budget = [int64]($PartSizeBytes * 0.9)
+    $plans = New-Object System.Collections.Generic.List[object]
+    $current = New-Object System.Collections.Generic.List[object]
+    $used = $fixed
+    foreach ($item in $files) {
+        $size = try { Get-TpmSupportCompressedSize -Path $item.File.FullName } catch { [int64]$item.File.Length }
+        if ($current.Count -gt 0 -and ($used + $size) -gt $budget) { [void]$plans.Add($current); $current = New-Object System.Collections.Generic.List[object]; $used = $fixed }
+        [void]$current.Add($item)
+        $used += $size
+    }
+    if ($current.Count -gt 0 -or $plans.Count -eq 0) { [void]$plans.Add($current) }
+    $paths = New-Object System.Collections.Generic.List[string]
+    $number = 0
+    foreach ($plan in $plans) {
+        $number++
+        $partPath = Join-Path $TempFolder ('tpm-support-part{0}-{1}.zip' -f $number, [guid]::NewGuid().ToString('N'))
+        [void]$paths.Add($partPath)
+        $stream = [System.IO.File]::Open($partPath, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::ReadWrite)
+        try {
+            $archive = New-Object System.IO.Compression.ZipArchive($stream, [System.IO.Compression.ZipArchiveMode]::Create, $false)
+            try {
+                $header = ("Support package part {0} of {1}.`r`nAttach all {1} files to your GitHub issue.`r`nFiles in this part: {2} (and this MANIFEST.txt and README.txt).`r`n`r`n" -f $number, $plans.Count, $plan.Count)
+                $manifestEntry = $archive.CreateEntry('MANIFEST.txt', [System.IO.Compression.CompressionLevel]::Optimal)
+                $writer = New-Object System.IO.StreamWriter($manifestEntry.Open(), (New-Object System.Text.UTF8Encoding($false)))
+                try { $writer.Write($header + $ManifestText) } finally { $writer.Dispose() }
+                foreach ($item in @($readme) + @($plan)) {
+                    $entry = $archive.CreateEntry($item.Entry, [System.IO.Compression.CompressionLevel]::Optimal)
+                    $entryStream = $entry.Open()
+                    try {
+                        $source = [System.IO.File]::Open($item.File.FullName, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+                        try { $source.CopyTo($entryStream) } finally { $source.Dispose() }
+                    } finally { $entryStream.Dispose() }
+                }
+            } finally { $archive.Dispose() }
+        } finally { $stream.Dispose() }
+    }
+    return $paths.ToArray()
+}
+
 function New-TpmSupportPackage {
     param(
         [Parameter(Mandatory)][string]$ScriptRoot,
@@ -4827,9 +5777,17 @@ function New-TpmSupportPackage {
         [string]$AffectedGameSummary = 'all safely identified registered games',
         [scriptblock]$EventSink = $null,
         [object]$RuntimeIdentity = $null,
-        [int]$MaximumGameCollections = 200,
         [int]$MaximumMetadataBytes = 4194304,
-        [string]$LaunchBoxRoot = ''
+        [int64]$PartSizeBytes = 20971520,
+        [string]$LaunchBoxRoot = '',
+        [string]$ComputerName = $env:COMPUTERNAME,
+        [string]$UserName = $env:USERNAME,
+        [string]$OverridesPath = '',
+        $ZipFolders = $null,
+        [hashtable]$DatIndex = $null,
+        [object]$StartedFromWorkflow = $null,
+        [string]$StartedAt = '',
+        [switch]$FromShortcut
     )
     $records = New-Object System.Collections.Generic.List[object]
     $errors = New-Object System.Collections.Generic.List[string]
@@ -4859,8 +5817,17 @@ function New-TpmSupportPackage {
         @{ Id = 'redact'; Label = 'Remove private information' }
         @{ Id = 'zip'; Label = 'Create support ZIP' }
     ) -EventSink $EventSink
+    $mustList = @()
+    $auditRows = @{}
+    $auditRan = $false
+    $controlDetails = @{}
+    $mustEvidence = @{}
+    $keyPairs = @{}
+    $tpoOnlyCodes = $null
+    $tpSignedIn = 'not recorded'
     $stage = $null
     $zipTemp = $null
+    $partTemps = New-Object System.Collections.Generic.List[string]
     $packagePath = $null
     $result = [ordered]@{
         Succeeded = $false
@@ -4878,6 +5845,8 @@ function New-TpmSupportPackage {
         ProfileInventory = $null
         RegistrationLedger = $null
         LeftoverTempPaths = @()
+        PackagePaths = @()
+        PartCount = 0
     }
     $activeProgressLabel = $null
     $activeProgressPhase = 'Checking'
@@ -4885,6 +5854,8 @@ function New-TpmSupportPackage {
     $activeProgressTotal = 0
     $activeProgressStarted = $null
     try {
+        $previousPrivateNames = Get-Variable -Name TpmSupportPrivateNames -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+        $script:TpmSupportPrivateNames = [pscustomobject]@{ Computer = $ComputerName; User = $UserName }
         Start-TpmWorkflowStatus -Context $status
         Start-TpmWorkflowStep -Context $status -StepId 'tpm' -Activity 'Collecting TeknoParrot Manager logs and reports'
         if ([string]::IsNullOrWhiteSpace($OutputRoot)) { $OutputRoot = Join-Path $ScriptRoot 'SupportPackages' }
@@ -4903,7 +5874,7 @@ function New-TpmSupportPackage {
         # A report is Stale only when it is older than this run AND older than the log; a report written during this run stays Current.
         $runStartUtc = [datetime]::MaxValue
         try { $runStartUtc = (Get-Process -Id $PID -ErrorAction Stop).StartTime.ToUniversalTime() } catch { Write-Log "Support package: process start time unavailable; treating every report as current -- $($_.Exception.Message)" }
-        $tpmNames = @('TeknoParrot-Manager.log','TeknoParrot-Manager-controls.txt','TeknoParrot-Manager-ActionItems.txt','TeknoParrot-Manager-HealthCheck.txt','TeknoParrot-Manager-Readiness.txt','TPM-Validation-Report.md','TPM-Validation-Report.json','TPM-Certification-Scorecard.md','TPM-Certification-Scorecard.json','TPM-Certification-Final-Outcome.md','TPM-Certification-Final-Outcome.json','TPM-Certification-Manifest.md','TPM-Certification-Manifest.json','TPM-FFB-Plugin-Evidence.json','TeknoParrot-Manager.previous.log')
+        $tpmNames = @('TeknoParrot-Manager.log','TeknoParrot-Manager-controls.txt','TeknoParrot-Manager-ActionItems.txt','TeknoParrot-Manager-HealthCheck.txt','TeknoParrot-Manager-Readiness.txt','TPM-Validation-Report.md','TPM-Validation-Report.json','TPM-Certification-Scorecard.md','TPM-Certification-Scorecard.json','TPM-Certification-Final-Outcome.md','TPM-Certification-Final-Outcome.json','TPM-Certification-Manifest.md','TPM-Certification-Manifest.json','TPM-FFB-Plugin-Evidence.json','TeknoParrot-Manager.previous.log','TeknoParrot-Manager-RegistrationItems.txt')
         $index = 0
         foreach ($name in $tpmNames) {
             $index++
@@ -4923,6 +5894,10 @@ function New-TpmSupportPackage {
         } elseif (-not (Test-TpmNoReparsePath -Path $TeknoParrotRoot)) {
             Add-TpmSupportRecord -Records $records -Source 'TeknoParrot root' -Status IntentionallyExcluded -Detail 'TeknoParrot root is reparse-backed or inaccessible.' -EvidenceClass Ambient
         } else {
+            $tpoProbe = Invoke-TpmSupportProbe { Get-TpmSupportTpoOnlyCodes -GameProfilesDir (Join-Path $TeknoParrotRoot 'GameProfiles') }
+            if ($tpoProbe -isnot [System.Collections.IDictionary]) { $tpoOnlyCodes = @($tpoProbe) }
+            $tpSettings = Invoke-TpmSupportProbe { Get-TpmSupportTeknoParrotSettings -Root $TeknoParrotRoot }
+            if ($tpSettings -is [System.Collections.IDictionary] -and $tpSettings.Contains('IsLoggedIn') -and $tpSettings['IsLoggedIn'] -is [bool]) { $tpSignedIn = $(if ($tpSettings['IsLoggedIn']) { 'yes' } else { 'no' }) }
             $tpNames = @('ParrotPatcher_Log.txt','TeknoParrotUI.log','TeknoParrotUI_Log.txt','TeknoParrot.log','Logs\TeknoParrotUI.log','Logs\TeknoParrot.log','TeknoParrotUI\Logs\TeknoParrotUI.log')
             $index = 0
             foreach ($name in $tpNames) {
@@ -4943,6 +5918,19 @@ function New-TpmSupportPackage {
                     $index++
                     Copy-TpmSupportTextFile -Records $records -SourcePath (Join-Path $TeknoParrotRoot $fromRoot) -AllowedRoot $TeknoParrotRoot -SourceLabel ('TeknoParrot:' + $fromRoot) -StageDirectory (Join-Path $stage 'diagnostics') -DestinationName (Get-TpmSupportDiagnosticName -Prefix ('tekno-{0:D2}-' -f $index) -Value (Get-TpmSupportSafeName $fromRoot)) -EvidenceClass Ambient -KeepNewest -PartialReasons $partialReasons
                 }
+            }
+            # TeknoParrotUI may write other log files (names are not fixed): any .log or log .txt file up to 2 folders deep, newest 6, the newest 512 KB of each.
+            $tpRootFull = [System.IO.Path]::GetFullPath($TeknoParrotRoot).TrimEnd('\', '/')
+            $skipFolders = @('TeknoParrotManager', 'GameProfiles', 'UserProfiles', 'Icons', 'Descriptions', 'Metadata')
+            $wideCount = 0
+            foreach ($wide in @(Get-TpmSupportBoundedFiles -Root $TeknoParrotRoot -MaxDepth 2 | Sort-Object LastWriteTimeUtc -Descending)) {
+                $wideRelative = $wide.FullName.Substring($tpRootFull.Length).TrimStart('\', '/')
+                if ($wide.Name -notmatch '(?i)\.log$|log.*\.txt$' -or ($wideRelative -match '[\\/]' -and $skipFolders -contains ($wideRelative -split '[\\/]')[0])) { continue }
+                if (@($records | Where-Object { $_.Source -eq ('TeknoParrot:' + $wideRelative) }).Count -gt 0) { continue }
+                if ($wideCount -ge 6) { break }
+                $wideCount++
+                $index++
+                Copy-TpmSupportTextFile -Records $records -SourcePath $wide.FullName -AllowedRoot $TeknoParrotRoot -SourceLabel ('TeknoParrot:' + $wideRelative) -StageDirectory (Join-Path $stage 'diagnostics') -DestinationName (Get-TpmSupportDiagnosticName -Prefix ('tekno-{0:D2}-' -f $index) -Value (Get-TpmSupportSafeName $wideRelative)) -EvidenceClass Ambient -KeepNewest -MaximumBytes 524288 -PartialReasons $partialReasons
             }
         }
         Complete-TpmWorkflowStep -Context $status -Summary 'TeknoParrot diagnostics checked' -NextStep 'Game-specific diagnostics'
@@ -4970,7 +5958,58 @@ function New-TpmSupportPackage {
                 [void]$partialReasons.Add('UserProfiles enumeration did not finish: ' + $enumerationFailure)
                 Add-TpmSupportRecord -Records $records -Source 'Registered game diagnostics' -Status CollectionFailed -Detail ('UserProfiles enumeration did not finish: ' + $enumerationFailure)
             }
-            $profileFiles = @($enumeration.Files | Sort-Object @{ Expression = { if ($affectedCodes.Contains($_.BaseName)) { 0 } else { 1 } } }, @{ Expression = { $_.Name } })
+            $profileFiles = @($enumeration.Files)
+            # Part 0: find the games that need attention before anything is collected, so they are collected first. There is no limit on the number of games.
+            $gameProfilesDir = if ([string]::IsNullOrWhiteSpace($TeknoParrotRoot)) { '' } else { Join-Path $TeknoParrotRoot 'GameProfiles' }
+            $auditRan = ($gameProfilesDir -ne '') -and (Test-Path -LiteralPath $gameProfilesDir -PathType Container)
+            $auditRows = @{}
+            $auditFailures = 0
+            $nameToCode = @{}
+            $sharedFolderEntries = New-Object System.Collections.Generic.List[object]
+            $activeProgressLabel = if ($profileFiles.Count -gt 0) { 'Support check of game controls' } else { $null }
+            $activeProgressPhase = 'Checking'
+            $activeProgressCurrent = 0
+            $activeProgressTotal = $profileFiles.Count
+            $activeProgressStarted = Get-Date
+            foreach ($profileFile in $profileFiles) {
+                $activeProgressCurrent++
+                Write-TpmCompactExtractionProgress -Phase $activeProgressPhase -Label $activeProgressLabel -Current $activeProgressCurrent -Total $activeProgressTotal -StartedAt $activeProgressStarted
+                $nameToCode[([string]$profileFile.BaseName).ToLowerInvariant()] = [string]$profileFile.BaseName
+                if ((($profileFile.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) -or -not (Test-PathInside -child $profileFile.FullName -parent $UserProfilesDir)) { continue }
+                if ($auditRan) {
+                    try {
+                        foreach ($auditRow in @((Get-TpmControlCoverageAudit -Profiles @($profileFile) -GameProfilesDir $gameProfilesDir).Rows)) {
+                            $auditRows[[string]$auditRow.Code] = $auditRow
+                            if ($auditRow.Title) { $nameToCode[([string]$auditRow.Title).ToLowerInvariant()] = [string]$auditRow.Code }
+                        }
+                    } catch { $auditFailures++ }
+                }
+                try {
+                    $scanDoc = Read-TpmSupportXmlFile -Path $profileFile.FullName -AllowedRoot $UserProfilesDir
+                    $scanPath = $scanDoc.SelectSingleNode('/GameProfile/GamePath')
+                    if ($scanPath) { [void]$sharedFolderEntries.Add([pscustomobject]@{ Code = [string]$profileFile.BaseName; GamePath = [string]$scanPath.InnerText }) }
+                    $scanEntries = @(Get-TpmSupportControlEntries -Document $scanDoc)
+                    if ($auditRan) { $controlDetails[[string]$profileFile.BaseName] = [pscustomobject]@{ Total = $scanEntries.Count; Set = @($scanEntries | Where-Object { $_.Bound }).Count; InputApi = [string](Get-ProfileInputApi $scanDoc) } }
+                    foreach ($keyRow in @(Get-TpmSupportKeyboardRows -Entries $scanEntries)) {
+                        $pairKey = '{0}|{1}' -f $keyRow.BindNameDi, $keyRow.Button
+                        $keyPairs[$pairKey] = 1 + [int]$keyPairs[$pairKey]
+                    }
+                } catch { }
+            }
+            if ($activeProgressLabel) {
+                Write-TpmCompactExtractionProgress -Phase $activeProgressPhase -Label $activeProgressLabel -Current $activeProgressCurrent -Total $activeProgressTotal -StartedAt $activeProgressStarted -Complete
+                $activeProgressLabel = $null
+            }
+            if ($auditFailures -gt 0) { [void]$partialReasons.Add(('The controls check could not finish for {0} game(s), so they may be missing from metadata\must-collect.json.' -f $auditFailures)) }
+            $logWarnings = @()
+            try { $logWarnings = @(Get-TpmSupportLogWarnings -Records $records -DiagnosticsDirectory (Join-Path $stage 'diagnostics') -NameToCode $nameToCode) }
+            catch { [void]$partialReasons.Add('The TeknoParrot Manager log could not be read for game warnings, so games it warned about may be missing from metadata\must-collect.json.') }
+            $twinCodes = @(foreach ($twinOp in @($ledgerProjection.Ledger.Operations)) { foreach ($twinMapping in @($twinOp.Mappings)) { if ([string]$twinMapping.Match -in @('teknochi-twin', 'dat-second-profile')) { [string]$twinMapping.Code } } })
+            $sharedFolders = Get-TpmSupportSharedFolderMap -Entries $sharedFolderEntries.ToArray() -GamesRoot $ApprovedGamesRoot -TwinCodes $twinCodes
+            $mustList = @(Get-TpmSupportMustCollectCodes -AuditRows @($auditRows.Values) -LedgerProjection $ledgerProjection -LogWarnings $logWarnings -SharedFolders $sharedFolders)
+            $mustByCode = [System.Collections.Hashtable]::new([System.StringComparer]::OrdinalIgnoreCase)
+            foreach ($mustItem in $mustList) { $mustByCode[$mustItem.Code] = $mustItem }
+            $profileFiles = @($profileFiles | Sort-Object @{ Expression = { if ($mustByCode.ContainsKey($_.BaseName)) { $mustByCode[$_.BaseName].Priority } elseif ($affectedCodes.Contains($_.BaseName)) { 3 } else { 4 } } }, @{ Expression = { $_.Name } })
             $seenProfileCodes = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
             $collectedGames = 0
             $activeProgressLabel = if ($profileFiles.Count -gt 0) { 'Support profile scan' } else { $null }
@@ -4990,11 +6029,6 @@ function New-TpmSupportPackage {
                 try {
                     $profileFull = [System.IO.Path]::GetFullPath($profileFile.FullName)
                     $cheapUnsafe = (-not (Test-PathInside -child $profileFull -parent $UserProfilesDir)) -or (($profileFile.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0)
-                    if (-not $cheapUnsafe -and $collectedGames -ge $MaximumGameCollections -and -not $isAffected) {
-                        $rowDisposition = 'INTENTIONALLY_OMITTED'
-                        $rowReason = ('COLLECTION_LIMIT: per-game collection is limited to {0} profiles; no logs or profile snapshot were collected for this game.' -f $MaximumGameCollections)
-                        continue
-                    }
                     if ($cheapUnsafe -or -not (Test-TpmNoReparsePath -Path $profileFull)) {
                         $rowDisposition = 'UNSAFE'
                         $rowReason = 'Profile path was reparse-backed or escaped the approved UserProfiles folder.'
@@ -5032,7 +6066,7 @@ function New-TpmSupportPackage {
                         $controlsText = 'not available'
                         try {
                             $buttons = @(Get-ButtonNodes $doc)
-                            $bound = @($buttons | Where-Object { $mapNode = $_.SelectSingleNode('InputMapping'); $mapNode -and -not [string]::IsNullOrWhiteSpace($mapNode.InnerText) }).Count
+                            $bound = @($buttons | Where-Object { Test-ButtonIsBound $_ }).Count
                             $controlsText = '{0} of {1} controls have a button set' -f $bound, $buttons.Count
                             if ($ledgerProjection.CodeStates.ContainsKey($profileFile.BaseName)) { $controlsText += '; TPM controls record: ' + $ledgerProjection.CodeStates[$profileFile.BaseName] }
                         } catch { $controlsText = 'not available' }
@@ -5060,6 +6094,8 @@ function New-TpmSupportPackage {
                         Code = $code; GameName = $game.Label; ProfileFile = (Redact-TpmSupportText -Text $profileFile.Name).Text
                         Disposition = $rowDisposition; Reason = $rowReason; LedgerAffected = $isAffected
                         LedgerMappings = $(if ($ledgerProjection.CodeStates.ContainsKey($profileFile.BaseName)) { $ledgerProjection.CodeStates[$profileFile.BaseName] } else { '' })
+                        MustCollect = $mustByCode.ContainsKey($profileFile.BaseName)
+                        MustCollectReasons = @($(if ($mustByCode.ContainsKey($profileFile.BaseName)) { $mustByCode[$profileFile.BaseName].Reasons } else { @() }))
                     })
                 }
             }
@@ -5077,6 +6113,26 @@ function New-TpmSupportPackage {
                     })
                 }
             }
+            if ($mustList.Count -gt 0) {
+                $activeProgressLabel = 'Support check of games that need attention'
+                $activeProgressPhase = 'Checking'
+                $activeProgressCurrent = 0
+                $activeProgressTotal = $mustList.Count
+                $activeProgressStarted = Get-Date
+                foreach ($mustItem in $mustList) {
+                    $activeProgressCurrent++
+                    Write-TpmCompactExtractionProgress -Phase $activeProgressPhase -Label $activeProgressLabel -Current $activeProgressCurrent -Total $activeProgressTotal -StartedAt $activeProgressStarted
+                    $mustGame = Get-TpmSupportGameName -Code $mustItem.Code -TpRoot $TeknoParrotRoot
+                    try {
+                        $mustEvidence[$mustItem.Code] = Write-TpmSupportGameEvidence -Code $mustItem.Code -Game $mustGame -UserProfilesDir $UserProfilesDir -GameProfilesDir $gameProfilesDir -ApprovedGamesRoot $ApprovedGamesRoot -StageDirectory $stage -Records $records -PartialReasons $partialReasons -TpoOnlyCodes $tpoOnlyCodes -SignedIn $tpSignedIn -SharedFolderWith $(if ($sharedFolders.ContainsKey($mustItem.Code)) { $sharedFolders[$mustItem.Code] } else { @() })
+                    } catch {
+                        Add-TpmSupportRecord -Records $records -Source $mustGame.Source -Status CollectionFailed -Detail 'The evidence for this game that needs attention could not be written.'
+                        [void]$partialReasons.Add(('The evidence for {0} could not be written.' -f $mustGame.Label))
+                    }
+                }
+                Write-TpmCompactExtractionProgress -Phase $activeProgressPhase -Label $activeProgressLabel -Current $activeProgressCurrent -Total $activeProgressTotal -StartedAt $activeProgressStarted -Complete
+                $activeProgressLabel = $null
+            }
         }
         if ($outsideGames.Count -gt 0) {
             try {
@@ -5087,22 +6143,26 @@ function New-TpmSupportPackage {
                 [void]$partialReasons.Add('Registration details for games outside the Games folder could not be written.')
             }
         }
+        try { Write-TpmSupportAutoSyncZipEvidence -StageDirectory $stage -Records $records -LedgerProjection $ledgerProjection -ZipFolders $ZipFolders -DatIndex $DatIndex -GamesRoot $ApprovedGamesRoot -TeknoParrotRoot $TeknoParrotRoot -PartialReasons $partialReasons }
+        catch {
+            Add-TpmSupportRecord -Records $records -Source 'AutoSync ZIP evidence' -Status CollectionFailed -Detail 'The evidence for refused ZIPs could not be written.'
+            [void]$partialReasons.Add('The evidence for refused ZIPs could not be written.')
+        }
         $dispositionCounts = [ordered]@{}
         foreach ($dispositionName in @('SNAPSHOT_INCLUDED','UNSAFE','UNREADABLE_OR_MALFORMED','NOT_PRESENT','INTENTIONALLY_OMITTED')) {
             $dispositionCounts[$dispositionName] = @($inventoryRows | Where-Object { $_.Disposition -eq $dispositionName }).Count
         }
-        $omittedByLimit = @($inventoryRows | Where-Object { [string]$_.Reason -like 'COLLECTION_LIMIT*' }).Count
-        if ($omittedByLimit -gt 0) { [void]$partialReasons.Add(('No per-game logs or snapshots were collected for {0} profile(s) because per-game collection is limited to {1}; see metadata\profile-inventory.json.' -f $omittedByLimit, $MaximumGameCollections)) }
+        $mustCollectedCount = $mustEvidence.Count
         $inventoryDoc = [ordered]@{
             SchemaVersion = 1; RunId = $runId; Applicable = ($inventoryNote -eq ''); Note = $inventoryNote
             EnumerationComplete = ($inventoryNote -eq '' -and -not $enumerationFailure); EnumerationFailure = $enumerationFailure
-            Discovered = @($inventoryRows | Where-Object { $_.ProfileFile }).Count; CollectionLimit = $MaximumGameCollections
-            DispositionCounts = $dispositionCounts; OmittedByCollectionLimit = $omittedByLimit; Profiles = $inventoryRows.ToArray()
+            Discovered = @($inventoryRows | Where-Object { $_.ProfileFile }).Count
+            DispositionCounts = $dispositionCounts; Profiles = $inventoryRows.ToArray()
         }
         if ($inventoryNote) {
             $profileHealth = [ordered]@{ Status = 'not checked'; Reason = $inventoryNote }
         } else {
-            $profileHealth = Invoke-TpmSupportProbe { Get-TpmSupportUserProfileHealth -Directory $UserProfilesDir -Enumeration $enumeration }
+            $profileHealth = Invoke-TpmSupportProbe { Get-TpmSupportUserProfileHealth -Directory $UserProfilesDir -Enumeration $enumeration -GameProfilesDir $gameProfilesDir }
             if ($profileHealth['Status'] -eq 'not available') {
                 $profileHealth['Reason'] = 'Game profile XML checks could not finish.'
                 [void]$partialReasons.Add($profileHealth['Reason'])
@@ -5118,6 +6178,9 @@ function New-TpmSupportPackage {
             [void]$partialReasons.Add('The Windows event summary could not be written.')
         }
         $systemFacts = Invoke-TpmSupportProbe { Get-TpmSupportSystemFacts -ScriptRoot $ScriptRoot -TeknoParrotRoot $TeknoParrotRoot -GamesRoot $ApprovedGamesRoot -LaunchBoxRoot $LaunchBoxRoot }
+        if ($null -ne $tpoOnlyCodes -and $systemFacts -is [System.Collections.IDictionary] -and $systemFacts['TeknoParrot'] -is [System.Collections.IDictionary] -and $systemFacts['TeknoParrot'].Contains('ExeSha256')) {
+            $systemFacts['TeknoParrot']['TpoOnlyCodes'] = [ordered]@{ Count = @($tpoOnlyCodes).Count; Codes = @($tpoOnlyCodes) }
+        }
         $systemFactLines = @()
         try { $systemFactLines = @(Get-TpmSupportSystemFactLines -Facts $systemFacts) } catch { $systemFactLines = @('Facts about this PC could not be listed here; see metadata\system-facts.json.') }
         Start-TpmWorkflowStep -Context $status -StepId 'redact' -Activity 'Removing private information from collected text'
@@ -5144,6 +6207,22 @@ function New-TpmSupportPackage {
                 State = $supportWorkflowSnapshot.State
                 Sequence = $supportWorkflowSnapshot.Sequence
             }
+            StartedFrom = [ordered]@{
+                Place = if ($FromShortcut) { 'Shortcut' } else { 'MainMenu' }
+                At = if ($StartedAt) { $StartedAt } else { $null }
+                # Fixed fields only: a free-form line (the question, the activity) can show a folder path or a name.
+                Workflow = if ($StartedFromWorkflow) {
+                    [ordered]@{
+                        WorkflowKey = $StartedFromWorkflow.WorkflowKey
+                        Lifecycle = $StartedFromWorkflow.Lifecycle
+                        State = $StartedFromWorkflow.State
+                        Sequence = $StartedFromWorkflow.Sequence
+                        ActiveStepId = $StartedFromWorkflow.ActiveStepId
+                        ActiveStepNumber = $StartedFromWorkflow.ActiveStepNumber
+                        StepCount = $StartedFromWorkflow.StepCount
+                    }
+                } else { $null }
+            }
         }
         $workflowEvidencePath = Join-Path $stage 'metadata\workflow-result.json'
         [System.IO.File]::WriteAllText($workflowEvidencePath, ($workflowEvidence | ConvertTo-Json -Depth 6) + "`r`n", (New-Object System.Text.UTF8Encoding($false)))
@@ -5153,9 +6232,45 @@ function New-TpmSupportPackage {
         $result.RegistrationLedger = $ledgerProjection.Ledger
         if ([string]$ledgerRead.Status -notin @('Ok','Missing')) { [void]$partialReasons.Add(('Registration ledger could not be collected: {0} ({1}).' -f $ledgerRead.Status, $ledgerRead.Message)) }
         $ownedFacts = Invoke-TpmSupportProbe { Get-TpmLaunchBoxOwnedSupportFacts -LbRoot $LaunchBoxRoot }
+        Copy-TpmSupportControlState -ScriptRoot $ScriptRoot -StageDirectory $stage -Records $records -PartialReasons $partialReasons
+        $overridesFile = if ($OverridesPath) { $OverridesPath } elseif ($PSScriptRoot) { Join-Path $PSScriptRoot 'TeknoParrot-Manager.overrides.json' } else { Join-Path $ScriptRoot 'TeknoParrot-Manager.overrides.json' }
+        Copy-TpmSupportTextFile -Records $records -SourcePath $overridesFile -AllowedRoot ([System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath($overridesFile))) -SourceLabel 'TPM:overrides' -StageDirectory (Join-Path $stage 'metadata') -DestinationName 'overrides.json' -MaximumBytes 262144 -DestinationPrefix 'metadata\' -PartialReasons $partialReasons
+        Copy-TpmSupportTextFile -Records $records -SourcePath (Join-Path $ScriptRoot 'State\IgnoredGames.json') -AllowedRoot (Join-Path $ScriptRoot 'State') -SourceLabel 'TPM:IgnoredGames' -StageDirectory (Join-Path $stage 'metadata') -DestinationName 'ignored-games.json' -MaximumBytes 262144 -DestinationPrefix 'metadata\' -PartialReasons $partialReasons
+        $settingsDoc = Invoke-TpmSupportProbe { Get-TpmSupportTpmSettings }
+        $eligibilityDoc = if (Get-Command -Name 'Get-TpmGameEligibility' -ErrorAction SilentlyContinue) { Invoke-TpmSupportProbe { Get-TpmGameEligibility } } else { [ordered]@{ Status = 'not available in this version' } }
+        $validationDoc = Invoke-TpmSupportProbe { @(Get-TpmValidationReport -ScriptPath $PSCommandPath -ScriptRoot $PSScriptRoot -TeknoParrotRoot $TeknoParrotRoot)[-1] }
+        $changeDoc = Invoke-TpmSupportProbe { Get-TpmSupportChangeRecords -StateDirectory (Join-Path $ScriptRoot 'State') }
+        $lastApply = @{}
+        if ($changeDoc -is [System.Collections.IDictionary] -and $changeDoc.Contains('Records')) {
+            foreach ($changeRecord in @($changeDoc['Records'])) {
+                if ([string]$changeRecord.Step -eq 'ControlsApply' -and [string]$changeRecord.Code -and -not $lastApply.ContainsKey([string]$changeRecord.Code)) {
+                    $lastApply[[string]$changeRecord.Code] = [ordered]@{ Time = $changeRecord.Time; Result = $changeRecord.Result; Reason = $changeRecord.Reason; TeknoParrotUiRunning = $changeRecord.TeknoParrotUiRunning }
+                }
+            }
+        }
+        $controlsDoc = Get-TpmSupportControlsEvidence -AuditRows @($auditRows.Values) -ControlDetails $controlDetails -AuditRan $auditRan -LastApply $lastApply
+        $controlsDoc['KeyboardTables'] = @($mustEvidence.Values | Sort-Object Code | ForEach-Object { [ordered]@{ Code = $_.Code; Rows = @(Get-TpmSupportKeyboardRows -Entries $_.Entries) } })
+        $keyNumberRows = @($keyPairs.Keys | ForEach-Object { $pairParts = $_ -split '\|', 2; [pscustomobject]@{ BindNameDi = $pairParts[0]; Button = $pairParts[1]; Count = $keyPairs[$_] } } | Sort-Object @{ Expression = 'Count'; Descending = $true }, BindNameDi, Button)
+        $controlsDoc['KeyboardKeyNumbers'] = [ordered]@{ Rows = @($keyNumberRows | Select-Object -First 512); TotalDistinctPairs = $keyNumberRows.Count; Capped = ($keyNumberRows.Count -gt 512) }
+        $folderCompareDoc = Invoke-TpmSupportProbe { Get-TpmSupportFolderCompare -Records $records -DiagnosticsDirectory (Join-Path $stage 'diagnostics') -GamesRoot $ApprovedGamesRoot -StageDirectory $stage }
+        $libraryDoc = Invoke-TpmSupportProbe { Get-TpmSupportLibraryDiscovery -Places @(Get-TpmSupportLibraryPlaces -TeknoParrotRoot $TeknoParrotRoot -GamesRoot $ApprovedGamesRoot) -GamesRoot $ApprovedGamesRoot }
+        $mustDoc = [ordered]@{
+            SchemaVersion = 1
+            ControlsAudit = $(if ($auditRan) { 'run' } else { 'not run: no TeknoParrot GameProfiles folder' })
+            Count = $mustList.Count
+            Games = @($mustList | ForEach-Object { [ordered]@{ Code = $_.Code; Title = (Get-TpmSupportGameName -Code $_.Code -TpRoot $TeknoParrotRoot).Title; Reasons = @($_.Reasons); EvidenceFolder = $(if ($mustEvidence.ContainsKey($_.Code)) { $mustEvidence[$_.Code].Folder } else { '' }) } })
+        }
         foreach ($metadataItem in @(
             @{ Name = 'runtime-identity.json'; Object = (Get-TpmSupportIdentityProjection -Identity $runtimeIdentity) },
             @{ Name = 'profile-inventory.json'; Object = $inventoryDoc },
+            @{ Name = 'must-collect.json'; Object = $mustDoc },
+            @{ Name = 'folder-compare.json'; Object = $folderCompareDoc },
+            @{ Name = 'library-discovery.json'; Object = $libraryDoc },
+            @{ Name = 'controls-evidence.json'; Object = $controlsDoc },
+            @{ Name = 'change-records.json'; Object = $changeDoc },
+            @{ Name = 'tpm-settings.json'; Object = $settingsDoc },
+            @{ Name = 'game-eligibility.json'; Object = $eligibilityDoc },
+            @{ Name = 'validation-report.json'; Object = $validationDoc },
             @{ Name = 'userprofiles-health.json'; Object = $profileHealth },
             @{ Name = 'registration-ledger.json'; Object = $ledgerProjection.Ledger },
             @{ Name = 'fatal-record.json'; Object = $ledgerProjection.Fatal },
@@ -5176,11 +6291,13 @@ function New-TpmSupportPackage {
         [void]$evidenceLines.Add(('Runtime: PowerShell {0} ({1}); {2}; process architecture {3}; version label {4} (a version label is not a source commit or package hash)' -f $runtimeIdentity.PowerShellVersion, $runtimeIdentity.PowerShellEdition, $runtimeIdentity.OperatingSystem, $runtimeIdentity.ProcessArchitecture, $runtimeIdentity.ManagerVersionLabel))
         [void]$evidenceLines.Add(('Package identity: manifest {0}; package id {1}; manifest SHA-256 {2}; source commit {3}' -f $runtimeIdentity.PackageManifestStatus, $runtimeIdentity.PackageId, $runtimeIdentity.PackageManifestSha256, $runtimeIdentity.SourceCommit))
         foreach ($ledgerLine in @($ledgerProjection.Lines)) { [void]$evidenceLines.Add([string]$ledgerLine) }
-        [void]$evidenceLines.Add(('Profile inventory: discovered {0}; snapshot included {1}; unsafe {2}; unreadable or malformed {3}; not present {4}; intentionally omitted {5} (by collection limit {6}); enumeration complete: {7}' -f $inventoryDoc.Discovered, $dispositionCounts['SNAPSHOT_INCLUDED'], $dispositionCounts['UNSAFE'], $dispositionCounts['UNREADABLE_OR_MALFORMED'], $dispositionCounts['NOT_PRESENT'], $dispositionCounts['INTENTIONALLY_OMITTED'], $omittedByLimit, $inventoryDoc.EnumerationComplete))
+        [void]$evidenceLines.Add(('Profile inventory: discovered {0}; snapshot included {1}; unsafe {2}; unreadable or malformed {3}; not present {4}; intentionally omitted {5}; enumeration complete: {6}' -f $inventoryDoc.Discovered, $dispositionCounts['SNAPSHOT_INCLUDED'], $dispositionCounts['UNSAFE'], $dispositionCounts['UNREADABLE_OR_MALFORMED'], $dispositionCounts['NOT_PRESENT'], $dispositionCounts['INTENTIONALLY_OMITTED'], $inventoryDoc.EnumerationComplete))
+        [void]$evidenceLines.Add(('Games that need attention: {0} found, {1} collected.' -f $mustList.Count, $mustCollectedCount))
+        [void]$evidenceLines.Add(('Controls count rule: {0}.' -f $controlsDoc.CountRule))
         $registeredGameCount = if ($inventoryNote -eq '') { [int]$inventoryDoc.Discovered } else { -1 }
         if ($registeredGameCount -ge 0) {
             $registeredText = if ($registeredGameCount -eq 1) { '1 registered game' } else { '{0} registered games' -f $registeredGameCount }
-            # A game counts as checked only when its game folder was compared with the Games folder. The rest (past the collection limit, an unreadable profile, a folder TPM could not read safely) is said, not guessed.
+            # A game counts as checked only when its game folder was compared with the Games folder. The rest (an unreadable profile, a folder TPM could not read safely) is said, not guessed.
             $outsideCount = @($outsideGames | Where-Object { -not $_.NotSafe }).Count
             $noGamePathCount = @($inventoryRows | Where-Object { $_.ProfileFile -and $_.Disposition -eq 'NOT_PRESENT' }).Count
             $notCheckedCount = $registeredGameCount - $collectedGames - $outsideCount - $noGamePathCount
@@ -5196,15 +6313,15 @@ function New-TpmSupportPackage {
             elseif ($teknoFact -and $teknoFact['Found'] -eq $false) { 'not found' }
             else { 'not available' }
         $teknoHash = if ($teknoFact -and $teknoFact['ExeSha256']) { $teknoFact['ExeSha256'] } else { 'not available' }
-        $manifest = Get-TpmSupportManifestText -Records $records -Errors $errors -GameCodes @($gameCodes) -AffectedGameSummary $AffectedGameSummary -RunId $runId -LatestWorkflowResult $latestWorkflowResult -SupportWorkflowSnapshot $supportWorkflowSnapshot -ActionItemsPath $actionItemsPath -ManagerLogPath $managerLogPath -EvidenceLines $evidenceLines.ToArray() -SystemFactLines $systemFactLines -RegisteredGameCount $registeredGameCount -TeknoParrotVersion $teknoVersion -TeknoParrotExeSha256 $teknoHash
+        $manifest = Get-TpmSupportManifestText -Records $records -Errors $errors -GameCodes @($gameCodes) -AffectedGameSummary $AffectedGameSummary -RunId $runId -LatestWorkflowResult $latestWorkflowResult -SupportWorkflowSnapshot $supportWorkflowSnapshot -StartedFrom $workflowEvidence.StartedFrom -ActionItemsPath $actionItemsPath -ManagerLogPath $managerLogPath -EvidenceLines $evidenceLines.ToArray() -SystemFactLines $systemFactLines -RegisteredGameCount $registeredGameCount -TeknoParrotVersion $teknoVersion -TeknoParrotExeSha256 $teknoHash
         [System.IO.File]::WriteAllText((Join-Path $stage 'MANIFEST.txt'), $manifest, (New-Object System.Text.UTF8Encoding($false)))
         # What the README says about the TPM logs follows what was really collected, not the previous log alone.
         $currentLogIncluded = @($records | Where-Object { $_.Source -eq 'TPM:TeknoParrot-Manager.log' -and $_.Status -eq 'Collected' }).Count -gt 0
         $previousLogRecord = @($records | Where-Object { $_.Source -eq 'TPM:TeknoParrot-Manager.previous.log' } | Select-Object -First 1)
         $previousLogStatus = if ($previousLogRecord.Count -gt 0) { [string]$previousLogRecord[0].Status } else { '' }
-        $logCoverage = if ($previousLogStatus -eq 'Collected' -and $currentLogIncluded) { 'This package includes both (tpm-01 is the current log and the previous log is the last tpm file), so the last runs are covered.' }
+        $logCoverage = if ($previousLogStatus -eq 'Collected' -and $currentLogIncluded) { 'This package includes both (tpm-01 is the current log and tpm-15 is the previous log), so the last runs are covered.' }
             elseif ($previousLogStatus -eq 'NotPresent' -and $currentLogIncluded) { 'No previous log existed yet, so this package includes only the current log (tpm-01).' }
-            else { '{0} {1}' -f $(if ($currentLogIncluded) { 'The current log is included (tpm-01).' } else { 'The current log is not included: it was missing or could not be read safely.' }), $(if ($previousLogStatus -eq 'Collected') { 'The previous log is included (it is the last tpm file).' } elseif ($previousLogStatus -eq 'NotPresent') { 'No previous log existed yet.' } else { 'The previous log is not included: it could not be read safely.' }) }
+            else { '{0} {1}' -f $(if ($currentLogIncluded) { 'The current log is included (tpm-01).' } else { 'The current log is not included: it was missing or could not be read safely.' }), $(if ($previousLogStatus -eq 'Collected') { 'The previous log is included (tpm-15).' } elseif ($previousLogStatus -eq 'NotPresent') { 'No previous log existed yet.' } else { 'The previous log is not included: it could not be read safely.' }) }
         $readme = @(
             'TeknoParrot Manager Support Package'
             ('TeknoParrot version TPM found: ' + $teknoVersion)
@@ -5221,10 +6338,12 @@ function New-TpmSupportPackage {
             'Contains cleaned game profile snapshots, plugin file lists, system-facts.json (facts about this PC), launchbox-owned.json (the LaunchBox games TeknoParrot Manager looks after) and, if some games live outside the Games folder, games-outside-games-folder.txt (their registration details only).'
             'userprofiles-health.json lists the XML check results for game profiles without copying the profile files.'
             'teknoparrot-runs.json shows which TeknoParrot versions were recorded in the TeknoParrot Manager logs. Older runs may have no version on record.'
-            'Snapshots retain path, registration, controls, ReShade, PostgreSQL, and LaunchBox review fields without copying UserProfile XML.'
+            'Snapshots retain path, registration, controls, ReShade, PostgreSQL, and LaunchBox review fields. Only games that need attention also get their profile files, with private values removed (see below).'
             'Plugin DLL payloads and game files are not copied into this package.'
             'Every game file starts with the full game name. The short game id stays in brackets so a file can be matched to its record.'
-            'Crash dumps, Windows error report folders and settings files are never included.'
+            'Crash dumps, Windows error report folders, save files and TeknoParrot Manager''s own settings file are never included. tpm-settings.json lists your settings with the saved password shown only as yes or no.'
+            'must-collect.json lists the games that need attention and why. Each of those games has a folder under metadata\games with its two profile files (private values removed), every control and its key, and its game folder''s file names.'
+            'When AutoSync refuses a game ZIP, metadata\games\zip-<ZIP name> lists the files inside that ZIP (zip-layout.txt) and holds what the game list, the AutoSync log and TeknoParrot say about it. last-rebuild.json shows the last Rebuild. If something could not be found, the file says so in one line.'
             ''
             'No ROMs, game executables, arbitrary DLLs, passwords, API keys, or unrelated personal files are included.'
             'If evidence is partial, the ZIP may still be useful to send for support.'
@@ -5246,11 +6365,36 @@ function New-TpmSupportPackage {
         $activeProgressStarted = Get-Date
         Write-TpmCompactExtractionProgress -Phase $activeProgressPhase -Label $activeProgressLabel -Current $activeProgressCurrent -Total $activeProgressTotal -StartedAt $activeProgressStarted
         [System.IO.Compression.ZipFile]::CreateFromDirectory($stage, $zipTemp, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+        if ((Get-Item -LiteralPath $zipTemp).Length -gt $PartSizeBytes) {
+            foreach ($partTemp in @(New-TpmSupportZipParts -StageDirectory $stage -TempFolder ([System.IO.Path]::GetTempPath()) -PartSizeBytes $PartSizeBytes -ManifestText $manifest)) { [void]$partTemps.Add($partTemp) }
+        }
         Write-TpmCompactExtractionProgress -Phase $activeProgressPhase -Label $activeProgressLabel -Current $activeProgressCurrent -Total $activeProgressTotal -StartedAt $activeProgressStarted -Complete
         $activeProgressLabel = $null
-        $promotion = Move-TpmSupportZipByIdentity -ZipTempPath $zipTemp -OutputRoot $OutputRoot -DestinationPath $packagePath
-        if (-not (Test-Path -LiteralPath $promotion.Path -PathType Leaf)) { throw 'The support ZIP could not be verified after identity-bound promotion.' }
-        $result.PackagePath = $promotion.Path
+        if ($partTemps.Count -gt 1) {
+            $partBase = $packagePath.Substring(0, $packagePath.Length - 4)
+            $savedParts = New-Object System.Collections.Generic.List[string]
+            try {
+                for ($partIndex = 0; $partIndex -lt $partTemps.Count; $partIndex++) {
+                    $partDestination = '{0}-part{1}.zip' -f $partBase, ($partIndex + 1)
+                    if (Test-Path -LiteralPath $partDestination) { throw 'Could not reserve a safe support package filename.' }
+                    $partPromotion = Move-TpmSupportZipByIdentity -ZipTempPath $partTemps[$partIndex] -OutputRoot $OutputRoot -DestinationPath $partDestination
+                    if (-not (Test-Path -LiteralPath $partPromotion.Path -PathType Leaf)) { throw 'A support ZIP part could not be verified after identity-bound promotion.' }
+                    [void]$savedParts.Add($partPromotion.Path)
+                }
+            } catch {
+                foreach ($savedPart in $savedParts) { Remove-Item -LiteralPath $savedPart -Force -ErrorAction SilentlyContinue }
+                throw
+            }
+            $result.PackagePath = $savedParts[0]
+            $result.PackagePaths = $savedParts.ToArray()
+            $result.PartCount = $savedParts.Count
+        } else {
+            $promotion = Move-TpmSupportZipByIdentity -ZipTempPath $zipTemp -OutputRoot $OutputRoot -DestinationPath $packagePath
+            if (-not (Test-Path -LiteralPath $promotion.Path -PathType Leaf)) { throw 'The support ZIP could not be verified after identity-bound promotion.' }
+            $result.PackagePath = $promotion.Path
+            $result.PackagePaths = @($promotion.Path)
+            $result.PartCount = 1
+        }
         Complete-TpmWorkflowStep -Context $status -Summary 'Support ZIP created and verified' -NextStep 'Send the ZIP when asking for help'
         Complete-TpmWorkflowStatus -Context $status -Summary 'Support package created'
         $result.SupportWorkflowResult = Get-TpmWorkflowStatusSnapshot -Context $status
@@ -5273,16 +6417,19 @@ function New-TpmSupportPackage {
             Acknowledge-TpmWorkflowFailure -Context $status -FailureId 'support-package-failed'
         } catch {}
     } finally {
-        if ($zipTemp -and (Test-Path -LiteralPath $zipTemp)) {
-            $ownedZip = $null
-            try {
-                $ownedZip = Open-TpmSupportOwnedHandle -Path $zipTemp -ExpectedRoot ([System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath()))
-                Remove-TpmSupportHandle -Handle $ownedZip.Handle
-            } catch {
-                $result.Succeeded = $false
-                [void]$errors.Add('Temporary support ZIP cleanup failed and needs attention.')
-            } finally {
-                if ($ownedZip) { $ownedZip.Handle.Dispose() }
+        $script:TpmSupportPrivateNames = $previousPrivateNames
+        foreach ($tempZip in @($zipTemp) + @($partTemps)) {
+            if ($tempZip -and (Test-Path -LiteralPath $tempZip)) {
+                $ownedZip = $null
+                try {
+                    $ownedZip = Open-TpmSupportOwnedHandle -Path $tempZip -ExpectedRoot ([System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath()))
+                    Remove-TpmSupportHandle -Handle $ownedZip.Handle
+                } catch {
+                    $result.Succeeded = $false
+                    [void]$errors.Add('Temporary support ZIP cleanup failed and needs attention.')
+                } finally {
+                    if ($ownedZip) { $ownedZip.Handle.Dispose() }
+                }
             }
         }
         if ($stage -and (Test-Path -LiteralPath $stage) -and -not (Remove-TpmSupportStageDirectory -Path $stage)) {
@@ -5294,7 +6441,7 @@ function New-TpmSupportPackage {
                 Close-TpmWorkflowStatus -Context $status
             } catch {}
         }
-        $result.LeftoverTempPaths = @(@($stage, $zipTemp) | Where-Object { $_ -and (Test-Path -LiteralPath $_) })
+        $result.LeftoverTempPaths = @(@($stage, $zipTemp) + @($partTemps) | Where-Object { $_ -and (Test-Path -LiteralPath $_) })
         $result.Records = @($records.ToArray())
         $result.Errors = @($errors.ToArray())
         $result.PartialReasons = @($partialReasons.ToArray())
@@ -5344,7 +6491,8 @@ function Open-TpmOwnedFolder {
 function Invoke-TpmSupportPackageFollowUp {
     param(
         [Parameter(Mandatory)][string]$PackagePath,
-        [Parameter(Mandatory)][string]$SupportPackagesRoot
+        [Parameter(Mandatory)][string]$SupportPackagesRoot,
+        [string]$BackLabel = 'Back to the main menu'
     )
     if (-not (Test-PathInside $PackagePath $SupportPackagesRoot) -or -not (Test-Path -LiteralPath $PackagePath -PathType Leaf)) {
         Write-Host '  The support ZIP is no longer in the support package folder. A security program may have moved it. Make the package again.' -ForegroundColor Yellow
@@ -5352,7 +6500,7 @@ function Invoke-TpmSupportPackageFollowUp {
     }
     Write-Host ""
     Write-Host "  [O] Open the support package folder"
-    Write-Host "  [B] Back to the main menu"
+    Write-Host "  [B] $BackLabel"
     $choice = Read-TpmChoice -Prompt '  Choose O or B' -Choices @('O', 'B') -Default 'B'
     if ($choice -eq 'O') {
         $openResult = Open-TpmOwnedFolder -Path $SupportPackagesRoot -Label 'support package'
@@ -5366,13 +6514,41 @@ function Invoke-TpmSupportPackageFollowUp {
     return [pscustomobject]@{ Choice = 'B'; Succeeded = $true; Path = $SupportPackagesRoot; Error = $null }
 }
 
+# Makes the support package and shows the result and the follow-up question. Menu 17 and the ? shortcut both end here.
+# Busy stays set the whole time so a ? typed in the follow-up question is an ordinary answer, not a second package.
+function Invoke-TpmSupportPackageNow {
+    param(
+        [Parameter(Mandatory)]$Layout,
+        [string]$TeknoParrotRoot = '',
+        [string]$UserProfilesDir = '',
+        [string]$ApprovedGamesRoot = '',
+        [string]$LaunchBoxRoot = '',
+        [switch]$FromShortcut,
+        [object]$StartedFromWorkflow = $null,
+        [string]$StartedAt = '',
+        [switch]$Unattended
+    )
+    $script:TpmSupportShortcutBusy = $true
+    try {
+        Write-TpmUnhandledErrorsToLog -Where 'before the support package'
+        $supportResult = Invoke-TpmProgressGroup -Title 'Support package' -Action { New-TpmSupportPackage -ScriptRoot $Layout.Root -TeknoParrotRoot $TeknoParrotRoot -UserProfilesDir $UserProfilesDir -ApprovedGamesRoot $ApprovedGamesRoot -LaunchBoxRoot $LaunchBoxRoot -StartedFromWorkflow $StartedFromWorkflow -StartedAt $StartedAt -FromShortcut:$FromShortcut }
+        Write-TpmSupportPackageResult -Result $supportResult -Unattended:$Unattended
+        if ($supportResult.PackagePath) {
+            $followUpArgs = if ($FromShortcut) { @{ BackLabel = 'Go back to where you were' } } else { @{} }
+            [void](Invoke-TpmSupportPackageFollowUp -PackagePath $supportResult.PackagePath -SupportPackagesRoot $Layout.SupportPackages @followUpArgs)
+        }
+    } finally {
+        $script:TpmSupportShortcutBusy = $false
+    }
+}
+
 # Create Support Package: the opening text. One plain sentence first; what goes in the ZIP and the optional
 # TeknoParrotUI step are the Details view (D at the menu question).
 function Write-TpmSupportPackageIntro {
     Write-Host ''
     Write-TpmText -Text 'This makes one ZIP file that you can send to support.'
-    Write-TpmText -Text 'It has your logs and reports. It leaves out game files and hides passwords and Windows user folder paths.' -Color DarkCyan -BlankBefore
-    Write-TpmText -Text 'Other private words, like a computer name, can stay in. Look through the ZIP before you share it in public.' -Color Yellow -BlankBefore
+    Write-TpmText -Text 'It has your logs, your control settings and the games that need attention. It leaves out game files.' -Color DarkCyan -BlankBefore
+    Write-TpmText -Text 'Passwords, your Windows user name, your PC name and e-mail addresses are removed. Look through the ZIP before you share it in public.' -Color Yellow -BlankBefore
     Write-TpmText -Text 'Optional: if TeknoParrotUI is the problem, save its info file first. Press D to see how.' -Color DarkCyan -BlankBefore
     Write-Host ''
     Write-TpmText -Text '1) Create Support Package'
@@ -5385,8 +6561,8 @@ function Get-TpmSupportPackageHelpBlocks {
     $saveWhere = if ([string]::IsNullOrWhiteSpace($ReportsFolder)) { 'the Reports folder inside the TeknoParrotManager folder of your TeknoParrot folder' } else { $ReportsFolder }
     return @(
         @{ Heading = 'What goes in the ZIP'; Lines = @(
-            'Included: allowlisted current-run evidence plus labeled ambient diagnostics.',
-            'Never included: game files, credentials, or arbitrary folders.'
+            'Included: TeknoParrot Manager logs and reports, TeknoParrot logs, your control settings, and the settings and folder lists of games that need attention.',
+            'Never included: game files, save files, passwords, or your TeknoParrot Online sign-in.'
         ) },
         @{ Heading = 'Optional first step: the TeknoParrotUI info file'; Lines = @(
             'Step 1: Open TeknoParrotUI and choose Troubleshooting.',
@@ -5415,8 +6591,11 @@ function Write-TpmSupportPackageResult {
     param([Parameter(Mandatory)]$Result, [switch]$Unattended)
     $packagePath = [string]$Result.PackagePath
     $fileName = if ($packagePath) { [System.IO.Path]::GetFileName($packagePath) } else { '' }
+    $partCount = [int](Get-TpmTransactionField -Object $Result -Name 'PartCount' -Default 1)
+    $savedText = if ($partCount -gt 1) { 'Saved as {0} files, starting with {1}.' -f $partCount, $fileName } else { 'Saved as {0}.' -f $fileName }
+    $nextText = if ($partCount -gt 1) { 'Attach all {0} files to your GitHub issue.' -f $partCount } else { 'Send this ZIP to support. Tell them which game and step failed.' }
     $detailLines = New-Object System.Collections.Generic.List[string]
-    if ($packagePath) { [void]$detailLines.Add(('Saved here: {0}' -f $packagePath)) }
+    foreach ($savedPath in @(Get-TpmTransactionField -Object $Result -Name 'PackagePaths' -Default @($packagePath))) { if ($savedPath) { [void]$detailLines.Add(('Saved here: {0}' -f $savedPath)) } }
     foreach ($errorText in @($Result.Errors)) { if (-not [string]::IsNullOrWhiteSpace([string]$errorText)) { [void]$detailLines.Add(('Reason: {0}' -f $errorText)) } }
     foreach ($leftoverPath in @(Get-TpmTransactionField -Object $Result -Name 'LeftoverTempPaths' -Default @())) { if (-not [string]::IsNullOrWhiteSpace([string]$leftoverPath)) { [void]$detailLines.Add(('Leftover temporary item you can delete: {0}' -f $leftoverPath)) } }
     $blocks = @()
@@ -5426,10 +6605,10 @@ function Write-TpmSupportPackageResult {
             foreach ($partialReason in @(Get-TpmTransactionField -Object $Result -Name 'PartialReasons' -Default @())) { if (-not [string]::IsNullOrWhiteSpace([string]$partialReason)) { [void]$detailLines.Add(('Missing: {0}' -f $partialReason)) } }
             foreach ($failedRecord in @(@(Get-TpmTransactionField -Object $Result -Name 'Records' -Default @()) | Where-Object { [string]$_.Status -eq 'CollectionFailed' })) { [void]$detailLines.Add(('Could not collect: {0}' -f [string]$failedRecord.Source)); if ([string]$failedRecord.Detail) { [void]$detailLines.Add(('  Why: {0}' -f [string]$failedRecord.Detail)) } }
             $blocks = @(@{ Heading = 'Support package'; Lines = $detailLines.ToArray() })
-            Write-TpmOutcome -Title 'Support package created, but it is partial.' -Status Attention -Done @(('Saved as {0}.' -f $fileName), 'Some of the information could not be collected.') -Next 'You can still send this ZIP to support. Tell them it is marked partial, and which game and step failed. Press D to see what is missing.' -DetailBlocks $blocks -Unattended:$Unattended
+            Write-TpmOutcome -Title 'Support package created, but it is partial.' -Status Attention -Done @($savedText, 'Some of the information could not be collected.') -Next $(if ($partCount -gt 1) { $nextText + ' Tell them it is marked partial, and which game and step failed. Press D to see what is missing.' } else { 'You can still send this ZIP to support. Tell them it is marked partial, and which game and step failed. Press D to see what is missing.' }) -DetailBlocks $blocks -Unattended:$Unattended
             return
         }
-        Write-TpmOutcome -Title 'Support package created.' -Status Ok -Done @(('Saved as {0}.' -f $fileName)) -Next 'Send this ZIP to support. Tell them which game and step failed.' -DetailBlocks $blocks -Unattended:$Unattended
+        Write-TpmOutcome -Title 'Support package created.' -Status Ok -Done @($savedText) -Next $nextText -DetailBlocks $blocks -Unattended:$Unattended
         return
     }
     if ($packagePath) {
@@ -5486,29 +6665,90 @@ function Format-TpmPrompt {
 }
 
 function Read-HostSafe {
-    param([string]$Prompt, [string]$Default = $null)
+    param([string]$Prompt, [string]$Default = $null, [switch]$NoSupportShortcut)
     $displayPrompt = Format-TpmPrompt -Prompt $Prompt
-    $activeStatus = $script:ActiveTpmWorkflowStatus
-    if ($activeStatus) { Clear-TpmWorkflowFooter -Context $activeStatus }
+    # A ? typed here makes a support package and then asks the same question again (#645).
+    while ($true) {
+        $shortcutOn = (-not $NoSupportShortcut) -and (Test-TpmSupportShortcutOn)
+        $activeStatus = $script:ActiveTpmWorkflowStatus
+        if ($activeStatus) { Clear-TpmWorkflowFooter -Context $activeStatus }
+        try {
+            if (Get-Command -Name Suspend-TpmProgressLine -ErrorAction SilentlyContinue) { Suspend-TpmProgressLine }
+            if ($shortcutOn) { Write-TpmSupportShortcutHint }
+            $raw = Read-Host $displayPrompt
+        } finally {
+            if (Get-Command -Name Resume-TpmProgressLine -ErrorAction SilentlyContinue) { Resume-TpmProgressLine }
+        }
+        if ($null -eq $raw) {
+            Write-Log "Read-HostSafe: Read-Host returned null (redirected stdin exhausted, or Read-Host unavailable) at prompt '$Prompt' -- exiting."
+            Write-Host ""
+            Write-Host "  Input ended unexpectedly." -ForegroundColor Red
+            Write-Host "  TeknoParrot Manager needs an interactive console, or piped input with enough lines to answer every prompt this run reaches." -ForegroundColor Yellow
+            Exit-TpmProcess -Code 1
+            return ''
+        }
+        $trimmed = $raw.Trim()
+        if ($shortcutOn -and $trimmed -eq '?') {
+            Invoke-TpmSupportShortcut
+            continue
+        }
+        if ($trimmed -eq '' -and $null -ne $Default) {
+            return $Default
+        }
+        return $trimmed
+    }
+}
+
+# The shortcut is on only inside the interactive main menu loop, never while a support package is being made,
+# and only when TPM has its own folders to write the ZIP to.
+function Test-TpmSupportShortcutOn {
+    # A caller that loads only some functions (a test, a fixture) never set the flag; unset means off, also under strict mode.
+    if (-not (Get-Variable -Name TpmSupportShortcutReady -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) { return $false }
+    return (-not [bool]$script:TpmSupportShortcutBusy -and [bool]$script:TpmOwnedLayout)
+}
+
+function Get-TpmSupportShortcutWindowTop { return [int][Console]::WindowTop }
+
+# Prints the hint again unless the last one is certainly still on screen: printed on a row above this one and not
+# above the top of the window. A cleared, full or unreadable console prints it again, and so does the first question
+# after each main menu (the loop forgets the row).
+function Write-TpmSupportShortcutHint {
+    $row = $null
+    $top = 0
+    try { $row = [int](Get-TpmConsoleCursorPosition).Top; $top = Get-TpmSupportShortcutWindowTop } catch { $row = $null }
+    $lastRow = $script:TpmSupportHintRow
+    if ($null -ne $row -and $lastRow -ge $top -and $lastRow -lt $row) { return }
+    Write-Host '  Something wrong? Type ? and press Enter to make a support package.' -ForegroundColor DarkGray
+    $script:TpmSupportHintRow = if ($null -ne $row) { $row } else { -1 }
+}
+
+# A typed-word question (YES, REMOVE) still gets the shortcut: ? makes a package and asks again, and never confirms.
+function Write-TpmSupportShortcutConfirmNote {
+    if (Test-TpmSupportShortcutOn) { Write-Host '  Typing ? makes a support package and asks this question again. It never confirms.' -ForegroundColor DarkGray }
+}
+
+# Makes a support package from any question, puts the running workflow back exactly as it was, and lets the caller ask
+# the same question again. The workflow is parked (not closed) so the package's own workflow is allowed to start.
+function Invoke-TpmSupportShortcut {
+    # Where is fixed words only, never the question as shown: a question can show a folder path or a name.
+    param([string]$Where = 'a question')
+    $parked = $script:ActiveTpmWorkflowStatus
+    $startedFrom = if ($parked -and -not $parked.Closed) { Get-TpmWorkflowStatusSnapshot -Context $parked } else { $null }
+    Write-Log ("Support shortcut used at {0} ({1})." -f $Where, $(if ($startedFrom) { '{0}, step {1}' -f $startedFrom.WorkflowKey, $startedFrom.ActiveStepId } else { 'no workflow' }))
+    $script:ActiveTpmWorkflowStatus = $null
     try {
-        if (Get-Command -Name Suspend-TpmProgressLine -ErrorAction SilentlyContinue) { Suspend-TpmProgressLine }
-        $raw = Read-Host $displayPrompt
+        Invoke-TpmSupportPackageNow -FromShortcut -Layout $script:TpmOwnedLayout -TeknoParrotRoot $script:tpRoot -UserProfilesDir $script:userProfilesDir -ApprovedGamesRoot $script:gamesInstallFolder -LaunchBoxRoot $script:lbRoot -StartedFromWorkflow $startedFrom -StartedAt $Where
+    } catch [System.Management.Automation.PipelineStoppedException] {
+        throw
+    } catch {
+        $detail = [string]$_.Exception.Message
+        Write-Log ("Support shortcut: the support package could not be made -- {0}" -f $detail) -NoEcho
+        Write-TpmText -Text 'The support package could not be made. Your place is kept.' -Color Yellow
+        if ((Read-HostSafe '  [D] Details, or press Enter to continue' -NoSupportShortcut) -ieq 'D') { Show-TpmDetailBlocks -Blocks @(@{ Heading = 'What went wrong'; Lines = @($detail) }) }
     } finally {
-        if (Get-Command -Name Resume-TpmProgressLine -ErrorAction SilentlyContinue) { Resume-TpmProgressLine }
+        $script:ActiveTpmWorkflowStatus = $parked
     }
-    if ($null -eq $raw) {
-        Write-Log "Read-HostSafe: Read-Host returned null (redirected stdin exhausted, or Read-Host unavailable) at prompt '$Prompt' -- exiting."
-        Write-Host ""
-        Write-Host "  Input ended unexpectedly." -ForegroundColor Red
-        Write-Host "  TeknoParrot Manager needs an interactive console, or piped input with enough lines to answer every prompt this run reaches." -ForegroundColor Yellow
-        Exit-TpmProcess -Code 1
-        return ''
-    }
-    $trimmed = $raw.Trim()
-    if ($trimmed -eq '' -and $null -ne $Default) {
-        return $Default
-    }
-    return $trimmed
+    Write-TpmText -Text 'You are back where you were. Nothing was changed.'
 }
 function Read-TpmYesNo {
     param([Parameter(Mandatory)][string]$Prompt, [string]$Default = '', [object]$WorkflowContext = $null, [scriptblock]$DetailsAction = $null)
@@ -16605,6 +17845,7 @@ function Invoke-TpmReShadeRemoval {
         }
     }
     Write-Host ''
+    Write-TpmSupportShortcutConfirmNote
     $confirm = (Read-HostSafe '  Type REMOVE to back up and remove verified TeknoParrot Manager-owned files, or press Enter to cancel').Trim().ToUpperInvariant()
     if ($confirm -ne 'REMOVE') {
         Write-Host '  ReShade removal canceled. No files were changed.' -ForegroundColor Yellow
@@ -18192,11 +19433,11 @@ function Read-TpmReShadeTerminalInput {
         [scriptblock]$OnUpdate = $null,
         [scriptblock]$OnFallback = $null
     )
-    if (-not $PumpPreviewMessages -and -not $PollConsoleResize) { return Read-HostSafe $Prompt }
+    if (-not $PumpPreviewMessages -and -not $PollConsoleResize) { return Read-HostSafe $Prompt -NoSupportShortcut }
     try {
-        if (Test-TpmConsoleInputRedirected) { return Read-HostSafe $Prompt }
+        if (Test-TpmConsoleInputRedirected) { return Read-HostSafe $Prompt -NoSupportShortcut }
     } catch {
-        return Read-HostSafe $Prompt
+        return Read-HostSafe $Prompt -NoSupportShortcut
     }
     try {
         if (Get-Command -Name Suspend-TpmProgressLine -ErrorAction SilentlyContinue) { Suspend-TpmProgressLine }
@@ -18224,7 +19465,7 @@ function Read-TpmReShadeTerminalInput {
             }
         } catch {
             Write-TpmConsoleText "`n"
-            return Read-HostSafe $Prompt
+            return Read-HostSafe $Prompt -NoSupportShortcut
         }
         if ($PumpPreviewMessages) { try { [Windows.Forms.Application]::DoEvents() } catch {} }
         if ($OnIdle) {
@@ -22785,6 +24026,7 @@ function Invoke-PostgresReinitializeChoice {
     # FIX36B N6: say plainly that current data is replaced, as the restore menu does.
     Write-Host '  WARNING: this REPLACES the current data in every database listed above with the game''s own starting database.' -ForegroundColor Yellow
     Write-Host '  TeknoParrot Manager first saves and checks a copy of the current data. If that copy fails, that database is not changed. After a good reinitialize it keeps that saved copy and does not delete it.' -ForegroundColor Yellow
+    Write-TpmSupportShortcutConfirmNote
     $confirm = Read-HostSafe '  Type YES in all caps to confirm. Anything else cancels.'
     if ($confirm -cne 'YES') {
         Write-Host '  Reinitialize canceled because YES was not typed exactly. Nothing was changed.' -ForegroundColor DarkGray
@@ -40564,13 +41806,54 @@ function Get-TpmSupportProfileFiles {
     return [pscustomobject]@{ Files = $files.ToArray(); TemporaryFiles = $temporaryFiles; EnumerationFailure = $failure }
 }
 
+# Names of the elements directly under the root of an XML profile, in file order (names only, never values).
+function Get-TpmSupportRootChildNames {
+    param([Parameter(Mandatory)][byte[]]$Bytes)
+    $names = [System.Collections.Generic.List[string]]::new()
+    $settings = [System.Xml.XmlReaderSettings]::new()
+    $settings.XmlResolver = $null
+    $settings.DtdProcessing = [System.Xml.DtdProcessing]::Prohibit
+    $stream = [System.IO.MemoryStream]::new($Bytes, $false)
+    try {
+        $reader = [System.Xml.XmlReader]::Create($stream, $settings)
+        try {
+            if ($reader.MoveToContent() -eq [System.Xml.XmlNodeType]::Element -and -not $reader.IsEmptyElement) {
+                $rootDepth = $reader.Depth
+                [void]$reader.Read()
+                while (-not $reader.EOF -and $reader.Depth -gt $rootDepth) {
+                    if ($reader.NodeType -eq [System.Xml.XmlNodeType]::Element) { [void]$names.Add($reader.Name); $reader.Skip() } else { [void]$reader.Read() }
+                }
+            }
+        } finally { $reader.Dispose() }
+    } finally { $stream.Dispose() }
+    return $names.ToArray()
+}
+
+# Top-level element names in a saved profile that the shipped TeknoParrot profile does not have (#513): names only, at most MaximumNames, Total counts all.
+# Returns $null when the shipped profile is missing or cannot be read, so "no difference" is never reported without a comparison.
+function Get-TpmSupportElementsNotInShippedProfile {
+    param([Parameter(Mandatory)][byte[]]$SavedBytes, [Parameter(Mandatory)][string]$ShippedPath, [Parameter(Mandatory)][string]$ShippedRoot, [int]$MaximumNames = 20)
+    if (-not (Test-Path -LiteralPath $ShippedPath -PathType Leaf)) { return $null }
+    $opened = Open-TpmSupportSafeFileStream -SourcePath $ShippedPath -AllowedRoot $ShippedRoot -MaximumBytes 16777216
+    try {
+        $memory = [System.IO.MemoryStream]::new()
+        $opened.Stream.CopyTo($memory)
+        $shippedBytes = $memory.ToArray()
+    } finally { $opened.Stream.Dispose() }
+    $shipped = [System.Collections.Generic.HashSet[string]]::new([string[]]@(Get-TpmSupportRootChildNames -Bytes $shippedBytes), [System.StringComparer]::Ordinal)
+    $missing = @(Get-TpmSupportRootChildNames -Bytes $SavedBytes | Where-Object { -not $shipped.Contains($_) } | Select-Object -Unique)
+    return [pscustomobject]@{ Total = $missing.Count; Names = @($missing | Select-Object -First $MaximumNames | ForEach-Object { Get-TpmSupportSafeName -Value $_ }) }
+}
+
 function Get-TpmSupportUserProfileHealth {
-    param([Parameter(Mandatory)][string]$Directory, $Enumeration)
+    param([Parameter(Mandatory)][string]$Directory, $Enumeration, [string]$GameProfilesDir = '')
     if (-not (Test-TpmNoReparsePath -Path $Directory)) { throw 'The game profile folder could not be checked safely.' }
     if ($null -eq $Enumeration) { $Enumeration = Get-TpmSupportProfileFiles -Directory $Directory }
     $healthyCodes = [System.Collections.Generic.List[string]]::new()
     $problems = [System.Collections.Generic.List[object]]::new()
     $utf8BomCount = 0
+    $shapeRows = [System.Collections.Generic.List[object]]::new()
+    $shapeChecked = 0
     $settings = [System.Xml.XmlReaderSettings]::new()
     $settings.XmlResolver = $null
     $settings.DtdProcessing = [System.Xml.DtdProcessing]::Prohibit
@@ -40643,6 +41926,16 @@ function Get-TpmSupportUserProfileHealth {
                         }
                     }
                 } finally { $reader.Dispose() }
+                # A profile can be valid XML and still have a shape TeknoParrot cannot load: list the elements the shipped profile does not have.
+                if ($GameProfilesDir -and $row.ParsesAsXml -and $rootName -ceq 'GameProfile') {
+                    try {
+                        $shape = Get-TpmSupportElementsNotInShippedProfile -SavedBytes $bytes -ShippedPath (Join-Path $GameProfilesDir $file.Name) -ShippedRoot $GameProfilesDir
+                        if ($null -ne $shape) {
+                            $shapeChecked++
+                            if ($shape.Total -gt 0) { [void]$shapeRows.Add([ordered]@{ Code = $code; ElementsNotInShippedProfile = $shape.Names; TotalNotInShippedProfile = $shape.Total }) }
+                        }
+                    } catch { }
+                }
                 if (-not $row.Problem) {
                     [void]$healthyCodes.Add($code)
                     continue
@@ -40679,11 +41972,13 @@ function Get-TpmSupportUserProfileHealth {
         Summary = [ordered]@{
             Total = $Enumeration.Files.Count; Healthy = $healthyCodes.Count; Problems = $problems.Count
             Utf8Bom = $utf8BomCount
+            ShapeChecked = $shapeChecked
             TemporaryFiles = $(if (-not $Enumeration.EnumerationFailure) { $Enumeration.TemporaryFiles })
             EnumerationFailure = $(if ($Enumeration.EnumerationFailure) { 'The game profile folder could not be fully listed.' } else { '' })
         }
         HealthyCodes = $healthyCodes.ToArray()
         Problems = $problems.ToArray()
+        ShapeDifferences = $shapeRows.ToArray()
     }
 }
 
@@ -40782,12 +42077,77 @@ function Get-TpmSupportLedgerProjection {
     }
 }
 
+# Before and after facts of one file for a change record: whether it exists, its size and time, and its SHA-256 when it is 2 MB or less.
+function Get-TpmChangeFileState {
+    param([Parameter(Mandatory)][string]$Path)
+    try {
+        if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return [ordered]@{ Exists = $false } }
+        $item = Get-Item -LiteralPath $Path -Force
+        return [ordered]@{
+            Exists = $true; Size = $item.Length; LastWriteUtc = $item.LastWriteTimeUtc.ToString('o')
+            Sha256 = $(if ($item.Length -le 2097152) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash } else { 'not computed: over 2 MB' })
+        }
+    } catch { return [ordered]@{ Exists = 'unknown' } }
+}
+
+# One line in State\TPM-ChangeRecords.jsonl for a step that changed, or refused to change, a game or profile file (#639 part 9).
+# It is evidence, not part of the change: a failure to record is one log line and the real step goes on. At 1 MB the file becomes
+# TPM-ChangeRecords.previous.jsonl and one older copy is kept.
+function Add-TpmChangeRecord {
+    param(
+        [Parameter(Mandatory)][string]$Step, [string]$Code = '', $Files = @(),
+        [Parameter(Mandatory)][ValidateSet('Changed', 'Unchanged', 'Refused', 'Failed', 'RolledBack')][string]$Result,
+        [string]$Reason = '', $TeknoParrotUiRunning = $null, [string]$Choice = '', [string]$StateDirectory = ''
+    )
+    try {
+        $directory = if ($StateDirectory) { $StateDirectory } elseif ($script:TpmOwnedLayout -and -not [string]::IsNullOrWhiteSpace([string]$script:TpmOwnedLayout.State)) { [string]$script:TpmOwnedLayout.State } else { '' }
+        if (-not $directory) { return }
+        [void][System.IO.Directory]::CreateDirectory($directory)
+        $path = Join-Path $directory 'TPM-ChangeRecords.jsonl'
+        if ((Test-Path -LiteralPath $path -PathType Leaf) -and (Get-Item -LiteralPath $path).Length -ge 1MB) { Move-Item -LiteralPath $path -Destination (Join-Path $directory 'TPM-ChangeRecords.previous.jsonl') -Force }
+        $record = [ordered]@{ Time = [datetime]::UtcNow.ToString('o'); RunId = (Get-TpmSessionRunId); Step = $Step; Code = $Code; Result = $Result; Reason = $Reason; TeknoParrotUiRunning = $TeknoParrotUiRunning; Choice = $Choice; Files = @($Files) }
+        [System.IO.File]::AppendAllText($path, (($record | ConvertTo-Json -Depth 6 -Compress) + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+    } catch {
+        try { Write-Log ('Change record could not be written: ' + $_.Exception.Message) } catch { }
+    }
+}
+
+# The newest change records from both files, newest first, for the support package. At most 200 records and 256 KB; when the records
+# do not fit, the oldest are left out and Truncated says so. Text is redacted when the file is written.
+function Get-TpmSupportChangeRecords {
+    param([Parameter(Mandatory)][string]$StateDirectory, [int]$Maximum = 200, [int]$MaximumBytes = 262144)
+    $records = New-Object System.Collections.Generic.List[object]
+    $unreadable = 0
+    foreach ($name in @('TPM-ChangeRecords.previous.jsonl', 'TPM-ChangeRecords.jsonl')) {
+        $path = Join-Path $StateDirectory $name
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+        foreach ($line in [System.IO.File]::ReadLines($path)) {
+            if ([string]::IsNullOrWhiteSpace($line)) { continue }
+            try { [void]$records.Add(($line | ConvertFrom-Json)) } catch { $unreadable++ }
+        }
+    }
+    $newest = @($records.ToArray())
+    [array]::Reverse($newest)
+    $kept = @($newest | Select-Object -First $Maximum)
+    $truncated = ($newest.Count -gt $kept.Count)
+    while ($kept.Count -gt 1 -and (ConvertTo-Json -InputObject $kept -Depth 10).Length -gt $MaximumBytes) {
+        $kept = @($kept | Select-Object -First ([Math]::Max(1, [Math]::Min($kept.Count - 1, [int][Math]::Floor($kept.Count * 0.9)))))
+        $truncated = $true
+    }
+    return [ordered]@{
+        SchemaVersion = 1; Count = $kept.Count; Truncated = $truncated; UnreadableLines = $unreadable; Records = $kept
+        Note = $(if ($newest.Count -eq 0) { 'No step has recorded a change or a refusal yet.' } else { '' })
+    }
+}
+
 function Write-TpmSupportMetadataJson {
     param([Parameter(Mandatory)][string]$StageDirectory, [Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)]$Object, [int]$MaximumBytes = 4194304)
-    $text = ($Object | ConvertTo-Json -Depth 10) + "`r`n"
+    $text = ((ConvertTo-TpmSupportRedactedObject -Object $Object) | ConvertTo-Json -Depth 10) + "`r`n"
     $encoding = [System.Text.UTF8Encoding]::new($false)
     if ($encoding.GetByteCount($text) -gt $MaximumBytes) { throw ('{0} exceeded the {1}-byte support metadata limit and was not written.' -f $Name, $MaximumBytes) }
-    [System.IO.File]::WriteAllText((Join-Path (Join-Path $StageDirectory 'metadata') $Name), $text, $encoding)
+    $destination = Join-Path (Join-Path $StageDirectory 'metadata') $Name
+    [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($destination))
+    [System.IO.File]::WriteAllText($destination, $text, $encoding)
 }
 
 function Assert-TpmRegisteredGamePath {
@@ -56578,6 +57938,7 @@ function Read-TpmResetRestoreAnswer {
     if (-not [string]::IsNullOrWhiteSpace($Intro)) { Write-TpmResetRestoreText -Text $Intro }
     $hasDetails = (@($DetailBlocks | Where-Object { $null -ne $_ }).Count -gt 0)
     if ($hasDetails) { Write-TpmResetRestoreText -Text 'Press D to see the details first.' -Color DarkGray }
+    Write-TpmSupportShortcutConfirmNote
     while ($true) {
         $answer = [string](Read-HostSafe ('  ' + $Prompt))
         if (-not $hasDetails -or $answer.Trim().ToUpperInvariant() -ne 'D') { return $answer }
@@ -65227,6 +66588,7 @@ function Invoke-RestorePostgresBackup {
     Write-Host '             listed above with this backup snapshot.' -ForegroundColor Yellow
     Write-Host '             TeknoParrot Manager first saves a copy of what is there now,' -ForegroundColor Yellow
     Write-Host '             and keeps that copy after a good restore.' -ForegroundColor Yellow
+    Write-TpmSupportShortcutConfirmNote
     $confirm = Read-HostSafe '  Type YES to confirm'
     if ([string]$confirm -notmatch '^(?i:yes)$') {
         Write-Host '  Restore canceled.' -ForegroundColor DarkGray
@@ -69655,6 +71017,7 @@ function Resolve-MainMenuCommand {
         'H' { return 'H' }
         'L' { return 'L' }
         'Q' { return 'Q' }
+        '?' { if (Test-TpmSupportShortcutOn) { return 'S' }; return $null }   # ? is a command only where the shortcut works, like at any other question
         default { return $null }
     }
 }
@@ -69663,6 +71026,7 @@ function Resolve-MainMenuCommand {
 # Pure: the numbered Help lines. Every option number is looked up by mode in Get-MainMenuItems (the same model the
 # menu renders and its dispatch is drift-checked against), so Help cannot quote a stale number again.
 function Get-MainMenuHelpLines {
+    param([switch]$SupportShortcut)
     $number = @{}
     foreach ($item in @(Get-MainMenuItems)) { $number[[string]$item.Mode] = [int]$item.Number }
     return @(
@@ -69684,6 +71048,7 @@ function Get-MainMenuHelpLines {
         '  Other:'
         ('  {0} Check for updates.' -f $number['CheckForUpdates'])
         ('  {0} Create a support package.' -f $number['Support'])
+        if ($SupportShortcut) { '  ? Type ? and press Enter at most questions to make a support package.' }
         ('  {0} Exit.' -f $number['Exit'])
     )
 }
@@ -69695,7 +71060,7 @@ function Show-MainMenuHelp {
     Write-Host 'TeknoParrot Manager Help' -ForegroundColor Cyan
     Write-Host '========================' -ForegroundColor Cyan
     Write-Host ''
-    foreach ($helpLine in @(Get-MainMenuHelpLines)) {
+    foreach ($helpLine in @(Get-MainMenuHelpLines -SupportShortcut:(Test-TpmSupportShortcutOn))) {
         if ([string]::IsNullOrWhiteSpace($helpLine)) { Write-Host ''; continue }
         $indent = $helpLine.Length - $helpLine.TrimStart().Length
         $numbered = [regex]::Match($helpLine.Trim(), '^(?<number>\d+(?:-\d+)?) (?<text>.+)$')
@@ -69929,6 +71294,8 @@ while ($true) {
     Clear-LocalDriveInfoCache
     Write-TpmUnhandledErrorsToLog -Where 'back at the main menu'
     Reset-TpmRegistrationLedgerStopLatch
+    $script:TpmSupportShortcutReady = Test-TpmInteractiveInput -Unattended:$Unattended
+    $script:TpmSupportHintRow = -1
 $mode = $null
 
     # A pending mode either came from a preview/recovery re-entry or from a
@@ -69981,7 +71348,11 @@ $mode = $null
     if ($choiceResult.Redraw) { continue }
     $modeChoice = Resolve-MainMenuCommand -InputText $choiceResult.Value -MaxNumber $menuMaxNumber
     if ($null -eq $modeChoice) {
-        $menuNotice = "Invalid choice. Enter 1-$menuMaxNumber. Commands: H = Help, L = View Log, Q = Quit."
+        $menuNotice = "Invalid choice. Enter 1-$menuMaxNumber. Commands: H = Help, L = View Log, $(if (Test-TpmSupportShortcutOn) { '? = Support package, ' })Q = Quit."
+        continue
+    }
+    if ($modeChoice -eq 'S') {
+        Invoke-TpmSupportShortcut -Where 'the main menu question'
         continue
     }
     if ($modeChoice -eq 'H') {
@@ -71025,12 +72396,7 @@ $mode = $null
             continue
         }
         if ($supportChoice -eq '1') {
-            Write-TpmUnhandledErrorsToLog -Where 'before the support package'
-            $supportResult = Invoke-TpmProgressGroup -Title 'Support package' -Action { New-TpmSupportPackage -ScriptRoot $script:TpmOwnedLayout.Root -TeknoParrotRoot $tpRoot -UserProfilesDir $userProfilesDir -ApprovedGamesRoot $gamesInstallFolder -LaunchBoxRoot $lbRoot }
-            Write-TpmSupportPackageResult -Result $supportResult -Unattended:$Unattended
-            if ($supportResult.PackagePath) {
-                [void](Invoke-TpmSupportPackageFollowUp -PackagePath $supportResult.PackagePath -SupportPackagesRoot $script:TpmOwnedLayout.SupportPackages)
-            }
+            Invoke-TpmSupportPackageNow -Layout $script:TpmOwnedLayout -TeknoParrotRoot $tpRoot -UserProfilesDir $userProfilesDir -ApprovedGamesRoot $gamesInstallFolder -LaunchBoxRoot $lbRoot -Unattended:$Unattended
         }
         continue
     }

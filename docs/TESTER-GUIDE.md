@@ -8,7 +8,7 @@ Thank you for helping! You will try a program that sets up arcade games on a PC.
 
 Follow the steps in order. Take your time. If you get stuck, stop and send a screenshot to the person who gave you this guide. If something goes wrong, your backup lets us fix it.
 
-**What is new in RC9.6?** This guide tests RC9.6. It keeps everything new in RC9.5, RC9.4 and RC9.3: RC9.3 shows progress by size while a game unpacks, keeps each ZIP in its own folder, and lists the games that still need a database or controls. Tests 1 to 51 are the same as before, except Test 17 (the database choice for games like Golden Tee) and Test 43 (LaunchBox). **If you only have a little time, ask which of Tests 52 to 91 to do first.**
+**What is new in RC9.6?** This guide tests RC9.6. It keeps everything new in RC9.5, RC9.4 and RC9.3: RC9.3 shows progress by size while a game unpacks, keeps each ZIP in its own folder, and lists the games that still need a database or controls. Tests 1 to 51 are the same as before, except Test 17 (the database choice for games like Golden Tee) and Test 43 (LaunchBox). **If you only have a little time, ask which of Tests 52 to 92 to do first.**
 
 Words you will see:
 
@@ -577,7 +577,7 @@ These tests try the new parts of RC9. Do them first if you are short on time.
 5. Only if you want to try the undo itself: do it again, type YES, then run Register only (menu 2). You passed if the screen then says the PlayStation 3 startup files are missing again and asks you once to install them. Run Test 64 again to put the firmware back.
 6. It failed if the screen removes anything before you type YES, if it removes anything other than the firmware folder TeknoParrot Manager made, or if it ends in an error.
 
-## More checks on the test PC: tests 72 to 91
+## More checks on the test PC: tests 72 to 92
 
 Use copies in a separate test folder for these checks. Do not point TPM at your main game, database, or LaunchBox folders. If you do not have what a test needs, mark it Not tried and say what was missing.
 
@@ -741,6 +741,18 @@ For newly added games in your library, do **Test 70**. For real RPCS3 firmware, 
 7. Close the game. Open Restore backup (menu 15), type 5, then type 2 (Put an old folder back). Pick the Minecraft entry and type YES.
 8. In TeknoParrot, check that the game path and BypassFilesystemIntegrityTest are exactly what you wrote down in step 1. Start the game. It should show "Welcome to Minecraft v03.07" and reach the title screen.
 9. You failed if any step changed something before you typed YES, if a game path points at a folder that does not exist, if 5.00 stops on the file check screen, if any other TeknoParrot game setting or control changed, or if step 7 did not put 3.07 back. If anything failed, open **Create a support package** (menu 17). Send the package and say which step failed and what the screen said.
+
+### Test 92: Make a support package from a question with ?, and come back to the same question
+
+1. Start TeknoParrot Manager and wait for the main menu.
+2. Type ? and press Enter. You passed if TPM starts making a support package right away, with no question first, then shows the result and offers "[B] Go back to where you were". Choose B. You passed if the main menu is back.
+3. Choose 15 (Restore). At the first question, look right above it. You passed if a gray line says "Something wrong? Type ? and press Enter to make a support package."
+4. Type ? and press Enter. You passed if TPM starts making a support package right away, with no question first.
+5. You passed if the package is made with the same result screen as menu 17, and the next choice offers "[B] Go back to where you were".
+6. Choose B. You passed if TPM says "You are back where you were. Nothing was changed." and asks the Restore question from step 3 again. Go back to the main menu the normal way.
+7. Choose 1 (AutoSync) and continue to the first Yes/No question after TPM has looked at your ZIPs. Type ? and press Enter, wait for the package, then choose B. You passed if the same Yes/No question comes back and the progress bar (if one was showing) is still drawn correctly. Answer N, or go on as usual. You passed if AutoSync goes on exactly as it would have without the package.
+8. Open the newest ZIP in the SupportPackages folder. In MANIFEST.txt, you passed if a line starts "Started from: the ? shortcut, during AutoSync". In metadata\workflow-result.json, you passed if StartedFrom shows Place "Shortcut" and the AutoSync workflow.
+9. You failed if ? was taken as an answer, if TPM asked a question before making the package, if a second package started while the first was being made, if you came back to a different question or to the main menu, or if anything changed because of the package. If anything failed, open **Create a support package** (menu 17). Send the package and say which step failed and what the screen said.
 
 ### Owner checks
 

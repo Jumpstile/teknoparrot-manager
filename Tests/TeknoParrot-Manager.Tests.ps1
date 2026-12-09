@@ -12417,7 +12417,7 @@ Describe "RC8 main-menu command routing and visibility" {
         (Resolve-MainMenuCommand -InputText 'Q' -MaxNumber 18) | Should -Be 'Q'
     }
     It "keeps an invalid-choice notice visible through the next constrained redraw" {
-        $notice = 'Invalid choice. Enter 1-18. Commands: H = Help, L = View Log, Q = Quit.'
+        $notice = 'Invalid choice. Enter 1-18. Commands: H = Help, L = View Log, ? = Support package, Q = Quit.'
         $screen = Render-MainMenuScreen -Tier Compact -Width 80 -Height 25 -Notice $notice
         $output = ($screen.Rows | ForEach-Object { $_.Text }) -join "`n"
         $output | Should -Match 'Invalid choice'
@@ -18892,8 +18892,11 @@ Describe "Focused RC8 remediation contracts" {
         $supportStart = $source.IndexOf('if ($mode -eq "Support")', [StringComparison]::Ordinal)
         $nextModeStart = $source.IndexOf('if ($mode -eq "Controls")', $supportStart, [StringComparison]::Ordinal)
         $supportMode = $source.Substring($supportStart, $nextModeStart - $supportStart)
-        $supportMode | Should -Match 'Write-TpmSupportPackageResult'
-        $supportMode | Should -Match 'Invoke-TpmSupportPackageFollowUp'
+        $supportMode | Should -Match 'Invoke-TpmSupportPackageNow'
+        $packageStepStart = $source.IndexOf('function Invoke-TpmSupportPackageNow', [StringComparison]::Ordinal)
+        $packageStep = $source.Substring($packageStepStart, 1500)
+        $packageStep | Should -Match 'Write-TpmSupportPackageResult'
+        $packageStep | Should -Match 'Invoke-TpmSupportPackageFollowUp'
         $supportMode | Should -Not -Match 'Render-TpmWorkflowStatus'
         $supportMode | Should -Not -Match 'Write-Host "  What failed:'
         $supportMode | Should -Not -Match 'Choice, default O'
