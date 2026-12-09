@@ -5718,9 +5718,10 @@ function Get-TpmSupportCompressedSize {
 }
 
 # Splits the finished package folder into numbered ZIP parts that each stay under the part size (#639: no game is ever dropped to save space).
-# The most useful files go in part 1. Every part holds MANIFEST.txt (with a line saying which part it is) and README.txt. Returns the temp ZIP paths in order.
+# The most useful files go in part 1. Every part holds MANIFEST.txt (with a line saying which part it is) and README.txt.
+# Each part's temp path is added to PartPaths (the caller's list) as soon as its file is created, so parts already written when a later one fails are still known to the caller, which removes them.
 function New-TpmSupportZipParts {
-    param([Parameter(Mandatory)][string]$StageDirectory, [Parameter(Mandatory)][string]$TempFolder, [int64]$PartSizeBytes = 20971520, [Parameter(Mandatory)][string]$ManifestText)
+    param([Parameter(Mandatory)][string]$StageDirectory, [Parameter(Mandatory)][string]$TempFolder, [int64]$PartSizeBytes = 20971520, [Parameter(Mandatory)][string]$ManifestText, [Parameter(Mandatory)][AllowEmptyCollection()][System.Collections.Generic.List[string]]$PartPaths)
     $stageFull = [System.IO.Path]::GetFullPath($StageDirectory).TrimEnd('\', '/')
     $all = @(Get-ChildItem -LiteralPath $stageFull -Recurse -File -Force | ForEach-Object { [pscustomobject]@{ File = $_; Entry = ($_.FullName.Substring($stageFull.Length).TrimStart('\', '/') -replace '\\', '/') } })
     $readme = @($all | Where-Object { $_.Entry -eq 'README.txt' })
@@ -5741,13 +5742,12 @@ function New-TpmSupportZipParts {
         $used += $size
     }
     if ($current.Count -gt 0 -or $plans.Count -eq 0) { [void]$plans.Add($current) }
-    $paths = New-Object System.Collections.Generic.List[string]
     $number = 0
     foreach ($plan in $plans) {
         $number++
         $partPath = Join-Path $TempFolder ('tpm-support-part{0}-{1}.zip' -f $number, [guid]::NewGuid().ToString('N'))
-        [void]$paths.Add($partPath)
         $stream = [System.IO.File]::Open($partPath, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::ReadWrite)
+        [void]$PartPaths.Add($partPath)
         try {
             $archive = New-Object System.IO.Compression.ZipArchive($stream, [System.IO.Compression.ZipArchiveMode]::Create, $false)
             try {
@@ -5766,7 +5766,6 @@ function New-TpmSupportZipParts {
             } finally { $archive.Dispose() }
         } finally { $stream.Dispose() }
     }
-    return $paths.ToArray()
 }
 
 function New-TpmSupportPackage {
@@ -6374,7 +6373,8 @@ function New-TpmSupportPackage {
         Write-TpmCompactExtractionProgress -Phase $activeProgressPhase -Label $activeProgressLabel -Current $activeProgressCurrent -Total $activeProgressTotal -StartedAt $activeProgressStarted
         [System.IO.Compression.ZipFile]::CreateFromDirectory($stage, $zipTemp, [System.IO.Compression.CompressionLevel]::Optimal, $false)
         if ((Get-Item -LiteralPath $zipTemp).Length -gt $PartSizeBytes) {
-            foreach ($partTemp in @(New-TpmSupportZipParts -StageDirectory $stage -TempFolder ([System.IO.Path]::GetTempPath()) -PartSizeBytes $PartSizeBytes -ManifestText $manifest)) { [void]$partTemps.Add($partTemp) }
+            try { New-TpmSupportZipParts -StageDirectory $stage -TempFolder ([System.IO.Path]::GetTempPath()) -PartSizeBytes $PartSizeBytes -ManifestText $manifest -PartPaths $partTemps }
+            catch { throw ('The package is too big for one ZIP, and splitting it into parts failed: ' + $_.Exception.Message) }
         }
         Write-TpmCompactExtractionProgress -Phase $activeProgressPhase -Label $activeProgressLabel -Current $activeProgressCurrent -Total $activeProgressTotal -StartedAt $activeProgressStarted -Complete
         $activeProgressLabel = $null

@@ -136,4 +136,36 @@ Describe 'Support package: numbered parts' {
         $r.PackagePath | Should -Not -Match '-part\d+\.zip$'
         (Get-SupportZipText $r.PackagePath 'MANIFEST.txt') | Should -Not -Match 'Support package part'
     }
+
+    It 'removes the part files it already wrote and says plainly that no package was made when a later part cannot be written' {
+        # Who it protects: a tester whose Temp drive fills up while the numbered parts are written. The parts already written stayed in Temp, unreported.
+        # Mutation: give the caller the part paths only when every part is done (return them at the end) -> the parts written before the failure stay in Temp.
+        $f = New-SupportFixture
+        $gameRoot = Add-SupportGame $f 'ZZ_One'
+        Write-SupportText (Join-Path $gameRoot 'Player.log') 'player log line'
+        $tmp = Join-Path $TestDrive ('tmp-' + [guid]::NewGuid().ToString('N'))
+        [void][IO.Directory]::CreateDirectory($tmp)
+        # The game log sorts after every other file, so every other file is already in a part when this one vanishes before its own part is written.
+        Mock Get-TpmSupportCompressedSize { if ($Path -like '*-Player.log') { [System.IO.File]::Delete($Path) }; return [int64]100 }
+        $null = Get-TpmSupportNativeType
+        $savedTemp = $env:TEMP
+        $savedTmp = $env:TMP
+        try {
+            $env:TEMP = $tmp
+            $env:TMP = $tmp
+            $r = New-TpmSupportPackage -ScriptRoot $f.Script -OutputRoot $f.Output -UserProfilesDir $f.Profiles -ApprovedGamesRoot $f.Games -PartSizeBytes 2000
+        } finally {
+            $env:TEMP = $savedTemp
+            $env:TMP = $savedTmp
+        }
+        $r.Succeeded | Should -BeFalse
+        $r.PackagePath | Should -BeNullOrEmpty
+        @(Get-ChildItem -LiteralPath $tmp -Force).Count | Should -Be 0 -Because 'no part, staging folder or temporary ZIP is left in the Temp folder'
+        @($r.LeftoverTempPaths).Count | Should -Be 0
+        @(Get-ChildItem -LiteralPath $f.Output -Force).Count | Should -Be 0 -Because 'no part reached the support package folder'
+        @($r.Errors) -join ' ' | Should -Match 'The package is too big for one ZIP, and splitting it into parts failed'
+        Mock Write-TpmOutcome { }
+        Write-TpmSupportPackageResult -Result $r -Unattended
+        Should -Invoke Write-TpmOutcome -Times 1 -Exactly -ParameterFilter { $Title -eq 'The support package was not created.' }
+    }
 }
