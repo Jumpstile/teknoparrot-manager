@@ -8,7 +8,7 @@ Thank you for helping! You will try a program that sets up arcade games on a PC.
 
 Follow the steps in order. Take your time. If you get stuck, stop and send a screenshot to the person who gave you this guide. If something goes wrong, your backup lets us fix it.
 
-**What is new in RC9.6?** This guide tests RC9.6. It keeps everything new in RC9.5, RC9.4 and RC9.3: RC9.3 shows progress by size while a game unpacks, keeps each ZIP in its own folder, and lists the games that still need a database or controls. Tests 1 to 51 are the same as before, except Test 17 (the database choice for games like Golden Tee) and Test 43 (LaunchBox). **If you only have a little time, ask which of Tests 52 to 88 to do first.**
+**What is new in RC9.6?** This guide tests RC9.6. It keeps everything new in RC9.5, RC9.4 and RC9.3: RC9.3 shows progress by size while a game unpacks, keeps each ZIP in its own folder, and lists the games that still need a database or controls. Tests 1 to 51 are the same as before, except Test 17 (the database choice for games like Golden Tee) and Test 43 (LaunchBox). **If you only have a little time, ask which of Tests 52 to 90 to do first.**
 
 Words you will see:
 
@@ -577,7 +577,7 @@ These tests try the new parts of RC9. Do them first if you are short on time.
 5. Only if you want to try the undo itself: do it again, type YES, then run Register only (menu 2). You passed if the screen then says the PlayStation 3 startup files are missing again and asks you once to install them. Run Test 64 again to put the firmware back.
 6. It failed if the screen removes anything before you type YES, if it removes anything other than the firmware folder TeknoParrot Manager made, or if it ends in an error.
 
-## More checks on the test PC: tests 72 to 89
+## More checks on the test PC: tests 72 to 90
 
 Use copies in a separate test folder for these checks. Do not point TPM at your main game, database, or LaunchBox folders. If you do not have what a test needs, mark it Not tried and say what was missing.
 
@@ -716,6 +716,19 @@ For newly added games in your library, do **Test 70**. For real RPCS3 firmware, 
 1. Use TeknoParrot 1.0.0.2361 or newer and select your usual Eggman game list. Put a House of the Dead III game folder (with `hod3xb.xbe`) and a Ghost Squad game folder (with `vsg.xbe`) in your test games folder. Do not use your main game folders.
 2. Run Register. The House of the Dead III game should show as registered under both its older Chihiro profile and its TeknoChi profile, with the same game file. Ghost Squad should show as registered under its TeknoChi profile.
 3. If anything failed, open **Create a support package** (menu 17). Send the package, TeknoParrot version, folder and file names, and the profile names shown for each game.
+
+### Test 90: TeknoParrot's window stays behind the game when started from LaunchBox
+
+1. Use a backed-up test copy of LaunchBox that has no TeknoParrot emulator yet, and a TeknoParrot game set up by TPM.
+2. Run LaunchBox (menu 3) and add the game. You passed this part if TPM asked nothing about TeknoParrot's window. Close TPM.
+3. In LaunchBox, open Tools, Manage, Emulators, TeknoParrot. You passed if the command-line parameters read `--profile=%romfile%.xml --startMinimized`. Close LaunchBox.
+4. Start the game from LaunchBox. You passed if the game plays in front and TeknoParrot's "Game Running" window is only on the taskbar, not on top of the game. Close the game and LaunchBox.
+5. Now use a test copy of LaunchBox whose TeknoParrot emulator has only `--profile=%romfile%.xml`. Run LaunchBox (menu 3) and choose to add games. You passed if TPM asks "Keep TeknoParrot's window behind the game when you start it from LaunchBox?" with Yes as the default.
+6. Press Enter (Yes). You passed if TPM says it made a backup, changed TeknoParrot's command line and read it back, and then asks if you want to undo it.
+7. Answer Y to undo. You passed if TPM says your old LaunchBox file is back, and LaunchBox's TeknoParrot command line reads `--profile=%romfile%.xml` again.
+8. Run LaunchBox (menu 3) again. You passed if TPM does not ask about TeknoParrot's window again.
+9. With a fresh test copy whose emulator has only `--profile=%romfile%.xml`, run LaunchBox (menu 3) and answer N. You passed if nothing in LaunchBox's TeknoParrot entry changed, and TPM does not ask again on the next run.
+10. You failed if TPM changed anything before you answered, asked again after you answered, or changed any other LaunchBox setting. If anything failed, open **Create a support package** (menu 17). Send the package and say which step failed and what the screen said.
 
 ### Owner checks
 

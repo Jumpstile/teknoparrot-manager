@@ -2903,7 +2903,7 @@
     pointing at the same TeknoParrot profile.
 
     The F step writes TeknoParrot-LaunchBox-Import.xml to the Reports folder
-    and prints the exact wizard steps, including --profile=%romfile%.xml
+    and prints the exact wizard steps, including --profile=%romfile%.xml --startMinimized
     and the UserProfiles folder. Import the profile *.xml files themselves,
     not game executables.
 

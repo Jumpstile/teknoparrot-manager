@@ -2775,7 +2775,9 @@ If the restore fails and every attempted file is verified back to its prior stat
 
 **Prefer the manual import wizard instead?** Choose `F` in the LaunchBox action menu to get a reference file (`TeknoParrot-LaunchBox-Import.xml`) and step-by-step wizard instructions. This is useful if you would rather not let the script touch LaunchBox's files directly.
 
-The wizard command line is `--profile=%romfile%.xml`. Point it at your `UserProfiles` folder, importing the profile `*.xml` files themselves. Do not point it at the game executables. TeknoParrot launches by profile, so the profile XML is what LaunchBox treats as the "rom".
+The wizard command line is `--profile=%romfile%.xml --startMinimized`. The `--startMinimized` part keeps TeknoParrot's window behind the game when you start it from LaunchBox. Point it at your `UserProfiles` folder, importing the profile `*.xml` files themselves. Do not point it at the game executables. TeknoParrot launches by profile, so the profile XML is what LaunchBox treats as the "rom".
+
+When TeknoParrot Manager adds games to LaunchBox, it puts `--startMinimized` on a new TeknoParrot entry by itself. If LaunchBox already has a TeknoParrot entry without it, TeknoParrot Manager asks once before adding it (after a backup, with an undo) and remembers your answer.
 
 ### More detail
 

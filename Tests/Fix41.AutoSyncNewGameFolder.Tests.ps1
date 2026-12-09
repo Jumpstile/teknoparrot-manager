@@ -430,7 +430,8 @@ Describe 'FIX41 P02 AutoSync first-time extraction into a new game folder' {
         foreach ($n in $names) { [void](New-Fix41GameZip -Fixture $previewFx -Name $n) }
         $preview = Invoke-Fix41AutoSync -Fixture $previewFx -DryRun $true -DatIndex $dat
         $preview.WouldSync | Should -Be 1
-        $preview.UnsafePathSkipped | Should -Be 1
+        $preview.UnsafePathSkipped | Should -Be 0
+        $preview.Skipped | Should -Be 1
 
         $script:TpmOwnedLayout = $null
         $fx = New-Fix41Fixture
@@ -438,7 +439,8 @@ Describe 'FIX41 P02 AutoSync first-time extraction into a new game folder' {
         $result = Invoke-Fix41AutoSync -Fixture $fx -DatIndex $dat
 
         $result.Synced | Should -Be 1 -Because (Get-Fix41Diagnostic $result)
-        $result.UnsafePathSkipped | Should -Be 1
+        $result.UnsafePathSkipped | Should -Be 0
+        $result.Skipped | Should -Be 1
         @(Get-ChildItem -LiteralPath $fx.Games -Directory).Count | Should -Be 1
     }
 
@@ -864,7 +866,7 @@ Describe 'R94Z: a different edition of a game gets its own folder, and a failed 
         }
     }
 
-    It 'still refuses a second ZIP of the very same game in one run' {
+    It 'leaves a second ZIP of the very same game alone in one run and says it is another version' {
         # Mutation: claim nothing for a game the list names -> both ZIPs of one game create a folder.
         $a = 'Echo Bunko - Climax (1.30.01)(2014-12-15)[Sega RingEdge 2,APM2][TP]'
         $b = 'Echo Bunko - Climax (1.31.00)(2015-02-01)[Sega RingEdge 2,APM2][TP]'
@@ -876,13 +878,14 @@ Describe 'R94Z: a different edition of a game gets its own folder, and a failed 
         $result = Invoke-Fix41AutoSync -Fixture $fx -DatIndex $dat
 
         $result.Synced | Should -Be 1 -Because (Get-Fix41Diagnostic $result)
-        $result.UnsafePathSkipped | Should -Be 1
-        @($result.RefusedNames) | Should -Contain $b
+        $result.UnsafePathSkipped | Should -Be 0
+        $result.Skipped | Should -Be 1
+        @($result.RefusedNames) | Should -Not -Contain $b
         @($result.FailedNames) | Should -Not -Contain $b
-        # The log keeps the full technical reason for the refusal (the screen says it in plain words).
-        $refusalLines = @(([IO.File]::ReadAllText($script:logPath) -split "`r?`n") | Where-Object { $_.Contains('AutoSync: refused unproven extraction root for ') -and $_.Contains($b) })
-        $refusalLines.Count | Should -BeGreaterThan 0
-        $refusalLines[-1].EndsWith('no existing folder or profile identity confirms the extraction root and no new folder can be created: another ZIP in this run already created a new folder for the same game') | Should -BeTrue
+        # The log says it in the plain words of the same-profile case, not the unproven-root refusal.
+        $logLines = @(([IO.File]::ReadAllText($script:logPath) -split "`r?`n") | Where-Object { $_.Contains("AutoSync: left '$b' as it is: ") })
+        $logLines.Count | Should -Be 1
+        [IO.File]::ReadAllText($script:logPath).Contains('refused unproven extraction root') | Should -BeFalse
         @(Get-ChildItem -LiteralPath $fx.Games -Directory).Count | Should -Be 1
     }
 

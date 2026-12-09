@@ -5757,6 +5757,7 @@ function Get-TpmConfigDocument {
         PostgresSuperPasswordEncrypted = $postgresSuperPasswordEncrypted
         CheckForUpdatesOnStartup     = $checkForUpdatesOnStartup
         GameRulesUpdate              = $gameRulesUpdate
+        LaunchBoxStartMinimizedAnswer = [string]$launchBoxStartMinimizedAnswer
     }
     # UnattendedMode is not editable from the menu. Keep the value the saved config declared so an interactive save never erases it.
     if (-not [string]::IsNullOrWhiteSpace([string]$unattendedModeSaved)) { $cfg['UnattendedMode'] = [string]$unattendedModeSaved }
@@ -10488,6 +10489,7 @@ function Select-GamesInteractive {
     $alreadyExtracted = @()
     $hiddenRows       = New-Object System.Collections.Generic.List[object]
     $toExtract        = @()
+    $otherVersionNotes = @(); $zipPaths = @{}; foreach ($listedZip in $all) { $zipPaths[$listedZip.BaseName] = $listedZip.FullName }
     $classificationStarted = Get-Date
     $classificationCurrent = 0
     $classificationCurrentDone = $false
@@ -10496,7 +10498,12 @@ function Select-GamesInteractive {
             $classificationCurrent++
             Write-TpmCompactExtractionProgress -Phase Scanning -Label 'AutoSync ZIP classification' -Current $classificationCurrent -Total $all.Count -StartedAt $classificationStarted
             $existingPath = Resolve-ExtractedGameFolder -RawZipName $zip.BaseName -InstallFolder $installFolder -FolderMap $normalizedFolderMap -DatIndex $datIndex -UserProfilesDir $userProfilesDir
-            if ($existingPath) { $alreadyExtracted += $zip; [void]$hiddenRows.Add([pscustomobject]@{ Name = [string]$zip.BaseName; Folder = [string]$existingPath }) } else { $toExtract += $zip }
+            if ($existingPath) {
+                $alreadyExtracted += $zip
+                [void]$hiddenRows.Add([pscustomobject]@{ Name = [string]$zip.BaseName; Folder = [string]$existingPath })
+                $versionNote = Get-TpmOtherVersionHiddenNote -ZipName $zip.BaseName -FolderPath $existingPath -ZipPaths $zipPaths -DatIndex $datIndex
+                if ($versionNote) { $otherVersionNotes += $versionNote }
+            } else { $toExtract += $zip }
         }
         $classificationCurrentDone = $true
     } finally {
@@ -10505,6 +10512,7 @@ function Select-GamesInteractive {
 
     Write-Host ""
     Write-TpmPickerHiddenGames -Rows $hiddenRows.ToArray()
+    foreach ($versionNote in $otherVersionNotes) { Write-TpmText -Text $versionNote -Color Yellow -HangingIndent 4 }
     if ($toExtract.Count -eq 0) {
         Write-Host "  All games in this ZIP folder are already extracted. Nothing left to extract." -ForegroundColor Green
         Write-Host "  To register games that are already extracted, choose Register only from the main menu." -ForegroundColor DarkCyan
@@ -10686,6 +10694,7 @@ function Select-GamesInteractiveCombined {
     $alreadyMain = 0; $alreadySupp = 0
     $hiddenRows = New-Object System.Collections.Generic.List[object]
     $toExtractMain = @(); $toExtractSupp = @()
+    $otherVersionNotes = @(); $zipPaths = @{}; foreach ($listedZip in @($allMain + $allSupp)) { $zipPaths[$listedZip.BaseName] = $listedZip.FullName }
     $classificationTotal = $allMain.Count + $allSupp.Count
     $classificationCurrent = 0
     $classificationStarted = Get-Date
@@ -10695,7 +10704,12 @@ function Select-GamesInteractiveCombined {
             $classificationCurrent++
             Write-TpmCompactExtractionProgress -Phase Scanning -Label 'AutoSync main ZIP classification' -Current $classificationCurrent -Total $classificationTotal -StartedAt $classificationStarted
             $existing = Resolve-ExtractedGameFolder -RawZipName $zip.BaseName -InstallFolder $installFolder -FolderMap $normalizedFolderMap -DatIndex $datIndex -UserProfilesDir $userProfilesDir
-            if ($existing) { $alreadyMain++; [void]$hiddenRows.Add([pscustomobject]@{ Name = [string]$zip.BaseName; Folder = [string]$existing }) } else { $toExtractMain += $zip; $sourceMap[$zip.BaseName] = 'Main' }
+            if ($existing) {
+                $alreadyMain++
+                [void]$hiddenRows.Add([pscustomobject]@{ Name = [string]$zip.BaseName; Folder = [string]$existing })
+                $versionNote = Get-TpmOtherVersionHiddenNote -ZipName $zip.BaseName -FolderPath $existing -ZipPaths $zipPaths -DatIndex $datIndex
+                if ($versionNote) { $otherVersionNotes += $versionNote }
+            } else { $toExtractMain += $zip; $sourceMap[$zip.BaseName] = 'Main' }
         }
         # Supp iterates after Main -- if the same BaseName appears in both sources,
         # 'Supp' overwrites 'Main' in $sourceMap (supplementary takes precedence).
@@ -10703,7 +10717,12 @@ function Select-GamesInteractiveCombined {
             $classificationCurrent++
             Write-TpmCompactExtractionProgress -Phase Scanning -Label 'AutoSync supplementary ZIP classification' -Current $classificationCurrent -Total $classificationTotal -StartedAt $classificationStarted
             $existing = Resolve-ExtractedGameFolder -RawZipName $zip.BaseName -InstallFolder $installFolder -FolderMap $normalizedFolderMap -DatIndex $datIndex -UserProfilesDir $userProfilesDir
-            if ($existing) { $alreadySupp++; [void]$hiddenRows.Add([pscustomobject]@{ Name = [string]$zip.BaseName; Folder = [string]$existing }) } else { $toExtractSupp += $zip; $sourceMap[$zip.BaseName] = 'Supp' }
+            if ($existing) {
+                $alreadySupp++
+                [void]$hiddenRows.Add([pscustomobject]@{ Name = [string]$zip.BaseName; Folder = [string]$existing })
+                $versionNote = Get-TpmOtherVersionHiddenNote -ZipName $zip.BaseName -FolderPath $existing -ZipPaths $zipPaths -DatIndex $datIndex
+                if ($versionNote) { $otherVersionNotes += $versionNote }
+            } else { $toExtractSupp += $zip; $sourceMap[$zip.BaseName] = 'Supp' }
         }
         $classificationCurrentDone = $true
     } finally {
@@ -10717,6 +10736,7 @@ function Select-GamesInteractiveCombined {
 
     Write-Host ""
     Write-TpmPickerHiddenGames -Rows $hiddenRows.ToArray()
+    foreach ($versionNote in $otherVersionNotes) { Write-TpmText -Text $versionNote -Color Yellow -HangingIndent 4 }
     if ($all.Count -eq 0) {
         if (@($allMain).Count + @($allSupp).Count -eq 0) {
             Write-Host "  The ZIP folders had no game ZIPs to extract." -ForegroundColor Yellow
@@ -27506,6 +27526,8 @@ function Invoke-AutoSync {
     # Names of new game folders planned in this run: a second ZIP for the same game must not create a
     # second folder before the first one is visible in the folder map (next run).
     $claimedNewFolderKeys = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    # Which ZIP claimed each key, so a refusal can name the other version of the same profile.
+    $claimedBy = @{}
     $claimedTargetFolders = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
 
     # #352/#365: freeze and publish the complete selected-unit manifest before any
@@ -27591,7 +27613,7 @@ function Invoke-AutoSync {
 
         $needsSync = $false
         $reason = ''
-        $rootRefusalReason = ''
+        $rootRefusalReason = ''; $otherVersionZip = ''
         $targetDir = $null
         $storedPath = [string](Get-TpmTransactionField -Object $stored -Name 'LocalPath')
         if (-not [string]::IsNullOrWhiteSpace($storedPath) -and (Test-TpmPathInOtherGameFolder -Path $storedPath -InstallFolder $installFolder -DatEntry (Get-DatEntryForZipName -RawZipName $rawName -DatIndex $datIndex) -DatIndex $datIndex)) {
@@ -27646,10 +27668,12 @@ function Invoke-AutoSync {
                 try {
                     $newFolderPlan = Resolve-TpmAutoSyncNewGameFolder -RawZipName $rawName -FolderName $extractFolderName `
                         -InstallFolder $installFolder -FolderMap $normalizedFolderMap -DatIndex $datIndex -UserProfilesDir $userProfilesDir `
-                        -ClaimedKeys $claimedNewFolderKeys
+                        -ClaimedKeys $claimedNewFolderKeys -ClaimedBy $claimedBy
                 } catch {
                     $newFolderPlan = [pscustomobject]@{ Path = $null; Reason = 'the new game folder could not be planned safely' }
                 }
+                    $otherVersionProperty = $newFolderPlan.PSObject.Properties['OtherZip']
+                    if ($otherVersionProperty) { $otherVersionZip = [string]$otherVersionProperty.Value }
                 if (-not [string]::IsNullOrWhiteSpace([string]$newFolderPlan.Reason)) {
                     $rootRefusalReason = 'no existing folder or profile identity confirms the extraction root and no new folder can be created: ' + [string]$newFolderPlan.Reason
                 } elseif ($storedPathFull -and
@@ -27723,6 +27747,16 @@ function Invoke-AutoSync {
             $rootRefusalReason = 'a registered profile points to a game executable outside the new game folder'
         }
         if ($rootRefusalReason) {
+            if ($otherVersionZip) {
+                # Two versions of one game share one TeknoParrot profile: the first was set up, this one is left alone. Not an unsafe-path refusal.
+                $versionText = ('TeknoParrot has one game profile for both versions of this game, so they cannot both be set up at the same time. ''{0}'' was set up and ''{1}'' was left as it is. ' -f $otherVersionZip, $rawName) +
+                    (Get-TpmVersionSwitchText -FirstZipPath ([string]$newFolderPlan.OtherZipPath) -SecondZipPath ([string]$zip.FullName) -DatEntry (Get-DatEntryForZipName -RawZipName $rawName -DatIndex $datIndex))
+                Write-Host "  $versionText" -ForegroundColor Yellow
+                Write-Log ("AutoSync: left '{0}' as it is: {1}" -f $rawName, $versionText)
+                [void]$failureNotes.Add($versionText)
+                [void](Update-TpmRegistrationLedgerUnit -OperationId $ledgerOperationId -SourceName $rawName -State SKIPPED -Reason ('SAME_PROFILE_OTHER_VERSION (other ZIP: ' + $otherVersionZip + ')') -Extraction 'REFUSED')
+                $skipped++; continue
+            }
             $hasFolderConflict = (@($folderConflicts | Where-Object { $_.Name -ceq [string]$rawName }).Count -gt 0)
             if ($hasFolderConflict) {
                 Write-Host "  TeknoParrot Manager skipped '$rawName': this game has two game folders. No files or sync state for this ZIP were changed." -ForegroundColor Yellow
@@ -27769,7 +27803,10 @@ function Invoke-AutoSync {
         if ($newGameFolder) {
             # An empty folder with a stale sync-state entry still needs its first extraction.
             if (-not $needsSync) { $needsSync = $true; $reason = 'not extracted' }
-            foreach ($claimKey in @(Get-TpmAutoSyncClaimKeys -RawZipName $rawName -DatIndex $datIndex)) { [void]$claimedNewFolderKeys.Add([string]$claimKey) }
+            foreach ($claimKey in @(Get-TpmAutoSyncClaimKeys -RawZipName $rawName -DatIndex $datIndex)) {
+                [void]$claimedNewFolderKeys.Add([string]$claimKey)
+                if (-not $claimedBy.ContainsKey([string]$claimKey)) { $claimedBy[[string]$claimKey] = $zip }
+            }
         }
 
         # Two ZIPs that write to the same existing folder in one run would replace each other's files: only the first writing ZIP is processed.
@@ -44940,6 +44977,46 @@ function Get-TpmAutoSyncClaimKeys {
     return @(Get-TpmExtractedGameFolderCandidateKeys -RawZipName $RawZipName -DatIndex $DatIndex)
 }
 
+# True when both ZIPs hold the game program (a name from the game list's Executable field) at the same path inside the ZIP.
+# Rebuild only accepts a ZIP that has the program where the set-up version has it. Anything unreadable counts as no.
+function Test-TpmZipsShareProgramPath {
+    param([string]$FirstZipPath, [string]$SecondZipPath, $DatEntry)
+    if ($null -eq $DatEntry) { return $false }
+    $names = @(([string]$DatEntry.Executable) -split '\|' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if ($names.Count -eq 0) { return $false }
+    try {
+        $found = foreach ($zipPath in @($FirstZipPath, $SecondZipPath)) {
+            ,@(@((Get-TpmAutoSyncZipInventory -ZipPath $zipPath -SkipHash).Entries) | Where-Object {
+                -not [bool](Get-TpmTransactionField -Object $_ -Name 'IsDirectory') -and ($names -contains [System.IO.Path]::GetFileName(([string]$_.RelativePath).Replace('/', '\')))
+            } | ForEach-Object { ([string]$_.RelativePath).Replace('/', '\').ToLowerInvariant() })
+        }
+        return (@(@($found)[0] | Where-Object { @($found)[1] -contains $_ }).Count -gt 0)
+    } catch { return $false }
+}
+
+# The last sentence for the "two versions, one profile" messages: the Rebuild pointer only when it can work.
+function Get-TpmVersionSwitchText {
+    param([string]$FirstZipPath, [string]$SecondZipPath, $DatEntry)
+    if (Test-TpmZipsShareProgramPath -FirstZipPath $FirstZipPath -SecondZipPath $SecondZipPath -DatEntry $DatEntry) {
+        return 'To switch, open Restore backup and choose 5 (Rebuild one game from its ZIP). Your current folder is kept and can be put back.'
+    }
+    return 'TeknoParrot Manager cannot switch this game between versions yet.'
+}
+
+# Game-list line for a hidden ZIP whose folder was set up from a different ZIP of the same TeknoParrot profile (both ZIPs
+# have the same game-list profile code). Returns '' when the ZIP is not that case. ZipPaths maps ZIP name to ZIP file path.
+function Get-TpmOtherVersionHiddenNote {
+    param([string]$ZipName, [string]$FolderPath, [hashtable]$ZipPaths, [hashtable]$DatIndex = $null)
+    $folderName = [System.IO.Path]::GetFileName($FolderPath.TrimEnd([char[]]"\/"))
+    if ($folderName -ieq $ZipName) { return '' }
+    $otherZip = @($ZipPaths.Keys | Where-Object { $_ -ieq $folderName })[0]
+    if (-not $otherZip) { return '' }
+    $mine = Get-DatEntryForZipName -RawZipName $ZipName -DatIndex $DatIndex
+    $theirs = Get-DatEntryForZipName -RawZipName $otherZip -DatIndex $DatIndex
+    if (-not $mine -or -not $theirs -or [string]::IsNullOrWhiteSpace([string]$mine.ProfileCode) -or [string]$mine.ProfileCode -ine [string]$theirs.ProfileCode) { return '' }
+    return ("'{0}' is not shown because '{1}' of the same game is set up. TeknoParrot has one profile for both, so they cannot both be set up at the same time. {2}" -f $ZipName, $otherZip, (Get-TpmVersionSwitchText -FirstZipPath ([string]$ZipPaths[$otherZip]) -SecondZipPath ([string]$ZipPaths[$ZipName]) -DatEntry $mine))
+}
+
 # Folder-map keys that identify a ZIP's game folder: the ZIP name, the name
 # without a RetroBat suffix, the name without a space before ( or [, the
 # normalized key, and the DAT profile code (plus its Raw Thrills short name).
@@ -45072,7 +45149,9 @@ function Resolve-TpmAutoSyncNewGameFolder {
         [hashtable]$DatIndex = $null,
         [string]$UserProfilesDir = '',
         # Names already claimed by a new folder planned earlier in the same run (same game, other ZIP).
-        [System.Collections.Generic.HashSet[string]]$ClaimedKeys = $null
+        [System.Collections.Generic.HashSet[string]]$ClaimedKeys = $null,
+        # Which ZIP claimed each key (key -> ZIP name), to name the other version when both ZIPs share a profile code.
+        [hashtable]$ClaimedBy = $null
     )
     $refuse = { param([string]$Why) [pscustomobject]@{ Path = $null; Reason = $Why } }
     if (-not (Test-TpmAutoSyncNewFolderName -Name $FolderName)) {
@@ -45094,8 +45173,14 @@ function Resolve-TpmAutoSyncNewGameFolder {
     if (-not $FolderMap) { $FolderMap = Get-StagingFolderMap $installFull }
     $candidateKeys = @(Get-TpmExtractedGameFolderCandidateKeys -RawZipName $RawZipName -DatIndex $DatIndex)
     if ($ClaimedKeys) {
+        $ownProfileCode = [string](Get-DatEntryForZipName -RawZipName $RawZipName -DatIndex $DatIndex).ProfileCode
         foreach ($key in @(Get-TpmAutoSyncClaimKeys -RawZipName $RawZipName -DatIndex $DatIndex)) {
             if ($ClaimedKeys.Contains([string]$key)) {
+                if ($ClaimedBy -and $ownProfileCode -and $key -ieq $ownProfileCode -and $ClaimedBy.ContainsKey([string]$key)) {
+                    # Same TeknoParrot profile, other version: one profile can point at one folder, so this ZIP is left alone.
+                    $firstZip = $ClaimedBy[[string]$key]
+                    return [pscustomobject]@{ Path = $null; Reason = 'another version of this game was already set up in this run'; OtherZip = [string]$firstZip.BaseName; OtherZipPath = [string]$firstZip.FullName }
+                }
                 return (& $refuse 'another ZIP in this run already created a new folder for the same game')
             }
         }
@@ -58127,7 +58212,7 @@ function Get-OrCreateLaunchBoxEmulator {
     }
     $id = [guid]::NewGuid().ToString()
     $node = $emulatorsDoc.CreateElement('Emulator')
-    foreach ($field in ([ordered]@{ ID=$id; Title='TeknoParrot'; ApplicationPath=(Get-RelativePath $lbRoot (Join-Path $tpRoot 'TeknoParrotUi.exe')); CommandLine='--profile=%romfile%.xml'; NoQuotes='true'; NoSpace='true'; FileNameWithoutExtensionAndPath='true' }).GetEnumerator()) { Set-XmlChildText $node $field.Key $field.Value }
+    foreach ($field in ([ordered]@{ ID=$id; Title='TeknoParrot'; ApplicationPath=(Get-RelativePath $lbRoot (Join-Path $tpRoot 'TeknoParrotUi.exe')); CommandLine='--profile=%romfile%.xml --startMinimized'; NoQuotes='true'; NoSpace='true'; FileNameWithoutExtensionAndPath='true' }).GetEnumerator()) { Set-XmlChildText $node $field.Key $field.Value }
     [void]$emulatorsDoc.DocumentElement.AppendChild($node)
     return $id
 }
@@ -59218,11 +59303,13 @@ function Invoke-TpmLaunchBoxPlayerFields {
 function Restore-TpmLaunchBoxPlayerFields {
     param([Parameter(Mandatory)]$Written, [Parameter(Mandatory)][string]$LbRoot, [string]$BackupRoot)
     try {
-        if ([string]$Written.Outcome -ne 'SAVED' -or -not $Written.BackupPath -or -not $Written.PSObject.Properties['PlayerPlan']) { throw 'There is nothing to undo.' }
+        # The changed file plans: a players-and-controllers write keeps them in its plan, any other one-step write on the result itself (FilePlans).
+        $filePlans = if ($Written.PSObject.Properties['PlayerPlan']) { @($Written.PlayerPlan.Plans) } elseif ($Written.PSObject.Properties['FilePlans']) { @($Written.FilePlans) } else { $null }
+        if ([string]$Written.Outcome -ne 'SAVED' -or -not $Written.BackupPath -or $null -eq $filePlans) { throw 'There is nothing to undo.' }
         $root = Resolve-TpmLaunchBoxRoot $LbRoot
         $snapshot = Get-TpmLaunchBoxSnapshot $Written.BackupPath
         $plans = New-Object System.Collections.Generic.List[object]
-        foreach ($filePlan in @($Written.PlayerPlan.Plans | Where-Object { $_.Changed })) {
+        foreach ($filePlan in @($filePlans | Where-Object { $_.Changed })) {
             $record = @($snapshot.Items | Where-Object { $_.RelativePath -eq $filePlan.RelativePath })[0]
             if ($null -eq $record -or -not $record.Exists) { throw 'The saved copy does not hold this file, so nothing was put back.' }
             $before = Get-TpmLaunchBoxFileState (Get-TpmLaunchBoxPath $root $filePlan.RelativePath)
@@ -59750,6 +59837,79 @@ function Invoke-TpmLaunchBoxPlayerStep {
     }
 }
 
+# One-time question before TPM changes an existing LaunchBox TeknoParrot entry: the new bytes of Data\Emulators.xml, with " --startMinimized" added inside the
+# CommandLine of the one entry Get-OrCreateLaunchBoxEmulator accepts and nothing else changed (BOM, line breaks, spacing stay as LaunchBox wrote them).
+# $null (read only) when there is nothing to ask: no entry, several, one TPM refuses, the switch is already there, or the entry is not in the plain form this edit expects.
+function Get-TpmLaunchBoxStartMinimizedEdit {
+    param([Parameter(Mandatory)][string]$Root, [string]$TpRoot = '')
+    $path = Get-TpmLaunchBoxPath $Root 'Data\Emulators.xml'
+    $state = Get-TpmLaunchBoxFileState $path
+    if (-not $state.Exists) { return $null }
+    $doc = Read-TpmLaunchBoxXml $path
+    $bytes = [System.IO.File]::ReadAllBytes($path)
+    Assert-TpmLaunchBoxState $path $state
+    $entries = @($doc.SelectNodes('/LaunchBox/Emulator') | Where-Object { (Get-XmlChildText $_ 'Title') -eq 'TeknoParrot' })
+    if ($entries.Count -ne 1) { return $null }
+    try { [void](Get-OrCreateLaunchBoxEmulator $doc $TpRoot $Root) } catch { return $null }
+    if ((Get-XmlChildText $entries[0] 'CommandLine') -like '*--startMinimized*') { return $null }
+    $bom = if ($bytes.Length -ge 3 -and $bytes[0] -eq 239 -and $bytes[1] -eq 187 -and $bytes[2] -eq 191) { 3 } else { 0 }
+    $text = (New-Object System.Text.UTF8Encoding -ArgumentList @($false, $true)).GetString($bytes, $bom, $bytes.Length - $bom)
+    $entry = @([regex]::Matches($text, '(?s)<Emulator>.*?</Emulator>') | Where-Object { $_.Value.Contains('<ID>' + (Get-XmlChildText $entries[0] 'ID') + '</ID>') })
+    if ($entry.Count -ne 1) { return $null }
+    $command = @([regex]::Matches($entry[0].Value, '<CommandLine>[^<]*</CommandLine>'))
+    if ($command.Count -ne 1) { return $null }
+    $at = $entry[0].Index + $command[0].Index + $command[0].Length - '</CommandLine>'.Length
+    $prefix = if ($bom) { [byte[]](239, 187, 191) } else { [byte[]]@() }
+    return [pscustomobject]@{ Before = $state; Bytes = [byte[]]($prefix + [System.Text.Encoding]::UTF8.GetBytes($text.Insert($at, ' --startMinimized'))) }
+}
+
+# Asks once (never in unattended runs) before adding --startMinimized to an existing LaunchBox TeknoParrot entry, so TeknoParrot's own window stays behind the game.
+# Yes: one change through the LaunchBox file transaction (backup, read-back, rollback), then one question to undo it. No: nothing changes. Either answer is remembered;
+# a failed or canceled write remembers nothing, so the question comes back.
+function Invoke-TpmLaunchBoxStartMinimizedStep {
+    param([Parameter(Mandatory)][string]$LbRoot, [string]$TpRoot = '', [string]$BackupRoot, [switch]$Unattended)
+    if ($Unattended -or $script:launchBoxStartMinimizedAnswer) { return }
+    $remember = { param([string]$Answer) $script:launchBoxStartMinimizedAnswer = $Answer; if (-not (Save-Config)) { Write-TpmText -Text 'TeknoParrot Manager could not save your answer, so it may ask again.' -Color Yellow } }
+    try {
+        $root = Resolve-TpmLaunchBoxRoot $LbRoot
+        if ($null -eq (Get-TpmLaunchBoxStartMinimizedEdit -Root $root -TpRoot $TpRoot)) { return }
+        Write-TpmText -Text 'TeknoParrot Manager can add --startMinimized to TeknoParrot''s command line in LaunchBox, after a backup.' -Color DarkCyan -BlankBefore
+        if ((Read-TpmYesNo -Prompt 'Keep TeknoParrot''s window behind the game when you start it from LaunchBox? (Y/N, Enter = Y)' -Default 'Y') -eq 'N') { & $remember 'No'; return }
+        if (-not (Wait-TpmForProcessClose -ProcessNames @('LaunchBox','BigBox') -FriendlyName 'LaunchBox or BigBox')) {
+            Write-TpmText -Text 'LaunchBox is still open, so nothing was changed. TeknoParrot Manager will ask again next time.' -Color Yellow
+            return
+        }
+        # Read again: LaunchBox may have saved the file while it was closing. The change goes through the LaunchBox file transaction from a copy of the edited bytes.
+        $edit = Get-TpmLaunchBoxStartMinimizedEdit -Root $root -TpRoot $TpRoot
+        if ($null -eq $edit) { return }
+        $source = Join-Path ([System.IO.Path]::GetTempPath()) ('tpm-emulators-' + [guid]::NewGuid().ToString('N') + '.xml')
+        try {
+            [System.IO.File]::WriteAllBytes($source, $edit.Bytes)
+            $plan = [pscustomobject]@{ RelativePath = 'Data\Emulators.xml'; Before = $edit.Before; Document = $null; Source = $source; SourceHash = (Get-TpmLaunchBoxFileState $source).Hash; Changed = $true; Delete = $false; AfterHash = $null; BaseChildCount = 0 }
+            $written = Invoke-TpmLaunchBoxFileTransaction -lbRoot $root -Plans @($plan) -BackupRoot $BackupRoot
+        } finally { Remove-Item -LiteralPath $source -Force -ErrorAction SilentlyContinue }
+        $written | Add-Member -NotePropertyName FilePlans -NotePropertyValue @($plan) -Force
+        $written | Add-Member -NotePropertyName PlainTitle -NotePropertyValue 'TeknoParrot''s window now stays behind the game when you start it from LaunchBox.' -Force
+        if ($written.Outcome -eq 'SAVED') { & $remember 'Yes' }
+        Write-TpmLaunchBoxResult -Result $written
+        if ($written.Outcome -ne 'SAVED') {
+            Write-TpmText -Text 'Nothing was saved, so TeknoParrot Manager will ask again next time.' -Color Yellow
+            return
+        }
+        Write-TpmText -Text ('TeknoParrot Manager changed one line, read the file back and checked it. Your old file is saved in: {0}' -f $written.BackupPath) -Color DarkCyan
+        if ((Read-TpmYesNo -Prompt 'Undo this now and put your old LaunchBox file back? (Y/N)' -Default 'N') -eq 'Y') {
+            $undone = Restore-TpmLaunchBoxPlayerFields -Written $written -LbRoot $root -BackupRoot $BackupRoot
+            Write-TpmLaunchBoxResult -Result $undone
+            if ($undone.Outcome -eq 'SAVED') { & $remember 'No' }
+        } else {
+            Write-TpmText -Text 'To undo later, open Restore in the main menu and choose the LaunchBox backup.' -Color DarkCyan
+        }
+    } catch {
+        Write-Log ('LaunchBox start-minimized step: {0}' -f $_.Exception.Message)
+        Write-TpmText -Text 'TeknoParrot Manager could not check TeknoParrot''s command line in LaunchBox, so it changed nothing there.' -Color Yellow
+    }
+}
+
 function Get-TpmLaunchBoxSnapshot {
     param([string]$SnapshotPath)
     if (-not (Test-Path -LiteralPath $SnapshotPath -PathType Container -ErrorAction Stop) -or -not (Test-TpmNoReparsePath $SnapshotPath)) { throw 'Unsafe or missing LaunchBox snapshot.' }
@@ -60158,6 +60318,7 @@ function Invoke-TpmLaunchBoxStep {
         if ($lbChoice -eq 'A') {
             $writeRoot = Read-TpmLaunchBoxFolder
             if (-not $writeRoot) { return }
+            Invoke-TpmLaunchBoxStartMinimizedStep -LbRoot $writeRoot -TpRoot $tpRoot -Unattended:$Unattended
             $platformDefault = if ($lbPreviewChoice -in @('1','2','3')) { [string]$lbPreviewChoice } else { '2' }
             $platformPrompt = if ($lbPreviewChoice -in @('1','2','3')) { "  Platform: 1 Arcade, 2 TeknoParrot, 3 Both, 4 Custom, B cancel (Enter = previewed choice $platformDefault)" } else { '  Platform: 1 Arcade, 2 TeknoParrot, 3 Both, 4 Custom, B cancel' }
             $platformChoice = Read-TpmChoice -Prompt $platformPrompt -Choices @('1','2','3','4','B') -Default $platformDefault
@@ -60244,7 +60405,8 @@ function Invoke-TpmLaunchBoxStep {
             Write-Host "    a. Go to  Tools -> Manage -> Emulators -> Add." -ForegroundColor DarkGray
             Write-Host "    b. Name: TeknoParrot" -ForegroundColor DarkGray
             Write-Host ("    c. Emulator path: {0}" -f (Join-Path $tpRoot "TeknoParrotUi.exe")) -ForegroundColor DarkGray
-            Write-Host "    d. Command-line parameters: --profile=%romfile%.xml" -ForegroundColor DarkGray
+            Write-Host "    d. Command-line parameters: --profile=%romfile%.xml --startMinimized" -ForegroundColor DarkGray
+            Write-Host "       (--startMinimized keeps TeknoParrot's window behind the game.)" -ForegroundColor DarkGray
             Write-Host "       Also turn on the three options that say no quotes, no space," -ForegroundColor DarkGray
             Write-Host "       and file name without its extension and path (the game name" -ForegroundColor DarkGray
             Write-Host "       is passed on its own, as the TeknoParrot Manager export does)." -ForegroundColor DarkGray
@@ -66327,6 +66489,7 @@ $postgresSuperPasswordEncrypted = $null   # DPAPI-encrypted (ConvertFrom-SecureS
 $checkForUpdatesOnStartup = $true   # default true; independent of $configAccepted below -- read even if the
                                      # rest of a saved config is otherwise treated as corrupt/incomplete
 $gameRulesUpdate = $true            # default true: the update only changes what TPM knows about games; false turns it off
+$launchBoxStartMinimizedAnswer = ''   # '', Yes or No: the answer to the one question about --startMinimized in an existing LaunchBox entry
 $configAccepted       = $false  # true when the user accepted a saved config this run
 $unattendedModeSaved = $null         # UnattendedMode selector from the saved config (only HealthCheck is acted on); Save-Config preserves it
 
@@ -66374,6 +66537,8 @@ if (Test-Path -LiteralPath $configPath) {
         if ($null -ne $earlyCfg -and $null -ne $earlyCfg.CheckForUpdatesOnStartup) { $checkForUpdatesOnStartup = [bool]$earlyCfg.CheckForUpdatesOnStartup }
         $earlyGameRulesProp = if ($null -ne $earlyCfg) { $earlyCfg.PSObject.Properties['GameRulesUpdate'] } else { $null }
         if ($earlyGameRulesProp -and $null -ne $earlyGameRulesProp.Value) { $gameRulesUpdate = -not ([string]$earlyGameRulesProp.Value -match '^(false|0|no|off)$') }
+        $earlyStartMinimizedProp = if ($null -ne $earlyCfg) { $earlyCfg.PSObject.Properties['LaunchBoxStartMinimizedAnswer'] } else { $null }
+        if ($earlyStartMinimizedProp -and [string]$earlyStartMinimizedProp.Value -in @('Yes','No')) { $launchBoxStartMinimizedAnswer = [string]$earlyStartMinimizedProp.Value }
     } catch { Write-Log "Config: could not read the update-check preference -- $_" }
 }
 
