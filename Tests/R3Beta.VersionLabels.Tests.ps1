@@ -59,7 +59,7 @@ Describe 'Beta labels in the release package (R3-BETA)' {
     It 'builds and accepts a stable package (v1.0, empty label) that carries no Tester Guide' {
         # Reuse the synthetic package source builder of the package tests (flat black screenshots, copies of the real files).
         $helperAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'TPMReleasePackage.Tests.ps1'), [ref]$null, [ref]$null)
-        $helpers = @($helperAst.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and @('New-PackageSourceFixture', 'New-SyntheticTestOnlyPackageScreenshot') -contains $args[0].Name }, $true) | ForEach-Object { $_.Extent.Text }) -join "`r`n`r`n"
+        $helpers = @($helperAst.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and @('New-PackageSourceFixture', 'New-SyntheticTestOnlyPackageScreenshot', 'Invoke-FixtureGit', 'Save-PackageFixtureCommit', 'Invoke-PackageBuilder') -contains $args[0].Name }, $true) | ForEach-Object { $_.Extent.Text }) -join "`r`n`r`n"
         $helperFile = Join-Path $TestDrive 'tpm-r3beta-package-helpers.ps1'
         [System.IO.File]::WriteAllText($helperFile, $helpers, (New-Object System.Text.UTF8Encoding $false))
         . $helperFile
@@ -74,7 +74,7 @@ Describe 'Beta labels in the release package (R3-BETA)' {
         $text = [regex]::Replace($text, '(?m)^# TeknoParrot Manager  \|  v1\.0 \S+', '# TeknoParrot Manager  |  v1.0')
         [IO.File]::WriteAllText($mainScript, $text, (New-Object System.Text.UTF8Encoding $false))
         $zip = Join-Path $TestDrive 'stable package.zip'
-        & (Join-Path $script:repoRoot 'scripts/New-TPMReleasePackage.ps1') -OutputPath $zip -SourceRoot $stableSource -SourceCommit '0123456789abcdef0123456789abcdef01234567' -ExpectedDisplayVersion 'v1.0' | Out-Null
+        Invoke-PackageBuilder -OutputPath $zip -SourceRoot $stableSource -ExpectedDisplayVersion 'v1.0' | Out-Null
         (Test-TPMReleasePackageArchiveV1 -ZipPath $zip -SourceRoot $stableSource -ExpectedDisplayVersion 'v1.0').Valid | Should -BeTrue
         $archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
         try { @($archive.Entries | Where-Object FullName -ceq 'TeknoParrot-Manager-Tester-Guide.pdf').Count | Should -Be 0 } finally { $archive.Dispose() }

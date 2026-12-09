@@ -7,7 +7,6 @@ $script:requiredScreenshotRelativePath = 'docs/images/14-tpm-help.png'
 BeforeAll {
     $script:repoRoot = Split-Path -Parent $PSScriptRoot
     $script:requiredScreenshotRelativePath = 'docs/images/14-tpm-help.png'
-    $script:packageTestCommit = '0123456789abcdef0123456789abcdef01234567'
     $script:packageTestDriveRoot = [IO.Path]::GetFullPath($TestDrive)
     $script:expectedGuidePaths = @('TeknoParrot-Manager-README.txt','TeknoParrot-Manager-QuickStart.txt','docs/START-HERE.md','docs/TROUBLESHOOTING.md','TeknoParrot-Manager-User-Guide.pdf')
     $script:expectedScreenshotPaths = @(
@@ -232,6 +231,39 @@ function Expand-PackageArchiveFixture {
     return $Destination
 }
 
+function Invoke-FixtureGit {
+    # Git can warn on stderr and still succeed, notably when staging LF files with autocrlf enabled; only the exit code counts. The folder is the first argument.
+    param([string]$Folder)
+    $ErrorActionPreference = 'Continue'
+    $PSNativeCommandUseErrorActionPreference = $false
+    $output = & git -C $Folder @args 2>$null
+    if ($LASTEXITCODE -ne 0) { throw ("Fixture git {0} failed with exit code {1}" -f ($args -join ' '), $LASTEXITCODE) }
+    return $output
+}
+
+function Save-PackageFixtureCommit {
+    # Makes a fixture folder a git checkout (once) and commits what is in it now, when anything changed. Returns the commit it is on.
+    param([Parameter(Mandatory = $true)][string]$Root)
+    if (-not (Test-Path -LiteralPath (Join-Path $Root '.git'))) { [void](Invoke-FixtureGit $Root init -q) }
+    $changes = @(Invoke-FixtureGit $Root status --porcelain --untracked-files=all | Where-Object { $_ })
+    if ($changes.Count -gt 0) {
+        [void](Invoke-FixtureGit $Root add -A)
+        [void](Invoke-FixtureGit $Root -c user.name=Tester -c user.email=tester@example.invalid commit -q -m fixture)
+        # Git writes its object files read-only; Pester cannot remove the test folder until that is cleared.
+        Get-ChildItem -LiteralPath (Join-Path $Root '.git') -Recurse -Force -File -ErrorAction SilentlyContinue | ForEach-Object { $_.IsReadOnly = $false }
+    }
+    return [string]@(Invoke-FixtureGit $Root rev-parse HEAD)[0]
+}
+
+function Invoke-PackageBuilder {
+    # The builder refuses a -SourceCommit that is not the commit of its source folder. The fixture folders are made git checkouts first
+    # (Save-PackageFixtureCommit), so this builds with the commit the folder is really on.
+    param([Parameter(Mandatory = $true)][string]$OutputPath, [Parameter(Mandatory = $true)][string]$SourceRoot, [string]$ExpectedDisplayVersion = '')
+    $arguments = @{ OutputPath = $OutputPath; SourceRoot = $SourceRoot; SourceCommit = (Save-PackageFixtureCommit -Root $SourceRoot) }
+    if ($ExpectedDisplayVersion) { $arguments['ExpectedDisplayVersion'] = $ExpectedDisplayVersion }
+    & (Join-Path $script:repoRoot 'scripts/New-TPMReleasePackage.ps1') @arguments
+}
+
     $script:repoRoot = Split-Path -Parent $PSScriptRoot
     $script:packageInitialModules = @(Get-Module -All)
     $script:packageOwnedModulePaths = @(
@@ -246,6 +278,7 @@ function Expand-PackageArchiveFixture {
     $script:fixtureSource = Join-Path $TestDrive 'source fixture [package]'
     New-Item -ItemType Directory -Path $script:fixtureSource -Force | Out-Null
     New-PackageSourceFixture -Destination $script:fixtureSource -RepositoryRoot $script:repoRoot
+    $script:packageTestCommit = Save-PackageFixtureCommit -Root $script:fixtureSource
     $script:validZip = Join-Path $TestDrive 'valid package [fixture].zip'
     & (Join-Path $script:repoRoot 'scripts/New-TPMReleasePackage.ps1') -OutputPath $script:validZip -SourceRoot $script:fixtureSource -SourceCommit $script:packageTestCommit | Out-Null
 }
@@ -303,7 +336,7 @@ Describe 'Strict user release package contents' {
         New-PackageSourceFixture -Destination $badRoot -RepositoryRoot $script:repoRoot
         Remove-Item -LiteralPath (Join-Path $badRoot 'contracts/pcsx2x6/evidence.md') -Force
         $failedOutput = Join-Path $TestDrive 'failed candidate.zip'
-        { & (Join-Path $script:repoRoot 'scripts/New-TPMReleasePackage.ps1') -OutputPath $failedOutput -SourceRoot $badRoot -SourceCommit $script:packageTestCommit } | Should -Throw '*SOURCE_EVIDENCE_MISSING*'
+        { Invoke-PackageBuilder -OutputPath $failedOutput -SourceRoot $badRoot } | Should -Throw '*SOURCE_EVIDENCE_MISSING*'
         Test-Path -LiteralPath $failedOutput | Should -BeFalse
         @(Get-ChildItem -LiteralPath $TestDrive -Filter '.tpm-package-*.tmp' -File -Recurse -ErrorAction SilentlyContinue).Count | Should -Be 0
     }
@@ -373,7 +406,7 @@ Describe 'Strict user release package contents' {
             $readme = Join-Path $leakRoot 'TeknoParrot-Manager-README.txt'
             [IO.File]::AppendAllText($readme, "`r`n$leak`r`n", (New-Object System.Text.UTF8Encoding($false)))
             $leakZip = Join-Path $TestDrive (([guid]::NewGuid().ToString('N')) + '.zip')
-            { & (Join-Path $script:repoRoot 'scripts/New-TPMReleasePackage.ps1') -OutputPath $leakZip -SourceRoot $leakRoot -SourceCommit $script:packageTestCommit } | Should -Throw '*PACKAGE_PATH_LEAK*'
+            { Invoke-PackageBuilder -OutputPath $leakZip -SourceRoot $leakRoot } | Should -Throw '*PACKAGE_PATH_LEAK*'
             Test-Path -LiteralPath $leakZip | Should -BeFalse
         }
     }
@@ -389,7 +422,7 @@ Describe 'Strict user release package contents' {
         [IO.File]::WriteAllText($svg, $leaked, (New-Object System.Text.UTF8Encoding($false)))
         $leakZip = Join-Path $TestDrive (([guid]::NewGuid().ToString('N')) + '.zip')
         $failure = $null
-        try { & (Join-Path $script:repoRoot 'scripts/New-TPMReleasePackage.ps1') -OutputPath $leakZip -SourceRoot $leakRoot -SourceCommit $script:packageTestCommit } catch { $failure = $_ }
+        try { Invoke-PackageBuilder -OutputPath $leakZip -SourceRoot $leakRoot } catch { $failure = $_ }
         $failure | Should -Not -BeNullOrEmpty
         $failure.Exception.Message | Should -Match 'PACKAGE_PATH_LEAK:.*TPM-preview-clean\.svg \[user-profile-path\]'
         $failure.Exception.Message | Should -Not -Match 'Zorblax'
@@ -403,7 +436,7 @@ Describe 'Strict user release package contents' {
         $path = Join-Path $root 'docs/TROUBLESHOOTING.md'
         [IO.File]::AppendAllText($path, "`r`n\\fixture-host\private\file`r`n", (New-Object System.Text.UTF8Encoding($false)))
         $zip = Join-Path $TestDrive 'Markdown path leak package.zip'
-        { & (Join-Path $script:repoRoot 'scripts/New-TPMReleasePackage.ps1') -OutputPath $zip -SourceRoot $root -SourceCommit $script:packageTestCommit } |
+        { Invoke-PackageBuilder -OutputPath $zip -SourceRoot $root } |
             Should -Throw '*PACKAGE_PATH_LEAK*'
         Test-Path -LiteralPath $zip | Should -BeFalse
 
@@ -424,7 +457,7 @@ Describe 'Strict user release package contents' {
             [IO.File]::AppendAllText($path, "`r`nfixture-pc-91`r`n", (New-Object System.Text.UTF8Encoding($false)))
             $zip = Join-Path $TestDrive 'private-name.zip'
             $failure = $null
-            try { & (Join-Path $script:repoRoot 'scripts/New-TPMReleasePackage.ps1') -OutputPath $zip -SourceRoot $root -SourceCommit $script:packageTestCommit } catch { $failure = $_ }
+            try { Invoke-PackageBuilder -OutputPath $zip -SourceRoot $root } catch { $failure = $_ }
             $failure | Should -Not -BeNullOrEmpty
             $failure.Exception.Message | Should -Match 'PACKAGE_PATH_LEAK:.*private-token'
             $failure.Exception.Message | Should -Not -Match 'FIXTURE-PC-91|Other-Fixture-92'
@@ -445,7 +478,7 @@ Describe 'Strict user release package contents' {
             $examples = 'C:\Users\Example\Games \\server\share 172.15.1.2 172.32.1.2 192.169.1.2 10.0.26100.9711 FIXTURE-PC-910'
             [IO.File]::AppendAllText($path, "`r`n$examples`r`n", (New-Object System.Text.UTF8Encoding($false)))
             $zip = Join-Path $TestDrive 'neutral-examples.zip'
-            $result = & (Join-Path $script:repoRoot 'scripts/New-TPMReleasePackage.ps1') -OutputPath $zip -SourceRoot $root -SourceCommit $script:packageTestCommit
+            $result = Invoke-PackageBuilder -OutputPath $zip -SourceRoot $root
             $result.Valid | Should -BeTrue
             $result.PathLeakCount | Should -Be 0
         } finally {
@@ -487,7 +520,7 @@ Describe 'Strict user release package contents' {
             try { $identity = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
         } finally { $archive.Dispose() }
         $identity.SourceCommit | Should -BeExactly $script:packageTestCommit
-        $identity.PackageId | Should -BeExactly 'tpm-v1.0-RC9.6-0123456789ab'
+        $identity.PackageId | Should -BeExactly ('tpm-v1.0-RC9.6-' + $script:packageTestCommit.Substring(0, 12))
         $identity.ScriptSha256 | Should -BeExactly (Get-FileHash -LiteralPath (Join-Path $script:fixtureSource 'TeknoParrot-Manager.ps1') -Algorithm SHA256).Hash
     }
 
@@ -665,7 +698,7 @@ Describe 'RC9 documentation and screenshot package contract' {
             $source = Join-Path $root ($path.Replace('/', [IO.Path]::DirectorySeparatorChar))
             [IO.File]::AppendAllText($source, "`r`n[SCREENSHOT: synthetic unresolved capture]`r`n", (New-Object System.Text.UTF8Encoding($false)))
             $output = Join-Path $TestDrive (([guid]::NewGuid().ToString('N')) + '.zip')
-            { & (Join-Path $script:repoRoot 'scripts/New-TPMReleasePackage.ps1') -OutputPath $output -SourceRoot $root -SourceCommit $script:packageTestCommit } |
+            { Invoke-PackageBuilder -OutputPath $output -SourceRoot $root } |
                 Should -Throw '*PACKAGE_DOCUMENTATION_PLACEHOLDER*'
             Test-Path -LiteralPath $output | Should -BeFalse
             @(Get-ChildItem -LiteralPath $TestDrive -Filter '.tpm-package-*.tmp' -File -Recurse -ErrorAction SilentlyContinue).Count | Should -Be 0
@@ -690,7 +723,7 @@ Describe 'RC9 documentation and screenshot package contract' {
             [IO.File]::AppendAllText($source, "`r`n![Synthetic test-only capture](images/01-installer-window.png)`r`n[screenshot: case-distinct text] [SCREENSHOT without colon]`r`n", (New-Object System.Text.UTF8Encoding($false)))
         }
         $zip = Join-Path $TestDrive 'resolved Markdown accepted.zip'
-        $result = & (Join-Path $script:repoRoot 'scripts/New-TPMReleasePackage.ps1') -OutputPath $zip -SourceRoot $root -SourceCommit $script:packageTestCommit
+        $result = Invoke-PackageBuilder -OutputPath $zip -SourceRoot $root
         $result.Valid | Should -BeTrue
         (Test-TPMReleasePackageArchiveV1 -ZipPath $zip -SourceRoot $root).Valid | Should -BeTrue
     }
@@ -898,6 +931,45 @@ Describe 'Packaged PCSx2x6 runtime projection' {
             $expectedError = if ($case -eq 'stale-contract-hash') { '*RUNTIME_EVIDENCE_CONTRACT_HASH_MISMATCH*' } else { '*RUNTIME_EVIDENCE_INDEX_INVALID*' }
             { Get-TPMEmulatorContractV1 -ContractId 'pcsx2x6' -ValidationMode Runtime -ContractsRoot (Join-Path $stage 'scripts/resources/contracts') } | Should -Throw $expectedError
         }
+    }
+}
+
+Describe 'Release package source commit' {
+    It 'refuses a -SourceCommit that is not the commit the source folder is on, and still accepts the right one' -Skip:(-not [bool](Get-Command git -ErrorAction SilentlyContinue)) {
+        $root = Join-Path $TestDrive 'older commit source'
+        New-Item -ItemType Directory -Path $root -Force | Out-Null
+        New-PackageSourceFixture -Destination $root -RepositoryRoot $script:repoRoot
+        $older = Save-PackageFixtureCommit -Root $root
+        [IO.File]::AppendAllText((Join-Path $root 'docs/START-HERE.md'), "`r`nA later change.`r`n", (New-Object System.Text.UTF8Encoding($false)))
+        $head = Save-PackageFixtureCommit -Root $root
+        $head | Should -Not -BeExactly $older
+        $builder = Join-Path $script:repoRoot 'scripts/New-TPMReleasePackage.ps1'
+        $zip = Join-Path $TestDrive 'older commit package.zip'
+        { & $builder -OutputPath $zip -SourceRoot $root -SourceCommit $older } | Should -Throw '*PACKAGE_SOURCE_COMMIT_MISMATCH*'
+        { & $builder -OutputPath $zip -SourceRoot $root -SourceCommit '0123456789abcdef0123456789abcdef01234567' } | Should -Throw '*PACKAGE_SOURCE_COMMIT_MISMATCH*'
+        Test-Path -LiteralPath $zip | Should -BeFalse
+        { & $builder -OutputPath $zip -SourceRoot $root -SourceCommit $head } | Should -Not -Throw
+        Test-Path -LiteralPath $zip | Should -BeTrue
+    }
+
+    It 'refuses a source folder with a change that is not committed, even when the right -SourceCommit is given' -Skip:(-not [bool](Get-Command git -ErrorAction SilentlyContinue)) {
+        $root = Join-Path $TestDrive 'uncommitted change source'
+        New-Item -ItemType Directory -Path $root -Force | Out-Null
+        New-PackageSourceFixture -Destination $root -RepositoryRoot $script:repoRoot
+        $head = Save-PackageFixtureCommit -Root $root
+        [IO.File]::AppendAllText((Join-Path $root 'docs/START-HERE.md'), "`r`nNot committed.`r`n", (New-Object System.Text.UTF8Encoding($false)))
+        $zip = Join-Path $TestDrive 'uncommitted change package.zip'
+        { & (Join-Path $script:repoRoot 'scripts/New-TPMReleasePackage.ps1') -OutputPath $zip -SourceRoot $root -SourceCommit $head } | Should -Throw '*PACKAGE_SOURCE_TREE_DIRTY*'
+        Test-Path -LiteralPath $zip | Should -BeFalse
+    }
+
+    It 'refuses a source folder that is not a git checkout, even when -SourceCommit is given' {
+        $root = Join-Path $TestDrive 'not a checkout source'
+        New-Item -ItemType Directory -Path $root -Force | Out-Null
+        New-PackageSourceFixture -Destination $root -RepositoryRoot $script:repoRoot
+        $zip = Join-Path $TestDrive 'not a checkout package.zip'
+        { & (Join-Path $script:repoRoot 'scripts/New-TPMReleasePackage.ps1') -OutputPath $zip -SourceRoot $root -SourceCommit '0123456789abcdef0123456789abcdef01234567' } | Should -Throw '*PACKAGE_SOURCE_COMMIT_UNKNOWN*'
+        Test-Path -LiteralPath $zip | Should -BeFalse
     }
 }
 AfterAll {
