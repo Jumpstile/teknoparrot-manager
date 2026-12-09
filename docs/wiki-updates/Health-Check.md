@@ -39,6 +39,7 @@ One line per area. Each line starts with `OK`, `Needs attention`, `Not checked` 
 | Game startup files | Games whose emulator is missing files it needs to start. See below. |
 | Game types | Whether each game's type is one TeknoParrot Manager knows, whether TeknoParrot has released the game yet (a game still in development shows as `not available yet`), and whether the emulator for that type is in your TeknoParrot folder. Press `D` for the list. |
 | Game files | Games that need you to pick the game file by hand, because their profile names no game file and TeknoParrot has no setup file for them. Press `D` for the list, then set the game file in TeknoParrotUI. |
+| Second game file | Games that need a second game file (for example a disc image) that is not set or not found. Press `D` for the list, then set the second game file in TeknoParrotUI. |
 | Saved files | A note (not a problem) when some arcade games that use the TeknoS11 loader (System 10, System 11, System 12, Sony ZN, Konami 573, Taito G-NET and similar boards) have no saved setup files yet. If you have the saved-files set for these games, the main run can copy it. See [[Game Startup Files]]. |
 | Game support | Whether games need you: a game file is missing, a second game file (for example a CHD, a disk-image file) is not chosen, or PostgreSQL settings are missing. Press `D` for counts per emulator. The setup steps come from the saved copy of the Game Notes page; this check never goes online. |
 
