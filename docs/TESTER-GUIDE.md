@@ -100,7 +100,7 @@ Tests 9 to 28 try the rest of the program. Do the ones that fit your games and y
 ### Test 9: Add games you already unpacked
 
 1. At the main menu, type 2 and press Enter (Register only).
-2. Pick games that are already in their own folders (not zip files).
+2. Make sure those games are each in their own folder inside your games folder (not zip files). Register only checks the whole games folder. It does not ask you to pick games, so it may also add other games that are already there.
 3. You passed if those games show up in TeknoParrot, each one once. Skip this test if all your games are zip files.
 
 ### Test 10: Set up games with your controller layout
@@ -328,7 +328,7 @@ These tests try the fixes in RC8.3. Do them first if you are short on time.
 ### Test 39: Games that share one zip file
 
 1. Use this only if you have game folders that each hold a zip file with the same name (for example, several folders that each have naomigd.zip). Skip this test if you do not have these.
-2. At the main menu, type 2 and press Enter (Register only). Pick those folders.
+2. At the main menu, type 2 and press Enter (Register only). Make sure those folders are inside your games folder first. Register only checks the whole games folder and cannot be limited to these folders, so it may also add other games that are already there.
 3. You passed if it does NOT ask a "keep or switch" question that offers only the wrong game. A folder it cannot tell is listed as not identified instead.
 4. Open TeknoParrot. You passed if no game shows up twice and each game has the right name.
 
@@ -440,7 +440,7 @@ These tests try the new parts of RC9. Do them first if you are short on time.
 ### Test 54: A game set with only its parent ZIP
 
 1. Use this only if you have a game that needs a parent ZIP (a game set). Skip this test if you do not, or if the game is one of the 17 that the Eggman list (a community-made list of TeknoParrot games) registers by its parent ZIP (for example Dance Dance Revolution 2nd Mix Link).
-2. Make a new folder that holds ONLY the parent ZIP, not the game's own ZIP. At the main menu, type 2 and press Enter (Register only). Pick that folder.
+2. Make a new folder inside your games folder that holds ONLY the parent ZIP, not the game's own ZIP. At the main menu, type 2 and press Enter (Register only). It checks the whole games folder, so it may also add other games that are already there.
 3. You passed if no game is registered from that folder. Open TeknoParrot. You passed that part if the game does not show up from that folder.
 
 ### Test 55: LaunchBox names, details and Needs setup
@@ -546,7 +546,7 @@ These tests try the new parts of RC9. Do them first if you are short on time.
 ### Test 68: The three ZR107 racing games (new Eggman list of Nov 28)
 
 1. Use this only if your Eggman collection list is dated Nov 28 2026 or newer and you have Jet Wave, Midnight Run Road Fighter 2 or Winding Heat. Skip this test if not.
-2. At the main menu, run AutoSync (or Register only) so it picks up those games. You can pick just these games with the only-these-games list.
+2. At the main menu, run AutoSync or Register only so it picks up those games. Register only checks the whole games folder and cannot be limited to these games, so it may also add other games that are already there.
 3. You passed if each game you have unpacked, was registered, and shows in the TeknoParrot game list as Jet Wave, Midnight Run: Road Fighter 2 or Winding Heat.
 4. If TeknoParrot Manager says your TeknoParrot is too old for these games (it has no ZR107 emulator), update TeknoParrot and run the step again. That message is a correct "no", not a failure. Write down the exact words.
 5. If you have the game files, start one game from TeknoParrot. Write down whether it started. A game that does not start is useful to report, but it is not a failure of the registration step.
