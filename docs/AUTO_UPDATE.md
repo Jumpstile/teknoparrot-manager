@@ -376,7 +376,7 @@ Before anything is replaced, or when a failed install was fully undone, you see 
 
 When TeknoParrot Manager starts, it quietly checks for updates once.
 
-You can switch this off with `CheckForUpdatesOnStartup` in `State\TeknoParrot-Manager.config.json` inside your TPM folder (default `true`).
+You can switch this off with `CheckForUpdatesOnStartup` in `TeknoParrot-Manager.config.json` (default `true`). That file is in `<your TeknoParrot folder>\TeknoParrotManager\State\`. An older install may still keep it next to `TeknoParrot-Manager.ps1`; TeknoParrot Manager reads that copy first when it is there.
 
 It never runs in `-Unattended` mode.
 
