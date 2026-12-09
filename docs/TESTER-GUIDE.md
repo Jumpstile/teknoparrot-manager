@@ -728,7 +728,7 @@ For newly added games in your library, do **Test 70**. For real RPCS3 firmware, 
 6. Press Enter (Yes). You passed if TPM says it made a backup, changed TeknoParrot's command line and read it back, and then asks if you want to undo it.
 7. Answer Y to undo. You passed if TPM says your old LaunchBox file is back, and LaunchBox's TeknoParrot command line reads `--profile=%romfile%.xml` again.
 8. Run LaunchBox (menu 3) again. You passed if TPM does not ask about TeknoParrot's window again.
-9. With a fresh test copy whose emulator has only `--profile=%romfile%.xml`, run LaunchBox (menu 3) and answer N. You passed if nothing in LaunchBox's TeknoParrot entry changed, and TPM does not ask again on the next run.
+9. TPM remembers your answer in its saved settings, and step 7 saved a No. So for this step use fresh TPM settings (a fresh TPM copy with no saved settings, or a copy of your saved settings from before step 5) and a fresh test copy of LaunchBox whose emulator has only `--profile=%romfile%.xml`. Run LaunchBox (menu 3) and answer N. You passed if nothing in LaunchBox's TeknoParrot entry changed, and TPM does not ask again on the next run.
 10. You failed if TPM changed anything before you answered, asked again after you answered, or changed any other LaunchBox setting. If anything failed, open **Create a support package** (menu 17). Send the package and say which step failed and what the screen said.
 
 ### Test 91: Switch Minecraft Dungeons Arcade between 3.07 and 5.00, and back
