@@ -331,7 +331,8 @@ Describe 'FIX52 ReShade chooser and main menu follow every size change' {
 
         # The FIX46 surface: "WindowsTerminal" has buffer height == window height, "Conhost" a tall buffer and a moving window.
         function New-Fix52Surface {
-            param([int]$Width = 110, [int]$Height = 30, [string]$Kind = 'WindowsTerminal')
+            # FIX347: tall enough for the whole list at every width used here; the short-window forms are in Fix347.ReShadeChooserPages.Tests.ps1.
+            param([int]$Width = 110, [int]$Height = 150, [string]$Kind = 'WindowsTerminal')
             $rowsInBuffer = if ($Kind -eq 'WindowsTerminal') { $Height } else { 400 }
             $rows = New-Object 'string[]' $rowsInBuffer
             for ($i = 0; $i -lt $rowsInBuffer; $i++) { $rows[$i] = '' }
@@ -524,13 +525,23 @@ Describe 'FIX52 ReShade chooser and main menu follow every size change' {
             { Set-Fix52SurfaceSize -Width 200 }, $null, { Save-Fix52Snapshot 'W200' },
             { Set-Fix52SurfaceSize -Width 79 }, $null, { Save-Fix52Snapshot 'W79' },
             { Set-Fix52SurfaceSize -Width 120 }, $null, { Save-Fix52Snapshot 'W120' },
+            { Set-Fix52SurfaceSize -Width 120 -Height 140 }, $null, { Save-Fix52Snapshot 'H140' },
             { Set-Fix52SurfaceSize -Width 120 -Height 20 }, $null, { Save-Fix52Snapshot 'H20' },
             'BS', 'B', 'ENTER')
         $result = Read-TpmReShadeTerminalProfile -Profiles @($script:session['Profiles']) -DefaultProfileId 'Original' -PreviewSession $script:session
-        foreach ($name in @('W40', 'W200', 'W79', 'W120', 'H20')) {
+        foreach ($name in @('W40', 'W200', 'W79', 'W120', 'H140')) {
             $script:snap.ContainsKey($name) | Should -BeTrue -Because "the script reached $name"
             Assert-Fix52ChooserScreen -Snapshot $script:snap[$name] -CurrentText $script:currentOriginal -PromptText '  Choice: 1' -LastNumber $script:lastNumber
         }
+        # FIX347: a height-only change down to 20 rows switches to the paged list: one page heading, one Current selection, the Choose
+        # rows with M, one marker and the typed text on the prompt, nothing wider than the window.
+        $short = $script:snap['H20']
+        @($short.Buffer | Where-Object { $_ -match '^  ReShade profiles \(page 1 of \d+\)$' }).Count | Should -Be 1
+        @($short.Buffer | Where-Object { $_ -match '^\s*Current selection:' }).Count | Should -Be 1
+        @($short.Buffer | Where-Object { $_ -match '\[M\] More profiles' }).Count | Should -Be 1
+        @($short.Buffer | Where-Object { $_ -match '^\s*\[\d+\] \*' }).Count | Should -Be 1
+        $short.Buffer[[int]$short.CursorRow] | Should -BeExactly '  Choice: 1'
+        foreach ($row in @($short.Buffer)) { $row.Length | Should -BeLessOrEqual 119 }
         $result.Cancelled | Should -BeTrue
     }
 

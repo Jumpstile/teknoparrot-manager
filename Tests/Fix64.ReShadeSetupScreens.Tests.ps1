@@ -349,7 +349,8 @@ Describe 'FIX64 chooser screen and Details through the real chooser' {
         $script:TpmReShadeInstallerEvidence = [pscustomobject]@{ Signer = 'CN=ReShade, E=info@reshade.me'; Thumbprint = ('D4' * 20) }
         Mock Write-Host { [void]$script:fix64Screen.Add([string]$Object) }
         Mock Write-TpmConsoleText { if ($Text -ne "`n") { [void]$script:fix64Screen.Add([string]$Text) } }
-        Mock Get-TpmConsoleMetrics { [pscustomobject]@{ Width = $script:fix64Width; Left = 0; Top = 0; Height = 40; BufferWidth = $script:fix64Width; BufferHeight = 300 } }
+        # FIX347: a window tall enough for the whole list at 40 columns; shorter windows get the compact or paged list (Fix347.ReShadeChooserPages.Tests.ps1).
+        Mock Get-TpmConsoleMetrics { [pscustomobject]@{ Width = $script:fix64Width; Left = 0; Top = 0; Height = 150; BufferWidth = $script:fix64Width; BufferHeight = 300 } }
         Mock Get-TpmConsoleCursorPosition { throw 'this fake console has no cursor' }
         Mock Test-TpmConsoleInputRedirected { $true }
         Mock Read-HostSafe { [void]$script:fix64Screen.Add('<<PROMPT>>'); $script:fix64Answers.Dequeue() }

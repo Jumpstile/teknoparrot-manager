@@ -262,3 +262,8 @@ Use a PC (or a new Windows user) that has never run TPM, with a fresh TeknoParro
 146. **[no hardware needed]** Choose AutoSync for the first time. Pass: the game ZIP folder question comes now, not at start-up. Leave the answer empty. Pass: it asks again. At the second ZIP folder question press Enter. Pass: it is skipped and no folder is saved for it.
 147. **[no hardware needed]** At the DAT question answer N (skip). Pass: no DAT is saved and no game changes. Start TPM again. Pass: the DAT question comes back.
 148. **[no hardware needed]** Choose any first-run question, then answer N at `Use these settings? (Y/N, D = show them)` on the next start. Pass: the first-time questions come back, and the folders you chose earlier are still on disk, untouched.
+
+# Part 6: small windows and the crosshair window
+
+149. **[no hardware needed]** Make the window small (about 25 rows high) and open ReShade setup. Pass: the list shows page 1 of N, M shows the next page (after the last page it goes back to page 1), and the prompt and Current selection stay on screen. Type the number of a profile that is on another page. Pass: that profile is chosen. (#347)
+150. **[no hardware needed]** Open Crosshair setup at 100, 125, 150 and 200 percent Windows text scaling. Pass: the whole window is on screen and no text is cut off. (#347)

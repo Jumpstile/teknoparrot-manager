@@ -24054,14 +24054,17 @@ Describe "TPM-RESHADE-TWENTY-EFFECTS-001 live selection display in the terminal 
         $script:snap.Announced2 | Should -Be 0
         $result.SelectedProfile.ProfileId | Should -Be 'Levels'
     }
-    It "updates only what is on screen when the menu is taller than the window, and never throws" {
+    It "draws one page that fits a 24-row window and shows a profile chosen in the preview on its own page, and never throws" {
+        # FIX347: a window shorter than the whole list gets the paged list, so the screen is never taller than the window (before, the
+        # whole menu was printed and only the rows still on screen were updated). Levels is on the last page; the selection change
+        # clears the window and draws that page.
         $script:vc = New-TpmVirtualConsole -Height 24
         Set-TpmVirtualConsoleScript -Steps @($null, { $script:session['SelectedProfileId'] = 'Levels' }, $null, { $c = $script:vc; $script:snap.Current = @(Find-TpmVirtualConsoleRow -Console $c -Pattern '^\s*Current selection:' | ForEach-Object { $c.Rows[$_].TrimEnd() }); $script:snap.Stars = @(Get-TpmStarRows -Console $c | ForEach-Object { $c.Rows[$_].TrimEnd() }); $script:snap.Rows = $c.Rows.Count }, 'U', 'ENTER')
         { $null = Read-TpmReShadeTerminalProfile -Profiles @($script:session['Profiles']) -DefaultProfileId 'Original' -PreviewSession $script:session } | Should -Not -Throw
-        $script:snap.Rows | Should -BeGreaterThan 24 -Because 'the menu must be taller than the 24-row window for this case'
+        $script:snap.Rows | Should -BeLessOrEqual 24 -Because 'the screen holds one page of the list, not the whole menu'
         $script:snap.Current[0] | Should -Be '  Current selection: Black/White Point Adjustment [Levels]'
-        # the Original marker is far above the window and was not touched; the on-screen markers are consistent with what was written
-        $script:snap.Stars.Count | Should -BeGreaterOrEqual 1
+        $script:snap.Stars.Count | Should -Be 1
+        $script:snap.Stars[0] | Should -Match '^\s*\[17\] \* Black/White Point Adjustment \[Levels\]$'
     }
     It "rebuilds the layout after a console resize (no permanent announcement fallback): the new choice shows in the rebuilt menu and Current selection, typed input survives, later changes update in place" {
         Set-TpmVirtualConsoleScript -Steps @($null, '1', { $script:vc.Width = 60; $script:vc.SimulatedWidth = 60; $script:session['SelectedProfileId'] = 'Levels' }, $null, {
