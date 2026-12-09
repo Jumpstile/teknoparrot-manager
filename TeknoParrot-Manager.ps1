@@ -71423,7 +71423,7 @@ function Read-MainMenuChoiceResponsive {
     if ([string]::IsNullOrWhiteSpace($readHostPrompt)) { $readHostPrompt = 'Enter choice' }
 
     try {
-        if ([Console]::IsInputRedirected) {
+        if (Test-TpmConsoleInputRedirected) {
             # Redirected/piped stdin: never enter the keyboard-polling loop
             # below -- [Console]::KeyAvailable cannot see piped input, and
             # polling it here is exactly the 40-second hang from issue #135.
@@ -71441,18 +71441,22 @@ function Read-MainMenuChoiceResponsive {
         Write-Log "Read-MainMenuChoiceResponsive: [Console]::IsInputRedirected threw -- $_"
     }
 
+    # The menu is drawn again after a size change and this same question is asked again: the digits already typed come back, so 1, a resize and 7 is still 17.
     $value = ''
+    $typedBefore = Get-Variable -Name MainMenuTypedBeforeResize -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+    if ($typedBefore -and $typedBefore.Prompt -ceq $Prompt) { $value = [string]$typedBefore.Text; $script:MainMenuTypedBeforeResize = $null }
 
-    Write-Host $Prompt -NoNewline
+    Write-Host ($Prompt + $value) -NoNewline
     while ($true) {
         $currentWidth = Get-ConsoleContentWidth
         $currentHeight = Get-ConsoleContentHeight
         if ($currentWidth -ne $InitialWidth -or $currentHeight -ne $InitialHeight) {
-            return [pscustomobject]@{ Redraw = $true; Value = '' }
+            if ($value.Length -gt 0) { $script:MainMenuTypedBeforeResize = [pscustomobject]@{ Prompt = $Prompt; Text = $value } }
+            return [pscustomobject]@{ Redraw = $true; Value = $value }
         }
         try {
-            if ([Console]::KeyAvailable) {
-                $key = [Console]::ReadKey($true)
+            if (Test-TpmConsoleKeyAvailable) {
+                $key = Read-TpmConsoleKey
                 if ($key.Key -eq 'Enter') {
                     Write-Host ''
                     return [pscustomobject]@{ Redraw = $false; Value = $value }
