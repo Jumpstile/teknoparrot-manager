@@ -134,7 +134,7 @@ Describe "Release Integrity source identity" -Tag 'ReleaseConsistency' {
         $checklist = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'RELEASE-SAFETY-CHECKLIST.md') -Raw
 
         $checklist | Should -Match '(?m)^# TPM Release Gate\r?$'
-        $checklist | Should -Match '(?m)^STATUS: v1\.0 RC9\.5 is the latest published release .*Every later release \(Version 1\.0\) must pass this gate first\.\r?$'
+        $checklist | Should -Match '(?m)^STATUS: v1\.0 RC9\.6 is the latest published release\. RC9\.7 is built but not published\. Every later release \(Version 1\.0\) must pass this gate first\.\r?$'
         $checklist | Should -Match 'OWNER explicitly authorizes testing after source engineering and screenshot approval'
     }
 }
