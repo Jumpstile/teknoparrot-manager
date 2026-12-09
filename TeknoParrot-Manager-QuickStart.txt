@@ -3554,7 +3554,9 @@
   and it starts from TeknoParrotUI.
 
   Only a mouse and keyboard for now? TeknoParrot Manager does not set up
-  mouse or keyboard input. Set one game's controls in TeknoParrotUI
+  a mouse and does not aim for you. After you teach it your buttons, it
+  can put your keyboard keys into a game, but only after you say yes and
+  with a backup first. Set one game's controls in TeknoParrotUI
   (RawInput is the mouse and keyboard type) and start it from TeknoParrot
   first. Test one game.
   Starting from TeknoParrot and from RetroBat are two different ways to

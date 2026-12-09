@@ -5322,7 +5322,9 @@
   TeknoParrotUI and it starts from TeknoParrotUI.
 
   Only a mouse and keyboard for now? TeknoParrot Manager does not set up
-  mouse or keyboard input and does not test your devices. Set the controls
+  a mouse and does not aim for you. After you teach it your buttons, it
+  can put your keyboard keys into a game, but only after you say yes and
+  with a backup first. It does not test your devices. Set the controls
   for one game in TeknoParrotUI and choose its input type there (RawInput
   is the mouse and keyboard type). Start that game from TeknoParrot first,
   and test one game before you trust the rest. Starting a game
