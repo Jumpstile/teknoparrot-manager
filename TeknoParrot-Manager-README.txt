@@ -2754,8 +2754,9 @@
     V   Groups the regions and versions of one game into one entry, after
         a backup. You pick the version. Only games that are certainly
         the same game are grouped. The default version follows the
-        region you chose in Region setup (menu 11). Restore puts them
-        back.
+        region you chose in Region setup (menu 11) when the game is
+        grouped. A game already grouped keeps its default; to change
+        it, use Restore, then group again. Restore puts them back.
 
     S   Keeps LaunchBox in step with TeknoParrot, after a preview and a
         backup. Moved profiles get the new location and old TeknoParrot

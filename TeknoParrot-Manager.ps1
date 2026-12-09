@@ -62673,7 +62673,7 @@ function Invoke-TpmLaunchBoxChangeStep {
     $platforms = @(Get-TpmLaunchBoxStepPlatforms -LbRoot $root -Ask:($Kind -eq 'Group'))
     if ($platforms.Count -eq 0) { return }
     Invoke-TpmLaunchBoxAdoptStep -LbRoot $root -PlatformNames $platforms
-    $intro = if ($Kind -eq 'Group') { 'Regions and versions of the same game become one game with a version picker. Only games it looks after are grouped. The default version follows the region you chose in Region setup.' } else { 'Moved profiles get their new location and old TeknoParrot Manager names are made clean, for the games it looks after. A game whose TeknoParrot profile is gone is only removed if you say yes.' }
+    $intro = if ($Kind -eq 'Group') { 'Regions and versions of the same game become one game with a version picker. Only games it looks after are grouped. The default version follows the region you chose in Region setup when the game is grouped. A game that is already grouped keeps its default; to change it, use Restore, then group again.' } else { 'Moved profiles get their new location and old TeknoParrot Manager names are made clean, for the games it looks after. A game whose TeknoParrot profile is gone is only removed if you say yes.' }
     Write-TpmText -Text ('First TeknoParrot Manager only reads your LaunchBox files. ' + $intro) -Color DarkCyan
     $withRemovals = ($Kind -eq 'Sync')
     $plan = Invoke-TpmLaunchBoxLibraryChange -Kind $Kind -UserProfilesDir $UserProfilesDir -LbRoot $root -PlatformNames $platforms -TpRoot $TpRoot -DatIndex $DatIndex -PlanOnly -WithRemovals:$withRemovals

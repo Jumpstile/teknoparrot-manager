@@ -48,7 +48,7 @@ A game that cannot start yet (its game file, firmware or BepInEx is missing) get
 
 ## Group regions and versions (V)
 
-V turns the regions and versions of one game into a single LaunchBox game with a version picker. Only games that are certainly the same game are grouped. The default version follows the country you chose in [[Region Setup]]. Restore puts everything back.
+V turns the regions and versions of one game into a single LaunchBox game with a version picker. Only games that are certainly the same game are grouped. The default version follows the country you chose in [[Region Setup]] when the game is grouped. A game that is already grouped keeps its default; to change it, use Restore, then group again. Restore puts everything back.
 
 ---
 
