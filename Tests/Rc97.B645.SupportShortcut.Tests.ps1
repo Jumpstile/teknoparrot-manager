@@ -13,6 +13,9 @@ BeforeAll {
         $script:TpmSupportHintRow = -1
         $script:TpmOwnedLayout = if ($HasLayout) { [pscustomobject]@{ Root = (Join-Path $TestDrive 'layout'); SupportPackages = (Join-Path $TestDrive 'layout\SupportPackages'); State = (Join-Path $TestDrive 'layout\State') } } else { $null }
         $script:ActiveTpmWorkflowStatus = $null
+        # The shortcut passes the main script's roots to the package step; they are plain values here so a strict-mode run does not stop on an unset variable.
+        $script:tpRoot = ''; $script:userProfilesDir = ''; $script:gamesInstallFolder = ''; $script:lbRoot = ''
+        $script:TpmProgressModuleLoadedPath = $null
         $script:screen = New-Object System.Collections.Generic.List[string]
         $script:events = New-Object System.Collections.Generic.List[string]
         $script:asked = New-Object System.Collections.Generic.List[string]
