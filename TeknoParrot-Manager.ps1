@@ -5194,8 +5194,9 @@ function Get-TpmSupportGuideNote {
     }
 }
 
-# The game's own folder (#639 part 4): a file list for every game, and copies of a few small settings files for games inside the Games folder.
-# Games outside the Games folder get the list only. Files over 64 KB, binary files, save files and plugin code are never copied.
+# The game's own folder (#639 part 4): a file list for every game, and copies of a few small settings files (.cfg, .rc and .ini) for games inside the Games folder.
+# Games outside the Games folder get the list only. Files over 64 KB, binary files, save files and plugin code are never copied. Neither are .txt, .json, .log or .bat files:
+# a text file beside a game can be the player's own notes, and the game logs TeknoParrot Manager knows by name are collected separately.
 function Write-TpmSupportGameFolderEvidence {
     param(
         [Parameter(Mandatory)]$Game, [string]$GameRoot = '', [string]$ApprovedGamesRoot = '', [Parameter(Mandatory)][string]$EvidenceFolder,
@@ -5218,7 +5219,7 @@ function Write-TpmSupportGameFolderEvidence {
     Add-TpmSupportRecord -Records $Records -Source ($Game.Source + ':game folder list') -Status Collected -Destination ($Relative + '\folder-list.txt') -Detail 'File names, sizes and dates only.'
     if (-not $inside) { return }
     $first = @('ID1\config.cfg', 'ID1\quake.rc')
-    $settingsFiles = @($files | Where-Object { [System.IO.Path]::GetExtension($_.Relative) -in @('.cfg', '.rc', '.ini', '.bat', '.txt', '.log', '.json') -and $_.Relative -notmatch '(?i)^BepInEx[\\/](?:core|plugins)[\\/]' })
+    $settingsFiles = @($files | Where-Object { [System.IO.Path]::GetExtension($_.Relative) -in @('.cfg', '.rc', '.ini') -and $_.Relative -notmatch '(?i)^BepInEx[\\/](?:core|plugins)[\\/]' })
     $tooBig = @($settingsFiles | Where-Object { $_.Size -gt 65536 })
     if ($tooBig.Count -gt 0) {
         Add-TpmSupportRecord -Records $Records -Source ($Game.Source + ':settings files over 64 KB') -Status IntentionallyExcluded -Detail ('{0} settings-type file(s) were not copied because they are over 64 KB; they are named in folder-list.txt.' -f $tooBig.Count)
