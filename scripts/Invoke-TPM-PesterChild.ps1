@@ -40,8 +40,15 @@ try{
     $configuration.TestResult.Enabled=$true
     $configuration.TestResult.OutputPath=$NUnitPath
     $configuration.TestResult.OutputFormat='NUnitXml'
+    # Tests only. Keeps a test run away from the real per-user settings locator: Get-TpmConfigLocatorPath in TeknoParrot-Manager.ps1 returns this path instead.
+    # TeknoParrot-Manager.Tests.ps1 sets its own path for its run and puts this one back afterwards.
+    [System.Environment]::SetEnvironmentVariable('TPM_TEST_CONFIG_LOCATOR_PATH',(Join-Path ([System.IO.Path]::GetTempPath()) ('tpm-pester-locator-'+[guid]::NewGuid().ToString('N')+'\ConfigLocator.json')),'Process')
     $started=[DateTime]::UtcNow
+    # The tests run in this scope, so strict mode here made them stricter than a plain Invoke-Pester (one file per process): a test that reads a variable or property it never set passes there and failed here.
+    # It is off only while the tests run; the result code below stays strict.
+    Set-StrictMode -Off
     $result=Invoke-Pester -Configuration $configuration
+    Set-StrictMode -Version Latest
     $ended=[DateTime]::UtcNow
     $tests=@($result.Tests)
     $vbt=@($tests|Where-Object{$_.ScriptBlock-and$_.ScriptBlock.File-and[IO.Path]::GetFileName($_.ScriptBlock.File)-like'VirtualBetaTester.*.Tests.ps1'})

@@ -28,6 +28,11 @@ BeforeAll {
             $env:LOCALAPPDATA = $Sandbox
             try { return (& $Start) } finally { $env:LOCALAPPDATA = $saved }
         }
+    # Tests only. The two child-process tests below start the whole product, which writes the per-user settings locator at startup.
+    # TPM_TEST_CONFIG_LOCATOR_PATH (read by Get-TpmConfigLocatorPath) sends that file to this run's TestDrive, so a test run never rewrites the real one.
+    $script:SavedTestLocatorPath = [System.Environment]::GetEnvironmentVariable('TPM_TEST_CONFIG_LOCATOR_PATH', 'Process')
+    $script:TestLocatorPath = Join-Path $TestDrive 'per-user\State\ConfigLocator.json'
+    [System.Environment]::SetEnvironmentVariable('TPM_TEST_CONFIG_LOCATOR_PATH', $script:TestLocatorPath, 'Process')
         function Get-F35FixtureHash {
             param([byte[]]$Bytes)
             $sha = [Security.Cryptography.SHA256]::Create()
@@ -343,6 +348,7 @@ public static class TpmFileIdentityInterop {
 }
 
 AfterAll {
+    [System.Environment]::SetEnvironmentVariable('TPM_TEST_CONFIG_LOCATOR_PATH', $script:SavedTestLocatorPath, 'Process')
     if ($script:TestLogRoot -and (Test-Path -LiteralPath $script:TestLogRoot)) {
         Remove-Item -LiteralPath $script:TestLogRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
@@ -13637,6 +13643,12 @@ Describe "TeknoParrot-Manager.ps1 -Unattended real child-process fixture (issue 
         # existence check passes -- remains exactly as created (empty),
         # proving HealthCheck's read-only scan never wrote to it.
         (Get-Item -LiteralPath (Join-Path $fakeTpRoot 'TeknoParrotUi.exe')).Length | Should -Be 0
+
+        # The child inherited TPM_TEST_CONFIG_LOCATOR_PATH from the file-level BeforeAll: its settings locator is under TestDrive, not in the real per-user folder.
+        Test-Path -LiteralPath $script:TestLocatorPath -PathType Leaf | Should -BeTrue -Because 'the product wrote its settings locator where the test variable pointed, so the redirect reached the child'
+        $locatorRoot = [string]([System.IO.File]::ReadAllText($script:TestLocatorPath) | ConvertFrom-Json).TeknoParrotRoot
+        [TpmFileIdentityInterop]::GetIdentity($locatorRoot) | Should -Be ([TpmFileIdentityInterop]::GetIdentity($fakeTpRoot)) -Because 'the locator must name this fixture fake TeknoParrot root'
+        Remove-Item -LiteralPath $script:TestLocatorPath -Force
     }
 
     It "loads a legacy saved config with no UnattendedMode field at all without throwing under Set-StrictMode, and fails safely (no mode chosen) rather than crashing" {
@@ -13735,6 +13747,45 @@ Describe "TeknoParrot-Manager.ps1 -Unattended real child-process fixture (issue 
         # -Unattended launch with no mode chosen already does -- not crash.
         $process.ExitCode | Should -Be 1 -Because 'no UnattendedMode means no mode was chosen; this must be the pre-existing safe failure, not a new crash'
         $stdout | Should -Match 'Mode must be set before starting' -Because 'this is the pre-existing, expected safe failure for no mode chosen'
+
+        # Same proof for the strict-mode wrapper run: the locator went to TestDrive, not to the real per-user folder.
+        Test-Path -LiteralPath $script:TestLocatorPath -PathType Leaf | Should -BeTrue -Because 'the product wrote its settings locator where the test variable pointed, so the redirect reached the child'
+        $locatorRoot = [string]([System.IO.File]::ReadAllText($script:TestLocatorPath) | ConvertFrom-Json).TeknoParrotRoot
+        [TpmFileIdentityInterop]::GetIdentity($locatorRoot) | Should -Be ([TpmFileIdentityInterop]::GetIdentity($fakeTpRoot)) -Because 'the locator must name this fixture fake TeknoParrot root'
+        Remove-Item -LiteralPath $script:TestLocatorPath -Force
+    }
+}
+
+Describe "Config locator path stays per-user unless a test sets it" {
+    BeforeAll {
+        # Runs Get-TpmConfigLocatorPath with the test variable removed ($null) or set to the given text, then puts back what the file-level BeforeAll set.
+        function Get-LocatorPathWithTestVariable {
+            param($Value)
+            $saved = [System.Environment]::GetEnvironmentVariable('TPM_TEST_CONFIG_LOCATOR_PATH', 'Process')
+            try {
+                [System.Environment]::SetEnvironmentVariable('TPM_TEST_CONFIG_LOCATOR_PATH', $Value, 'Process')
+                return (Get-TpmConfigLocatorPath)
+            } finally {
+                [System.Environment]::SetEnvironmentVariable('TPM_TEST_CONFIG_LOCATOR_PATH', $saved, 'Process')
+            }
+        }
+        $script:PlayerLocatorPath = Join-Path ([System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::LocalApplicationData)) 'TeknoParrotManager\State\ConfigLocator.json'
+    }
+
+    It "gives the player's own per-user path when the test variable is not set" {
+        Get-LocatorPathWithTestVariable -Value $null | Should -BeExactly $script:PlayerLocatorPath
+    }
+
+    It "gives the path the test variable names when it is a full path" {
+        $redirected = Join-Path $TestDrive 'redirected\State\ConfigLocator.json'
+        Get-LocatorPathWithTestVariable -Value $redirected | Should -BeExactly $redirected
+    }
+
+    It "ignores a relative or blank test variable and keeps the player's own per-user path (<Value>)" -ForEach @(
+        @{ Value = 'relative\ConfigLocator.json' }
+        @{ Value = '   ' }
+    ) {
+        Get-LocatorPathWithTestVariable -Value $Value | Should -BeExactly $script:PlayerLocatorPath
     }
 }
 
