@@ -177,7 +177,7 @@ Describe 'TeknoParrot update notice' {
         $script:fix431Out = New-Object System.Collections.Generic.List[string]
         function Write-Host { param($Object, [Parameter(ValueFromRemainingArguments)]$Ignored) [void]$script:fix431Out.Add([string]$Object) }
         Show-TpmTeknoParrotUpdateNotice -Result $second -Interactive $false
-        $script:fix431Out -join "`n" | Should -Match 'TeknoParrot was updated\. 71 new games, 1 game changed\.'
+        $script:fix431Out -join "`n" | Should -Match 'TeknoParrot was updated\. 71 new games, 1 game with a changed revision\.'
         $script:fix431Out -join "`n" | Should -Match 'could not read 1 of them'
         (Invoke-TpmTeknoParrotUpdateCheck -TeknoParrotRoot $tp -GameProfilesDir $profiles -StatePath $state).Status | Should -Be 'Unchanged'
     }

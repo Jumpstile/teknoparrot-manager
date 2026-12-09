@@ -60098,8 +60098,8 @@ function Get-TpmTeknoParrotInfo {
 
 # --- TeknoParrot update check (one notice at start) ---------------------------------------------------------------------
 # Remembers only the TeknoParrot version and the profile codes with their revision numbers, in a small file in TeknoParrot Manager's
-# own State folder. When the installed version is not the one seen last time, it says how many games are new or changed and checks
-# that each of those profiles loads. A first run (nothing saved yet) only saves the list and says nothing.
+# own State folder. When the installed version is not the one seen last time, it says how many games are new or have a changed revision (only the
+# GameProfileRevision number is compared, so a game edited without a new number is not counted) and checks that each of those profiles loads. A first run (nothing saved yet) only saves the list and says nothing.
 function Get-TpmInstalledTeknoParrotVersion {
     param([string]$TeknoParrotRoot)
     try {
@@ -60214,7 +60214,7 @@ function Show-TpmTeknoParrotUpdateNotice {
     param([Parameter(Mandatory)]$Result, [bool]$Interactive = $true)
     if ($Result.Status -ne 'Updated') { return }
     Write-Host ''
-    Write-Host ('  TeknoParrot was updated. {0} new {1}, {2} {3} changed.' -f @($Result.NewCodes).Count, $(if (@($Result.NewCodes).Count -eq 1) { 'game' } else { 'games' }), @($Result.ChangedCodes).Count, $(if (@($Result.ChangedCodes).Count -eq 1) { 'game' } else { 'games' })) -ForegroundColor Cyan
+    Write-Host ('  TeknoParrot was updated. {0} new {1}, {2} {3} with a changed revision.' -f @($Result.NewCodes).Count, $(if (@($Result.NewCodes).Count -eq 1) { 'game' } else { 'games' }), @($Result.ChangedCodes).Count, $(if (@($Result.ChangedCodes).Count -eq 1) { 'game' } else { 'games' })) -ForegroundColor Cyan
     $problems = @($Result.Problems)
     if ($problems.Count -eq 0) { return }
     Write-Host ('  TeknoParrot Manager could not read {0} of them. The details are in the log.' -f $problems.Count) -ForegroundColor Yellow
