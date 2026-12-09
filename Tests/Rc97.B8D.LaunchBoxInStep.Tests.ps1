@@ -616,3 +616,33 @@ Describe '#425: Needs setup uses the same reasons as Library Health, and a check
         (@(Format-TpmLaunchBoxEnrichLine -Plan $r.EnrichPlan) -join "`n") | Should -Match 'Needs setup notes were not checked this time'
     }
 }
+
+Describe '#421: Restore brings back a playlist that was removed' {
+    BeforeEach {
+        Mock Write-Log {}
+        Mock Test-LaunchBoxRunning { $false }
+        Mock Wait-TpmForProcessClose { $true }
+        Mock Write-TpmCompactExtractionProgress {}
+    }
+
+    It 'a removed TeknoParrot Manager playlist is back, byte for byte, after Restore' {
+        # Mutation: delete the playlist file without a backup -> the user cannot undo a removal.
+        $fx = New-B8dFixture -Games @(@{ Id = 'g1'; Title = 'One'; Code = 'One' }, @{ Id = 'g2'; Title = 'Two'; Code = 'Two' })
+        Set-B8dOwned -Fixture $fx -Ids @('g1', 'g2')
+        [void](Invoke-B8dEnrich -Fixture $fx)
+        $file = Join-Path $fx.Playlists 'TeknoParrot Namco Super System 23.xml'
+        $hash = (Get-FileHash -LiteralPath $file).Hash
+        $doc = [xml][System.IO.File]::ReadAllText($fx.Platform)
+        Start-Sleep -Milliseconds 1200   # backups are named by the second: make the removal's backup the newest, which is choice 1
+        [void]$doc.DocumentElement.RemoveChild($doc.SelectSingleNode("/LaunchBox/Game[ID='g2']"))
+        $doc.Save($fx.Platform)
+        (Invoke-B8dEnrich -Fixture $fx).Outcome | Should -BeExactly 'SAVED'
+        Test-Path -LiteralPath $file | Should -BeFalse
+        Mock Read-TpmChoice { '1' }
+        Mock Read-TpmYesNo { 'Y' }
+        Mock Write-Host {}
+        $undo = Invoke-RestoreLaunchBoxBackup -lbRoot $fx.Root -BackupRoot $fx.Backups
+        $undo.Outcome | Should -BeIn @('SAVED', 'PARTIAL')
+        (Get-FileHash -LiteralPath $file).Hash | Should -BeExactly $hash
+    }
+}

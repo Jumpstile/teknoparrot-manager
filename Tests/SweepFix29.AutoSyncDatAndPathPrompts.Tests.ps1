@@ -290,6 +290,8 @@ Describe 'C: a path pasted with quotes' {
         Mock Read-TpmChoice { if ($Prompt -like '*Choice*') { 'I' } else { '1' } }
         Mock Get-TpmGamesDbForLaunchBox { [pscustomobject]@{ Index = @{} } }
         Mock Get-TpmLaunchBoxMediaPlan { throw 'stop here' }
+        Mock Read-TpmLaunchBoxOwned { $null }
+        Mock Get-TpmLaunchBoxStepPlatforms { @('TeknoParrot') }
         Invoke-TpmLaunchBoxMediaStep -lbRoot (Join-Path $TestDrive 'LaunchBox') -userProfilesDir (Join-Path $TestDrive 'UserProfiles')
         Should -Invoke Get-TpmLaunchBoxMediaPlan -Times 1 -Exactly -ParameterFilter { $imageFolder -ceq $script:S29Pictures }
     }
