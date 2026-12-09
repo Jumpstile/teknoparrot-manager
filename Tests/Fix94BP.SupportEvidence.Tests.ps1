@@ -142,6 +142,26 @@ Describe 'Support package system facts (R94BP item 1)' {
         $manifest | Should -Match 'Windows Defender real-time protection on: yes'
     }
 
+    It 'records the TeknoParrot version and, on separate lines, whether GameDiscovery\catalog.json and Metadata.catalog.json exist, by name and size only' {
+        # Mutation: drop the CatalogFiles probes or the two lines -> a report about a new game cannot say whether TeknoParrot's catalog files were there.
+        Mock Get-CimInstance { }
+        Mock Get-TpmInstalledTeknoParrotVersion { '1.0.0.2365' }
+        $fx = New-SupportFixture
+        [System.IO.File]::WriteAllText((Join-Path $fx.Tp 'TeknoParrotUi.exe'), 'x')
+        [void][System.IO.Directory]::CreateDirectory((Join-Path $fx.Tp 'GameDiscovery'))
+        [System.IO.File]::WriteAllText((Join-Path $fx.Tp 'GameDiscovery\catalog.json'), 'SECRET-CONTENT')
+        $facts = Get-TpmSupportSystemFacts -ScriptRoot $fx.Script -TeknoParrotRoot $fx.Tp
+        $facts['TeknoParrot'].Version | Should -BeExactly '1.0.0.2365'
+        $facts['TeknoParrot'].GameDiscoveryCatalog.Exists | Should -BeTrue
+        $facts['TeknoParrot'].GameDiscoveryCatalog.SizeBytes | Should -Be 14
+        $facts['TeknoParrot'].MetadataCatalog.Exists | Should -BeFalse
+        ($facts['TeknoParrot'].GameDiscoveryCatalog | ConvertTo-Json -Compress) | Should -Not -Match 'SECRET'
+        $lines = @(Get-TpmSupportSystemFactLines -Facts $facts) -join "`n"
+        $lines | Should -Match 'TeknoParrot: version 1\.0\.0\.2365'
+        $lines | Should -Match 'TeknoParrot file GameDiscovery\\catalog\.json: found, 14 bytes \(name and size only\)'
+        $lines | Should -Match 'TeknoParrot file Metadata\.catalog\.json: not found'
+    }
+
     It 'reports a running legacy PostgreSQL service and its default folder' {
         Mock Get-CimInstance {
             if ($ClassName -eq 'Win32_Service' -and $Filter -match "Name LIKE 'pgsql-%'") {

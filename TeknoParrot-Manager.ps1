@@ -4467,6 +4467,15 @@ function Get-TpmSupportTeknoParrotRunVersions {
     return [ordered]@{ SchemaVersion = 1; Runs = $runs.ToArray() }
 }
 
+# Whether one catalog file of the TeknoParrot folder exists, with its size. Name and size only: the contents are never read or copied.
+function Get-TpmSupportCatalogFileFact {
+    param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string]$RelativePath)
+    $path = Join-Path $Root $RelativePath
+    $item = if (Test-TpmNoReparsePath -Path $path) { Get-Item -LiteralPath $path -ErrorAction SilentlyContinue } else { $null }
+    if ($item -and -not $item.PSIsContainer) { return [ordered]@{ Exists = $true; SizeBytes = [int64]$item.Length } }
+    return [ordered]@{ Exists = $false }
+}
+
 # Facts about this PC for support. Every fact is its own probe: one that fails says "not available" and why, and nothing else changes.
 # Only names, versions, counts and yes/no answers are kept; no settings files, passwords or personal paths.
 function Get-TpmSupportSystemFacts {
@@ -4593,6 +4602,8 @@ function Get-TpmSupportSystemFacts {
             ExeSha256 = $hash
             Settings = Invoke-TpmSupportProbe { Get-TpmSupportTeknoParrotSettings -Root $TeknoParrotRoot }
             GameProfiles = Invoke-TpmSupportProbe { Get-TpmSupportInstalledGameCodes -Directory (Join-Path $TeknoParrotRoot 'GameProfiles') -Extension '.xml' }
+            GameDiscoveryCatalog = Invoke-TpmSupportProbe { Get-TpmSupportCatalogFileFact -Root $TeknoParrotRoot -RelativePath 'GameDiscovery\catalog.json' }
+            MetadataCatalog = Invoke-TpmSupportProbe { Get-TpmSupportCatalogFileFact -Root $TeknoParrotRoot -RelativePath 'Metadata.catalog.json' }
             Metadata = Invoke-TpmSupportProbe { Get-TpmSupportInstalledGameCodes -Directory (Join-Path $TeknoParrotRoot 'Metadata') -Extension '.json' }
             TpoOnlyGames = Invoke-TpmSupportProbe { Get-TpmSupportTpoOnlyGames -Root $TeknoParrotRoot }
             Running = Invoke-TpmSupportProbe { Get-TpmSupportRunningFacts -TeknoParrotRoot $TeknoParrotRoot }
@@ -4665,6 +4676,14 @@ function Get-TpmSupportSystemFactLines {
     [void]$lines.Add('PostgreSQL: ' + $(if (& $failed $f) { & $why $f } elseif (-not $f.Found) { 'no service found' } else { (@($f.Services | ForEach-Object { '{0} is {1}, version {2}' -f $_.ServiceName, $_.Status, $_.Version }) -join '; ') }))
     $f = $Facts['LaunchBox']
     [void]$lines.Add('LaunchBox: ' + $(if (& $failed $f) { & $why $f } elseif (-not $f.Found) { 'not found' } else { 'found, version ' + $f.Version + '; game list (Metadata\LaunchBox.Metadata.db): ' + $(if ($f.GameDatabase -and $f.GameDatabase.Exists) { 'found, {0:N0} bytes, changed {1}' -f $f.GameDatabase.SizeBytes, $f.GameDatabase.Modified } else { 'not found' }) }))
+    $f = $Facts['TeknoParrot']
+    [void]$lines.Add('TeknoParrot: ' + $(if (& $failed $f) { & $why $f } elseif (-not $f.Contains('Version')) { 'no TeknoParrot folder was given' } elseif ($f.Version) { 'version ' + $f.Version } else { 'version not available' }))
+    if (($f -is [System.Collections.IDictionary]) -and $f.Contains('GameDiscoveryCatalog')) {
+        foreach ($pair in @(@('GameDiscoveryCatalog', 'GameDiscovery\catalog.json'), @('MetadataCatalog', 'Metadata.catalog.json'))) {
+            $file = $f[$pair[0]]
+            [void]$lines.Add('TeknoParrot file ' + $pair[1] + ': ' + $(if (& $failed $file) { & $why $file } elseif ($file.Exists) { 'found, {0:N0} bytes (name and size only)' -f $file.SizeBytes } else { 'not found' }))
+        }
+    }
     $f = $Facts['GameControllers']
     [void]$lines.Add('Game controllers: ' + $(if (& $failed $f) { & $why $f } elseif ($f.Count -eq 0) { 'none seen' } else { (@($f.Names | Select-Object -First 10) -join '; ') }))
     $f = $Facts['ControlsChoice']
