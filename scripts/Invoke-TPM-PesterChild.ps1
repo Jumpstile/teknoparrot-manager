@@ -14,7 +14,7 @@ try{
     # Tests that stage files under TEMP must not leave them in the real %TEMP%. TEMP and TMP point at a private folder next to the redirected LOCALAPPDATA and the folder is removed when this child ends.
     $localAppData=[Environment]::GetEnvironmentVariable('LOCALAPPDATA','Process')
     if(-not[string]::IsNullOrWhiteSpace($localAppData)){
-        $privateTemp=Join-Path (Split-Path -Parent ($localAppData.TrimEnd('\','/'))) ('tpm-pester-temp-'+[guid]::NewGuid().ToString('N'))
+        $privateTemp=Join-Path (Split-Path -Parent ($localAppData.TrimEnd('\','/'))) ('tpt'+[guid]::NewGuid().ToString('N').Substring(0,8))
         [void][IO.Directory]::CreateDirectory($privateTemp)
         [Environment]::SetEnvironmentVariable('TEMP',$privateTemp,'Process')
         [Environment]::SetEnvironmentVariable('TMP',$privateTemp,'Process')
