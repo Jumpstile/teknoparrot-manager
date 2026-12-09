@@ -44315,7 +44315,13 @@ function Get-TpmIgnoredGames {
     [CmdletBinding()] param([string]$TeknoParrotRoot = '', [switch]$Strict)
     $path = Get-TpmIgnoredGamesPath -TeknoParrotRoot $TeknoParrotRoot
     if (-not $path -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { return @() }
-    try { return @(@(([System.IO.File]::ReadAllText($path) | ConvertFrom-Json -ErrorAction Stop).Games) | ForEach-Object { [string]$_ } | Where-Object { $_ }) }
+    try {
+        $text = [System.IO.File]::ReadAllText($path)
+        $data = $text | ConvertFrom-Json -ErrorAction Stop
+        # -Strict (the writer): a file that has content but no Games entry (a bare list, {}) is not a list TPM made, so it is not replaced either.
+        if ($Strict -and $text.Trim().Length -gt 0 -and ($null -eq $data -or $null -eq $data.PSObject.Properties['Games'])) { throw 'the file has no Games entry, so it is not an Ignore list that TeknoParrot Manager made' }
+        return @(@($data.Games) | ForEach-Object { [string]$_ } | Where-Object { $_ })
+    }
     catch {
         # -Strict (the writer): an unreadable list is not an empty one, so the caller stops instead of replacing it.
         if ($Strict) { throw }
@@ -44324,7 +44330,7 @@ function Get-TpmIgnoredGames {
 }
 
 # Adds (or, with -Remove, takes out) game codes and saves the list. Throws when the list could not be saved, so no caller reports a
-# game as ignored when it was not. A list file that cannot be read is left as it is (never replaced by a new list): it throws too.
+# game as ignored when it was not. A list file that cannot be read, or that has content but no Games entry (not a list TPM made), is left as it is (never replaced by a new list): it throws too.
 function Set-TpmIgnoredGames {
     [CmdletBinding()] param([string[]]$Codes = @(), [switch]$Remove)
     $path = Get-TpmIgnoredGamesPath

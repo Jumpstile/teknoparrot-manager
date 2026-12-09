@@ -255,6 +255,22 @@ Describe 'Ignore list, Library health and the per-game choices (issue 507)' {
         @(Get-TpmIgnoredGames -Strict) | Should -Be @('New1')
     }
 
+    It 'an Ignore list file that is valid JSON but not a list TeknoParrot Manager made (a bare list, {}) is left as it is, and a list it made still works' {
+        # Who loses: a player whose IgnoredGames.json holds their own list as a bare list ["Old1","Old2"] and who ignores one more game; the old games were dropped without a word.
+        # Mutation: remove the Games check in Get-TpmIgnoredGames -Strict -> the file is replaced and Old1 and Old2 are lost.
+        Set-TpmIgnoredGames -Codes @('Old1')
+        $listPath = Get-TpmIgnoredGamesPath
+        foreach ($content in @('[ "Old1", "Old2" ]', '{}', '{ "Codes": [ "Old1" ] }', '"Old1"')) {
+            [System.IO.File]::WriteAllText($listPath, $content)
+            $before = [System.IO.File]::ReadAllBytes($listPath)
+            { Set-TpmIgnoredGames -Codes @('New1') } | Should -Throw '*could not be read, so it was left as it is*' -Because $content
+            [System.IO.File]::ReadAllBytes($listPath) | Should -Be $before -Because $content
+        }
+        [System.IO.File]::WriteAllText($listPath, '{ "Schema": 1, "Games": [] }')
+        Set-TpmIgnoredGames -Codes @('New1')
+        @(Get-TpmIgnoredGames -Strict) | Should -Be @('New1')
+    }
+
     It 'a readable list keeps its games when another one is added, and a missing list file is created' {
         Set-TpmIgnoredGames -Codes @('Old1')
         Set-TpmIgnoredGames -Codes @('New1')
