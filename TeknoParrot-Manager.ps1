@@ -39770,36 +39770,58 @@ function Get-TpmInterruptedUpdateFolders {
 
 # At start: one short notice when an earlier update was cut off. Notice only: the folder is never removed here, because it can hold
 # the only copy of files that were moved aside. The log names the folders and the backup to copy back.
+# An update writes .tpm-update-backup into its staging folder: empty until its backup exists, then the name of that backup folder. So the
+# backup is the update's own, never a guess from times. A folder without the file comes from an older version: what it changed cannot be told.
 function Write-TpmInterruptedUpdateNotice {
     param([Parameter(Mandatory)][string]$ProgramDir)
     $folders = @(Get-TpmInterruptedUpdateFolders -ProgramDir $ProgramDir)
     if ($folders.Count -eq 0) { return }
-    $allBackups = @(Get-ChildItem -LiteralPath (Join-Path $ProgramDir 'UpdateBackups') -Directory -Filter 'TeknoParrotManager_*' -ErrorAction SilentlyContinue)
-    # Only a backup made by the cut-off update itself counts. Its folder is made after the staging folder (and before any installed file is replaced),
-    # so an older backup (from an earlier, finished update) must not be offered as the way back: copying it would put an older version over this one.
-    # With several leftover folders, the newest one is the update that was cut off last; use its start time and name that folder.
-    # Several backups can be newer than that start (a later update that was rolled back or failed makes its own). The OLDEST of them is the one
-    # made by the cut-off update: a newer one holds the files as they are now, so copying it back would change nothing.
+    # With several leftover folders, the newest one is the update that was cut off last.
     $newestFolder = @($folders | ForEach-Object { Get-Item -LiteralPath $_ -Force } | Sort-Object -Property CreationTimeUtc -Descending | Select-Object -First 1)[0]
-    $cutOffStartUtc = $newestFolder.CreationTimeUtc
-    $cutOffBackup = @($allBackups | Where-Object { $_.CreationTimeUtc -ge $cutOffStartUtc } | Sort-Object -Property CreationTimeUtc, Name | Select-Object -First 1)
-    $newestPath = if ($cutOffBackup.Count -gt 0) { [string]$cutOffBackup[0].FullName } else { '' }
-    Write-Log ("Interrupted update: found {0} unfinished update folder(s): {1}. Backup to copy back: {2}" -f $folders.Count, ($folders -join '; '), $(if ($newestPath) { $newestPath } else { 'none' }))
+    $backupRoot = Join-Path $ProgramDir 'UpdateBackups'
+    $recorded = $null
+    try {
+        $recordPath = Join-Path $newestFolder.FullName '.tpm-update-backup'
+        if (Test-Path -LiteralPath $recordPath -PathType Leaf) {
+            $recordText = [System.IO.File]::ReadAllText($recordPath).Trim()
+            if ($recordText -eq '' -or $recordText -match '^TeknoParrotManager_[\w\-]+$') { $recorded = $recordText }
+        }
+    } catch { $recorded = $null }
+    $newestPath = if ($recorded) { Join-Path $backupRoot $recorded } else { '' }
+    $backupFound = [bool]($newestPath -and (Test-Path -LiteralPath $newestPath -PathType Container))
+    $logBackup = if ($backupFound) { $newestPath } elseif ($null -eq $recorded) { 'unknown (older update folder)' } elseif ($recorded -eq '') { 'none' } else { 'missing' }
+    Write-Log ("Interrupted update: found {0} unfinished update folder(s): {1}. Backup to copy back: {2}" -f $folders.Count, ($folders -join '; '), $logBackup)
     if ($Unattended) { return }
     Write-Host ''
     Write-Host '  An earlier update of TeknoParrot Manager did not finish.' -ForegroundColor Yellow
-    if (-not $newestPath) {
+    if ($recorded -eq '') {
         Write-TpmText -Text 'It stopped before it changed any program file, so your files are all from one version.' -Color Yellow -Indent 2
         Write-TpmText -Text 'You can keep using the program, or run the update again: choose 16 (Check for Updates).' -Color Cyan -Indent 2
         Write-Host ('  TeknoParrot Manager keeps the folder {0} on purpose. You can delete that folder yourself. This notice then stops.' -f $newestFolder.Name) -ForegroundColor DarkGray
         return
     }
-    Write-Host '  Some files may be a mix of old and new versions.' -ForegroundColor Yellow
-    Write-Host '  If the program works, you can keep using it.' -ForegroundColor Yellow
-    Write-Host '  To go back to the old files: open the UpdateBackups folder next to this' -ForegroundColor Cyan
-    Write-Host '  program, open the TeknoParrotManager_ folder named below, and copy its files' -ForegroundColor Cyan
-    Write-Host '  back over the program folder (same folder names).' -ForegroundColor Cyan
-    if ($newestPath) { Write-Host ('  Backup to copy back: {0}' -f $newestPath) -ForegroundColor DarkGray }
+    if ($backupFound) {
+        Write-Host '  Some files may be a mix of old and new versions.' -ForegroundColor Yellow
+        Write-Host '  If the program works, you can keep using it.' -ForegroundColor Yellow
+        Write-Host '  To go back to the old files: open the UpdateBackups folder next to this' -ForegroundColor Cyan
+        Write-Host '  program, open the TeknoParrotManager_ folder named below, and copy its files' -ForegroundColor Cyan
+        Write-Host '  back over the program folder (same folder names).' -ForegroundColor Cyan
+        Write-Host ('  Backup to copy back: {0}' -f $newestPath) -ForegroundColor DarkGray
+    } else {
+        # Not known: an older update folder, or the backup it named is gone. Say what is known and do not point at a backup that may belong to another update.
+        Write-TpmText -Text ('That update started on {0}. TeknoParrot Manager cannot tell whether it changed any program file, so some files may be a mix of old and new versions.' -f $newestFolder.CreationTime.ToString('yyyy-MM-dd HH:mm', [System.Globalization.CultureInfo]::InvariantCulture)) -Color Yellow -Indent 2
+        if ($recorded) {
+            Write-TpmText -Text ('The backup that update made, {0}, is not in the UpdateBackups folder any more.' -f $recorded) -Color Yellow -Indent 2
+        } else {
+            $madeSince = @(Get-ChildItem -LiteralPath $backupRoot -Directory -Filter 'TeknoParrotManager_*' -ErrorAction SilentlyContinue | Where-Object { $_.CreationTimeUtc -ge $newestFolder.CreationTimeUtc } | Sort-Object -Property CreationTimeUtc, Name)
+            if ($madeSince.Count -gt 0) {
+                Write-TpmText -Text ('Backups made in the UpdateBackups folder since then: {0}. TeknoParrot Manager cannot tell which of them, if any, belongs to that update, so it does not point at one.' -f (($madeSince | ForEach-Object { $_.Name }) -join ', ')) -Color Yellow -Indent 2
+            } else {
+                Write-TpmText -Text 'No backup was made in the UpdateBackups folder since then.' -Color Yellow -Indent 2
+            }
+        }
+        Write-Host '  If the program works, you can keep using it.' -ForegroundColor Yellow
+    }
     Write-Host '  Or run the update again: choose 16 (Check for Updates).' -ForegroundColor Cyan
     Write-Host ('  TeknoParrot Manager keeps the folder {0} on purpose and never deletes it: it can hold your old files.' -f $newestFolder.Name) -ForegroundColor DarkGray
     Write-Host '  After you have put the old files back (or are sure you do not need them),' -ForegroundColor DarkGray
@@ -40023,6 +40045,8 @@ function Invoke-ManagerUpdateInstall {
             # While this update runs, the staging folder holds this marker open. A second window or the next start can then tell
             # a running update from one that was cut off (the marker of a cut-off update is no longer held open).
             $stagingLock = [System.IO.File]::Open((Join-Path $stagingDir '.tpm-update-running'), [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+            # The next start reads this to know which backup is this update's own: empty now, the backup folder's name once it exists.
+            [System.IO.File]::WriteAllText((Join-Path $stagingDir '.tpm-update-backup'), '')
             $entryHashes = @{}
             Expand-ZipFileSafe -ZipPath $downloadedZipPath -DestDir $stagingDir -GameName 'TeknoParrot Manager update' -EntryHashes $entryHashes
             foreach ($packageFile in $packageFiles) {
@@ -40099,6 +40123,7 @@ function Invoke-ManagerUpdateInstall {
         Write-Log "CheckForUpdates: verified manager-script backup at $backupPath"
         if ($multiFile) {
             $backupDir = [System.IO.Path]::GetDirectoryName($backupPath)
+            [System.IO.File]::WriteAllText((Join-Path $stagingDir '.tpm-update-backup'), [System.IO.Path]::GetFileName($backupDir))
             $multiDetails.BackupFolder = $backupDir
             # New-ManagerUpdateBackup saved the main script; every other file the update replaces goes into the same folder.
             foreach ($changed in @($plan.Install | Where-Object { $_.Kind -eq 'Changed' -and $_.Path -ine 'TeknoParrot-Manager.ps1' })) {
