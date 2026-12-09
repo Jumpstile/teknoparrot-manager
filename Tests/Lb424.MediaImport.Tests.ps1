@@ -62,7 +62,7 @@ INSERT INTO Games VALUES (62, 'Frogger (Raw Thrills)', 'Arcade', 2013, NULL, 'Ra
         [void][System.IO.Directory]::CreateDirectory((Join-Path $pics 'sub'))
         $emuId = [guid]::NewGuid().ToString()
         $otherEmu = [guid]::NewGuid().ToString()
-        [System.IO.File]::WriteAllText((Join-Path $lb 'Data\Emulators.xml'), "<LaunchBox><Emulator><ID>$emuId</ID><Title>TeknoParrot</Title><ApplicationPath>C:\TP\TeknoParrotUi.exe</ApplicationPath></Emulator></LaunchBox>")
+        [System.IO.File]::WriteAllText((Join-Path $lb 'Data\Emulators.xml'), "<LaunchBox><Emulator><ID>$emuId</ID><Title>TeknoParrot</Title><ApplicationPath>C:\TP\TeknoParrotUi.exe</ApplicationPath></Emulator><EmulatorPlatform><Emulator>$emuId</Emulator><Platform>TeknoParrot</Platform></EmulatorPlatform></LaunchBox>")
         $game = { param($title, $emu, $app) "<Game><ID>$([guid]::NewGuid())</ID><Title>$title</Title><Platform>TeknoParrot</Platform><Emulator>$emu</Emulator><ApplicationPath>$app</ApplicationPath></Game>" }
         $games = @(
             (& $game 'Time Crisis 4' $emuId (Join-Path $profiles 'tc4.xml')),
@@ -79,6 +79,9 @@ INSERT INTO Games VALUES (62, 'Frogger (Raw Thrills)', 'Arcade', 2013, NULL, 'Ra
         [System.IO.File]::WriteAllBytes((Join-Path $pics 'Outside Profile Game.png'), [byte[]](8, 8, 8))
         [System.IO.File]::WriteAllBytes((Join-Path $pics 'Other Emulator Game.png'), [byte[]](6, 6, 6))
         [System.IO.File]::WriteAllText((Join-Path $pics 'notes.txt'), 'not a picture')
+        # Every game on the TeknoParrot emulator is one TeknoParrot Manager looks after.
+        $listed = @(([xml][System.IO.File]::ReadAllText((Join-Path $lb 'Data\Platforms\TeknoParrot.xml'))).SelectNodes('/LaunchBox/Game') | Where-Object { $_.Emulator -eq $emuId } | ForEach-Object { [pscustomobject]@{ Id = [string]$_.ID; Platform = 'TeknoParrot'; ProfileFile = [System.IO.Path]::GetFileName([string]$_.ApplicationPath) } })
+        [void](Add-TpmLaunchBoxOwnedGames -LbRoot $lb -BackupRoot (Join-Path $root 'Backups\LaunchBoxBackups') -Games $listed)
         return [pscustomobject]@{ Root = $root; Lb = $lb; Profiles = $profiles; Pics = $pics; Backups = (Join-Path $root 'Backups\LaunchBoxBackups') }
     }
 
@@ -91,6 +94,7 @@ INSERT INTO Games VALUES (62, 'Frogger (Raw Thrills)', 'Arcade', 2013, NULL, 'Ra
         param($Fx, [switch]$Replace, [switch]$WithGameList)
         $extra = @{}
         if ($WithGameList) { $extra.GameList = (Get-TpmGamesDbForLaunchBox -LaunchBoxRoot $Fx.Lb).Index }
+        $extra.Owned = Read-TpmLaunchBoxOwned -LbRoot $Fx.Lb -BackupRoot $Fx.Backups
         return (Get-TpmLaunchBoxMediaPlan -lbRoot $Fx.Lb -userProfilesDir $Fx.Profiles -imageFolder $Fx.Pics -platformNames @('TeknoParrot') -Kind ClearLogo -ReplaceExisting:$Replace @extra)
     }
 }
@@ -328,7 +332,7 @@ Describe 'LB424: copy and undo' {
         [void][System.IO.Directory]::CreateDirectory($dir)
         $same = Join-Path $dir 'Time Crisis 4-01.png'
         [System.IO.File]::WriteAllBytes($same, [byte[]](5, 5, 5))
-        $plan = Get-TpmLaunchBoxMediaPlan -lbRoot $fx.Lb -userProfilesDir $fx.Profiles -imageFolder $dir -platformNames @('TeknoParrot') -Kind ClearLogo -ReplaceExisting
+        $plan = Get-TpmLaunchBoxMediaPlan -lbRoot $fx.Lb -userProfilesDir $fx.Profiles -imageFolder $dir -platformNames @('TeknoParrot') -Kind ClearLogo -ReplaceExisting -Owned (Read-TpmLaunchBoxOwned -LbRoot $fx.Lb -BackupRoot $fx.Backups)
         @($plan.Exact).Count | Should -Be 1
         $r = Invoke-TpmLaunchBoxMediaImport -lbRoot $fx.Lb -Selected @($plan.Exact) -BackupRoot $fx.Backups -ReplaceExisting
         $r.Outcome | Should -Not -BeExactly 'FAILED'
@@ -369,6 +373,8 @@ Describe 'LB424: the screen step' {
         Mock Write-TpmOutcome {}
         Mock Show-TpmDetailBlocks {}
         Mock Get-TpmLbMediaImportsRoot { Join-Path $script:Lb424Fx.Root 'Imports' }
+        Mock Get-TpmLaunchBoxBackupRoot { if ($BackupRoot) { $BackupRoot } else { $script:Lb424Fx.Backups } }
+        Mock Wait-TpmForProcessClose { $true }
     }
 
     It 'does not write anything in <Mode> mode' -TestCases @(
@@ -380,7 +386,7 @@ Describe 'LB424: the screen step' {
         $script:Lb424Fx = $fx
         $before = Get-Lb424Snapshot $fx.Root
         Mock Read-TpmChoice { if ($Prompt -like '*Choice*') { 'I' } else { '1' } }
-        Mock Read-HostSafe { $script:Lb424Fx.Pics }
+        Mock Read-PathWithBrowse { $script:Lb424Fx.Pics }
         Mock Read-TpmYesNo { 'Y' }
         $options = @{}
         $options[$Mode] = $true
@@ -398,7 +404,7 @@ Describe 'LB424: the screen step' {
             if ($Prompt -like '*Picture type*') { return '1' }
             return '1'
         }
-        Mock Read-HostSafe { $script:Lb424Fx.Pics }
+        Mock Read-PathWithBrowse { $script:Lb424Fx.Pics }
         Mock Read-TpmYesNo { if ($Prompt -like 'Is this the right*') { 'N' } else { 'Y' } }
         Invoke-TpmLaunchBoxMediaStep -lbRoot $fx.Lb -userProfilesDir $fx.Profiles
         Test-Path -LiteralPath (Join-Path $fx.Lb 'Images\TeknoParrot\Clear Logo\Time Crisis 4-01.png') | Should -BeTrue
@@ -410,7 +416,7 @@ Describe 'LB424: the screen step' {
         $fx = New-Lb424Fixture
         $script:Lb424Fx = $fx
         Mock Read-TpmChoice { if ($Prompt -like '*Choice*') { 'I' } else { '1' } }
-        Mock Read-HostSafe { $script:Lb424Fx.Pics }
+        Mock Read-PathWithBrowse { $script:Lb424Fx.Pics }
         Mock Read-TpmYesNo { 'Y' }
         Invoke-TpmLaunchBoxMediaStep -lbRoot $fx.Lb -userProfilesDir $fx.Profiles
         Test-Path -LiteralPath (Join-Path $fx.Lb 'Images\TeknoParrot\Clear Logo\Ghost Squad Evolution-01.png') | Should -BeTrue
@@ -422,7 +428,7 @@ Describe 'LB424: the screen step' {
         $script:Lb424Fx = $fx
         $before = Get-Lb424Snapshot $fx.Root
         Mock Read-TpmChoice { if ($Prompt -like '*Choice*') { 'I' } else { '1' } }
-        Mock Read-HostSafe { $script:Lb424Fx.Pics }
+        Mock Read-PathWithBrowse { $script:Lb424Fx.Pics }
         Mock Read-TpmYesNo { 'N' }
         Invoke-TpmLaunchBoxMediaStep -lbRoot $fx.Lb -userProfilesDir $fx.Profiles
         (Get-Lb424Snapshot $fx.Root) | Should -Be $before

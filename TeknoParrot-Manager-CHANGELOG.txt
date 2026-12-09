@@ -64,8 +64,8 @@
     remembered as "not now". V opens the release page.
   - TeknoParrot starts minimized from LaunchBox. Existing ones are asked once.
   - LaunchBox: TeknoParrot Manager changes only games it looks after
-    (year, developer, versions, added games). A TeknoChi game's version
-    name says TeknoChi.
+    (details, versions, playlists, notes, pictures). S offers to remove
+    games gone from TeknoParrot (you say yes). TeknoChi versions say TeknoChi.
   - The ReShade chooser fits the window and has the M key to step through
     pages. The crosshair preview window stays on the screen.
   - Restore backup has plain names for six more saved copies. Bezel and

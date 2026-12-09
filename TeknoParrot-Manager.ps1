@@ -49367,11 +49367,10 @@ function Read-TpmSavedGuideRows {
     return $null
 }
 
-# Library Health "Game support" (issues #351 and #389). Per emulator: how many registered games there are, how many have their
-# game file, how many have setup steps in the Game Notes file, and how many need the player (game file missing, a second game
-# file that is not chosen, or PostgreSQL settings missing). Read-only. GuideRows is the saved guide copy, or $null.
-function Get-TpmGameSupportSummary {
-    param([object[]]$ProfileFiles = @(), [string[]]$ValidCodes = @(), [string[]]$PostgresNeededCodes = @(), [object[]]$GuideRows = $null)
+# What the saved guide copy says about each game: Steps (profile code -> true when the game has setup steps) and PartnerZips (profile code ->
+# the ZIPs, such as a BIOS ZIP, that must stay beside the game ZIP). GuideRows is the saved copy, or $null. Reads nothing itself.
+function Get-TpmGuideSetupIndex {
+    param([object[]]$GuideRows = $null)
     $steps = @{}
     $partnerZips = @{}
     foreach ($game in @($GuideRows)) {
@@ -49392,6 +49391,49 @@ function Get-TpmGameSupportSummary {
                 (Get-TpmGuideText -Row $entry.Row -Name 'test_exe')) { $steps[$code] = $true }
         }
     }
+    return [pscustomobject]@{ Steps = $steps; PartnerZips = $partnerZips }
+}
+
+# Why a game cannot start, from files only: the game file is missing, the second game file is not chosen, files of the game set are missing, a ZIP the
+# guide says must stay beside the game ZIP is missing, or PostgreSQL settings are still needed. Returns reasons (Code, Detail); none means ready.
+# Library Health ("needs you") and the LaunchBox Needs setup note both use it, so the two screens cannot disagree about a game.
+# FileFound is the caller's own game-file check. PartnerZips comes from Get-TpmGuideSetupIndex.
+function Get-TpmGameReadinessReasons {
+    param([Parameter(Mandatory)]$Doc, [Parameter(Mandatory)][string]$Code, [bool]$FileFound, [hashtable]$PartnerZips = @{}, [bool]$PostgresNeeded = $false)
+    $reasons = New-Object System.Collections.Generic.List[object]
+    if (-not $FileFound) { [void]$reasons.Add([pscustomobject]@{ Code = 'GameFileMissing'; Detail = '' }) }
+    else {
+        $twoNode = $Doc.GameProfile.SelectSingleNode('HasTwoExecutables')
+        if ($null -ne $twoNode -and $twoNode.InnerText.Trim() -eq 'true') {
+            $secondNode = $Doc.GameProfile.SelectSingleNode('GamePath2')
+            $secondPath = $(if ($null -ne $secondNode) { $secondNode.InnerText.Trim() } else { '' })
+            if ([string]::IsNullOrWhiteSpace($secondPath) -or -not (Test-Path -LiteralPath $secondPath -PathType Leaf)) { [void]$reasons.Add([pscustomobject]@{ Code = 'SecondFileNotChosen'; Detail = '' }) }
+        }
+        $gamePathNode = $Doc.GameProfile.SelectSingleNode('GamePath')
+        $exeNameNode = $Doc.GameProfile.SelectSingleNode('ExecutableName')
+        $gamePathText = $(if ($null -ne $gamePathNode) { $gamePathNode.InnerText.Trim() } else { '' })
+        $missingSet = @(Get-TpmMissingGameSetFiles -GamePath $gamePathText -ExecutableName $(if ($null -ne $exeNameNode) { $exeNameNode.InnerText.Trim() } else { '' }) -AcceptSavedPartnerInGameFolder)
+        if ($missingSet.Count -gt 0) { [void]$reasons.Add([pscustomobject]@{ Code = 'GameSetFilesMissing'; Detail = ($missingSet -join ', ') }) }
+        elseif ($PartnerZips.ContainsKey($Code) -and $gamePathText) {
+            try { $gameFolder = [System.IO.Path]::GetDirectoryName($gamePathText) } catch { $gameFolder = '' }
+            if ($gameFolder) {
+                $missingZips = @($PartnerZips[$Code] | Where-Object { -not (Test-Path -LiteralPath ([System.IO.Path]::Combine($gameFolder, $_)) -PathType Leaf -ErrorAction SilentlyContinue) })
+                if ($missingZips.Count -gt 0) { [void]$reasons.Add([pscustomobject]@{ Code = 'PartnerZipMissing'; Detail = ($missingZips -join ', ') }) }
+            }
+        }
+    }
+    if ($PostgresNeeded) { [void]$reasons.Add([pscustomobject]@{ Code = 'PostgresSettings'; Detail = '' }) }
+    return @($reasons.ToArray())
+}
+
+# Library Health "Game support" (issues #351 and #389). Per emulator: how many registered games there are, how many have their
+# game file, how many have setup steps in the Game Notes file, and how many need the player (game file missing, a second game
+# file that is not chosen, or PostgreSQL settings missing). Read-only. GuideRows is the saved guide copy, or $null.
+function Get-TpmGameSupportSummary {
+    param([object[]]$ProfileFiles = @(), [string[]]$ValidCodes = @(), [string[]]$PostgresNeededCodes = @(), [object[]]$GuideRows = $null)
+    $index = Get-TpmGuideSetupIndex -GuideRows $GuideRows
+    $steps = $index.Steps
+    $partnerZips = $index.PartnerZips
     $emulators = @{}
     $needsYou = New-Object System.Collections.Generic.List[string]
     foreach ($pf in @($ProfileFiles)) {
@@ -49407,26 +49449,8 @@ function Get-TpmGameSupportSummary {
         $fileFound = ($ValidCodes -contains $code)
         if ($fileFound) { $row.FilesFound++ }
         if ($steps.ContainsKey($code)) { $row.StepsShown++ }
-        $secondMissing = $false
-        $twoNode = $doc.GameProfile.SelectSingleNode('HasTwoExecutables')
-        if ($fileFound -and $null -ne $twoNode -and $twoNode.InnerText.Trim() -eq 'true') {
-            $secondNode = $doc.GameProfile.SelectSingleNode('GamePath2')
-            $secondPath = $(if ($null -ne $secondNode) { $secondNode.InnerText.Trim() } else { '' })
-            $secondMissing = ([string]::IsNullOrWhiteSpace($secondPath) -or -not (Test-Path -LiteralPath $secondPath -PathType Leaf))
-        }
-        $setMissing = $false
-        if ($fileFound) {
-            $gamePathNode = $doc.GameProfile.SelectSingleNode('GamePath')
-            $exeNameNode = $doc.GameProfile.SelectSingleNode('ExecutableName')
-            $gamePathText = $(if ($null -ne $gamePathNode) { $gamePathNode.InnerText.Trim() } else { '' })
-            $setMissing = (@(Get-TpmMissingGameSetFiles -GamePath $gamePathText -ExecutableName $(if ($null -ne $exeNameNode) { $exeNameNode.InnerText.Trim() } else { '' }) -AcceptSavedPartnerInGameFolder).Count -gt 0)
-            # A ZIP the guide says must stay beside the game ZIP (a BIOS ZIP such as qsound.zip or neogeo.zip).
-            if (-not $setMissing -and $partnerZips.ContainsKey($code) -and $gamePathText) {
-                try { $gameFolder = [System.IO.Path]::GetDirectoryName($gamePathText) } catch { $gameFolder = '' }
-                if ($gameFolder) { $setMissing = (@($partnerZips[$code] | Where-Object { -not (Test-Path -LiteralPath ([System.IO.Path]::Combine($gameFolder, $_)) -PathType Leaf -ErrorAction SilentlyContinue) }).Count -gt 0) }
-            }
-        }
-        if (-not $fileFound -or $secondMissing -or $setMissing -or ($PostgresNeededCodes -contains $code)) {
+        $reasons = @(Get-TpmGameReadinessReasons -Doc $doc -Code $code -FileFound $fileFound -PartnerZips $partnerZips -PostgresNeeded ($PostgresNeededCodes -contains $code))
+        if ($reasons.Count -gt 0) {
             $row.NeedsYou++
             [void]$needsYou.Add((Get-TpmGameDisplayLabel -ProfilePath $pf.FullName -Fallback $code))
         }
@@ -61131,7 +61155,7 @@ function Add-TpmLaunchBoxOwnedGames {
     foreach ($entry in @($owned.Games)) { [void]$list.Add($entry) }
     $when = (Get-Date).ToString('o')
     $added = 0
-    foreach ($game in @($Games)) {
+    foreach ($game in @($Games | Where-Object { $_ })) {
         if ($owned.Index.ContainsKey([string]$game.Id)) { continue }
         [void]$list.Add([pscustomobject][ordered]@{ Id = [string]$game.Id; Platform = [string]$game.Platform; ProfileFile = [string]$game.ProfileFile; How = $How; When = $when })
         $added++
@@ -61200,6 +61224,21 @@ function Get-TpmLaunchBoxUnlistedGames {
     return @($found.ToArray())
 }
 
+# The platforms the steps work on without asking: the ones games TeknoParrot Manager looks after are on, plus the ones TeknoParrot is
+# linked to in LaunchBox (where the adoption question looks). Names that are not safe file names are left out.
+function Get-TpmLaunchBoxLookedAfterPlatforms {
+    param([Parameter(Mandatory)][string]$LbRoot, [string]$BackupRoot)
+    $names = New-Object System.Collections.Generic.List[string]
+    foreach ($entry in @((Read-TpmLaunchBoxOwned -LbRoot $LbRoot -BackupRoot $BackupRoot).Games)) { [void]$names.Add([string]$entry.Platform) }
+    $emulatorsPath = Get-TpmLaunchBoxPath $LbRoot 'Data\Emulators.xml'
+    if ((Get-TpmLaunchBoxFileState $emulatorsPath).Exists) {
+        $doc = Read-TpmLaunchBoxXml $emulatorsPath
+        $emulatorIds = @($doc.SelectNodes('/LaunchBox/Emulator') | Where-Object { (Get-XmlChildText $_ 'Title') -eq 'TeknoParrot' } | ForEach-Object { Get-XmlChildText $_ 'ID' })
+        foreach ($link in @($doc.SelectNodes('/LaunchBox/EmulatorPlatform'))) { if ((Get-XmlChildText $link 'Emulator') -in $emulatorIds) { [void]$names.Add((Get-XmlChildText $link 'Platform')) } }
+    }
+    return @($names | Where-Object { $_ -and $_ -notin @('.', '..') -and (Get-SafeLaunchBoxPlatformFileName $_) -ceq $_ } | Sort-Object -Unique)
+}
+
 # =============================================================================
 # LAUNCHBOX GAME DETAILS, PLAYLISTS AND "NEEDS SETUP"  (issues #420, #421 and #425)
 # =============================================================================
@@ -61253,11 +61292,13 @@ function Get-TpmProfileGameKind {
     return $kind
 }
 
-# What stops each game from starting, in plain words with the next step: a game file that is not found, startup files (firmware) that
-# are missing, BepInEx that the profile needs and the game folder does not have. Profile code (lower case) -> list of lines. Reads files
-# only: nothing is run and no database is contacted. A game whose profile cannot be read (damaged, locked, or not a game profile at all) is not called ready: it gets a line that says so.
+# What stops each game from starting, in plain words with the next step: the reasons Library Health also counts (Get-TpmGameReadinessReasons: game
+# file, second game file, game set files, a ZIP that must stay beside the game ZIP, PostgreSQL settings), startup files (firmware) that are missing,
+# and BepInEx that the profile needs and the game folder does not have. Profile code (lower case) -> list of lines. Reads files only: nothing is run
+# and no database is contacted. A game whose profile cannot be read is not called ready: it gets a line that says so. A check that could not run
+# never says "ready": the profile codes it could not check are added to NotChecked.
 function Get-TpmSetupProblems {
-    [CmdletBinding()] param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$ProfileFiles, [string]$TpRoot = '')
+    [CmdletBinding()] param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$ProfileFiles, [string]$TpRoot = '', [System.Collections.Generic.List[string]]$NotChecked = $null)
     $problems = @{}
     $add = {
         param([string]$Code, [string]$Line)
@@ -61265,14 +61306,26 @@ function Get-TpmSetupProblems {
         if (-not $problems.ContainsKey($key)) { $problems[$key] = New-Object System.Collections.Generic.List[string] }
         [void]$problems[$key].Add($Line)
     }
+    # The saved guide copy tells which ZIPs must stay beside a game ZIP. No saved copy, or one that cannot be read, means no such check (as in Library Health).
+    try { $partnerZips = (Get-TpmGuideSetupIndex -GuideRows (Read-TpmSavedGuideRows)).PartnerZips } catch { $partnerZips = @{}; Write-Log ('LaunchBox setup check: the saved guide copy could not be used: {0}' -f $_.Exception.Message) }
     foreach ($file in $ProfileFiles) {
         try {
             $doc = Read-Xml $file.FullName
             if ($null -eq $doc.GameProfile) { throw 'The file is not a game profile.' }
             $gamePath = (Get-XmlChildText $doc.GameProfile 'GamePath').Trim()
-            if (-not $gamePath -or -not [System.IO.File]::Exists((ConvertTo-TpmAutoSyncLongPath -Path $gamePath))) {
-                & $add $file.BaseName 'The game file was not found. Run Library health check (menu 14) to repair its path.'
-            } elseif ((Get-XmlChildText $doc.GameProfile 'RequiresBepInEx').Trim() -ieq 'true' -and -not (Get-BepInExInstalledVersion -ExeDir ([System.IO.Path]::GetDirectoryName($gamePath)))) {
+            $fileFound = [bool]($gamePath -and [System.IO.File]::Exists((ConvertTo-TpmAutoSyncLongPath -Path $gamePath)))
+            $postgresNeeded = ((Test-GameNeedsPostgres $doc) -and -not (Test-TpmPostgresSettingsComplete $doc))
+            foreach ($reason in @(Get-TpmGameReadinessReasons -Doc $doc -Code $file.BaseName -FileFound $fileFound -PartnerZips $partnerZips -PostgresNeeded $postgresNeeded)) {
+                $line = switch ($reason.Code) {
+                    'GameFileMissing' { 'The game file was not found. Run Library health check (menu 14) to repair its path.' }
+                    'SecondFileNotChosen' { 'The second game file is not chosen yet. Open the game in TeknoParrot and choose it, or run Library health check (menu 14).' }
+                    'GameSetFilesMissing' { 'Some files of the game set are missing: {0}. Copy them into the game folder.' -f $reason.Detail }
+                    'PartnerZipMissing' { '{0} must be in the same folder as the game ZIP. Copy it there.' -f $reason.Detail }
+                    'PostgresSettings' { 'This game needs PostgreSQL. Open Postgres setup (menu 12) in TeknoParrot Manager to set it up.' }
+                }
+                & $add $file.BaseName $line
+            }
+            if ($fileFound -and (Get-XmlChildText $doc.GameProfile 'RequiresBepInEx').Trim() -ieq 'true' -and -not (Get-BepInExInstalledVersion -ExeDir ([System.IO.Path]::GetDirectoryName($gamePath)))) {
                 & $add $file.BaseName 'Needs BepInEx in the game folder. Use the BepInEx step in TeknoParrot Manager.'
             }
         } catch {
@@ -61285,7 +61338,10 @@ function Get-TpmSetupProblems {
             foreach ($entry in @(Get-TpmMissingPrerequisites -Profiles $ProfileFiles -TeknoParrotRoot $TpRoot)) {
                 foreach ($code in @($entry.AffectedGames)) { & $add ([string]$code) ('Needs {0}: {1} is missing. Library health check (menu 14) shows where it goes.' -f $entry.Label, (@($entry.MissingFiles) -join ', ')) }
             }
-        } catch { Write-Log ('LaunchBox setup check: the startup files could not be checked: {0}' -f $_.Exception.Message) }
+        } catch {
+            Write-Log ('LaunchBox setup check: the startup files could not be checked: {0}' -f $_.Exception.Message)
+            if ($null -ne $NotChecked) { foreach ($file in $ProfileFiles) { [void]$NotChecked.Add($file.BaseName.ToLowerInvariant()) } }
+        }
     }
     $result = @{}
     foreach ($key in $problems.Keys) { $result[$key] = $problems[$key].ToArray() }
@@ -61329,7 +61385,7 @@ function Set-TpmLaunchBoxFieldIfEmpty {
 # real LaunchBox playlist files): one Playlist element, then one PlaylistGame element per game as its sibling (not inside it).
 # Returns Skipped (a playlist of the user's with this name), New and Changed.
 function Update-TpmLaunchBoxPlaylistDocument {
-    param([System.Xml.XmlDocument]$Doc, [string]$Name, [object[]]$Games, [bool]$Exists)
+    param([System.Xml.XmlDocument]$Doc, [string]$Name, [object[]]$Games, [bool]$Exists, [hashtable]$Removable = $null)
     $marker = Get-TpmLaunchBoxPlaylistMarker
     $node = $Doc.SelectSingleNode('/LaunchBox/Playlist')
     $before = $Doc.OuterXml
@@ -61350,11 +61406,15 @@ function Update-TpmLaunchBoxPlaylistDocument {
     # An older Manager wrote the games inside the Playlist element, where LaunchBox does not look for them. Move them out.
     $legacy = @($node.SelectNodes('PlaylistGame'))
     foreach ($old in $legacy) { [void]$node.RemoveChild($old) }
-    $have = @($Doc.SelectNodes('/LaunchBox/PlaylistGame') | ForEach-Object { Get-XmlChildText $_ 'GameId' } | Sort-Object)
+    # Only rows for games from TeknoParrot's own entries (Removable: game ID -> true) are rebuilt. A row for any other game was put there by the user and stays, in its place, before TeknoParrot Manager's rows.
+    $rows = @($Doc.SelectNodes('/LaunchBox/PlaylistGame'))
+    $mine = @($rows | Where-Object { $null -eq $Removable -or $Removable.ContainsKey((Get-XmlChildText $_ 'GameId')) })
+    $have = @($mine | ForEach-Object { Get-XmlChildText $_ 'GameId' } | Sort-Object)
     $want = @($Games | ForEach-Object { [string]$_.Id } | Sort-Object)
+    $takenOut = 0
     if ($legacy.Count -gt 0 -or -not $Exists -or ($have -join '|') -cne ($want -join '|')) {
-        foreach ($old in @($Doc.SelectNodes('/LaunchBox/PlaylistGame'))) { [void]$Doc.DocumentElement.RemoveChild($old) }
-        $order = 0
+        foreach ($old in $mine) { if ($want -cnotcontains (Get-XmlChildText $old 'GameId')) { $takenOut++ }; [void]$Doc.DocumentElement.RemoveChild($old) }
+        $order = $rows.Count - $mine.Count
         foreach ($game in $Games) {
             $entry = $Doc.CreateElement('PlaylistGame')
             $fields = [ordered]@{ GameId = [string]$game.Id; GameTitle = [string]$game.Title; GameFileName = [string]$game.FileName; GamePlatform = [string]$game.Platform; ManualOrder = [string]$order }
@@ -61364,7 +61424,26 @@ function Update-TpmLaunchBoxPlaylistDocument {
             $order++
         }
     }
-    return [pscustomobject]@{ Skipped = $false; New = (-not $Exists); Changed = ((-not $Exists) -or ($before -cne $Doc.OuterXml)) }
+    return [pscustomobject]@{ Skipped = $false; New = (-not $Exists); Changed = ((-not $Exists) -or ($before -cne $Doc.OuterXml)); Kept = ($rows.Count - $mine.Count); TakenOut = $takenOut; Remaining = @($Doc.SelectNodes('/LaunchBox/PlaylistGame')).Count }
+}
+
+# Every playlist TeknoParrot Manager made: a file "TeknoParrot *.xml" that carries its marker. A file that is not marked, or cannot be read, is not one of its own and is left out.
+function Get-TpmLaunchBoxMarkedPlaylists {
+    param([Parameter(Mandatory)][string]$LbRoot)
+    $folder = Join-Path $LbRoot 'Data\Playlists'
+    if (-not (Test-Path -LiteralPath $folder -PathType Container)) { return @() }
+    $found = New-Object System.Collections.Generic.List[object]
+    foreach ($file in @(Get-ChildItem -LiteralPath $folder -Filter 'TeknoParrot *.xml' -File -ErrorAction Stop | Sort-Object Name)) {
+        $rel = 'Data\Playlists\' + $file.Name
+        $path = Get-TpmLaunchBoxPath $LbRoot $rel
+        $state = Get-TpmLaunchBoxFileState $path
+        try { $doc = Read-TpmLaunchBoxXml $path } catch { continue }
+        $node = $doc.SelectSingleNode('/LaunchBox/Playlist')
+        if ($null -eq $node -or (Get-XmlChildText $node 'Notes') -cne (Get-TpmLaunchBoxPlaylistMarker)) { continue }
+        Assert-TpmLaunchBoxState $path $state
+        [void]$found.Add([pscustomobject]@{ RelativePath = $rel; State = $state; Document = $doc; Name = (Get-XmlChildText $node 'NestedName') })
+    }
+    return @($found.ToArray())
 }
 
 # Reads the LaunchBox library, the profiles and the shared matching engine and builds the planned changes. Writes nothing.
@@ -61376,15 +61455,16 @@ function New-TpmLaunchBoxEnrichPlan {
     param(
         [Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string]$LbRoot, [Parameter(Mandatory)][string]$EmulatorId,
         [Parameter(Mandatory)][string[]]$PlatformNames, [string]$TpRoot = '', [hashtable]$DatIndex = $null, $Index = $null,
-        [hashtable]$SetupProblems = $null, [switch]$SkipDetails, [switch]$SkipPlaylists, $Owned = $null
+        [hashtable]$SetupProblems = $null, [switch]$SkipDetails, [switch]$SkipPlaylists, $Owned = $null, [string[]]$NotChecked = @()
     )
     $plans = New-Object System.Collections.Generic.List[object]
     $changes = New-Object System.Collections.Generic.List[object]
     $groups = [ordered]@{}
     $infoCache = @{}
     $datByCode = Get-TpmDatEntriesByCode -DatIndex $DatIndex
-    $filledGames = 0; $flagged = 0; $cleared = 0; $notLooked = 0
-    if ($null -ne $SetupProblems) { $groups['Needs setup'] = New-Object System.Collections.Generic.List[object] }
+    $filledGames = 0; $flagged = 0; $cleared = 0; $notLooked = 0; $needsSetup = 0; $notesTakenOut = 0; $rowsTakenOut = 0; $playlistsRemoved = 0
+    $notCheckedTitles = New-Object System.Collections.Generic.List[string]
+    $tpIds = @{}
     foreach ($name in $PlatformNames) {
         $safe = Get-SafeLaunchBoxPlatformFileName $name
         if ($safe -cne $name -or $name -in @('.', '..')) { throw 'Platform name must be a safe, unambiguous filename.' }
@@ -61400,6 +61480,7 @@ function New-TpmLaunchBoxEnrichPlan {
             $fileName = [System.IO.Path]::GetFileName((Get-XmlChildText $game 'ApplicationPath'))
             $code = [System.IO.Path]::GetFileNameWithoutExtension($fileName)
             $gameId = Get-XmlChildText $game 'ID'
+            $tpIds[[string]$gameId] = $true
             $title = Get-XmlChildText $game 'Title'
             $profilePath = Join-Path $UserProfilesDir $fileName
             $key = $code.ToLowerInvariant()
@@ -61421,13 +61502,24 @@ function New-TpmLaunchBoxEnrichPlan {
                     if ($set.Count -gt 0) { $filledGames++; [void]$changes.Add([pscustomobject]@{ Kind = 'Fields'; Title = $title; Name = ''; Count = 0; Fields = $set.ToArray() }) }
                 } elseif ([string]::IsNullOrWhiteSpace((Get-XmlChildText $game 'ReleaseDate')) -or [string]::IsNullOrWhiteSpace((Get-XmlChildText $game 'Developer'))) { $notLooked++ }
             }
+            # An entry TeknoParrot Manager does not look after is never flagged or put in a playlist; a Needs setup note an older version wrote on it is taken out.
+            if (-not (Test-TpmLaunchBoxOwnedGame -Owned $Owned -Node $game)) {
+                if ($null -ne $SetupProblems -and (Update-TpmLaunchBoxSetupNote -Node $game -Problems @()) -eq 'Cleared') { $notesTakenOut++; [void]$changes.Add([pscustomobject]@{ Kind = 'NoteTakenOut'; Title = $title; Name = ''; Count = 0; Fields = @() }) }
+                continue
+            }
             $problems = @()
             if ($null -ne $SetupProblems) {
-                if (-not $info.Exists) { $problems = @('The TeknoParrot profile for this game is missing. Register the game again.') }
+                if (-not $info.Exists) { $problems = @('The game was removed from TeknoParrot. Choose S in the LaunchBox step to remove it from LaunchBox, or register the game again.') }
                 elseif ($SetupProblems.ContainsKey($key)) { $problems = @($SetupProblems[$key]) }
-                $noteChange = Update-TpmLaunchBoxSetupNote -Node $game -Problems $problems
-                if ($noteChange -eq 'Flagged') { $flagged++; [void]$changes.Add([pscustomobject]@{ Kind = 'SetupFlag'; Title = $title; Name = ''; Count = 0; Fields = @($problems) }) }
-                elseif ($noteChange -eq 'Cleared') { $cleared++; [void]$changes.Add([pscustomobject]@{ Kind = 'SetupCleared'; Title = $title; Name = ''; Count = 0; Fields = @() }) }
+                if ($NotChecked -contains $key -and $problems.Count -eq 0) {
+                    # A check could not run, so "no problem found" is not "ready": the note stays exactly as it is, and a game that has the note stays in Needs setup.
+                    [void]$notCheckedTitles.Add($title)
+                    $problems = @(if ((Get-XmlChildText $game 'Notes').Contains('[TeknoParrot Manager: needs setup]')) { 'not checked' })
+                } else {
+                    $noteChange = Update-TpmLaunchBoxSetupNote -Node $game -Problems $problems
+                    if ($noteChange -eq 'Flagged') { $flagged++; [void]$changes.Add([pscustomobject]@{ Kind = 'SetupFlag'; Title = $title; Name = ''; Count = 0; Fields = @($problems) }) }
+                    elseif ($noteChange -eq 'Cleared') { $cleared++; [void]$changes.Add([pscustomobject]@{ Kind = 'SetupCleared'; Title = $title; Name = ''; Count = 0; Fields = @() }) }
+                }
             }
             $entry = [pscustomobject]@{ Id = $gameId; Title = $title; Platform = (Get-XmlChildText $game 'Platform'); FileName = $fileName; DbId = (Get-XmlChildText $game 'DatabaseID') }
             $listNames = @()
@@ -61435,7 +61527,7 @@ function New-TpmLaunchBoxEnrichPlan {
             if ($family) { $listNames += $family }
             if ($info.Kind.LightGun) { $listNames += 'Light gun games' }
             if ($info.Kind.Driving) { $listNames += 'Driving games' }
-            if ($problems.Count -gt 0) { $listNames += 'Needs setup' }
+            if ($problems.Count -gt 0) { $listNames += 'Needs setup'; $needsSetup++ }
             foreach ($listName in $listNames) {
                 if (-not $groups.Contains($listName)) { $groups[$listName] = New-Object System.Collections.Generic.List[object] }
                 [void]$groups[$listName].Add($entry)
@@ -61444,35 +61536,57 @@ function New-TpmLaunchBoxEnrichPlan {
         $filePlan.Changed = $filePlan.OriginalXml -cne $filePlan.Document.OuterXml
         [void]$plans.Add($filePlan)
     }
+    # A row for a game on the list is one TeknoParrot Manager wrote, even when LaunchBox no longer has the entry (IDs are never taken off the list).
+    if ($null -ne $Owned) { foreach ($ownedId in @($Owned.Index.Keys)) { $tpIds[[string]$ownedId] = $true } }
     $playlistsNew = 0; $playlistsUpdated = 0
     if (-not $SkipPlaylists) {
-        foreach ($listName in @($groups.Keys)) {
+        # A hardware playlist needs at least 2 games; light gun, driving and Needs setup need 1. Below that none is made, and one TeknoParrot Manager made is taken out of LaunchBox.
+        $special = @('Light gun games', 'Driving games', 'Needs setup')
+        $wantedRel = @{}
+        foreach ($listName in @($groups.Keys | Where-Object { $groups[$_].Count -ge $(if ($_ -in $special) { 1 } else { 2 }) })) {
             $safe = (Get-SafeLaunchBoxPlatformFileName $listName).TrimEnd('.', ' ')
             # LaunchBox nests a playlist by name: the file and Name are "TeknoParrot <list>", NestedName is just "<list>".
             # A playlist already saved under the plain name (older TPM or the user's own) is left exactly as it is, and no second one is made.
             $oldPath = Get-TpmLaunchBoxPath $LbRoot "Data\Playlists\$safe.xml"
             if ((Get-TpmLaunchBoxFileState $oldPath).Exists) { [void]$changes.Add([pscustomobject]@{ Kind = 'PlaylistOldName'; Title = ''; Name = $listName; Count = $groups[$listName].Count; Fields = @() }); continue }
             $rel = 'Data\Playlists\' + (Get-SafeLaunchBoxPlatformFileName ('TeknoParrot ' + $listName)).TrimEnd('.', ' ') + '.xml'
+            $wantedRel[$rel.ToLowerInvariant()] = $true
             $path = Get-TpmLaunchBoxPath $LbRoot $rel
             $state = Get-TpmLaunchBoxFileState $path
-            # A playlist that nothing needs and that was never made stays unmade.
-            if (-not $state.Exists -and $groups[$listName].Count -eq 0) { continue }
             # Plain assignments: an if-expression would unroll the XML document into its child nodes.
             if ($state.Exists) { $doc = Read-TpmLaunchBoxXml $path; Assert-TpmLaunchBoxState $path $state } else { $doc = New-Object System.Xml.XmlDocument; $doc.LoadXml('<LaunchBox />') }
             $filePlan = [pscustomobject]@{ RelativePath = $rel; Before = $state; Document = $doc; OriginalXml = $doc.OuterXml; BaseChildCount = $doc.DocumentElement.ChildNodes.Count; Source = $null; SourceHash = $null; Changed = $false; Delete = $false; AfterHash = $null; FullRewrite = $true }
-            $outcome = Update-TpmLaunchBoxPlaylistDocument -Doc $doc -Name $listName -Games $groups[$listName].ToArray() -Exists $state.Exists
+            $outcome = Update-TpmLaunchBoxPlaylistDocument -Doc $doc -Name $listName -Games $groups[$listName].ToArray() -Exists $state.Exists -Removable $tpIds
             if ($outcome.Skipped) { [void]$changes.Add([pscustomobject]@{ Kind = 'PlaylistSkipped'; Title = ''; Name = $listName; Count = $groups[$listName].Count; Fields = @() }); continue }
             $filePlan.Changed = $filePlan.OriginalXml -cne $filePlan.Document.OuterXml
             if ($filePlan.Changed) {
                 if ($outcome.New) { $playlistsNew++ } else { $playlistsUpdated++ }
-                [void]$changes.Add([pscustomobject]@{ Kind = $(if ($outcome.New) { 'PlaylistNew' } else { 'PlaylistUpdated' }); Title = ''; Name = $listName; Count = $groups[$listName].Count; Fields = @() })
+                $rowsTakenOut += $outcome.TakenOut
+                [void]$changes.Add([pscustomobject]@{ Kind = $(if ($outcome.New) { 'PlaylistNew' } else { 'PlaylistUpdated' }); Title = ''; Name = $listName; Count = $groups[$listName].Count; Kept = $outcome.Kept; Fields = @() })
             }
+            [void]$plans.Add($filePlan)
+        }
+        # Every other playlist TeknoParrot Manager made: its games are gone or too few. It goes when nothing else is in it; rows the user added stay.
+        foreach ($marked in @(Get-TpmLaunchBoxMarkedPlaylists -LbRoot $LbRoot)) {
+            if ($wantedRel.ContainsKey($marked.RelativePath.ToLowerInvariant())) { continue }
+            if ($null -eq $SetupProblems -and $marked.Name -ceq 'Needs setup') { continue }
+            $doc = $marked.Document
+            $filePlan = [pscustomobject]@{ RelativePath = $marked.RelativePath; Before = $marked.State; Document = $doc; OriginalXml = $doc.OuterXml; BaseChildCount = $doc.DocumentElement.ChildNodes.Count; Source = $null; SourceHash = $null; Changed = $false; Delete = $false; AfterHash = $null; FullRewrite = $true }
+            $outcome = Update-TpmLaunchBoxPlaylistDocument -Doc $doc -Name $marked.Name -Games @() -Exists $true -Removable $tpIds
+            $rowsTakenOut += $outcome.TakenOut
+            if ($outcome.Remaining -eq 0) {
+                $filePlan.Changed = $true; $filePlan.Delete = $true; $playlistsRemoved++
+                [void]$changes.Add([pscustomobject]@{ Kind = 'PlaylistRemoved'; Title = ''; Name = $marked.Name; Count = $(if ($groups.Contains($marked.Name)) { $groups[$marked.Name].Count } else { 0 }); Fields = @() })
+            } elseif ($filePlan.OriginalXml -cne $doc.OuterXml) {
+                $filePlan.Changed = $true; $playlistsUpdated++
+                [void]$changes.Add([pscustomobject]@{ Kind = 'PlaylistUpdated'; Title = ''; Name = $marked.Name; Count = $outcome.Remaining; Kept = $outcome.Kept; Fields = @() })
+            } else { continue }
             [void]$plans.Add($filePlan)
         }
     }
     return [pscustomobject]@{
         Plans = $plans.ToArray(); Changes = $changes.ToArray()
-        FilledGames = $filledGames; PlaylistsNew = $playlistsNew; PlaylistsUpdated = $playlistsUpdated; SetupFlagged = $flagged; SetupCleared = $cleared; NotLookedAfter = $notLooked
+        FilledGames = $filledGames; PlaylistsNew = $playlistsNew; PlaylistsUpdated = $playlistsUpdated; PlaylistsRemoved = $playlistsRemoved; SetupFlagged = $flagged; SetupCleared = $cleared; NotLookedAfter = $notLooked; NeedsSetup = $needsSetup; NotesTakenOut = $notesTakenOut; RowsTakenOut = $rowsTakenOut; NotChecked = @($notCheckedTitles.ToArray()); SetupSkipped = ($null -eq $SetupProblems)
     }
 }
 
@@ -61487,11 +61601,16 @@ function Format-TpmLaunchBoxEnrichLine {
             'SetupFlag' { [void]$lines.Add(('{0}: {1} marked Needs setup. {2}' -f $change.Title, $(if ($Written) { 'was' } else { 'will be' }), (@($change.Fields) -join ' '))) }
             'SetupCleared' { [void]$lines.Add(('{0}: is ready now, so its Needs setup note {1} removed' -f $change.Title, $(if ($Written) { 'was' } else { 'will be' }))) }
             'PlaylistNew' { [void]$lines.Add(('Playlist {0}: {1} made with {2}' -f $change.Name, $(if ($Written) { 'was' } else { 'will be' }), (Format-TpmGameCount -Count ([int]$change.Count)))) }
-            'PlaylistUpdated' { [void]$lines.Add(('Playlist {0}: {1} updated to {2}' -f $change.Name, $(if ($Written) { 'was' } else { 'will be' }), (Format-TpmGameCount -Count ([int]$change.Count)))) }
+            'PlaylistUpdated' { [void]$lines.Add(('Playlist {0}: {1} updated to {2}{3}' -f $change.Name, $(if ($Written) { 'was' } else { 'will be' }), (Format-TpmGameCount -Count ([int]$change.Count)), $(if ([int]$change.Kept -gt 0) { '; your {0} added by hand stay' -f [int]$change.Kept } else { '' }))) }
+            'PlaylistRemoved' { [void]$lines.Add(('Playlist TeknoParrot {0}: {1} removed. {2}' -f $change.Name, $(if ($Written) { 'was' } else { 'will be' }), $(if ([int]$change.Count -gt 0) { 'Only {0} left; it stays in LaunchBox.' -f (Format-TpmGameCount -Count ([int]$change.Count)) } else { 'None of its games are left.' }))) }
+            'NoteTakenOut' { [void]$lines.Add(('{0}: its Needs setup note {1} taken out, because TeknoParrot Manager does not look after this game' -f $change.Title, $(if ($Written) { 'was' } else { 'will be' }))) }
             'PlaylistSkipped' { [void]$lines.Add(('Playlist TeknoParrot {0}: left alone, because it is not one TeknoParrot Manager made' -f $change.Name)) }
             'PlaylistOldName' { [void]$lines.Add(('Playlist {0}: already exists under that name, so it was left as it is and no new one was made' -f $change.Name)) }
         }
     }
+    if ($Plan.PSObject.Properties['RowsTakenOut'] -and [int]$Plan.RowsTakenOut -gt 0) { [void]$lines.Add(('Taken out of TeknoParrot playlists: games TeknoParrot Manager did not add ({0})' -f [int]$Plan.RowsTakenOut)) }
+    if ($Plan.PSObject.Properties['NotChecked'] -and @($Plan.NotChecked).Count -gt 0) { [void]$lines.Add(('Not checked this time, notes left as they were: {0}. TeknoParrot Manager could not check the startup files.' -f (@($Plan.NotChecked) -join ', '))) }
+    if ($Plan.PSObject.Properties['SetupSkipped'] -and $Plan.SetupSkipped) { [void]$lines.Add('Needs setup notes were not checked this time (the TeknoParrot profiles folder was not found), so every note was left as it was.') }
     if ($Plan.PSObject.Properties['NotLookedAfter'] -and [int]$Plan.NotLookedAfter -gt 0) { [void]$lines.Add(('Left as they are: {0} that TeknoParrot Manager does not look after. It does not fill in their year or developer.' -f (Format-TpmGameCount -Count ([int]$Plan.NotLookedAfter)))) }
     return $lines.ToArray()
 }
@@ -61505,13 +61624,17 @@ function Format-TpmLaunchBoxEnrichTitle {
     if ($playlistTotal -gt 0) { [void]$parts.Add(('{0} {1}' -f $playlistTotal, $(if ($playlistTotal -eq 1) { 'playlist' } else { 'playlists' }))) }
     if ([int]$Plan.SetupFlagged -gt 0) { [void]$parts.Add(('{0} marked Needs setup' -f (Format-TpmGameCount -Count ([int]$Plan.SetupFlagged)))) }
     if ([int]$Plan.SetupCleared -gt 0) { [void]$parts.Add(('{0} ready again' -f (Format-TpmGameCount -Count ([int]$Plan.SetupCleared)))) }
-    if ($Summary) { return ('Fill in or update LaunchBox: {0}.' -f ($parts -join ', ')) }
+    $gone = New-Object System.Collections.Generic.List[string]
+    if ([int]$Plan.PlaylistsRemoved -gt 0) { [void]$gone.Add(('{0} {1}' -f [int]$Plan.PlaylistsRemoved, $(if ([int]$Plan.PlaylistsRemoved -eq 1) { 'playlist' } else { 'playlists' }))) }
+    if ([int]$Plan.NotesTakenOut -gt 0) { [void]$gone.Add(('{0} old Needs setup {1}' -f [int]$Plan.NotesTakenOut, $(if ([int]$Plan.NotesTakenOut -eq 1) { 'note' } else { 'notes' }))) }
+    if ($Summary) { return ('Fill in or update LaunchBox: {0}.' -f ((@($parts) + @($gone | ForEach-Object { 'take out ' + $_ })) -join ', ')) }
     if ($Preview) {
-        if ($parts.Count -eq 0) { return 'Preview: nothing to fill in or update. Nothing would change.' }
-        return ('Preview: LaunchBox would get {0}. Nothing was changed.' -f ($parts -join ' and '))
+        if ($parts.Count -eq 0 -and $gone.Count -eq 0) { return 'Preview: nothing to fill in or update. Nothing would change.' }
+        $said = @(); if ($parts.Count -gt 0) { $said += ('would get ' + ($parts -join ' and ')) }; if ($gone.Count -gt 0) { $said += ('would lose ' + ($gone -join ' and ')) }
+        return ('Preview: LaunchBox {0}. Nothing was changed.' -f ($said -join ' and '))
     }
-    if ($parts.Count -eq 0) { return 'Nothing to fill in or update.' }
-    return ('Filled in {0}.' -f ($parts -join ' and '))
+    if ($parts.Count -eq 0 -and $gone.Count -eq 0) { return 'Nothing to fill in or update.' }
+    return (@($(if ($parts.Count -gt 0) { 'Filled in {0}.' -f ($parts -join ' and ') }), $(if ($gone.Count -gt 0) { 'Took out {0}.' -f ($gone -join ' and ') })) | Where-Object { $_ }) -join ' '
 }
 
 # Fills empty year and developer fields, keeps TPM's playlists and the Needs setup notes. -PlanOnly reads everything and changes nothing.
@@ -61539,8 +61662,9 @@ function Invoke-TpmLaunchBoxEnrich {
         $gamesDb = Get-TpmGamesDbForLaunchBox -LaunchBoxRoot $root
         $owned = Read-TpmLaunchBoxOwned -LbRoot $root -BackupRoot $BackupRoot
         $setup = $null
-        if ($UserProfilesDir -and (Test-Path -LiteralPath $UserProfilesDir -PathType Container)) { $setup = Get-TpmSetupProblems -ProfileFiles @(Get-ChildItem -LiteralPath $UserProfilesDir -Filter '*.xml' -File -ErrorAction Stop) -TpRoot $TpRoot }
-        $plan = New-TpmLaunchBoxEnrichPlan -UserProfilesDir $UserProfilesDir -LbRoot $root -EmulatorId (Get-XmlChildText $emulatorNode[0] 'ID') -PlatformNames $PlatformNames -TpRoot $TpRoot -DatIndex $DatIndex -Index $gamesDb.Index -SetupProblems $setup -SkipDetails:$SkipDetails -SkipPlaylists:$SkipPlaylists -Owned $owned
+        $notChecked = New-Object System.Collections.Generic.List[string]
+        if ($UserProfilesDir -and (Test-Path -LiteralPath $UserProfilesDir -PathType Container)) { $setup = Get-TpmSetupProblems -ProfileFiles @(Get-ChildItem -LiteralPath $UserProfilesDir -Filter '*.xml' -File -ErrorAction Stop) -TpRoot $TpRoot -NotChecked $notChecked }
+        $plan = New-TpmLaunchBoxEnrichPlan -UserProfilesDir $UserProfilesDir -LbRoot $root -EmulatorId (Get-XmlChildText $emulatorNode[0] 'ID') -PlatformNames $PlatformNames -TpRoot $TpRoot -DatIndex $DatIndex -Index $gamesDb.Index -SetupProblems $setup -NotChecked @($notChecked.ToArray()) -SkipDetails:$SkipDetails -SkipPlaylists:$SkipPlaylists -Owned $owned
         foreach ($line in (Format-TpmLaunchBoxEnrichLine -Plan $plan)) { Write-Log ('LaunchBox details and playlists: ' + $line) }
         $changedPlans = @($plan.Plans | Where-Object { $_.Changed })
         if ($PlanOnly) {
@@ -62185,12 +62309,15 @@ function Format-TpmLaunchBoxGroupTitle {
     return ('Grouped the versions of {0}.{1}' -f (Format-TpmGameCount -Count $groups), $note)
 }
 
-# Issue #423: keep LaunchBox in step with the library. Fixes moved profile paths and cleans titles that match old TPM names.
-# A title the owner typed or a title with a Games Database ID is left alone. Sync does not remove entries. Writes nothing.
+# Issue #423: keep LaunchBox in step with the library. Fixes moved profile paths and cleans titles that match old TPM names, for games
+# TeknoParrot Manager looks after only. A title the owner typed or a title with a Games Database ID is left alone. A looked-after game whose
+# TeknoParrot profile is gone is listed in Gone; with -WithRemovals the plan also removes it (its entry, its AlternateName, CustomField and
+# GameControllerSupport rows, and its rows in playlists TeknoParrot Manager made). A game that still has versions grouped under it is never
+# removed, and nothing else is touched. Writes nothing.
 function New-TpmLaunchBoxSyncPlan {
     param(
         [Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string]$LbRoot, [Parameter(Mandatory)][string]$EmulatorId,
-        [Parameter(Mandatory)][string[]]$PlatformNames, [string]$TpRoot = '', [hashtable]$DatIndex = $null
+        [Parameter(Mandatory)][string[]]$PlatformNames, [string]$TpRoot = '', [hashtable]$DatIndex = $null, $Owned = $null, [switch]$WithRemovals
     )
     $profileFiles = @{}
     foreach ($file in @(Get-ChildItem -LiteralPath $UserProfilesDir -Filter '*.xml' -File -ErrorAction Stop)) { $profileFiles[$file.Name.ToLowerInvariant()] = $file.FullName }
@@ -62199,6 +62326,7 @@ function New-TpmLaunchBoxSyncPlan {
     $kept = New-Object System.Collections.Generic.List[string]
     $moved = New-Object System.Collections.Generic.List[object]
     $renamed = New-Object System.Collections.Generic.List[object]
+    $gone = New-Object System.Collections.Generic.List[object]
     $blocked = ''
     $blockedNames = New-Object System.Collections.Generic.List[string]
     $datByCode = Get-TpmDatEntriesByCode -DatIndex $DatIndex
@@ -62212,14 +62340,15 @@ function New-TpmLaunchBoxSyncPlan {
         $doc = Read-TpmLaunchBoxXml $path
         Assert-TpmLaunchBoxState $path $state
         $filePlan = [pscustomobject]@{ RelativePath = $rel; Before = $state; Document = $doc; OriginalXml = $doc.OuterXml; BaseChildCount = $doc.DocumentElement.ChildNodes.Count; Source = $null; SourceHash = $null; Changed = $false; Delete = $false; AfterHash = $null; FullRewrite = $true }
-        $managed = @($doc.SelectNodes('/LaunchBox/Game') | Where-Object { (Get-XmlChildText $_ 'Emulator') -eq $EmulatorId })
+        $managed = @($doc.SelectNodes('/LaunchBox/Game') | Where-Object { (Get-XmlChildText $_ 'Emulator') -eq $EmulatorId -and (Test-TpmLaunchBoxOwnedGame -Owned $Owned -Node $_) })
+        $goneHere = New-Object System.Collections.Generic.List[object]
         # More than half of the games that point at a profile have no profile in this folder: that looks like a wrong or half-restored
         # folder, whatever the size of the file. Do not move or rename anything in that file.
         $profileBased = @($managed | Where-Object { $f = [System.IO.Path]::GetFileName((Get-XmlChildText $_ 'ApplicationPath')); $f -and $f -like '*.xml' })
         $missingProfile = @($profileBased | Where-Object { -not $profileFiles.ContainsKey([System.IO.Path]::GetFileName((Get-XmlChildText $_ 'ApplicationPath')).ToLowerInvariant()) })
         if (($missingProfile.Count * 2) -gt $profileBased.Count) {
             [void]$blockedNames.Add($name)
-            $blocked = ('Most or all of the games in the {0} platform file have no profile in this TeknoParrot folder. This might be the wrong folder, so TeknoParrot Manager did not check that file and did not change it. If you removed those games on purpose, delete their old entries in LaunchBox yourself.' -f ($blockedNames -join ' and '))
+            $blocked = ('Most or all of the games in the {0} platform file have no profile in the TeknoParrot folder in use ({1}). This might be the wrong folder, so TeknoParrot Manager did not check that file and did not change it. Check the TeknoParrot folder in Settings, then choose S again. If you removed those games on purpose, delete their old entries in LaunchBox yourself.' -f ($blockedNames -join ' and '), $UserProfilesDir)
             [void]$plans.Add($filePlan)
             continue
         }
@@ -62229,7 +62358,11 @@ function New-TpmLaunchBoxSyncPlan {
             if (-not $fileName -or $fileName -notlike '*.xml') { continue }
             $title = Get-XmlChildText $game 'Title'
             $profileFile = $profileFiles[$fileName.ToLowerInvariant()]
-            if (-not $profileFile) { [void]$kept.Add($title); continue }
+            if (-not $profileFile) {
+                $gameId = (Get-XmlChildText $game 'ID').Trim()
+                if (@($doc.SelectNodes('/LaunchBox/AdditionalApplication') | Where-Object { (Get-XmlChildText $_ 'GameID') -eq $gameId }).Count -gt 0) { [void]$kept.Add($title) } else { [void]$goneHere.Add([pscustomobject]@{ Id = $gameId; Title = $title; Platform = $name; ProfileFile = $fileName; InPlaylists = @(); Node = $game }) }
+                continue
+            }
             $expected = Get-RelativePath $LbRoot $profileFile
             if (-not (Test-TpmLaunchBoxSamePath -Root $LbRoot -Left $application -Right $expected)) {
                 Set-XmlChildText $game 'ApplicationPath' $expected
@@ -62262,10 +62395,47 @@ function New-TpmLaunchBoxSyncPlan {
                 [void]$moved.Add([pscustomobject]@{ Title = (Get-XmlChildText $app 'Name'); Old = $application; New = $expected })
             }
         }
+        if ($WithRemovals -and $goneHere.Count -gt 0) {
+            $goneIds = @{}
+            foreach ($item in $goneHere) { $goneIds[$item.Id] = $true }
+            foreach ($related in @($doc.SelectNodes('/LaunchBox/AlternateName | /LaunchBox/CustomField | /LaunchBox/GameControllerSupport'))) {
+                $link = @($related.ChildNodes | Where-Object { $_.Name -ieq 'GameID' } | Select-Object -First 1)
+                if ($link.Count -gt 0 -and $goneIds.ContainsKey($link[0].InnerText.Trim())) { [void]$doc.DocumentElement.RemoveChild($related) }
+            }
+            foreach ($item in $goneHere) { [void]$doc.DocumentElement.RemoveChild($item.Node) }
+        }
+        foreach ($item in $goneHere) { [void]$gone.Add($item) }
         $filePlan.Changed = $filePlan.OriginalXml -cne $filePlan.Document.OuterXml
         [void]$plans.Add($filePlan)
     }
-    return [pscustomobject]@{ Plans = $plans.ToArray(); Kept = $kept.ToArray(); Moved = $moved.ToArray(); Renamed = $renamed.ToArray(); Blocked = $blocked }
+    if ($gone.Count -gt 0) {
+        $goneIds = @{}
+        foreach ($item in $gone) { $goneIds[$item.Id] = $true }
+        $markedPlaylists = @(Get-TpmLaunchBoxMarkedPlaylists -LbRoot $LbRoot)
+        $markedPaths = @{}
+        foreach ($marked in $markedPlaylists) {
+            $markedPaths[$marked.RelativePath.ToLowerInvariant()] = $true
+            $rows = @($marked.Document.SelectNodes('/LaunchBox/PlaylistGame') | Where-Object { $goneIds.ContainsKey((Get-XmlChildText $_ 'GameId')) })
+            if ($WithRemovals -and $rows.Count -gt 0) {
+                foreach ($row in $rows) { [void]$marked.Document.DocumentElement.RemoveChild($row) }
+                [void]$plans.Add([pscustomobject]@{ RelativePath = $marked.RelativePath; Before = $marked.State; Document = $marked.Document; OriginalXml = ''; BaseChildCount = $marked.Document.DocumentElement.ChildNodes.Count; Source = $null; SourceHash = $null; Changed = $true; Delete = $false; AfterHash = $null; FullRewrite = $true })
+            }
+        }
+        # The user's own playlists are never opened for writing; Details only names the ones that still list a game.
+        $folder = Join-Path $LbRoot 'Data\Playlists'
+        if (Test-Path -LiteralPath $folder -PathType Container) {
+            foreach ($file in @(Get-ChildItem -LiteralPath $folder -Filter '*.xml' -File -ErrorAction Stop)) {
+                if ($markedPaths.ContainsKey(('Data\Playlists\' + $file.Name).ToLowerInvariant())) { continue }
+                try { $list = Read-TpmLaunchBoxXml $file.FullName } catch { continue }
+                $listName = Get-XmlChildText $list.SelectSingleNode('/LaunchBox/Playlist') 'Name'
+                foreach ($row in @($list.SelectNodes('/LaunchBox/PlaylistGame'))) {
+                    $rowId = Get-XmlChildText $row 'GameId'
+                    if ($goneIds.ContainsKey($rowId)) { foreach ($item in @($gone | Where-Object { $_.Id -eq $rowId })) { $item.InPlaylists = @($item.InPlaylists) + $(if ($listName) { $listName } else { $file.BaseName }) } }
+                }
+            }
+        }
+    }
+    return [pscustomobject]@{ Plans = $plans.ToArray(); Kept = $kept.ToArray(); Moved = $moved.ToArray(); Renamed = $renamed.ToArray(); Blocked = $blocked; Gone = @($gone | ForEach-Object { [pscustomobject]@{ Id = $_.Id; Title = $_.Title; Platform = $_.Platform; ProfileFile = $_.ProfileFile; InPlaylists = @($_.InPlaylists) } }); Removing = [bool]$WithRemovals }
 }
 
 # The preview lines for the Details view and the log. Pure: plan in, strings out.
@@ -62273,6 +62443,11 @@ function Format-TpmLaunchBoxSyncLine {
     param([Parameter(Mandatory)]$Plan)
     $lines = New-Object System.Collections.Generic.List[string]
     foreach ($title in @($Plan.Kept)) { [void]$lines.Add(('Kept {0}: no TeknoParrot profile was found. To remove it, use LaunchBox.' -f $title)) }
+    foreach ($item in @($Plan.Gone)) {
+        $where = if (@($item.InPlaylists).Count -gt 0) { ' Also listed in your playlists: {0}.' -f (@($item.InPlaylists) -join ', ') } else { '' }
+        if ($Plan.Removing) { [void]$lines.Add(('Remove {0} [{1}] from LaunchBox: its TeknoParrot profile {2} is missing. Its pictures stay.{3}' -f $item.Title, $item.Platform, $item.ProfileFile, $where)) }
+        else { [void]$lines.Add(('Gone from TeknoParrot: {0} [{1}]. Its TeknoParrot profile is missing.{2}' -f $item.Title, $item.Platform, $where)) }
+    }
     foreach ($item in @($Plan.Moved)) { [void]$lines.Add(('Move {0}: the profile is now at {1}.' -f $item.Title, $item.New)) }
     foreach ($item in @($Plan.Renamed)) { [void]$lines.Add(('Rename {0} to {1}.' -f $item.Old, $item.New)) }
     if ($Plan.Blocked) { [void]$lines.Add([string]$Plan.Blocked) }
@@ -62282,25 +62457,27 @@ function Format-TpmLaunchBoxSyncLine {
 # The one plain title line.
 function Format-TpmLaunchBoxSyncTitle {
     param([Parameter(Mandatory)]$Plan, [switch]$Preview, [switch]$Summary)
-    $moved = @($Plan.Moved).Count; $renamed = @($Plan.Renamed).Count
+    $moved = @($Plan.Moved).Count; $renamed = @($Plan.Renamed).Count; $removed = $(if ($Plan.Removing) { @($Plan.Gone).Count } else { 0 })
     if ($Summary) {
+        if ($removed -gt 0) { return ('Fix the location for {0}, rename {1} and remove {2} from LaunchBox.' -f (Format-TpmGameCount -Count $moved), (Format-TpmGameCount -Count $renamed), (Format-TpmGameCount -Count $removed)) }
         return ('Fix the location for {0} and rename {1}. No entries will be removed.' -f (Format-TpmGameCount -Count $moved), (Format-TpmGameCount -Count $renamed))
     }
-    if (($moved + $renamed) -eq 0) {
+    if (($moved + $renamed + $removed) -eq 0) {
         if ($Plan.Blocked) { return 'Nothing to change in the platform files that were checked.' }
-        if (@($Plan.Kept).Count -gt 0) { return 'No changes to make. Entries without a TeknoParrot profile were kept. Open Details to see which ones.' }
+        if (@($Plan.Kept).Count + @($Plan.Gone).Count -gt 0) { return 'No changes to make. Games without a TeknoParrot profile were kept. Open Details to see which ones.' }
         return 'LaunchBox already matches your library. Nothing to change.'
     }
     $parts = '{0} moved, {1} renamed' -f $moved, $renamed
+    if ($removed -gt 0) { $parts += ', {0} removed' -f $removed }
     if ($Preview) { return ('Preview: {0}. Nothing was changed.' -f $parts) }
-    return ('LaunchBox was updated: {0}. No entries were removed.' -f $parts)
+    return ('LaunchBox was updated: {0}.{1}' -f $parts, $(if ($removed -gt 0) { '' } else { ' No entries were removed.' }))
 }
 
 # One run of a library change ('Group' or 'Sync'): -PlanOnly reads everything and changes nothing; otherwise the files are written
 # through the LaunchBox file transaction (verified backup, read-back, rollback). Returns the same kind of result as
 # Invoke-LaunchBoxDirectWrite plus ChangePlan. The caller makes sure LaunchBox and BigBox are closed before a write.
 function Invoke-TpmLaunchBoxLibraryChange {
-    param([Parameter(Mandatory)][ValidateSet('Group', 'Sync')][string]$Kind, [string]$UserProfilesDir, [string]$LbRoot, [string[]]$PlatformNames, [string]$BackupRoot, [string]$TpRoot = '', [hashtable]$DatIndex = $null, [switch]$PlanOnly)
+    param([Parameter(Mandatory)][ValidateSet('Group', 'Sync')][string]$Kind, [string]$UserProfilesDir, [string]$LbRoot, [string[]]$PlatformNames, [string]$BackupRoot, [string]$TpRoot = '', [hashtable]$DatIndex = $null, [switch]$PlanOnly, [switch]$WithRemovals)
     try {
         $root = Resolve-TpmLaunchBoxRoot $LbRoot
         if (-not (Test-Path -LiteralPath $root -PathType Container -ErrorAction Stop) -or -not (Test-TpmNoReparsePath $root)) { throw 'Choose a safe existing LaunchBox root.' }
@@ -62321,7 +62498,8 @@ function Invoke-TpmLaunchBoxLibraryChange {
             $plan = New-TpmLaunchBoxGroupPlan -UserProfilesDir $UserProfilesDir -LbRoot $root -EmulatorId $emulatorId -PlatformNames $PlatformNames -TpRoot $TpRoot -DatIndex $DatIndex -Index $gamesDb.Index -PreferredRegion $preferred -Owned $owned
             $lines = @(Format-TpmLaunchBoxGroupLine -Plan $plan)
         } else {
-            $plan = New-TpmLaunchBoxSyncPlan -UserProfilesDir $UserProfilesDir -LbRoot $root -EmulatorId $emulatorId -PlatformNames $PlatformNames -TpRoot $TpRoot -DatIndex $DatIndex
+            $owned = Read-TpmLaunchBoxOwned -LbRoot $root -BackupRoot $BackupRoot
+            $plan = New-TpmLaunchBoxSyncPlan -UserProfilesDir $UserProfilesDir -LbRoot $root -EmulatorId $emulatorId -PlatformNames $PlatformNames -TpRoot $TpRoot -DatIndex $DatIndex -Owned $owned -WithRemovals:$WithRemovals
             $lines = @(Format-TpmLaunchBoxSyncLine -Plan $plan)
         }
         foreach ($line in $lines) { Write-Log ('LaunchBox {0}: {1}' -f $Kind.ToLowerInvariant(), $line) }
@@ -62449,15 +62627,24 @@ function Invoke-TpmLaunchBoxChangeStep {
     $root = $LbRoot
     if (-not $root) { $root = Read-TpmLaunchBoxFolder }
     if (-not $root) { return }
-    $platformChoice = Read-TpmChoice -Prompt '  Platform: 1 Arcade, 2 TeknoParrot, 3 Both, B back' -Choices @('1', '2', '3', 'B') -Default '2'
-    if ($platformChoice -eq 'B') { return }
-    $platforms = switch ($platformChoice) { '1' { @('Arcade') } '2' { @('TeknoParrot') } '3' { @('Arcade', 'TeknoParrot') } }
-    if ($Kind -eq 'Group') { Invoke-TpmLaunchBoxAdoptStep -LbRoot $root -PlatformNames $platforms }
-    $intro = if ($Kind -eq 'Group') { 'Regions and versions of the same game become one game with a version picker. Only games it looks after are grouped. The default version follows the region you chose in Region setup.' } else { 'Moved profiles get their new location and old TeknoParrot Manager names are made clean. Entries without a TeknoParrot profile stay in LaunchBox. Open Details to see them.' }
+    $platforms = @(Get-TpmLaunchBoxStepPlatforms -LbRoot $root -Ask:($Kind -eq 'Group'))
+    if ($platforms.Count -eq 0) { return }
+    Invoke-TpmLaunchBoxAdoptStep -LbRoot $root -PlatformNames $platforms
+    $intro = if ($Kind -eq 'Group') { 'Regions and versions of the same game become one game with a version picker. Only games it looks after are grouped. The default version follows the region you chose in Region setup.' } else { 'Moved profiles get their new location and old TeknoParrot Manager names are made clean, for the games it looks after. A game whose TeknoParrot profile is gone is only removed if you say yes.' }
     Write-TpmText -Text ('First TeknoParrot Manager only reads your LaunchBox files. ' + $intro) -Color DarkCyan
-    $plan = Invoke-TpmLaunchBoxLibraryChange -Kind $Kind -UserProfilesDir $UserProfilesDir -LbRoot $root -PlatformNames $platforms -TpRoot $TpRoot -DatIndex $DatIndex -PlanOnly
+    $withRemovals = ($Kind -eq 'Sync')
+    $plan = Invoke-TpmLaunchBoxLibraryChange -Kind $Kind -UserProfilesDir $UserProfilesDir -LbRoot $root -PlatformNames $platforms -TpRoot $TpRoot -DatIndex $DatIndex -PlanOnly -WithRemovals:$withRemovals
+    if ($withRemovals -and $plan.PSObject.Properties['ChangePlan'] -and @($plan.ChangePlan.Gone).Count -gt 0) {
+        $goneLines = @(Format-TpmLaunchBoxSyncLine -Plan $plan.ChangePlan | Where-Object { $_ -like 'Remove *' })
+        Write-TpmText -Text 'Games to remove from LaunchBox (their game is gone from TeknoParrot)' -Color Yellow -BlankBefore
+        $answer = Read-TpmYesNo -Prompt ('Remove these {0} from LaunchBox? Their pictures stay. Restore can bring them back. (Y/N, D = details)' -f (Format-TpmGameCount -Count @($plan.ChangePlan.Gone).Count)) -Default 'N' -DetailsAction { Show-TpmDetailBlocks -Blocks @(@{ Heading = 'Games to remove from LaunchBox'; Lines = $goneLines }) }
+        if ($answer -ne 'Y') {
+            $withRemovals = $false
+            $plan = Invoke-TpmLaunchBoxLibraryChange -Kind $Kind -UserProfilesDir $UserProfilesDir -LbRoot $root -PlatformNames $platforms -TpRoot $TpRoot -DatIndex $DatIndex -PlanOnly
+        }
+    }
     if (-not (Confirm-TpmLaunchBoxChange -Result $plan -Kind $Kind)) { return }
-    $written = Invoke-TpmLaunchBoxLibraryChange -Kind $Kind -UserProfilesDir $UserProfilesDir -LbRoot $root -PlatformNames $platforms -TpRoot $TpRoot -DatIndex $DatIndex
+    $written = Invoke-TpmLaunchBoxLibraryChange -Kind $Kind -UserProfilesDir $UserProfilesDir -LbRoot $root -PlatformNames $platforms -TpRoot $TpRoot -DatIndex $DatIndex -WithRemovals:$withRemovals
     if ($written.PSObject.Properties['ChangePlan'] -and $written.Outcome -in @('SAVED', 'NO_CHANGES')) {
         $title = if ($Kind -eq 'Group') { Format-TpmLaunchBoxGroupTitle -Plan $written.ChangePlan } else { Format-TpmLaunchBoxSyncTitle -Plan $written.ChangePlan }
         $lines = if ($Kind -eq 'Group') { @(Format-TpmLaunchBoxGroupLine -Plan $written.ChangePlan) } else { @(Format-TpmLaunchBoxSyncLine -Plan $written.ChangePlan) }
@@ -62503,15 +62690,50 @@ function Invoke-TpmLaunchBoxAdoptStep {
     }
 }
 
+# Screen helper: the platforms a step works on without asking, or (-Ask, for the version step) the old question. Says why when there is nothing to work on.
+function Get-TpmLaunchBoxStepPlatforms {
+    param([Parameter(Mandatory)][string]$LbRoot, [switch]$Ask)
+    if ($Ask) {
+        $platformChoice = Read-TpmChoice -Prompt '  Platform: 1 Arcade, 2 TeknoParrot, 3 Both, B back' -Choices @('1', '2', '3', 'B') -Default '2'
+        if ($platformChoice -eq 'B') { return @() }
+        return @(switch ($platformChoice) { '1' { 'Arcade' } '2' { 'TeknoParrot' } '3' { 'Arcade'; 'TeknoParrot' } })
+    }
+    try { $names = @(Get-TpmLaunchBoxLookedAfterPlatforms -LbRoot (Resolve-TpmLaunchBoxRoot $LbRoot)) } catch { Write-TpmText -Text $_.Exception.Message -Color Yellow; return @() }
+    if ($names.Count -eq 0) { Write-TpmText -Text 'TeknoParrot Manager found no TeknoParrot games in LaunchBox. Choose A first to add them.' -Color Yellow }
+    return $names
+}
+
+# Keeping LaunchBox current without a background job: when the LaunchBox step opens, read what the Sync and details steps would change and
+# say so in one line. Reads only; writes nothing. A list that cannot be read, or any other trouble, gives no line (the steps say it themselves).
+function Get-TpmLaunchBoxStatusLine {
+    param([string]$UserProfilesDir, [string]$TpRoot = '', [hashtable]$DatIndex = $null)
+    try {
+        $root = Get-TpmSavedLaunchBoxFolder
+        if (-not $root -or -not $UserProfilesDir -or -not (Test-Path -LiteralPath $UserProfilesDir -PathType Container)) { return '' }
+        if (@((Read-TpmLaunchBoxOwned -LbRoot $root).Games).Count -eq 0) { return '' }
+        $platforms = @(Get-TpmLaunchBoxLookedAfterPlatforms -LbRoot $root)
+        if ($platforms.Count -eq 0) { return '' }
+        $sync = Invoke-TpmLaunchBoxLibraryChange -Kind Sync -UserProfilesDir $UserProfilesDir -LbRoot $root -PlatformNames $platforms -TpRoot $TpRoot -DatIndex $DatIndex -PlanOnly -WithRemovals
+        $enrich = Invoke-TpmLaunchBoxEnrich -UserProfilesDir $UserProfilesDir -LbRoot $root -PlatformNames $platforms -TpRoot $TpRoot -DatIndex $DatIndex -PlanOnly
+        if ($sync.Outcome -eq 'FAILED' -or $enrich.Outcome -eq 'FAILED') { return '' }
+        if ([int]$sync.WouldChangeFiles -eq 0 -and [int]$enrich.WouldChangeFiles -eq 0) { return '' }
+        $update = if ($sync.PSObject.Properties['ChangePlan']) { @($sync.ChangePlan.Moved).Count + @($sync.ChangePlan.Renamed).Count + @($sync.ChangePlan.Gone).Count } else { 0 }
+        $notReady = if ($enrich.PSObject.Properties['EnrichPlan']) { [int]$enrich.EnrichPlan.NeedsSetup } else { 0 }
+        return ('LaunchBox is out of step: {0} to update and {1} not ready to play. Choose S or G below to see and fix them.' -f (Format-TpmGameCount -Count $update), (Format-TpmGameCount -Count $notReady))
+    } catch {
+        Write-Log ('LaunchBox status line: {0}' -f $_.Exception.Message)
+        return ''
+    }
+}
+
 # The menu step: preview, ask, then write.
 function Invoke-TpmLaunchBoxEnrichStep {
     param([string]$UserProfilesDir, [string]$LbRoot, [string]$TpRoot = '', [hashtable]$DatIndex = $null)
     $root = $LbRoot
     if (-not $root) { $root = Read-TpmLaunchBoxFolder }
     if (-not $root) { return }
-    $platformChoice = Read-TpmChoice -Prompt '  Platform: 1 Arcade, 2 TeknoParrot, 3 Both, B back' -Choices @('1', '2', '3', 'B') -Default '2'
-    if ($platformChoice -eq 'B') { return }
-    $platforms = switch ($platformChoice) { '1' { @('Arcade') } '2' { @('TeknoParrot') } '3' { @('Arcade', 'TeknoParrot') } }
+    $platforms = @(Get-TpmLaunchBoxStepPlatforms -LbRoot $root)
+    if ($platforms.Count -eq 0) { return }
     Invoke-TpmLaunchBoxAdoptStep -LbRoot $root -PlatformNames $platforms
     Write-TpmText -Text 'First TeknoParrot Manager only reads your LaunchBox files. Empty year and developer boxes of the games it looks after get filled in from the LaunchBox game list, the Eggman list and TeknoParrot. Boxes you filled in are never changed. It keeps playlists by hardware, light gun and driving games, and marks games that cannot start yet with a Needs setup note and playlist.' -Color DarkCyan
     $plan = Invoke-TpmLaunchBoxEnrich -UserProfilesDir $UserProfilesDir -LbRoot $root -PlatformNames $platforms -TpRoot $TpRoot -DatIndex $DatIndex -PlanOnly
@@ -63046,6 +63268,8 @@ function Invoke-TpmLaunchBoxStep {
     } elseif ($Unattended) {
         Write-Log "Unattended: LaunchBox reference export skipped."
     } else {
+        $lbStatusLine = Get-TpmLaunchBoxStatusLine -UserProfilesDir $userProfilesDir -TpRoot $tpRoot -DatIndex $datIndex
+        if ($lbStatusLine) { Write-TpmText -Text $lbStatusLine -Color Yellow }
         if ($Direct) { Write-TpmLaunchBoxOffer -Direct } else { Write-TpmLaunchBoxOffer }
         # Answers given for [P] Preview become the defaults for [A] (Enter
         # reuses them); [A] still plans read-only and asks before any write.
@@ -63099,6 +63323,9 @@ function Invoke-TpmLaunchBoxStep {
                 if (Confirm-TpmLaunchBoxChange -Result $lbPlanResult -Kind Add -AlreadyShownSummary $lbShownBefore) {
                     $lbWriteResult = Invoke-LaunchBoxDirectWrite -userProfilesDir $userProfilesDir -tpRoot $tpRoot -lbRoot $writeRoot -platformNames $targetPlatforms @lbTitleParams
                     Write-TpmLaunchBoxResult -Result $lbWriteResult
+                    if ($lbWriteResult.Outcome -eq 'SAVED' -and (Get-TpmLaunchBoxAddedCount -Result $lbWriteResult) -gt 0 -and (Read-TpmYesNo -Prompt 'Also update the TeknoParrot playlists and Needs setup notes now? (Y/N)' -Default 'Y') -eq 'Y') {
+                        Invoke-TpmLaunchBoxEnrichStep -UserProfilesDir $userProfilesDir -LbRoot $writeRoot -TpRoot $tpRoot -DatIndex $datIndex
+                    }
                 }
             }
         } elseif ($lbChoice -eq 'G') {
@@ -64584,9 +64811,9 @@ function Get-TpmLbMediaSimilarity {
     return (1.0 - ($prev[$Right.Length] / $max))
 }
 
-# Games TPM added to LaunchBox: emulator is TeknoParrot's and the profile lives in the user profiles folder.
+# Games TeknoParrot Manager looks after: emulator is TeknoParrot's, the game is on the looked-after list, and the profile lives in the user profiles folder.
 function Get-TpmLbMediaGames {
-    param([string]$lbRoot, [string]$userProfilesDir, [string[]]$platformNames)
+    param([string]$lbRoot, [string]$userProfilesDir, [string[]]$platformNames, $Owned = $null)
     $emulatorsDoc = Read-TpmLaunchBoxXml (Get-TpmLaunchBoxPath $lbRoot 'Data\Emulators.xml')
     $emulatorIds = @($emulatorsDoc.SelectNodes('/LaunchBox/Emulator') | Where-Object { (Get-XmlChildText $_ 'Title') -eq 'TeknoParrot' } | ForEach-Object { Get-XmlChildText $_ 'ID' })
     $games = New-Object System.Collections.Generic.List[object]
@@ -64598,7 +64825,7 @@ function Get-TpmLbMediaGames {
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
         $doc = Read-TpmLaunchBoxXml $path
         foreach ($node in @($doc.SelectNodes('/LaunchBox/Game'))) {
-            if ((Get-XmlChildText $node 'Emulator') -notin $emulatorIds) { continue }
+            if ((Get-XmlChildText $node 'Emulator') -notin $emulatorIds -or -not (Test-TpmLaunchBoxOwnedGame -Owned $Owned -Node $node)) { continue }
             $appPath = Get-XmlChildText $node 'ApplicationPath'
             $title = Get-XmlChildText $node 'Title'
             if (-not $appPath -or -not $title) { continue }
@@ -64610,12 +64837,28 @@ function Get-TpmLbMediaGames {
     return ,@($games.ToArray())
 }
 
+# Pictures LaunchBox already has for a game: "<name>-NN.<ext>" in the kind folder and in the folders directly under it (region folders such as
+# Europe or Japan). Replaceable is true only for the top-level "-01" picture; a picture in a region folder is never replaced.
+function Get-TpmLbMediaExistingPictures {
+    param([string]$KindDir, [string]$SafeName)
+    if (-not (Test-Path -LiteralPath $KindDir -PathType Container)) { return @() }
+    $pattern = '^' + [regex]::Escape($SafeName) + '-\d{2}\.(png|jpg|jpeg|gif|bmp)$'
+    $folders = @([pscustomobject]@{ Path = $KindDir; Region = '' }) + @(Get-ChildItem -LiteralPath $KindDir -Directory -ErrorAction Stop | ForEach-Object { [pscustomobject]@{ Path = $_.FullName; Region = $_.Name } })
+    $found = New-Object System.Collections.Generic.List[object]
+    foreach ($folder in $folders) {
+        foreach ($file in @(Get-ChildItem -LiteralPath $folder.Path -File -ErrorAction Stop)) {
+            if ($file.Name -match $pattern) { [void]$found.Add([pscustomobject]@{ FullName = $file.FullName; Region = $folder.Region; Replaceable = ($folder.Region -eq '' -and $file.Name -match '-01\.') }) }
+        }
+    }
+    return @($found.ToArray())
+}
+
 # READ-ONLY preview. Exact = the same game, one picture only. The same game means: the same name (ignoring case, accents, spaces and
 # punctuation) or, when the game list is given, one of the official or other names of the game's Games Database ID. A picture whose
 # name the shared matching engine reads as a different game (a different ID) is never used. Near = a close name, or several pictures
 # for the game; the user must confirm each one.
 function Get-TpmLaunchBoxMediaPlan {
-    param([string]$lbRoot, [string]$userProfilesDir, [string]$imageFolder, [string[]]$platformNames, [ValidateSet('ClearLogo', 'BoxFront')][string]$Kind = 'ClearLogo', [switch]$ReplaceExisting, [string]$TpRoot = '', [hashtable]$DatIndex = $null, $GameList = $null)
+    param([string]$lbRoot, [string]$userProfilesDir, [string]$imageFolder, [string[]]$platformNames, [ValidateSet('ClearLogo', 'BoxFront')][string]$Kind = 'ClearLogo', [switch]$ReplaceExisting, [string]$TpRoot = '', [hashtable]$DatIndex = $null, $GameList = $null, $Owned = $null)
     $lbRoot = Resolve-TpmLaunchBoxRoot $lbRoot
     if (-not (Test-Path -LiteralPath $lbRoot -PathType Container) -or -not (Test-TpmNoReparsePath $lbRoot)) { throw 'Choose a safe existing LaunchBox folder.' }
     if ([string]::IsNullOrWhiteSpace($imageFolder) -or -not (Test-Path -LiteralPath $imageFolder -PathType Container) -or -not (Test-TpmNoReparsePath $imageFolder)) { throw 'Choose a folder that exists and holds your pictures.' }
@@ -64631,7 +64874,7 @@ function Get-TpmLaunchBoxMediaPlan {
     $near = New-Object System.Collections.Generic.List[object]
     $noImage = New-Object System.Collections.Generic.List[object]
     $existing = New-Object System.Collections.Generic.List[object]
-    $games = Get-TpmLbMediaGames -lbRoot $lbRoot -userProfilesDir $userProfilesDir -platformNames $platformNames
+    $games = Get-TpmLbMediaGames -lbRoot $lbRoot -userProfilesDir $userProfilesDir -platformNames $platformNames -Owned $Owned
     # With the game list: the ID of each game (the one LaunchBox holds, else a certain engine match) and of each picture name, and every
     # name a game ID is known by. Without it the plan works by name only.
     $datByCode = if ($null -ne $GameList) { Get-TpmDatEntriesByCode -DatIndex $DatIndex } else { $null }
@@ -64658,9 +64901,10 @@ function Get-TpmLaunchBoxMediaPlan {
     foreach ($game in $games) {
         $safe = Get-TpmLbMediaSafeName $game.Title
         $destDir = Join-Path (Join-Path (Join-Path $lbRoot 'Images') $game.Platform) $kindFolder
-        $have = @()
-        if (Test-Path -LiteralPath $destDir -PathType Container) { $have = @(Get-ChildItem -LiteralPath $destDir -File -Filter ($safe + '-01.*') -ErrorAction Stop) }
-        if ($have.Count -gt 0 -and -not $ReplaceExisting) { [void]$existing.Add([pscustomobject]@{ Game = $game; Existing = $have[0].FullName }); continue }
+        $have = @(Get-TpmLbMediaExistingPictures -KindDir $destDir -SafeName $safe)
+        $replaceable = @($have | Where-Object { $_.Replaceable })
+        # A picture in a region folder, or a "-02" with no "-01", is always kept: only a top-level "-01" is ever replaced.
+        if ($have.Count -gt 0 -and (-not $ReplaceExisting -or $replaceable.Count -eq 0)) { [void]$existing.Add([pscustomobject]@{ Game = $game; Existing = $have[0].FullName; Region = $have[0].Region }); continue }
         $key = ConvertTo-TpmLbMediaKey $game.Title
         $compact = $key.Replace(' ', ''); $loose = Get-TpmLbMediaLooseKey $key
         $gameId = ''
@@ -64688,7 +64932,7 @@ function Get-TpmLaunchBoxMediaPlan {
                 } | Where-Object { & $notOther $_.Item } | Sort-Object @{ Expression = 'Sim'; Descending = $true } | Select-Object -First 3)
             }
         }
-        $replaces = if ($have.Count -gt 0) { $have[0].FullName } else { $null }
+        $replaces = if ($replaceable.Count -gt 0) { $replaceable[0].FullName } else { $null }
         if ($same.Count -eq 1) {
             $dest = Join-Path $destDir ($safe + '-01' + $same[0].File.Extension.ToLowerInvariant())
             [void]$exact.Add([pscustomobject]@{ Game = $game; Image = $same[0].File.FullName; Dest = $dest; Replaces = $replaces })
@@ -64882,6 +65126,13 @@ function Write-TpmLbMediaOutcome {
     Write-TpmOutcome -Title $Title -Status $status -Next $next -DetailBlocks $blocks
 }
 
+# The same wait the LaunchBox file steps use: LaunchBox or BigBox open while pictures are copied or put back could hold a picture open.
+function Wait-TpmLaunchBoxClosedForPictures {
+    if (Wait-TpmForProcessClose -ProcessNames @('LaunchBox', 'BigBox') -FriendlyName 'LaunchBox or BigBox') { return $true }
+    Write-TpmText -Text 'LaunchBox or BigBox is still open, so nothing was changed.' -Color DarkGray
+    return $false
+}
+
 # The optional step shown after the LaunchBox choices. Skipped in Unattended and preview runs.
 function Invoke-TpmLaunchBoxMediaStep {
     param([string]$lbRoot, [string]$userProfilesDir, [switch]$Unattended, [switch]$DryRun, [string]$TpRoot = '', [hashtable]$DatIndex = $null)
@@ -64897,23 +65148,23 @@ function Invoke-TpmLaunchBoxMediaStep {
     if (-not $root) { $root = Read-TpmLaunchBoxFolder }
     if (-not $root) { return }
     if ($choice -eq 'U') {
+        if (-not (Wait-TpmLaunchBoxClosedForPictures)) { return }
         $undoResult = Invoke-TpmLaunchBoxMediaUndo -lbRoot $root
         Write-TpmLbMediaOutcome -Result $undoResult -Title $undoResult.Summary
         return
     }
     Write-TpmText -Text 'Nothing is downloaded. Pictures are only copied from the folder you pick.' -Color DarkCyan
-    $folder = ([string](Read-HostSafe '  Folder with your pictures (Enter to go back)')).Trim('"').Trim()
+    $folder = ([string](Read-PathWithBrowse -Prompt '  Folder with your pictures (Enter to go back)' -Mode Folder)).Trim('"').Trim()
     if (-not $folder) { return }
     $kindChoice = Read-TpmChoice -Prompt '  Picture type: 1 Clear logos, 2 Box front, B back' -Choices @('1', '2', 'B') -Default '1'
     if ($kindChoice -eq 'B') { return }
     $kind = if ($kindChoice -eq '2') { 'BoxFront' } else { 'ClearLogo' }
-    $platChoice = Read-TpmChoice -Prompt '  Platform: 1 TeknoParrot, 2 Arcade, 3 Both, B back' -Choices @('1', '2', '3', 'B') -Default '1'
-    if ($platChoice -eq 'B') { return }
-    $platforms = switch ($platChoice) { '1' { @('TeknoParrot') } '2' { @('Arcade') } '3' { @('Arcade', 'TeknoParrot') } }
+    $platforms = @(Get-TpmLaunchBoxStepPlatforms -LbRoot $root)
+    if ($platforms.Count -eq 0) { return }
     try {
         # The game list (when LaunchBox has it) lets the shared matching engine tell games apart by ID; without it, names alone are used.
         $gamesDb = Get-TpmGamesDbForLaunchBox -LaunchBoxRoot $root
-        $engine = @{ TpRoot = $TpRoot; DatIndex = $DatIndex; GameList = $gamesDb.Index }
+        $engine = @{ TpRoot = $TpRoot; DatIndex = $DatIndex; GameList = $gamesDb.Index; Owned = (Read-TpmLaunchBoxOwned -LbRoot (Resolve-TpmLaunchBoxRoot $root)) }
         $plan = Get-TpmLaunchBoxMediaPlan -lbRoot $root -userProfilesDir $userProfilesDir -imageFolder $folder -platformNames $platforms -Kind $kind @engine
         $replace = $false
         if ($plan.Existing.Count -gt 0) {
@@ -64927,7 +65178,7 @@ function Invoke-TpmLaunchBoxMediaStep {
         foreach ($m in $plan.Exact) { [void]$detailLines.Add(('Match: {0} [{1}] <- {2}' -f $m.Game.Title, $m.Game.Platform, $m.Image)) }
         foreach ($m in $plan.Near) { [void]$detailLines.Add(('Close match to check: {0} [{1}] ({2})' -f $m.Game.Title, $m.Game.Platform, $m.Reason)) }
         foreach ($m in $plan.NoImage) { [void]$detailLines.Add(('No picture: {0} [{1}]' -f $m.Game.Title, $m.Game.Platform)) }
-        foreach ($m in $plan.Existing) { [void]$detailLines.Add(('Kept, already has one: {0} [{1}]' -f $m.Game.Title, $m.Game.Platform)) }
+        foreach ($m in $plan.Existing) { [void]$detailLines.Add($(if ($m.Region) { 'Kept, already has one in the {2} folder: {0} [{1}]' -f $m.Game.Title, $m.Game.Platform, $m.Region } else { 'Kept, already has one: {0} [{1}]' -f $m.Game.Title, $m.Game.Platform })) }
         $detailBlocks = @(@{ Heading = 'Picture preview details'; Lines = @($detailLines.ToArray()) })
         Write-Log ('LaunchBox pictures plan: images={0}; games={1}; exact={2}; near={3}; none={4}; existing={5}' -f $plan.ImageCount, $plan.GameCount, $plan.Exact.Count, $plan.Near.Count, $plan.NoImage.Count, $plan.Existing.Count)
         foreach ($l in $detailLines) { Write-Log ('LaunchBox pictures plan: ' + $l) }
@@ -64936,6 +65187,8 @@ function Invoke-TpmLaunchBoxMediaStep {
         Write-TpmText -Text ('Close matches to check: {0}' -f $plan.Near.Count) -Color White
         Write-TpmText -Text ('Games with no picture: {0}' -f $plan.NoImage.Count) -Color White
         if ($plan.Existing.Count -gt 0) { Write-TpmText -Text ('Games kept as they are: {0}' -f $plan.Existing.Count) -Color White }
+        $regionKept = @($plan.Existing | Where-Object { $_.Region }).Count
+        if ($replace -and $regionKept -gt 0) { Write-TpmText -Text ('Games kept because their picture is in a region folder: {0}' -f $regionKept) -Color White }
         $selected = New-Object System.Collections.Generic.List[object]
         foreach ($m in $plan.Exact) { [void]$selected.Add($m) }
         foreach ($m in $plan.Near) {
@@ -64954,6 +65207,7 @@ function Invoke-TpmLaunchBoxMediaStep {
         if ((Read-TpmYesNo -Prompt 'Copy exactly these pictures now? (Y/N, D = details)' -Default 'N' -DetailsAction { Show-TpmDetailBlocks -Blocks $detailBlocks }) -ne 'Y') {
             Write-TpmText -Text 'Canceled. Nothing was changed.' -Color DarkGray; return
         }
+        if (-not (Wait-TpmLaunchBoxClosedForPictures)) { return }
         $importResult = Invoke-TpmLaunchBoxMediaImport -lbRoot $root -Selected @($selected.ToArray()) -ReplaceExisting:$replace
         $title = if ($importResult.Outcome -eq 'SAVED') { 'Copied {0} picture(s) into LaunchBox. Use the Undo choice here to remove them.' -f $importResult.AddedCount } else { $importResult.Summary }
         Write-TpmLbMediaOutcome -Result $importResult -Title $title
