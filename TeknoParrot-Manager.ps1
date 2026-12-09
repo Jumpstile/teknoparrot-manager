@@ -26160,6 +26160,16 @@ function Test-TpmAutoSyncDirectChildTarget {
     } catch { return $false }
 }
 
+# The ZIP files that can be the game program: the file at the registered path or, only when a Rebuild may switch versions (names are
+# given) and nothing is at that path, the files named like the game program. Exactly one is a usable answer.
+function Get-TpmZipProgramEntries {
+    param([Parameter(Mandatory)]$Inventory, [string]$RelativePath, [string[]]$MovedProgramNames = @())
+    $files = @($Inventory.Entries | Where-Object { -not [bool](Get-TpmTransactionField -Object $_ -Name 'IsDirectory') })
+    $same = @($files | Where-Object { [string]$_.RelativePath -ieq $RelativePath })
+    if ($same.Count -gt 0 -or $MovedProgramNames.Count -eq 0) { return $same }
+    return @($files | Where-Object { $MovedProgramNames -contains [System.IO.Path]::GetFileName([string]$_.RelativePath) })
+}
+
 function Invoke-TpmAutoSyncDirectoryTransaction {
     param(
         [Parameter(Mandatory)][string]$ZipPath,
@@ -26177,6 +26187,8 @@ function Invoke-TpmAutoSyncDirectoryTransaction {
         [string]$KeepOldTargetAt = '',
         # Rebuild: what the DAT lists for this game (Name, Size, Sha1). The ZIP must match it before anything is replaced.
         [object[]]$ExpectedDatFiles = @(),
+        # Rebuild only (a switch to another version of the game): when the registered program is not in the ZIP at its place, exactly one ZIP file with one of these names is accepted instead.
+        [string[]]$MovedProgramNames = @(),
         [switch]$VerifyRegisteredFolderOnly
     )
 
@@ -26437,9 +26449,7 @@ function Invoke-TpmAutoSyncDirectoryTransaction {
                 if (-not (Test-PathInside -child $registeredFull -parent $rootKey)) { throw 'Registered executable is outside the candidate root.' }
                 $relativeExecutable = $registeredFull.Substring($rootKey.Length).TrimStart([char[]]"\/")
                 $safeExecutable = ConvertTo-SafeZipEntryRelativePath -EntryName $relativeExecutable
-                $matchingEntries = @($inventory.Entries | Where-Object {
-                    -not $_.IsDirectory -and [string]$_.RelativePath -ieq [string]$safeExecutable.RelativePath
-                })
+                $matchingEntries = @(Get-TpmZipProgramEntries -Inventory $inventory -RelativePath ([string]$safeExecutable.RelativePath) -MovedProgramNames $MovedProgramNames)
                 if ($safeExecutable.IsDirectory -or $matchingEntries.Count -ne 1) { throw 'ZIP does not contain the registered executable at its candidate-root-relative path.' }
             } catch {
                 $requestedReason = 'AMBIGUOUS_EXTRACTION_ROOT'
@@ -44977,27 +44987,25 @@ function Get-TpmAutoSyncClaimKeys {
     return @(Get-TpmExtractedGameFolderCandidateKeys -RawZipName $RawZipName -DatIndex $DatIndex)
 }
 
-# True when both ZIPs hold the game program (a name from the game list's Executable field) at the same path inside the ZIP.
-# Rebuild only accepts a ZIP that has the program where the set-up version has it. Anything unreadable counts as no.
-function Test-TpmZipsShareProgramPath {
+# True when a rebuild from the second ZIP would pass the program check on a folder set up from the first: the second ZIP holds the first
+# one's game program at the same place, or exactly one file named like it (another version of the game keeps it elsewhere). The names
+# come from the game list's Executable field. Anything unreadable counts as no.
+function Test-TpmZipCanSwitchTo {
     param([string]$FirstZipPath, [string]$SecondZipPath, $DatEntry)
     if ($null -eq $DatEntry) { return $false }
-    $names = @(([string]$DatEntry.Executable) -split '\|' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    $names = @(([string]$DatEntry.Executable) -split '\|' | ForEach-Object { [System.IO.Path]::GetFileName($_.Trim().Replace('/', '\')) } | Where-Object { $_ })
     if ($names.Count -eq 0) { return $false }
     try {
-        $found = foreach ($zipPath in @($FirstZipPath, $SecondZipPath)) {
-            ,@(@((Get-TpmAutoSyncZipInventory -ZipPath $zipPath -SkipHash).Entries) | Where-Object {
-                -not [bool](Get-TpmTransactionField -Object $_ -Name 'IsDirectory') -and ($names -contains [System.IO.Path]::GetFileName(([string]$_.RelativePath).Replace('/', '\')))
-            } | ForEach-Object { ([string]$_.RelativePath).Replace('/', '\').ToLowerInvariant() })
-        }
-        return (@(@($found)[0] | Where-Object { @($found)[1] -contains $_ }).Count -gt 0)
+        $first = @(Get-TpmZipProgramEntries -Inventory (Get-TpmAutoSyncZipInventory -ZipPath $FirstZipPath -SkipHash) -RelativePath '' -MovedProgramNames $names)
+        if ($first.Count -ne 1) { return $false }
+        return (@(Get-TpmZipProgramEntries -Inventory (Get-TpmAutoSyncZipInventory -ZipPath $SecondZipPath -SkipHash) -RelativePath ([string]$first[0].RelativePath) -MovedProgramNames $names).Count -eq 1)
     } catch { return $false }
 }
 
 # The last sentence for the "two versions, one profile" messages: the Rebuild pointer only when it can work.
 function Get-TpmVersionSwitchText {
     param([string]$FirstZipPath, [string]$SecondZipPath, $DatEntry)
-    if (Test-TpmZipsShareProgramPath -FirstZipPath $FirstZipPath -SecondZipPath $SecondZipPath -DatEntry $DatEntry) {
+    if (Test-TpmZipCanSwitchTo -FirstZipPath $FirstZipPath -SecondZipPath $SecondZipPath -DatEntry $DatEntry) {
         return 'To switch, open Restore backup and choose 5 (Rebuild one game from its ZIP). Your current folder is kept and can be put back.'
     }
     return 'TeknoParrot Manager cannot switch this game between versions yet.'
@@ -55082,6 +55090,7 @@ function Get-TpmPlainReasonTable {
         'POSTGRES_BUSY' = 'Another TeknoParrot Manager window is changing PostgreSQL, so nothing was changed.'
         'DATABASE_REINITIALIZE_FAILED' = 'The database could not be set up again, so nothing was changed.'
         'REBUILT' = 'The game was rebuilt from its ZIP and checked. Your old folder was kept.'
+        'VERSION_SWITCHED' = 'The game now uses the other version and was checked. Your old folder was kept.'
         'ROLLED_BACK' = 'The rebuild could not finish, so your game was put back as it was.'
         'UNDONE' = 'The rebuild was undone and your old folder is back.'
         'UNDO_UNVERIFIED' = 'The undo stopped and TeknoParrot Manager could not confirm your game folder was put back. Your files are safe.'
@@ -55978,7 +55987,8 @@ function Invoke-TpmResetRestoreMenu {
 # Puts one game folder back to exactly what its own ZIP holds. The ZIP is unpacked and checked in a staging folder on
 # the same drive (Invoke-TpmAutoSyncDirectoryTransaction); the old folder is never deleted: it is RENAMED to a kept place
 # on the same drive (no copy) and stays there until the player puts it back or deletes it. The TeknoParrot profile is
-# not touched: the game folder keeps its name and the transaction proves the ZIP holds the registered program.
+# not touched, with one exception (Invoke-TpmRebuildGame -AllowVersionSwitch): a ZIP of another version of the game that keeps
+# its program elsewhere. The game folder keeps its name and the transaction proves the ZIP holds the registered program.
 
 function Format-TpmRebuildSize {
     param([int64]$Bytes)
@@ -56036,6 +56046,7 @@ function Get-TpmRebuildGames {
                 Name = (Get-TpmGameDisplayLabel -ProfilePath $file.FullName -Fallback $file.BaseName)
                 Folder = $folder
                 GamePath = $gamePath
+                ProfilePath = $file.FullName
             })
         } catch { Write-Log ('Rebuild: a game settings file could not be read ({0}) -- {1}' -f $file.Name, $_.Exception.Message) }
     }
@@ -56058,6 +56069,56 @@ function Find-TpmRebuildZips {
         }
     }
     return $found.ToArray()
+}
+
+# The program check of a rebuild, before anything is changed: does the ZIP hold the game program where TeknoParrot has it (Passes), or
+# (Moved) exactly one file named like the game program, with the names taken from the game's settings file (another version of the game
+# keeps its program elsewhere)? A ZIP or settings file that cannot be read does not pass.
+function Get-TpmRebuildProgram {
+    param([Parameter(Mandatory)]$Game, [Parameter(Mandatory)][string]$ZipPath)
+    $none = [pscustomobject]@{ Passes = $false; Moved = $false; Names = @(); NewPath = '' }
+    try {
+        $folder = ([string]$Game.Folder).TrimEnd([char[]]"\/")
+        $registered = ([System.IO.Path]::GetFullPath([string]$Game.GamePath)).Substring($folder.Length).TrimStart([char[]]"\/")
+        $profilePath = [string](Get-TpmTransactionField -Object $Game -Name 'ProfilePath' -Default '')
+        $names = @(if ($profilePath) { Get-ExeAlternatives ([string](Get-PrimaryExecutableName $profilePath)) })
+        $hits = @(Get-TpmZipProgramEntries -Inventory (Get-TpmAutoSyncZipInventory -ZipPath $ZipPath -SkipHash) -RelativePath $registered -MovedProgramNames $names)
+        if ($hits.Count -ne 1) { return $none }
+        $moved = ([string]$hits[0].RelativePath -ine $registered)
+        return [pscustomobject]@{ Passes = $true; Moved = $moved; Names = $names; NewPath = $(if ($moved) { Join-Path $folder ([string]$hits[0].RelativePath) } else { '' }) }
+    } catch { return $none }
+}
+
+# A TeknoParrot settings file (UserProfiles\<game>.xml) with a new game path and, when Bypass is given and the game has the setting
+# BypassFilesystemIntegrityTest (the game's own file check), a new value for it. Only those values change: every other byte of the
+# file stays as it is. Throws when the file has not exactly one game path or the new text does not read back as meant. Writes nothing.
+function Get-TpmProfileProgramEdit {
+    param([Parameter(Mandatory)][string]$ProfilePath, [Parameter(Mandatory)][string]$GamePath, [string]$Bypass = '')
+    $before = [System.Text.UTF8Encoding]::new($false, $true).GetString([System.IO.File]::ReadAllBytes($ProfilePath))
+    $field = "/GameProfile/ConfigValues/FieldInformation[FieldName='BypassFilesystemIntegrityTest']/FieldValue"
+    $parse = { param($xml) $doc = New-Object System.Xml.XmlDocument; $doc.XmlResolver = $null; $doc.LoadXml($xml.TrimStart([char]0xFEFF)); [pscustomobject]@{ Path = @($doc.SelectNodes('/GameProfile/GamePath')); Bypass = @($doc.SelectNodes($field)) } }
+    $replace = { param($xml, $pattern, $value) $hit = [regex]::Matches($xml, $pattern, 'Singleline'); if ($hit.Count -ne 1) { throw 'The settings file could not be edited safely.' }; $xml.Substring(0, $hit[0].Index) + $value + $xml.Substring($hit[0].Index + $hit[0].Length) }
+    $was = & $parse $before
+    if ($was.Path.Count -ne 1 -or $was.Bypass.Count -gt 1) { throw 'The settings file does not have exactly one game path.' }
+    $text = & $replace $before '(?<=<GamePath>)[^<]*(?=</GamePath>)' ($GamePath.Replace('&', '&amp;').Replace('<', '&lt;').Replace('>', '&gt;'))
+    $oldBypass = if ($was.Bypass.Count -eq 1) { ([string]$was.Bypass[0].InnerText).Trim() } else { $null }
+    $bypassChanged = ($null -ne $oldBypass -and $Bypass -ne '' -and $oldBypass -cne $Bypass)
+    # The value may come before or after the name inside the setting's block; either way it is the one value of that block.
+    if ($bypassChanged) { $text = & $replace $text '(?<=<FieldName>BypassFilesystemIntegrityTest</FieldName>(?:(?!</FieldInformation>).)*?<FieldValue>)[^<]*(?=</FieldValue>)|(?<=<FieldValue>)[^<]*(?=</FieldValue>(?:(?!</FieldInformation>).)*?<FieldName>BypassFilesystemIntegrityTest</FieldName>)' $Bypass }
+    $now = & $parse $text
+    if ([string]$now.Path[0].InnerText -cne $GamePath -or ($bypassChanged -and [string]$now.Bypass[0].InnerText -cne $Bypass)) { throw 'The new settings file does not read back as meant.' }
+    return [pscustomobject]@{ Before = $before; Text = $text; OldGamePath = [string]$was.Path[0].InnerText; NewGamePath = $GamePath; OldBypass = $oldBypass; BypassChanged = $bypassChanged }
+}
+
+# Saves a new game path (and file check setting) into a TeknoParrot settings file and reads it back: the saved game path must be the one
+# meant and its file must exist (Assert-TpmRegisteredGamePath), and the whole file must be exactly the text that was meant.
+function Set-TpmProfileProgram {
+    param([Parameter(Mandatory)][string]$ProfilePath, [Parameter(Mandatory)][string]$GamePath, [string]$Bypass = '')
+    $edit = Get-TpmProfileProgramEdit -ProfilePath $ProfilePath -GamePath $GamePath -Bypass $Bypass
+    if ($edit.Text -cne $edit.Before) { Write-TpmAtomicTextFile -Path $ProfilePath -Text $edit.Text -Operation 'game settings write' }
+    Assert-TpmRegisteredGamePath -ProfilePath $ProfilePath -ExpectedGamePath $GamePath
+    if ([System.Text.UTF8Encoding]::new($false, $true).GetString([System.IO.File]::ReadAllBytes($ProfilePath)) -cne $edit.Text) { throw 'The saved settings file is not what was written.' }
+    return $edit
 }
 
 # What the DAT lists for one game (named like its ZIP): file name, size and hashes. $null when no DAT can be read or the
@@ -56132,13 +56193,19 @@ function Get-TpmRebuildPreview {
 
 # The checked rebuild itself (no questions). One transaction: stage and check the ZIP, rename the old folder to a kept
 # place, rename the new one into its place, commit the AutoSync record, verify. Any failure puts the old folder back.
+# With -AllowVersionSwitch (one game the player chose), a ZIP that keeps the game program in another place is accepted: it is another
+# version of the game (Minecraft Dungeons Arcade 3.07 and 5.00 share one TeknoParrot profile). After the swap the game path in the
+# TeknoParrot settings follows the new program, and the game's own file check is turned off when the game has that setting. The checked
+# backup of the settings comes first and the settings are read back; if that fails the folders are swapped back. The record of the
+# kept folder holds the old values, so the undo puts them back.
 function Invoke-TpmRebuildGame {
     param(
         [Parameter(Mandatory)]$Game,
         [Parameter(Mandatory)][string]$ZipPath,
         [Parameter(Mandatory)][string]$InstallFolder,
         [Parameter(Mandatory)][string]$SyncStatePath,
-        [object[]]$DatFiles = @()
+        [object[]]$DatFiles = @(),
+        [switch]$AllowVersionSwitch
     )
     $rawName = [System.IO.Path]::GetFileNameWithoutExtension($ZipPath)
     $stateCheck = Test-TpmAutoSyncStateFile -Path $SyncStatePath
@@ -56154,9 +56221,28 @@ function Invoke-TpmRebuildGame {
     $keptBase = $keptPath
     for ($keptCounter = 2; (Test-Path -LiteralPath $keptPath); $keptCounter++) { $keptPath = $keptBase + '_' + $keptCounter }
     Write-Log ('Rebuild: starting for {0} ({1}) from {2}; the old folder will be kept at {3}.' -f $Game.Name, $Game.Code, $ZipPath, $keptPath)
+    $program = if ($AllowVersionSwitch) { Get-TpmRebuildProgram -Game $Game -ZipPath $ZipPath } else { $null }
+    $plan = $null
+    $backupAt = ''
+    if ($null -ne $program -and $program.Moved) {
+        # Another version of the game: before anything moves, the settings file must be editable and a checked backup of the settings must exist.
+        $profilePath = [string]$Game.ProfilePath
+        $profilesDir = [System.IO.Path]::GetDirectoryName($profilePath)
+        $backupState = @{ Backup = $null; Done = $false; Error = $null }
+        try {
+            $plan = Get-TpmProfileProgramEdit -ProfilePath $profilePath -GamePath $program.NewPath -Bypass '1'
+            if (-not (Test-TpmSameFolderPath -First $plan.OldGamePath -Second ([string]$Game.GamePath))) { throw 'The game path in the settings file is not the one that was listed.' }
+            [void](Confirm-TpmRegistrationSafetyBackup -State $backupState -UserProfilesDir $profilesDir)
+        } catch {
+            Write-Log ('Rebuild: stopped before any change; the version switch could not be prepared -- ' + $_.Exception.Message)
+            return (New-TpmResetRestoreResult -Outcome 'FAILED_BEFORE_MUTATION' -ReasonCode 'STOPPED_BEFORE_CHANGE' -Summary 'Nothing was changed. TeknoParrot Manager could not read the TeknoParrot settings of this game, or could not save a safe copy of them first, so it did not switch versions.')
+        }
+        $backupAt = [string](Get-TpmTransactionField -Object $backupState['Backup'] -Name 'Path' -Default '')
+        Write-Log ('Rebuild: version switch for {0}: game path {1} -> {2}; safe copy of the settings: {3}.' -f $Game.Name, $plan.OldGamePath, $plan.NewGamePath, $backupAt)
+    }
     $tx = Invoke-TpmAutoSyncDirectoryTransaction -ZipPath $ZipPath -InstallFolder $InstallFolder -TargetDir ([string]$Game.Folder) `
         -RawName $rawName -SyncStatePath $SyncStatePath -SyncState $syncState -StoredState $syncState[$rawName] `
-        -RegisteredGamePath ([string]$Game.GamePath) -KeepOldTargetAt $keptPath -ExpectedDatFiles $DatFiles
+        -RegisteredGamePath ([string]$Game.GamePath) -KeepOldTargetAt $keptPath -ExpectedDatFiles $DatFiles -MovedProgramNames @(if ($null -ne $plan) { $program.Names })
     $txResult = $tx.TransactionResult
     $details = Get-TpmTransactionField -Object $txResult -Name 'TechnicalDetails'
     $keptAt = [string](Get-TpmTransactionField -Object $details -Name 'OldFolderKeptAt' -Default '')
@@ -56177,13 +56263,33 @@ function Invoke-TpmRebuildGame {
         if ($keptAt) {
             try {
                 $record = [ordered]@{ SchemaVersion = 1; CreatedUtc = (Get-Date).ToUniversalTime().ToString('o'); GameFolder = [string]$Game.Folder; KeptFolder = $keptAt; Code = [string]$Game.Code; Name = [string]$Game.Name; Zip = $ZipPath }
+                if ($null -ne $plan) {
+                    $record.OldGamePath = $plan.OldGamePath; $record.NewGamePath = $plan.NewGamePath
+                    if ($plan.BypassChanged) { $record.OldBypassFilesystemIntegrityTest = $plan.OldBypass }
+                }
                 Write-TpmAtomicTextFile -Path ($keptAt + '.tpm.json') -Text (($record | ConvertTo-Json -Depth 4) + "`r`n") -Operation 'rebuild record write'
-            } catch { Write-Log ('Rebuild: the record of the kept folder could not be saved (the folder is still there) -- ' + $_.Exception.Message) }
+                if ($null -ne $plan) { [void](Set-TpmProfileProgram -ProfilePath $profilePath -GamePath $plan.NewGamePath -Bypass '1') }
+            } catch {
+                if ($null -eq $plan) { Write-Log ('Rebuild: the record of the kept folder could not be saved (the folder is still there) -- ' + $_.Exception.Message) }
+                else {
+                    # The folders were swapped but the settings did not follow (or there is no record to undo with): swap them back, so the game is as it was.
+                    Write-Log ('Rebuild: the version switch could not be finished, so the old folder is put back -- ' + $_.Exception.Message)
+                    $back = Restore-TpmRebuildKeptFolder -Kept ([pscustomobject]@{ Path = $keptAt; RecordPath = ($keptAt + '.tpm.json'); Record = [pscustomobject]$record }) -InstallFolder $InstallFolder -UserProfilesDir $profilesDir -BackupState $backupState
+                    if ($back.Outcome -ne 'SUCCEEDED') { return (New-TpmResetRestoreResult -Outcome 'ACTION_REQUIRED' -ReasonCode 'NEEDS_ATTENTION' -Summary ('The new game path could not be saved, and putting your old folder back did not finish. Your old folder is kept here: {0}. Before you start the game, check the game folder and the game path in TeknoParrot. A safe copy of your TeknoParrot settings from before is here: {1}. Open the log from the main menu (L) to see why.' -f $keptAt, $backupAt)) }
+                    return (New-TpmResetRestoreResult -Outcome 'ROLLED_BACK_VERIFIED' -ReasonCode 'ROLLED_BACK' -Summary ('The new game path could not be saved, so nothing changed for your game. {0}. A safe copy of your TeknoParrot settings from before is here: {1}' -f ([string]$back.Summary).TrimEnd('.'), $backupAt))
+                }
+            }
         } else {
             # The rename to the kept place did not finish; the old folder is still inside the transaction folder.
             $residue = Get-TpmTransactionField -Object $txResult -Name 'Cleanup'
             $residuePaths = @(Get-TpmTransactionField -Object $residue -Name 'ResiduePaths' -Default @())
             if ($residuePaths.Count -gt 0 -and $residuePaths[$residuePaths.Count - 1]) { $keptAt = Join-Path ([string]$residuePaths[$residuePaths.Count - 1]) 'rollback\old-target' }
+            if ($null -ne $plan) { return (New-TpmResetRestoreResult -Outcome 'ACTION_REQUIRED' -ReasonCode 'NEEDS_ATTENTION' -Summary ('The new folder is in place, but the old folder could not be moved to its kept place, so the game path in TeknoParrot was not changed. Your old folder is here: {0}. In TeknoParrot, set the game path of {1} to: {2}. A safe copy of your TeknoParrot settings is here: {3}' -f $keptAt, $Game.Name, $plan.NewGamePath, $backupAt)) }
+        }
+        if ($null -ne $plan) {
+            $switched = 'Done. {0} now uses the other ZIP ({1}). TeknoParrot will start it from its new place: {2}. Your old version is kept here: {3}. Option 2 in this menu puts it back. The folder keeps its old name.' -f $Game.Name, [System.IO.Path]::GetFileName($ZipPath), $plan.NewGamePath, $keptAt
+            if ($plan.BypassChanged) { $switched += ' TeknoParrot Manager turned off the game''s own file check so it starts cleanly. Option 2 puts that back too.' }
+            return (New-TpmResetRestoreResult -Outcome 'SUCCEEDED' -ReasonCode 'VERSION_SWITCHED' -Summary $switched -ChangedItems @([string]$Game.Folder, $profilePath))
         }
         return (New-TpmResetRestoreResult -Outcome 'SUCCEEDED' -ReasonCode 'REBUILT' -Summary ('Done. {0} was rebuilt from its ZIP and checked. Your old folder was not deleted. It is kept here: {1}' -f $Game.Name, $keptAt) -ChangedItems @([string]$Game.Folder))
     }
@@ -56224,8 +56330,10 @@ function Get-TpmRebuildKeptFolders {
 
 # Undo: the rebuilt folder is renamed aside (kept too) and the old folder is renamed back. No copying. If the second
 # rename fails, the first is undone, so the game folder is never left missing.
+# When the record holds the old game path of a version switch (OldGamePath), the TeknoParrot settings of the game are put back too,
+# after the folders. The checked backup of the settings is made first (a failed backup changes nothing), and the file is read back.
 function Restore-TpmRebuildKeptFolder {
-    param([Parameter(Mandatory)]$Kept, [Parameter(Mandatory)][string]$InstallFolder)
+    param([Parameter(Mandatory)]$Kept, [Parameter(Mandatory)][string]$InstallFolder, [string]$UserProfilesDir = '', [hashtable]$BackupState = $null)
     $record = $Kept.Record
     $gameFolder = if ($null -ne $record -and $record.PSObject.Properties['GameFolder']) { [string]$record.GameFolder } else { '' }
     if ([string]::IsNullOrWhiteSpace($gameFolder) -or -not (Test-TpmAutoSyncDirectChildTarget -TargetDir $gameFolder -InstallFolder $InstallFolder)) {
@@ -56237,6 +56345,20 @@ function Restore-TpmRebuildKeptFolder {
     $running = @(Get-TpmFolderProcesses -Folder $gameFolder)
     if ($running.Count -gt 0) {
         return (New-TpmResetRestoreResult -Outcome 'FAILED_BEFORE_MUTATION' -ReasonCode 'GAME_RUNNING' -Summary 'Nothing was changed. The game is running. Close it and try again.')
+    }
+    $oldGamePath = [string](Get-TpmTransactionField -Object $record -Name 'OldGamePath' -Default '')
+    $oldBypass = [string](Get-TpmTransactionField -Object $record -Name 'OldBypassFilesystemIntegrityTest' -Default '')
+    $profilePath = ''
+    if ($oldGamePath) {
+        if ($null -eq $BackupState) { $BackupState = @{ Backup = $null; Done = $false; Error = $null } }
+        try {
+            $profilePath = Join-Path $UserProfilesDir (([System.IO.Path]::GetFileName([string]$record.Code)) + '.xml')
+            $undoPlan = Get-TpmProfileProgramEdit -ProfilePath $profilePath -GamePath $oldGamePath -Bypass $oldBypass
+            [void](Confirm-TpmRegistrationSafetyBackup -State $BackupState -UserProfilesDir $UserProfilesDir)
+        } catch {
+            Write-Log ('Rebuild undo: stopped before any change; the settings could not be prepared -- ' + $_.Exception.Message)
+            return (New-TpmResetRestoreResult -Outcome 'FAILED_BEFORE_MUTATION' -ReasonCode 'UNDO_STOPPED_BEFORE_CHANGE' -Summary 'Nothing was changed. TeknoParrot Manager could not read the TeknoParrot settings of this game, or could not save a safe copy of them first, so it did not put anything back.')
+        }
     }
     $keptRoot = Get-TpmRebuildKeptRoot -InstallFolder $InstallFolder
     $aside = Join-Path $keptRoot (([System.IO.Path]::GetFileName($gameFolder.TrimEnd([char[]]"\/"))) + '_rebuilt_' + (Get-Date).ToString('yyyy-MM-dd_HH-mm-ss', [System.Globalization.CultureInfo]::InvariantCulture))
@@ -56265,6 +56387,11 @@ function Restore-TpmRebuildKeptFolder {
     # The rebuilt folder is kept now, with its own record, so it can be put back or deleted later like any other kept folder.
     try {
         $asideRecord = [ordered]@{ SchemaVersion = 1; CreatedUtc = (Get-Date).ToUniversalTime().ToString('o'); GameFolder = $gameFolder; KeptFolder = $aside; Code = [string]$record.Code; Name = ([string]$record.Name + ' (rebuilt copy)'); Zip = [string]$record.Zip }
+        if ($oldGamePath) {
+            # The rebuilt copy is another version of the game: putting it back later switches the settings again.
+            $asideRecord.OldGamePath = $undoPlan.OldGamePath; $asideRecord.NewGamePath = $oldGamePath
+            if ($undoPlan.BypassChanged) { $asideRecord.OldBypassFilesystemIntegrityTest = $undoPlan.OldBypass }
+        }
         if ($movedAside) { Write-TpmAtomicTextFile -Path ($aside + '.tpm.json') -Text (($asideRecord | ConvertTo-Json -Depth 4) + "`r`n") -Operation 'rebuild record write' }
     } catch { Write-Log ('Rebuild undo: the record of the kept rebuilt folder could not be saved -- ' + $_.Exception.Message) }
     if ($movedAside) {
@@ -56274,7 +56401,19 @@ function Restore-TpmRebuildKeptFolder {
         Write-Log ('Rebuild undo: {0} was put back from {1}; there was no rebuilt folder to keep.' -f $gameFolder, $Kept.Path)
         $keptNote = 'There was no rebuilt folder left, so nothing was kept aside.'
     }
-    return (New-TpmResetRestoreResult -Outcome 'SUCCEEDED' -ReasonCode 'UNDONE' -Summary ('Your old folder is back. ' + $keptNote) -ChangedItems @($gameFolder))
+    $settingsNote = ''
+    if ($oldGamePath) {
+        $backupAt = [string](Get-TpmTransactionField -Object $BackupState['Backup'] -Name 'Path' -Default '')
+        try {
+            [void](Set-TpmProfileProgram -ProfilePath $profilePath -GamePath $oldGamePath -Bypass $oldBypass)
+            $settingsNote = ('The game path in TeknoParrot is back to: {0}. ' -f $oldGamePath) + $(if ($oldBypass -ne '') { 'The game''s own file check is back to how it was. ' } else { '' })
+            Write-Log ('Rebuild undo: the game path in {0} is back to {1}; safe copy of the settings: {2}.' -f $profilePath, $oldGamePath, $backupAt)
+        } catch {
+            Write-Log ('Rebuild undo: the TeknoParrot settings could not be put back -- ' + $_.Exception.Message)
+            return (New-TpmResetRestoreResult -Outcome 'ACTION_REQUIRED' -ReasonCode 'NEEDS_ATTENTION' -Summary ('Your old folder is back, but TeknoParrot Manager could not put the game path in TeknoParrot back. Before you start the game, set the game path of {0} in TeknoParrot to: {1}{2} A safe copy of your TeknoParrot settings from before is here: {3}. {4}' -f [string]$record.Name, $oldGamePath, $(if ($oldBypass -ne '') { ', and set BypassFilesystemIntegrityTest to: ' + $oldBypass + '.' } else { '.' }), $backupAt, $keptNote) -ChangedItems @($gameFolder))
+        }
+    }
+    return (New-TpmResetRestoreResult -Outcome 'SUCCEEDED' -ReasonCode 'UNDONE' -Summary ('Your old folder is back. ' + $settingsNote + $keptNote) -ChangedItems @($gameFolder, $profilePath))
 }
 
 # The player's decision to throw an old folder away (only ever called after YES).
@@ -56323,12 +56462,14 @@ function Invoke-TpmRebuildOneGame {
     $zip = $zips[0]
     if ($zips.Count -gt 1 -and $Batch) { return (& $nothingChanged 'MORE_THAN_ONE_ZIP' ('More than one ZIP fits {0}. Nothing was changed. Use "Rebuild one game" to choose the ZIP.' -f $Game.Name)) }
     if ($zips.Count -gt 1) {
-        $rows = @($zips | ForEach-Object { '{0} ({1})' -f $_.Name, (Format-TpmRebuildSize -Bytes ([int64]$_.Length)) })
+        $rows = @($zips | ForEach-Object { '{0} ({1}){2}' -f $_.Name, (Format-TpmRebuildSize -Bytes ([int64]$_.Length)), $(if ((Get-TpmRebuildProgram -Game $Game -ZipPath ([string]$_.FullName)).Passes) { '' } else { ' - cannot be used here: it does not have the game program TeknoParrot needs' }) })
         $picked = Read-TpmNumberedListChoice -Rows $rows -Prompt '  Choose a number, or B to go back' -Heading 'More than one ZIP fits this game. Which one do you want to use?'
         if ($picked -lt 0) { return (New-TpmResetRestoreResult -Outcome 'NO_OP' -ReasonCode 'USER_CANCELLED' -Summary 'Canceled. Nothing was changed.') }
         $zip = $zips[$picked]
     }
     $rawName = [System.IO.Path]::GetFileNameWithoutExtension([string]$zip.Name)
+    $program = if ($Batch) { $null } else { Get-TpmRebuildProgram -Game $Game -ZipPath ([string]$zip.FullName) }
+    $switching = ($null -ne $program -and $program.Moved)
     if (-not $Batch) { Write-TpmResetRestoreText -Text 'Looking at the ZIP...' -Color DarkGray }
     $datFiles = Get-TpmDatFilesForGame -GameName $rawName -EggmanDatZip $EggmanDatZip -DatFilePath $DatFilePath -SupplementaryDatPath $SupplementaryDatPath
     if ($null -eq $datFiles) { $datFiles = @() } else { $datFiles = @($datFiles) }
@@ -56359,8 +56500,16 @@ function Invoke-TpmRebuildOneGame {
     Write-TpmResetRestoreText -Text '1. The ZIP is unpacked and checked in a temporary folder on the same drive.' -Indent 4 -HangingIndent 3
     Write-TpmResetRestoreText -Text '2. Your current folder is renamed and kept. Nothing is copied or deleted.' -Indent 4 -HangingIndent 3
     Write-TpmResetRestoreText -Text '3. The new folder takes its place.' -Indent 4 -HangingIndent 3
+    if ($switching) { Write-TpmResetRestoreText -Text '4. The game path in TeknoParrot changes, so TeknoParrot starts the game from its new place.' -Indent 4 -HangingIndent 3 }
     Write-TpmResetRestoreText -Text ('Your old folder will be kept in: {0}' -f $preview.KeptRoot)
-    Write-TpmResetRestoreText -Text 'If anything goes wrong, your old folder is put back. The TeknoParrot settings for this game are not changed.' -Color DarkGray
+    if ($switching) {
+        Write-TpmResetRestoreText -Text 'This ZIP is another version of the game: it keeps the game program in a different place. The game will use this ZIP instead.' -Color Yellow
+        Write-TpmResetRestoreText -Text 'Your old version is kept. In this menu, option 2 puts it back.'
+        Write-TpmResetRestoreText -Text 'Before the game path changes, TeknoParrot Manager saves and checks a safe copy of your TeknoParrot settings. If the game has the setting BypassFilesystemIntegrityTest, it also turns off the game''s own file check, so the game starts cleanly. Nothing else in TeknoParrot changes.'
+        Write-TpmResetRestoreText -Text 'If anything goes wrong, your old folder is put back.' -Color DarkGray
+    } else {
+        Write-TpmResetRestoreText -Text 'If anything goes wrong, your old folder is put back. The TeknoParrot settings for this game are not changed.' -Color DarkGray
+    }
     $datLine = if ($preview.DatState -eq 'Match') { 'The ZIP matches the DAT list.' } else { 'The DAT list was not used for this game (it is not set up, not found, or does not list this game), so the ZIP was checked against itself only.' }
     Write-TpmResetRestoreText -Text $datLine -Color DarkGray
     $blocks = @(@{ Heading = 'Technical details'; Lines = @(
@@ -56373,10 +56522,10 @@ function Invoke-TpmRebuildOneGame {
         ('Old folder will be kept in: {0}' -f $preview.KeptRoot)
     ) })
     Write-Host ''
-    $confirm = Read-TpmResetRestoreAnswer -Intro 'Any answer other than YES cancels, and nothing is changed.' -Prompt 'Type YES to rebuild this game' -DetailBlocks $blocks
+    $confirm = Read-TpmResetRestoreAnswer -Intro 'Any answer other than YES cancels, and nothing is changed.' -Prompt $(if ($switching) { 'Type YES to switch this game to this ZIP' } else { 'Type YES to rebuild this game' }) -DetailBlocks $blocks
     if ($confirm.Trim().ToUpperInvariant() -ne 'YES') { return (New-TpmResetRestoreResult -Outcome 'NO_OP' -ReasonCode 'USER_DECLINED' -Summary 'Canceled. Nothing was changed.') }
     }
-    return (Invoke-TpmRebuildGame -Game $Game -ZipPath ([string]$zip.FullName) -InstallFolder $InstallFolder -SyncStatePath $SyncStatePath -DatFiles $datFiles)
+    return (Invoke-TpmRebuildGame -Game $Game -ZipPath ([string]$zip.FullName) -InstallFolder $InstallFolder -SyncStatePath $SyncStatePath -DatFiles $datFiles -AllowVersionSwitch:(-not $Batch))
 }
 
 # Rebuild several chosen games. Each game is checked first and listed as ready or skipped (with the reason). One YES and
@@ -56542,7 +56691,7 @@ function Invoke-TpmRebuildMenu {
                         if ($confirm.Trim().ToUpperInvariant() -ne 'YES') {
                             $result = New-TpmResetRestoreResult -Outcome 'NO_OP' -ReasonCode 'USER_DECLINED' -Summary 'Canceled. Nothing was changed.'
                         } elseif ($choice -eq '2') {
-                            $result = Restore-TpmRebuildKeptFolder -Kept $kept -InstallFolder $InstallFolder
+                            $result = Restore-TpmRebuildKeptFolder -Kept $kept -InstallFolder $InstallFolder -UserProfilesDir $UserProfilesDir
                         } else {
                             $result = Remove-TpmRebuildKeptFolder -Kept $kept -InstallFolder $InstallFolder
                         }

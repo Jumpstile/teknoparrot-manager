@@ -8,7 +8,7 @@ Thank you for helping! You will try a program that sets up arcade games on a PC.
 
 Follow the steps in order. Take your time. If you get stuck, stop and send a screenshot to the person who gave you this guide. If something goes wrong, your backup lets us fix it.
 
-**What is new in RC9.6?** This guide tests RC9.6. It keeps everything new in RC9.5, RC9.4 and RC9.3: RC9.3 shows progress by size while a game unpacks, keeps each ZIP in its own folder, and lists the games that still need a database or controls. Tests 1 to 51 are the same as before, except Test 17 (the database choice for games like Golden Tee) and Test 43 (LaunchBox). **If you only have a little time, ask which of Tests 52 to 90 to do first.**
+**What is new in RC9.6?** This guide tests RC9.6. It keeps everything new in RC9.5, RC9.4 and RC9.3: RC9.3 shows progress by size while a game unpacks, keeps each ZIP in its own folder, and lists the games that still need a database or controls. Tests 1 to 51 are the same as before, except Test 17 (the database choice for games like Golden Tee) and Test 43 (LaunchBox). **If you only have a little time, ask which of Tests 52 to 91 to do first.**
 
 Words you will see:
 
@@ -577,7 +577,7 @@ These tests try the new parts of RC9. Do them first if you are short on time.
 5. Only if you want to try the undo itself: do it again, type YES, then run Register only (menu 2). You passed if the screen then says the PlayStation 3 startup files are missing again and asks you once to install them. Run Test 64 again to put the firmware back.
 6. It failed if the screen removes anything before you type YES, if it removes anything other than the firmware folder TeknoParrot Manager made, or if it ends in an error.
 
-## More checks on the test PC: tests 72 to 90
+## More checks on the test PC: tests 72 to 91
 
 Use copies in a separate test folder for these checks. Do not point TPM at your main game, database, or LaunchBox folders. If you do not have what a test needs, mark it Not tried and say what was missing.
 
@@ -729,6 +729,18 @@ For newly added games in your library, do **Test 70**. For real RPCS3 firmware, 
 8. Run LaunchBox (menu 3) again. You passed if TPM does not ask about TeknoParrot's window again.
 9. With a fresh test copy whose emulator has only `--profile=%romfile%.xml`, run LaunchBox (menu 3) and answer N. You passed if nothing in LaunchBox's TeknoParrot entry changed, and TPM does not ask again on the next run.
 10. You failed if TPM changed anything before you answered, asked again after you answered, or changed any other LaunchBox setting. If anything failed, open **Create a support package** (menu 17). Send the package and say which step failed and what the screen said.
+
+### Test 91: Switch Minecraft Dungeons Arcade between 3.07 and 5.00, and back
+
+1. Use a test copy of TeknoParrot with Minecraft Dungeons Arcade 3.07 already set up by TPM, and copies of both ZIPs (`Minecraft Dungeons Arcade (3.07)...` and `Minecraft Dungeons Arcade (5.00)...`) in your game ZIP folder. In TeknoParrot, write down the Minecraft game path. Open its game settings and write down the setting BypassFilesystemIntegrityTest (TeknoParrot shows it by that name; it is usually off). Start the 3.07 game once and check that it reaches the title screen.
+2. Run AutoSync (menu 1). The 5.00 ZIP should not be set up as a second game. The game list should say that 5.00 is not shown because 3.07 is set up, and tell you to use Restore backup, then 5, to switch to it.
+3. Open Restore backup (menu 15), then type 5 (Rebuild one game from its ZIP). In the screen that opens, type 1 (Rebuild one game from its ZIP). Choose Minecraft Dungeons Arcade, then pick the 5.00 ZIP. Read the screen before you answer. It should say that the game will use this other ZIP, that your 3.07 copy is kept, and that option 2 in this menu puts it back.
+4. Type YES and wait for it to finish. You passed this part if the result says the game now uses the other ZIP, that TPM turned off the game's own file check so it starts cleanly, and that option 2 puts it back. It also says the folder keeps its old name.
+5. In TeknoParrot, check the Minecraft game path. It should now end in `pm\g7\minecraft\gamedump.exec`. BypassFilesystemIntegrityTest should be on. Your controls and every other setting should be the same as before.
+6. Start the game from TeknoParrot (or LaunchBox). Wait up to 3 minutes. You passed if it shows "Welcome to Minecraft v05.00" and then the title screen or the attract video, with no "FileSystem integrity test failed" screen.
+7. Close the game. Open Restore backup (menu 15), type 5, then type 2 (Put an old folder back). Pick the Minecraft entry and type YES.
+8. In TeknoParrot, check that the game path and BypassFilesystemIntegrityTest are exactly what you wrote down in step 1. Start the game. It should show "Welcome to Minecraft v03.07" and reach the title screen.
+9. You failed if any step changed something before you typed YES, if a game path points at a folder that does not exist, if 5.00 stops on the file check screen, if any other TeknoParrot game setting or control changed, or if step 7 did not put 3.07 back. If anything failed, open **Create a support package** (menu 17). Send the package and say which step failed and what the screen said.
 
 ### Owner checks
 
