@@ -430,3 +430,111 @@ Describe '#423: keep LaunchBox in step, and offer to remove games whose TeknoPar
         }
     }
 }
+
+Describe '#424: pictures never double up, only for games TeknoParrot Manager looks after, and only with LaunchBox closed' {
+    BeforeAll {
+        # A library with the games in -Titles (code = title without spaces), a picture folder holding "<Title>.png" for each, and the LaunchBox Images tree.
+        function New-B8dPictureFixture {
+            param([string[]]$Titles, [string[]]$NotOwned = @())
+            $games = @($Titles | ForEach-Object { $n = [array]::IndexOf($Titles, $_) + 1; @{ Id = ('p' + $n); Title = $_; Code = ('Pic' + $n) } })
+            $fx = New-B8dFixture -Games $games
+            $owned = @($games | Where-Object { $NotOwned -notcontains $_.Title } | ForEach-Object { $_.Id })
+            Set-B8dOwned -Fixture $fx -Ids $owned
+            $pics = Join-Path (Split-Path $fx.Root -Parent) 'MyPictures'
+            [void][System.IO.Directory]::CreateDirectory($pics)
+            foreach ($t in $Titles) { [System.IO.File]::WriteAllBytes((Join-Path $pics (($t -replace '[:'']', '_') + '.png')), [byte[]](1, 2, 3, $t.Length)) }
+            $kindDir = Join-Path $fx.Root 'Images\TeknoParrot\Clear Logo'
+            return [pscustomobject]@{ Fx = $fx; Pics = $pics; KindDir = $kindDir; Owned = (Read-TpmLaunchBoxOwned -LbRoot $fx.Root -BackupRoot $fx.Backups) }
+        }
+        function Get-B8dPicturePlan {
+            param($P, [switch]$Replace)
+            return (Get-TpmLaunchBoxMediaPlan -lbRoot $P.Fx.Root -userProfilesDir $P.Fx.Profiles -imageFolder $P.Pics -platformNames @('TeknoParrot') -Kind ClearLogo -ReplaceExisting:$Replace -Owned $P.Owned)
+        }
+    }
+    BeforeEach { Mock Write-Log {} }
+
+    It 'a picture LaunchBox keeps in a region folder counts as "already has one", even when the user chose to replace' {
+        # Mutation: look only in the kind folder -> LaunchBox gets a second logo next to the one it already shows from the Europe folder.
+        $p = New-B8dPictureFixture -Titles @('Alpha Game')
+        $region = Join-Path $p.KindDir 'Europe'
+        [void][System.IO.Directory]::CreateDirectory($region)
+        $file = Join-Path $region 'Alpha Game-01.png'
+        [System.IO.File]::WriteAllBytes($file, [byte[]](9, 9))
+        $hash = (Get-FileHash -LiteralPath $file).Hash
+        $plan = Get-B8dPicturePlan -P $p
+        @($plan.Exact).Count | Should -Be 0
+        @($plan.Existing).Count | Should -Be 1
+        $plan.Existing[0].Region | Should -BeExactly 'Europe'
+        $again = Get-B8dPicturePlan -P $p -Replace
+        @($again.Exact).Count | Should -Be 0
+        $again.Existing[0].Region | Should -BeExactly 'Europe'
+        (Get-FileHash -LiteralPath $file).Hash | Should -BeExactly $hash
+        Test-Path -LiteralPath (Join-Path $p.KindDir 'Alpha Game-01.png') | Should -BeFalse
+    }
+
+    It 'a top-level "-02" with no "-01" counts as a picture, and a name with a colon or apostrophe finds its underscore file' {
+        # Mutation: only look for "-01", or compare the raw title -> a second logo is added, or "Let's Go: Jungle" never finds its picture.
+        $p = New-B8dPictureFixture -Titles @('Beta Game', "Let's Go: Jungle")
+        [void][System.IO.Directory]::CreateDirectory($p.KindDir)
+        [System.IO.File]::WriteAllBytes((Join-Path $p.KindDir 'Beta Game-02.png'), [byte[]](7))
+        [System.IO.File]::WriteAllBytes((Join-Path $p.KindDir 'Let_s Go_ Jungle-01.jpg'), [byte[]](8))
+        $plan = Get-B8dPicturePlan -P $p
+        @($plan.Existing | ForEach-Object { $_.Game.Title } | Sort-Object) | Should -Be @("Beta Game", "Let's Go: Jungle")
+        @($plan.Exact).Count | Should -Be 0
+        $replace = Get-B8dPicturePlan -P $p -Replace
+        @($replace.Exact | ForEach-Object { $_.Game.Title }) | Should -Be @("Let's Go: Jungle")   # only a top-level "-01" is ever replaced
+        @($replace.Existing | ForEach-Object { $_.Game.Title }) | Should -Be @("Beta Game")
+    }
+
+    It 'a top-level "-01" is still replaced when the user chose replace' {
+        $p = New-B8dPictureFixture -Titles @('Gamma Game')
+        [void][System.IO.Directory]::CreateDirectory($p.KindDir)
+        [System.IO.File]::WriteAllBytes((Join-Path $p.KindDir 'Gamma Game-01.png'), [byte[]](4))
+        @((Get-B8dPicturePlan -P $p).Exact).Count | Should -Be 0
+        $plan = Get-B8dPicturePlan -P $p -Replace
+        @($plan.Exact).Count | Should -Be 1
+        $plan.Exact[0].Replaces | Should -BeLike '*Gamma Game-01.png'
+    }
+
+    It 'an entry TeknoParrot Manager does not look after gets no picture' {
+        # Mutation: drop the looked-after check -> pictures land on entries the user made or imported.
+        $p = New-B8dPictureFixture -Titles @('Delta Game', 'Imported Game') -NotOwned @('Imported Game')
+        $plan = Get-B8dPicturePlan -P $p
+        $plan.GameCount | Should -Be 1
+        @($plan.Exact | ForEach-Object { $_.Game.Title }) | Should -Be @('Delta Game')
+    }
+
+    Context 'the screen' {
+        BeforeEach {
+            Mock Write-TpmText {}
+            Mock Write-TpmOutcome {}
+            Mock Show-TpmDetailBlocks {}
+            Mock Read-TpmChoice { if ($Prompt -like '*Choice*') { 'I' } else { '1' } }
+            Mock Read-TpmYesNo { 'Y' }
+            Mock Get-TpmLbMediaImportsRoot { Join-Path $script:B8dPic.Fx.Root '..\Imports' }
+            Mock Get-TpmLaunchBoxBackupRoot { if ($BackupRoot) { $BackupRoot } else { $script:B8dPic.Fx.Backups } }
+            Mock Read-PathWithBrowse { $script:B8dPic.Pics }
+        }
+
+        It 'copies nothing while LaunchBox is still open, and copies once it is closed' {
+            # Mutation: skip the wait -> a picture is replaced while LaunchBox holds it open.
+            $script:B8dPic = New-B8dPictureFixture -Titles @('Epsilon Game')
+            $copied = Join-Path $script:B8dPic.KindDir 'Epsilon Game-01.png'
+            Mock Wait-TpmForProcessClose { $false }
+            Invoke-TpmLaunchBoxMediaStep -lbRoot $script:B8dPic.Fx.Root -userProfilesDir $script:B8dPic.Fx.Profiles
+            Should -Invoke Wait-TpmForProcessClose -Times 1 -Exactly
+            Test-Path -LiteralPath $copied | Should -BeFalse
+            Mock Wait-TpmForProcessClose { $true }
+            Invoke-TpmLaunchBoxMediaStep -lbRoot $script:B8dPic.Fx.Root -userProfilesDir $script:B8dPic.Fx.Profiles
+            Test-Path -LiteralPath $copied | Should -BeTrue
+        }
+
+        It 'asks for the folder with Browse and no platform question' {
+            $script:B8dPic = New-B8dPictureFixture -Titles @('Zeta Game')
+            Mock Wait-TpmForProcessClose { $true }
+            Invoke-TpmLaunchBoxMediaStep -lbRoot $script:B8dPic.Fx.Root -userProfilesDir $script:B8dPic.Fx.Profiles
+            Should -Invoke Read-PathWithBrowse -Times 1 -Exactly -ParameterFilter { $Mode -eq 'Folder' }
+            Should -Invoke Read-TpmChoice -Times 0 -Exactly -ParameterFilter { $Prompt -like '*Platform*' }
+        }
+    }
+}

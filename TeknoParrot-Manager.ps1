@@ -64703,9 +64703,9 @@ function Get-TpmLbMediaSimilarity {
     return (1.0 - ($prev[$Right.Length] / $max))
 }
 
-# Games TPM added to LaunchBox: emulator is TeknoParrot's and the profile lives in the user profiles folder.
+# Games TeknoParrot Manager looks after: emulator is TeknoParrot's, the game is on the looked-after list, and the profile lives in the user profiles folder.
 function Get-TpmLbMediaGames {
-    param([string]$lbRoot, [string]$userProfilesDir, [string[]]$platformNames)
+    param([string]$lbRoot, [string]$userProfilesDir, [string[]]$platformNames, $Owned = $null)
     $emulatorsDoc = Read-TpmLaunchBoxXml (Get-TpmLaunchBoxPath $lbRoot 'Data\Emulators.xml')
     $emulatorIds = @($emulatorsDoc.SelectNodes('/LaunchBox/Emulator') | Where-Object { (Get-XmlChildText $_ 'Title') -eq 'TeknoParrot' } | ForEach-Object { Get-XmlChildText $_ 'ID' })
     $games = New-Object System.Collections.Generic.List[object]
@@ -64717,7 +64717,7 @@ function Get-TpmLbMediaGames {
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
         $doc = Read-TpmLaunchBoxXml $path
         foreach ($node in @($doc.SelectNodes('/LaunchBox/Game'))) {
-            if ((Get-XmlChildText $node 'Emulator') -notin $emulatorIds) { continue }
+            if ((Get-XmlChildText $node 'Emulator') -notin $emulatorIds -or -not (Test-TpmLaunchBoxOwnedGame -Owned $Owned -Node $node)) { continue }
             $appPath = Get-XmlChildText $node 'ApplicationPath'
             $title = Get-XmlChildText $node 'Title'
             if (-not $appPath -or -not $title) { continue }
@@ -64729,12 +64729,28 @@ function Get-TpmLbMediaGames {
     return ,@($games.ToArray())
 }
 
+# Pictures LaunchBox already has for a game: "<name>-NN.<ext>" in the kind folder and in the folders directly under it (region folders such as
+# Europe or Japan). Replaceable is true only for the top-level "-01" picture; a picture in a region folder is never replaced.
+function Get-TpmLbMediaExistingPictures {
+    param([string]$KindDir, [string]$SafeName)
+    if (-not (Test-Path -LiteralPath $KindDir -PathType Container)) { return @() }
+    $pattern = '^' + [regex]::Escape($SafeName) + '-\d{2}\.(png|jpg|jpeg|gif|bmp)$'
+    $folders = @([pscustomobject]@{ Path = $KindDir; Region = '' }) + @(Get-ChildItem -LiteralPath $KindDir -Directory -ErrorAction Stop | ForEach-Object { [pscustomobject]@{ Path = $_.FullName; Region = $_.Name } })
+    $found = New-Object System.Collections.Generic.List[object]
+    foreach ($folder in $folders) {
+        foreach ($file in @(Get-ChildItem -LiteralPath $folder.Path -File -ErrorAction Stop)) {
+            if ($file.Name -match $pattern) { [void]$found.Add([pscustomobject]@{ FullName = $file.FullName; Region = $folder.Region; Replaceable = ($folder.Region -eq '' -and $file.Name -match '-01\.') }) }
+        }
+    }
+    return @($found.ToArray())
+}
+
 # READ-ONLY preview. Exact = the same game, one picture only. The same game means: the same name (ignoring case, accents, spaces and
 # punctuation) or, when the game list is given, one of the official or other names of the game's Games Database ID. A picture whose
 # name the shared matching engine reads as a different game (a different ID) is never used. Near = a close name, or several pictures
 # for the game; the user must confirm each one.
 function Get-TpmLaunchBoxMediaPlan {
-    param([string]$lbRoot, [string]$userProfilesDir, [string]$imageFolder, [string[]]$platformNames, [ValidateSet('ClearLogo', 'BoxFront')][string]$Kind = 'ClearLogo', [switch]$ReplaceExisting, [string]$TpRoot = '', [hashtable]$DatIndex = $null, $GameList = $null)
+    param([string]$lbRoot, [string]$userProfilesDir, [string]$imageFolder, [string[]]$platformNames, [ValidateSet('ClearLogo', 'BoxFront')][string]$Kind = 'ClearLogo', [switch]$ReplaceExisting, [string]$TpRoot = '', [hashtable]$DatIndex = $null, $GameList = $null, $Owned = $null)
     $lbRoot = Resolve-TpmLaunchBoxRoot $lbRoot
     if (-not (Test-Path -LiteralPath $lbRoot -PathType Container) -or -not (Test-TpmNoReparsePath $lbRoot)) { throw 'Choose a safe existing LaunchBox folder.' }
     if ([string]::IsNullOrWhiteSpace($imageFolder) -or -not (Test-Path -LiteralPath $imageFolder -PathType Container) -or -not (Test-TpmNoReparsePath $imageFolder)) { throw 'Choose a folder that exists and holds your pictures.' }
@@ -64750,7 +64766,7 @@ function Get-TpmLaunchBoxMediaPlan {
     $near = New-Object System.Collections.Generic.List[object]
     $noImage = New-Object System.Collections.Generic.List[object]
     $existing = New-Object System.Collections.Generic.List[object]
-    $games = Get-TpmLbMediaGames -lbRoot $lbRoot -userProfilesDir $userProfilesDir -platformNames $platformNames
+    $games = Get-TpmLbMediaGames -lbRoot $lbRoot -userProfilesDir $userProfilesDir -platformNames $platformNames -Owned $Owned
     # With the game list: the ID of each game (the one LaunchBox holds, else a certain engine match) and of each picture name, and every
     # name a game ID is known by. Without it the plan works by name only.
     $datByCode = if ($null -ne $GameList) { Get-TpmDatEntriesByCode -DatIndex $DatIndex } else { $null }
@@ -64777,9 +64793,10 @@ function Get-TpmLaunchBoxMediaPlan {
     foreach ($game in $games) {
         $safe = Get-TpmLbMediaSafeName $game.Title
         $destDir = Join-Path (Join-Path (Join-Path $lbRoot 'Images') $game.Platform) $kindFolder
-        $have = @()
-        if (Test-Path -LiteralPath $destDir -PathType Container) { $have = @(Get-ChildItem -LiteralPath $destDir -File -Filter ($safe + '-01.*') -ErrorAction Stop) }
-        if ($have.Count -gt 0 -and -not $ReplaceExisting) { [void]$existing.Add([pscustomobject]@{ Game = $game; Existing = $have[0].FullName }); continue }
+        $have = @(Get-TpmLbMediaExistingPictures -KindDir $destDir -SafeName $safe)
+        $replaceable = @($have | Where-Object { $_.Replaceable })
+        # A picture in a region folder, or a "-02" with no "-01", is always kept: only a top-level "-01" is ever replaced.
+        if ($have.Count -gt 0 -and (-not $ReplaceExisting -or $replaceable.Count -eq 0)) { [void]$existing.Add([pscustomobject]@{ Game = $game; Existing = $have[0].FullName; Region = $have[0].Region }); continue }
         $key = ConvertTo-TpmLbMediaKey $game.Title
         $compact = $key.Replace(' ', ''); $loose = Get-TpmLbMediaLooseKey $key
         $gameId = ''
@@ -64807,7 +64824,7 @@ function Get-TpmLaunchBoxMediaPlan {
                 } | Where-Object { & $notOther $_.Item } | Sort-Object @{ Expression = 'Sim'; Descending = $true } | Select-Object -First 3)
             }
         }
-        $replaces = if ($have.Count -gt 0) { $have[0].FullName } else { $null }
+        $replaces = if ($replaceable.Count -gt 0) { $replaceable[0].FullName } else { $null }
         if ($same.Count -eq 1) {
             $dest = Join-Path $destDir ($safe + '-01' + $same[0].File.Extension.ToLowerInvariant())
             [void]$exact.Add([pscustomobject]@{ Game = $game; Image = $same[0].File.FullName; Dest = $dest; Replaces = $replaces })
@@ -65001,6 +65018,13 @@ function Write-TpmLbMediaOutcome {
     Write-TpmOutcome -Title $Title -Status $status -Next $next -DetailBlocks $blocks
 }
 
+# The same wait the LaunchBox file steps use: LaunchBox or BigBox open while pictures are copied or put back could hold a picture open.
+function Wait-TpmLaunchBoxClosedForPictures {
+    if (Wait-TpmForProcessClose -ProcessNames @('LaunchBox', 'BigBox') -FriendlyName 'LaunchBox or BigBox') { return $true }
+    Write-TpmText -Text 'LaunchBox or BigBox is still open, so nothing was changed.' -Color DarkGray
+    return $false
+}
+
 # The optional step shown after the LaunchBox choices. Skipped in Unattended and preview runs.
 function Invoke-TpmLaunchBoxMediaStep {
     param([string]$lbRoot, [string]$userProfilesDir, [switch]$Unattended, [switch]$DryRun, [string]$TpRoot = '', [hashtable]$DatIndex = $null)
@@ -65016,12 +65040,13 @@ function Invoke-TpmLaunchBoxMediaStep {
     if (-not $root) { $root = Read-TpmLaunchBoxFolder }
     if (-not $root) { return }
     if ($choice -eq 'U') {
+        if (-not (Wait-TpmLaunchBoxClosedForPictures)) { return }
         $undoResult = Invoke-TpmLaunchBoxMediaUndo -lbRoot $root
         Write-TpmLbMediaOutcome -Result $undoResult -Title $undoResult.Summary
         return
     }
     Write-TpmText -Text 'Nothing is downloaded. Pictures are only copied from the folder you pick.' -Color DarkCyan
-    $folder = ([string](Read-HostSafe '  Folder with your pictures (Enter to go back)')).Trim('"').Trim()
+    $folder = ([string](Read-PathWithBrowse -Prompt '  Folder with your pictures (Enter to go back)' -Mode Folder)).Trim('"').Trim()
     if (-not $folder) { return }
     $kindChoice = Read-TpmChoice -Prompt '  Picture type: 1 Clear logos, 2 Box front, B back' -Choices @('1', '2', 'B') -Default '1'
     if ($kindChoice -eq 'B') { return }
@@ -65031,7 +65056,7 @@ function Invoke-TpmLaunchBoxMediaStep {
     try {
         # The game list (when LaunchBox has it) lets the shared matching engine tell games apart by ID; without it, names alone are used.
         $gamesDb = Get-TpmGamesDbForLaunchBox -LaunchBoxRoot $root
-        $engine = @{ TpRoot = $TpRoot; DatIndex = $DatIndex; GameList = $gamesDb.Index }
+        $engine = @{ TpRoot = $TpRoot; DatIndex = $DatIndex; GameList = $gamesDb.Index; Owned = (Read-TpmLaunchBoxOwned -LbRoot (Resolve-TpmLaunchBoxRoot $root)) }
         $plan = Get-TpmLaunchBoxMediaPlan -lbRoot $root -userProfilesDir $userProfilesDir -imageFolder $folder -platformNames $platforms -Kind $kind @engine
         $replace = $false
         if ($plan.Existing.Count -gt 0) {
@@ -65045,7 +65070,7 @@ function Invoke-TpmLaunchBoxMediaStep {
         foreach ($m in $plan.Exact) { [void]$detailLines.Add(('Match: {0} [{1}] <- {2}' -f $m.Game.Title, $m.Game.Platform, $m.Image)) }
         foreach ($m in $plan.Near) { [void]$detailLines.Add(('Close match to check: {0} [{1}] ({2})' -f $m.Game.Title, $m.Game.Platform, $m.Reason)) }
         foreach ($m in $plan.NoImage) { [void]$detailLines.Add(('No picture: {0} [{1}]' -f $m.Game.Title, $m.Game.Platform)) }
-        foreach ($m in $plan.Existing) { [void]$detailLines.Add(('Kept, already has one: {0} [{1}]' -f $m.Game.Title, $m.Game.Platform)) }
+        foreach ($m in $plan.Existing) { [void]$detailLines.Add($(if ($m.Region) { 'Kept, already has one in the {2} folder: {0} [{1}]' -f $m.Game.Title, $m.Game.Platform, $m.Region } else { 'Kept, already has one: {0} [{1}]' -f $m.Game.Title, $m.Game.Platform })) }
         $detailBlocks = @(@{ Heading = 'Picture preview details'; Lines = @($detailLines.ToArray()) })
         Write-Log ('LaunchBox pictures plan: images={0}; games={1}; exact={2}; near={3}; none={4}; existing={5}' -f $plan.ImageCount, $plan.GameCount, $plan.Exact.Count, $plan.Near.Count, $plan.NoImage.Count, $plan.Existing.Count)
         foreach ($l in $detailLines) { Write-Log ('LaunchBox pictures plan: ' + $l) }
@@ -65054,6 +65079,8 @@ function Invoke-TpmLaunchBoxMediaStep {
         Write-TpmText -Text ('Close matches to check: {0}' -f $plan.Near.Count) -Color White
         Write-TpmText -Text ('Games with no picture: {0}' -f $plan.NoImage.Count) -Color White
         if ($plan.Existing.Count -gt 0) { Write-TpmText -Text ('Games kept as they are: {0}' -f $plan.Existing.Count) -Color White }
+        $regionKept = @($plan.Existing | Where-Object { $_.Region }).Count
+        if ($replace -and $regionKept -gt 0) { Write-TpmText -Text ('Games kept because their picture is in a region folder: {0}' -f $regionKept) -Color White }
         $selected = New-Object System.Collections.Generic.List[object]
         foreach ($m in $plan.Exact) { [void]$selected.Add($m) }
         foreach ($m in $plan.Near) {
@@ -65072,6 +65099,7 @@ function Invoke-TpmLaunchBoxMediaStep {
         if ((Read-TpmYesNo -Prompt 'Copy exactly these pictures now? (Y/N, D = details)' -Default 'N' -DetailsAction { Show-TpmDetailBlocks -Blocks $detailBlocks }) -ne 'Y') {
             Write-TpmText -Text 'Canceled. Nothing was changed.' -Color DarkGray; return
         }
+        if (-not (Wait-TpmLaunchBoxClosedForPictures)) { return }
         $importResult = Invoke-TpmLaunchBoxMediaImport -lbRoot $root -Selected @($selected.ToArray()) -ReplaceExisting:$replace
         $title = if ($importResult.Outcome -eq 'SAVED') { 'Copied {0} picture(s) into LaunchBox. Use the Undo choice here to remove them.' -f $importResult.AddedCount } else { $importResult.Summary }
         Write-TpmLbMediaOutcome -Result $importResult -Title $title
