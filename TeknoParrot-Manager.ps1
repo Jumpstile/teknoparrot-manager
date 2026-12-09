@@ -28886,6 +28886,37 @@ function Read-TpmFolderChoice {
     return [string]$Conflict.ProfileFolder
 }
 
+# The launch file names every installed TeknoParrot profile lists (file name in lower case -> profiles), read once per run for one GameProfiles folder.
+function Get-TpmLaunchFileIndex {
+    param([Parameter(Mandatory)][string]$GameProfilesDir)
+    $cache = Get-Variable -Name TpmLaunchFileIndex -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+    if ($cache -is [hashtable] -and [string]$cache.Dir -ieq $GameProfilesDir) { return $cache.Index }
+    $index = Build-ProfileIndex $GameProfilesDir
+    $script:TpmLaunchFileIndex = @{ Dir = $GameProfilesDir; Index = $index }
+    return $index
+}
+
+# True when this ZIP is itself the game file a TeknoParrot profile starts (a raw MAME ZIP such as bankp.zip): its file name is a launch file name and
+# it holds no file of that name. A collection archive of the same game holds the launch ZIP inside, so it is not matched. Unreadable means no.
+function Test-TpmZipIsRawGameFile {
+    param([Parameter(Mandatory)][string]$ZipPath, [Parameter(Mandatory)][hashtable]$LaunchFileIndex)
+    $leaf = [System.IO.Path]::GetFileName($ZipPath)
+    if (-not $LaunchFileIndex.ContainsKey($leaf.ToLowerInvariant())) { return $false }
+    $zip = $null
+    try {
+        $zip = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
+        # get_Entries(): the property read hides a bad member name on Windows PowerShell 5.1.
+        foreach ($entry in $zip.get_Entries()) {
+            if ([System.IO.Path]::GetFileName(([string]$entry.FullName).Replace('/', '\')) -ieq $leaf) { return $false }
+        }
+        return $true
+    } catch {
+        return $false
+    } finally {
+        if ($zip) { $zip.Dispose() }
+    }
+}
+
 function Invoke-AutoSync {
     param([string]$zipSource, [string]$installFolder, [string]$syncStatePath,
           $noSync = @(), $onlySync = @(), [string[]]$OnlyProfileCodes = @(), [bool]$retroBat = $false, [bool]$DryRun = $false,
@@ -28893,7 +28924,9 @@ function Invoke-AutoSync {
           [bool]$RebuildInvalidState = $false, [string]$InvalidStatePreservedCopy = '',
           [hashtable]$FolderChoice = @{},
           # Where $onlySync came from: 'Overrides' (the only-these-games list in the overrides file) or 'Picker' (the player chose this time). Only the log text differs.
-          [string]$OnlySyncSource = 'Picker')
+          [string]$OnlySyncSource = 'Picker',
+          # The TeknoParrot GameProfiles folder: lets AutoSync recognize a ZIP that is already the game file. Empty = no such check.
+          [string]$GameProfilesDir = '')
 
     $syncState = @{}
     $stateCheck = Test-TpmAutoSyncStateFile -Path $syncStatePath
@@ -29009,6 +29042,15 @@ function Invoke-AutoSync {
                 $notPicked++
                 continue
             }
+        }
+        # A ZIP named like the file a profile starts (bankp.zip) and holding no such file is already the game file: unpacking it would break it.
+        # It is left as it is. Nothing is copied or repacked; the player puts it in the games folder and uses Register only.
+        if ($GameProfilesDir -and (Test-TpmZipIsRawGameFile -ZipPath $zip.FullName -LaunchFileIndex (Get-TpmLaunchFileIndex -GameProfilesDir $GameProfilesDir))) {
+            Write-Host ("  '{0}' was not unpacked: this ZIP is already the game file TeknoParrot starts." -f $zip.Name) -ForegroundColor Yellow
+            Write-TpmText -Text 'Next: copy the ZIP as it is into your games folder, then use Register only from the main menu.' -Color Yellow -Indent 4 -MaxWidth 0
+            Write-Log ("AutoSync: left '{0}' as it is -- the ZIP is itself the game file a TeknoParrot profile starts, so it is registered with Register only, not unpacked." -f $zip.Name)
+            [void](Update-TpmRegistrationLedgerUnit -OperationId $ledgerOperationId -SourceName $rawName -State SKIPPED -Reason 'RAW_GAME_ZIP_REGISTER_ONLY' -Extraction 'REFUSED')
+            $skipped++; continue
         }
         # A ZIP base name is metadata, not proof of the installed game root.
         # The extraction target below must come from current folder/profile resolution.
@@ -29419,7 +29461,7 @@ function Invoke-TpmAutoSyncFolderChoices {
             $choiceRun = Invoke-AutoSync -zipSource $conflictRun.ZipSource -installFolder $gamesInstallFolder `
                     -syncStatePath $syncStatePath -noSync $noSyncList -onlySync $choiceNames -OnlyProfileCodes ([string[]]$autoSyncTargetGames) -retroBat $retroBat -DryRun $false `
                     -datIndex $datIndex -userProfilesDir $userProfilesDir -FolderChoice $folderChoices `
-                    -RebuildInvalidState $autoSyncRebuildInvalidState -InvalidStatePreservedCopy $autoSyncInvalidStateCopy
+                    -RebuildInvalidState $autoSyncRebuildInvalidState -InvalidStatePreservedCopy $autoSyncInvalidStateCopy -GameProfilesDir $gameProfilesDir
             $choiceOk = ($null -ne $choiceRun -and [int]$choiceRun.Failed -eq 0 -and [int]$choiceRun.UnsafePathSkipped -eq 0 -and -not [bool]$choiceRun.EvidenceRefused -and -not [bool]$choiceRun.EvidenceStopped)
             [pscustomobject]@{ Outcome = $(if ($choiceOk) { 'SUCCEEDED' } else { 'ACTION_REQUIRED' }); Succeeded = $choiceOk; Result = $choiceRun }
         }
@@ -73817,7 +73859,7 @@ if ($mode -eq "AutoSync") {
             $autoSyncRun = Invoke-AutoSync -zipSource $zipSource -installFolder $gamesInstallFolder `
                     -syncStatePath $syncStatePath -noSync $noSyncList -onlySync $onlySyncList -OnlyProfileCodes ([string[]]$autoSyncTargetGames) -retroBat $retroBat -DryRun $dryRunActive `
                     -datIndex $datIndex -userProfilesDir $userProfilesDir `
-                    -RebuildInvalidState $autoSyncRebuildInvalidState -InvalidStatePreservedCopy $autoSyncInvalidStateCopy -OnlySyncSource $onlySyncSource
+                    -RebuildInvalidState $autoSyncRebuildInvalidState -InvalidStatePreservedCopy $autoSyncInvalidStateCopy -OnlySyncSource $onlySyncSource -GameProfilesDir $gameProfilesDir
             # Failed extractions close the bar as Error, not Final.
             $syncOutcome = if ($null -eq $autoSyncRun -or [int]$autoSyncRun.Failed -gt 0 -or [int]$autoSyncRun.UnsafePathSkipped -gt 0 -or [bool]$autoSyncRun.EvidenceRefused -or [bool]$autoSyncRun.EvidenceStopped) { 'ACTION_REQUIRED' } elseif ([int]$autoSyncRun.Synced -gt 0 -or ($dryRunActive -and [int]$autoSyncRun.WouldSync -gt 0)) { 'SUCCEEDED' } else { 'NO_OP' }
             [pscustomobject]@{ Outcome = $syncOutcome; Succeeded = ($null -ne $autoSyncRun -and [int]$autoSyncRun.Failed -eq 0 -and [int]$autoSyncRun.UnsafePathSkipped -eq 0 -and -not [bool]$autoSyncRun.EvidenceRefused -and -not [bool]$autoSyncRun.EvidenceStopped); Result = $autoSyncRun }
@@ -73847,7 +73889,7 @@ if ($mode -eq "AutoSync") {
                 $suppRun = Invoke-AutoSync -zipSource $zipSourceSupplementary -installFolder $gamesInstallFolder `
                             -syncStatePath $syncStatePath -noSync $noSyncList -onlySync $onlySyncListSupp -OnlyProfileCodes ([string[]]$autoSyncTargetGames) -retroBat $retroBat -DryRun $dryRunActive `
                             -datIndex $datIndex -userProfilesDir $userProfilesDir `
-                            -RebuildInvalidState $autoSyncRebuildInvalidState -InvalidStatePreservedCopy $autoSyncInvalidStateCopy -OnlySyncSource $onlySyncSource
+                            -RebuildInvalidState $autoSyncRebuildInvalidState -InvalidStatePreservedCopy $autoSyncInvalidStateCopy -OnlySyncSource $onlySyncSource -GameProfilesDir $gameProfilesDir
                 # Failed extractions close the bar as Error, not Final.
                 $suppOutcome = if ($null -eq $suppRun -or [int]$suppRun.Failed -gt 0 -or [int]$suppRun.UnsafePathSkipped -gt 0 -or [bool]$suppRun.EvidenceRefused -or [bool]$suppRun.EvidenceStopped) { 'ACTION_REQUIRED' } elseif ([int]$suppRun.Synced -gt 0 -or ($dryRunActive -and [int]$suppRun.WouldSync -gt 0)) { 'SUCCEEDED' } else { 'NO_OP' }
                 [pscustomobject]@{ Outcome = $suppOutcome; Succeeded = ($null -ne $suppRun -and [int]$suppRun.Failed -eq 0 -and [int]$suppRun.UnsafePathSkipped -eq 0 -and -not [bool]$suppRun.EvidenceRefused -and -not [bool]$suppRun.EvidenceStopped); Result = $suppRun }
