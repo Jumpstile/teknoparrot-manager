@@ -200,6 +200,30 @@ function Get-TPMReleasePackageSourceCommitV1 {
     return [string]$head[0]
 }
 
+# A link in a PDF that points at a drive path (file:///C:/..., C:\...) or a network path (file://server/share, \\server\share) works only on the PC that
+# built the PDF. This reads the plain link entries Edge writes (/URI, and the file names /F and /UF, as text or as hex) and returns how many of them point at
+# such a path. The text itself is never returned, so a private path cannot reach an error message or a log.
+function Get-TPMReleasePackagePdfAbsoluteLinkCountV1 {
+    param([Parameter(Mandatory = $true)][byte[]]$Bytes)
+    $latin1 = [System.Text.Encoding]::GetEncoding(28591)
+    $text = $latin1.GetString($Bytes)
+    $count = 0
+    foreach ($match in [regex]::Matches($text, '/(?:URI|UF|F)\s*(?:\((?<literal>(?:[^()\\]|\\.){0,4096})\)|<(?<hex>[0-9A-Fa-f\s]{0,8192})>)')) {
+        if ($match.Groups['hex'].Success) {
+            $digits = $match.Groups['hex'].Value -replace '\s', ''
+            if ($digits.Length % 2 -eq 1) { $digits += '0' }
+            $decoded = New-Object byte[] ($digits.Length / 2)
+            for ($index = 0; $index -lt $decoded.Length; $index++) { $decoded[$index] = [Convert]::ToByte($digits.Substring(2 * $index, 2), 16) }
+            $value = $latin1.GetString($decoded)
+        } else {
+            $value = $match.Groups['literal'].Value.Replace('\\', '\')
+        }
+        $value = $value -replace '[^\x20-\x7E]', ''
+        if ($value -match '(?i)^\s*(?:file:/{0,3}[A-Za-z]:|file://[^/]|file:/{4}|[A-Za-z]:[\\/]|\\\\|//)') { $count++ }
+    }
+    return $count
+}
+
 function Test-TPMReleasePackageArchiveV1 {
 
     param(
@@ -325,6 +349,16 @@ function Test-TPMReleasePackageArchiveV1 {
             }
         }
         if ($pathLeaks.Count -gt 0) { throw "PACKAGE_PATH_LEAK: $($pathLeaks -join ', ')" }
+
+        # Edge writes every link as an absolute address of the PC that built the PDF; such a link works nowhere else, so a PDF that still has one must not ship.
+        foreach ($pdfEntry in @($archive.Entries | Where-Object { $_.FullName -cmatch '\.pdf$' })) {
+            $pdfMemory = New-Object System.IO.MemoryStream
+            $pdfStream = $pdfEntry.Open()
+            try { $pdfStream.CopyTo($pdfMemory) } finally { $pdfStream.Dispose() }
+            $absoluteLinkCount = Get-TPMReleasePackagePdfAbsoluteLinkCountV1 -Bytes $pdfMemory.ToArray()
+            $pdfMemory.Dispose()
+            if ($absoluteLinkCount -gt 0) { throw "PACKAGE_PDF_ABSOLUTE_LINK: '$($pdfEntry.FullName)' has $absoluteLinkCount link(s) to a drive or network path. They work only on the PC that built the PDF. Rebuild the PDF with scripts\New-UserGuidePdf.ps1." }
+        }
 
         $scriptEntry = $entryMap['TeknoParrot-Manager.ps1']
         $scriptStream = $scriptEntry.Open()

@@ -121,7 +121,8 @@ function New-PackageSourceFixture {
             throw "Package fixture source missing: '$($item.SourcePath)'"
         }
         New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
-        Copy-Item -LiteralPath $source -Destination $target -Force
+        # The committed guide PDFs are not copied: this fixture must not depend on what they hold. A tiny generated PDF stands in, with links to a web page, a file next to the PDF and a place inside the page.
+        if ([IO.Path]::GetExtension($item.ZipPath) -ceq '.pdf') { New-TinyTestPdf -Path $target -LinkTargets @('https://example.invalid/page', 'docs/TROUBLESHOOTING.md', '#section') } else { Copy-Item -LiteralPath $source -Destination $target -Force }
         if ([IO.Path]::GetExtension($item.ZipPath) -ceq '.md') {
             $text = [IO.File]::ReadAllText($target)
             $resolved = [regex]::Replace($text, '\[SCREENSHOT: docs/(images/[^ |]+) \|[^\r\n]*\]', '![Synthetic test-only capture]($1)')
@@ -229,6 +230,35 @@ function Expand-PackageArchiveFixture {
     param([string]$ZipPath, [string]$Destination)
     [System.IO.Compression.ZipFile]::ExtractToDirectory($ZipPath, $Destination)
     return $Destination
+}
+
+function New-TinyTestPdf {
+    # A tiny, valid one-page PDF with one link annotation per target. A target that starts with "hex:" is written as a hex string.
+    param([Parameter(Mandatory = $true)][string]$Path, [string[]]$LinkTargets = @())
+    $annotations = New-Object System.Collections.Generic.List[string]
+    $references = New-Object System.Collections.Generic.List[string]
+    $number = 4
+    foreach ($target in $LinkTargets) {
+        $value = if ($target.StartsWith('hex:')) { '<' + ((([System.Text.Encoding]::ASCII.GetBytes($target.Substring(4))) | ForEach-Object { $_.ToString('X2') }) -join '') + '>' } else { '(' + $target.Replace('\', '\\').Replace('(', '\(').Replace(')', '\)') + ')' }
+        $annotations.Add(("{0} 0 obj`n<< /Type /Annot /Subtype /Link /Rect [10 10 100 30] /Border [0 0 0] /A << /S /URI /URI {1} >> >>`nendobj`n" -f $number, $value))
+        $references.Add("$number 0 R")
+        $number++
+    }
+    $objects = @(
+        "1 0 obj`n<< /Type /Catalog /Pages 2 0 R >>`nendobj`n",
+        "2 0 obj`n<< /Type /Pages /Kids [3 0 R] /Count 1 >>`nendobj`n",
+        ("3 0 obj`n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [{0}] >>`nendobj`n" -f ($references -join ' '))
+    ) + $annotations.ToArray()
+    $pdf = New-Object System.Text.StringBuilder
+    [void]$pdf.Append("%PDF-1.4`n")
+    $offsets = New-Object System.Collections.Generic.List[int]
+    foreach ($object in $objects) { $offsets.Add($pdf.Length); [void]$pdf.Append($object) }
+    $xrefAt = $pdf.Length
+    [void]$pdf.Append(("xref`n0 {0}`n0000000000 65535 f `n" -f ($objects.Count + 1)))
+    foreach ($offset in $offsets) { [void]$pdf.Append(("{0:D10} 00000 n `n" -f $offset)) }
+    [void]$pdf.Append(("trailer`n<< /Size {0} /Root 1 0 R >>`nstartxref`n{1}`n%%EOF`n" -f ($objects.Count + 1), $xrefAt))
+    New-Item -ItemType Directory -Path (Split-Path -Parent $Path) -Force | Out-Null
+    [IO.File]::WriteAllBytes($Path, [System.Text.Encoding]::ASCII.GetBytes($pdf.ToString()))
 }
 
 function Invoke-FixtureGit {
@@ -970,6 +1000,53 @@ Describe 'Release package source commit' {
         $zip = Join-Path $TestDrive 'not a checkout package.zip'
         { & (Join-Path $script:repoRoot 'scripts/New-TPMReleasePackage.ps1') -OutputPath $zip -SourceRoot $root -SourceCommit '0123456789abcdef0123456789abcdef01234567' } | Should -Throw '*PACKAGE_SOURCE_COMMIT_UNKNOWN*'
         Test-Path -LiteralPath $zip | Should -BeFalse
+    }
+}
+
+Describe 'Release package PDF links' {
+    It 'counts only the PDF links that point at a drive or network path' {
+        $core = Import-Module (Join-Path $script:repoRoot 'scripts/TPMReleasePackage.Core.psm1') -Force -PassThru
+        $cases = @(
+            @{ Targets = @('https://example.invalid/page', 'docs/TROUBLESHOOTING.md', '#section', 'mailto:someone@example.invalid'); Expected = 0 },
+            @{ Targets = @('file:///C:/Example/page.html'); Expected = 1 },
+            @{ Targets = @('file://server/share/page.html'); Expected = 1 },
+            @{ Targets = @('\\server\share\page.html'); Expected = 1 },
+            @{ Targets = @('C:\Example\page.html'); Expected = 1 },
+            @{ Targets = @('hex:file:///C:/Example/page.html', 'https://example.invalid/page'); Expected = 1 },
+            @{ Targets = @('file:///C:/a.html', 'file:///D:/b.html', 'https://example.invalid/page'); Expected = 2 }
+        )
+        foreach ($case in $cases) {
+            $path = Join-Path $TestDrive ('links-' + [guid]::NewGuid().ToString('N') + '.pdf')
+            New-TinyTestPdf -Path $path -LinkTargets $case.Targets
+            $count = & $core { param($bytes) Get-TPMReleasePackagePdfAbsoluteLinkCountV1 -Bytes $bytes } ([IO.File]::ReadAllBytes($path))
+            $count | Should -Be $case.Expected -Because ($case.Targets -join ' | ')
+        }
+        # File names in an annotation (/F and /UF), as text and as hex.
+        foreach ($fragment in @('/F (C:\\Example\\a.exe)', '/UF (\\\\server\\share\\a.pdf)', '/F <433A5C612E657865>')) {
+            $count = & $core { param($bytes) Get-TPMReleasePackagePdfAbsoluteLinkCountV1 -Bytes $bytes } ([System.Text.Encoding]::ASCII.GetBytes("<< /S /Launch $fragment >>"))
+            $count | Should -Be 1 -Because $fragment
+        }
+    }
+
+    It 'refuses a package whose PDF links to a drive or network path, names the PDF and never echoes the path' -Skip:(-not [bool](Get-Command git -ErrorAction SilentlyContinue)) {
+        foreach ($case in @(
+            @('drive-uri', 'file:///C:/Example-Private/doc.html'),
+            @('unc-uri', 'file://server-private/share/doc.html'),
+            @('unc-literal', '\\server-private\share\doc.html'),
+            @('hex-drive-uri', 'hex:file:///C:/Example-Private/doc.html'))) {
+            $root = Join-Path $TestDrive ('pdf link ' + $case[0])
+            New-Item -ItemType Directory -Path $root -Force | Out-Null
+            New-PackageSourceFixture -Destination $root -RepositoryRoot $script:repoRoot
+            New-TinyTestPdf -Path (Join-Path $root 'TeknoParrot-Manager-User-Guide.pdf') -LinkTargets @('https://example.invalid/page', $case[1])
+            $zip = Join-Path $TestDrive ('pdf link ' + $case[0] + '.zip')
+            $failure = $null
+            try { Invoke-PackageBuilder -OutputPath $zip -SourceRoot $root } catch { $failure = $_ }
+            $failure | Should -Not -BeNullOrEmpty -Because $case[0]
+            $failure.Exception.Message | Should -Match "PACKAGE_PDF_ABSOLUTE_LINK: 'TeknoParrot-Manager-User-Guide\.pdf' has 1 link" -Because $case[0]
+            $failure.Exception.Message | Should -Not -Match 'Example-Private|server-private' -Because $case[0]
+            Test-Path -LiteralPath $zip | Should -BeFalse -Because $case[0]
+        }
+        @(Get-ChildItem -LiteralPath $TestDrive -Filter '.tpm-package-*.tmp' -File -Recurse -ErrorAction SilentlyContinue).Count | Should -Be 0
     }
 }
 AfterAll {
