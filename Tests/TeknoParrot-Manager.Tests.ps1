@@ -14292,6 +14292,31 @@ Describe "Issue #300 shared workflow status state machine" {
         @($result.MissingPathGames) | Should -Contain 'MissingFfbGame'
         @($result.MissingDeviceGames) | Should -Contain 'DeviceFfbGame'
     }
+    It "says unreachable game folders blocked the plugin, not an unsafe error, and still does not complete" {
+        $script:ffbAnswerIndex = 0
+        Mock Invoke-FFBBlasterSetup { @() }
+        Mock Invoke-FFBPluginSetup {
+            [pscustomobject]@{
+                Succeeded = $false
+                Reason = 'BLOCKED_SKIPS'
+                SkippedDllMissing = 0
+                MissingPath = 1
+                MissingDevice = 0
+                MissingPathGames = @('UnpluggedDriveGame')
+                MissingDeviceGames = @()
+                SourceFolderGames = @()
+                PathReasonCounts = @{ GAME_PATH_MISSING = 1 }
+            }
+        }
+        Mock Read-HostSafe { @('Y', '')[$script:ffbAnswerIndex++] }
+        Mock Select-FFBPluginWheel { [pscustomobject]@{ Cancelled = $false; DeviceGuid = ''; Name = '' } }
+        Mock Set-TpmWorkflowFailure {}
+        Mock Acknowledge-TpmWorkflowFailure {}
+        $result = Invoke-TpmFfbSetupMode -UserProfilesDir $TestDrive -TpRoot $TestDrive -ScriptRoot $TestDrive
+        $result.Completed | Should -BeFalse
+        Should -Invoke Set-TpmWorkflowFailure -Times 1 -Exactly -ParameterFilter { $Message -ceq 'The free FFB plugin was not added to any game, because some game folders could not be reached.' -and $DataSafety -ceq 'The games that were skipped were not changed.' }
+        @($result.MissingPathGames) | Should -Contain 'UnpluggedDriveGame'
+    }
     It "routes FFB missing-path results to Health Check from the main dispatch" {
         $source = $script:ProductionSource
         $source | Should -Match '\$ffbModeResult\.MissingPath -gt 0'

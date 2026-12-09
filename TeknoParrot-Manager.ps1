@@ -24955,7 +24955,7 @@ function Show-TpmBezelDetails {
         'Names are cleaned first (underscores, the words bezel and overlay, region and version tags) and compared to each game name with the same title matching the game list uses.',
         'High means a close match that is clearly ahead of the next one. Medium means a likely match. Low, a different sequel number, or a bezel that fits another game better means you choose. Matches are never made without a preview.',
         ('Files that are not real .png images (including .jpg files) are ignored: {0}.' -f $NotPng),
-        'TeknoParrot Manager puts the file where ReShade reads bezel.png. This has not been confirmed on every graphics type. Games that run in exclusive fullscreen or start through a loader may not show it.'
+        'TeknoParrot Manager copies your picture to reshade-shaders\Textures\bezel.png. To see it, a ReShade effect that shows a picture over the game must be turned on and set to bezel.png. TeknoParrot Manager does not add that effect. Games that run in exclusive fullscreen or start through a loader may not show it.'
     )
     Show-TpmDetailBlocks -Blocks @(@{ Heading = 'Where each file goes'; Lines = $lines.ToArray() }, @{ Heading = 'How the match works'; Lines = $match })
 }
@@ -35099,6 +35099,7 @@ function Get-TpmFfbSetupEndingView {
             [void]$done.Add('FFB Blaster: no game needed a change.')
         }
     }
+    $nativeCleaned = if ($null -ne $Plugin) { [int](Get-TpmTransactionField -Object $Plugin -Name 'NativeCleaned' -Default 0) } else { 0 }
     if (-not $PluginChosen) {
         [void]$done.Add('The free FFB plugin was skipped.')
     } elseif ($null -ne $Plugin -and [bool](Get-TpmTransactionField -Object $Plugin -Name 'Declined' -Default $false)) {
@@ -35115,10 +35116,12 @@ function Get-TpmFfbSetupEndingView {
         [void]$blocks.Add(@{ Heading = 'Free FFB plugin'; Lines = $pluginLines })
     } elseif ($null -ne $Plugin -and [int](Get-TpmTransactionField -Object $Plugin -Name 'SkippedCollision' -Default 0) -gt 0) {
         [void]$done.Add('The free FFB plugin was skipped for games that already have one of its files. Those files were left alone.')
-    } elseif ($null -ne $Plugin -and [int](Get-TpmTransactionField -Object $Plugin -Name 'NativeCleaned' -Default 0) -gt 0) {
-        [void]$done.Add(('The old free FFB plugin files were removed from {0}. FFB Blaster stays on.' -f (Format-TpmGameCount -Count ([int]$Plugin.NativeCleaned))))
-    } else {
+    } elseif ($nativeCleaned -eq 0) {
         [void]$done.Add('The free FFB plugin: no game needed a change.')
+    }
+    # Old plugin files can be removed from one game while the plugin goes into another: say both.
+    if ($PluginChosen -and $nativeCleaned -gt 0 -and -not [bool](Get-TpmTransactionField -Object $Plugin -Name 'Declined' -Default $false)) {
+        [void]$done.Add(('The old free FFB plugin files were removed from {0}. FFB Blaster stays on.' -f (Format-TpmGameCount -Count $nativeCleaned)))
     }
     $next = if ($anySet) { 'Start a game and check that your wheel or stick pushes back. Run Force feedback again after you add more games.' } else { 'Run Force feedback again after you add more games or change your setup.' }
     return @{ Title = 'Force feedback setup is finished.'; Status = 'Ok'; Done = $done.ToArray(); Next = $next; DetailBlocks = $blocks.ToArray() }
@@ -50041,7 +50044,7 @@ function Initialize-TpmMouseProbe {
 }
 
 # Waits for the pointer to move (a trackball shows up to Windows as a mouse, so no XInput is involved). Returns '' when it did not
-# move enough in time, otherwise { Dx; Dy }: how far it travelled sideways and up and down.
+# move enough in time, otherwise { Dx; Dy }: how far it traveled sideways and up and down.
 function Read-TpmMouseMove {
     param([int]$TimeoutSeconds = 20)
     Initialize-TpmMouseProbe
@@ -67854,7 +67857,10 @@ function Invoke-TpmFfbSetupMode {
         [void](Clear-TpmWorkflowFooter -Context $status)
         $plugin = Invoke-TpmProgressGroup -Title 'Force feedback plugin setup' -Action { Invoke-FFBPluginSetup -UserProfilesDir $UserProfilesDir -CacheDir $ffbCacheRoot -NativeEnabledCodes $nativeCodes -TpRoot $TpRoot -EvidencePath $evidencePath -ProtectedRoots @($zipSource, $zipSourceSupplementary) -DeviceGuid ([string]$wheel.DeviceGuid) }
         if (-not ($plugin -and $plugin.Succeeded)) {
-            [void](Set-TpmWorkflowFailure -Context $status -FailureId 'ffb-plugin-failed' -Message 'The optional force-feedback plugin could not complete safely.' -DataSafety 'TeknoParrot Manager reported an error or incomplete accounting while handling the optional plugin.' -RecoveryActions @(@{ Id = 'Acknowledge'; Label = 'Return to menu' }))
+            $onlyUnreachable = ($plugin -and [string](Get-TpmTransactionField -Object $plugin -Name 'Reason' -Default '') -ceq 'BLOCKED_SKIPS' -and [int](Get-TpmTransactionField -Object $plugin -Name 'SkippedDllMissing' -Default 0) -eq 0 -and [int](Get-TpmTransactionField -Object $plugin -Name 'MissingDevice' -Default 0) -eq 0 -and @(Get-TpmTransactionField -Object $plugin -Name 'SourceFolderGames' -Default @()).Count -eq 0)
+            $failMessage = if ($onlyUnreachable) { 'The free FFB plugin was not added to any game, because some game folders could not be reached.' } else { 'The optional force-feedback plugin could not complete safely.' }
+            $failSafety = if ($onlyUnreachable) { 'The games that were skipped were not changed.' } else { 'TeknoParrot Manager reported an error or incomplete accounting while handling the optional plugin.' }
+            [void](Set-TpmWorkflowFailure -Context $status -FailureId 'ffb-plugin-failed' -Message $failMessage -DataSafety $failSafety -RecoveryActions @(@{ Id = 'Acknowledge'; Label = 'Return to menu' }))
             [void](Read-HostSafe 'Press Enter to acknowledge the force-feedback result')
             [void](Acknowledge-TpmWorkflowFailure -Context $status -FailureId 'ffb-plugin-failed')
             [void](Stop-TpmWorkflowStatus -Context $status -Reason 'Force-feedback setup stopped')
