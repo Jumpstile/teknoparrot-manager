@@ -142,3 +142,119 @@ Describe 'Sign-TpmGameData never replaces a signature that works with one that f
         Should -Invoke Write-Warning -Times 1 -Exactly
     }
 }
+
+Describe 'Test-TpmGameDataIsNewer refuses game data that is not newer than what is published' -Skip:(-not (Get-Command git -ErrorAction SilentlyContinue)) {
+    BeforeAll {
+        $script:newerScript = Join-Path $script:repoRoot 'scripts\Test-TpmGameDataIsNewer.ps1'
+
+        # Git can warn on stderr and still succeed, so only the exit code counts. The folder is the first argument.
+        function Invoke-TestGit {
+            param([string]$Folder)
+            $ErrorActionPreference = 'Continue'
+            $PSNativeCommandUseErrorActionPreference = $false
+            & git -C $Folder -c user.name=Tester -c user.email=tester@example.invalid @args 2>$null
+            if ($LASTEXITCODE -ne 0) { throw ('Test git {0} failed with exit code {1}' -f ($args -join ' '), $LASTEXITCODE) }
+        }
+        # A local folder plays the part of GitHub: a bare repository that has the live branch when Published (file name -> text) is given.
+        function New-PublishedRemote {
+            param([hashtable]$Published = @{})
+            $root = Join-Path $TestDrive ('remote-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+            $bare = Join-Path $root 'live.git'
+            [void][System.IO.Directory]::CreateDirectory($bare)
+            Invoke-TestGit $bare init --bare -q
+            if ($Published.Count -gt 0) {
+                $seed = Join-Path $root 'seed'
+                [void][System.IO.Directory]::CreateDirectory($seed)
+                Invoke-TestGit $seed init -q
+                foreach ($name in $Published.Keys) { [System.IO.File]::WriteAllBytes((Join-Path $seed $name), [System.Text.Encoding]::ASCII.GetBytes([string]$Published[$name])) }
+                Invoke-TestGit $seed add -A
+                Invoke-TestGit $seed commit -q -m published
+                Invoke-TestGit $seed push -q $bare 'HEAD:refs/heads/game-data-live'
+            }
+            return $bare
+        }
+        # The checkout the workflow runs in: a repository that holds the file to publish. Returns the path of that file.
+        function New-PublishCheckout {
+            param([string]$Text, [string]$Name = 'TpmGameRules.json')
+            $folder = Join-Path $TestDrive ('checkout-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+            [void][System.IO.Directory]::CreateDirectory($folder)
+            Invoke-TestGit $folder init -q
+            $path = Join-Path $folder $Name
+            [System.IO.File]::WriteAllBytes($path, [System.Text.Encoding]::ASCII.GetBytes($Text))
+            return $path
+        }
+        function Invoke-IsNewer {
+            param([string]$DataPath, [string]$Remote)
+            Push-Location (Split-Path -Parent $DataPath)
+            try { & $script:newerScript -DataPath $DataPath -Remote $Remote } finally { Pop-Location }
+        }
+        function Get-RulesText {
+            param([int]$Version, [string]$Reason = 'A reason.')
+            return (('{{"Format":"TpmGameRulesV1","Version":{0},"Games":[{{"Profile":"Alpha","Disposition":"guided","Reason":"{1}"}}],"GpuWarnings":[]}}' -f $Version, $Reason) + "`n")
+        }
+    }
+    BeforeEach {
+        # A plain variable, not $script:, because the mock runs while the script under test is the current script scope.
+        $newerSaid = New-Object System.Collections.Generic.List[string]
+        Mock Write-Host { [void]$newerSaid.Add([string]$Object) }
+    }
+
+    It 'allows the first publish: nothing is on the live branch yet' {
+        $remote = New-PublishedRemote
+        $data = New-PublishCheckout -Text (Get-RulesText -Version 2)
+
+        Invoke-IsNewer -DataPath $data -Remote $remote
+
+        $newerSaid | Should -Contain 'Nothing is published on game-data-live yet, so there is nothing to compare TpmGameRules.json with.'
+    }
+
+    It 'allows a higher version and says which version it replaces' {
+        $remote = New-PublishedRemote -Published @{ 'TpmGameRules.json' = (Get-RulesText -Version 4) }
+        $data = New-PublishCheckout -Text (Get-RulesText -Version 5)
+
+        Invoke-IsNewer -DataPath $data -Remote $remote
+
+        $newerSaid | Should -Contain 'TpmGameRules.json: version 5 replaces the published version 4.'
+    }
+
+    It 'refuses an older version, and says which version is published' {
+        # Who loses: a new player. A re-run of an old publish after version 4 is live would put version 3 on the live branch, and a fresh install takes it.
+        # Mutation: compare with -ge instead of -gt, or skip the comparison -> this build is accepted.
+        $remote = New-PublishedRemote -Published @{ 'TpmGameRules.json' = (Get-RulesText -Version 4) }
+        $data = New-PublishCheckout -Text (Get-RulesText -Version 3)
+
+        { Invoke-IsNewer -DataPath $data -Remote $remote } | Should -Throw '*is version 3, but version 4 is already published, so it was not published*'
+    }
+
+    It 'refuses the same version with other content, and allows exactly the same file again' {
+        # The same file again must pass: the live branch is rebuilt from every pair, so a pair that did not change must not block the other pair.
+        # Mutation: drop the same-bytes shortcut -> the unchanged file is refused; or accept the same version -> other content slips through.
+        $remote = New-PublishedRemote -Published @{ 'TpmGameRules.json' = (Get-RulesText -Version 4) }
+        $changed = New-PublishCheckout -Text (Get-RulesText -Version 4 -Reason 'Another reason.')
+        $same = New-PublishCheckout -Text (Get-RulesText -Version 4)
+
+        { Invoke-IsNewer -DataPath $changed -Remote $remote } | Should -Throw '*has the same version (4) as the published file but other content*'
+        Invoke-IsNewer -DataPath $same -Remote $remote
+
+        $newerSaid | Should -Contain 'TpmGameRules.json is the same as the published file, so nothing changes for it.'
+    }
+
+    It 'allows a file that is not on the live branch yet (the second pair of files)' {
+        $remote = New-PublishedRemote -Published @{ 'TpmGameRules.json' = (Get-RulesText -Version 4) }
+        $types = New-PublishCheckout -Name 'TpmEmulatorTypes.json' -Text '{"Format":"TpmEmulatorTypesV1","Version":2,"EmulatorTypes":[]}'
+
+        Invoke-IsNewer -DataPath $types -Remote $remote
+
+        $newerSaid | Should -Contain 'TpmEmulatorTypes.json is not on game-data-live yet, so there is nothing to compare it with.'
+    }
+
+    It 'refuses when GitHub cannot be asked, and when the published file cannot be read' {
+        # Who loses: nobody is told. A check that passes when it could not look would let an old file through on a network error.
+        # Mutation: treat a failed ls-remote as "nothing is published" -> the first case below is accepted.
+        $data = New-PublishCheckout -Text (Get-RulesText -Version 3)
+        { Invoke-IsNewer -DataPath $data -Remote (Join-Path $TestDrive 'no-such-remote.git') } | Should -Throw '*GitHub could not be asked which game data is published, so TpmGameRules.json was not published*'
+
+        $broken = New-PublishedRemote -Published @{ 'TpmGameRules.json' = 'this is not json' }
+        { Invoke-IsNewer -DataPath $data -Remote $broken } | Should -Throw '*The published TpmGameRules.json could not be read, so the new file was not published*'
+    }
+}

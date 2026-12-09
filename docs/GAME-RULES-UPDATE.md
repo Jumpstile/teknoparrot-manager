@@ -50,7 +50,7 @@ $rsa.ToXmlString($false) | Set-Content -LiteralPath 'D:\private-keys\tpm-game-ru
 1. Build the file: `.\scripts\New-TpmGameDataFile.ps1 -Version 2` (the version must be higher than the last one published; the first one is 2 because the bundled rules are version 1). Add `-PreviousPath` to see what was added, changed or removed.
 2. Sign it: `.\scripts\Sign-TpmGameData.ps1 -DataPath game-data\TpmGameRules.json -PrivateKeyPath D:\private-keys\tpm-game-rules-private.xml`
 3. Commit `game-data\TpmGameRules.json` and `game-data\TpmGameRules.json.sig` (line endings are protected by `.gitattributes`; do not edit the files after signing).
-4. On GitHub, open Actions, pick "Game data publish" and choose Run workflow. It checks both files with the public key built into the script and copies them to the `game-data-live` branch, which is the address TeknoParrot Manager reads. The workflow cannot sign and holds no key.
+4. On GitHub, open Actions, pick "Game data publish" and choose Run workflow. It checks both files with the public key built into the script and copies them to the `game-data-live` branch, which is the address TeknoParrot Manager reads. The workflow cannot sign and holds no key. It also compares each file with the one already on `game-data-live` and refuses a file with a lower version, or with the same version but other content. A file that is exactly the same as the published one is fine, so a pair you did not change does not block the other pair.
 
 ### Emulator types file
 

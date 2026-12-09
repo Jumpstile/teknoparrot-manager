@@ -5,7 +5,8 @@ name: Game data publish
 # game-data\TpmEmulatorTypes.json.sig. This workflow only CHECKS those files (the same strict
 # rules and the same public key TeknoParrot Manager uses) and then copies them, unchanged, to the game-data-live branch,
 # which is the address TeknoParrot Manager reads. No private key is stored in the repository or used here; this workflow
-# cannot sign anything, so a file that was not signed by the owner's key fails the check and is not published.
+# cannot sign anything, so a file that was not signed by the owner's key fails the check and is not published. It also refuses a file whose
+# version is lower than the published one (or equal with other content), so a re-run of an old publish cannot put old data back.
 
 on:
   workflow_dispatch:
@@ -13,7 +14,7 @@ on:
 permissions:
   contents: write
 
-# One publish at a time. Runs queue behind each other, so an older run cannot force-push over newer data on game-data-live.
+# One publish at a time. Runs queue behind each other, so two runs never push at the same moment. A stale run is stopped by the version check below.
 concurrency:
   group: game-data-publish
   cancel-in-progress: false
@@ -39,6 +40,13 @@ jobs:
             if (-not (Test-Path -LiteralPath 'game-data\TpmEmulatorTypes.json.sig' -PathType Leaf)) { throw 'Missing game-data\TpmEmulatorTypes.json.sig. Sign the file first and commit both files.' }
             .\scripts\Sign-TpmGameData.ps1 -DataPath game-data\TpmEmulatorTypes.json -Verify
           }
+
+      - name: Refuse data that is not newer than the published data
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\scripts\Test-TpmGameDataIsNewer.ps1 -DataPath game-data\TpmGameRules.json
+          if (Test-Path -LiteralPath 'game-data\TpmEmulatorTypes.json' -PathType Leaf) { .\scripts\Test-TpmGameDataIsNewer.ps1 -DataPath game-data\TpmEmulatorTypes.json }
 
       - name: Copy the signed files to the game-data-live branch
         shell: powershell
