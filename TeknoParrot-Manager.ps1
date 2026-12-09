@@ -70083,7 +70083,7 @@ if (-not $eggmanDatZip -and -not $datFilePath -and -not $Unattended -and -not $i
                                 Write-Host ("  Updated: {0}" -f $eggmanDatZip) -ForegroundColor Green
                                 Write-Log "EggmanDat: updated to $eggmanDatZip"
                             }
-                            [void](Save-Config)
+                            # Saved with the other start-up settings below, after the checked restore point (not here, before it).
                         } else {
                             Write-Host "  Download failed -- keeping your current dat file." -ForegroundColor Yellow
                         }
