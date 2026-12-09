@@ -40,9 +40,9 @@ BeforeAll {
                 $gameFile = Join-Path $gameDir 'game.exe'
                 if (-not $g.NoGameFile) { [void][System.IO.Directory]::CreateDirectory($gameDir); [System.IO.File]::WriteAllText($gameFile, 'x') }
                 [System.IO.File]::WriteAllText((Join-Path $profiles ($g.Code + '.xml')), ('<GameProfile><GamePath>{0}</GamePath><GunGame>{1}</GunGame><JoystickButtons /></GameProfile>' -f $gameFile, $(if ($g.Gun) { 'true' } else { 'false' })))
-                $hardware = if ($g.Hardware) { [string]$g.Hardware } else { 'Namco Super System 23' }
-                [System.IO.File]::WriteAllText((Join-Path $tp ('Metadata\' + $g.Code + '.json')), ('{{"game_name":"{0}","platform":"{1}","release_year":"2004"}}' -f $g.Title, $hardware))
             }
+            $hardware = if ($g.Hardware) { [string]$g.Hardware } else { 'Namco Super System 23' }
+            [System.IO.File]::WriteAllText((Join-Path $tp ('Metadata\' + $g.Code + '.json')), ('{{"game_name":"{0}","platform":"{1}","release_year":"2004"}}' -f $g.Title, $hardware))
             $notes = if ($g.Notes) { '<Notes>' + $g.Notes + '</Notes>' } else { '' }
             if (-not $byPlatform.ContainsKey($platform)) { $byPlatform[$platform] = '' }
             $byPlatform[$platform] += ('<Game><ID>{0}</ID><Title>{1}</Title><Platform>{2}</Platform><Emulator>{3}</Emulator><ApplicationPath>{4}</ApplicationPath>{5}</Game>' -f $g.Id, $g.Title, $platform, $emulator, $app, $notes)
@@ -68,6 +68,18 @@ BeforeAll {
         $map = [ordered]@{}
         foreach ($f in @(Get-ChildItem -LiteralPath $Root -Recurse -File | Sort-Object FullName)) { $map[$f.FullName.Substring($Root.Length)] = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash }
         return $map
+    }
+    function Invoke-B8dEnrich {
+        param($Fixture, [switch]$PlanOnly, [string[]]$Platforms = @('TeknoParrot'))
+        $r = Invoke-TpmLaunchBoxEnrich -UserProfilesDir $Fixture.Profiles -LbRoot $Fixture.Root -PlatformNames $Platforms -BackupRoot $Fixture.Backups -TpRoot $Fixture.Tp -PlanOnly:$PlanOnly
+        if ($r.Outcome -eq 'FAILED') { throw ('LaunchBox step failed: ' + ($r.Errors -join '; ')) }
+        return $r
+    }
+    function Get-B8dPlaylistIds {
+        param($Fixture, [string]$Name)
+        $path = Join-Path $Fixture.Playlists ('TeknoParrot ' + $Name + '.xml')
+        if (-not (Test-Path -LiteralPath $path)) { return $null }
+        return @(([xml][System.IO.File]::ReadAllText($path)).SelectNodes('/LaunchBox/PlaylistGame/GameId') | ForEach-Object { $_.InnerText })
     }
 }
 
@@ -166,20 +178,6 @@ Describe 'S3: the LaunchBox step says when LaunchBox is out of step' {
 }
 
 Describe '#421: playlists keep what the user put there and only hold games TeknoParrot Manager looks after' {
-    BeforeAll {
-        function Invoke-B8dEnrich {
-            param($Fixture, [switch]$PlanOnly, [string[]]$Platforms = @('TeknoParrot'))
-            $r = Invoke-TpmLaunchBoxEnrich -UserProfilesDir $Fixture.Profiles -LbRoot $Fixture.Root -PlatformNames $Platforms -BackupRoot $Fixture.Backups -TpRoot $Fixture.Tp -PlanOnly:$PlanOnly
-            if ($r.Outcome -eq 'FAILED') { throw ('LaunchBox step failed: ' + ($r.Errors -join '; ')) }
-            return $r
-        }
-        function Get-B8dPlaylistIds {
-            param($Fixture, [string]$Name)
-            $path = Join-Path $Fixture.Playlists ('TeknoParrot ' + $Name + '.xml')
-            if (-not (Test-Path -LiteralPath $path)) { return $null }
-            return @(([xml][System.IO.File]::ReadAllText($path)).SelectNodes('/LaunchBox/PlaylistGame/GameId') | ForEach-Object { $_.InnerText })
-        }
-    }
     BeforeEach {
         Mock Write-Log {}
         Mock Test-LaunchBoxRunning { $false }
@@ -286,5 +284,149 @@ Describe '#421: playlists keep what the user put there and only hold games Tekno
         $r = Invoke-TpmLaunchBoxEnrich -UserProfilesDir (Join-Path $fx.Root 'no-such-folder') -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups -TpRoot $fx.Tp -PlanOnly
         @($r.EnrichPlan.Changes | Where-Object { $_.Kind -eq 'PlaylistRemoved' }).Count | Should -Be 0
         Test-Path -LiteralPath (Join-Path $fx.Playlists 'TeknoParrot Needs setup.xml') | Should -BeTrue
+    }
+}
+
+Describe '#423: keep LaunchBox in step, and offer to remove games whose TeknoParrot profile is gone' {
+    BeforeAll {
+        function Invoke-B8dSync {
+            param($Fixture, [switch]$PlanOnly, [switch]$WithRemovals)
+            return (Invoke-TpmLaunchBoxLibraryChange -Kind Sync -UserProfilesDir $Fixture.Profiles -LbRoot $Fixture.Root -PlatformNames @('TeknoParrot') -BackupRoot $Fixture.Backups -TpRoot $Fixture.Tp -PlanOnly:$PlanOnly -WithRemovals:$WithRemovals)
+        }
+        function Get-B8dGameIds {
+            param($Fixture)
+            return @(([xml][System.IO.File]::ReadAllText($Fixture.Platform)).SelectNodes('/LaunchBox/Game/ID') | ForEach-Object { $_.InnerText } | Sort-Object)
+        }
+        # Three games in one hardware family; Gone has no profile in the TeknoParrot folder. Related rows sit beside the entries.
+        function New-B8dGoneFixture {
+            $fx = New-B8dFixture -Games @(@{ Id = 'g1'; Title = 'One'; Code = 'One' }, @{ Id = 'g2'; Title = 'Two'; Code = 'Two' }, @{ Id = 'g3'; Title = 'Gone'; Code = 'Gone'; NoProfile = $true }, @{ Id = 'u1'; Title = 'Mine'; Code = 'Mine'; NoProfile = $true })
+            $related = '<AlternateName><GameID>g3</GameID><Name>Gone alt</Name><Region>World</Region></AlternateName><GameControllerSupport><ControllerId>c1</ControllerId><GameId>g3</GameId><SupportLevel>Full</SupportLevel></GameControllerSupport><AlternateName><GameID>g1</GameID><Name>One alt</Name><Region>World</Region></AlternateName>'
+            [System.IO.File]::WriteAllText($fx.Platform, ([System.IO.File]::ReadAllText($fx.Platform).Replace('</LaunchBox>', $related + '</LaunchBox>')))
+            Set-B8dOwned -Fixture $fx -Ids @('g1', 'g2', 'g3')
+            return $fx
+        }
+    }
+    BeforeEach {
+        Mock Write-Log {}
+        Mock Test-LaunchBoxRunning { $false }
+        Mock Wait-TpmForProcessClose { $true }
+        Mock Write-TpmCompactExtractionProgress {}
+    }
+
+    It 'a game whose profile is gone is listed, and removed only when removals are asked for, with its related rows and its Manager playlist rows' {
+        # Mutation: remove the entry only, or remove without being asked -> stray rows stay behind, or a game vanishes without a yes.
+        $fx = New-B8dGoneFixture
+        [void](Invoke-TpmLaunchBoxEnrich -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups -TpRoot $fx.Tp)
+        (Get-B8dPlaylistIds -Fixture $fx -Name 'Namco Super System 23' | Sort-Object) -join ',' | Should -BeExactly 'g1,g2,g3'
+        $mine = Join-Path $fx.Playlists 'My picks.xml'
+        [System.IO.File]::WriteAllText($mine, '<LaunchBox><Playlist><PlaylistId>p</PlaylistId><Name>My picks</Name><Notes>mine</Notes></Playlist><PlaylistGame><GameId>g3</GameId><GameTitle>Gone</GameTitle></PlaylistGame></LaunchBox>')
+        $mineHash = (Get-FileHash -LiteralPath $mine).Hash
+        $platformHash = (Get-FileHash -LiteralPath $fx.Platform).Hash
+        $preview = Invoke-B8dSync -Fixture $fx -PlanOnly
+        $preview.ChangePlan.Gone.Count | Should -Be 1
+        (@(Format-TpmLaunchBoxSyncLine -Plan $preview.ChangePlan) -join "`n") | Should -Match 'Gone from TeknoParrot: Gone \[TeknoParrot\]\. Its TeknoParrot profile is missing\. Also listed in your playlists: My picks\.'
+        # Written without asking for removals: the game stays.
+        $w = Invoke-B8dSync -Fixture $fx
+        (Get-B8dGameIds -Fixture $fx) -join ',' | Should -BeExactly 'g1,g2,g3,u1'
+        $asked = Invoke-B8dSync -Fixture $fx -PlanOnly -WithRemovals
+        (@(Format-TpmLaunchBoxSyncLine -Plan $asked.ChangePlan) -join "`n") | Should -Match 'Remove Gone \[TeknoParrot\] from LaunchBox: its TeknoParrot profile Gone.xml is missing. Its pictures stay.'
+        (Format-TpmLaunchBoxSyncTitle -Plan $asked.ChangePlan -Preview) | Should -Match '1 removed'
+        $r = Invoke-B8dSync -Fixture $fx -WithRemovals
+        $r.Outcome | Should -BeExactly 'SAVED'
+        $r.BackupVerified | Should -BeTrue
+        (Get-B8dGameIds -Fixture $fx) -join ',' | Should -BeExactly 'g1,g2,u1'
+        $text = [System.IO.File]::ReadAllText($fx.Platform)
+        $text | Should -Not -Match 'Gone alt'
+        $text | Should -Not -Match '<GameId>g3</GameId>'
+        $text | Should -Match 'One alt'
+        (Get-B8dPlaylistIds -Fixture $fx -Name 'Namco Super System 23' | Sort-Object) -join ',' | Should -BeExactly 'g1,g2'
+        (Get-FileHash -LiteralPath $mine).Hash | Should -BeExactly $mineHash
+    }
+
+    It 'an entry TeknoParrot Manager does not look after is never moved, renamed or offered for removal' {
+        # Mutation: look at every TeknoParrot-emulator entry -> an entry the user made or imported is offered for removal.
+        $fx = New-B8dGoneFixture
+        $plan = New-TpmLaunchBoxSyncPlan -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $fx.Tp -Owned (Read-TpmLaunchBoxOwned -LbRoot $fx.Root -BackupRoot $fx.Backups) -WithRemovals
+        @($plan.Gone | ForEach-Object { $_.Id }) | Should -Be @('g3')
+        $none = New-TpmLaunchBoxSyncPlan -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $fx.Tp -WithRemovals
+        @($none.Gone).Count | Should -Be 0
+        $none.Plans[0].Changed | Should -BeFalse
+    }
+
+    It 'a game with its profile but no game file is not offered for removal, and a game with versions grouped under it is never removed' {
+        # Mutation: treat a missing game file as a removed game -> a game on an unplugged drive disappears from LaunchBox.
+        $fx = New-B8dFixture -Games @(@{ Id = 'g1'; Title = 'No file'; Code = 'NoFile'; NoGameFile = $true }, @{ Id = 'g2'; Title = 'Grouped'; Code = 'Grouped'; NoProfile = $true }, @{ Id = 'g3'; Title = 'Fine'; Code = 'Fine' })
+        [System.IO.File]::WriteAllText($fx.Platform, ([System.IO.File]::ReadAllText($fx.Platform).Replace('</LaunchBox>', '<AdditionalApplication><GameID>g2</GameID><EmulatorId>emu-1</EmulatorId><Name>Other version</Name><ApplicationPath>..\TP\UserProfiles\Fine.xml</ApplicationPath></AdditionalApplication></LaunchBox>')))
+        Set-B8dOwned -Fixture $fx -Ids @('g1', 'g2', 'g3')
+        $plan = Invoke-B8dSync -Fixture $fx -PlanOnly -WithRemovals
+        @($plan.ChangePlan.Gone).Count | Should -Be 0
+        @($plan.ChangePlan.Kept) | Should -Contain 'Grouped'
+    }
+
+    It 'when most looked-after games have no profile it stops, offers no removal and writes nothing' {
+        # Mutation: offer removal when the folder looks wrong -> pointing Manager at an old TeknoParrot folder empties LaunchBox.
+        $fx = New-B8dFixture -Games @(@{ Id = 'g1'; Title = 'One'; Code = 'One' }, @{ Id = 'g2'; Title = 'Two'; Code = 'Two'; NoProfile = $true }, @{ Id = 'g3'; Title = 'Three'; Code = 'Three'; NoProfile = $true }, @{ Id = 'g4'; Title = 'Four'; Code = 'Four'; NoProfile = $true })
+        Set-B8dOwned -Fixture $fx -Ids @('g1', 'g2', 'g3', 'g4')
+        $before = (Get-FileHash -LiteralPath $fx.Platform).Hash
+        $r = Invoke-B8dSync -Fixture $fx -WithRemovals
+        $r.Outcome | Should -BeExactly 'NO_CHANGES'
+        $r.ChangePlan.Blocked | Should -Match 'TeknoParrot folder in use'
+        @($r.ChangePlan.Gone).Count | Should -Be 0
+        (Get-FileHash -LiteralPath $fx.Platform).Hash | Should -BeExactly $before
+    }
+
+    It 'a list that cannot be read removes nothing and says so' {
+        $fx = New-B8dGoneFixture
+        [System.IO.File]::WriteAllText((Get-TpmLaunchBoxOwnedPath -LbRoot $fx.Root -BackupRoot $fx.Backups), '{ not json')
+        $before = (Get-FileHash -LiteralPath $fx.Platform).Hash
+        $r = Invoke-B8dSync -Fixture $fx -WithRemovals
+        $r.Outcome | Should -BeExactly 'FAILED'
+        ($r.Errors -join ' ') | Should -Match 'could not be read'
+        (Get-FileHash -LiteralPath $fx.Platform).Hash | Should -BeExactly $before
+    }
+
+    It 'Restore after a removal brings the entry back, and it is looked after again' {
+        $fx = New-B8dGoneFixture
+        $before = (Get-FileHash -LiteralPath $fx.Platform).Hash
+        (Invoke-B8dSync -Fixture $fx -WithRemovals).Outcome | Should -BeExactly 'SAVED'
+        Mock Read-TpmChoice { '1' }
+        Mock Read-TpmYesNo { 'Y' }
+        Mock Write-Host {}
+        $undo = Invoke-RestoreLaunchBoxBackup -lbRoot $fx.Root -BackupRoot $fx.Backups
+        $undo.Outcome | Should -BeIn @('SAVED', 'PARTIAL')
+        (Get-FileHash -LiteralPath $fx.Platform).Hash | Should -BeExactly $before
+        $owned = Read-TpmLaunchBoxOwned -LbRoot $fx.Root -BackupRoot $fx.Backups
+        $node = ([xml][System.IO.File]::ReadAllText($fx.Platform)).SelectSingleNode("/LaunchBox/Game[ID='g3']")
+        (Test-TpmLaunchBoxOwnedGame -Owned $owned -Node $node) | Should -BeTrue
+    }
+
+    Context 'the screen' {
+        BeforeEach {
+            Mock Write-TpmText {}
+            Mock Write-Host {}
+            Mock Write-TpmLaunchBoxResult {}
+            Mock Write-TpmLaunchBoxPlan {}
+            Mock Write-TpmLaunchBoxWriteNotice {}
+            Mock Show-TpmDetailBlocks {}
+            Mock Get-TpmLaunchBoxBackupRoot { if ($BackupRoot) { $BackupRoot } else { $script:B8dBackups } }
+            Mock Read-TpmChoice { 'S' }
+            Mock Read-TpmYesNo { if ($Prompt -like 'Remove these*') { $script:B8dRemoveAnswer } elseif ($Prompt -like 'Let TeknoParrot Manager look after*') { 'N' } else { 'Y' } }
+        }
+
+        It 'asks the removal question with No as the default, and No removes nothing' {
+            # Mutation: default the removal question to Yes, or ignore the answer -> a game is removed by pressing Enter.
+            $fx = New-B8dGoneFixture
+            $script:B8dRemoveAnswer = 'N'; $script:B8dBackups = $fx.Backups
+            Invoke-TpmLaunchBoxChangeStep -Kind Sync -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -TpRoot $fx.Tp
+            Should -Invoke Read-TpmYesNo -Times 1 -Exactly -ParameterFilter { $Prompt -like 'Remove these 1 game from LaunchBox?*' -and $Default -eq 'N' }
+            (Get-B8dGameIds -Fixture $fx) -join ',' | Should -BeExactly 'g1,g2,g3,u1'
+        }
+
+        It 'Yes removes the game after the usual backup question' {
+            $fx = New-B8dGoneFixture
+            $script:B8dRemoveAnswer = 'Y'; $script:B8dBackups = $fx.Backups
+            Invoke-TpmLaunchBoxChangeStep -Kind Sync -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -TpRoot $fx.Tp
+            (Get-B8dGameIds -Fixture $fx) -join ',' | Should -BeExactly 'g1,g2,u1'
+        }
     }
 }

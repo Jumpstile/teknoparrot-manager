@@ -218,10 +218,10 @@ Describe 'Issue 423: keep LaunchBox in step with the library' {
         $fx = New-VerFixture -ExtraGameXml '<Game><ID>g9</ID><Title>My hand-added game</Title><Platform>TeknoParrot</Platform><Emulator>emu-1</Emulator><ApplicationPath>..\TP\UserProfiles\Gone.xml</ApplicationPath></Game>'
         $original = (Read-VerPlatform $fx).SelectSingleNode('/LaunchBox/Game[ID="g9"]').OuterXml
         $hash = (Get-FileHash -LiteralPath $fx.Platform).Hash
-        $preview = Invoke-TpmLaunchBoxLibraryChange -Kind Sync -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -TpRoot $fx.Tp -PlanOnly
+        $preview = Invoke-TpmLaunchBoxLibraryChange -Kind Sync -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -TpRoot $fx.Tp -BackupRoot $fx.Backups -PlanOnly
         $preview.Reason | Should -BeExactly 'PREVIEW'
         (Get-FileHash -LiteralPath $fx.Platform).Hash | Should -BeExactly $hash
-        (Format-TpmLaunchBoxSyncLine -Plan $preview.ChangePlan) | Should -Contain 'Kept My hand-added game: no TeknoParrot profile was found. To remove it, use LaunchBox.'
+        (Format-TpmLaunchBoxSyncLine -Plan $preview.ChangePlan) | Should -Contain 'Gone from TeknoParrot: My hand-added game [TeknoParrot]. Its TeknoParrot profile is missing.'
         $written = Invoke-TpmLaunchBoxLibraryChange -Kind Sync -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups -TpRoot $fx.Tp
         $written.Outcome | Should -BeExactly 'SAVED'
         $written.BackupVerified | Should -BeTrue
@@ -232,8 +232,8 @@ Describe 'Issue 423: keep LaunchBox in step with the library' {
 
     It 'a game whose game file is missing is not removed (a disconnected drive is not a removed game)' {
         $fx = New-VerFixture
-        $plan = New-TpmLaunchBoxSyncPlan -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $fx.Tp
-        @($plan.Kept).Count | Should -Be 0
+        $plan = New-TpmLaunchBoxSyncPlan -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $fx.Tp -Owned $fx.Owned
+        @($plan.Kept).Count + @($plan.Gone).Count | Should -Be 0
     }
 
     It 'a moved TeknoParrot folder gives the entry its new path' {
@@ -277,7 +277,7 @@ Describe 'Issue 423: keep LaunchBox in step with the library' {
         $extra = ''
         foreach ($n in 1..4) { $extra += ('<Game><ID>x{0}</ID><Title>Gone {0}</Title><Platform>TeknoParrot</Platform><Emulator>emu-1</Emulator><ApplicationPath>..\TP\UserProfiles\Gone{0}.xml</ApplicationPath></Game>' -f $n) }
         $fx = New-VerFixture -ExtraGameXml $extra
-        $plan = New-TpmLaunchBoxSyncPlan -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $fx.Tp
+        $plan = New-TpmLaunchBoxSyncPlan -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $fx.Tp -Owned $fx.Owned
         @($plan.Renamed).Count | Should -Be 0
         $plan.Plans[0].Changed | Should -BeFalse
         $plan.Blocked | Should -Match 'wrong folder'

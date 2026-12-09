@@ -58,7 +58,14 @@ BeforeAll {
         }
         $platform = Join-Path $lb 'Data\Platforms\TeknoParrot.xml'
         if (-not $NoPlatformFile) { [System.IO.File]::WriteAllText($platform, ('<LaunchBox>{0}</LaunchBox>' -f $games)) }
-        return [pscustomobject]@{ Root = $lb; Tp = $tp; Profiles = $profiles; Backups = (Join-Path $root 'Backups'); Platform = $platform; Playlists = (Join-Path $lb 'Data\Playlists') }
+        # Every game in the library is one TeknoParrot Manager looks after.
+        $owned = $null
+        if (-not $NoPlatformFile) {
+            $listed = @(([xml][System.IO.File]::ReadAllText($platform)).SelectNodes('/LaunchBox/Game') | ForEach-Object { [pscustomobject]@{ Id = [string]$_.ID; Platform = 'TeknoParrot'; ProfileFile = [System.IO.Path]::GetFileName([string]$_.ApplicationPath) } })
+            [void](Add-TpmLaunchBoxOwnedGames -LbRoot $lb -BackupRoot (Join-Path $root 'Backups') -Games $listed)
+            $owned = Read-TpmLaunchBoxOwned -LbRoot $lb -BackupRoot (Join-Path $root 'Backups')
+        }
+        return [pscustomobject]@{ Root = $lb; Tp = $tp; Profiles = $profiles; Backups = (Join-Path $root 'Backups'); Platform = $platform; Playlists = (Join-Path $lb 'Data\Playlists'); Owned = $owned }
     }
 
     function Get-Sf10Game {
@@ -89,7 +96,7 @@ Describe 'Sweep fix 10, item A: keeping LaunchBox in step never empties a small 
         # Mutation: guard only files of 6 or more games again -> a small file loses every entry when the folder is the wrong one.
         $lib = New-Sf10Library -GameCodes @(1..$GameCount | ForEach-Object { 'Game' + $_ }) -ProfileCodes @('Other')
         $before = (Get-FileHash -LiteralPath $lib.Platform -Algorithm SHA256).Hash
-        $plan = New-TpmLaunchBoxSyncPlan -UserProfilesDir $lib.Profiles -LbRoot $lib.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $lib.Tp
+        $plan = New-TpmLaunchBoxSyncPlan -UserProfilesDir $lib.Profiles -LbRoot $lib.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $lib.Tp -Owned $lib.Owned
         $plan.Blocked | Should -Match 'wrong folder'
         $plan.Blocked | Should -Match 'delete their old entries in LaunchBox'
         # The real write the menu makes changes nothing either.
@@ -109,7 +116,7 @@ Describe 'Sweep fix 10, item A: keeping LaunchBox in step never empties a small 
         foreach ($n in 1..$ByHand) { $handXml += ('<Game><ID>h{0}</ID><Title>By hand {0}</Title><Platform>TeknoParrot</Platform><Emulator>emu-1</Emulator><ApplicationPath>D:\Games\Hand{0}\game.exe</ApplicationPath></Game>' -f $n) }
         [System.IO.File]::WriteAllText($lib.Platform, ([System.IO.File]::ReadAllText($lib.Platform)).Replace('</LaunchBox>', ($handXml + '</LaunchBox>')))
         $before = (Get-FileHash -LiteralPath $lib.Platform -Algorithm SHA256).Hash
-        $plan = New-TpmLaunchBoxSyncPlan -UserProfilesDir $lib.Profiles -LbRoot $lib.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $lib.Tp
+        $plan = New-TpmLaunchBoxSyncPlan -UserProfilesDir $lib.Profiles -LbRoot $lib.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $lib.Tp -Owned $lib.Owned
         $plan.Blocked | Should -Match 'wrong folder'
         $written = Invoke-TpmLaunchBoxLibraryChange -Kind Sync -UserProfilesDir $lib.Profiles -LbRoot $lib.Root -PlatformNames @('TeknoParrot') -BackupRoot $lib.Backups -TpRoot $lib.Tp
         $written.Outcome | Should -BeExactly 'NO_CHANGES'
@@ -124,7 +131,7 @@ Describe 'Sweep fix 10, item A: keeping LaunchBox in step never empties a small 
         # Mutation: guard small files only when every game is missing again -> 4 of 5 entries are removed.
         $lib = New-Sf10Library -GameCodes $Codes -ProfileCodes $Present
         $before = (Get-FileHash -LiteralPath $lib.Platform -Algorithm SHA256).Hash
-        $plan = New-TpmLaunchBoxSyncPlan -UserProfilesDir $lib.Profiles -LbRoot $lib.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $lib.Tp
+        $plan = New-TpmLaunchBoxSyncPlan -UserProfilesDir $lib.Profiles -LbRoot $lib.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $lib.Tp -Owned $lib.Owned
         $plan.Blocked | Should -Match 'wrong folder'
         $written = Invoke-TpmLaunchBoxLibraryChange -Kind Sync -UserProfilesDir $lib.Profiles -LbRoot $lib.Root -PlatformNames @('TeknoParrot') -BackupRoot $lib.Backups -TpRoot $lib.Tp
         $written.Outcome | Should -BeExactly 'NO_CHANGES'
@@ -137,10 +144,10 @@ Describe 'Sweep fix 10, item A: keeping LaunchBox in step never empties a small 
         $missing = @(1..7 | ForEach-Object { 'Gone' + $_ })
         $lib = New-Sf10Library -GameCodes ($present + $missing) -ProfileCodes $present
         Set-Sf10DamagedProfile -Profiles $lib.Profiles -Code 'Present1'
-        $plan = New-TpmLaunchBoxSyncPlan -UserProfilesDir $lib.Profiles -LbRoot $lib.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $lib.Tp
+        $plan = New-TpmLaunchBoxSyncPlan -UserProfilesDir $lib.Profiles -LbRoot $lib.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $lib.Tp -Owned $lib.Owned
         $plan.Blocked | Should -BeExactly ''
         (Format-TpmLaunchBoxSyncTitle -Plan $plan -Preview) | Should -Match 'were kept'
-        (Format-TpmLaunchBoxSyncLine -Plan $plan) | Should -Be @($missing | ForEach-Object { 'Kept {0}: no TeknoParrot profile was found. To remove it, use LaunchBox.' -f $_ })
+        (Format-TpmLaunchBoxSyncLine -Plan $plan) | Should -Be @($missing | ForEach-Object { 'Gone from TeknoParrot: {0} [TeknoParrot]. Its TeknoParrot profile is missing.' -f $_ })
     }
 }
 
