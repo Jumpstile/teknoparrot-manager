@@ -549,6 +549,7 @@ Describe 'FIX110B N-1 plain product names in ordinary output' {
         [IO.File]::WriteAllText($ini, '[USB1]')
         Mock Write-Host {}
         Mock Write-Log {}
+        Mock Get-TpmResetRestoreLineWidth { 240 }
         [void](Invoke-F110Block -Text $branch -Variables @{
             pcsx2AssetDir = $TestDrive; pcsx2IniPath = $ini; pcsx2Dir = $TestDrive
             transactionResult = @{ Outcome = 'SUCCEEDED' }; crosshairEmulatorNotes = [System.Collections.Generic.List[string]]::new()

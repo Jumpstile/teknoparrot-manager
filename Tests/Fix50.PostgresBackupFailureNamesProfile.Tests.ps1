@@ -37,6 +37,7 @@ BeforeAll {
     [System.IO.File]::WriteAllText($script:Fix50FunctionFile, $functionText, (New-Object System.Text.UTF8Encoding $false))
     . $script:Fix50FunctionFile
     . (Join-Path $PSScriptRoot 'TpmExtractedScriptState.ps1')
+    Mock Get-TpmResetRestoreLineWidth { 240 }   # Write-TpmText wraps at the window width; these screens are checked unwrapped, as before
     $script:logPath = Join-Path $TestDrive 'fix50.log'
 
     # Postgres category with the owner's real field shape. A real-looking Pass is

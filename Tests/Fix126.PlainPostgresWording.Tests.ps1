@@ -27,7 +27,7 @@ BeforeAll {
     # Stand-ins. Write-Host is mocked per test; these record the Details view and the log.
     function Write-Log { param([string]$msg) [void]$script:F126Log.Add([string]$msg) }
     function Read-HostSafe { param([string]$Prompt) $script:F126Prompts.Add([string]$Prompt) | Out-Null; return [string]$script:F126Answer }
-    function Write-TpmText { param($Text, $Color, $Indent, $MaxWidth, $HangingIndent, [switch]$BreakLongWords, [switch]$BlankBefore) [void]$script:F126Details.Add([string]$Text) }
+    function Write-TpmText { param($Text, $Color, $Indent = 2, $MaxWidth, $HangingIndent, [switch]$BreakLongWords, [switch]$BlankBefore) [void]$script:F126Details.Add([string]$Text); [void]$script:F126Screen.Add((' ' * $Indent) + [string]$Text) }
     function Show-TpmDetailBlocks {
         param($Blocks, $Note, $HeadingColor)
         foreach ($block in @($Blocks)) {

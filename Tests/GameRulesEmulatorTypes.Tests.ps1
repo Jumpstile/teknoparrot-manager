@@ -18,7 +18,7 @@ BeforeAll {
     $tokens = $null; $parseErrors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:EtProduction, [ref]$tokens, [ref]$parseErrors)
     if ($parseErrors.Count -gt 0) { throw 'Emulator types tests could not parse the production script.' }
-    $names = @('Get-TpmVerifiedGameRules', 'Test-TpmPlainFolderName', 'Get-TpmPrerequisiteTable')
+    $names = @('Get-TpmVerifiedGameRules', 'Test-TpmPlainFolderName', 'Get-TpmPrerequisiteTable', 'Write-TpmText', 'Split-TextForMenuWidth', 'Get-TpmResetRestoreLineWidth', 'Get-ConsoleContentWidth')
     $functionText = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and ($n.Name -like '*TpmGameRule*' -or $n.Name -in $names) }, $true) | ForEach-Object { $_.Extent.Text }) -join "`r`n`r`n"
     $file = Join-Path $TestDrive 'emulator-types-functions.ps1'
     [System.IO.File]::WriteAllText($file, $functionText, (New-Object System.Text.UTF8Encoding $false))

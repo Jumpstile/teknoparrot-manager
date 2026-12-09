@@ -25,6 +25,7 @@ BeforeAll {
     . $functionFile
     . (Join-Path $PSScriptRoot 'TpmExtractedScriptState.ps1')
     . (Join-Path $PSScriptRoot 'TpmFakePostgresInterpret.ps1')
+    Mock Get-TpmResetRestoreLineWidth { 240 }   # Write-TpmText wraps at the window width; these screens are checked unwrapped, as before
     $script:DisplayVersion = 'v1.0 RC8'
     $script:ActiveTpmWorkflowStatus = $null
     $script:TpmWorkflowRendering = $false

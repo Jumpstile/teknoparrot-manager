@@ -48,7 +48,7 @@ BeforeAll {
     function Set-F128Mocks {
         Mock Write-Host { [void]$script:F128Screen.Add([string]($Object -join ' ')) }
         Mock Write-Log { [void]$script:F128Log.Add([string]$msg) }
-        Mock Write-TpmText { [void]$script:F128Details.Add([string]$Text) }
+        Mock Write-TpmText { [void]$script:F128Details.Add([string]$Text); [void]$script:F128Screen.Add((' ' * $Indent) + [string]$Text) }
         Mock Show-TpmDetailBlocks {
             foreach ($block in @($Blocks)) {
                 [void]$script:F128Details.Add([string]$block.Heading)

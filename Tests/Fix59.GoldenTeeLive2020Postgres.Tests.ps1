@@ -36,6 +36,7 @@ BeforeAll {
     . $script:Fix59FunctionFile
     . (Join-Path $PSScriptRoot 'TpmExtractedScriptState.ps1')
     . (Join-Path $PSScriptRoot 'TpmFakePostgresInterpret.ps1')
+    Mock Get-TpmResetRestoreLineWidth { 240 }   # Write-TpmText wraps at the window width; these screens are checked unwrapped, as before
     $progressModuleDirectory = Join-Path $TestDrive 'scripts'
     [void][System.IO.Directory]::CreateDirectory($progressModuleDirectory)
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\scripts\TpmProgress.psm1') -Destination (Join-Path $progressModuleDirectory 'TpmProgress.psm1') -Force

@@ -300,7 +300,7 @@ Describe 'D: the first-run DAT screen and the supplementary DAT recommendation' 
         $script:S29Lines = New-Object System.Collections.Generic.List[string]
         Mock Write-Host { [void]$script:S29Lines.Add([string]$Object) }
         Mock Write-Log {}
-        Mock Write-TpmText {}
+        Mock Write-TpmText { [void]$script:S29Lines.Add((' ' * $Indent) + [string]$Text) }
         Mock Test-TpmStartupBlankLineAlreadyWritten { $false }
         Mock Get-EggmanDatDataRoot { 'C:\Eggman' }
         Mock Get-EggmanDatRelease { $null }

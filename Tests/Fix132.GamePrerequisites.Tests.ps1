@@ -479,8 +479,8 @@ Describe 'FIX132 the fix step copies from the player''s own archive after checki
         Mock Read-TpmYesNo { 'N' }
         [void](Invoke-TpmPrerequisiteReview -Warnings @(Get-F132Warning -Fixture $fixture) -TpRoot $fixture.Root -SearchFolders @($collection.Folder) -SupplementaryDatPath $collection.Dat -Interactive)
         @(Get-F132Warning -Fixture $fixture).Count | Should -Be 0
-        ($hostLines -join "`n") | Should -Not -Match 'answer Y to replace it'
-        ($hostLines -join "`n") | Should -Match 'move your own file out of that folder'
+        (@($hostLines) + @($script:screen) -join "`n") | Should -Not -Match 'answer Y to replace it'
+        (@($hostLines) + @($script:screen) -join "`n") | Should -Match 'move your own file out of that folder'
         # Doing what the screen says brings the question back.
         Move-Item -LiteralPath $mineFile -Destination (Join-Path $TestDrive ('mine-' + [guid]::NewGuid().ToString('N') + '.bin'))
         $warnings = @(Get-F132Warning -Fixture $fixture)
@@ -759,8 +759,8 @@ Describe 'FIX132 the DAT and Game Notes sources fall back to a saved copy with a
         $offline = @(Get-EggmanGameData -CacheRoot $root)
         $offline.Count | Should -Be 1
         $offline[0].profile_name | Should -Be 'abc'
-        ($hostLines -join ' ') | Should -Match 'using the copy it saved earlier'
-        ($hostLines -join ' ') | Should -Not -Match 'offline|Exception'
+        (@($hostLines) + @($script:screen) -join ' ') | Should -Match 'using the copy it saved earlier'
+        (@($hostLines) + @($script:screen) -join ' ') | Should -Not -Match 'offline|Exception'
         ($script:logLines -join ' ') | Should -Match 'using the saved copy'
     }
 
@@ -773,7 +773,7 @@ Describe 'FIX132 the DAT and Game Notes sources fall back to a saved copy with a
         $hostLines = New-Object System.Collections.Generic.List[string]
         Mock Write-Host { [void]$hostLines.Add([string]$Object) }
         Get-EggmanGameData -CacheRoot $root | Should -BeNullOrEmpty
-        ($hostLines -join ' ') | Should -Match 'no saved copy'
+        (@($hostLines) + @($script:screen) -join ' ') | Should -Match 'no saved copy'
     }
 }
 

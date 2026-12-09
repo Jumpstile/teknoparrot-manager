@@ -6500,7 +6500,7 @@ function Invoke-TpmSupportPackageFollowUp {
         [string]$BackLabel = 'Back to the main menu'
     )
     if (-not (Test-PathInside $PackagePath $SupportPackagesRoot) -or -not (Test-Path -LiteralPath $PackagePath -PathType Leaf)) {
-        Write-Host '  The support ZIP is no longer in the support package folder. A security program may have moved it. Make the package again.' -ForegroundColor Yellow
+        Write-TpmText -Text 'The support ZIP is no longer in the support package folder. A security program may have moved it. Make the package again.' -Color Yellow -Indent 2 -MaxWidth 0
         return [pscustomobject]@{ Choice = 'B'; Succeeded = $false; Path = $SupportPackagesRoot; Error = 'The support package is no longer available in the TeknoParrot Manager support package folder.' }
     }
     Write-Host ""
@@ -6688,7 +6688,7 @@ function Read-HostSafe {
             Write-Log "Read-HostSafe: Read-Host returned null (redirected stdin exhausted, or Read-Host unavailable) at prompt '$Prompt' -- exiting."
             Write-Host ""
             Write-Host "  Input ended unexpectedly." -ForegroundColor Red
-            Write-Host "  TeknoParrot Manager needs an interactive console, or piped input with enough lines to answer every prompt this run reaches." -ForegroundColor Yellow
+            Write-TpmText -Text "TeknoParrot Manager needs an interactive console, or piped input with enough lines to answer every prompt this run reaches." -Color Yellow -Indent 2 -MaxWidth 0
             Exit-TpmProcess -Code 1
             return ''
         }
@@ -6729,7 +6729,7 @@ function Write-TpmSupportShortcutHint {
 
 # A typed-word question (YES, REMOVE) still gets the shortcut: ? makes a package and asks again, and never confirms.
 function Write-TpmSupportShortcutConfirmNote {
-    if (Test-TpmSupportShortcutOn) { Write-Host '  Typing ? makes a support package and asks this question again. It never confirms.' -ForegroundColor DarkGray }
+    if (Test-TpmSupportShortcutOn) { Write-TpmText -Text 'Typing ? makes a support package and asks this question again. It never confirms.' -Color DarkGray -Indent 2 }
 }
 
 # Makes a support package from any question, puts the running workflow back exactly as it was, and lets the caller ask
@@ -6891,7 +6891,7 @@ function Read-TpmTeknoParrotRoot {
         if ($problem -eq 'NoFolder') {
             Write-Host '  That folder does not exist. Check the spelling, or type B to browse.' -ForegroundColor Yellow
         } else {
-            Write-Host '  TeknoParrotUi.exe is not in that folder. Pick the folder that has TeknoParrotUi.exe in it.' -ForegroundColor Yellow
+            Write-TpmText -Text 'TeknoParrotUi.exe is not in that folder. Pick the folder that has TeknoParrotUi.exe in it.' -Color Yellow -Indent 2
         }
         Write-Log ("First-run TeknoParrot folder question: rejected '{0}' ({1})." -f $answer, $problem)
     }
@@ -7551,8 +7551,8 @@ function Write-TpmUnavailableDriveSummary {
         $names = @($group.Group | ForEach-Object { $_.Key } | Sort-Object)
         Write-Host ""
         Write-Host ("  {0} drive {1}, which is not connected, so {2} skipped." -f $(if ($count -eq 1) { '1 game points to' } else { "$count games point to" }), $group.Name, $(if ($count -eq 1) { 'it was' } else { 'they were' })) -ForegroundColor Yellow
-        Write-Host "  These games were saved with an old drive letter in TeknoParrot's own settings." -ForegroundColor Yellow
-        Write-Host "  Connect the drive, or run 14) Library health check and choose R or S to point the games at the new folder." -ForegroundColor Cyan
+        Write-TpmText -Text "These games were saved with an old drive letter in TeknoParrot's own settings." -Color Yellow -Indent 2
+        Write-TpmText -Text "Connect the drive, or run 14) Library health check and choose R or S to point the games at the new folder." -Color Cyan -Indent 2 -MaxWidth 0
         Write-Host ("  Details: {0}{1}" -f (($names | Select-Object -First 15 | ForEach-Object { Get-TpmGameTitle ([string]$_) }) -join ', '), $(if ($names.Count -gt 15) { (' and {0} more' -f ($names.Count - 15)) } else { '' })) -ForegroundColor DarkGray
     }
     $games.Clear()
@@ -7587,7 +7587,7 @@ function Write-TpmUnavailableDriveSummary {
         }
         if ($done.Backup.RootPath) { Write-Host ("  Safety backup: {0}" -f $done.Backup.RootPath) -ForegroundColor DarkGray }
     } catch {
-        Write-Host "  The games were not pointed at the new folder. Nothing was claimed as saved. See the log." -ForegroundColor Yellow
+        Write-TpmText -Text "The games were not pointed at the new folder. Nothing was claimed as saved. See the log." -Color Yellow -Indent 2
         Write-Log "Drive offer: repair failed -- $_"
     }
 }
@@ -8346,7 +8346,7 @@ function Read-TpmStagingFolder {
         if ($check.Valid) { return $check.CanonicalPath }
 
         Write-Host ("  That staging folder cannot be used: {0}." -f $check.Reason) -ForegroundColor Red
-        Write-Host '  Choose a folder outside TeknoParrot, TeknoParrot Manager, and every ZIP source folder.' -ForegroundColor Yellow
+        Write-TpmText -Text 'Choose a folder outside TeknoParrot, TeknoParrot Manager, and every ZIP source folder.' -Color Yellow -Indent 2
         Write-Log ("Staging folder rejected: {0} ({1})" -f $raw, $check.Reason)
     }
 }
@@ -11138,7 +11138,7 @@ function Invoke-TpmCps3SupplementaryOffer {
         $chosen = Read-PathWithBrowse -Prompt '  Path to the .zip archive' -Mode File -FileFilter 'Zip archives (*.zip)|*.zip|All files (*.*)|*.*'
     }
     if ([string]::IsNullOrWhiteSpace($chosen)) {
-        Write-Host "  No location chosen. Nothing was changed. Your CPS3 games still work (slower first boot)." -ForegroundColor DarkGray
+        Write-TpmText -Text "No location chosen. Nothing was changed. Your CPS3 games still work (slower first boot)." -Color DarkGray -Indent 2
         Write-Log 'CPS3 supplementary: no source chosen.'
         return $null
     }
@@ -11156,7 +11156,7 @@ function Invoke-TpmCps3SupplementaryOffer {
         if ($pass -eq 1 -and $result -and @($result.Conflicts).Count -gt 0 -and $result.Outcome -in @('NO_OP', 'SUCCEEDED')) {
             Write-Host ""
             Write-Host ("  {0} existing CPS3 cache file(s) differ from the expected ones and were left alone." -f @($result.Conflicts).Count) -ForegroundColor Yellow
-            Write-Host "  They are regenerable caches. Replacing keeps a recovery copy until the new files verify."
+            Write-TpmText -Text "They are regenerable caches. Replacing keeps a recovery copy until the new files verify." -Indent 2
             $again = Read-TpmYesNo -Prompt '  Replace them with the verified files from your location? (Y/N, default N)' -Default 'N'
             if ($again -eq 'Y') { $priorInstalled = @($result.Installed).Count; $replace = $true; continue }
         }
@@ -11326,7 +11326,7 @@ function Wait-TpmForProcessClose {
         $running = @(foreach ($name in $ProcessNames) { Get-Process -Name $name -ErrorAction SilentlyContinue })
         if ($running.Count -eq 0) { return $true }
         Write-Host ("  {0} is still open. TeknoParrot Manager needs it closed before it can safely continue." -f $FriendlyName) -ForegroundColor Yellow
-        Write-Host '  Save any work in that window. TeknoParrot Manager will not force-close it because unsaved work could be lost.' -ForegroundColor DarkGray
+        Write-TpmText -Text 'Save any work in that window. TeknoParrot Manager will not force-close it because unsaved work could be lost.' -Color DarkGray -Indent 2 -MaxWidth 0
         if ((Read-HostSafe '  Close it, then press Enter to check again, or N to cancel').ToUpperInvariant() -eq 'N') { return $false }
         $deadline = (Get-Date).ToUniversalTime().AddSeconds(30)
         while ((Get-Date).ToUniversalTime() -lt $deadline) {
@@ -11875,7 +11875,7 @@ function Select-GamesInteractive {
         Write-Host "  No game ZIPs found directly in this ZIP folder." -ForegroundColor Yellow
         $subdirHits = @(Get-TpmImmediateZipSubdirectorySummary -ZipSource $zipSource)
         if ($subdirHits.Count -gt 0) {
-            Write-Host "  Tip: these folders inside it contain ZIPs -- choose one of them as your game ZIP folder:" -ForegroundColor Cyan
+            Write-TpmText -Text "Tip: these folders inside it contain ZIPs -- choose one of them as your game ZIP folder:" -Color Cyan -Indent 2
             foreach ($sd in $subdirHits) {
                 Write-Host "    $($sd.Path)  ($($sd.Count) ZIPs)" -ForegroundColor DarkCyan
             }
@@ -11921,7 +11921,7 @@ function Select-GamesInteractive {
     foreach ($versionNote in $otherVersionNotes) { Write-TpmText -Text $versionNote -Color Yellow -HangingIndent 4 }
     if ($toExtract.Count -eq 0) {
         Write-Host "  All games in this ZIP folder are already extracted. Nothing left to extract." -ForegroundColor Green
-        Write-Host "  To register games that are already extracted, choose Register only from the main menu." -ForegroundColor DarkCyan
+        Write-TpmText -Text "To register games that are already extracted, choose Register only from the main menu." -Color DarkCyan -Indent 2
         return $null   # nothing left: the caller processes no ZIP (an empty array would mean "extract everything")
     }
     Write-Host ("  {0} game(s) available to extract." -f $toExtract.Count) -ForegroundColor Cyan
@@ -12147,9 +12147,9 @@ function Select-GamesInteractiveCombined {
         if (@($allMain).Count + @($allSupp).Count -eq 0) {
             Write-Host "  The ZIP folders had no game ZIPs to extract." -ForegroundColor Yellow
         } else {
-            Write-Host "  All games in these ZIP folders are already extracted. Nothing left to extract." -ForegroundColor Green
+            Write-TpmText -Text "All games in these ZIP folders are already extracted. Nothing left to extract." -Color Green -Indent 2
         }
-        Write-Host "  To register games that are already extracted, choose Register only from the main menu." -ForegroundColor DarkCyan
+        Write-TpmText -Text "To register games that are already extracted, choose Register only from the main menu." -Color DarkCyan -Indent 2
         return [PSCustomObject]@{ Main = $null; Supp = $null }   # nothing left: no ZIP is processed (an empty array would mean "extract everything")
     }
     Write-Host ("  {0} game(s) available to extract ({1} collection, {2} supplementary [+])." -f $all.Count, ($all.Count - $shownSupp), $shownSupp) -ForegroundColor Cyan
@@ -17801,15 +17801,15 @@ function Invoke-TpmReShadeRemoval {
     $reviewable = @($scan.Reviewable)
     if ($reviewable.Count -eq 0) {
         if (@($scan.Records | Where-Object { $_.Status -in @('MissingPath','MalformedMetadata') }).Count -gt 0) {
-            Write-Host '  No ReShade files could be removed, but some games could not be checked. Fix their game path or profile, then run this again.' -ForegroundColor Yellow
+            Write-TpmText -Text 'No ReShade files could be removed, but some games could not be checked. Fix their game path or profile, then run this again.' -Color Yellow -Indent 2 -MaxWidth 0
         } else {
             Write-Host '  No ReShade games need review or safe removal.' -ForegroundColor Green
         }
         return [pscustomobject]@{ Succeeded=$true; Cancelled=$false; NoOp=$true; Scan=$scan; Results=@() }
     }
     Write-Host ''
-    Write-Host '  The next chooser contains only games with removable or protected ReShade findings.' -ForegroundColor White
-    Write-Host '  Protected bundled, preinstalled, changed, and ambiguous files will be preserved.' -ForegroundColor Yellow
+    Write-TpmText -Text 'The next chooser contains only games with removable or protected ReShade findings.' -Color White -Indent 2
+    Write-TpmText -Text 'Protected bundled, preinstalled, changed, and ambiguous files will be preserved.' -Color Yellow -Indent 2
     $selectedFiles = @(Select-RegisteredGamesInteractive -UserProfilesDir $UserProfilesDir -Profiles @($reviewable | ForEach-Object { $_.ProfileFile }))
     if ($selectedFiles.Count -eq 0) {
         Write-Host '  ReShade removal canceled. No files were changed.' -ForegroundColor Yellow
@@ -19272,7 +19272,7 @@ function Request-TpmReShadeSourceDll {
         Write-Host "  Checking reshade.me for the latest version..." -ForegroundColor Cyan
         $rsLatestVer = Get-ReShadeLatestVersion
         if (-not $rsLatestVer) {
-            Write-Host "  TeknoParrot Manager could not reach reshade.me. Choose R to retry automatically, B for the advanced existing-file fallback, or N to cancel." -ForegroundColor Red
+            Write-TpmText -Text "TeknoParrot Manager could not reach reshade.me. Choose R to retry automatically, B for the advanced existing-file fallback, or N to cancel." -Color Red -Indent 2 -MaxWidth 0
             Write-Log "ReShade auto-download: aborted -- could not determine latest version."
         } else {
             $rsSetupUrl = Get-ReShadeSetupDownloadUrl -Version $rsLatestVer
@@ -19290,8 +19290,8 @@ function Request-TpmReShadeSourceDll {
                     if (-not $rsSig.Trusted) {
                         Write-Host ("  Signer     : {0}" -f $rsSig.Signer) -ForegroundColor DarkGray
                         Write-Host ("  Thumbprint : {0}" -f $rsSig.Thumbprint) -ForegroundColor DarkGray
-                        Write-Host "  SECURITY: Signature does not match the trusted ReShade certificate -- refusing to use this installer." -ForegroundColor Red
-                        Write-Host "  The advanced existing-file fallback is available only if you already have a trusted official file." -ForegroundColor Yellow
+                        Write-TpmText -Text "SECURITY: Signature does not match the trusted ReShade certificate -- refusing to use this installer." -Color Red -Indent 2 -MaxWidth 0
+                        Write-TpmText -Text "The advanced existing-file fallback is available only if you already have a trusted official file." -Color Yellow -Indent 2 -MaxWidth 0
                         Write-Log ("ReShade auto-download: SECURITY -- signature not trusted. Subject='{0}' Thumbprint={1}" -f $rsSig.Signer, $rsSig.Thumbprint)
                         try { Remove-Item -LiteralPath $rsSetupPath -Force -ErrorAction SilentlyContinue } catch {}
                     } else {
@@ -19313,7 +19313,7 @@ function Request-TpmReShadeSourceDll {
                         }
                     }
                 } else {
-                    Write-Host "  The automatic ReShade download did not finish. Choose R to retry, B for the advanced fallback, or N to cancel." -ForegroundColor Red
+                    Write-TpmText -Text "The automatic ReShade download did not finish. Choose R to retry, B for the advanced fallback, or N to cancel." -Color Red -Indent 2 -MaxWidth 0
                 }
             }
         }
@@ -19367,7 +19367,7 @@ function Request-TpmDgVoodoo2SourceDir {
         Write-Host "  Checking the official GitHub release for the latest dgVoodoo2..." -ForegroundColor Cyan
         $dgRel = Get-DgVoodoo2LatestRelease
         if (-not $dgRel) {
-            Write-Host "  TeknoParrot Manager could not reach the official dgVoodoo2 release. Choose R to retry automatically, B for the advanced existing-folder fallback, or N to cancel." -ForegroundColor Red
+            Write-TpmText -Text "TeknoParrot Manager could not reach the official dgVoodoo2 release. Choose R to retry automatically, B for the advanced existing-folder fallback, or N to cancel." -Color Red -Indent 2 -MaxWidth 0
             Write-Log "dgVoodoo2 auto-download: aborted -- release query failed."
         } else {
             Write-Host ("  Found: {0}  ({1} MB)" -f $dgRel.FileName, ([Math]::Round($dgRel.SizeBytes / 1MB, 1))) -ForegroundColor Cyan
@@ -19389,7 +19389,7 @@ function Request-TpmDgVoodoo2SourceDir {
                     try { Remove-Item -LiteralPath $dgZipPath -Force -ErrorAction SilentlyContinue } catch {}
                 }
             } else {
-                Write-Host "  The automatic dgVoodoo2 download did not finish. Choose R to retry, B for the advanced fallback, or N to cancel." -ForegroundColor Red
+                Write-TpmText -Text "The automatic dgVoodoo2 download did not finish. Choose R to retry, B for the advanced fallback, or N to cancel." -Color Red -Indent 2 -MaxWidth 0
             }
         }
         if (-not $dgGotDir) {
@@ -19407,7 +19407,7 @@ function Request-TpmDgVoodoo2SourceDir {
             if ([string]::IsNullOrWhiteSpace($inp)) { break }
             $inp = $inp.Trim().Trim('"')
             if (Test-TpmDgVoodoo2SourceFolder -Path $inp) { $dgSourceDir = $inp; $dgGotDir = $true; break }
-            Write-Host '  That folder was not found or contains none of D3D8.dll, DDraw.dll, D3DImm.dll, Glide2x.dll, Glide3x.dll. Enter another folder, or press Enter to cancel.' -ForegroundColor Yellow
+            Write-TpmText -Text 'That folder was not found or contains none of D3D8.dll, DDraw.dll, D3DImm.dll, Glide2x.dll, Glide3x.dll. Enter another folder, or press Enter to cancel.' -Color Yellow -Indent 2 -MaxWidth 0
             Write-Log ("dgVoodoo2 setup: rejected source folder '{0}' (missing or no dgVoodoo2 DLLs)." -f $inp)
         }
         if (-not $dgGotDir) { return [pscustomobject]@{ State = 'CancelledAtFolder'; Path = $null } }
@@ -20573,7 +20573,7 @@ function Read-TpmReShadeTerminalProfile {
                         Write-Log ("ReShade profile chooser: preview reopen failed -- {0}" -f $_.Exception.Message)
                     }
                 } else {
-                    Write-Host '  TeknoParrot Manager could not reopen the preview because: no preview session was created.' -ForegroundColor Yellow
+                    Write-TpmText -Text 'TeknoParrot Manager could not reopen the preview because: no preview session was created.' -Color Yellow -Indent 2
                     Write-Host '  You can still continue from the terminal.' -ForegroundColor Yellow
                     Write-Log 'ReShade profile chooser: preview reopen requested without a session.'
                 }
@@ -21302,7 +21302,7 @@ function Invoke-ReShadeSetupLegacy {
         $pInp = Read-PathWithBrowse "  Path to your ReShade preset (.ini) file" -Mode File -FileFilter "ReShade preset (*.ini)|*.ini|All files (*.*)|*.*"
         $customPath = Resolve-ReShadeCustomPresetPath -InputPath $pInp
         if ($customPath) { $presetPath = $customPath; Write-Host "  Custom preset selected." -ForegroundColor DarkGray }
-        else { Write-Host "  That preset could not be used (it must be an existing .ini file). The selected ReShade profile will be used instead." -ForegroundColor Yellow }
+        else { Write-TpmText -Text "That preset could not be used (it must be an existing .ini file). The selected ReShade profile will be used instead." -Color Yellow -Indent 2 -MaxWidth 0 }
     }
 
     # Per-game preset overrides: ReShadePresets\<ProfileCode>.ini always wins
@@ -21485,7 +21485,7 @@ function Invoke-ReShadeSetupLegacy {
                 Write-Host '  [D] Details'
                 Write-Host '  [B] Back'
                 $conflictChoice = Read-TpmChoice -Prompt '  Choice, default A' -Choices @('A', 'K', 'S', 'B', 'D') -Default 'A'
-                if ($conflictChoice -eq 'D') { Write-Host '  A changes only TeknoParrot Manager-owned profiles; K leaves those game folders untouched.' -ForegroundColor DarkGray }
+                if ($conflictChoice -eq 'D') { Write-TpmText -Text 'A changes only TeknoParrot Manager-owned profiles; K leaves those game folders untouched.' -Color DarkGray -Indent 2 }
             } while ($conflictChoice -eq 'D')
             if ($conflictChoice -eq 'B') { Write-Host ('  ReShade setup canceled. ' + $noChangeText) -ForegroundColor Yellow; Write-Log 'ReShade setup: canceled at the profile-conflict menu.'; return [pscustomobject]@{ Succeeded = $false; Cancelled = $true; Deployed = 0; Errors = 0; Reason = 'USER_CANCELLED' } }
             if ($conflictChoice -eq 'S') { $bulkApply = $false }
@@ -22241,7 +22241,7 @@ function Invoke-DgVoodoo2Setup {
         }
     } else {
         if ($scanPathReasons.Count -gt 0) {
-            Write-Host "  No dgVoodoo2 deployment was attempted because one or more game paths were unavailable." -ForegroundColor Yellow
+            Write-TpmText -Text "No dgVoodoo2 deployment was attempted because one or more game paths were unavailable." -Color Yellow -Indent 2
             Write-Host "  Nothing was changed." -ForegroundColor Yellow
             if ($scanPathReasons.ContainsKey('DEVICE_UNAVAILABLE')) {
                 Write-Host ("  Skipped unavailable device: {0}" -f (Format-TpmGameCount -Count ([int]$scanPathReasons['DEVICE_UNAVAILABLE']))) -ForegroundColor Yellow
@@ -22275,9 +22275,9 @@ function Invoke-DgVoodoo2Setup {
         if ($scanLeftOut -gt 0) {
             Write-Host ("  TeknoParrot Manager checked {0} of your registered games and did not find any that appear to need dgVoodoo2. {1} could not be checked." -f ($profiles.Count - $scanLeftOut), $scanLeftOut) -ForegroundColor Cyan
         } else {
-            Write-Host "  TeknoParrot Manager checked your registered games and did not find any games that appear to need dgVoodoo2." -ForegroundColor Cyan
+            Write-TpmText -Text "TeknoParrot Manager checked your registered games and did not find any games that appear to need dgVoodoo2." -Color Cyan -Indent 2 -MaxWidth 0
         }
-        Write-Host "  dgVoodoo2 is only used for select older games that need legacy DirectX, DirectDraw, or Glide compatibility." -ForegroundColor DarkGray
+        Write-TpmText -Text "dgVoodoo2 is only used for select older games that need legacy DirectX, DirectDraw, or Glide compatibility." -Color DarkGray -Indent 2 -MaxWidth 0
         Write-Host "  Nothing was changed." -ForegroundColor Green
         Write-Host ""
         Write-Host "  [D] Details  [Q] Back to menu"
@@ -22303,7 +22303,7 @@ function Invoke-DgVoodoo2Setup {
     Write-Host ""
     Write-TpmText -Text "Setup adds the DLL files a game folder is missing. It also adds the dgVoodoo.conf that came with the dgVoodoo2 files you set up (the download or your own copy), if the game folder has none. DLL files that are already there are kept. They are not checked or replaced." -Color DarkGray
     if ($confFiles.Count -gt 0) {
-        Write-Host "  A game with its own preset file in dgVoodoo2Presets gets that file as its dgVoodoo.conf." -ForegroundColor Yellow
+        Write-TpmText -Text "A game with its own preset file in dgVoodoo2Presets gets that file as its dgVoodoo.conf." -Color Yellow -Indent 2
         Write-Host "  That REPLACES a dgVoodoo.conf that is already in the game folder." -ForegroundColor Yellow
     }
 
@@ -23198,7 +23198,7 @@ function Invoke-TpmPostgresRegistrationOffer {
     if ($DryRun) {
         Write-Host ''
         Write-Host ('  [Preview] {0} game(s) would need PostgreSQL setup: {1}.' -f ($newGames.Count + $otherCount), (Format-TpmNameList -Names @(@($newGames) + @($otherGames)) -Limit 1000)) -ForegroundColor DarkCyan
-        Write-Host '  [Preview] The PostgreSQL password would be needed and written into those game profiles.' -ForegroundColor DarkCyan
+        Write-TpmText -Text '[Preview] The PostgreSQL password would be needed and written into those game profiles.' -Color DarkCyan -Indent 2
         Write-Host '  [Preview] No password is shown or saved in a preview. Nothing was changed.' -ForegroundColor DarkCyan
         return $false
     }
@@ -23651,7 +23651,7 @@ function Write-PostgresBackupFailureAffectedGames {
         foreach ($reasonLine in $databaseNameReasonLines) {
             Write-Host ("    {0}" -f $reasonLine) -ForegroundColor Yellow
         }
-        Write-Host "  Correct the database name in each listed profile, then try again. Nothing was changed. Choose [D] to see which profile file each one is." -ForegroundColor Yellow
+        Write-TpmText -Text "Correct the database name in each listed profile, then try again. Nothing was changed. Choose [D] to see which profile file each one is." -Color Yellow -Indent 2 -MaxWidth 0
     }
 }
 function Get-TpmPostgresBackupFailureChoices {
@@ -23860,9 +23860,9 @@ function Write-PostgresKeptDatabaseBackupNotice {
     param([AllowNull()][object[]]$Paths = @())
     $folders = @(@($Paths) | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } | ForEach-Object { [System.IO.Path]::GetDirectoryName([string]$_) } | Select-Object -Unique)
     if ($folders.Count -eq 0) { return }
-    Write-Host '  Your old data was saved first, and TeknoParrot Manager has kept that saved copy. It does not delete it.' -ForegroundColor Green
+    Write-TpmText -Text 'Your old data was saved first, and TeknoParrot Manager has kept that saved copy. It does not delete it.' -Color Green -Indent 2 -MaxWidth 0
     foreach ($folder in $folders) { Write-Host ('    Saved copy folder: {0}' -f $folder) -ForegroundColor DarkGray }
-    Write-Host '  You can delete that folder yourself once you are sure you do not need your old data.' -ForegroundColor DarkGray
+    Write-TpmText -Text 'You can delete that folder yourself once you are sure you do not need your old data.' -Color DarkGray -Indent 2
 }
 # FIX126: the Details view of a rebuild that skipped known harmless warnings. The technical notes (what was skipped, the
 # constraint names) are shown here and are always in the log; the main screen only says it in plain words.
@@ -23898,7 +23898,7 @@ function Write-PostgresReinitializeSuccess {
     $leftover = @(@(Get-TpmTransactionField -Object (Get-TpmTransactionField -Object $Result -Name 'Cleanup') -Name 'ResiduePaths' -Default @()) | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } | ForEach-Object { [string]$_ })
     if ($leftover.Count -gt 0) {
         foreach ($leftoverPath in $leftover) { Write-Log ('Postgres reinitialize: the rebuild finished, but a temporary folder could not be removed: {0}' -f $leftoverPath) }
-        Write-Host '  The rebuild finished and was checked, but TeknoParrot Manager could not remove a temporary folder it made. You can delete that folder yourself.' -ForegroundColor Yellow
+        Write-TpmText -Text 'The rebuild finished and was checked, but TeknoParrot Manager could not remove a temporary folder it made. You can delete that folder yourself.' -Color Yellow -Indent 2 -MaxWidth 0
     }
     if ($notes.Count -gt 0) {
         foreach ($note in $notes) { Write-Log ('Postgres reinitialize: finished with a known limitation: {0}' -f $note) }
@@ -23973,7 +23973,7 @@ function Invoke-PostgresReinitializeChoice {
     if ($affectedDbNames.Count -eq 0) {
         # FIX50: an empty selection must never fall through to "every database" in plan discovery.
         Write-Host ''
-        Write-Host '  TeknoParrot Manager could not tell exactly which games and databases to rebuild. Nothing was changed.' -ForegroundColor Red
+        Write-TpmText -Text 'TeknoParrot Manager could not tell exactly which games and databases to rebuild. Nothing was changed.' -Color Red -Indent 2 -MaxWidth 0
         return [pscustomobject]@{ Outcome = 'Blocked'; Plans = @() }
     }
     try {
@@ -23981,7 +23981,7 @@ function Invoke-PostgresReinitializeChoice {
     } catch {
         # Plan discovery is read-only and runs before any database change; report Blocked, never Completed.
         Write-Log ('Postgres reinitialize: profile discovery failed before any change: {0}' -f $_.Exception.Message)
-        Write-Host '  PostgreSQL rebuild stopped: TeknoParrot Manager could not read your game profiles. Nothing was changed. The log has the reason.' -ForegroundColor Red
+        Write-TpmText -Text 'PostgreSQL rebuild stopped: TeknoParrot Manager could not read your game profiles. Nothing was changed. The log has the reason.' -Color Red -Indent 2 -MaxWidth 0
         return [pscustomobject]@{ Outcome = 'Blocked'; Plans = @(); PlanJson = ''; PlanHash = ''; Error = 'PROFILE_DISCOVERY_FAILED' }
     }
     Write-Host ''
@@ -23999,11 +23999,11 @@ function Invoke-PostgresReinitializeChoice {
         }
     }
     if ($plans.Count -eq 0) {
-        Write-Host '  TeknoParrot Manager could not tell exactly which games and databases to rebuild. Nothing was changed.' -ForegroundColor Red
+        Write-TpmText -Text 'TeknoParrot Manager could not tell exactly which games and databases to rebuild. Nothing was changed.' -Color Red -Indent 2 -MaxWidth 0
         return [pscustomobject]@{ Outcome = 'Blocked'; Plans = @() }
     }
     if (@($plans | Group-Object -Property Database | Where-Object { $_.Count -gt 1 }).Count -gt 0) {
-        Write-Host '  These games share one database, so TeknoParrot Manager cannot rebuild it safely. Nothing was changed.' -ForegroundColor Yellow
+        Write-TpmText -Text 'These games share one database, so TeknoParrot Manager cannot rebuild it safely. Nothing was changed.' -Color Yellow -Indent 2 -MaxWidth 0
         return [pscustomobject]@{ Outcome = 'Blocked'; Plans = $plans; PlanJson = ''; PlanHash = ''; Error = 'SHARED_DATABASE_REINITIALIZE_UNVERIFIED' }
     }
     # A game without a bundled starting database cannot be reinitialized by TeknoParrot Manager. Say so before asking
@@ -24020,7 +24020,7 @@ function Invoke-PostgresReinitializeChoice {
             }
             $autoCreateProperty = $plan.PSObject.Properties['AutoCreate']
             if ($autoCreateProperty -and $autoCreateProperty.Value -eq $true) {
-                Write-Host '    This game''s profile tells TeknoParrot to create its database itself when it is missing, and TeknoParrot Manager does not replace that. If the saved data is damaged, restore a saved backup instead.' -ForegroundColor DarkGray
+                Write-TpmText -Text 'This game''s profile tells TeknoParrot to create its database itself when it is missing, and TeknoParrot Manager does not replace that. If the saved data is damaged, restore a saved backup instead.' -Color DarkGray -Indent 4 -MaxWidth 0
             }
         }
         Write-Host '  Nothing was changed.' -ForegroundColor Yellow
@@ -24029,8 +24029,8 @@ function Invoke-PostgresReinitializeChoice {
     $planJson = ConvertTo-PostgresReinitializePlanJson -Plans $plans
     $planHash = Get-PostgresReinitializePlanHash -PlanJson $planJson
     # FIX36B N6: say plainly that current data is replaced, as the restore menu does.
-    Write-Host '  WARNING: this REPLACES the current data in every database listed above with the game''s own starting database.' -ForegroundColor Yellow
-    Write-Host '  TeknoParrot Manager first saves and checks a copy of the current data. If that copy fails, that database is not changed. After a good reinitialize it keeps that saved copy and does not delete it.' -ForegroundColor Yellow
+    Write-TpmText -Text 'WARNING: this REPLACES the current data in every database listed above with the game''s own starting database.' -Color Yellow -Indent 2 -MaxWidth 0
+    Write-TpmText -Text 'TeknoParrot Manager first saves and checks a copy of the current data. If that copy fails, that database is not changed. After a good reinitialize it keeps that saved copy and does not delete it.' -Color Yellow -Indent 2 -MaxWidth 0
     Write-TpmSupportShortcutConfirmNote
     $confirm = Read-HostSafe '  Type YES in all caps to confirm. Anything else cancels.'
     if ($confirm -cne 'YES') {
@@ -24038,7 +24038,7 @@ function Invoke-PostgresReinitializeChoice {
         return [pscustomobject]@{ Outcome = 'Cancelled'; Plans = $plans; PlanJson = $planJson; PlanHash = $planHash }
     }
     if (-not $RecoveryBackup -or $RecoveryBackup.Verified -ne $true) {
-        Write-Host '  The safety copy could not be made, so nothing was rebuilt. Nothing was changed.' -ForegroundColor Red
+        Write-TpmText -Text 'The safety copy could not be made, so nothing was rebuilt. Nothing was changed.' -Color Red -Indent 2
         return [pscustomobject]@{ Outcome = 'Blocked'; Plans = $plans; PlanJson = $planJson; PlanHash = $planHash }
     }
     if (-not (Test-RunningAsAdministrator)) {
@@ -24057,7 +24057,7 @@ function Invoke-PostgresReinitializeChoice {
     } catch {
         # The rebuild itself stopped in an unexpected way. It may have changed data, so the screen does not say that nothing changed.
         $safeError = ConvertTo-PostgresRedactedText -Text ([string]$_.Exception.Message) -Secrets @($SuperPasswordPlain)
-        Write-Host '  The rebuild stopped in an unexpected way. Some of your data may have been changed. Open View Log, and ask for help before you try again.' -ForegroundColor Red
+        Write-TpmText -Text 'The rebuild stopped in an unexpected way. Some of your data may have been changed. Open View Log, and ask for help before you try again.' -Color Red -Indent 2 -MaxWidth 0
         Write-Log ('Postgres reinitialize: stopped unexpectedly (the password is not logged): {0}' -f $safeError)
         return [pscustomobject]@{ Outcome = 'Blocked'; Plans = $plans; PlanJson = $planJson; PlanHash = $planHash; Error = $safeError; DatabaseMayHaveChanged = $true }
     }
@@ -25151,14 +25151,14 @@ function Write-PostgresTrustRuleStartupWarning {
     if ($markerState.State -eq 'None' -or ($markerState.State -eq 'Error' -and -not $markerPresent)) { return $false }
     $script:PostgresTrustRuleMarkerState = $markerState
     Write-Host ''
-    Write-Host '  WARNING: an earlier PostgreSQL password repair by TeknoParrot Manager did not finish.' -ForegroundColor Red
+    Write-TpmText -Text 'WARNING: an earlier PostgreSQL password repair by TeknoParrot Manager did not finish.' -Color Red -Indent 2
     if ($markerState.LiveState -eq 'TemporaryTrust') {
         Write-Host ("  The file {0} still contains TeknoParrot Manager's temporary rule 'host all postgres 127.0.0.1/32 trust'." -f $markerState.HbaPath) -ForegroundColor Red
-        Write-Host '  While PostgreSQL runs with that rule, any program on this PC can log in to PostgreSQL as postgres without a password.' -ForegroundColor Red
+        Write-TpmText -Text 'While PostgreSQL runs with that rule, any program on this PC can log in to PostgreSQL as postgres without a password.' -Color Red -Indent 2 -MaxWidth 0
     }
     Write-Host ('  ' + (Get-PostgresManualRecoveryDetail)) -ForegroundColor Yellow
     Write-Log ('Postgres startup check: ' + (Get-PostgresManualRecoveryTechnicalDetail))
-    Write-Host '  TeknoParrot Manager did not change any file, password or service during this check.' -ForegroundColor Yellow
+    Write-TpmText -Text 'TeknoParrot Manager did not change any file, password or service during this check.' -Color Yellow -Indent 2
     Write-Log ('Postgres startup check: unfinished password-repair marker found (read-only). State=' + [string]$markerState.State + '; LiveState=' + [string]$markerState.LiveState + '; Marker=' + [string]$markerState.MarkerPath)
     return $true
 }
@@ -25677,7 +25677,7 @@ function Invoke-GpuFixSetupLegacy {
                         [void]$unattemptedItems.Add($remainingCode)
                     }
                 }
-                try { Write-Host '  ERROR: The safety backup could not be verified. GPU Fix stopped before writing any profile.' -ForegroundColor Red } catch { }
+                try { Write-TpmText -Text 'ERROR: The safety backup could not be verified. GPU Fix stopped before writing any profile.' -Color Red -Indent 2 } catch { }
                 try { Write-Log ("GPU Fix: verified backup failed -- {0}" -f $backupDetail) } catch { }
                 break
             } elseif ($itemCompleted) {
@@ -26741,7 +26741,7 @@ function Invoke-CrosshairSetup {
     $previewP1Idx = if ($previewResult -and $null -ne $previewResult.P1Index) { [int]$previewResult.P1Index } else { $null }
     $previewP2Idx = if ($previewResult -and $null -ne $previewResult.P2Index) { [int]$previewResult.P2Index } else { $null }
     if (-not $previewResult -or -not $previewResult.Available) {
-        Write-Host "  The built-in preview closed or could not open. Any choice already made was kept; enter each missing number in the console." -ForegroundColor Yellow
+        Write-TpmText -Text "The built-in preview closed or could not open. Any choice already made was kept; enter each missing number in the console." -Color Yellow -Indent 2 -MaxWidth 0
     } elseif ($previewResult.Cancelled) {
         Write-Host "  Preview closed. Any missing P1 or P2 choice can be entered in the console." -ForegroundColor DarkCyan
     } else {
@@ -26879,12 +26879,12 @@ function Invoke-CrosshairSetup {
                         Write-Host ""
                         Write-Host "  PCSX2 Crosshair Setup Required" -ForegroundColor Cyan
                         Write-Log ("Crosshairs: PCSX2 is installed but not set up for TeknoParrot yet ({0})." -f $prereqState.Reason)
-                        Write-Host "    TeknoParrot Manager found PCSX2, but it has not been set up for TeknoParrot yet." -ForegroundColor DarkGray
-                        Write-Host "    TeknoParrot Manager can start PCSX2 once so it sets itself up, then add the crosshair files and check the result." -ForegroundColor DarkGray
+                        Write-TpmText -Text "TeknoParrot Manager found PCSX2, but it has not been set up for TeknoParrot yet." -Color DarkGray -Indent 4
+                        Write-TpmText -Text "TeknoParrot Manager can start PCSX2 once so it sets itself up, then add the crosshair files and check the result." -Color DarkGray -Indent 4 -MaxWidth 0
                         $firstRunAnswer = Read-TpmYesNo -Prompt "  Configure Automatically? (Y/N)" -WorkflowContext $WorkflowContext
                         if ($firstRunAnswer -eq "Y") {
                             if (-not (Wait-TpmForProcessClose -ProcessNames @('pcsx2-qtx64') -FriendlyName 'PCSX2')) {
-                                Write-Host "    PCSX2 crosshairs were skipped because PCSX2 is still open. Other crosshairs will still be installed." -ForegroundColor Yellow
+                                Write-TpmText -Text "PCSX2 crosshairs were skipped because PCSX2 is still open. Other crosshairs will still be installed." -Color Yellow -Indent 4 -MaxWidth 0
                                 Write-Log "Crosshairs: Pcsx2x6 first-run setup paused while process remained open"
                             } else {
                                 $firstRun = Invoke-Pcsx2FirstRunSetup -State $prereqState
@@ -26997,7 +26997,7 @@ function Invoke-CrosshairSetup {
     # intentionally not part of the P1/P2 file transaction.
     if ($pcsx2AssetDir -and $transactionResult.Outcome -in @('SUCCEEDED','NO_OP') -and $pcsx2IniPath -and (Test-Path -LiteralPath $pcsx2IniPath)) {
         # cursor_path is emulator-owned (contracts\pcsx2x6\contract.json, WritePolicy NeverWrite): it is reported, never written.
-        Write-Host '    NOTE: The PCSX2 cursor setting was left alone because PCSX2 manages it itself. The log says why.' -ForegroundColor Yellow
+        Write-TpmText -Text 'NOTE: The PCSX2 cursor setting was left alone because PCSX2 manages it itself. The log says why.' -Color Yellow -Indent 4 -MaxWidth 0
         Write-Log 'Crosshairs: skipped PCSX2.ini cursor_path write -- the pcsx2x6 contract marks it emulator-owned (NeverWrite).'
         $iniStatus = 'PNGs copied; PCSX2.ini cursor_path was not changed because PCSX2 manages it'
         Write-Log ('Crosshairs: Pcsx2x6 {0} ({1})' -f $pcsx2Dir,$iniStatus)
@@ -27034,7 +27034,7 @@ function Invoke-CrosshairSetup {
     } elseif ($errors -eq 0) {
         $hideCursor = Read-TpmYesNo -Prompt "  Also hide the Windows cursor for all lightgun games? (Y/N)" -WorkflowContext $WorkflowContext
     } else {
-        Write-Host '  Cursor hiding was not offered because crosshair setup needs attention. Review the failure before retrying.' -ForegroundColor Yellow
+        Write-TpmText -Text 'Cursor hiding was not offered because crosshair setup needs attention. Review the failure before retrying.' -Color Yellow -Indent 2 -MaxWidth 0
         Write-Log 'Crosshairs: cursor-hide setup not offered after an unverified deployment or cursor-path result.'
     }
     $cursorResult = $null
@@ -27044,7 +27044,7 @@ function Invoke-CrosshairSetup {
         $cursorResult = Invoke-CursorHideSetup -UserProfilesDir $UserProfilesDir
         $cursorSucceeded = ($cursorResult -and $cursorResult.PSObject.Properties['Outcome'] -and $cursorResult.Outcome -in @('SUCCEEDED','NO_OP'))
         if (-not $cursorSucceeded) {
-            Write-Host "  Hiding the cursor did not finish. The log says why. Try again after you have read it." -ForegroundColor Yellow
+            Write-TpmText -Text "Hiding the cursor did not finish. The log says why. Try again after you have read it." -Color Yellow -Indent 2
             Write-Log "Crosshairs: cursor-hide transaction did not complete; crosshair files may already have been deployed."
         }
     }
@@ -27083,7 +27083,7 @@ function Invoke-CursorHideSetup {
     try {
         $profiles = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'CursorHide profile discovery' -EnumerationErrorAction Stop -EligibleOnly | Sort-Object BaseName)
     } catch {
-        Write-Host '  Cursor-hiding setup stopped: TeknoParrot Manager could not read the UserProfiles folder, so it could not check whether any change is needed. Nothing was changed.' -ForegroundColor Red
+        Write-TpmText -Text 'Cursor-hiding setup stopped: TeknoParrot Manager could not read the UserProfiles folder, so it could not check whether any change is needed. Nothing was changed.' -Color Red -Indent 2 -MaxWidth 0
         Write-Log ("CursorHide: UserProfiles could not be read -- {0}" -f $_.Exception.Message)
         return (New-TpmProfileTransactionResult -WorkflowKey 'CrosshairSetup' -OperationKey 'CursorHide' -Outcome 'FAILED_BEFORE_MUTATION' -ProductState 'UNCHANGED' -Summary 'Cursor-hiding setup stopped before changing your profiles because the UserProfiles folder could not be read.' -Items @('UserProfiles') -FailedItems @('UserProfiles') -ReasonCode 'PROFILE_SCAN_INCOMPLETE' -FinalChecks @('No cursor XML write was attempted.'))
     }
@@ -27114,7 +27114,7 @@ function Invoke-CursorHideSetup {
     # A profile that could not be inspected is a failed scan item: the scan stage must not close as done.
     if ($profiles.Count -gt 0) { Write-TpmCompactExtractionProgress -Phase Scanning -Label 'CursorHide profile scan' -Current $profileScanCurrent -Total $profiles.Count -StartedAt $progressStarted -Complete -Outcome $(if ($planFailed.Count -eq 0) { 'Final' } else { 'Error' }) }
     if ($plans.Count -eq 0 -and $planFailed.Count -gt 0) {
-        Write-Host '  Cursor-hiding setup stopped: some profiles could not be inspected, so TeknoParrot Manager cannot say no change is needed. Nothing was changed.' -ForegroundColor Red
+        Write-TpmText -Text 'Cursor-hiding setup stopped: some profiles could not be inspected, so TeknoParrot Manager cannot say no change is needed. Nothing was changed.' -Color Red -Indent 2 -MaxWidth 0
         return (New-TpmProfileTransactionResult -WorkflowKey 'CrosshairSetup' -OperationKey 'CursorHide' -Outcome 'FAILED_BEFORE_MUTATION' -ProductState 'UNCHANGED' -Summary 'Cursor-hiding setup stopped before changing your profiles because some profiles could not be inspected.' -Items (@($eligible.ToArray()) + @($planFailed.ToArray())) -FailedItems $planFailed.ToArray() -ReasonCode 'PROFILE_SCAN_INCOMPLETE' -FinalChecks @('No cursor XML write was attempted.'))
     }
     if ($plans.Count -eq 0) {
@@ -28870,7 +28870,7 @@ function Read-TpmFolderChoice {
         default { 'TeknoParrot Manager could not compare every file, so it cannot say if they are the same.' }
     }
     Write-Host ("  {0} TeknoParrot Manager will not delete or change the other folder." -f $compareText) -ForegroundColor DarkGray
-    Write-Host "  Type 1 or 2 to choose the folder AutoSync checks and updates, or C to change nothing." -ForegroundColor DarkGray
+    Write-TpmText -Text "Type 1 or 2 to choose the folder AutoSync checks and updates, or C to change nothing." -Color DarkGray -Indent 2
     if ($Conflict.UsedByTeknoParrot) {
         Write-Host "  If you choose 2, TeknoParrot keeps using folder 1." -ForegroundColor DarkGray
         Write-Host "  AutoSync will ask again next time." -ForegroundColor DarkGray
@@ -28901,10 +28901,10 @@ function Invoke-AutoSync {
             (Test-Path -LiteralPath $InvalidStatePreservedCopy -PathType Leaf))
         if (-not $rebuildAuthorized) {
             Write-Log "AutoSync: existing sync state is invalid ($($stateCheck.Reason)) -- stopped before any change; the file was kept as-is."
-            Write-Host "  AutoSync stopped: the existing sync-state file could not be loaded, so nothing was extracted or changed." -ForegroundColor Red
+            Write-TpmText -Text "AutoSync stopped: the existing sync-state file could not be loaded, so nothing was extracted or changed." -Color Red -Indent 2 -MaxWidth 0
             Write-Host "  The file was kept exactly as it is: $syncStatePath" -ForegroundColor Yellow
             Write-Host "  Run AutoSync interactively and choose [R] to rebuild it (TeknoParrot Manager" -ForegroundColor Yellow
-            Write-Host "  keeps a copy of the original first), or restore a good copy of the file yourself." -ForegroundColor Yellow
+            Write-TpmText -Text "keeps a copy of the original first), or restore a good copy of the file yourself." -Color Yellow -Indent 2
             return @{ Synced = 0; SyncedNames = @(); UpToDate = 0; Failed = 1; Skipped = 0; UnsafePathSkipped = 0; WouldSync = 0; TransactionResults = @(); FolderConflicts = @(); StateRefused = $true; StateReason = [string]$stateCheck.Reason }
         }
         Write-Log "AutoSync: existing sync state is invalid ($($stateCheck.Reason)); owner chose to rebuild it. Original bytes preserved at $InvalidStatePreservedCopy."
@@ -28916,7 +28916,7 @@ function Invoke-AutoSync {
         Write-Host "  No ZIP files found in source. Skipping extraction." -ForegroundColor Yellow
         $subdirHits = @(Get-TpmImmediateZipSubdirectorySummary -ZipSource $zipSource)
         if ($subdirHits.Count -gt 0) {
-            Write-Host "  Tip: ZIPs found one level down -- point the source path at one of these directly:" -ForegroundColor Cyan
+            Write-TpmText -Text "Tip: ZIPs found one level down -- point the source path at one of these directly:" -Color Cyan -Indent 2
             foreach ($sd in $subdirHits) {
                 Write-Host "    $($sd.Path)  ($($sd.Count) ZIPs)" -ForegroundColor DarkCyan
             }
@@ -28972,7 +28972,7 @@ function Invoke-AutoSync {
 
     foreach ($zip in $zipFiles) {
         if ($ledgerActive -and (Test-TpmRegistrationLedgerStopped)) {
-            Write-Host '  Stopping: registration evidence could not be published, so no further selected extraction will start.' -ForegroundColor Yellow
+            Write-TpmText -Text 'Stopping: registration evidence could not be published, so no further selected extraction will start.' -Color Yellow -Indent 2 -MaxWidth 0
             Write-Log 'AutoSync: stopped before the next selected unit because registration evidence publication failed.'
             break
         }
@@ -29385,12 +29385,12 @@ function Invoke-TpmAutoSyncFolderChoices {
         $folderConflicts = if ($conflictRunResult) { @($conflictRunResult.FolderConflicts) } else { @() }
         if ($folderConflicts.Count -eq 0) { continue }
         if ($dryRunActive) {
-            Write-Host "  Preview: you will be asked which folder to use when you run AutoSync for real." -ForegroundColor Yellow
+            Write-TpmText -Text "Preview: you will be asked which folder to use when you run AutoSync for real." -Color Yellow -Indent 2
             Write-Log ("AutoSync preview: {0} game(s) have two folders: {1}" -f $folderConflicts.Count, (($folderConflicts | ForEach-Object { $_.Name }) -join ', '))
             continue
         }
         if (-not (Test-TpmInteractiveInput -Unattended:$Unattended)) {
-            Write-Host "  Not asked which folder to use: nobody is here to answer. Run AutoSync yourself to choose." -ForegroundColor Yellow
+            Write-TpmText -Text "Not asked which folder to use: nobody is here to answer. Run AutoSync yourself to choose." -Color Yellow -Indent 2
             Write-Log ("AutoSync: {0} game(s) have two folders and were not asked about (unattended): {1}" -f $folderConflicts.Count, (($folderConflicts | ForEach-Object { $_.Name }) -join ', '))
             continue
         }
@@ -30295,7 +30295,7 @@ function Invoke-TpmDownload {
             } catch {
                 # A file owned by someone else cannot always hand its permission list to the new copy. The update itself must still go through; File.Replace keeps the old file's permissions.
                 Write-Log "${Label}: the old file's permissions could not be copied to the new file ($($_.Exception.Message)); the update continues."
-                if (-not $Quiet) { Write-Host '  The old file''s permission settings could not be copied to the new file. The update continues.' -ForegroundColor Yellow }
+                if (-not $Quiet) { Write-TpmText -Text 'The old file''s permission settings could not be copied to the new file. The update continues.' -Color Yellow -Indent 2 }
             }
             Assert-TpmNoReparseWriteTarget -Path $DestinationPath -Operation 'download final promotion'
             try { [System.IO.File]::Replace($readyPath, $DestinationPath, [NullString]::Value) }
@@ -30641,7 +30641,7 @@ function Resolve-EggmanDatUpdateDestination {
         try { $tpRootCanonical = [System.IO.Path]::GetFullPath($tpRoot).TrimEnd('\','/') } catch {}
     }
     if ($tpRootCanonical -and (Test-PathInside $current.CanonicalPath $tpRootCanonical)) {
-        Write-Host '  Current DAT is under the TeknoParrot root, which TeknoParrot Manager will not write to.' -ForegroundColor Yellow
+        Write-TpmText -Text 'Current DAT is under the TeknoParrot root, which TeknoParrot Manager will not write to.' -Color Yellow -Indent 2
         $candidates = @(Get-EggmanDatDestinationCandidates -ProgramDirectory $ProgramDirectory)
         if ($candidates.Count -gt 0) {
             $candidate = $candidates[0]
@@ -30749,7 +30749,7 @@ function Invoke-EggmanDatDownloadInteractive {
             } catch {}
         }
         if ($isUnderTeknoParrot) {
-            Write-Host '  Current DAT is under the TeknoParrot root, which TeknoParrot Manager will not write to.' -ForegroundColor Yellow
+            Write-TpmText -Text 'Current DAT is under the TeknoParrot root, which TeknoParrot Manager will not write to.' -Color Yellow -Indent 2
             $candidates = @(Get-EggmanDatDestinationCandidates -ProgramDirectory $ProgramDirectory)
             if ($candidates.Count -gt 0) {
                 $candidate = $candidates[0]
@@ -30770,8 +30770,8 @@ function Invoke-EggmanDatDownloadInteractive {
             }
         } else {
             Write-Log "EggmanDat: SECURITY -- default destination failed role validation: $defaultSavePath ($($defaultDestination.Reason))"
-            Write-Host '  TeknoParrot Manager could not select a safe Eggman data location for this setup.' -ForegroundColor Yellow
-            Write-Host '  Action: choose a regular external DAT folder, not TeknoParrot, the TeknoParrot Manager program folder, games install folders, linked folders or the supplementary ZIP folder.' -ForegroundColor Yellow
+            Write-TpmText -Text 'TeknoParrot Manager could not select a safe Eggman data location for this setup.' -Color Yellow -Indent 2
+            Write-TpmText -Text 'Action: choose a regular external DAT folder, not TeknoParrot, the TeknoParrot Manager program folder, games install folders, linked folders or the supplementary ZIP folder.' -Color Yellow -Indent 2 -MaxWidth 0
             if ($defaultDestination.ReasonCode -eq 'AmbiguousSourceRoles') { Write-Host ('  Reason: {0} Pick a location outside both folders, or change the ZIP folders so neither is inside the other.' -f $defaultDestination.Reason) -ForegroundColor Yellow }
             if (-not $AllowBrowse) { return $null }
             $defaultSavePath = $null
@@ -30795,13 +30795,13 @@ function Invoke-EggmanDatDownloadInteractive {
     }
     try { $rawSave = [System.IO.Path]::GetFullPath($rawSave) } catch {
         Write-Host "  The selected Eggman data destination is not a valid path -- skipped." -ForegroundColor Yellow
-        Write-Host '  Action: select a ZIP filename in a reachable external folder and retry the update. Check network folders in File Explorer first.' -ForegroundColor Yellow
+        Write-TpmText -Text 'Action: select a ZIP filename in a reachable external folder and retry the update. Check network folders in File Explorer first.' -Color Yellow -Indent 2 -MaxWidth 0
         return $null
     }
     $finalDestination = Get-EggmanDatPathRole -Path $rawSave -RequestedRole Destination -ProgramDirectory $ProgramDirectory
     if (-not $finalDestination.Safe) {
         Write-Host '  Refusing to write Eggman recognition data to an unsafe or ambiguous path.' -ForegroundColor Red
-        Write-Host '  Action: choose a regular external DAT folder, not TeknoParrot, the TeknoParrot Manager program folder, games install folders, linked folders or the supplementary ZIP folder.' -ForegroundColor Yellow
+        Write-TpmText -Text 'Action: choose a regular external DAT folder, not TeknoParrot, the TeknoParrot Manager program folder, games install folders, linked folders or the supplementary ZIP folder.' -Color Yellow -Indent 2 -MaxWidth 0
         if ($finalDestination.ReasonCode -eq 'AmbiguousSourceRoles') { Write-Host ('  Reason: {0} Pick a location outside both folders, or change the ZIP folders so neither is inside the other.' -f $finalDestination.Reason) -ForegroundColor Yellow }
         Write-Log "EggmanDat: SECURITY -- rejected destination $rawSave ($($finalDestination.Reason))"
         return $null
@@ -30922,15 +30922,15 @@ function Write-PostgresAdministratorGuidance {
     Write-Host '  Administrator permission is needed' -ForegroundColor Cyan
     Write-Host '  This TeknoParrot Manager session is not running as administrator.' -ForegroundColor Yellow
     if ($Operation -eq 'Install') {
-        Write-Host '  TeknoParrot Manager needs temporary administrator access to safely install the local PostgreSQL component for these games.' -ForegroundColor Yellow
+        Write-TpmText -Text 'TeknoParrot Manager needs temporary administrator access to safely install the local PostgreSQL component for these games.' -Color Yellow -Indent 2 -MaxWidth 0
     } else {
         # FIX95 (B1): no password reset runs any more; the only other elevated operation rebuilds game databases.
-        Write-Host '  TeknoParrot Manager needs temporary administrator access to safely rebuild the local PostgreSQL data for these games.' -ForegroundColor Yellow
+        Write-TpmText -Text 'TeknoParrot Manager needs temporary administrator access to safely rebuild the local PostgreSQL data for these games.' -Color Yellow -Indent 2 -MaxWidth 0
     }
-    Write-Host '  Windows may show a permission window (User Account Control). Click Yes if you want this to continue.' -ForegroundColor Yellow
-    Write-Host '  When Windows asks, approve it with an administrator account of this PC. Do not switch to a different account. If your Windows account is not an administrator, close TeknoParrot Manager and start it again with "Run as administrator".' -ForegroundColor Yellow
-    Write-Host '  After approval, TeknoParrot Manager tries to continue automatically and reports the result; approval alone does not mean setup or repair succeeded.' -ForegroundColor Yellow
-    Write-Host '  If setup stops, read the reported failure and View Log before trying option 12 again.' -ForegroundColor Yellow
+    Write-TpmText -Text 'Windows may show a permission window (User Account Control). Click Yes if you want this to continue.' -Color Yellow -Indent 2 -MaxWidth 0
+    Write-TpmText -Text 'When Windows asks, approve it with an administrator account of this PC. Do not switch to a different account. If your Windows account is not an administrator, close TeknoParrot Manager and start it again with "Run as administrator".' -Color Yellow -Indent 2 -MaxWidth 0
+    Write-TpmText -Text 'After approval, TeknoParrot Manager tries to continue automatically and reports the result; approval alone does not mean setup or repair succeeded.' -Color Yellow -Indent 2 -MaxWidth 0
+    Write-TpmText -Text 'If setup stops, read the reported failure and View Log before trying option 12 again.' -Color Yellow -Indent 2
     # Give the user time to read this before the Windows permission window opens on top of it (#385).
     $unattendedNow = [bool](Get-Variable -Name Unattended -Scope Script -ValueOnly -ErrorAction SilentlyContinue)
     if (Test-TpmInteractiveInput -Unattended:$unattendedNow) { [void](Read-HostSafe '  Press Enter to open the Windows permission window') }
@@ -31636,10 +31636,10 @@ function Exit-PostgresRecoveryResume {
     Write-Host ('  ' + $Message) -ForegroundColor Red
     Write-Host '  PostgreSQL setup did not finish. Open View Log to see how far it got.' -ForegroundColor Yellow
     if ($retryPath) {
-        Write-Host '  TeknoParrot Manager kept your place. Choose 12) Postgres setup again to carry on.' -ForegroundColor Yellow
+        Write-TpmText -Text 'TeknoParrot Manager kept your place. Choose 12) Postgres setup again to carry on.' -Color Yellow -Indent 2
         Write-Log 'Postgres recovery resume: stopped before completion; a fresh retry record was saved.'
     } else {
-        Write-Host '  TeknoParrot Manager could not keep a retry for this repair. Start 12) Postgres setup again if it is still needed.' -ForegroundColor Yellow
+        Write-TpmText -Text 'TeknoParrot Manager could not keep a retry for this repair. Start 12) Postgres setup again if it is still needed.' -Color Yellow -Indent 2 -MaxWidth 0
         Write-Log 'Postgres recovery resume: stopped before completion; no retry state was retained.'
     }
     # This function only runs inside the elevated protected-resume child.
@@ -31669,7 +31669,7 @@ function Exit-PostgresRecoveryResume {
         $resultReported = $false
     }
     if ($resultReported) {
-        Write-Host '  This window closes by itself in a few seconds. The original TeknoParrot Manager window shows the result.' -ForegroundColor DarkGray
+        Write-TpmText -Text 'This window closes by itself in a few seconds. The original TeknoParrot Manager window shows the result.' -Color DarkGray -Indent 2 -MaxWidth 0
         Start-Sleep -Seconds 3
         $ExitCode = 0
     }
@@ -31694,7 +31694,7 @@ function Exit-PostgresRecoveryResumeSuccess {
         Write-Host '  PostgreSQL is fixed.' -ForegroundColor Green
         Write-Host '  TeknoParrot Manager verified the PostgreSQL password successfully.' -ForegroundColor Green
     } else {
-        Write-Host '  PostgreSQL setup is complete. TeknoParrot Manager continued the repair automatically.' -ForegroundColor Green
+        Write-TpmText -Text 'PostgreSQL setup is complete. TeknoParrot Manager continued the repair automatically.' -Color Green -Indent 2
     }
     # Protected resume is an elevated child process. Exit immediately
     # after verified completion so its window closes automatically and
@@ -31739,7 +31739,7 @@ function Start-PostgresRecoveryAsAdministrator {
         $scriptAtIssue = ''
         try { $scriptAtIssue = (Get-FileHash -LiteralPath $ScriptPath -Algorithm SHA256 -ErrorAction Stop).Hash } catch { $scriptAtIssue = '' }
     } catch {
-        Write-Host '  TeknoParrot Manager could not prepare the automatic repair. No changes were made.' -ForegroundColor Red
+        Write-TpmText -Text 'TeknoParrot Manager could not prepare the automatic repair. No changes were made.' -Color Red -Indent 2
         Write-Log 'Postgres recovery: protected UAC handoff could not be prepared.'
         [void](Remove-PostgresRecoveryState -Path $statePath)
         return $false
@@ -31749,7 +31749,7 @@ function Start-PostgresRecoveryAsAdministrator {
     }
 
     while ($true) {
-        Write-Host '  TeknoParrot Manager will ask Windows for permission, then continue this setup automatically.' -ForegroundColor Cyan
+        Write-TpmText -Text 'TeknoParrot Manager will ask Windows for permission, then continue this setup automatically.' -Color Cyan -Indent 2
         if ($HandoffReport) { $HandoffReport.Value = $null }
         $childExit = $null
         $handoff = $null
@@ -31791,7 +31791,7 @@ function Start-PostgresRecoveryAsAdministrator {
                 [pscustomobject]@{ Succeeded = $processSucceeded; Result = $elevatedChild }
             }
             if ([string]$childRun.Outcome -eq 'Cancelled') {
-                Write-Host '  The Windows permission request was canceled. The administrator setup did not run.' -ForegroundColor Yellow
+                Write-TpmText -Text 'The Windows permission request was canceled. The administrator setup did not run.' -Color Yellow -Indent 2
                 $lastRoundCancelled = $true
                 Write-Log 'Postgres recovery: user canceled the Windows elevation request.'
             } else {
@@ -31817,7 +31817,7 @@ function Start-PostgresRecoveryAsAdministrator {
                     [void](Remove-PostgresRecoveryHandoffResult -StatePath $statePath)
                     if (-not (Remove-PostgresRecoveryState -Path $statePath -ClaimPath ($statePath + '.claim'))) {
                         # Setup finished and was verified: report it as finished, with a plain note about the leftover file.
-                        Write-Host '  PostgreSQL setup finished. One small temporary file could not be deleted. It is not needed any more, so you can delete it yourself:' -ForegroundColor Yellow
+                        Write-TpmText -Text 'PostgreSQL setup finished. One small temporary file could not be deleted. It is not needed any more, so you can delete it yourself:' -Color Yellow -Indent 2 -MaxWidth 0
                         foreach ($leftoverFile in @($statePath, ($statePath + '.claim'))) { if (Test-Path -LiteralPath $leftoverFile -PathType Leaf) { Write-Host ('    ' + $leftoverFile) -ForegroundColor Yellow } }
                         Write-Log 'Postgres recovery: setup finished and was verified; the consumed one-time recovery file could not be deleted.'
                     } else {
@@ -31846,14 +31846,14 @@ function Start-PostgresRecoveryAsAdministrator {
                     if ($HandoffReport) { $HandoffReport.Value = [pscustomobject]@{ Outcome = $handoff.Result.Outcome; Text = $handoffMessage.Text } }
                     [void](Remove-PostgresRecoveryHandoffResult -StatePath $statePath)
                 } elseif ($childExit -eq 0 -or $handoff.Valid) {
-                    Write-Host '  The administrator window closed, but TeknoParrot Manager could not read a valid result from it, so it cannot confirm what finished. View Log shows the steps that ran.' -ForegroundColor Red
+                    Write-TpmText -Text 'The administrator window closed, but TeknoParrot Manager could not read a valid result from it, so it cannot confirm what finished. View Log shows the steps that ran.' -Color Red -Indent 2 -MaxWidth 0
                 } else {
-                    Write-Host '  Windows allowed TeknoParrot Manager to continue, but PostgreSQL setup did not finish.' -ForegroundColor Red
+                    Write-TpmText -Text 'Windows allowed TeknoParrot Manager to continue, but PostgreSQL setup did not finish.' -Color Red -Indent 2
                 }
             }
         } catch {
             $script:PostgresAdminSetupMayHaveRun = $true
-            Write-Host '  Windows did not give TeknoParrot Manager permission to continue, or the result of the administrator window could not be checked.' -ForegroundColor Yellow
+            Write-TpmText -Text 'Windows did not give TeknoParrot Manager permission to continue, or the result of the administrator window could not be checked.' -Color Yellow -Indent 2 -MaxWidth 0
             Write-Log 'Postgres recovery: UAC approval was unavailable/declined or the child process result was unverifiable.'
         }
         $nextState = Find-PostgresRecoveryRetryState -PreviousStatePath $statePath `
@@ -31871,7 +31871,7 @@ function Start-PostgresRecoveryAsAdministrator {
             $attemptId++
             $stateIssuedAt = Get-Date
             $argumentString = & $makeArguments $statePath
-            Write-Host '  TeknoParrot Manager prepared a fresh retry. Your password was not requested again.' -ForegroundColor Yellow
+            Write-TpmText -Text 'TeknoParrot Manager prepared a fresh retry. Your password was not requested again.' -Color Yellow -Indent 2
             $retryPossible = $true
         } elseif (Test-Path -LiteralPath $statePath -PathType Leaf) {
             $unusedRounds++
@@ -31900,11 +31900,11 @@ function Start-PostgresRecoveryAsAdministrator {
             $scriptChanged = (-not [string]::IsNullOrEmpty($scriptAtIssue) -and $scriptNow -ne $scriptAtIssue)
             if ($recordExpired -or $scriptChanged) {
                 [void](Remove-PostgresRecoveryState -Path $statePath -ClaimPath ($statePath + '.claim'))
-                Write-Host '  The saved repair request cannot be used any more. Nothing was changed. Choose 12) Postgres setup again.' -ForegroundColor Yellow
+                Write-TpmText -Text 'The saved repair request cannot be used any more. Nothing was changed. Choose 12) Postgres setup again.' -Color Yellow -Indent 2 -MaxWidth 0
                 Write-Log 'Postgres recovery: the unused repair request was expired or no longer matches this script; it was removed and no retry was offered.'
                 return $false
             }
-            Write-Host '  Nothing was changed by the failed automatic repair. The saved repair information is still available.' -ForegroundColor Yellow
+            Write-TpmText -Text 'Nothing was changed by the failed automatic repair. The saved repair information is still available.' -Color Yellow -Indent 2 -MaxWidth 0
             $retryPossible = $true
         }
         if (-not $retryPossible) {
@@ -31912,7 +31912,7 @@ function Start-PostgresRecoveryAsAdministrator {
             # retry cannot work. Never offer "Try again" for it.
             [void](Remove-PostgresRecoveryState -Path $statePath -ClaimPath ($statePath + '.claim'))
             if (-not ($handoff -and $handoff.Valid)) {
-                Write-Host '  TeknoParrot Manager used this repair request and cannot retry it. Check View Log to see which steps ran, then choose 12) Postgres setup again if it is still needed.' -ForegroundColor Yellow
+                Write-TpmText -Text 'TeknoParrot Manager used this repair request and cannot retry it. Check View Log to see which steps ran, then choose 12) Postgres setup again if it is still needed.' -Color Yellow -Indent 2 -MaxWidth 0
             }
             Write-Log 'Postgres recovery: the repair request was used and no fresh retry exists; no retry was offered.'
             return $false
@@ -31924,7 +31924,7 @@ function Start-PostgresRecoveryAsAdministrator {
         }
         if (-not (Test-Path -LiteralPath $statePath -PathType Leaf)) {
             [void](Remove-PostgresRecoveryState -Path $statePath -ClaimPath ($statePath + '.claim'))
-            Write-Host '  The repair request is no longer available, so TeknoParrot Manager did not retry. Choose 12) Postgres setup again if it is still needed.' -ForegroundColor Yellow
+            Write-TpmText -Text 'The repair request is no longer available, so TeknoParrot Manager did not retry. Choose 12) Postgres setup again if it is still needed.' -Color Yellow -Indent 2 -MaxWidth 0
             return $false
         }
     }
@@ -31998,11 +31998,11 @@ function Read-ConfirmedPostgresPassword {
             if (Get-Command -Name Resume-TpmProgressLine -ErrorAction SilentlyContinue) { Resume-TpmProgressLine }
         }
         if ($quoteRejected) {
-            Write-Host '  This password cannot contain a double quote ("). Please choose a password without one.' -ForegroundColor Yellow
+            Write-TpmText -Text 'This password cannot contain a double quote ("). Please choose a password without one.' -Color Yellow -Indent 2
         } elseif ($unsafeProblem) {
             Write-Host ('  TeknoParrot Manager cannot use that password. ' + $unsafeProblem + ' Please choose another one.') -ForegroundColor Yellow
         } else {
-            Write-Host "  Those two entries did not match -- let's try again (or press Enter to go back)." -ForegroundColor Yellow
+            Write-TpmText -Text "Those two entries did not match -- let's try again (or press Enter to go back)." -Color Yellow -Indent 2
         }
     }
 }
@@ -32118,12 +32118,12 @@ function Resolve-PostgresSetupPassword {
         }
         while ($true) {
             Write-Host ''
-            Write-Host '  PostgreSQL needs attention: the saved PostgreSQL password cannot be used right now.' -ForegroundColor Yellow
+            Write-TpmText -Text 'PostgreSQL needs attention: the saved PostgreSQL password cannot be used right now.' -Color Yellow -Indent 2
             $serviceStatus = Get-PostgresServiceStatusText
             if ($serviceStatus -ne 'Running') {
                 $serviceProbe = [pscustomobject]@{ State = 'Unavailable'; Reason = 'ServiceNotRunning'; ServiceStatus = $serviceStatus; Detail = '' }
                 Write-Host ('  ' + (Get-PostgresProbeExplanation -Probe $serviceProbe)) -ForegroundColor Yellow
-                Write-Host '  TeknoParrot Manager did not change anything. Start PostgreSQL, wait a few seconds, then choose C to check again.' -ForegroundColor Yellow
+                Write-TpmText -Text 'TeknoParrot Manager did not change anything. Start PostgreSQL, wait a few seconds, then choose C to check again.' -Color Yellow -Indent 2 -MaxWidth 0
                 Write-Host '  [C] Check again'
                 Write-Host '  [B] Back to main menu. Nothing is changed.'
                 $waitChoice = Read-TpmChoice -Prompt '  Choice, default C' -Choices @('C', 'B') -Default 'C'
@@ -32146,7 +32146,7 @@ function Resolve-PostgresSetupPassword {
             if ($savedState -eq 'Missing') {
                 Write-Host '  TeknoParrot Manager has no saved PostgreSQL password yet.' -ForegroundColor Yellow
             } elseif ($savedState -eq 'Unreadable') {
-                Write-Host '  TeknoParrot Manager could not read its saved PostgreSQL password. It may have been saved by another Windows user account.' -ForegroundColor Yellow
+                Write-TpmText -Text 'TeknoParrot Manager could not read its saved PostgreSQL password. It may have been saved by another Windows user account.' -Color Yellow -Indent 2 -MaxWidth 0
             } elseif ($lastProbeOfSaved -and $lastProbe -and $lastProbe.State -eq 'Rejected') {
                 Write-Host '  PostgreSQL is running and it rejected the saved PostgreSQL password.' -ForegroundColor Yellow
             }
@@ -32161,7 +32161,7 @@ function Resolve-PostgresSetupPassword {
             $passwordRejected = [bool]($lastProbe -and $lastProbe.State -eq 'Rejected')
             $checkAllowed = [bool]($savedState -eq 'Readable' -and $lastProbe -and $lastProbe.State -eq 'Unavailable')
             Write-Host '  Existing PostgreSQL data is preserved in every choice below.' -ForegroundColor DarkGray
-            Write-Host '  [F] Enter the existing PostgreSQL password (recommended). TeknoParrot Manager checks it and saves it. Nothing in PostgreSQL is changed.'
+            Write-TpmText -Text '[F] Enter the existing PostgreSQL password (recommended). TeknoParrot Manager checks it and saves it. Nothing in PostgreSQL is changed.' -Indent 2 -MaxWidth 0
             if ($passwordRejected) { Write-Host '  [X] I do not know the password' }
             if ($checkAllowed) { Write-Host '  [C] Check the saved password again' }
             Write-Host '  [B] Back to main menu. Nothing is changed.'
@@ -32184,8 +32184,8 @@ function Resolve-PostgresSetupPassword {
                 continue
             }
             if ($choice -eq 'F') {
-                Write-Host '  Type the password the postgres database user has now. TeknoParrot Manager will not change it.' -ForegroundColor Cyan
-                Write-Host '  The password is masked and will not be displayed, logged, or placed in command-line arguments.' -ForegroundColor DarkGray
+                Write-TpmText -Text 'Type the password the postgres database user has now. TeknoParrot Manager will not change it.' -Color Cyan -Indent 2
+                Write-TpmText -Text 'The password is masked and will not be displayed, logged, or placed in command-line arguments.' -Color DarkGray -Indent 2
                 [void](Set-TpmWorkflowWaiting -Context $StatusContext -Message 'Enter and confirm the existing PostgreSQL password.' -UserAction 'Enter the password twice')
                 try {
                     $typedPlain = Read-ConfirmedPostgresPassword 'the existing PostgreSQL password'
@@ -32200,9 +32200,9 @@ function Resolve-PostgresSetupPassword {
                 if ($typedProbe.State -eq 'Authenticated') {
                     $saveResult = Save-PostgresVerifiedCredential -PasswordPlain $typedPlain
                     if ($saveResult.Saved) {
-                        Write-Host '  PostgreSQL accepted that password. TeknoParrot Manager saved it securely and checked the saved copy. Nothing in PostgreSQL was changed.' -ForegroundColor Green
+                        Write-TpmText -Text 'PostgreSQL accepted that password. TeknoParrot Manager saved it securely and checked the saved copy. Nothing in PostgreSQL was changed.' -Color Green -Indent 2 -MaxWidth 0
                     } else {
-                        Write-Host '  PostgreSQL accepted that password, but TeknoParrot Manager could not save it yet. TeknoParrot Manager tries again at the end of setup; if that fails too, TeknoParrot Manager will ask for it next time. Nothing in PostgreSQL was changed.' -ForegroundColor Yellow
+                        Write-TpmText -Text 'PostgreSQL accepted that password, but TeknoParrot Manager could not save it yet. TeknoParrot Manager tries again at the end of setup; if that fails too, TeknoParrot Manager will ask for it next time. Nothing in PostgreSQL was changed.' -Color Yellow -Indent 2 -MaxWidth 0
                     }
                     $readyPassword = $typedPlain
                     $typedPlain = $null
@@ -32214,7 +32214,7 @@ function Resolve-PostgresSetupPassword {
                 if ($typedProbe.State -eq 'Rejected') {
                     Write-Host '  PostgreSQL rejected that password. Nothing was changed or saved.' -ForegroundColor Red
                 } else {
-                    Write-Host '  TeknoParrot Manager could not check that password. Nothing was changed or saved.' -ForegroundColor Yellow
+                    Write-TpmText -Text 'TeknoParrot Manager could not check that password. Nothing was changed or saved.' -Color Yellow -Indent 2
                 }
                 Write-Log ('Postgres setup: typed existing password check result={0}; reason={1}; nothing was saved.' -f $typedProbe.State, $typedProbe.Reason)
                 continue
@@ -32353,7 +32353,7 @@ function Show-PostgresPartialInstallRefusal {
     param([Parameter(Mandatory)]$Inventory)
     Write-Host ""
     Write-Host "  PostgreSQL setup stopped before installing anything." -ForegroundColor Red
-    Write-Host "  These PostgreSQL items are already on this PC. TeknoParrot Manager has no record" -ForegroundColor Yellow
+    Write-TpmText -Text "These PostgreSQL items are already on this PC. TeknoParrot Manager has no record" -Color Yellow -Indent 2
     Write-Host "  that it made them, so it did not remove or change any of them:" -ForegroundColor Yellow
     foreach ($object in @($Inventory.Objects)) {
         $plainProperty = $object.PSObject.Properties['PlainDescription']
@@ -32362,18 +32362,18 @@ function Show-PostgresPartialInstallRefusal {
     }
     Write-Host ""
     Write-Host "  Do not delete anything on this list unless you are sure what it is." -ForegroundColor Red
-    Write-Host "  A PostgreSQL folder can hold game databases and saved scores. Deleting it erases them" -ForegroundColor Red
-    Write-Host "  for good. Copy the folder to a safe place first. If you are not sure, ask someone" -ForegroundColor Red
+    Write-TpmText -Text "A PostgreSQL folder can hold game databases and saved scores. Deleting it erases them" -Color Red -Indent 2
+    Write-TpmText -Text "for good. Copy the folder to a safe place first. If you are not sure, ask someone" -Color Red -Indent 2
     Write-Host "  who knows computers before you delete or uninstall anything." -ForegroundColor Red
     Write-Host ""
-    Write-Host "  If another program uses PostgreSQL 8.3 or the 'postgres' user, leave all of it in place." -ForegroundColor DarkGray
+    Write-TpmText -Text "If another program uses PostgreSQL 8.3 or the 'postgres' user, leave all of it in place." -Color DarkGray -Indent 2
     Write-Host "  TeknoParrot Manager cannot install its own copy next to it." -ForegroundColor DarkGray
-    Write-Host "  If you are sure they are leftovers of a PostgreSQL setup that did not finish, you can" -ForegroundColor DarkGray
+    Write-TpmText -Text "If you are sure they are leftovers of a PostgreSQL setup that did not finish, you can" -Color DarkGray -Indent 2
     Write-Host "  remove them yourself, then run 12) Postgres setup again:" -ForegroundColor DarkGray
     Write-Host "    1) Settings > Apps: uninstall PostgreSQL 8.3." -ForegroundColor DarkGray
-    Write-Host "    2) Computer Management > Local Users and Groups > Users: remove the 'postgres' user." -ForegroundColor DarkGray
-    Write-Host "    3) System Properties > Advanced > User Profiles: remove the 'postgres' profile." -ForegroundColor DarkGray
-    Write-Host "    4) A listed folder may hold your data. Copy it to a safe place before you delete it." -ForegroundColor DarkGray
+    Write-TpmText -Text "2) Computer Management > Local Users and Groups > Users: remove the 'postgres' user." -Color DarkGray -Indent 4
+    Write-TpmText -Text "3) System Properties > Advanced > User Profiles: remove the 'postgres' profile." -Color DarkGray -Indent 4
+    Write-TpmText -Text "4) A listed folder may hold your data. Copy it to a safe place before you delete it." -Color DarkGray -Indent 4
     Write-Log ("Postgres install: refused -- {0} pre-existing PostgreSQL 8.3 object(s) without TeknoParrot Manager ownership evidence; nothing removed: {1}" -f @($Inventory.Objects).Count, ((@($Inventory.Objects) | ForEach-Object { $_.Kind }) -join ', '))
     Write-Log ("Postgres install: leftover items found: {0}" -f ((@($Inventory.Objects) | ForEach-Object { $_.Description }) -join '; '))
 }
@@ -32425,8 +32425,8 @@ function Install-Postgres83 {
     $script:PostgresInstallerRan = $false
 
     if (-not (Test-RunningAsAdministrator)) {
-        Write-Host "  TeknoParrot Manager needs Windows permission before it can install PostgreSQL." -ForegroundColor Red
-        Write-Host "  No changes were made. TeknoParrot Manager will request that permission from its normal setup flow." -ForegroundColor Yellow
+        Write-TpmText -Text "TeknoParrot Manager needs Windows permission before it can install PostgreSQL." -Color Red -Indent 2
+        Write-TpmText -Text "No changes were made. TeknoParrot Manager will request that permission from its normal setup flow." -Color Yellow -Indent 2 -MaxWidth 0
         Write-Log "Postgres install: aborted -- not running as Administrator."
         return $false
     }
@@ -32467,8 +32467,8 @@ function Install-Postgres83 {
     Write-Host "  Checking for the PostgreSQL installer..." -ForegroundColor Cyan
     $rel = Get-PostgresGuideRelease
     if ($null -eq $rel -or [string]::IsNullOrWhiteSpace([string]$rel.DownloadUrl)) {
-        if ($null -eq $rel) { Write-Host "  ERROR: Could not reach GitHub to download the installer. Check your internet, VPN, proxy or firewall." -ForegroundColor Red }
-        else { Write-Host "  ERROR: GitHub answered, but it did not offer the PostgreSQL installer. It may have been moved or removed, or GitHub may be limiting requests. Nothing was changed. TeknoParrot-Manager.log has details." -ForegroundColor Red }
+        if ($null -eq $rel) { Write-TpmText -Text "ERROR: Could not reach GitHub to download the installer. Check your internet, VPN, proxy or firewall." -Color Red -Indent 2 -MaxWidth 0 }
+        else { Write-TpmText -Text "ERROR: GitHub answered, but it did not offer the PostgreSQL installer. It may have been moved or removed, or GitHub may be limiting requests. Nothing was changed. TeknoParrot-Manager.log has details." -Color Red -Indent 2 -MaxWidth 0 }
         Write-Log "Postgres install: aborted -- could not fetch release info."
         $svcPwPlain = $null; $superPwPlain = $null
         return $false
@@ -32503,14 +32503,14 @@ function Install-Postgres83 {
         # so the server password would differ from the one TPM saves. The prompts
         # above already refuse it; this check fails closed before any install.
         if ($svcPwPlain.IndexOf([char]34) -ge 0 -or $superPwPlain.IndexOf([char]34) -ge 0) {
-            Write-Host '  PostgreSQL was not installed: a password contained a double quote ("). Nothing was changed.' -ForegroundColor Red
+            Write-TpmText -Text 'PostgreSQL was not installed: a password contained a double quote ("). Nothing was changed.' -Color Red -Indent 2
             Write-Log 'Postgres install: refused before the installer ran because a password contained a double quote.'
             return $false
         }
         # FIX36B S6: the database password must also pass the new-password rules
         # (1 to 100 printable ASCII characters); the prompt already asks again.
         if (Get-PostgresNewPasswordProblem -Password $superPwPlain) {
-            Write-Host '  PostgreSQL was not installed: the database password cannot be used safely. Nothing was changed.' -ForegroundColor Red
+            Write-TpmText -Text 'PostgreSQL was not installed: the database password cannot be used safely. Nothing was changed.' -Color Red -Indent 2
             Write-Log 'Postgres install: refused before the installer ran because the database password failed the new-password rules.'
             return $false
         }
@@ -35035,13 +35035,13 @@ function Select-FFBPluginWheel {
     Write-Host ''
     Write-Host '  Your wheel' -ForegroundColor Cyan
     if ($controllers.Count -eq 0) {
-        Write-Host '  No game controllers were found. Plug in your wheel and turn it on, then run this again later.' -ForegroundColor Yellow
-        Write-Host '  You can also go on without a wheel now. The wheel can be set later by running Force feedback again.' -ForegroundColor DarkGray
+        Write-TpmText -Text 'No game controllers were found. Plug in your wheel and turn it on, then run this again later.' -Color Yellow -Indent 2
+        Write-TpmText -Text 'You can also go on without a wheel now. The wheel can be set later by running Force feedback again.' -Color DarkGray -Indent 2 -MaxWidth 0
         $go = Read-TpmYesNo -Prompt '  Go on without a wheel? Choose Y or N' -Default 'Y'
         if ($go -eq 'Y') { return (& $none) }
         return (& $none $true)
     }
-    Write-Host '  Pick the wheel the plugin should use. Each game gets its own settings file with your wheel in it.' -ForegroundColor Cyan
+    Write-TpmText -Text 'Pick the wheel the plugin should use. Each game gets its own settings file with your wheel in it.' -Color Cyan -Indent 2
     $labels = New-Object System.Collections.Generic.List[string]
     foreach ($controller in $controllers) {
         $label = [string]$controller.Name; $copy = 1
@@ -35064,7 +35064,7 @@ function Select-FFBPluginWheel {
         if ([int]::TryParse($answer, [ref]$number) -and $number -ge 1 -and $number -le $controllers.Count) {
             $picked = $controllers[$number - 1]
             if ($null -eq $picked.VendorId) {
-                Write-Host '  This controller has no USB numbers, so no wheel is written. The plugin is still installed, and the rumble settings of each game are left as the plugin ships them.' -ForegroundColor Yellow
+                Write-TpmText -Text 'This controller has no USB numbers, so no wheel is written. The plugin is still installed, and the rumble settings of each game are left as the plugin ships them.' -Color Yellow -Indent 2 -MaxWidth 0
                 return (& $none $false '' $labels[$number - 1])
             }
             return (& $none $false (ConvertTo-FFBPluginDeviceGuid -VendorId $picked.VendorId -ProductId $picked.ProductId) $labels[$number - 1])
@@ -35425,12 +35425,12 @@ function Invoke-FFBPluginSetup {
         }
     }
     if (-not $source -or -not (Test-FFBPluginTag -Tag ([string]$source.Revision))) {
-        Write-Host "  Could not find the newest FFB plugin release -- check that this PC can reach github.com (internet, VPN, proxy or firewall), then run force-feedback setup again. No files were changed." -ForegroundColor Red
+        Write-TpmText -Text "Could not find the newest FFB plugin release -- check that this PC can reach github.com (internet, VPN, proxy or firewall), then run force-feedback setup again. No files were changed." -Color Red -Indent 2 -MaxWidth 0
         return (& $refuse 'SOURCE_REVISION_UNAVAILABLE')
     }
     Write-Host ("  Using FFB Arcade Plugin {0}{1}" -f $source.Revision, $(if ($source.FromCache) { ' (saved copy)' } else { '' })) -ForegroundColor Cyan
     if ($source.Trust -eq 'ReleaseNoDigest') {
-        Write-Host "  GitHub did not publish a checksum for this download, so it cannot be compared. The file contents are still checked before anything is used." -ForegroundColor Yellow
+        Write-TpmText -Text "GitHub did not publish a checksum for this download, so it cannot be compared. The file contents are still checked before anything is used." -Color Yellow -Indent 2 -MaxWidth 0
         Write-Log 'FFBPlugin: the release has no published digest; the SHA-256 is computed and recorded but could not be compared.'
     }
     if ($source.FromCache) {
@@ -35440,8 +35440,8 @@ function Invoke-FFBPluginSetup {
         $gameMap = Get-FFBPluginGameMap -SourceRevision $source.Revision
     }
     if (-not $gameMap -or $gameMap.Count -eq 0) {
-        if ($null -eq $gameMap) { Write-Host "  Could not reach GitHub to fetch the supported FFB plugin game list -- check that this PC can reach github.com (internet, VPN, proxy or firewall), then run force-feedback setup again. No files were changed." -ForegroundColor Red }
-        else { Write-Host "  GitHub answered, but it did not give a usable list of supported FFB plugin games. The list may have been moved or changed, or GitHub may be limiting requests. No files were changed. TeknoParrot-Manager.log has details." -ForegroundColor Red }
+        if ($null -eq $gameMap) { Write-TpmText -Text "Could not reach GitHub to fetch the supported FFB plugin game list -- check that this PC can reach github.com (internet, VPN, proxy or firewall), then run force-feedback setup again. No files were changed." -Color Red -Indent 2 -MaxWidth 0 }
+        else { Write-TpmText -Text "GitHub answered, but it did not give a usable list of supported FFB plugin games. The list may have been moved or changed, or GitHub may be limiting requests. No files were changed. TeknoParrot-Manager.log has details." -Color Red -Indent 2 -MaxWidth 0 }
         Write-Log "FFBPlugin setup: aborted -- supported game map fetch failed."
         return (& $refuse 'GAME_MAP_FAILED')
     }
@@ -35458,9 +35458,9 @@ function Invoke-FFBPluginSetup {
     $download = Invoke-FFBPluginDownload -destDir $CacheDir -Release $source
     if (-not $download -or -not [bool]$download.Succeeded) {
         if ($download -and [string]$download.Reason -eq 'HASH_MISMATCH') {
-            Write-Host "  The plugin download did not match the checksum GitHub published, so it was thrown away. No files were changed. Run force-feedback setup again later." -ForegroundColor Red
+            Write-TpmText -Text "The plugin download did not match the checksum GitHub published, so it was thrown away. No files were changed. Run force-feedback setup again later." -Color Red -Indent 2 -MaxWidth 0
         } else {
-            Write-Host "  Could not download the FFB plugin -- check that this PC can reach github.com and that antivirus is not blocking the download, then run force-feedback setup again. No files were changed." -ForegroundColor Red
+            Write-TpmText -Text "Could not download the FFB plugin -- check that this PC can reach github.com and that antivirus is not blocking the download, then run force-feedback setup again. No files were changed." -Color Red -Indent 2 -MaxWidth 0
         }
         Write-Log "FFBPlugin setup: aborted -- verified plugin file acquisition failed."
         return (& $refuse $(if ($download -and $download.Reason) { [string]$download.Reason } else { 'PLUGIN_DOWNLOAD_FAILED' }))
@@ -35775,7 +35775,7 @@ function Invoke-FFBPluginSetup {
             $askedFile = $plan.AskIni
             Write-Host ""
             Write-Host ("  The settings file for {0} (FFBPlugin.ini) was changed after TeknoParrot Manager installed it." -f $plan.Label) -ForegroundColor Yellow
-            Write-Host "  Keep your version, or replace it with the new one? Your old file is backed up if you replace it." -ForegroundColor White
+            Write-TpmText -Text "Keep your version, or replace it with the new one? Your old file is backed up if you replace it." -Color White -Indent 2
             $showDiff = { Show-FFBPluginIniDifferences -YourPath $askedFile.Dest -NewPath $askedFile.Src }
             $replaceIt = Read-TpmYesNo -Prompt '  Replace your file with the new one? Choose Y or N (D shows the differences)' -Default 'N' -DetailsAction $showDiff
             if ($replaceIt -eq 'Y') { $askedFile.Action = 'Replace'; $plan.ReplaceChanged = @([string]$askedFile.Dest) } else { $askedFile.Action = 'Leave' }
@@ -35800,11 +35800,11 @@ function Invoke-FFBPluginSetup {
         Write-Host ("    Wheel: {0}" -f $(if ([string]::IsNullOrWhiteSpace($DeviceGuid)) { 'not set now (settings files keep the wheel blank, or as it was)' } else { 'set in each settings file' })) -ForegroundColor White
         foreach ($plan in $deployPlans) {
             Write-Host ("    {0}: {1}" -f $(if ($plan.NeedsRemoval) { 'Update ' } else { 'Install' }), $plan.Label) -ForegroundColor White
-            if ($plan.Recognized) { Write-Host '             The old plugin file in this game was recognized. It will be backed up and replaced.' -ForegroundColor White }
+            if ($plan.Recognized) { Write-TpmText -Text 'The old plugin file in this game was recognized. It will be backed up and replaced.' -Color White -Indent 13 }
         }
         if ($switchWanted) { Write-Host ("    Switch off native FFB Blaster for {0} game(s) that use the plugin instead" -f $overlaps.Count) -ForegroundColor White }
         if ($nativeCleanup.Count -gt 0) { Write-Host ("    Remove old plugin files TeknoParrot Manager added to {0} game(s) that keep native FFB Blaster" -f $nativeCleanup.Count) -ForegroundColor White }
-        Write-Host "  Every file that gets replaced is backed up first. No game file has been changed yet." -ForegroundColor DarkGray
+        Write-TpmText -Text "Every file that gets replaced is backed up first. No game file has been changed yet." -Color DarkGray -Indent 2
         $go = Read-TpmYesNo -Prompt '  Go ahead? Choose Y or N' -Default 'Y'
         if ($go -ne 'Y') {
             $savedNote = if ([bool]$download.Staged) { '' } else { ' The plugin release is saved for next time.' }
@@ -35822,7 +35822,7 @@ function Invoke-FFBPluginSetup {
     }
 
     if ($switchWanted) {
-        Write-Host "  Disabling native FFB Blaster on the overlapping profiles before plugin deployment..." -ForegroundColor Yellow
+        Write-TpmText -Text "Disabling native FFB Blaster on the overlapping profiles before plugin deployment..." -Color Yellow -Indent 2
         $nativeSwitch = Disable-FFBBlasterForOverlap -UserProfilesDir $UserProfilesDir -TpRoot $TpRoot -ProfileCodes @($overlaps | ForEach-Object { $_.Profile.BaseName })
         if (-not $nativeSwitch.Succeeded) {
             Write-Host ("  ERROR: Could not switch overlapping profiles to the optional plugin -- {0}" -f $nativeSwitch.Reason) -ForegroundColor Red
@@ -36057,7 +36057,7 @@ function Invoke-FFBPluginSetup {
     }
 
     Write-Host ""
-    Write-Host "  TeknoParrot Manager only removes optional plugin files that it recorded as its own." -ForegroundColor DarkCyan
+    Write-TpmText -Text "TeknoParrot Manager only removes optional plugin files that it recorded as its own." -Color DarkCyan -Indent 2
     Write-Log 'FFBPlugin setup: technical ownership rule -- unowned FFB files are never removed automatically.'
     Write-Log ("FFBPlugin setup: deployed={0} skippedNative={1} skippedCollision={2} skippedCurrent={3} skippedNoMatch={4} skippedNoName={5} skippedDllMissing={6} skippedMissingPath={7} skippedMissingDevice={8} errors={9} accounted={10}/{11} release={12}" -f $deployed, $skippedNative, $skippedCollision, $skippedCurrent, $skippedNoMatch, $skippedNoName, $skippedDllMissing, $skippedMissingPath, $skippedMissingDevice, $errors, $accounted, $profiles.Count, $source.Revision)
     return [pscustomobject]@{
@@ -36872,9 +36872,9 @@ function Get-TpmEggmanGameDataFallback {
     if ($null -eq $announced -or -not $announced.Value) {
         Set-Variable -Name 'TpmGameNotesFallbackAnnounced' -Scope Script -Value $true
         if ($null -ne $games) {
-            Write-Host '  The Game Notes page could not be used, so TeknoParrot Manager is using the copy it saved earlier.' -ForegroundColor Yellow
+            Write-TpmText -Text 'The Game Notes page could not be used, so TeknoParrot Manager is using the copy it saved earlier.' -Color Yellow -Indent 2
         } else {
-            Write-Host '  The Game Notes page could not be used and there is no saved copy, so game notes are skipped this time.' -ForegroundColor Yellow
+            Write-TpmText -Text 'The Game Notes page could not be used and there is no saved copy, so game notes are skipped this time.' -Color Yellow -Indent 2 -MaxWidth 0
         }
     }
     Write-Log ("EggmanGameData: {0}; {1}." -f $Reason, $(if ($null -ne $games) { 'using the saved copy' } else { 'no saved copy' }))
@@ -37293,17 +37293,17 @@ function Write-BepInExUnsafeRootGuidance {
     if ($labels.Count -eq 1) {
         Write-Host ("  TeknoParrot Manager could not safely update BepInEx for {0}." -f $labels[0]) -ForegroundColor Red
         Write-Host '  The game folder is not a normal folder inside your chosen Games folder.' -ForegroundColor Yellow
-        Write-Host "  Check this game's path in TeknoParrot, then move or correct it inside the chosen Games folder." -ForegroundColor Yellow
+        Write-TpmText -Text "Check this game's path in TeknoParrot, then move or correct it inside the chosen Games folder." -Color Yellow -Indent 2
     } else {
         $shown = @($labels | Select-Object -First 3) -join ', '
         $more = if ($labels.Count -gt 3) { ' and {0} more' -f ($labels.Count - 3) } else { '' }
         Write-Host ("  TeknoParrot Manager could not safely update BepInEx for {0} games: {1}{2}." -f $labels.Count, $shown, $more) -ForegroundColor Red
         Write-Host '  Their game folders are not normal folders inside your chosen Games folder.' -ForegroundColor Yellow
-        Write-Host "  Check these games' paths in TeknoParrot, then move or correct them inside the chosen Games folder." -ForegroundColor Yellow
+        Write-TpmText -Text "Check these games' paths in TeknoParrot, then move or correct them inside the chosen Games folder." -Color Yellow -Indent 2 -MaxWidth 0
         if ($labels.Count -gt 3) { Write-Host '  Choose Details to see every game on this list.' -ForegroundColor Yellow }
     }
     Write-Host '  TeknoParrot Manager did not download or change anything.' -ForegroundColor Yellow
-    Write-Host '  Fix the path, then run BepInEx setup again. Choose Back to leave this setup unchanged.' -ForegroundColor Yellow
+    Write-TpmText -Text 'Fix the path, then run BepInEx setup again. Choose Back to leave this setup unchanged.' -Color Yellow -Indent 2
     foreach ($code in $GameCode) { Write-Log "BepInEx update check: blocked on unsafe game root for $code. Technical reason: $Reason. Action required: verify the game is inside the approved non-reparse root." }
 }
 
@@ -38675,7 +38675,7 @@ function Invoke-BepInExUpdateCheckLegacy {
                 Write-Log ("BepInEx update check: architecture could not be selected for {0}; reason={1}; detail={2}" -f $candidate.Code, $classification.Code, $classification.Technical)
             }
             Write-Host ("  TeknoParrot Manager could not reach GitHub for the stable {0} BepInEx release. Nothing was changed." -f $architecture) -ForegroundColor Red
-            Write-Host '  Check the connection, then choose Back or run this setup again when the connection is available.' -ForegroundColor Yellow
+            Write-TpmText -Text 'Check the connection, then choose Back or run this setup again when the connection is available.' -Color Yellow -Indent 2
             Write-Log "BepInEx update check: release query failed for $architecture."
             $unattempted = @($candidates | Where-Object { $_.Code -notin $failedItems -and $_.Code -notin $skippedItems } | ForEach-Object { [string]$_.Code })
             return [pscustomobject]@{ Succeeded = $false; Reason = 'RELEASE_QUERY_FAILED'; Errors=1; MissingDevice=$missingDevice; MissingPath=$missingPath; Protected=$protected; Skipped=$skippedItems.Count; UnsupportedArchitecture=$unsupportedArchitecture; UnknownArchitecture=$unknownArchitecture; PathReasonCounts=$pathReasonCounts; FailureRecords=@($failureRecords.ToArray()); SelectedItems=@($selectedItems.ToArray()); ChangedItems=@(); CompletedItems=@(); FailedItems=@($failedItems.ToArray()); SkippedItems=@($skippedItems.ToArray()); UnattemptedItems=$unattempted; BatchStopped=$false }
@@ -38837,7 +38837,7 @@ function Invoke-BepInExUpdateCheckLegacy {
         }
         if (-not (Invoke-TpmDownload -DownloadUrl $latest.DownloadUrl -DestinationPath $zipPath -ExpectedBytes $latest.SizeBytes -Label 'BepInEx' -Version $latest.Version -ExpectedSha256 $latest.ExpectedSha256)) {
             Write-Host ("  BepInEx {0}-bit download failed. Nothing was changed." -f ($(if ($architecture -eq 'x86') { '32' } else { '64' }))) -ForegroundColor Red
-            Write-Host '  Choose this setup again to retry automatically, or cancel without changing the game.' -ForegroundColor Yellow
+            Write-TpmText -Text 'Choose this setup again to retry automatically, or cancel without changing the game.' -Color Yellow -Indent 2
             Write-Log "BepInEx update check: download or digest verification failed for $architecture."
             $errors++
             $affectedOutdated = @($outdated | Where-Object { $_.Architecture -eq $architecture })
@@ -38941,7 +38941,7 @@ function Invoke-BepInExUpdateCheckLegacy {
                     })
                     if (Test-BepInExRollbackBatchStop -FailureRecords $failureRecords.ToArray()) {
                         $batchStopped = $true
-                        Write-Host '  Several games failed for the same safety reason, so TeknoParrot Manager stopped the batch.' -ForegroundColor Yellow
+                        Write-TpmText -Text 'Several games failed for the same safety reason, so TeknoParrot Manager stopped the batch.' -Color Yellow -Indent 2
                     }
                     Write-Host ("    ERROR {0} -- the update failed and the undo could not be checked. Do not try again; open Details." -f $o.Label) -ForegroundColor Red
                     Write-Log "BepInEx: rollback failed for $($o.Code); backup=$backupPath; detail=$failureMessage"
@@ -39775,8 +39775,8 @@ function Write-TpmInterruptedUpdateNotice {
     Write-Host ''
     Write-Host '  An earlier update of TeknoParrot Manager did not finish.' -ForegroundColor Yellow
     if (-not $newestPath) {
-        Write-Host '  It stopped before it changed any program file, so your files are all from one version.' -ForegroundColor Yellow
-        Write-Host '  You can keep using the program, or run the update again: choose 16 (Check for Updates).' -ForegroundColor Cyan
+        Write-TpmText -Text 'It stopped before it changed any program file, so your files are all from one version.' -Color Yellow -Indent 2
+        Write-TpmText -Text 'You can keep using the program, or run the update again: choose 16 (Check for Updates).' -Color Cyan -Indent 2
         Write-Host ('  TeknoParrot Manager keeps the folder {0} on purpose. You can delete that folder yourself. This notice then stops.' -f $newestFolder.Name) -ForegroundColor DarkGray
         return
     }
@@ -41118,8 +41118,8 @@ function Invoke-TpmGameRulesStartup {
         if ($noticePath -and $keyBuiltIn -and -not (Test-Path -LiteralPath $noticePath)) {
             Write-Host ''
             Write-Host '  TeknoParrot Manager now checks for newer game rules when it starts.' -ForegroundColor Cyan
-            Write-Host '  This only changes what TeknoParrot Manager knows about games. It never changes your game or TeknoParrot files.' -ForegroundColor Cyan
-            Write-Host '  To turn it off, set GameRulesUpdate to false in TeknoParrot-Manager.config.json.' -ForegroundColor Cyan
+            Write-TpmText -Text 'This only changes what TeknoParrot Manager knows about games. It never changes your game or TeknoParrot files.' -Color Cyan -Indent 2 -MaxWidth 0
+            Write-TpmText -Text 'To turn it off, set GameRulesUpdate to false in TeknoParrot-Manager.config.json.' -Color Cyan -Indent 2
             try {
                 [void][System.IO.Directory]::CreateDirectory($Root)
                 [System.IO.File]::WriteAllText($noticePath, 'shown', (New-Object System.Text.UTF8Encoding $false))
@@ -41132,7 +41132,7 @@ function Invoke-TpmGameRulesStartup {
         if ($outcome.Outcome -eq 'Updated') {
             Write-Host ("  Game rules updated to version {0}." -f $outcome.Version) -ForegroundColor Green
         } elseif ($outcome.Outcome -eq 'Failed') {
-            Write-Host '  The game rules could not be updated this time. TeknoParrot Manager is using the rules it already has.' -ForegroundColor Yellow
+            Write-TpmText -Text 'The game rules could not be updated this time. TeknoParrot Manager is using the rules it already has.' -Color Yellow -Indent 2 -MaxWidth 0
             Write-Host ("  Details: {0}" -f $outcome.Details) -ForegroundColor DarkGray
         }
         return $outcome
@@ -42362,7 +42362,7 @@ function Read-TpmRegionChoice {
     for ($i = 0; $i -lt $Offers.Count; $i++) { Write-Host ('    {0}) {1} ({2})' -f ($i + 1), $Offers[$i].Name, (Format-TpmGameCount -Count ([int]$Offers[$i].Count))) -ForegroundColor DarkCyan }
     $choices = @(0..$Offers.Count | ForEach-Object { [string]$_ })
     if ($Offers.Count -gt 0) { $choices += @(1..$Offers.Count | ForEach-Object { 'L' + $_ }) }
-    if ($OfferNeutral) { Write-Host '    A) Back to automatic (Auto or Default: the games go back to their normal setting)' -ForegroundColor DarkCyan; $choices += 'A' }
+    if ($OfferNeutral) { Write-TpmText -Text 'A) Back to automatic (Auto or Default: the games go back to their normal setting)' -Color DarkCyan -Indent 4; $choices += 'A' }
     if ($Offers.Count -gt 0) { Write-TpmText -Text 'Type L and a number to see the games in a country (example: L1).' -Color DarkCyan -Indent 2 }
     do {
         $answer = Read-TpmChoice -Prompt ('  Choice (0 = {0})' -f $ZeroText.ToLowerInvariant()) -Choices $choices -Default '0'
@@ -42696,7 +42696,7 @@ function Invoke-TpmRegionSetup {
     try {
         $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Region setup profile discovery' -EnumerationErrorAction Stop -EligibleOnly | Sort-Object BaseName)
     } catch {
-        Write-Host '  TeknoParrot Manager could not read your game settings folder. Nothing was changed.' -ForegroundColor Red
+        Write-TpmText -Text 'TeknoParrot Manager could not read your game settings folder. Nothing was changed.' -Color Red -Indent 2
         Write-Log ('Region setup: UserProfiles could not be read -- {0}' -f $_.Exception.Message)
         return
     }
@@ -42740,7 +42740,7 @@ function Invoke-TpmRegionSetup {
         if (-not (Test-TpmRegionHeld -Game $g -Match $g.Match)) { [void]$plan.Add([pscustomobject]@{ Path = $g.Path; Label = $g.Label; Was = $g.Value; Writes = $g.Match.Writes }) }
     }
     if ($plan.Count -eq 0) {
-        Write-Host '  Nothing to change: no game was picked, or the picked games already have it. Nothing was changed.' -ForegroundColor DarkGray
+        Write-TpmText -Text 'Nothing to change: no game was picked, or the picked games already have it. Nothing was changed.' -Color DarkGray -Indent 2
         Write-Log 'Region setup: nothing to change after the selection.'
         return
     }
@@ -44001,7 +44001,7 @@ function Invoke-ManualRegistrationChoices {
                 $decision.Outcome = if ($saveFailure.WriteAttempted) { 'UNKNOWN' } else { 'FAILED' }
                 $decision.Reason='REGISTRATION_NOT_VERIFIED'
                 [void]$legacy.MutationRecords.Failures.Add([pscustomobject]@{ Code=$decision.Code; WriteAttempted=$saveFailure.WriteAttempted; Reason=$decision.Reason })
-                Write-Host '  Registration was not verified; the game remains unresolved. Review the preserved profile and backup before retrying.' -ForegroundColor Red
+                Write-TpmText -Text 'Registration was not verified; the game remains unresolved. Review the preserved profile and backup before retrying.' -Color Red -Indent 2 -MaxWidth 0
             }
         } finally {
             [void]$legacy.Decisions.Add($decision)
@@ -45082,7 +45082,7 @@ function Invoke-LibraryHealthManualPathRepairLegacy {
 
             Write-Host ""
             Write-Host $(if ($exeName) { ("  Select the correct executable for {0} (expected: {1})." -f (Get-TpmGameTitle $code), $expectedDisplay) } else { ("  Select the correct executable for {0}. No executable name is recorded, so the file you pick inside your games folder is used." -f (Get-TpmGameTitle $code)) }) -ForegroundColor Cyan
-            Write-Host "  Browse to the file inside the correct game folder. TeknoParrot Manager will not guess." -ForegroundColor DarkGray
+            Write-TpmText -Text "Browse to the file inside the correct game folder. TeknoParrot Manager will not guess." -Color DarkGray -Indent 2
             $selected = Read-PathWithBrowse -Prompt ("  Executable for {0}; press Enter to leave unchanged" -f (Get-TpmGameTitle $code)) `
                 -Mode File -FileFilter 'All files (*.*)|*.*' -InitialDirectory $GamesInstallFolder
             if ([string]::IsNullOrWhiteSpace($selected)) {
@@ -45130,7 +45130,7 @@ function Invoke-LibraryHealthManualPathRepairLegacy {
         return [pscustomobject]@{ Updated = 0; Skipped = @($skipped); Errors = @($errors); BackupPath = $null }
     }
     Write-Host ""
-    Write-Host "TeknoParrot Manager will save only the explicitly selected paths after making a safety backup." -ForegroundColor Yellow
+    Write-TpmText -Text "TeknoParrot Manager will save only the explicitly selected paths after making a safety backup." -Color Yellow -Indent 0
     $confirm = Read-TpmYesNo -Prompt '  Save these path repairs? (Y/N)' -Default 'N'
     if ($confirm -ne 'Y') {
         foreach ($plan in $plans) { [void]$skipped.Add($plan.Code) }
@@ -48488,7 +48488,7 @@ function Invoke-TpmPrerequisiteReview {
                 if (@($install.KeptExisting).Count -gt 0) {
                     Write-Host ''
                     Write-Host '  A different file with the same name is already in the folder.' -ForegroundColor Yellow
-                    Write-Host '  TeknoParrot Manager can replace it. It saves a backup copy of your file first.' -ForegroundColor DarkCyan
+                    Write-TpmText -Text 'TeknoParrot Manager can replace it. It saves a backup copy of your file first.' -Color DarkCyan -Indent 2
                     if ((Read-TpmYesNo -Prompt '  Replace it? Y = replace, N = keep mine' -Default 'N') -eq 'Y') {
                         # Files the first pass already copied still count; the second pass only reports its own.
                         $outcome.CopiedEarlier = @($install.Installed).Count + @($install.Replaced).Count
@@ -48513,7 +48513,7 @@ function Invoke-TpmPrerequisiteReview {
                     } else {
                         Write-Host '  Your own file with the same name was kept, as you chose. Nothing was changed.' -ForegroundColor Green
                     }
-                    Write-Host '  The game may not start until that file is the right one. To use the right file, move your own file out of that folder, then run this step again and answer Y.' -ForegroundColor DarkCyan
+                    Write-TpmText -Text 'The game may not start until that file is the right one. To use the right file, move your own file out of that folder, then run this step again and answer Y.' -Color DarkCyan -Indent 2 -MaxWidth 0
                 } else {
                     Write-Host ('  The files were not all copied.{0}' -f $(if ([string]$install.Outcome -in @('SUCCEEDED', 'NO_OP')) { '' } else { ' ' + [string]$install.Summary })) -ForegroundColor Yellow
                     Write-Host '  Next step: open View Log from the main menu to see what stopped it.' -ForegroundColor DarkCyan
@@ -62703,12 +62703,12 @@ function Invoke-RestoreLaunchBoxBackup {
             $memberAction = if ($record.Exists) { 'restore the snapshot copy over the current file' } else { 'remove the file only if TeknoParrot Manager made it and it has not changed (asked separately); otherwise it is kept and the result says so' }
             Write-Host ('    {0}: {1}' -f $record.RelativePath,$memberAction)
         }
-        Write-Host '  Close LaunchBox and BigBox and keep them closed. TeknoParrot Manager never force-closes them.' -ForegroundColor Yellow
+        Write-TpmText -Text 'Close LaunchBox and BigBox and keep them closed. TeknoParrot Manager never force-closes them.' -Color Yellow -Indent 2
         Write-Host '  If either app opens again while this runs, start the restore again.' -ForegroundColor Yellow; Write-Log 'LaunchBox restore: either app can reopen after the process check; multi-file recovery is not atomic; a changed or declined created file makes the result PARTIAL.'
-        Write-Host '  Any LaunchBox changes made to the files above since this snapshot will be replaced; a verified snapshot of their current state is taken first.' -ForegroundColor Yellow
-        if ($snapshot.Legacy) { Write-Host '  Old backup: it does not say which library it came from. Only the files listed above are restored, and nothing else is deleted.' -ForegroundColor Yellow; Write-Log 'LaunchBox restore: legacy snapshot; only inventoried files can be restored; original completeness unknown; absent members never imply deletion.' }
+        Write-TpmText -Text 'Any LaunchBox changes made to the files above since this snapshot will be replaced; a verified snapshot of their current state is taken first.' -Color Yellow -Indent 2 -MaxWidth 0
+        if ($snapshot.Legacy) { Write-TpmText -Text 'Old backup: it does not say which library it came from. Only the files listed above are restored, and nothing else is deleted.' -Color Yellow -Indent 2 -MaxWidth 0; Write-Log 'LaunchBox restore: legacy snapshot; only inventoried files can be restored; original completeness unknown; absent members never imply deletion.' }
         $restoreIntoOther = [bool]($snapshot.Root -and $snapshot.Root -ine $lbRoot)
-        if ($restoreIntoOther) { Write-Host '  WARNING: this snapshot was taken from a different LaunchBox folder than the restore target.' -ForegroundColor Red }
+        if ($restoreIntoOther) { Write-TpmText -Text 'WARNING: this snapshot was taken from a different LaunchBox folder than the restore target.' -Color Red -Indent 2 }
         # One question only: when the snapshot came from another folder, the question says so; otherwise the normal one.
         $restorePrompt = if ($restoreIntoOther) { 'This snapshot belongs to a different LaunchBox folder. Restore it into the target folder anyway, after a verified backup of its current state? (Y/N)' } else { 'Restore these files into {0} after a verified backup of their current state? (Y/N)' -f $lbRoot }
         if ((Read-TpmYesNo -Prompt $restorePrompt -Default 'N') -ne 'Y') {
@@ -63054,16 +63054,16 @@ function Invoke-TpmLaunchBoxStep {
         $lbPath  = Join-Path $script:TpmOwnedLayout.Reports "TeknoParrot-LaunchBox-Import.xml"
         $lbCount = Export-LaunchBoxXml -userProfilesDir $userProfilesDir -outputPath $lbPath
         if ($lbCount -eq -2) {
-            Write-Host "  Existing LaunchBox reference was preserved; TeknoParrot Manager did not overwrite it." -ForegroundColor Yellow
+            Write-TpmText -Text "Existing LaunchBox reference was preserved; TeknoParrot Manager did not overwrite it." -Color Yellow -Indent 2
             Write-Host ("  Existing file: {0}" -f $lbPath) -ForegroundColor DarkCyan
-            Write-Host "  No new reference was exported. Keep this file, or move it after making a copy before exporting again." -ForegroundColor DarkGray
+            Write-TpmText -Text "No new reference was exported. Keep this file, or move it after making a copy before exporting again." -Color DarkGray -Indent 2 -MaxWidth 0
         } elseif ($lbCount -lt 0) {
-            Write-Host "  LaunchBox reference export failed; existing files are never overwritten. See TeknoParrot-Manager.log." -ForegroundColor Red
+            Write-TpmText -Text "LaunchBox reference export failed; existing files are never overwritten. See TeknoParrot-Manager.log." -Color Red -Indent 2 -MaxWidth 0
         } elseif ($lbCount -eq 0) {
             # An empty reference would block the next export (existing files are never overwritten), so remove the one this call just created.
             try { if (Test-Path -LiteralPath $lbPath -PathType Leaf) { Remove-Item -LiteralPath $lbPath -Force -ErrorAction Stop } } catch { Write-Log "LaunchBox export: could not remove the empty reference -- $_" }
-            Write-Host "  No reference file was kept: none of the registered profiles has an existing game path." -ForegroundColor Yellow
-            Write-Host "  Register games first (or repair their saved paths in Library Health Check), then export again." -ForegroundColor DarkGray
+            Write-TpmText -Text "No reference file was kept: none of the registered profiles has an existing game path." -Color Yellow -Indent 2
+            Write-TpmText -Text "Register games first (or repair their saved paths in Library Health Check), then export again." -Color DarkGray -Indent 2
         } else {
             Write-Host ("  Exported : {0} game(s)" -f $lbCount) -ForegroundColor Green
             Write-Host "  File     : $lbPath" -ForegroundColor DarkCyan
@@ -66480,7 +66480,7 @@ function Invoke-RestorePostgresBackup {
             $BackupRoot = Join-Path (Get-TpmOwnedBackupsRoot -BackupName 'PostgresBackups') 'PostgresBackups'
         }
     } catch {
-        Write-Host '  PostgreSQL restore is stopped because the backup folder could not be safely selected.' -ForegroundColor Red
+        Write-TpmText -Text 'PostgreSQL restore is stopped because the backup folder could not be safely selected.' -Color Red -Indent 2
         Write-Log ('Postgres restore: backup root selection failed: ' + $_.Exception.Message)
         return (New-TpmProfileTransactionResult -WorkflowKey 'PostgresRestore' -OperationKey 'DatabaseRestore' -Outcome 'FAILED_BEFORE_MUTATION' -ProductState 'UNCHANGED' -Summary 'PostgreSQL restore stopped because its backup folder could not be safely selected.' -Items @('postgres-restore') -FailedItems @('postgres-restore') -MutationStarted $false -ReasonCode 'BACKUP_ROOT_UNVERIFIED' -FinalChecks @('No database operation was attempted.'))
     }
@@ -66502,7 +66502,7 @@ function Invoke-RestorePostgresBackup {
         }
         $folderDiscoveryCurrentCompleted = $true
     } catch {
-        Write-Host '  The Postgres backup folder could not be read, so nothing was restored. Close any program using it and try again.' -ForegroundColor Red
+        Write-TpmText -Text 'The Postgres backup folder could not be read, so nothing was restored. Close any program using it and try again.' -Color Red -Indent 2 -MaxWidth 0
         Write-Log ('Postgres restore: backup folder listing failed: ' + $_.Exception.Message)
         return [pscustomobject]@{ Succeeded = $false; Cancelled = $false; NoOp = $false; Reason = 'POSTGRES_BACKUP_UNREADABLE' }
     } finally {
@@ -66558,7 +66558,7 @@ function Invoke-RestorePostgresBackup {
     $selected = $backups[[int]$choice - 1]
     # FIX36B: a backup that did not finish is never restored.
     if (Test-Path -LiteralPath (Get-PostgresIncompleteBackupMarkerPath -BackupFolder $selected.FullName) -PathType Leaf) {
-        Write-Host '  This backup did not finish when TeknoParrot Manager made it, so it cannot be restored. Nothing was changed.' -ForegroundColor Red
+        Write-TpmText -Text 'This backup did not finish when TeknoParrot Manager made it, so it cannot be restored. Nothing was changed.' -Color Red -Indent 2 -MaxWidth 0
         Write-Log 'Postgres restore: refused a backup folder labeled incomplete.'
         return [pscustomobject]@{ Succeeded = $false; Cancelled = $false; NoOp = $false; Reason = 'INCOMPLETE_POSTGRES_BACKUP' }
     }
@@ -66575,7 +66575,7 @@ function Invoke-RestorePostgresBackup {
         }
         $restoreSourceCurrentCompleted = $true
     } catch {
-        Write-Host '  That backup could not be read, so nothing was restored. Close any program using it and try again.' -ForegroundColor Red
+        Write-TpmText -Text 'That backup could not be read, so nothing was restored. Close any program using it and try again.' -Color Red -Indent 2
         Write-Log ('Postgres restore: backup file listing failed: ' + $_.Exception.Message)
         return [pscustomobject]@{ Succeeded = $false; Cancelled = $false; NoOp = $false; Reason = 'POSTGRES_BACKUP_UNREADABLE' }
     } finally {
@@ -66641,7 +66641,7 @@ function Invoke-RestorePostgresBackup {
             }
             'CLEANUP_RESIDUE' {
                 if ([string]$transaction.UnderlyingOutcome -eq 'ROLLED_BACK_VERIFIED') {
-                    Write-Host '  The restore did not finish. Your data is back the way it was, and TeknoParrot Manager checked it. Some leftover files need cleaning up. Open View Log.' -ForegroundColor Yellow
+                    Write-TpmText -Text 'The restore did not finish. Your data is back the way it was, and TeknoParrot Manager checked it. Some leftover files need cleaning up. Open View Log.' -Color Yellow -Indent 2 -MaxWidth 0
                 } else {
                     Write-Host ('  ' + (Get-TpmPostgresDataSafetyText -Result $transaction)) -ForegroundColor Yellow
                 }
@@ -66703,7 +66703,7 @@ function Invoke-ThumbnailDownload {
 
     if (-not (Test-Path -LiteralPath $tpRoot -PathType Container) -or
         -not (Test-TpmNoReparsePath -Path $tpRoot)) {
-        Write-Host "  ERROR: TeknoParrot Manager could not verify the selected runtime folder. No icons were written. Check that it is accessible and is not a junction or shortcut, then retry." -ForegroundColor Red
+        Write-TpmText -Text "ERROR: TeknoParrot Manager could not verify the selected runtime folder. No icons were written. Check that it is accessible and is not a junction or shortcut, then retry." -Color Red -Indent 2 -MaxWidth 0
         Write-Log "Thumbnails: selected TeknoParrot root failed the path-chain safety check; no Icons folder or thumbnails were written."
         return [pscustomobject]@{ Succeeded = $false; NoOp = $false; Reason = 'TP_ROOT_UNSAFE' }
     }
@@ -66714,7 +66714,7 @@ function Invoke-ThumbnailDownload {
         # junction and create Icons outside the selected runtime.
         [void](Assert-TpmThumbnailWriteTarget -Path $iconsDir -RuntimeRoot $tpRoot -Operation 'create thumbnail Icons directory')
     } catch {
-        Write-Host "  ERROR: TeknoParrot Manager could not safely use the runtime's Icons folder. It must be a normal folder, not a junction or shortcut; no icons were written." -ForegroundColor Red
+        Write-TpmText -Text "ERROR: TeknoParrot Manager could not safely use the runtime's Icons folder. It must be a normal folder, not a junction or shortcut; no icons were written." -Color Red -Indent 2 -MaxWidth 0
         Write-Log "Thumbnails: Icons path failed the pre-create safety check; no folder or thumbnails were written -- $_"
         return [pscustomobject]@{ Succeeded = $false; NoOp = $false; Reason = 'ICONS_DIRECTORY_UNSAFE' }
     }
@@ -66724,14 +66724,14 @@ function Invoke-ThumbnailDownload {
     } catch [System.IO.FileNotFoundException] {
     } catch [System.IO.DirectoryNotFoundException] {
     } catch {
-        Write-Host "  ERROR: TeknoParrot Manager could not check the runtime's Icons folder safely. No icons were written; check the folder and try again." -ForegroundColor Red
+        Write-TpmText -Text "ERROR: TeknoParrot Manager could not check the runtime's Icons folder safely. No icons were written; check the folder and try again." -Color Red -Indent 2 -MaxWidth 0
         Write-Log "Thumbnails: Icons entry inspection failed closed -- $_"
         return [pscustomobject]@{ Succeeded = $false; NoOp = $false; Reason = 'ICONS_DIRECTORY_UNSAFE' }
     }
     if ($null -ne $iconsAttributes -and
         (($iconsAttributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0 -or
          ($iconsAttributes -band [System.IO.FileAttributes]::Directory) -eq 0)) {
-        Write-Host "  ERROR: TeknoParrot Manager found that the runtime's Icons entry is not a normal folder. No icons were written; check the folder and try again." -ForegroundColor Red
+        Write-TpmText -Text "ERROR: TeknoParrot Manager found that the runtime's Icons entry is not a normal folder. No icons were written; check the folder and try again." -Color Red -Indent 2 -MaxWidth 0
         Write-Log "Thumbnails: Icons entry is reparse-backed or not a directory; no thumbnails written."
         return [pscustomobject]@{ Succeeded = $false; NoOp = $false; Reason = 'ICONS_DIRECTORY_UNSAFE' }
     }
@@ -66741,7 +66741,7 @@ function Invoke-ThumbnailDownload {
             [void][System.IO.Directory]::CreateDirectory($iconsDir)
             Write-Log "Thumbnails: created Icons folder at $iconsDir"
         } catch {
-            Write-Host "  ERROR: TeknoParrot Manager could not safely create the selected runtime's Icons folder. Check that it is a normal folder, then try again." -ForegroundColor Red
+            Write-TpmText -Text "ERROR: TeknoParrot Manager could not safely create the selected runtime's Icons folder. Check that it is a normal folder, then try again." -Color Red -Indent 2 -MaxWidth 0
             Write-Log "Thumbnails: could not safely create Icons folder -- $_"
             return [pscustomobject]@{ Succeeded = $false; NoOp = $false; Reason = 'ICONS_DIRECTORY_CREATE_FAILED' }
         }
@@ -66749,14 +66749,14 @@ function Invoke-ThumbnailDownload {
     try {
         $iconsAttributes = [System.IO.File]::GetAttributes($iconsDir)
     } catch {
-        Write-Host "  ERROR: TeknoParrot Manager could not verify the runtime's Icons folder after creation. No icons were written; check the folder and try again." -ForegroundColor Red
+        Write-TpmText -Text "ERROR: TeknoParrot Manager could not verify the runtime's Icons folder after creation. No icons were written; check the folder and try again." -Color Red -Indent 2 -MaxWidth 0
         Write-Log "Thumbnails: Icons folder post-create inspection failed closed -- $_"
         return [pscustomobject]@{ Succeeded = $false; NoOp = $false; Reason = 'ICONS_DIRECTORY_UNSAFE' }
     }
     if (($iconsAttributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0 -or
         ($iconsAttributes -band [System.IO.FileAttributes]::Directory) -eq 0 -or
         -not (Test-TpmNoReparsePath -Path $iconsDir)) {
-        Write-Host "  ERROR: TeknoParrot Manager found an unsafe runtime Icons path. No icons were written; use a normal folder, not a junction or shortcut." -ForegroundColor Red
+        Write-TpmText -Text "ERROR: TeknoParrot Manager found an unsafe runtime Icons path. No icons were written; use a normal folder, not a junction or shortcut." -Color Red -Indent 2 -MaxWidth 0
         Write-Log "Thumbnails: Icons folder failed the post-create path-chain safety check; no thumbnails written."
         return [pscustomobject]@{ Succeeded = $false; NoOp = $false; Reason = 'ICONS_DIRECTORY_UNSAFE' }
     }
@@ -66767,7 +66767,7 @@ function Invoke-ThumbnailDownload {
     if ($profiles.Count -eq 0) {
         Write-Host "  No registered profiles found." -ForegroundColor DarkGray
         if (Test-Path -LiteralPath $(if($script:TpmOwnedLayout){Join-Path $script:TpmOwnedLayout.Assets 'CustomThumbnails'}else{Join-Path $PSScriptRoot "CustomThumbnails"})) {
-            Write-Host "  (Custom thumbnails in CustomThumbnails\ will be processed once games are registered.)" -ForegroundColor DarkGray
+            Write-TpmText -Text "(Custom thumbnails in CustomThumbnails\ will be processed once games are registered.)" -Color DarkGray -Indent 2
         }
         Write-Log "Thumbnails: no registered profiles -- custom copy and download skipped."
         return [pscustomobject]@{ Succeeded = $true; NoOp = $true; Reason = 'NO_REGISTERED_PROFILES' }
@@ -66822,7 +66822,7 @@ function Invoke-ThumbnailDownload {
                         Write-Log "Thumbnails: copied custom $($cf.Name)"
                         $custCopied++
                     } catch {
-                        Write-Host "  ERROR: TeknoParrot Manager could not safely save this icon inside the selected runtime. Existing icons are never replaced; check that the runtime's Icons folder is a normal folder, then retry." -ForegroundColor Yellow
+                        Write-TpmText -Text "ERROR: TeknoParrot Manager could not safely save this icon inside the selected runtime. Existing icons are never replaced; check that the runtime's Icons folder is a normal folder, then retry." -Color Yellow -Indent 2 -MaxWidth 0
                         $custFailed++
                         [void]$custFailedFiles.Add($cf.Name)
                         Write-Log "Thumbnails: failed to safely copy custom $($cf.Name) -- $_"
@@ -66914,7 +66914,7 @@ function Invoke-ThumbnailDownload {
     if ($notAvail -gt 0) {
         Write-Host ("  No icon in online pack: {0}." -f (Format-TpmNameList -Names $missingNoIcon.ToArray() -Limit 1000)) -ForegroundColor Yellow
         Write-Host "  This does not mean the games are unsupported." -ForegroundColor Yellow
-        Write-Host "  Add your own PNGs under CustomThumbnails\ named with the exact profile code. The log lists the code of each game above." -ForegroundColor Yellow
+        Write-TpmText -Text "Add your own PNGs under CustomThumbnails\ named with the exact profile code. The log lists the code of each game above." -Color Yellow -Indent 2 -MaxWidth 0
         Write-Log ("Thumbnails: no upstream icon for these profile codes: {0}" -f ($missingNoIcon -join ', '))
         Write-Log "Thumbnails: $notAvail game(s) had no upstream icon; this is not a support check."
     }
@@ -66923,8 +66923,8 @@ function Invoke-ThumbnailDownload {
     }
     if ($failed -gt 0) {
         Write-Host ("  Thumbnail download/check failures: {0}." -f (Format-TpmNameList -Names $failedCodes.ToArray() -Limit 1000)) -ForegroundColor Red
-        Write-Host "  TeknoParrot Manager could not safely finish some icon downloads or placements. Existing icons were not overwritten." -ForegroundColor Yellow
-        Write-Host "  Check the connection and that the selected runtime's Icons folder is a normal folder, then retry." -ForegroundColor Yellow
+        Write-TpmText -Text "TeknoParrot Manager could not safely finish some icon downloads or placements. Existing icons were not overwritten." -Color Yellow -Indent 2 -MaxWidth 0
+        Write-TpmText -Text "Check the connection and that the selected runtime's Icons folder is a normal folder, then retry." -Color Yellow -Indent 2
     }
     $thumbnailFailureReason = if ($failed -gt 0 -and $custFailed -gt 0) { 'DOWNLOAD_AND_CUSTOM_COPY_FAILURES' } elseif ($failed -gt 0) { 'DOWNLOAD_FAILURES' } elseif ($custFailed -gt 0) { 'CUSTOM_COPY_FAILURES' } else { 'COMPLETE' }
     return [pscustomobject]@{ Succeeded = ($thumbnailFailureCount -eq 0); NoOp = $false; Reason = $thumbnailFailureReason; Downloaded = $fetched; AlreadyPresent = $alreadyCount; NotAvailable = $notAvail; DownloadFailed = $failed; CustomCopyFailed = $custFailed; Failed = $thumbnailFailureCount }
@@ -67254,7 +67254,7 @@ function Write-TpmActionRequiredReport {
             Write-Host ''
             Write-Host '  The to-do list could not be saved, so it is not in a file.' -ForegroundColor Yellow
             Write-Host "  Wanted to save it here: $ActionPath" -ForegroundColor Yellow
-            Write-Host '  Run again and pick a folder you can save to, or write the list down from this screen.' -ForegroundColor Yellow
+            Write-TpmText -Text 'Run again and pick a folder you can save to, or write the list down from this screen.' -Color Yellow -Indent 2
         }
         return $false
     }
@@ -69211,7 +69211,7 @@ $unattendedModeSaved = $null         # UnattendedMode selector from the saved co
 if ($Unattended -and -not (Test-Path -LiteralPath $configPath)) {
     Write-Host ""
     Write-Host "ERROR: Unattended mode requires saved settings." -ForegroundColor Red
-    Write-Host "Run the script once interactively to save your configuration, then retry with -Unattended." -ForegroundColor Yellow
+    Write-TpmText -Text "Run the script once interactively to save your configuration, then retry with -Unattended." -Color Yellow -Indent 0
     Write-Log "ERROR: Unattended mode -- no saved config at $configPath"; exit 1
 }
 
@@ -69462,17 +69462,17 @@ if (-not $gamesInstallFolder) {
     }
     Write-Host ""
     Write-Host "  Staging folder for game files" -ForegroundColor Cyan
-    Write-Host "  AutoSync extracts your games into this folder, one folder per game. Your original ZIPs stay where they are." -ForegroundColor DarkCyan
+    Write-TpmText -Text "AutoSync extracts your games into this folder, one folder per game. Your original ZIPs stay where they are." -Color DarkCyan -Indent 2 -MaxWidth 0
     Write-Host "  Register only looks in this folder for games you already extracted." -ForegroundColor DarkCyan
-    Write-Host "  If the folder does not exist yet, AutoSync creates it when it first extracts a game." -ForegroundColor DarkCyan
-    Write-Host "  Register only does not create it: it registers games already in an existing folder." -ForegroundColor DarkCyan
+    Write-TpmText -Text "If the folder does not exist yet, AutoSync creates it when it first extracts a game." -Color DarkCyan -Indent 2
+    Write-TpmText -Text "Register only does not create it: it registers games already in an existing folder." -Color DarkCyan -Indent 2
     $recommendedStagingFolder = Get-TpmSafeStagingFolderDefault `
         -TeknoParrotRoot $tpRoot -ZipSource $zipSource `
         -ZipSourceSupplementary $zipSourceSupplementary -ProgramDirectory $PSScriptRoot
     if ($recommendedStagingFolder) {
         Write-Host ("  TeknoParrot Manager recommends: {0}" -f $recommendedStagingFolder) -ForegroundColor Cyan
     } else {
-        Write-Host "  TeknoParrot Manager could not derive a safe default from this installation path." -ForegroundColor Yellow
+        Write-TpmText -Text "TeknoParrot Manager could not derive a safe default from this installation path." -Color Yellow -Indent 2
         Write-Host "  It must be outside TeknoParrot, TeknoParrot Manager, and your ZIP folders." -ForegroundColor DarkCyan
     }
     Write-TpmFolderChoices -Default $recommendedStagingFolder
@@ -69529,7 +69529,7 @@ if ((($eggmanDatZip -and -not (Test-Path -LiteralPath $eggmanDatZip)) -or ($datF
         $datFilePath = ''
     }
     if (-not $eggmanDatZip -and -not $datFilePath) {
-        Write-Host "  TeknoParrot Manager can download a fresh copy of Eggman's TeknoParrot DAT file." -ForegroundColor Yellow
+        Write-TpmText -Text "TeknoParrot Manager can download a fresh copy of Eggman's TeknoParrot DAT file." -Color Yellow -Indent 2
     } else {
         Write-Host "  The other saved DAT setting still exists and was kept." -ForegroundColor Yellow
     }
@@ -69560,8 +69560,8 @@ if (-not $eggmanDatZip -and -not $datFilePath -and -not $Unattended -and -not $i
             Write-Host "  Checking Eggman's download page (GitHub) for the newest DAT index..." -ForegroundColor Cyan
             $rel = Get-EggmanDatRelease
         } else {
-            Write-Host "  TeknoParrot Manager could not safely use its usual DAT folder, so it did not download." -ForegroundColor Yellow
-            Write-Host "  You can use a DAT index ZIP or .dat file you already have instead (next question)." -ForegroundColor Yellow
+            Write-TpmText -Text "TeknoParrot Manager could not safely use its usual DAT folder, so it did not download." -Color Yellow -Indent 2
+            Write-TpmText -Text "You can use a DAT index ZIP or .dat file you already have instead (next question)." -Color Yellow -Indent 2
             Write-Log "EggmanDat: first-run download skipped before release query because the default destination was unsafe: $($firstRunDestination.Reason)"
             $rel = $null
         }
@@ -69585,7 +69585,7 @@ if (-not $eggmanDatZip -and -not $datFilePath -and -not $Unattended -and -not $i
                     $eggmanDatZip = $cachedDatZip
                     $eggmanDatActionThisRun = 'Reused'
                     $datChoice = 'CACHED'
-                    Write-Host "  The download did not finish, so TeknoParrot Manager is using the DAT list it saved earlier." -ForegroundColor Yellow
+                    Write-TpmText -Text "The download did not finish, so TeknoParrot Manager is using the DAT list it saved earlier." -Color Yellow -Indent 2
                     Write-Log "EggmanDat: the download failed; using the saved copy at $cachedDatZip"
                 } else {
                     Write-Host "  Enter path to existing ZIP or .dat file, or press Enter to skip:" -ForegroundColor Yellow
@@ -69594,7 +69594,7 @@ if (-not $eggmanDatZip -and -not $datFilePath -and -not $Unattended -and -not $i
                 }
             }
         } elseif (-not $firstRunDestination.Safe) {
-            Write-Host "  Automatic download was not started. Enter an existing ZIP or .dat file, or press Enter to skip:" -ForegroundColor Yellow
+            Write-TpmText -Text "Automatic download was not started. Enter an existing ZIP or .dat file, or press Enter to skip:" -Color Yellow -Indent 2
             $raw      = Read-PathWithBrowse "  Path" -Mode File -FileFilter "ZIP/dat files (*.zip;*.dat)|*.zip;*.dat|All files (*.*)|*.*"
             $datChoice = 'BROWSE'
         } else {
@@ -69625,7 +69625,7 @@ if (-not $eggmanDatZip -and -not $datFilePath -and -not $Unattended -and -not $i
                         $eggmanDatActionThisRun = 'Reused'
                         Write-Log "EggmanDat: ZIP configured at $raw"
                     } else {
-                        Write-Host "  WARNING: ZIP is not a readable Eggman archive with a collection DAT -- dat skipped." -ForegroundColor Yellow
+                        Write-TpmText -Text "WARNING: ZIP is not a readable Eggman archive with a collection DAT -- dat skipped." -Color Yellow -Indent 2
                         Write-Log "EggmanDat: ZIP validation failed at $raw -- skipped."
                     }
                 } elseif ($ext -eq '.dat') {
@@ -69659,9 +69659,9 @@ if (-not $eggmanDatZip -and -not $datFilePath -and -not $Unattended -and -not $i
         # queried the release API at all.
         $latestRel = if ($null -ne $rel) { $rel } else { Get-EggmanDatRelease }
         if ($null -eq $latestRel) {
-            Write-Host "  Could not reach Eggman's download page to check whether this is the newest version." -ForegroundColor Yellow
+            Write-TpmText -Text "Could not reach Eggman's download page to check whether this is the newest version." -Color Yellow -Indent 2
         } elseif ([string]::IsNullOrWhiteSpace([string]$latestRel.DownloadUrl)) {
-            Write-Host "  Eggman's download page does not list a DAT index file right now, so this cannot be checked against the newest version." -ForegroundColor Yellow
+            Write-TpmText -Text "Eggman's download page does not list a DAT index file right now, so this cannot be checked against the newest version." -Color Yellow -Indent 2 -MaxWidth 0
         } else {
             $freshness = Test-EggmanDatUpToDate -LocalDatPath $eggmanDatZip -RemoteSizeBytes $latestRel.SizeBytes
             if ($freshness.Status -eq 'Current') {
@@ -69693,7 +69693,7 @@ if (-not $eggmanDatZip -and -not $datFilePath -and -not $Unattended -and -not $i
     # Only a loose .dat gets the later recommendation (same condition as the post-run offer); a saved Eggman ZIP already holds both lists.
     if ($datFilePath -and -not $eggmanDatZip) {
         Write-Host "  An extra version-info file (supplementary dat) can be added later if" -ForegroundColor DarkCyan
-        Write-Host "  any games end up with an uncertain match -- TeknoParrot Manager will recommend it then." -ForegroundColor DarkCyan
+        Write-TpmText -Text "any games end up with an uncertain match -- TeknoParrot Manager will recommend it then." -Color DarkCyan -Indent 2
     }
 } elseif ($eggmanDatZip -and -not $Unattended -and -not $isPostgresRecoveryResume) {
     # A dat ZIP is already configured -- offer a lightweight check for a
@@ -69723,7 +69723,7 @@ if (-not $eggmanDatZip -and -not $datFilePath -and -not $Unattended -and -not $i
             if ($null -eq $rel) {
                 Write-Host "  Could not reach GitHub -- keeping your current dat file." -ForegroundColor Yellow
             } elseif ([string]::IsNullOrWhiteSpace([string]$rel.DownloadUrl)) {
-                Write-Host "  GitHub answered, but Eggman's release does not list a DAT index file right now -- keeping your current dat file." -ForegroundColor Yellow
+                Write-TpmText -Text "GitHub answered, but Eggman's release does not list a DAT index file right now -- keeping your current dat file." -Color Yellow -Indent 2 -MaxWidth 0
             } else {
                 $upToDate = Test-EggmanDatUpToDate -LocalDatPath $eggmanDatZip -RemoteSizeBytes $rel.SizeBytes
                 $currentSizeMB = if ($null -ne $upToDate.LocalSizeBytes) { [Math]::Round($upToDate.LocalSizeBytes / 1MB, 1) } else { 0 }
@@ -69734,7 +69734,7 @@ if (-not $eggmanDatZip -and -not $datFilePath -and -not $Unattended -and -not $i
                     Write-Log "EggmanDat: local file already matches the latest release size -- skipped prompt."
                 } else {
                     if ($upToDate.Status -eq 'Unknown') {
-                        Write-Host "  Could not determine your current dat file's size -- offering the download anyway." -ForegroundColor Yellow
+                        Write-TpmText -Text "Could not determine your current dat file's size -- offering the download anyway." -Color Yellow -Indent 2
                     }
                     $doUpdate = if ($updateDestination.Status -eq 'FallbackSelected') {
                         'Y'
@@ -69801,7 +69801,7 @@ try {
     $migration = New-TpmProfileTransactionResult -WorkflowKey 'OwnedMigration' -OperationKey 'Migrate' -Outcome 'ACTION_REQUIRED' -ProductState 'UNKNOWN' -Summary 'Owned-state migration threw before completing.' -Items @() -FailedItems @() -MutationStarted $true -FinalPassed $false -ReasonCode 'MIGRATION_THREW' -FinalChecks @(('Migration error: {0}' -f $_.Exception.Message))
 }
 if (-not (Test-TpmOwnedMigrationStartupAllowed -MigrationResult $migration)) {
-    Write-Host '  Startup stopped because owned-state migration needs review before normal workflows can continue.' -ForegroundColor Red
+    Write-TpmText -Text 'Startup stopped because owned-state migration needs review before normal workflows can continue.' -Color Red -Indent 2
     Write-Log ('ERROR: Startup stopped because owned-state migration needs review -- {0}: {1}' -f [string](Get-TpmTransactionField -Object $migration -Name 'ReasonCode' -Default 'unknown'), [string](Get-TpmTransactionField -Object $migration -Name 'Summary' -Default 'no summary was recorded'))
     $migrationPreState = Get-TpmTransactionField -Object $migration -Name 'PreState' -Default $null
     $migrationBackup = Get-TpmTransactionField -Object $migration -Name 'Backup' -Default $null
@@ -69940,7 +69940,7 @@ if (-not $isPostgresRecoveryResume) {
         $pgPassFound = Get-PostgresLeftoverPgPassFiles
         if ($pgPassFound.Found -gt 0) {
             Write-Host ("  TeknoParrot Manager found {0} old temporary PostgreSQL password file(s) in {1}." -f $pgPassFound.Found, $pgPassFound.Directory) -ForegroundColor Yellow
-            Write-Host '  An older version may have left them behind. TeknoParrot Manager did not open or delete them.' -ForegroundColor Yellow
+            Write-TpmText -Text 'An older version may have left them behind. TeknoParrot Manager did not open or delete them.' -Color Yellow -Indent 2
             $pgPassFileName = 'tpm-pgpass-*.conf'
             Write-Host ("  Next step: if you are sure they are old, delete the files named {0} in that folder yourself." -f $pgPassFileName) -ForegroundColor Yellow
             Write-Host ''
@@ -70082,7 +70082,7 @@ if ($eggmanDatZip) {
             Write-Host ("  Collection dat: {0} games indexed." -f $datIndex.Count) -ForegroundColor DarkGray
             Write-Log "DatIndex (ZIP): $($datIndex.Count) entries from $eggmanDatZip"
         } else {
-            if (-not $script:TpmDatSchemaRefused) { Write-Host "  Collection dat: no entries found -- check ZIP contains a *Collection*_RomVault*.dat entry." -ForegroundColor Yellow }
+            if (-not $script:TpmDatSchemaRefused) { Write-TpmText -Text "Collection dat: no entries found -- check ZIP contains a *Collection*_RomVault*.dat entry." -Color Yellow -Indent 2 }
             Write-Log "DatIndex (ZIP): 0 entries from $eggmanDatZip."
         }
         if ($includeSupplementary) {
@@ -70115,7 +70115,7 @@ if ($eggmanDatZip) {
             Write-Host ("  Collection dat: {0} games indexed." -f $datIndex.Count) -ForegroundColor DarkGray
             Write-Log "DatIndex: $($datIndex.Count) entries from $datFilePath"
         } else {
-            if (-not $script:TpmDatSchemaRefused) { Write-Host "  Collection dat: no entries found -- check that the file has <GameProfile> elements." -ForegroundColor Yellow }
+            if (-not $script:TpmDatSchemaRefused) { Write-TpmText -Text "Collection dat: no entries found -- check that the file has <GameProfile> elements." -Color Yellow -Indent 2 }
             Write-Log "DatIndex: 0 entries from $datFilePath -- file parsed but no valid game entries found."
         }
         if ($supplementaryDatPath) {
@@ -70201,7 +70201,7 @@ if ($datIndex.Count -gt 0 -and $gameProfilesDir) {
         Write-Host ("  Profile set: {0} profiles from your TeknoParrot GameProfiles folder; Eggman's DAT ({1} games) identifies games." -f $profileSet.Count, $datIndex.Count) -ForegroundColor DarkGray
     } else {
         Write-Host "  Profile set: no profiles were found in your TeknoParrot GameProfiles folder." -ForegroundColor Yellow
-        Write-Host "  Eggman's DAT still identifies games; profile codes are used exactly as the DAT lists them." -ForegroundColor DarkGray
+        Write-TpmText -Text "Eggman's DAT still identifies games; profile codes are used exactly as the DAT lists them." -Color DarkGray -Indent 2
     }
 }
 
@@ -71214,7 +71214,7 @@ function Invoke-TpmFfbSetupMode {
     }
     if ($nativeHasContract -and [string]$nativeResult.Outcome -eq 'SUCCEEDED') { Show-TpmFfbNativeResult -Result $nativeResult -Unattended:$Unattended }
     [void](Set-TpmWorkflowWaiting -Context $status -Message 'TeknoParrot Manager can add the optional third-party force-feedback plugin.' -UserAction 'Answer Y or N')
-    Write-Host '  [Y] Set up the free FFB plugin (the newest version; each game gets its own settings file)' -ForegroundColor White
+    Write-TpmText -Text '[Y] Set up the free FFB plugin (the newest version; each game gets its own settings file)' -Color White -Indent 2
     Write-Host '  [N] Skip the optional plugin' -ForegroundColor White
     $choice = Read-TpmYesNo -Prompt '  Choose Y or N' -Default 'N'
     [void](Resume-TpmWorkflowStatus -Context $status)
@@ -71642,7 +71642,7 @@ $mode = $null
                 try {
                     Write-Host ("  Scoped repair: searching only {0} affected profile(s)." -f $healthRepairGames.Count) -ForegroundColor Cyan
                     if (@(Get-TpmTransactionField -Object $healthResult -Name 'DriveUnavailable' -Default @()).Count -gt 0) {
-                        Write-Host '  Games on a drive that is not connected are included. A game is pointed at the new folder only if its game file is found there. The others stay as they are.' -ForegroundColor Yellow
+                        Write-TpmText -Text 'Games on a drive that is not connected are included. A game is pointed at the new folder only if its game file is found there. The others stay as they are.' -Color Yellow -Indent 2 -MaxWidth 0
                     }
                     $repairIndex = Build-ProfileIndex -gameProfilesDir $gameProfilesDir
                     $repairSearchGroup = Invoke-TpmProgressGroup -Title 'Health repair search' -Action {
@@ -71664,7 +71664,7 @@ $mode = $null
                         }
                         $driveCodes = @(Get-TpmTransactionField -Object $healthResult -Name 'DriveUnavailable' -Default @())
                         if (@($repairCandidates | Where-Object { $driveCodes -contains [string]$_.Code }).Count -gt 0) {
-                            Write-Host '  A game that was on a drive that is not connected will be pointed at the new path shown above. A safety backup of its profile is made first.' -ForegroundColor Yellow
+                            Write-TpmText -Text 'A game that was on a drive that is not connected will be pointed at the new path shown above. A safety backup of its profile is made first.' -Color Yellow -Indent 2 -MaxWidth 0
                         }
                         Write-Host '  [Y] Apply only these reviewed candidates' -ForegroundColor White
                         Write-Host '  [N] Leave them unchanged' -ForegroundColor White
@@ -71733,7 +71733,7 @@ $mode = $null
                     }
                 } catch {
                     Write-Host ("  Automatic path repair was not saved: {0}" -f $_.Exception.Message) -ForegroundColor Red
-                    Write-Host '  No repair is claimed. Review the existing profiles and backup state before retrying.' -ForegroundColor Yellow
+                    Write-TpmText -Text 'No repair is claimed. Review the existing profiles and backup state before retrying.' -Color Yellow -Indent 2
                     $repairSearchAgain = $false
                 }
             } while ($repairSearchAgain)
@@ -71933,7 +71933,7 @@ $mode = $null
                 $serviceBeforeRecovery = Get-Service -Name $script:PostgresServiceName -ErrorAction Stop
                 $postgresServiceWasRunning = ([string]$serviceBeforeRecovery.Status -ne 'Stopped')
             } catch {
-                Write-Host '  TeknoParrot Manager could not verify PostgreSQL service state. No changes were made.' -ForegroundColor Red
+                Write-TpmText -Text 'TeknoParrot Manager could not verify PostgreSQL service state. No changes were made.' -Color Red -Indent 2
                 Write-Log 'Postgres setup: service state could not be verified before the transaction.'
                 if ($isPostgresRecoveryResume) { Exit-PostgresRecoveryResume -Message 'TeknoParrot Manager could not verify the PostgreSQL service state before continuing.' }
                 [void](Resolve-TpmWorkflowFailure -Context $postgresStatus -FailureId 'postgres-service-state' -Message 'PostgreSQL service state could not be verified.' -DataSafety 'No PostgreSQL or profile changes were made.' -RecoveryActions (Get-PostgresRecoveryActions -FailureId 'postgres-service-state') -Acknowledge)
@@ -71997,7 +71997,7 @@ $mode = $null
             if (-not $recoveryBackup) { $recoveryBackup = New-PostgresRecoveryBackup -UserProfilesDir $userProfilesDir }
             $recoveryEvidenceUnavailable = (-not $recoveryBackup -or $recoveryBackup.Verified -ne $true)
             if ($isPostgresRecoveryResume -and $recoveryEvidenceUnavailable) {
-                Write-Host '  TeknoParrot Manager could not make a checked safety copy first, so it stopped. No profile changes were made.' -ForegroundColor Red
+                Write-TpmText -Text 'TeknoParrot Manager could not make a checked safety copy first, so it stopped. No profile changes were made.' -Color Red -Indent 2 -MaxWidth 0
                 Write-Log ('Postgres setup: the recovery evidence that could not be verified is at {0}.' -f $recoveryBackup.Path)
                 Write-Log 'Postgres setup: verified recovery evidence was unavailable before configuration changes.'
                 Exit-PostgresRecoveryResume -Message 'TeknoParrot Manager could not verify the safety copy before continuing PostgreSQL setup.'
@@ -72022,7 +72022,7 @@ $mode = $null
                 Exit-PostgresRecoveryResume -Message 'TeknoParrot Manager could not finish the PostgreSQL database backup.'
             }
             if ($recoveryEvidenceUnavailable -and $pgBackup.Succeeded) {
-                Write-Host '  TeknoParrot Manager could not make a checked safety copy first, so it stopped. No profile changes were made.' -ForegroundColor Red
+                Write-TpmText -Text 'TeknoParrot Manager could not make a checked safety copy first, so it stopped. No profile changes were made.' -Color Red -Indent 2 -MaxWidth 0
                 Write-Log ('Postgres setup: the recovery evidence that could not be verified is at {0}.' -f $recoveryBackup.Path)
                 Write-Log 'Postgres setup: verified recovery evidence was unavailable before configuration changes.'
                 if ($isPostgresRecoveryResume) {
@@ -72053,9 +72053,9 @@ $mode = $null
                 if ($authFailure) {
                     Write-Host "  PostgreSQL password did not work." -ForegroundColor Yellow
                     if ($passwordRejected) {
-                        Write-Host "  TeknoParrot Manager could not make a safety backup because PostgreSQL rejected the saved postgres password." -ForegroundColor Yellow
+                        Write-TpmText -Text "TeknoParrot Manager could not make a safety backup because PostgreSQL rejected the saved postgres password." -Color Yellow -Indent 2 -MaxWidth 0
                     } else {
-                        Write-Host "  TeknoParrot Manager could not make a safety backup, and the error mentions the password. A fresh check did not confirm that PostgreSQL rejects the saved password." -ForegroundColor Yellow
+                        Write-TpmText -Text "TeknoParrot Manager could not make a safety backup, and the error mentions the password. A fresh check did not confirm that PostgreSQL rejects the saved password." -Color Yellow -Indent 2 -MaxWidth 0
                     }
                     Write-Host ('  ' + (Get-TpmPostgresNothingChangedText -PostgresChanged $postgresChangedThisRun -Unchanged 'Your games and databases were not changed.')) -ForegroundColor Green
                 }
@@ -72214,7 +72214,7 @@ $mode = $null
             if ($isPostgresRecoveryResume -and (-not $pgBackup.Succeeded)) { Exit-PostgresRecoveryResume -Message 'TeknoParrot Manager could not finish the PostgreSQL database backup.' }
             if (-not $pgBackup.Succeeded) { continue }
             if ($recoveryEvidenceUnavailable) {
-                Write-Host '  TeknoParrot Manager could not make a checked safety copy first, so it stopped. No profile changes were made.' -ForegroundColor Red
+                Write-TpmText -Text 'TeknoParrot Manager could not make a checked safety copy first, so it stopped. No profile changes were made.' -Color Red -Indent 2 -MaxWidth 0
                 Write-Log ('Postgres setup: the recovery evidence that could not be verified is at {0}.' -f $recoveryBackup.Path)
                 Write-Log 'Postgres setup: verified recovery evidence was unavailable before configuration changes.'
                 if ($isPostgresRecoveryResume) { Exit-PostgresRecoveryResume -Message 'TeknoParrot Manager could not verify the safety copy before continuing PostgreSQL setup.' }
@@ -72248,7 +72248,7 @@ $mode = $null
             $passReplacementApprovals = @()
             $passConflicts = @(Get-PostgresProfilePassConflicts -ProfileFiles $pgProfiles -SuperPasswordPlain $superPwPlain)
             if ($passConflicts.Count -gt 0) {
-                Write-Host '  These game profiles already have their own PostgreSQL password or connection settings:' -ForegroundColor Yellow
+                Write-TpmText -Text 'These game profiles already have their own PostgreSQL password or connection settings:' -Color Yellow -Indent 2
                 foreach ($passConflict in $passConflicts) {
                     Write-Host ("    {0} [{1}]: {2}" -f $passConflict.Label, $passConflict.ProfileName, (@($passConflict.Reasons) -join '; ')) -ForegroundColor Yellow
                 }
@@ -72257,8 +72257,8 @@ $mode = $null
                     $postgresResumeState | Add-Member -NotePropertyName NoRetry -NotePropertyValue $true -Force
                     Exit-PostgresRecoveryResume -Message ('{0} game profile(s) already have their own PostgreSQL password or connection settings. TeknoParrot Manager did not change them. Choose 12) Postgres setup again from the main menu to decide whether to replace them.' -f $passConflicts.Count)
                 } else {
-                    Write-Host '  TeknoParrot Manager can write the local postgres password into these profiles. Do this only if these games use the PostgreSQL server on this PC as the postgres user.' -ForegroundColor Yellow
-                    Write-Host '  If the PostgreSQL password was changed recently, a profile that still has the old password needs R, or that game cannot connect.' -ForegroundColor Yellow
+                    Write-TpmText -Text 'TeknoParrot Manager can write the local postgres password into these profiles. Do this only if these games use the PostgreSQL server on this PC as the postgres user.' -Color Yellow -Indent 2 -MaxWidth 0
+                    Write-TpmText -Text 'If the PostgreSQL password was changed recently, a profile that still has the old password needs R, or that game cannot connect.' -Color Yellow -Indent 2 -MaxWidth 0
                     Write-Host '  [R] Replace the password in these profiles'
                     Write-Host '  [K] Keep their current settings (default)'
                     $passChoice = Read-TpmChoice -Prompt '  Choice, default K' -Choices @('R', 'K') -Default 'K'
@@ -72274,7 +72274,7 @@ $mode = $null
             [void](Clear-TpmWorkflowFooter -Context $postgresStatus)
             $pgResults = Invoke-TpmProgressGroup -Title 'PostgreSQL game setup' -Action { Invoke-PostgresGameSetup -UserProfilesDir $userProfilesDir -SuperPasswordPlain $superPwPlain -RecoveryBackup $recoveryBackup -ApprovedPassReplacements $passReplacementApprovals }
             if (-not (Test-TpmTransactionResult -Result $pgResults)) {
-                Write-Host '  PostgreSQL setup stopped in an unexpected way, and TeknoParrot Manager cannot tell what was done. Open View Log.' -ForegroundColor Red
+                Write-TpmText -Text 'PostgreSQL setup stopped in an unexpected way, and TeknoParrot Manager cannot tell what was done. Open View Log.' -Color Red -Indent 2 -MaxWidth 0
                 Write-Log 'Postgres setup: invalid transaction result.'
                 if ($isPostgresRecoveryResume) { Exit-PostgresRecoveryResume -Message 'TeknoParrot Manager could not verify the PostgreSQL setup transaction result.' }
                 [void](Resolve-TpmWorkflowFailure -Context $postgresStatus -FailureId 'postgres-transaction-result' -Message 'PostgreSQL setup stopped in an unexpected way.' -DataSafety 'TeknoParrot Manager cannot tell what was changed. Open View Log, and ask for help before you try again.' -RecoveryActions (Get-PostgresRecoveryActions -FailureId 'postgres-transaction-result') -DetailBlocks @(@{ Heading = 'What happened'; Lines = @('Reason: The setup did not return a result that passed its own result check.', 'Log: TeknoParrot-Manager.log has the steps that ran.') }) -Acknowledge)
@@ -72318,7 +72318,7 @@ $mode = $null
             }
             if ($postgresServiceRestoreFailed -and -not $postgresSetupBodyDone) {
                 # Setup left through an earlier `continue`, which skips the screen after this try: say it here instead.
-                Write-Host '  PostgreSQL setup did not finish, because TeknoParrot Manager could not put PostgreSQL back to running or stopped the way it was.' -ForegroundColor Red
+                Write-TpmText -Text 'PostgreSQL setup did not finish, because TeknoParrot Manager could not put PostgreSQL back to running or stopped the way it was.' -Color Red -Indent 2 -MaxWidth 0
                 Write-PostgresRecoveryStageFailure
                 if ($script:PostgresServiceStartRefusedByMarker) {
                     Write-Host ('  TeknoParrot Manager did not start PostgreSQL because an unfinished password repair may have left its temporary trust rule in place. ' + (Get-PostgresManualRecoveryDetail)) -ForegroundColor Red
@@ -72338,7 +72338,7 @@ $mode = $null
             [GC]::Collect()
         }
         if ($postgresServiceRestoreFailed) {
-            Write-Host '  PostgreSQL setup did not finish, because TeknoParrot Manager could not put PostgreSQL back to running or stopped the way it was.' -ForegroundColor Red
+            Write-TpmText -Text 'PostgreSQL setup did not finish, because TeknoParrot Manager could not put PostgreSQL back to running or stopped the way it was.' -Color Red -Indent 2 -MaxWidth 0
             Write-PostgresRecoveryStageFailure
             if ($script:PostgresServiceStartRefusedByMarker) {
                 # FIX36 B4: the service was left stopped on purpose.
@@ -72482,7 +72482,7 @@ $mode = $null
         } else {
             [void](Set-TpmWorkflowFailure -Context $crosshairStatus -FailureId 'crosshair-incomplete' -Message 'Crosshair setup was not completed.' -DataSafety 'TeknoParrot Manager did not claim a complete crosshair deployment.' -RecoveryActions @(@{ Id = 'Acknowledge'; Label = 'Return to menu' }))
             Write-Host ""
-            Write-Host "Crosshair setup was not completed. The message above is the authoritative result." -ForegroundColor Yellow
+            Write-TpmText -Text "Crosshair setup was not completed. The message above is the authoritative result." -Color Yellow -Indent 0
             [void](Read-HostSafe '  Press Enter to acknowledge the crosshair result')
             [void](Acknowledge-TpmWorkflowFailure -Context $crosshairStatus -FailureId 'crosshair-incomplete')
             [void](Stop-TpmWorkflowStatus -Context $crosshairStatus -Reason 'Crosshair setup stopped')
@@ -72798,7 +72798,7 @@ $mode = $null
                 $gpuView = Get-TpmGpuFixResultView -Result $gpuResult
                 Show-TpmDetailBlocks -Blocks $gpuView.DetailBlocks -Note $gpuView.DetailsNote
             } elseif ($gpuResultChoice -eq 'O') {
-                Write-Host "  Open the support package or TeknoParrot-Manager.log for the recorded technical details." -ForegroundColor DarkGray
+                Write-TpmText -Text "Open the support package or TeknoParrot-Manager.log for the recorded technical details." -Color DarkGray -Indent 2
             } elseif ($gpuResultChoice -eq 'H') {
                 $pendingApplyMode = 'HealthCheck'
                 $pendingApplyForce = $false
@@ -72874,10 +72874,10 @@ $mode = $null
         }
         Write-Host ""
         Write-Host "  TeknoParrot Manager can install or update BepInEx for selected games." -ForegroundColor DarkCyan
-        Write-Host "  It chooses the stable package matching each game's 32-bit or 64-bit executable." -ForegroundColor DarkCyan
+        Write-TpmText -Text "It chooses the stable package matching each game's 32-bit or 64-bit executable." -Color DarkCyan -Indent 2
         Write-Host "  Nothing is changed until you approve the listed games." -ForegroundColor DarkCyan
         Write-Host ""
-        Write-Host "  Troubleshooting: https://docs.bepinex.dev/articles/user_guide/troubleshooting.html"
+        Write-TpmText -Text "Troubleshooting: https://docs.bepinex.dev/articles/user_guide/troubleshooting.html" -Indent 2
         $bepInExCacheDir = Join-Path $PSScriptRoot "BepInExCache"
         $bepStatus = New-TpmWorkflowStatusContext -WorkflowKey 'BepInEx' -Title 'BepInEx setup' -Steps @(
             @{ Id = 'inspect'; Label = 'Check eligible game folders' }
@@ -72913,7 +72913,7 @@ $mode = $null
             [void](Close-TpmWorkflowStatus -Context $bepStatus)
             Write-Host "BepInEx setup finished and was verified." -ForegroundColor Green
             foreach ($bepDoneLine in @(Get-TpmBepInExDoneLines -Result $bepResult)) { Write-TpmText -Text $bepDoneLine -Indent 2 }
-            if ($bepResult.Outcome -eq 'CLEANUP_RESIDUE') { Write-Host '  Your games are updated. TeknoParrot Manager could not remove its temporary files; open View Log to see where they are.' -ForegroundColor Yellow }
+            if ($bepResult.Outcome -eq 'CLEANUP_RESIDUE') { Write-TpmText -Text 'Your games are updated. TeknoParrot Manager could not remove its temporary files; open View Log to see where they are.' -Color Yellow -Indent 2 -MaxWidth 0 }
             Write-Log "BepInEx update check complete."
             [void](Read-HostSafe '  Press Enter to return to menu')
         } else {
@@ -72927,7 +72927,7 @@ $mode = $null
             if ($bepPathIssue) { $bepChoices += 'H' }
             do {
                 if ($bepRollbackIssue) {
-                    Write-Host "  Rollback could not be verified. Do not retry until the preserved backup/evidence has been inspected." -ForegroundColor Red
+                    Write-TpmText -Text "Rollback could not be verified. Do not retry until the preserved backup/evidence has been inspected." -Color Red -Indent 2 -MaxWidth 0
                 }
                 if (-not $bepRollbackIssue) { Write-Host "  [R] Try BepInEx setup again" -ForegroundColor White }
                 Write-Host "  [D] Show details" -ForegroundColor White
@@ -72937,7 +72937,7 @@ $mode = $null
                 $bepPromptChoices = $bepChoices -join ', '
                 $bepChoice = Read-TpmChoice -Prompt ("  Choose {0}" -f $bepPromptChoices) -Choices $bepChoices -Default 'B'
                 if ($bepChoice -eq 'R') {
-                    Write-Host "  Starting BepInEx setup again. No success is claimed until verification completes." -ForegroundColor Cyan
+                    Write-TpmText -Text "Starting BepInEx setup again. No success is claimed until verification completes." -Color Cyan -Indent 2
                     [void](Clear-TpmWorkflowFooter -Context $bepStatus)
                     $previousBepResult = $bepResult
                     $bepResult = Invoke-TpmProgressGroup -Title 'BepInEx setup (retry)' -Action {
@@ -73030,7 +73030,7 @@ $mode = $null
     if ($mode -eq "AutoSync" -and (-not $zipSource -or -not (Test-Path -LiteralPath $zipSource -PathType Container))) {
         Write-Host ""
         Write-Host "  Game ZIP folder (your own game .zip files)" -ForegroundColor Cyan
-        Write-Host "  Choose the folder directly containing your original .zip files, not a folder above it." -ForegroundColor DarkCyan
+        Write-TpmText -Text "Choose the folder directly containing your original .zip files, not a folder above it." -Color DarkCyan -Indent 2
         Write-Host ("  This must be DIFFERENT from your games folder (staging folder): {0}" -f $gamesInstallFolder) -ForegroundColor Yellow
         Write-Host "  Example: <ROM folder>\TeknoParrot Collection" -ForegroundColor DarkCyan
         # Ask again after a closed browse window, an empty answer or a folder that does not exist; Q goes back to the menu.
@@ -73074,7 +73074,7 @@ $mode = $null
     if ($mode -eq "AutoSync" -and ($null -eq $zipSourceSupplementary -or $zipSourceSupplementary -eq '') -and -not $Unattended) {
         Write-Host ""
         Write-Host "  Supplementary game collection folder (optional)" -ForegroundColor Cyan
-        Write-Host "  A second folder of your own game .zip files, if you keep some apart from the first." -ForegroundColor DarkCyan
+        Write-TpmText -Text "A second folder of your own game .zip files, if you keep some apart from the first." -Color DarkCyan -Indent 2
         Write-Host "  (This is not the Supplementary DAT. No second folder? Press Enter to skip.)" -ForegroundColor DarkCyan
         Write-Host "  Example: <ROM folder>\TeknoParrot Supplementary" -ForegroundColor DarkCyan
         $rawSupp = ([string](Read-PathWithBrowse "  Path (or press Enter to skip)")).Trim().Trim('"')
@@ -73113,7 +73113,7 @@ $mode = $null
             Write-Host ""; Write-Host "ERROR: The staging folder is not safe to use." -ForegroundColor Red
             Write-Host ("    Staging folder : {0}" -f $gamesInstallFolder) -ForegroundColor Yellow
             Write-Host ("    Reason         : {0}" -f $earlyStagingCandidate.Reason) -ForegroundColor Yellow
-            Write-Host "Choose a folder outside TeknoParrot, TeknoParrot Manager, and every ZIP source folder." -ForegroundColor Yellow
+            Write-TpmText -Text "Choose a folder outside TeknoParrot, TeknoParrot Manager, and every ZIP source folder." -Color Yellow -Indent 0
             if ($Unattended) {
                 Write-Log ("ERROR: unsafe staging folder -- {0}" -f $earlyStagingCandidate.Reason)
                 continue
@@ -73138,7 +73138,7 @@ $mode = $null
         $stagingIsNetwork = Test-IsNetworkPath $gamesInstallFolder -Drives $autoSyncDriveInfo
         if ($null -eq $stagingIsNetwork) {
             Write-Host ""
-            Write-Host "  TeknoParrot Manager could not check whether the staging folder is on a network drive." -ForegroundColor Yellow
+            Write-TpmText -Text "TeknoParrot Manager could not check whether the staging folder is on a network drive." -Color Yellow -Indent 2
             Write-Host "  If it is, extracting and playing games from it can be slow." -ForegroundColor Yellow
             Write-Log "Network check unknown for staging folder: $gamesInstallFolder"
         }
@@ -73148,7 +73148,7 @@ $mode = $null
             Write-Host "  Games will be extracted to -- and played from -- the network drive." -ForegroundColor Yellow
             Write-Host "  A local drive (e.g. D:\TeknoParrotGames) is faster and recommended." -ForegroundColor Yellow
             if ($dryRunActive) {
-                Write-Host "  Preview: the write-speed test is skipped, so nothing is written to the staging drive." -ForegroundColor DarkGray
+                Write-TpmText -Text "Preview: the write-speed test is skipped, so nothing is written to the staging drive." -Color DarkGray -Indent 2
                 $stagingMbps = $null
             } else {
                 Write-Host "  Measuring write speed to the staging drive..." -ForegroundColor Cyan
@@ -73164,7 +73164,7 @@ $mode = $null
                 }
                 Write-Log "Network staging benchmark: $stagingMbps MB/s"
             } else {
-                Write-Host "  Write speed could not be measured (staging folder may not exist yet or is read-only)." -ForegroundColor DarkCyan
+                Write-TpmText -Text "Write speed could not be measured (staging folder may not exist yet or is read-only)." -Color DarkCyan -Indent 2
                 Write-Log "Network staging benchmark: skipped (folder not found or write failed)"
             }
             if ($Unattended) {
@@ -73233,7 +73233,7 @@ $mode = $null
         $registerFolderTyped = $false
         while (-not (Test-Path -LiteralPath $gamesInstallFolder -PathType Container)) {
             Write-Host ""; Write-Host $(if ($registerFolderTyped) { 'The folder you typed does not exist.' } else { 'The games folder was not found: ' + $gamesInstallFolder })
-            Write-Host "  Register only registers games that are already in this folder; it does not create it." -ForegroundColor Yellow
+            Write-TpmText -Text "Register only registers games that are already in this folder; it does not create it." -Color Yellow -Indent 2
             Write-Host "  AutoSync creates the folder the first time it extracts a game." -ForegroundColor DarkCyan
             Write-Log "ERROR: install folder not found."
             if ($Unattended) { $registerFolderReady = $false; break }
@@ -73425,7 +73425,7 @@ if ($mode -eq "AutoSync") {
         Write-Host "    $($autoSyncStateCheck.Reason)" -ForegroundColor DarkGray
         Write-Host "  It records which game ZIPs were already extracted. Choose what to do:" -ForegroundColor Yellow
         Write-Host "    [K] Keep the file unchanged and stop AutoSync now (default)" -ForegroundColor White
-        Write-Host "    [R] Rebuild it: TeknoParrot Manager first saves an exact copy of the current" -ForegroundColor White
+        Write-TpmText -Text "[R] Rebuild it: TeknoParrot Manager first saves an exact copy of the current" -Color White -Indent 4
         Write-Host "        file next to it, then starts a new sync state; games extracted before" -ForegroundColor White
         Write-Host "        may be re-checked" -ForegroundColor White
         $stateChoice = Read-TpmChoice -Prompt '  Choice [K/R]' -Choices @('K', 'R') -Default 'K'
@@ -73436,7 +73436,7 @@ if ($mode -eq "AutoSync") {
                 Write-Host "  Saved an exact copy of the original file: $autoSyncInvalidStateCopy" -ForegroundColor Green
                 Write-Log "AutoSync: owner chose to rebuild invalid sync state; original preserved at $autoSyncInvalidStateCopy."
             } catch {
-                Write-Host "  Could not save a verified copy of the original file, so it will not be rebuilt. Nothing was changed." -ForegroundColor Red
+                Write-TpmText -Text "Could not save a verified copy of the original file, so it will not be rebuilt. Nothing was changed." -Color Red -Indent 2 -MaxWidth 0
                 Write-Log "AutoSync: invalid sync-state preservation failed -- $($_.Exception.Message)"
             }
         } else {
@@ -73548,10 +73548,10 @@ $skipAutoSyncRegistration = [bool]($mode -eq 'AutoSync' -and $registrationFolder
 Write-Host ""
 if ($registrationFolders.Count -gt 0) {
     Write-Host "Checking your TeknoParrot folder so the new game is registered correctly." -ForegroundColor Cyan
-    Write-Host "This checks the selected new game folder; only changed or new games will be written." -ForegroundColor DarkCyan
+    Write-TpmText -Text "This checks the selected new game folder; only changed or new games will be written." -Color DarkCyan -Indent 0
     Write-Log "Registration check: checking selected new game folders; only changed or new games will be written."
 } elseif ($skipAutoSyncRegistration -and $dryRunActive) {
-    Write-Host 'Preview: registration is checked after a real AutoSync run has extracted and checked the game folders.' -ForegroundColor Yellow
+    Write-TpmText -Text 'Preview: registration is checked after a real AutoSync run has extracted and checked the game folders.' -Color Yellow -Indent 0 -MaxWidth 0
     Write-Log 'Registration scan skipped in preview: AutoSync preview extracts nothing, so there are no verified registration targets.'
 } elseif ($skipAutoSyncRegistration) {
     $zipsNotUnpacked = 0
@@ -73583,7 +73583,7 @@ Write-Log "Profile index built: $($profileIndex.Keys.Count) executable keys."
 if ($profileIndex.Keys.Count -eq 0) {
     Write-Host ""
     Write-Host "ERROR: No usable profiles found in GameProfiles." -ForegroundColor Red
-    Write-Host "Check that this is the folder where the TeknoParrot installer put TeknoParrotUi.exe. Its GameProfiles come with TeknoParrotUI: install it with the official TeknoParrot installer (TeknoParrotUI [REQUIRED], Download Selected), then retry." -ForegroundColor Yellow
+    Write-TpmText -Text "Check that this is the folder where the TeknoParrot installer put TeknoParrotUi.exe. Its GameProfiles come with TeknoParrotUI: install it with the official TeknoParrot installer (TeknoParrotUI [REQUIRED], Download Selected), then retry." -Color Yellow -Indent 0 -MaxWidth 0
     Write-Log "ERROR: empty profile index."
     [void](Close-TpmRegistrationLedgerOperations -Reason 'PROFILE_INDEX_EMPTY')
     [void](Read-HostSafe "  Press Enter to return to menu")
@@ -73680,7 +73680,7 @@ if ($duplicateConflicts.Count -gt 0 -and $dryRunActive) {
 } elseif ($duplicateConflicts.Count -gt 0 -and -not $Unattended) {
     Write-Host ""
     Write-Host ("  {0} duplicate profile conflict(s) found (one profile code claimed by two folders)." -f $duplicateConflicts.Count) -ForegroundColor Yellow
-    Write-Host "  Tip: using the latest DAT can resolve these. Download it when AutoSync offers it, then register again." -ForegroundColor DarkCyan
+    Write-TpmText -Text "Tip: using the latest DAT can resolve these. Download it when AutoSync offers it, then register again." -Color DarkCyan -Indent 2 -MaxWidth 0
     $resolveChoice = Read-TpmYesNo -Prompt "  Resolve them now by picking which folder keeps the profile? (Y/N)"
     if ($resolveChoice -eq "Y") {
         $dupLedger = $null
