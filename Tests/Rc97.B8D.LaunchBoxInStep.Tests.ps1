@@ -393,7 +393,7 @@ Describe '#423: keep LaunchBox in step, and offer to remove games whose TeknoPar
         Mock Read-TpmYesNo { 'Y' }
         Mock Write-Host {}
         $undo = Invoke-RestoreLaunchBoxBackup -lbRoot $fx.Root -BackupRoot $fx.Backups
-        $undo.Outcome | Should -BeIn @('SAVED', 'PARTIAL')
+        $undo.Outcome | Should -BeExactly 'SAVED'
         (Get-FileHash -LiteralPath $fx.Platform).Hash | Should -BeExactly $before
         $owned = Read-TpmLaunchBoxOwned -LbRoot $fx.Root -BackupRoot $fx.Backups
         $node = ([xml][System.IO.File]::ReadAllText($fx.Platform)).SelectSingleNode("/LaunchBox/Game[ID='g3']")
@@ -642,7 +642,7 @@ Describe '#421: Restore brings back a playlist that was removed' {
         Mock Read-TpmYesNo { 'Y' }
         Mock Write-Host {}
         $undo = Invoke-RestoreLaunchBoxBackup -lbRoot $fx.Root -BackupRoot $fx.Backups
-        $undo.Outcome | Should -BeIn @('SAVED', 'PARTIAL')
+        $undo.Outcome | Should -BeExactly 'SAVED'
         (Get-FileHash -LiteralPath $file).Hash | Should -BeExactly $hash
     }
 }
