@@ -62,8 +62,7 @@
   Updates, LaunchBox and screens
   - TeknoParrot Manager asks Y, N or V before it updates itself. N is
     remembered as "not now". V opens the release page.
-  - TeknoParrot starts minimized from LaunchBox. Existing entries are
-    asked once.
+  - TeknoParrot starts minimized from LaunchBox. Existing ones are asked once.
   - LaunchBox: TeknoParrot Manager changes only games it looks after
     (year, developer, versions, added games). A TeknoChi game's version
     name says TeknoChi.
@@ -73,6 +72,7 @@
     force feedback texts are clearer.
   - Shining Force Cross Elysion and Exlesia: title-movie fixes. The
     Elysion shader recipes accept ZIP names with "Ver. C".
+  - Long lines on screen now wrap at word boundaries in a narrow window.
 
   v1.0 RC9.6 (changes since RC9.5)
   ----------------------------------------------------------------
