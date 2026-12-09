@@ -3179,6 +3179,12 @@ function Redact-TpmSupportText {
     if ($value -ne $before) { $count++ }
     $privateNames = Get-Variable -Name TpmSupportPrivateNames -Scope Script -ValueOnly -ErrorAction SilentlyContinue
     if ($privateNames) {
+        # The Games folder and the ZIP folders the player set up: kept as the drive and a neutral name (set once per support package).
+        foreach ($library in @($privateNames.Libraries)) {
+            $before = $value
+            $value = [regex]::Replace($value, $library.Pattern, $library.Replacement)
+            if ($value -ne $before) { $count++ }
+        }
         foreach ($privateName in @(@{ Name = [string]$privateNames.Computer; Mark = '<computer>' }, @{ Name = [string]$privateNames.User; Mark = '<user>' })) {
             if ($privateName.Name.Trim().Length -lt 3) { continue }
             $before = $value
@@ -3187,6 +3193,22 @@ function Redact-TpmSupportText {
         }
     }
     return [pscustomobject]@{ Text = $value; RedactionCount = $count }
+}
+
+# The Games folder and the ZIP folders the player set up are private even when they are not under \Users\. Each one is replaced by its
+# drive and a neutral name (D:\<games-folder>), so the rest of a path still shows which folder level a message is about.
+function Get-TpmSupportLibraryMasks {
+    param([string]$GamesRoot = '', $ZipFolders = $null)
+    $entries = @(@{ Path = $GamesRoot; Mark = '<games-folder>' })
+    foreach ($zipFolder in @($ZipFolders)) { $entries += @{ Path = [string]$zipFolder; Mark = '<zip-folder>' } }
+    $masks = New-Object System.Collections.Generic.List[object]
+    # Longest first, so a folder inside another one is masked as itself. A bare drive and a UNC path are left to the other patterns.
+    foreach ($entry in @($entries | Sort-Object { ([string]$_.Path).Length } -Descending)) {
+        $path = ([string]$entry.Path).Trim().TrimEnd('\', '/')
+        if ($path -notmatch '^[A-Za-z]:[\\/][^\\/]') { continue }
+        [void]$masks.Add([pscustomobject]@{ Pattern = '(?i)' + [regex]::Escape($path) + '(?![\w-]|\.\w)'; Replacement = $path.Substring(0, 2) + '\' + $entry.Mark })
+    }
+    return $masks.ToArray()
 }
 
 # Every string inside an object goes through Redact-TpmSupportText before the object becomes JSON. JSON doubles every
@@ -5857,7 +5879,8 @@ function New-TpmSupportPackage {
     $activeProgressStarted = $null
     try {
         $previousPrivateNames = Get-Variable -Name TpmSupportPrivateNames -Scope Script -ValueOnly -ErrorAction SilentlyContinue
-        $script:TpmSupportPrivateNames = [pscustomobject]@{ Computer = $ComputerName; User = $UserName }
+        $libraryZipFolders = if ($null -ne $ZipFolders) { $ZipFolders } else { @((Get-Variable -Name zipSource -Scope Script -ValueOnly -ErrorAction SilentlyContinue), (Get-Variable -Name zipSourceSupplementary -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) }
+        $script:TpmSupportPrivateNames = [pscustomobject]@{ Computer = $ComputerName; User = $UserName; Libraries = @(Get-TpmSupportLibraryMasks -GamesRoot $ApprovedGamesRoot -ZipFolders $libraryZipFolders) }
         Start-TpmWorkflowStatus -Context $status
         Start-TpmWorkflowStep -Context $status -StepId 'tpm' -Activity 'Collecting TeknoParrot Manager logs and reports'
         if ([string]::IsNullOrWhiteSpace($OutputRoot)) { $OutputRoot = Join-Path $ScriptRoot 'SupportPackages' }
