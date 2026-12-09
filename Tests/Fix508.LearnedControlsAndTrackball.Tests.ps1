@@ -189,6 +189,18 @@ Describe 'The trackball device is written into the game file' {
         $after[0].OuterXml | Should -Be $before[0].OuterXml
     }
 
+    It 'a safety backup that fails while TeknoParrotUI saves the game leaves the newer settings alone' {
+        # Mutation: put the earlier bytes back in the failure path -> the newer settings are overwritten.
+        $f = New-Profile $script:LayoutA
+        $script:NewerPath = $f.Path
+        $script:NewerText = [System.IO.File]::ReadAllText($f.Path) + '<!-- saved by TeknoParrotUI meanwhile -->'
+        Mock New-TpmVerifiedUserProfilesBackup { [System.IO.File]::WriteAllText($script:NewerPath, $script:NewerText, (New-Object System.Text.UTF8Encoding $false)); [pscustomobject]@{ Verified = $false; Path = '' } }
+        $r = Bind $f
+        $r.Status | Should -Be 'Failed'
+        $r.Reason | Should -Match 'safety backup'
+        [System.IO.File]::ReadAllText($f.Path) | Should -BeExactly $script:NewerText
+    }
+
     It 'fills in only the P1 Trackball node of layout B and leaves the X, Y and relative nodes alone' {
         $f = New-Profile $script:LayoutB
         $before = Get-Nodes $f.Path
@@ -214,7 +226,8 @@ Describe 'The trackball device is written into the game file' {
     It 'puts the old file back when the saved file does not read back' {
         $f = New-Profile $script:LayoutA
         $bytes = [System.IO.File]::ReadAllBytes($f.Path)
-        Mock Save-XmlMaybe { param($doc, $path, $dry) [System.IO.File]::WriteAllText($path, '<GameProfile/>') }
+        $script:RealReadXml = ${function:Read-Xml}; $script:ReadCount = 0
+        Mock Read-Xml { $script:ReadCount++; if ($script:ReadCount -gt 1) { [xml]'<GameProfile/>' } else { & $script:RealReadXml $args[0] } }
         $r = Bind $f
         $r.Status | Should -Be 'Failed'
         [System.Convert]::ToBase64String([System.IO.File]::ReadAllBytes($f.Path)) | Should -Be ([System.Convert]::ToBase64String($bytes))

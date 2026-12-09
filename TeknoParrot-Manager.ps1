@@ -52258,6 +52258,49 @@ function Get-TpmBindingWords {
     return ($parts -join ' and ')
 }
 
+# For the by-hand pad and trackball changes. Just before the new file replaces the old one, the game file must still be exactly the bytes that
+# were read (TeknoParrotUI may have saved the game meanwhile) and TeknoParrotUI must be closed. Throws a plain sentence otherwise; nothing is written yet.
+function Assert-TpmProfileStillAsRead {
+    param([string]$Path, [byte[]]$Original)
+    if ([System.Convert]::ToBase64String([System.IO.File]::ReadAllBytes($Path)) -cne [System.Convert]::ToBase64String($Original)) { throw 'Your game settings changed while TeknoParrot Manager was working. Nothing was changed. Try again.' }
+    if (Test-TpmTeknoParrotUiRunning) { throw 'TeknoParrotUI was open. Nothing in this game was saved.' }
+}
+
+# Puts the earlier bytes back after a failed read-back, but only over the exact file this change saved ($WrittenSha). When nothing was saved yet
+# there is nothing to put back, and a newer save by someone else is never overwritten. $true when the file holds the earlier bytes afterwards.
+function Restore-TpmWrittenProfile {
+    param([string]$Path, [byte[]]$Original, [string]$WrittenSha)
+    if (-not $WrittenSha) { return $true }
+    try {
+        if ((Get-FileHash -LiteralPath $Path -Algorithm SHA256 -ErrorAction Stop).Hash -ieq $WrittenSha) { [System.IO.File]::WriteAllBytes($Path, $Original) }
+        return ([System.Convert]::ToBase64String([System.IO.File]::ReadAllBytes($Path)) -ceq [System.Convert]::ToBase64String($Original))
+    } catch { return $false }
+}
+
+# The pad a control is on (0 = first pad): the pad of its own pad button or, after the player cleared that button, the pad the saved mark remembers
+# (the mark's Previous is "code" or "code:pad").
+function Get-TpmControlPadIndex {
+    param($Node, $Mark = $null)
+    $padNode = $Node.SelectSingleNode('XInputButton/XInputIndex')
+    if ($null -ne $padNode -and -not [string]::IsNullOrWhiteSpace($padNode.InnerText)) { return $padNode.InnerText.Trim() }
+    if ($null -eq $Node.SelectSingleNode('XInputButton') -and $null -ne $Mark -and [string]$Mark.Previous -match '^-?\d+:(\d+)$') { return $Matches[1] }
+    return '0'
+}
+
+# The name of another control on the same pad that already uses this pad button, or '' when the button is free there.
+function Get-TpmPadButtonUser {
+    param($Nodes, $Node, [int]$Code, [string]$PadIndex)
+    foreach ($other in @($Nodes)) {
+        if ([object]::ReferenceEquals($other, $Node) -or (Get-TpmNodeText -Node $other -Name 'XInputButton/IsButton') -notin @('true', '1') -or (Get-TpmControlPadIndex -Node $other) -ne $PadIndex) { continue }
+        $existing = (Get-TpmNodeText -Node $other -Name 'XInputButton/ButtonCode') -as [int]
+        if ($null -ne $existing -and ($existing -band 0xffff) -eq $Code) {
+            $nameNode = $other.SelectSingleNode('ButtonName')
+            return $(if ($null -ne $nameNode -and -not [string]::IsNullOrWhiteSpace($nameNode.InnerText)) { $nameNode.InnerText.Trim() } else { 'another control' })
+        }
+    }
+    return ''
+}
+
 # Sets one game control's Xbox button by hand (Code is a pad button code, or -1 for no button) and remembers it as the player's own.
 # Order: read, verified backup, write, read back and compare, put the old bytes back if the check fails. Status: Changed, NoChange, Failed.
 function Set-TpmManualPadBinding {
@@ -52274,20 +52317,22 @@ function Set-TpmManualPadBinding {
     $node = $node[0]
     $index = [array]::IndexOf($nodes, $node)
     $xi = $node.SelectSingleNode('XInputButton')
-    $current = -1; $padIndex = '0'
+    $current = -1
     if ($null -ne $xi) {
         $isButton = $xi.SelectSingleNode('IsButton'); $buttonCode = $xi.SelectSingleNode('ButtonCode')
         if ($null -eq $isButton -or $null -eq $buttonCode -or $isButton.InnerText.Trim() -notin @('true', '1')) { $result.Reason = 'This control uses a controller trigger or stick. TeknoParrot Manager does not change those. Use TeknoParrotUI.'; return $result }
         $current = ([int]$buttonCode.InnerText.Trim()) -band 0xffff
-        # The new button stays on the controller the old one was on (a player 2 button stays on pad 2).
-        $oldPad = $xi.SelectSingleNode('XInputIndex')
-        if ($null -ne $oldPad -and -not [string]::IsNullOrWhiteSpace($oldPad.InnerText)) { $padIndex = $oldPad.InnerText.Trim() }
     }
+    # The new button stays on the controller the old one was on (a player 2 button stays on pad 2), also after the player cleared it.
+    $padIndex = Get-TpmControlPadIndex -Node $node -Mark (Get-TpmOwnControl -Own (Read-TpmOwnControls -StateRoot $StateRoot) -Game $game -Control $Mapping)
     $api = [string](Get-ProfileInputApi $doc)
     $needApi = ($SwitchApi -and $Code -ge 0 -and $api -ne 'XInput' -and $api -ne 'MergedInput')
     if ($current -eq $Code -and -not $needApi -and ($null -eq $xi -or [int]$buttonCode.InnerText.Trim() -le [int16]::MaxValue)) { $result.Status = 'NoChange' }
     else {
+        $user = $(if ($Code -ge 0) { Get-TpmPadButtonUser -Nodes $nodes -Node $node -Code $Code -PadIndex $padIndex })
+        if ($user) { $result.Reason = ('That pad button is already used for {0}. Change that control first. Nothing was changed.' -f $user); return $result }
         $original = [System.IO.File]::ReadAllBytes($ProfilePath)
+        $staged = @{ Sha = '' }
         try {
             $result.Backup = New-TpmVerifiedUserProfilesBackup -UserProfilesDir $UserProfilesDir -Label 'ControlByHand'
             if (-not $result.Backup.Verified) { throw 'The safety backup could not be verified.' }
@@ -52297,7 +52342,11 @@ function Set-TpmManualPadBinding {
             if ($null -ne $xi) { [void]$node.RemoveChild($xi) }
             if ($Code -ge 0) { Add-TpmXInputBinding -Doc $doc -ButtonNode $node -Code $Code -XInputIndex $padIndex }
             if ($needApi -and -not (Set-ProfileInputApi $doc 'XInput')) { throw 'The input type could not be switched to XInput.' }
-            Save-XmlMaybe $doc $ProfilePath $false
+            Save-Xml -doc $doc -path $ProfilePath -RequireExisting -Validate {
+                param([string]$StagedPath)
+                Assert-TpmProfileStillAsRead -Path $ProfilePath -Original $original
+                $staged.Sha = (Get-FileHash -LiteralPath $StagedPath -Algorithm SHA256 -ErrorAction Stop).Hash
+            }
             $back = Read-Xml $ProfilePath
             $backNodes = @(Get-ButtonNodes $back)
             $problem = ''
@@ -52315,15 +52364,13 @@ function Set-TpmManualPadBinding {
             if ($problem) { throw ('The saved profile did not read back correctly. ' + $problem) }
             $result.Status = 'Changed'
         } catch {
-            [System.IO.File]::WriteAllBytes($ProfilePath, $original)
             $result.Status = 'Failed'; $result.Reason = $_.Exception.Message
-            $restored = [System.IO.File]::ReadAllBytes($ProfilePath)
-            if ([System.Convert]::ToBase64String($restored) -ne [System.Convert]::ToBase64String($original)) { $result.Reason += ' The original file could not be put back exactly. Use Restore backup in the main menu.' }
+            if (-not (Restore-TpmWrittenProfile -Path $ProfilePath -Original $original -WrittenSha $staged.Sha)) { $result.Reason += ' The original file could not be put back exactly. Use Restore backup in the main menu.' }
             return $result
         }
     }
     if ($Mark) {
-        try { Set-TpmOwnControl -Game $game -Control $Mapping -Kind Pad -Value ([string]$Code) -Previous ([string]$current) -StateRoot $StateRoot }
+        try { Set-TpmOwnControl -Game $game -Control $Mapping -Kind Pad -Value ([string]$Code) -Previous ([string]$current + $(if ($current -ge 0 -and $padIndex -ne '0') { ':' + $padIndex })) -StateRoot $StateRoot }
         catch { $result.Reason = 'The change was made, but TeknoParrot Manager could not remember it as your own choice, so a later layout run may change it again.' }
     }
     return $result
@@ -52338,7 +52385,7 @@ function Restore-TpmOwnPadChoice {
     if ($null -eq $mark) { return [pscustomobject]@{ Status = 'NoChange'; Reason = ''; Backup = $null } }
     $row = @(@($Layout) | Where-Object { [string]$_.Mapping -ceq $Mapping } | Select-Object -First 1)
     $target = -1
-    if ($row.Count -gt 0) { $target = [int]$row[0].Code } else { [void][int]::TryParse([string]$mark.Previous, [ref]$target) }
+    if ($row.Count -gt 0) { $target = [int]$row[0].Code } else { [void][int]::TryParse(([string]$mark.Previous -split ':')[0], [ref]$target) }
     $result = Set-TpmManualPadBinding -UserProfilesDir $UserProfilesDir -ProfilePath $ProfilePath -Mapping $Mapping -Code $target -Mark $false -StateRoot $StateRoot
     if ($result.Status -ne 'Failed') { Remove-TpmOwnControl -Game $game -Control $Mapping -StateRoot $StateRoot }
     return $result
@@ -52406,8 +52453,6 @@ function Invoke-TpmChangeControlScreen {
     $preset = 'Xbox'; $layout = @()
     if ($BaselineStateDir) { $baseline = Read-TpmBaseline -StateDir $BaselineStateDir; if ($null -ne $baseline) { $preset = [string]$baseline.Preset; $layout = @(Get-TpmBaselineLayout -Baseline $baseline) } }
     $padButtons = Get-TpmPadButtons
-    # The pad a control is on (0 = first pad). A new pad button is saved on the pad the control is already on, so only another control on that pad can be using the same button.
-    $padOf = { param($buttonNode) $padNode = $buttonNode.SelectSingleNode('XInputButton/XInputIndex'); if ($null -eq $padNode -or [string]::IsNullOrWhiteSpace($padNode.InnerText)) { '0' } else { $padNode.InnerText.Trim() } }
     $keyIds = @(Get-TpmCabinetControlList -Players 4 -Buttons 8 | ForEach-Object { [string]$_.Control })
     while ($true) {
         try { $doc = Read-Xml $path } catch { Write-TpmText -Text (Get-TpmBaselineReasonText 'Unreadable') -Color Yellow; return }
@@ -52478,16 +52523,8 @@ function Invoke-TpmChangeControlScreen {
                     $padIndex = Read-TpmNumberedListChoice -Rows $padRows -Prompt ('  Which pad button for {0}? (number, or B to go back)' -f $name) -Heading 'Pad buttons:' -Visible $padRows.Count
                     if ($padIndex -lt 0) { Write-TpmText -Text 'Nothing changed.' -Color DarkGray; continue }
                     $code = [int]@($padButtons.Values)[$padIndex]
-                    $thisPad = & $padOf $node
-                    $other = @($nodes | Where-Object {
-                        if ($_ -ne $node -and (Get-TpmNodeText -Node $_ -Name 'XInputButton/IsButton') -in @('true', '1') -and (& $padOf $_) -eq $thisPad) {
-                            $existing = (Get-TpmNodeText -Node $_ -Name 'XInputButton/ButtonCode') -as [int]
-                            $null -ne $existing -and ($existing -band 0xffff) -eq $code
-                        }
-                    } | Select-Object -First 1)
-                    if ($other.Count -gt 0) {
-                        $otherNameNode = $other[0].SelectSingleNode('ButtonName')
-                        $otherName = if ($null -ne $otherNameNode -and -not [string]::IsNullOrWhiteSpace($otherNameNode.InnerText)) { $otherNameNode.InnerText.Trim() } else { 'another control' }
+                    $otherName = Get-TpmPadButtonUser -Nodes $nodes -Node $node -Code $code -PadIndex (Get-TpmControlPadIndex -Node $node -Mark (Get-TpmOwnControl -Own $own -Game $game.Code -Control $mapping))
+                    if ($otherName) {
                         Write-TpmText -Text ('That pad button is already used for {0}. Pick a different button, or change that control first. Nothing was changed.' -f $otherName) -Color Yellow; continue
                     }
                 }
@@ -53214,6 +53251,7 @@ function Set-TpmTrackballBinding {
     $nodes = @(Get-ButtonNodes $doc)
     $index = [array]::IndexOf($nodes, $node)
     $original = [System.IO.File]::ReadAllBytes($ProfilePath)
+    $staged = @{ Sha = '' }
     try {
         if ($null -ne $BackupState -and $null -ne $BackupState.Backup) { $result.Backup = $BackupState.Backup }
         else {
@@ -53236,7 +53274,11 @@ function Set-TpmTrackballBinding {
             if ($null -eq $e) { $e = $doc.CreateElement($name); [void]$node.InsertAfter($e, $anchor) }
             $e.InnerText = [string]$DeviceName; $anchor = $e
         }
-        Save-XmlMaybe $doc $ProfilePath $false
+        Save-Xml -doc $doc -path $ProfilePath -RequireExisting -Validate {
+            param([string]$StagedPath)
+            Assert-TpmProfileStillAsRead -Path $ProfilePath -Original $original
+            $staged.Sha = (Get-FileHash -LiteralPath $StagedPath -Algorithm SHA256 -ErrorAction Stop).Hash
+        }
         $backNodes = @(Get-ButtonNodes (Read-Xml $ProfilePath))
         $problem = ''
         if ($backNodes.Count -ne $beforeXml.Count) { $problem = 'The saved profile has a different number of controls.' }
@@ -53249,10 +53291,8 @@ function Set-TpmTrackballBinding {
         if ($problem) { throw ('The saved profile did not read back correctly. ' + $problem) }
         $result.Status = 'Changed'
     } catch {
-        [System.IO.File]::WriteAllBytes($ProfilePath, $original)
         $result.Status = 'Failed'; $result.Reason = $_.Exception.Message
-        $restored = [System.IO.File]::ReadAllBytes($ProfilePath)
-        if ([System.Convert]::ToBase64String($restored) -ne [System.Convert]::ToBase64String($original)) { $result.Reason += ' The original file could not be put back exactly. Use Restore backup in the main menu.' }
+        if (-not (Restore-TpmWrittenProfile -Path $ProfilePath -Original $original -WrittenSha $staged.Sha)) { $result.Reason += ' The original file could not be put back exactly. Use Restore backup in the main menu.' }
     }
     return $result
 }
@@ -53982,10 +54022,13 @@ function Test-TpmStandardKeysSpotCheck {
     return [pscustomobject]@{ Passed = $true; Reason = ''; Got = ''; Checked = $checks.Count }
 }
 
-# How many arcade encoders detection can see right now at Medium or High confidence; -1 when detection could not look.
+# How many arcade encoders detection can see right now at Medium or High confidence; -1 when detection could not look (also when the
+# Windows device list could not be read, because then "none" would be a guess).
 function Get-TpmEncoderCount {
     param($Evidence)
     if ($null -eq $Evidence -or [string]$Evidence.EvidenceStatus -ne 'Observed') { return -1 }
+    $reasons = $Evidence.PSObject.Properties['ReasonCodes']
+    if ($null -ne $reasons -and @($reasons.Value) -contains 'DeviceListUnavailable') { return -1 }
     return [int](@($Evidence.DeviceObservations | Where-Object { $_.DeviceClass -eq 'ArcadeEncoder' -and $_.Confidence -in @('High', 'Medium') } | Measure-Object -Property Count -Sum).Sum)
 }
 
@@ -62633,7 +62676,7 @@ function Invoke-TpmLaunchBoxChangeStep {
     $platforms = @(Get-TpmLaunchBoxStepPlatforms -LbRoot $root -Ask:($Kind -eq 'Group'))
     if ($platforms.Count -eq 0) { return }
     Invoke-TpmLaunchBoxAdoptStep -LbRoot $root -PlatformNames $platforms
-    $intro = if ($Kind -eq 'Group') { 'Regions and versions of the same game become one game with a version picker. Only games it looks after are grouped. The default version follows the region you chose in Region setup.' } else { 'Moved profiles get their new location and old TeknoParrot Manager names are made clean, for the games it looks after. A game whose TeknoParrot profile is gone is only removed if you say yes.' }
+    $intro = if ($Kind -eq 'Group') { 'Regions and versions of the same game become one game with a version picker. Only games it looks after are grouped. The default version follows the region you chose in Region setup when the game is grouped. A game that is already grouped keeps its default; to change it, use Restore, then group again.' } else { 'Moved profiles get their new location and old TeknoParrot Manager names are made clean, for the games it looks after. A game whose TeknoParrot profile is gone is only removed if you say yes.' }
     Write-TpmText -Text ('First TeknoParrot Manager only reads your LaunchBox files. ' + $intro) -Color DarkCyan
     $withRemovals = ($Kind -eq 'Sync')
     $plan = Invoke-TpmLaunchBoxLibraryChange -Kind $Kind -UserProfilesDir $UserProfilesDir -LbRoot $root -PlatformNames $platforms -TpRoot $TpRoot -DatIndex $DatIndex -PlanOnly -WithRemovals:$withRemovals
