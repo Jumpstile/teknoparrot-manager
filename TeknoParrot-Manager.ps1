@@ -61609,7 +61609,7 @@ function Format-TpmLaunchBoxEnrichLine {
             'PlaylistOldName' { [void]$lines.Add(('Playlist {0}: already exists under that name, so it was left as it is and no new one was made' -f $change.Name)) }
         }
     }
-    if ($Plan.PSObject.Properties['RowsTakenOut'] -and [int]$Plan.RowsTakenOut -gt 0) { [void]$lines.Add(('Taken out of TeknoParrot playlists: games TeknoParrot Manager did not add ({0})' -f [int]$Plan.RowsTakenOut)) }
+    if ($Plan.PSObject.Properties['RowsTakenOut'] -and [int]$Plan.RowsTakenOut -gt 0) { [void]$lines.Add(('Taken out of TeknoParrot playlists: entries that do not belong in them ({0})' -f [int]$Plan.RowsTakenOut)) }
     if ($Plan.PSObject.Properties['NotChecked'] -and @($Plan.NotChecked).Count -gt 0) { [void]$lines.Add(('Not checked this time, notes left as they were: {0}. TeknoParrot Manager could not check the startup files.' -f (@($Plan.NotChecked) -join ', '))) }
     if ($Plan.PSObject.Properties['SetupSkipped'] -and $Plan.SetupSkipped) { [void]$lines.Add('Needs setup notes were not checked this time (the TeknoParrot profiles folder was not found), so every note was left as it was.') }
     if ($Plan.PSObject.Properties['NotLookedAfter'] -and [int]$Plan.NotLookedAfter -gt 0) { [void]$lines.Add(('Left as they are: {0} that TeknoParrot Manager does not look after. It does not fill in their year or developer.' -f (Format-TpmGameCount -Count ([int]$Plan.NotLookedAfter)))) }

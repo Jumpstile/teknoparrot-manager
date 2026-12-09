@@ -470,6 +470,7 @@ Describe 'LB420/425: a game on your Ignore list' {
 
     It 'is taken out of every playlist it was already in when you put it on the list, whatever capitals the saved name has' {
         # Mutation: only rebuild the Needs setup playlist when a game becomes ignored -> the game stays in its hardware, Light gun games and Driving games playlists.
+        # Mutation: call the playlist entries taken out "games TeknoParrot Manager did not add" -> the preview says TeknoParrot Manager did not put in a game that it put in itself.
         $fx = New-Lb420IgnoreFixture
         [void](Invoke-Lb420 -Fixture $fx)
         $first = Get-Lb420Lists $fx
@@ -479,6 +480,9 @@ Describe 'LB420/425: a game on your Ignore list' {
         $first['Needs setup'] | Should -BeExactly 'g5'
         [string](Get-Lb420Game $fx 'g5').Notes | Should -Match 'not ready to play'
         Set-Lb420Ignored -Fixture $fx -Codes @('IGNOREDONE')
+        $said = @(Format-TpmLaunchBoxEnrichLine -Plan (Invoke-Lb420 -Fixture $fx -PlanOnly).EnrichPlan) -join "`n"
+        $said | Should -Match 'Taken out of TeknoParrot playlists: entries that do not belong in them \(4\)'   # the game leaves four playlists
+        $said | Should -Not -Match 'did not add'
         (Invoke-Lb420 -Fixture $fx).Outcome | Should -BeExactly 'SAVED'
         $lists = Get-Lb420Lists $fx
         (@($lists.Keys) -join '|') | Should -BeExactly 'Driving games|Light gun games|Sega Lindbergh'   # Needs setup held only this game, so TeknoParrot Manager removes that playlist

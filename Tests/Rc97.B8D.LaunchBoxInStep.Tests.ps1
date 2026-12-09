@@ -270,7 +270,7 @@ Describe '#421: playlists keep what the user put there and only hold games Tekno
         $file = Join-Path $fx.Playlists 'TeknoParrot Namco Super System 23.xml'
         [System.IO.File]::WriteAllText($file, [System.IO.File]::ReadAllText($file).Replace('</LaunchBox>', '<PlaylistGame><GameId>g3</GameId><GameTitle>Imported</GameTitle><ManualOrder>5</ManualOrder></PlaylistGame></LaunchBox>'))
         $again = Invoke-B8dEnrich -Fixture $fx -PlanOnly
-        (@(Format-TpmLaunchBoxEnrichLine -Plan $again.EnrichPlan) -join "`n") | Should -Match 'Taken out of TeknoParrot playlists: games TeknoParrot Manager did not add \(1\)'
+        (@(Format-TpmLaunchBoxEnrichLine -Plan $again.EnrichPlan) -join "`n") | Should -Match 'Taken out of TeknoParrot playlists: entries that do not belong in them \(1\)'
         [void](Invoke-B8dEnrich -Fixture $fx)
         (Get-B8dPlaylistIds -Fixture $fx -Name 'Namco Super System 23' | Sort-Object) -join ',' | Should -BeExactly 'g1,g2'
     }
