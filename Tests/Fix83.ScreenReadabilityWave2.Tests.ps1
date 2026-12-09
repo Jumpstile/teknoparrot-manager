@@ -416,7 +416,7 @@ Describe 'FIX83 item 11: Library health check default view' {
         foreach ($choice in @('[R] Try automatic path repair', '[M] Let me pick the correct executable manually', '[S] Search another game folder', '[D] Details', '[B] Back to main menu')) {
             @(Get-F83Lines) | Should -Contain ('  ' + $choice)
         }
-        $script:F83Prompts[0] | Should -BeLike '*Choose R, M, S, D, or B*'
+        $script:F83Prompts[0] | Should -BeLike '*Choose R, M, S, I, D, or B*'
     }
 
     It 'hides the PostgreSQL setup choice when the game check was incomplete' {

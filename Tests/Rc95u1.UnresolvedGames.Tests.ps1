@@ -201,9 +201,14 @@ Describe 'Remove, Ignore and the one validated game list (issues 507, 510)' {
         @(Select-TpmEligibleProfileFiles -Files $files | ForEach-Object BaseName) | Should -Be @('Ready')
     }
 
-    It 'a game skipped for this run is left out of the list, and a step with no list still sees every game' {
+    It 'a game skipped for this run is left out of the list, and a step with no list still sees every game the player did not ignore' {
         $files = @(Get-ChildItem -LiteralPath $script:r95Profiles -Filter '*.xml' -File)
         @(Select-TpmEligibleProfileFiles -Files $files).Count | Should -Be 3
+
+        # The player's own choice applies with no list too (issue 510); a game on a drive that is not connected is still left to each step.
+        Set-TpmIgnoredGames -Codes @('Ignored')
+        @(Select-TpmEligibleProfileFiles -Files $files | ForEach-Object BaseName) | Should -Be @('Lost', 'Ready')
+        Set-TpmIgnoredGames -Codes @('Ignored') -Remove
 
         $list = Set-TpmValidatedGameList -UserProfilesDir $script:r95Profiles -SkipCodes @('Ready')
         $list.Excluded['Ready'].Reason | Should -BeExactly 'skipped'

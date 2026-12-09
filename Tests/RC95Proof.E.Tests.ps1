@@ -9,10 +9,11 @@ BeforeAll {
     $parseErrors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$tokens, [ref]$parseErrors)
     if ($parseErrors.Count -gt 0) { throw 'RC95E bootstrap could not parse the production script.' }
-    $selectFn = $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -eq 'Select-TpmEligibleProfileFiles' }, $true)
-    if ($selectFn.Count -ne 1) { throw 'RC95E bootstrap could not find Select-TpmEligibleProfileFiles.' }
+    # The selector and the three small helpers it calls (the Ignore list and the session skips); nothing else is loaded.
+    $selectFn = @($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -in @('Select-TpmEligibleProfileFiles', 'Get-TpmIgnoredGames', 'Get-TpmIgnoredGamesPath', 'Get-TpmSessionSkippedGames') }, $true))
+    if ($selectFn.Count -ne 4) { throw 'RC95E bootstrap could not find the functions it needs.' }
     $functionFile = Join-Path $TestDrive 'rc95e-functions.ps1'
-    $selectFn[0].Extent.Text | Set-Content -LiteralPath $functionFile -Encoding utf8
+    ($selectFn | ForEach-Object { $_.Extent.Text }) -join "`r`n`r`n" | Set-Content -LiteralPath $functionFile -Encoding utf8
     . $functionFile
 }
 

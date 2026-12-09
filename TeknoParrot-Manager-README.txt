@@ -1621,11 +1621,21 @@
   MORE DETAIL: Postgres setup, maintenance and recovery (modes 12, 14, 15)
   ------------------------------------------------------------------------
 
-  Mode 14, Library health check. It is read-only. It first reports how
+  Mode 14, Library health check. The check itself changes nothing; the
+  menu choices after it change something only when you pick them, and
+  each one asks or shows a preview first. It first reports how
   many registered profiles have a valid, broken, or empty GamePath and
   lists broken profile codes by name. It also checks every game database
   (except games set to Internal storage) and shows "Problem - <game>" for
   each one that is not ready.
+
+  Games on your Ignore list are not checked. The check says how many
+  there are ("N games on your Ignore list. They were not checked. Press G
+  to see them or turn them back on."). [G] shows the list and lets you
+  turn back on all of them or only the numbers you type. When games
+  cannot be found, [I] Choose for each game: fix, remove, skip or ignore
+  gives the same choices as the setup run (see the Fix, Remove, Skip,
+  Ignore screen below).
 
   For broken paths, [R] Try automatic path repair first performs a dry-run
   candidate search. TeknoParrot Manager displays the exact proposed paths,
@@ -5945,27 +5955,36 @@
 
   VALIDATION REPORT (FOR RELEASE AND TEST PCs)
 
-  To check a copy without any questions, run:
+  To check your setup without any questions, open PowerShell in the
+  TeknoParrot Manager folder and run:
 
       .\TeknoParrot-Manager.ps1 -ValidationReport -ValidationRoot "D:\TeknoParrot" -ValidationJsonPath "D:\report.json"
 
   It prints the version and script checksum, the PowerShell and Windows
   versions, your TeknoParrot folder and saved settings (the saved
   PostgreSQL password is only shown as yes or no), TeknoParrot's own
-  first-time setup state, how many games are registered, which games still
-  need PostgreSQL settings, how many profiles support, do not support or
-  do not say whether they support RawInput and RawInputTrackball, how many
-  games with a reviewed controls list have verified, not verified,
-  missing, unsupported or unknown controls (a game counts as verified only
-  after you told TeknoParrot Manager you played it and its controls
-  worked; the report starts no game, so it never tests a launch), the
-  files that ship with TeknoParrot Manager and the compatibility
-  warnings. -ValidationRoot is optional when your settings are saved.
-  -ValidationJsonPath is optional and is the only file it writes. It never
-  changes TeknoParrot, your game profiles, your saved settings or the log.
+  first-time setup state, how many games are registered, how many games
+  are ready and how many are left out of the setup steps (on a drive that
+  is not connected, with no game file, or on your Ignore list), which
+  games still need PostgreSQL settings, how many profiles support, do not
+  support or do not say whether they support RawInput and
+  RawInputTrackball, how many games with a reviewed controls list have
+  verified, not verified, missing, unsupported or unknown controls (a
+  game counts as verified only after you told TeknoParrot Manager you
+  played it and its controls worked; the report starts no game, so it
+  never tests a launch), the files that ship with TeknoParrot Manager,
+  the compatibility warnings, and where the last saved "Action required"
+  list is and when it was saved. A game you put on your Ignore list is
+  not counted as a missing game file and does not make the report ask
+  for action. -ValidationRoot is optional when your settings are saved.
+  -ValidationJsonPath is optional and is the only file it writes. It
+  changes nothing: not TeknoParrot, your game profiles, your saved
+  settings or the log. It starts no game and tries no fix. To see what a
+  full run would change, run TeknoParrot Manager in preview (Dry run)
+  mode.
 
-  Exit codes: 0 pass, 3 action required, 4 failed (for example no
-  TeknoParrot folder), 1 the report could not be made.
+  Exit codes: 0 all good, 3 something needs you, 4 the check failed (for
+  example no TeknoParrot folder), 1 the report could not be made.
 
   CHECK AN OUTSIDE CONTROLLER LIST (ADVANCED)
 
@@ -6119,9 +6138,9 @@
                  so if the game's files show up in your games folder
                  later, the next scan registers it again.
 
-    S (Skip)     Leaves the games out of this run. "Nothing was
-                 changed." Nothing is saved. They come back the next
-                 time you run.
+    S (Skip)     Leaves the games out until you close TeknoParrot
+                 Manager. "Nothing was changed." Nothing is saved. They
+                 come back the next time you start it.
 
     I (Ignore)   Adds the games to your Ignore list. "Later steps leave
                  them out until you turn them back on. Nothing else was
@@ -6129,14 +6148,22 @@
                  was ignored. The games stay registered. Ignored games
                  are not asked about again.
 
-    D (Details)  Shows every game with its old saved path and the files
-                 that were considered, then returns to the list. It
-                 changes nothing.
+    D (Details)  Shows every game with its old saved path, its profile
+                 code, its platform, the game file it needs and the files
+                 that were considered, then returns to the list. When the
+                 saved folder name does not say which version it is, it
+                 says "Version: unknown". It changes nothing.
 
-  After the repair step, if your Ignore list is not empty, you see "N on
-  your Ignore list are left out of every step. Turn them back on now?
-  (Y/N)". Plain Enter is N. Y empties the list ("The Ignore list is
-  empty again.").
+  After the repair step, if your Ignore list is not empty, you see "Games
+  on your Ignore list (N)". Type A to bring all of them back, or numbers
+  like 1,3 or 2-4. Plain Enter changes nothing. You see "N back on. They
+  are checked again from the next step." The same screen opens from the
+  Library health check with G.
+
+  Games you ignored or skipped stay out of every later step, also when
+  you start a step from the main menu without running setup first. The
+  first step that leaves such games out says so once ("N games left out
+  because you chose that"). The Library health check (14) shows them.
 
   After this, ReShade, GPU fix setup, dgVoodoo2, BepInEx, the
   force feedback plugin and the controller steps use one list of ready

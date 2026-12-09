@@ -148,6 +148,17 @@ jobs:
           $config.TestResult.OutputFormat = 'NUnitXml'
           Invoke-Pester -Configuration $config
 
+      - name: Validation report as its own process on PowerShell 7
+        shell: pwsh
+        run: |
+          Install-Module Pester -Scope CurrentUser -Force -SkipPublisherCheck -RequiredVersion 5.7.1
+          Import-Module Pester -RequiredVersion 5.7.1
+          $config = New-PesterConfiguration
+          $config.Run.Path = @("$PWD\Tests\Fix276.ValidationReportProcess.Tests.ps1")
+          $config.Run.Exit = $true
+          $config.Output.Verbosity = 'Detailed'
+          Invoke-Pester -Configuration $config
+
       - name: Upload Pester results
         if: always()
         uses: actions/upload-artifact@v4

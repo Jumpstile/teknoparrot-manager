@@ -313,8 +313,11 @@ function Write-ManagerBanner {
     Write-Host ""
 }
 
-$startupBannerSize = Get-ManagerBannerViewportSize
-Write-ManagerBanner -Width $startupBannerSize.Width
+# The validation report and the outside-evidence report start their output with the report itself, so the banner is left out for them.
+if (-not $ValidationReport -and -not $MappingEvidenceFile) {
+    $startupBannerSize = Get-ManagerBannerViewportSize
+    Write-ManagerBanner -Width $startupBannerSize.Width
+}
 
 # Windows PowerShell 5.1 packaged launchers can run with module autoloading
 # unavailable or disabled by the host. Its inherited PSModulePath can also
@@ -42321,6 +42324,13 @@ function Get-TpmRepairDetailBlocks {
             $why = if ($reasonText) { ' - ' + $reasonText } else { '' }
             [void]$lines.Add(('{0}{1}' -f (Get-TpmGameExactLabel -Code ([string]$report.Code) -Path ([string](Get-TpmTransactionField -Object $report -Name 'PreviousPath' -Default ''))), $why))
             [void]$lines.Add(('  Old saved path: {0}' -f (ConvertTo-TpmDisplayPath ([string]$report.PreviousPath))))
+            $detailPlatform = [string](Get-TpmTransactionField -Object $report -Name 'Platform' -Default '')
+            $detailExe = [string](Get-TpmTransactionField -Object $report -Name 'Exe' -Default '')
+            [void]$lines.Add(('  Profile: {0}   Platform: {1}   Game file it needs: {2}' -f [string]$report.Code, $(if ($detailPlatform) { $detailPlatform } else { 'unknown' }), $(if ($detailExe) { $detailExe } else { 'unknown' })))
+            # "unknown" is said, never a guess: the saved folder name is the only place TPM can read a version from.
+            if ([string]$report.Status -ne 'fixed' -and -not (Get-TpmTransactionField -Object $report -Name 'WrongVersion' -Default $false) -and @((Get-TpmFolderEditionMarks -Path ([string]$report.PreviousPath)).Version).Count -eq 0) {
+                [void]$lines.Add('  Version: unknown (the saved folder name does not say which version)')
+            }
             $newPath = [string](Get-TpmTransactionField -Object $report -Name 'NewPath' -Default '')
             if ($newPath) { [void]$lines.Add(('  {0}: {1}' -f $(if ([string]$report.Status -eq 'fixed') { 'New saved path' } else { 'Path found, not saved' }), (ConvertTo-TpmDisplayPath $newPath))) }
             if (Get-TpmTransactionField -Object $report -Name 'WrongVersion' -Default $false) {
@@ -42450,14 +42460,18 @@ function Get-TpmGameExactLabel {
 
 # The Ignore list: games the player chose to leave out of every step until the player turns them back on. It is saved in the TPM
 # state folder, so it lasts between runs. An unreadable list reads as empty (nothing is hidden by a damaged file).
+# With -TeknoParrotRoot the list is found without a running session (the validation report has none). Reading never creates a folder.
 function Get-TpmIgnoredGamesPath {
+    [CmdletBinding()] param([string]$TeknoParrotRoot = '')
+    if (-not [string]::IsNullOrWhiteSpace($TeknoParrotRoot)) { return (Join-Path ([string](Get-TpmOwnedLayout -TeknoParrotRoot $TeknoParrotRoot).State) 'IgnoredGames.json') }
     $layout = Get-Variable -Name TpmOwnedLayout -Scope Script -ValueOnly -ErrorAction SilentlyContinue
     if ($null -eq $layout -or [string]::IsNullOrWhiteSpace([string]$layout.State)) { return '' }
     return (Join-Path ([string]$layout.State) 'IgnoredGames.json')
 }
 
 function Get-TpmIgnoredGames {
-    $path = Get-TpmIgnoredGamesPath
+    [CmdletBinding()] param([string]$TeknoParrotRoot = '')
+    $path = Get-TpmIgnoredGamesPath -TeknoParrotRoot $TeknoParrotRoot
     if (-not $path -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { return @() }
     try { return @(@(([System.IO.File]::ReadAllText($path) | ConvertFrom-Json -ErrorAction Stop).Games) | ForEach-Object { [string]$_ } | Where-Object { $_ }) }
     catch { Write-Log ('Ignored games: the saved list could not be read, so no game is ignored: {0}' -f $_.Exception.Message); return @() }
@@ -42512,21 +42526,25 @@ function Remove-TpmGameRegistrations {
     return [pscustomobject]@{ Removed = $removed.ToArray(); Failed = $failed.ToArray(); Backup = $backup }
 }
 
-# The one list of games every later all-games step uses (ReShade, GPU fix, dgVoodoo2, controls). Built after registration and
-# path repair: a game whose saved game file is valid is eligible. A game with no valid game file (unresolved), on a drive that is not
-# connected, on the Ignore list or skipped for this run is left out, with the reason. Steps that ask for -EligibleOnly drop the left-out games
-# instead of checking every registration again.
-function Set-TpmValidatedGameList {
-    [CmdletBinding()] param([Parameter(Mandatory)][string]$UserProfilesDir, [string[]]$SkipCodes = @())
-    $ignored = @(Get-TpmIgnoredGames)
+# Sorts every registered game into eligible or left out, and says why. A game whose saved game file is valid is eligible. A game on the
+# Ignore list or skipped is left out first, then a game with no valid game file: 'drive' (its drive is not connected, with the drive letter)
+# or 'unresolved' (no game file). Pure: it reads the profile files and writes nothing (no script variable, no log). Returns Eligible
+# (codes) and Excluded (a case-insensitive dictionary of Code, Reason, Drive, Label, SavedPath). -ProfileFiles lets a caller that already
+# listed the profile folder (with progress on screen) pass its files; without it the folder is listed here.
+function Get-TpmGameEligibility {
+    [CmdletBinding()] param(
+        [Parameter(Mandatory)][string]$UserProfilesDir, [string[]]$IgnoredCodes = @(), [string[]]$SkipCodes = @(),
+        [object[]]$ProfileFiles = @(), [string]$TpRoot = ''
+    )
+    if (-not $PSBoundParameters.ContainsKey('ProfileFiles')) { $ProfileFiles = @(Get-ChildItem -LiteralPath $UserProfilesDir -Filter '*.xml' -File -ErrorAction SilentlyContinue) }
     $eligible = New-Object System.Collections.Generic.List[string]
     $excluded = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([System.StringComparer]::OrdinalIgnoreCase)
-    foreach ($file in @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Validated game list' -EnumerationErrorAction SilentlyContinue | Sort-Object BaseName)) {
+    foreach ($file in @($ProfileFiles | Sort-Object BaseName)) {
         $code = [string]$file.BaseName
         $gamePath = ''
         try { $gameNode = (Read-Xml $file.FullName).SelectSingleNode('/GameProfile/GamePath'); if ($gameNode) { $gamePath = [string]$gameNode.InnerText } } catch { $gamePath = '' }
         $reason = ''
-        if ($ignored -contains $code) { $reason = 'ignored' }
+        if ($IgnoredCodes -contains $code) { $reason = 'ignored' }
         elseif ($SkipCodes -contains $code) { $reason = 'skipped' }
         else {
             $check = Test-TpmGameMutationPath -GamePath $gamePath -RequireLeaf
@@ -42535,22 +42553,70 @@ function Set-TpmValidatedGameList {
         }
         $drive = ''
         if ($reason -eq 'drive') { try { $drive = ([string][System.IO.Path]::GetPathRoot($gamePath.Trim())).TrimEnd('\', '/') } catch { $drive = '' } }
-        $excluded[$code] = [pscustomobject]@{ Code = $code; Reason = $reason; Drive = $drive; Label = (Get-TpmGameExactLabel -Code $code -Path $gamePath) }
+        $excluded[$code] = [pscustomobject]@{ Code = $code; Reason = $reason; Drive = $drive; Label = (Get-TpmGameExactLabel -Code $code -Path $gamePath -TpRoot $TpRoot); SavedPath = $gamePath }
     }
-    $script:TpmValidatedGameList = [pscustomobject]@{ Eligible = $eligible.ToArray(); Excluded = $excluded }
-    Write-Log ('Validated game list: {0} eligible, {1} left out.' -f $eligible.Count, $excluded.Count)
-    return $script:TpmValidatedGameList
+    return [pscustomobject]@{ Eligible = $eligible.ToArray(); Excluded = $excluded }
+}
+
+# Games the player skipped this session (Skip in the unresolved-games choices). Kept for as long as TeknoParrot Manager runs, so a
+# Library health repair that rebuilds the checked list does not forget them. Game codes only; nothing is saved to disk.
+function Get-TpmSessionSkippedGames {
+    [CmdletBinding()] [OutputType([string[]])] param()
+    $set = Get-Variable -Name TpmSessionSkippedGames -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+    if ($null -eq $set) { return @() }
+    return @($set)
+}
+
+function Set-TpmSessionSkippedGames {
+    [CmdletBinding()] param([string[]]$Codes = @(), [switch]$Remove)
+    if ($null -eq (Get-Variable -Name TpmSessionSkippedGames -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) {
+        $script:TpmSessionSkippedGames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    }
+    foreach ($code in @($Codes)) { if ($Remove) { [void]$script:TpmSessionSkippedGames.Remove([string]$code) } else { [void]$script:TpmSessionSkippedGames.Add([string]$code) } }
+}
+
+# The one list of games every later all-games step uses (ReShade, GPU fix, dgVoodoo2, controls). Built after registration and
+# path repair (see Get-TpmGameEligibility). Steps that ask for -EligibleOnly drop the left-out games
+# instead of checking every registration again. Games skipped this session are always left out, together with -SkipCodes.
+function Set-TpmValidatedGameList {
+    [CmdletBinding()] param([Parameter(Mandatory)][string]$UserProfilesDir, [string[]]$SkipCodes = @())
+    $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Validated game list' -EnumerationErrorAction SilentlyContinue)
+    $skip = @(@($SkipCodes) + @(Get-TpmSessionSkippedGames) | Select-Object -Unique)
+    $list = Get-TpmGameEligibility -UserProfilesDir $UserProfilesDir -IgnoredCodes @(Get-TpmIgnoredGames) -SkipCodes $skip -ProfileFiles $files
+    $script:TpmValidatedGameList = $list
+    $byReason = @{ drive = 0; unresolved = 0; ignored = 0; skipped = 0 }
+    foreach ($left in $list.Excluded.Values) { $byReason[[string]$left.Reason]++ }
+    Write-Log ('Validated game list: {0} eligible, {1} left out (drive {2}, no game file {3}, ignored {4}, skipped {5}).' -f @($list.Eligible).Count, $list.Excluded.Count, $byReason.drive, $byReason.unresolved, $byReason.ignored, $byReason.skipped)
+    return $list
 }
 
 # The list is only valid for the registrations it was built from; a step that changes a registration drops it.
 function Clear-TpmValidatedGameList { $script:TpmValidatedGameList = $null }
 
-# Profile files without the games the validated list left out. With no list, every file is returned unchanged.
+# After a repair changed registrations, a list that existed is built again at once (not forgotten), so later steps keep leaving out the
+# same kind of games and take in the games the repair just fixed. If it cannot be built, it is dropped and each step checks for itself.
+function Update-TpmValidatedGameList {
+    [CmdletBinding()] param([Parameter(Mandatory)][string]$UserProfilesDir)
+    try { [void](Set-TpmValidatedGameList -UserProfilesDir $UserProfilesDir) }
+    catch { Write-Log ('Validated game list: could not be built again after the repair, so later steps check every game as before: {0}' -f $_.Exception.Message); Clear-TpmValidatedGameList }
+}
+
+# Profile files without the games the validated list left out. With a list, that list decides. With no list (a new session, or a
+# step that dropped it) the player's own choices still apply: games on the Ignore list and games skipped this session are dropped;
+# a game with a drive or file problem is still left to each step to report. The first time this drops games in a session it says so once.
 function Select-TpmEligibleProfileFiles {
     [CmdletBinding()] [OutputType([object[]])] param([object[]]$Files = @())
     $list = Get-Variable -Name TpmValidatedGameList -Scope Script -ValueOnly -ErrorAction SilentlyContinue
-    if ($null -eq $list) { return @($Files) }
-    return @($Files | Where-Object { -not $list.Excluded.ContainsKey([string]$_.BaseName) })
+    if ($null -ne $list) { return @($Files | Where-Object { -not $list.Excluded.ContainsKey([string]$_.BaseName) }) }
+    $chosen = @(@(Get-TpmIgnoredGames) + @(Get-TpmSessionSkippedGames))
+    if ($chosen.Count -eq 0) { return @($Files) }
+    $kept = @($Files | Where-Object { $chosen -notcontains [string]$_.BaseName })
+    $dropped = @($Files).Count - $kept.Count
+    if ($dropped -gt 0 -and -not (Get-Variable -Name TpmLeftOutNoticeShown -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) {
+        $script:TpmLeftOutNoticeShown = $true
+        Write-TpmText -Text ('{0} left out because you chose that (Ignore list or skipped this time). Library health check (14) shows them.' -f (Format-TpmGameCount -Count $dropped)) -Color DarkGray
+    }
+    return $kept
 }
 
 # Says once, grouped by reason, which games the later steps leave out. Says nothing when every game is eligible.
@@ -42576,6 +42642,58 @@ function Write-TpmExcludedGamesSummary {
         if ($group.Count -gt 7) { Write-Log ('Left out of the next steps ({0}): {1}' -f $reason, (@($group | ForEach-Object { $_.Label }) -join ', ')) }
         Write-TpmText -Text (Format-TpmNameList -Names @($group | ForEach-Object { $_.Label }) -Limit 8) -Color DarkGray -Indent 6
     }
+}
+
+# The Ignore list on screen: each ignored game with its exact name and saved path, then the player picks which ones come back.
+# Returns the codes turned back on. A game on the list that is no longer registered in TeknoParrot is shown as that and can come back too.
+function Invoke-TpmIgnoredGamesReview {
+    [CmdletBinding()] [OutputType([string[]])] param([Parameter(Mandatory)][string]$UserProfilesDir)
+    $codes = @(Get-TpmIgnoredGames | Sort-Object)
+    if ($codes.Count -eq 0) { Write-TpmText -Text 'No games are on your Ignore list.' -Color DarkGray; return @() }
+    $rows = @(foreach ($code in $codes) {
+        $profilePath = if ($code -match '^[\w.\-]+$') { Join-Path $UserProfilesDir ($code + '.xml') } else { '' }
+        $registered = [bool]($profilePath -and (Test-Path -LiteralPath $profilePath -PathType Leaf))
+        $savedPath = ''
+        if ($registered) { try { $pathNode = (Read-Xml $profilePath).SelectSingleNode('/GameProfile/GamePath'); if ($pathNode) { $savedPath = ([string]$pathNode.InnerText).Trim() } } catch { $savedPath = '' } }
+        $label = Get-TpmGameExactLabel -Code $code -Path $savedPath
+        [pscustomobject]@{ Code = $code; Label = $(if ($registered) { $label } else { $label + ' (no longer in TeknoParrot)' }); SavedPath = $savedPath }
+    })
+    Write-Host ''
+    Write-TpmText -Text ('Games on your Ignore list ({0}). TeknoParrot Manager leaves these out of every step.' -f $rows.Count) -Color Yellow
+    for ($i = 0; $i -lt $rows.Count; $i++) {
+        Write-TpmText -Text ('{0,3}) {1}' -f ($i + 1), $rows[$i].Label) -Color White -Indent 4
+        if ($rows[$i].SavedPath) { Write-TpmText -Text ('Saved path: {0}' -f (ConvertTo-TpmDisplayPath $rows[$i].SavedPath)) -Color DarkGray -Indent 10 -BreakLongWords }
+    }
+    $answer = ([string](Read-HostSafe '  Which games should come back? A = all, or numbers like 1,3 or 2-4 (Enter = none)')).Trim().ToUpperInvariant()
+    $picked = if ($answer -eq 'A') { @(1..$rows.Count) } elseif ($answer) { @(Expand-NumberList -str $answer -max $rows.Count) } else { @() }
+    $back = @($picked | ForEach-Object { [string]$rows[$_ - 1].Code })
+    if ($back.Count -eq 0) { Write-TpmText -Text 'Nothing was changed.' -Color DarkGray; return @() }
+    try { Set-TpmIgnoredGames -Codes $back -Remove }
+    catch {
+        Write-Log ('Ignored games: the list was not changed: {0}' -f $_.Exception.Message)
+        Write-TpmText -Text ('The Ignore list could not be changed: {0}' -f $_.Exception.Message) -Color Yellow
+        return @()
+    }
+    # A checked list that exists was built with these games left out, so it is built again.
+    if ($null -ne (Get-Variable -Name TpmValidatedGameList -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) { Update-TpmValidatedGameList -UserProfilesDir $UserProfilesDir }
+    Write-TpmText -Text ('{0} back on. They are checked again from the next step.' -f (Format-TpmGameCount -Count $back.Count)) -Color Green
+    return $back
+}
+
+# The unresolved-game rows of the Library health check, in the shape Invoke-TpmUnresolvedGameOptions reads (Code, Status, PreviousPath,
+# Reason, plus the file the game needs and its platform). Built from the saved paths the check already found; nothing is searched.
+function Get-TpmHealthUnresolvedReports {
+    [CmdletBinding()] [OutputType([object[]])] param([Parameter(Mandatory)]$Result, [Parameter(Mandatory)][string]$UserProfilesDir)
+    $driveCodes = @(Get-TpmTransactionField -Object $Result -Name 'DriveUnavailable' -Default @())
+    $reports = New-Object System.Collections.Generic.List[object]
+    foreach ($problem in @(Get-TpmTransactionField -Object $Result -Name 'PathProblemDetails' -Default @())) {
+        $code = [string]$problem.Code
+        $exe = ''; $platform = ''
+        try { $doc = Read-Xml (Join-Path $UserProfilesDir ($code + '.xml')); $exe = ([string]$doc.GameProfile.ExecutableName).Trim(); $platform = Get-ProfilePlatformName -Doc $doc }
+        catch { Write-Log ('Library health: the profile of {0} could not be read for its details: {1}' -f $code, $_.Exception.Message) }
+        [void]$reports.Add([pscustomobject]@{ Code = $code; Status = $(if ($driveCodes -contains $code) { 'drive-unavailable' } else { 'not-found' }); PreviousPath = [string]$problem.SavedPath; Reason = [string]$problem.Why; Exe = $exe; Platform = $platform })
+    }
+    return $reports.ToArray()
 }
 
 # The plain reason one unresolved game gives on screen.
@@ -42645,6 +42763,7 @@ function Invoke-TpmUnresolvedGameOptions {
         $done = @()
         if ($action -eq 'S') {
             foreach ($code in $codes) { [void]$skipped.Add($code) }
+            Set-TpmSessionSkippedGames -Codes $codes
             $done = $codes
             Write-TpmText -Text ('{0} left out of this run. Nothing was changed.' -f (Format-TpmGameCount -Count $codes.Count)) -Color DarkGray
         } elseif ($action -eq 'I') {
@@ -42784,6 +42903,7 @@ function Repair-GamePaths {
         $tx=New-TpmProfileTransactionResult -WorkflowKey 'LibraryHealth' -OperationKey 'AutoRepairPaths' -Outcome 'FAILED_BEFORE_MUTATION' -ProductState 'UNCHANGED' -Summary 'Library Health repair stopped before changing profiles because its safety backup could not be verified.' -Items $items -FailedItems @($planCandidates | ForEach-Object Code) -Backup $backup -ReasonCode 'PROFILE_BACKUP_FAILED' -FinalChecks @('No automatic path repair was attempted.')
         return (& $attachReports $tx $plan)
     }
+    $hadValidatedList = ($null -ne (Get-Variable -Name TpmValidatedGameList -Scope Script -ValueOnly -ErrorAction SilentlyContinue))
     Clear-TpmValidatedGameList
     $blocked=@($plan | Where-Object { $_.PSObject.Properties['Conflict'] } | ForEach-Object Code)
     $legacy=Repair-GamePathsLegacy -userProfilesDir $userProfilesDir -installFolder $installFolder -profileIndex $profileIndex -DryRun:$false -ReviewedCandidates $ReviewedCandidates -OnlyGames $OnlyGames -BlockedCodes $blocked
@@ -42819,6 +42939,9 @@ function Repair-GamePaths {
         $finalPassed=$true
     }
     $tx=New-TpmProfileTransactionResult -WorkflowKey 'LibraryHealth' -OperationKey 'AutoRepairPaths' -Outcome $outcome -ProductState $productState -Summary $summary -Items $items -ChangedItems $changed -CompletedItems $changed -FailedItems $failed -SkippedItems $skipped -UnknownItems $unknown -MutationStarted ($changed.Count -gt 0 -or $unknown.Count -gt 0) -MutationCompleted ($outcome -eq 'SUCCEEDED') -Backup $backup -FinalPassed $finalPassed -FinalFailedItems $unknown -ReasonCode $reasonCode -FinalChecks @('Every reported profile status was classified; fixed paths were re-read and validated.')
+    # A game skipped earlier in this session that this repair just fixed is no longer skipped.
+    Set-TpmSessionSkippedGames -Codes $changed -Remove
+    if ($hadValidatedList) { Update-TpmValidatedGameList -UserProfilesDir $userProfilesDir }
     return (& $attachReports $tx $reports)
 }
 # The plain reason shown when two different games would be pointed at one game folder.
@@ -42854,11 +42977,13 @@ function Repair-GamePathsLegacy {
     }
     $repairIndex = 0
     $claimedPaths = @{}
+    $platformByCode = @{}
     foreach ($f in $files) {
         $repairIndex++
         Write-TpmCompactExtractionProgress -Phase Repairing -Label 'Game path repair profile scan' -Current $repairIndex -Total $files.Count -StartedAt $repairStarted
         try {
             $doc = Read-Xml $f.FullName
+            if ($doc.GameProfile) { $platformByCode[[string]$f.BaseName] = Get-ProfilePlatformName -Doc $doc }
         } catch {
             Write-Log "Repair-GamePaths: could not parse $($f.Name) -- $_"
             [void]$reports.Add([pscustomobject]@{
@@ -43082,6 +43207,8 @@ function Repair-GamePathsLegacy {
     # $reports.Count genuinely absent (Should -Be 1 saw $null). The leading
     # comma prevents the unwrap and returns the real ArrayList -- reliably
     # array-shaped with zero, one, or many reports, on both engines.
+    # The platform of each game goes onto its report once, so Details can show it without touching the many places that build a report.
+    foreach ($report in $reports) { if ($platformByCode.ContainsKey([string]$report.Code)) { $report | Add-Member -NotePropertyName Platform -NotePropertyValue $platformByCode[[string]$report.Code] -Force } }
     if ($DryRun) {
         $conflictCodes = @(Get-TpmRepairFolderConflicts -Reports @($reports))
         foreach ($report in @($reports | Where-Object { $conflictCodes -contains [string]$_.Code })) {
@@ -43105,6 +43232,7 @@ function Get-TpmKeptSaveCopyPath {
 # saved until the user confirms the complete selection and the backup succeeds.
 function Invoke-LibraryHealthManualPathRepair {
     param([Parameter(Mandatory)][string]$UserProfilesDir,[Parameter(Mandatory)][string]$GamesInstallFolder,[Parameter(Mandatory)][string[]]$BrokenGames)
+    $hadValidatedList = ($null -ne (Get-Variable -Name TpmValidatedGameList -Scope Script -ValueOnly -ErrorAction SilentlyContinue))
     Clear-TpmValidatedGameList
     $legacy=Invoke-LibraryHealthManualPathRepairLegacy -UserProfilesDir $UserProfilesDir -GamesInstallFolder $GamesInstallFolder -BrokenGames $BrokenGames
     $items=@($BrokenGames)
@@ -43116,6 +43244,8 @@ function Invoke-LibraryHealthManualPathRepair {
     $outcome=if($retained.Count -gt 0){'ACTION_REQUIRED'}elseif($changed.Count -gt 0 -and $failed.Count -gt 0){'PARTIAL_APPLIED'}elseif($changed.Count -gt 0){'SUCCEEDED'}elseif($failed.Count -gt 0){'FAILED_BEFORE_MUTATION'}else{'NO_OP'}
     $summary=if($retained.Count -gt 0){'A game profile was removed while it was being saved and could not be put back. A copy of its new settings was kept; press D to see where, or restore the safety backup.'}elseif($outcome -eq 'FAILED_BEFORE_MUTATION'){'Library Health manual path repair did not save any profile. No profile was changed.'}elseif($outcome -eq 'NO_OP'){'Nothing was saved. No profile was changed.'}else{'Library Health manual path repair completed with a verified transaction result.'}
     $tx=ConvertTo-TpmLegacyTransactionResult -Legacy $legacy -WorkflowKey 'LibraryHealth' -OperationKey 'ManualRepairPaths' -Items $items -ChangedItems $changed -CompletedItems $changed -FailedItems $failed -SkippedItems $skipped -Summary $summary -ReasonCode $(if($retained.Count -gt 0){'PROFILE_FILE_REMOVED'}elseif($outcome -eq 'NO_OP'){'NO_CHANGES_NEEDED'}elseif($outcome -eq 'FAILED_BEFORE_MUTATION'){'MANUAL_REPAIR_FAILED'}else{'PATHS_PROCESSED'}) -Backup $backup -Outcome $outcome -ProductState $(if($retained.Count -gt 0){'UNKNOWN'}elseif($outcome -eq 'SUCCEEDED'){'INTENDED'}elseif($outcome -eq 'PARTIAL_APPLIED'){'PARTIAL_KNOWN'}else{'UNCHANGED'}) -MutationStarted ($changed.Count -gt 0 -or $retained.Count -gt 0) -FinalPassed ($retained.Count -eq 0)
+    Set-TpmSessionSkippedGames -Codes $changed -Remove
+    if ($hadValidatedList) { Update-TpmValidatedGameList -UserProfilesDir $UserProfilesDir }
     return $tx
 }
 function Invoke-LibraryHealthManualPathRepairLegacy {
@@ -43269,6 +43399,10 @@ function Invoke-LibraryHealthCheck {
         $profiles = @()
         Write-Log "HealthCheck: profile discovery failed -- $_"
     }
+    # Games on the Ignore list are left out of every step, so this check does not look at them. They are counted and named once.
+    $ignoredCodes = @(Get-TpmIgnoredGames -TeknoParrotRoot $TpRoot)
+    $ignoredGames = @($profiles | Where-Object { $ignoredCodes -contains [string]$_.BaseName } | ForEach-Object { [string]$_.BaseName })
+    if ($ignoredGames.Count -gt 0) { $profiles = @($profiles | Where-Object { $ignoredCodes -notcontains [string]$_.BaseName }) }
     $postgresInventoryStatus = if ($discoveryFailed) { 'Error' } else { 'Complete' }
     $postgresInventoryErrors = New-Object System.Collections.Generic.List[string]
     if ($profileDiscoveryError) { [void]$postgresInventoryErrors.Add($profileDiscoveryError) }
@@ -43642,6 +43776,7 @@ function Invoke-LibraryHealthCheck {
         BepInExUnsupported = @($bepInExUnsupported.ToArray())
         BepInExNotChecked = @($bepInExNotChecked.ToArray())
         PathProblemDetails = @($pathProblemDetails.ToArray())
+        Ignored = $ignoredGames
         DetectedGpuVendor = $detected.Vendor
         PostgresNeededLabels = $postgresNeededLabelsResult
         PostgresConfiguredLabels = $postgresConfiguredLabelsResult
@@ -43693,7 +43828,7 @@ function Get-TpmLibraryHealthRows {
         [void]$rows.Add((New-TpmLibraryHealthRow -Area 'Game drive' -Text ('Needs attention - {0} {1} on a drive that is not connected. Reconnect the drive.{2}' -f (Format-TpmGameCount -Count $driveCount), $(if ($driveCount -eq 1) { 'is' } else { 'are' }), $driveChoiceText) -Color 'Yellow'))
     }
     if ([int]$Result.Registered -eq 0) {
-        [void]$rows.Add((New-TpmLibraryHealthRow -Area 'Game paths' -Text 'No games found' -Color 'Yellow'))
+        [void]$rows.Add((New-TpmLibraryHealthRow -Area 'Game paths' -Text $(if (@(Get-TpmTransactionField -Object $Result -Name 'Ignored' -Default @()).Count -gt 0) { 'Not checked - every game is on your Ignore list' } else { 'No games found' }) -Color 'Yellow'))
     } elseif ($needsPath -gt 0) {
         [void]$rows.Add((New-TpmLibraryHealthRow -Area 'Game paths' -Text ('Needs attention - {0} {1} a new path' -f (Format-TpmGameCount -Count $needsPath), $(if ($needsPath -eq 1) { 'needs' } else { 'need' })) -Color 'Yellow'))
     } elseif (@($Result.Valid).Count -eq 0) {
@@ -43831,6 +43966,8 @@ function Get-TpmLibraryHealthSummaryLines {
         )
     }
     if ([int]$Result.Registered -eq 0) {
+        $allIgnored = @(Get-TpmTransactionField -Object $Result -Name 'Ignored' -Default @()).Count
+        if ($allIgnored -gt 0) { return @(@{ Text = ('{0} on your Ignore list. They were not checked. Press G to see them or turn them back on.' -f (Format-TpmGameCount -Count $allIgnored)); Color = 'Yellow' }) }
         return @(@{ Text = 'No registered games were found, so no game path was checked.'; Color = 'Yellow' })
     }
     $incomplete = ([bool](Get-TpmTransactionField -Object $Result -Name 'OptionalCoverageUnavailable' -Default $false)) -or
@@ -43851,6 +43988,8 @@ function Get-TpmLibraryHealthSummaryLines {
     }
     if ($incomplete) { [void]$lines.Add(@{ Text = 'Some checks could not finish, so this is not an all-clear.'; Color = 'Yellow' }) }
     if ([string]::IsNullOrWhiteSpace([string](Get-TpmTransactionField -Object $Result -Name 'DetectedGpuVendor' -Default ''))) { [void]$lines.Add(@{ Text = 'Your graphics card was not detected, so the GPU fix check was skipped. This is normal on a virtual machine.'; Color = 'Yellow' }) }
+    $ignoredCount = @(Get-TpmTransactionField -Object $Result -Name 'Ignored' -Default @()).Count
+    if ($ignoredCount -gt 0) { [void]$lines.Add(@{ Text = ('{0} on your Ignore list. They were not checked. Press G to see them or turn them back on.' -f (Format-TpmGameCount -Count $ignoredCount)); Color = 'DarkGray' }) }
     [void]$lines.Add(@{ Text = 'Choose D below to see every detail.'; Color = 'DarkGray' })
     return $lines.ToArray()
 }
@@ -44096,6 +44235,7 @@ function Write-TpmLibraryHealthDriveNotice {
         Write-Host ''
         Write-TpmText -Text '[R] Search the game folder for these games' -Color White -HangingIndent 4
         Write-TpmText -Text '[S] Search another game folder' -Color White -HangingIndent 4
+        Write-TpmText -Text '[I] Choose for each game: fix, remove, skip or ignore' -Color White -HangingIndent 4
     }
 }
 
@@ -44109,10 +44249,19 @@ function Write-TpmLibraryHealthBrokenMenu {
     Write-TpmText -Text '[R] Try automatic path repair' -Color White -HangingIndent 4
     Write-TpmText -Text '[M] Let me pick the correct executable manually' -Color White -HangingIndent 4
     Write-TpmText -Text '[S] Search another game folder' -Color White -HangingIndent 4
+    Write-TpmText -Text '[I] Choose for each game: fix, remove, skip or ignore' -Color White -HangingIndent 4
     Write-TpmText -Text 'Search checks only known game folders and never changes a valid path.' -Color DarkGray
     Write-Host ''
+    Write-TpmLibraryHealthIgnoredChoice -Result $Result
     Write-TpmText -Text '[D] Details' -Color White
     Write-TpmText -Text '[B] Back to main menu' -Color White
+}
+
+# The [G] line of both Library health menus: shown only when the Ignore list has games on it.
+function Write-TpmLibraryHealthIgnoredChoice {
+    param([Parameter(Mandatory)]$Result)
+    $ignoredCount = @(Get-TpmTransactionField -Object $Result -Name 'Ignored' -Default @()).Count
+    if ($ignoredCount -gt 0) { Write-TpmText -Text ('[G] Games you ignored ({0})' -f $ignoredCount) -Color White -HangingIndent 4 }
 }
 
 function Write-TpmLibraryHealthActionMenu {
@@ -44177,6 +44326,7 @@ function Write-TpmLibraryHealthActionMenu {
         Write-TpmText -Text ('[10] BepInEx{0}' -f $bepInExText) -Color White -HangingIndent 4
     }
     Write-Host ''
+    Write-TpmLibraryHealthIgnoredChoice -Result $Result
     Write-TpmText -Text '[D] Details' -Color White
     Write-TpmText -Text '[B] Back to main menu' -Color White
 }
@@ -44191,7 +44341,9 @@ function Show-LibraryHealthNextActions {
     $allowedChoices = if ($Result.DiscoveryComplete) { @('6', '7', '8', '9', '10', 'D', 'B') } else { @('D', 'B') }
     if ($Result.PostgresInventoryStatus -eq 'Complete' -and (@($Result.PostgresNeeded).Count -gt 0 -or (Get-TpmLibraryHealthSetupFixableCount -Result $Result) -gt 0)) { $allowedChoices += 'P' }
     if ($Result.DiscoveryComplete -and -not $hasBroken -and @(Get-TpmTransactionField -Object $Result -Name 'PrerequisiteMissing' -Default @()).Count -gt 0) { $allowedChoices += 'F' }
-    if ($offerDriveRepair) { $allowedChoices += @('R', 'S') }
+    if ($offerDriveRepair) { $allowedChoices += @('R', 'S', 'I') }
+    $ignoredCount = @(Get-TpmTransactionField -Object $Result -Name 'Ignored' -Default @()).Count
+    if ($Result.DiscoveryComplete -and $ignoredCount -gt 0) { $allowedChoices += 'G' }
 
     if ($Result.PostgresInventoryStatus -ne 'Complete') {
         Write-TpmText -Text 'PostgreSQL setup choices are hidden because the game check was incomplete.' -Color Yellow
@@ -44200,7 +44352,8 @@ function Show-LibraryHealthNextActions {
     do {
         if ($hasBroken) { Write-TpmLibraryHealthBrokenMenu -Result $Result } else { Write-TpmLibraryHealthActionMenu -Result $Result }
         $choice = if ($hasBroken) {
-            Read-TpmChoice -Prompt '  Choose R, M, S, D, or B' -Choices @('R', 'M', 'S', 'D', 'B') -Default 'B'
+            $brokenChoices = @('R', 'M', 'S', 'I') + @(if ($ignoredCount -gt 0) { 'G' }) + @('D', 'B')
+            Read-TpmChoice -Prompt ('  Choose {0}, or B' -f ((@($brokenChoices | Where-Object { $_ -ne 'B' })) -join ', ')) -Choices $brokenChoices -Default 'B'
         } else {
             Read-TpmChoice -Prompt '  Choose an action' -Choices $allowedChoices -Default 'B'
         }
@@ -47388,7 +47541,7 @@ function Get-CompatibilityWarnings {
         foreach ($metadataCode in @(Get-TpmMetadataGpuIncompatibleCodes -TeknoParrotRoot $TeknoParrotRoot -Vendor $detectedVendor)) { [void]$gpuList.Add([string]$metadataCode) }
     }
 
-    $profiles = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Compatibility warning profile discovery' -EnumerationErrorAction SilentlyContinue)
+    $profiles = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Compatibility warning profile discovery' -EnumerationErrorAction SilentlyContinue -EligibleOnly)
 
     $profileScanStarted = Get-Date
     $profileScanCurrent = 0
@@ -65825,6 +65978,8 @@ function Get-TpmValidationReport {
     $controlsReadiness = [ordered]@{ Checked = 0; Verified = 0; NotVerified = 0; Missing = 0; Unsupported = 0; Unknown = 0; PlayedByYou = 0 }
     $wizardState = 'NotChecked'
     $warnings = $null
+    $gamesEligible = 0; $leftDriveCount = 0; $leftDrives = @(); $leftNoGameFile = 0; $leftIgnored = 0
+    $lastActionItems = [ordered]@{ Path = ''; LastWrittenUtc = '' }
     if ($rootProblem -eq '') {
         $gameProfilesDir = Join-Path $root 'GameProfiles'
         $userProfilesDir = Join-Path $root 'UserProfiles'
@@ -65835,6 +65990,8 @@ function Get-TpmValidationReport {
         if ($wizardState -ne 'Complete') { [void]$actions.Add('TeknoParrot first-time setup is not marked complete (' + $wizardState + ').') }
         $controlStateRoot = Join-Path (Get-TpmOwnedLayout -TeknoParrotRoot $root).State 'Controls'
         if (Test-Path -LiteralPath $userProfilesDir -PathType Container) {
+            # Games on the player's Ignore list are read from the TeknoParrot folder (no session here). They are left out, not a problem to fix.
+            $ignoredGames = @(Get-TpmIgnoredGames -TeknoParrotRoot $root)
             foreach ($pf in @(Get-ChildItem -LiteralPath $userProfilesDir -Filter '*.xml' -File -ErrorAction SilentlyContinue)) {
                 $registered++
                 try {
@@ -65843,9 +66000,11 @@ function Get-TpmValidationReport {
                 } catch { $unreadable++; continue }
                 $gamePathNode = $doc.GameProfile.SelectSingleNode('GamePath')
                 $gamePath = if ($gamePathNode) { ([string]$gamePathNode.InnerText).Trim() } else { '' }
-                if ([string]::IsNullOrWhiteSpace($gamePath)) { $emptyPath++ }
-                elseif (-not (Test-Path -LiteralPath $gamePath -PathType Leaf)) { $missingPath++ }
-                if (Test-GameNeedsPostgres $doc) {
+                $isIgnored = ($ignoredGames -contains [string]$pf.BaseName)
+                if (-not $isIgnored -and [string]::IsNullOrWhiteSpace($gamePath)) { $emptyPath++ }
+                elseif (-not $isIgnored -and -not (Test-Path -LiteralPath $gamePath -PathType Leaf)) { $missingPath++ }
+                # A game on the Ignore list is left out of the PostgreSQL check too (a full run leaves it out), so it never asks for action.
+                if (-not $isIgnored -and (Test-GameNeedsPostgres $doc)) {
                     $itGames++
                     if (-not (Test-TpmPostgresSettingsComplete -Doc $doc)) { $itNotSetUp++ }
                 }
@@ -65863,8 +66022,27 @@ function Get-TpmValidationReport {
                     if ([string]$assessment.Launch -eq 'ObservedSuccess') { $controlsReadiness.PlayedByYou++ }
                 }
             }
+            # The same sorting every setup step uses (Get-TpmGameEligibility): which games are ready and which are left out, and why.
+            $eligibility = Get-TpmGameEligibility -UserProfilesDir $userProfilesDir -IgnoredCodes $ignoredGames -TpRoot $root
+            $leftOut = @($eligibility.Excluded.Values)
+            $driveLeft = @($leftOut | Where-Object { $_.Reason -eq 'drive' })
+            $gamesEligible = @($eligibility.Eligible).Count
+            $leftDriveCount = $driveLeft.Count
+            $leftDrives = @($driveLeft | ForEach-Object { [string]$_.Drive } | Where-Object { $_ } | Sort-Object -Unique)
+            $leftNoGameFile = @($leftOut | Where-Object { $_.Reason -eq 'unresolved' }).Count
+            $leftIgnored = @($leftOut | Where-Object { $_.Reason -eq 'ignored' }).Count
+            # The "Action required" list a full run saved (read only). The report does not rebuild it: that needs a full run.
+            $savedActionFile = [string](Get-TpmOwnedLayout -TeknoParrotRoot $root).ActionItemsPath
+            if (Test-Path -LiteralPath $savedActionFile -PathType Leaf) {
+                $lastActionItems.Path = $savedActionFile
+                $lastActionItems.LastWrittenUtc = (Get-Item -LiteralPath $savedActionFile).LastWriteTimeUtc.ToString('yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture)
+            }
+            # The compatibility check leaves out the same games as every step: it reads the list while this one call runs, then puts back what was there.
+            $listBeforeReport = Get-Variable -Name TpmValidatedGameList -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+            $script:TpmValidatedGameList = $eligibility
             try { $warnings = Get-CompatibilityWarnings -UserProfilesDir $userProfilesDir -TeknoParrotRoot $root }
             catch { [void]$actions.Add('The compatibility check could not finish: ' + $_.Exception.Message) }
+            finally { $script:TpmValidatedGameList = $listBeforeReport }
         }
         if ($unreadable -gt 0) { [void]$actions.Add(('{0} registered profile(s) could not be read.' -f $unreadable)) }
         if ($emptyPath + $missingPath -gt 0) { [void]$actions.Add(('{0} registered game(s) have no game file at the saved path.' -f ($emptyPath + $missingPath))) }
@@ -65895,6 +66073,8 @@ function Get-TpmValidationReport {
         Settings = [ordered]@{ Path = $configPath; State = $configState; SavedPostgresPassword = $hasSavedPassword }
         Package = [ordered]@{ ShippedFilesChecked = $shipped.Checked; ShippedFilesMissing = @($shipped.Missing); Crosshairs = $crosshairCount }
         Library = [ordered]@{ Registered = $registered; Unreadable = $unreadable; NoGameFile = ($emptyPath + $missingPath); PostgresGames = $itGames; PostgresNotSetUp = $itNotSetUp }
+        Games = [ordered]@{ Eligible = $gamesEligible; LeftOut = [ordered]@{ DriveNotConnected = [pscustomobject]@{ Count = $leftDriveCount; Drives = @($leftDrives) }; NoGameFile = $leftNoGameFile; Ignored = $leftIgnored } }
+        LastActionItems = $lastActionItems
         RawInput = [ordered]@{ RawInput = $rawInput; RawInputTrackball = $rawTrackball }
         ControlsReadiness = $controlsReadiness
         CompatibilityWarnings = $warningCounts
@@ -65916,12 +66096,23 @@ function Format-TpmValidationReportText {
     [void]$lines.Add(('Saved settings: {0} ({1}); saved PostgreSQL password: {2}' -f $Report.Settings.Path, $Report.Settings.State, $(if ($Report.Settings.SavedPostgresPassword) { 'yes' } else { 'no' })))
     [void]$lines.Add(('TeknoParrot first-time setup: {0}; game templates: {1}' -f $Report.TeknoParrot.WizardState, $Report.TeknoParrot.GameTemplates))
     [void]$lines.Add(('Registered games: {0}; unreadable: {1}; no game file: {2}; PostgreSQL games: {3} ({4} not set up)' -f $Report.Library.Registered, $Report.Library.Unreadable, $Report.Library.NoGameFile, $Report.Library.PostgresGames, $Report.Library.PostgresNotSetUp))
+    $left = $Report.Games.LeftOut
+    $driveText = if ([int]$left.DriveNotConnected.Count -gt 0) { ' (' + (@($left.DriveNotConnected.Drives) -join ', ') + ')' } else { '' }
+    [void]$lines.Add(('Games left out of setup steps: {0} on a drive that is not connected{1}; {2} with no game file; {3} on your Ignore list. Games ready: {4}.' -f $left.DriveNotConnected.Count, $driveText, $left.NoGameFile, $left.Ignored, $Report.Games.Eligible))
     [void]$lines.Add(('RawInput: {0} supported, {1} unsupported, {2} unknown. RawInputTrackball: {3} supported, {4} unsupported, {5} unknown.' -f $Report.RawInput.RawInput.Supported, $Report.RawInput.RawInput.Unsupported, $Report.RawInput.RawInput.Unknown, $Report.RawInput.RawInputTrackball.Supported, $Report.RawInput.RawInputTrackball.Unsupported, $Report.RawInput.RawInputTrackball.Unknown))
     $controls = $Report.ControlsReadiness
     [void]$lines.Add(('Controls (games with a reviewed controls list): {0} checked; verified: {1}; not verified: {2}; missing: {3}; unsupported: {4}; unknown: {5}; played and confirmed by you: {6}. This report starts no game, so a launch is not tested.' -f $controls.Checked, $controls.Verified, $controls.NotVerified, $controls.Missing, $controls.Unsupported, $controls.Unknown, $controls.PlayedByYou))
     [void]$lines.Add(('Shipped files checked: {0}; missing: {1}; crosshair images: {2}' -f $Report.Package.ShippedFilesChecked, @($Report.Package.ShippedFilesMissing).Count, $Report.Package.Crosshairs))
     $warn = $Report.CompatibilityWarnings
     [void]$lines.Add(('Compatibility warnings: path too long {0}, wrong DLL {1}, graphics card {2}, missing BIOS {3}, missing component {4}' -f $warn.PathTooLong, $warn.DllMismatch, $warn.GpuIncompatible, $warn.BiosMissing, $warn.ComponentMissing))
+    $savedList = $Report.LastActionItems
+    if ([string]$savedList.Path) {
+        $savedAt = [string]$savedList.LastWrittenUtc
+        try { $savedAt = [datetime]::ParseExact($savedAt, 'yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeUniversal -bor [System.Globalization.DateTimeStyles]::AdjustToUniversal).ToLocalTime().ToString('yyyy-MM-dd HH:mm', [System.Globalization.CultureInfo]::InvariantCulture) } catch { $savedAt = [string]$savedList.LastWrittenUtc }
+        [void]$lines.Add(('Last saved "Action required" list: {0} (saved {1}).' -f $savedList.Path, $savedAt))
+    } else {
+        [void]$lines.Add('Last saved "Action required" list: none yet.')
+    }
     foreach ($item in @($Report.Failures)) { [void]$lines.Add('FAILED: ' + $item) }
     foreach ($item in @($Report.ActionRequired)) { [void]$lines.Add('Action required: ' + $item) }
     if (@(@($Report.ActionRequired) | Where-Object { [string]$_ -like 'PostgreSQL password is not saved*' }).Count -gt 0) {
@@ -65932,6 +66123,7 @@ function Format-TpmValidationReportText {
         foreach ($line in @($recovery.Steps)) { [void]$lines.Add('  ' + $line) }
         [void]$lines.Add('  ' + [string]$recovery.Warning)
     }
+    [void]$lines.Add('This report does not try any fix. To see what a full run would change, run TeknoParrot Manager in preview (Dry run) mode.')
     [void]$lines.Add($(if (@($Report.FilesWritten).Count -gt 0) { 'Files written by this report: ' + (@($Report.FilesWritten) -join ', ') } else { 'Files written by this report: none' }))
     return @($lines)
 }
@@ -68528,6 +68720,18 @@ $mode = $null
             [void](Read-HostSafe '  Press Enter to return to the main menu')
             continue
         }
+        if ($healthChoice -eq 'G') {
+            [void](Invoke-TpmIgnoredGamesReview -UserProfilesDir $userProfilesDir)
+            [void](Read-HostSafe '  Press Enter to return to the main menu')
+            continue
+        }
+        if ($healthChoice -eq 'I') {
+            # The same Fix, Remove, Skip or Ignore choices as in setup, for the games this check found without a game file.
+            $healthReports = @(Get-TpmHealthUnresolvedReports -Result $healthResult -UserProfilesDir $userProfilesDir)
+            [void](Invoke-TpmUnresolvedGameOptions -Reports $healthReports -UserProfilesDir $userProfilesDir -GamesInstallFolder $gamesInstallFolder -DetailBlocks @(Get-TpmRepairDetailBlocks -Reports $healthReports -InstallFolder $gamesInstallFolder) -Interactive)
+            [void](Read-HostSafe '  Press Enter to return to the main menu')
+            continue
+        }
         if ($healthChoice -eq 'M' -and @($healthResult.Broken).Count -gt 0) {
             $manualRepair = Invoke-LibraryHealthManualPathRepair -UserProfilesDir $userProfilesDir `
                 -GamesInstallFolder $gamesInstallFolder -BrokenGames ([string[]]@($healthResult.Broken))
@@ -70739,11 +70943,7 @@ if ($doRepair.Trim().ToUpperInvariant() -eq "Y") {
 # After registration and path repair: ONE list of the games every later all-games step uses. A game with no valid game file, on a drive that is
 # not connected, on the Ignore list or skipped this run is left out and named once here, so no later step warns about it again.
 if (-not $Unattended -and -not $dryRunActive -and @(Get-TpmIgnoredGames).Count -gt 0) {
-    $ignoredNow = @(Get-TpmIgnoredGames)
-    if ((Read-TpmYesNo -Prompt ("  {0} on your Ignore list {1} left out of every step. Turn {2} back on now? (Y/N)" -f (Format-TpmGameCount -Count $ignoredNow.Count), $(if ($ignoredNow.Count -eq 1) { 'is' } else { 'are' }), $(if ($ignoredNow.Count -eq 1) { 'it' } else { 'them' })) -Default 'N') -eq 'Y') {
-        try { Set-TpmIgnoredGames -Codes $ignoredNow -Remove; Write-Host '  The Ignore list is empty again.' -ForegroundColor Green }
-        catch { Write-Host ('  The Ignore list could not be changed: {0}' -f $_.Exception.Message) -ForegroundColor Yellow }
-    }
+    [void](Invoke-TpmIgnoredGamesReview -UserProfilesDir $userProfilesDir)
 }
 try {
     [void](Set-TpmValidatedGameList -UserProfilesDir $userProfilesDir -SkipCodes @($skippedThisRun))
