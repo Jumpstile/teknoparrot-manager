@@ -578,8 +578,8 @@
 
      You will see: the preview question or a folder check.
 
-     Next: if you see "The games folder TeknoParrot Manager recommended does
-     not exist yet.", go to step 2. If not, go to step 3.
+     Next: if you see "The games folder was not found:" followed by a folder
+     path, go to step 2. If not, go to step 3.
 
   2. Type R, then type or browse to the folder where your games are already
      extracted.
@@ -1252,8 +1252,8 @@
   - AutoSync extracts nothing new and says Nothing new was extracted, so
     registration was skipped. To register games already extracted, choose
     Register only. This is only a note. It is not under ACTION REQUIRED.
-  - Register only says The games folder TeknoParrot Manager recommended does
-    not exist yet.
+  - Register only says The games folder was not found: followed by a folder
+    path.
 
   Cause: you picked the wrong folder, your games are already extracted, or
   the folder you gave does not exist.

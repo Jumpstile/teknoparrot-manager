@@ -108,6 +108,10 @@ Describe 'The dat reader and TPUISchemaVersion (issue 382)' {
         (Read-Rc95Dat -Xml (New-Rc95Dat -Header '<header><TPUISchemaVersion>2</TPUISchemaVersion></header>')).Count | Should -Be 0
         Should -Invoke Write-Host -Times 2 -Exactly -ParameterFilter { $Object -match 'format 2|Look for an update' }
         Should -Invoke Write-Log -Times 1 -Exactly -ParameterFilter { $msg -match 'TPUISchemaVersion 2' }
+        # The callers print "no entries found -- check the ZIP" only when this is empty; after a refusal that line would send the player the wrong way (issue 382).
+        $script:TpmDatSchemaRefused | Should -Be '2'
+        (Read-Rc95Dat -Xml (New-Rc95Dat)).Count | Should -Be 2
+        $script:TpmDatSchemaRefused | Should -BeExactly ''
     }
 
     It 'stops with an empty index on an unknown version given as a root attribute' {

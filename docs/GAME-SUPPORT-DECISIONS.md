@@ -48,7 +48,7 @@ Owner decision: Chihiro `backup_ram.bin` is NOT a required file. The emulator cr
 
 ## TeknoChi decisions
 
-The 19 TeknoChi profiles (SEGA Chihiro games, marked development only in TeknoParrot 1.0.0.2343) use the Chihiro (CxbxR) startup files, by owner decision. Each has a row in `scripts\TpmGameSupportDecisions.json` with `Loader` TeknoChi. `Profile` is the profile code and `Game` is the game's title. The guide's game names for these profiles are not in this repository. `Tests\Fix412.GameSupportDecisions.Tests.ps1` checks that this table and the JSON rows match.
+The 21 TeknoChi profiles (SEGA Chihiro games, marked development only up to TeknoParrot 1.0.0.2355 and released in 1.0.0.2356; the two Japan Wangan Midnight profiles came with TeknoParrot 1.0.0.2355) use the Chihiro (CxbxR) startup files, by owner decision. Each has a row in `scripts\TpmGameSupportDecisions.json` with `Loader` TeknoChi. `Profile` is the profile code and `Game` is the game's title. The guide's game names for these profiles are not in this repository. `Tests\Fix412.GameSupportDecisions.Tests.ps1` checks that this table and the JSON rows match.
 
 | Profile | Game | Loader | Disposition | Reason |
 |---|---|---|---|---|
@@ -69,8 +69,10 @@ The 19 TeknoChi profiles (SEGA Chihiro games, marked development only in TeknoPa
 | TeknoChiQuestOfDVer302 | Quest of D (Ver. 3.02) | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
 | TeknoChiTheHouseOfTheDeadIII | The House of the Dead III | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
 | TeknoChiVirtuaCop3 | Virtua Cop 3 | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
-| TeknoChiWanganMidnightMaximumTune | Wangan Midnight Maximum Tune | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
-| TeknoChiWanganMidnightMaximumTune2 | Wangan Midnight Maximum Tune 2 | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiWanganMidnightMaximumTune | Wangan Midnight Maximum Tune (Export) | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiWanganMidnightMaximumTune2 | Wangan Midnight Maximum Tune 2 (Export) | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiWanganMidnightMaximumTune2Japan | Wangan Midnight Maximum Tune 2 (Japan) | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiWanganMidnightMaximumTuneJapan | Wangan Midnight Maximum Tune (Japan) | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
 
 ## Keeping it right
 

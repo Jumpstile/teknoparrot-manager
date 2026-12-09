@@ -577,7 +577,7 @@ These tests try the new parts of RC9. Do them first if you are short on time.
 5. Only if you want to try the undo itself: do it again, type YES, then run Register only (menu 2). You passed if the screen then says the PlayStation 3 startup files are missing again and asks you once to install them. Run Test 64 again to put the firmware back.
 6. It failed if the screen removes anything before you type YES, if it removes anything other than the firmware folder TeknoParrot Manager made, or if it ends in an error.
 
-## More checks on the test PC: tests 72 to 88
+## More checks on the test PC: tests 72 to 89
 
 Use copies in a separate test folder for these checks. Do not point TPM at your main game, database, or LaunchBox folders. If you do not have what a test needs, mark it Not tried and say what was missing.
 
@@ -652,13 +652,13 @@ For newly added games in your library, do **Test 70**. For real RPCS3 firmware, 
 4. Use the undo in the bezel menu. Any previous bezel you approved replacing should be back; a bezel you said to keep should never have changed.
 5. If anything failed, open **Create a support package** (menu 17). Send the package, game, graphics type, screen shape and mode, effect name, and a picture of the fit or the missing overlay.
 
-### Test 81: Try the 19 TeknoChi games
+### Test 81: Try the 21 TeknoChi games
 
-1. Use a test copy of current TeknoParrot with the TeknoChi games you own, your own Chihiro startup files, the right controllers, and a LaunchBox test copy. Make a row for each game: Crazy Taxi High Roller; Ghost Squad; Sega Golf Club Network Pro Tour 2005; Sega Golf Club Version 2006: Next Tours; Gundam Battle Operating Simulator; Mahjong Fight Club 2, 3, and 3 Evolution; Ollie King; OutRun 2, OutRun 2 (Revision B), and OutRun 2 Special Tours; Quest of D, Quest of D: The Battle Kingdom, and Quest of D (Ver. 3.02); The House of the Dead III; Virtua Cop 3; Wangan Midnight Maximum Tune; and Wangan Midnight Maximum Tune 2.
+1. Use a test copy of current TeknoParrot with the TeknoChi games you own, your own Chihiro startup files, the right controllers, and a LaunchBox test copy. Make a row for each game: Crazy Taxi High Roller; Ghost Squad; Sega Golf Club Network Pro Tour 2005; Sega Golf Club Version 2006: Next Tours; Gundam Battle Operating Simulator; Mahjong Fight Club 2, 3, and 3 Evolution; Ollie King; OutRun 2, OutRun 2 (Revision B), and OutRun 2 Special Tours; Quest of D, Quest of D: The Battle Kingdom, and Quest of D (Ver. 3.02); The House of the Dead III; Virtua Cop 3; Wangan Midnight Maximum Tune (Export); Wangan Midnight Maximum Tune (Japan); Wangan Midnight Maximum Tune 2 (Export); and Wangan Midnight Maximum Tune 2 (Japan).
 2. Run Register only (menu 2) or AutoSync (menu 1). Check that the results use full game names, check Chihiro startup files, and do not call a game ready if it cannot be used yet. Mark a missing game or a development-only game you cannot run Not tried for launch and controls; write down the reason.
 3. For each game you can run, open its guide in Controls (menu 4). Start the game from TeknoParrot. Try Coin, Start, and the actual play controls listed for that game, including the second player if supported. Record launch and controls separately.
 4. Use LaunchBox (menu 3) to add the games. In LaunchBox, check that each entry points to the matching TeknoChi profile, not another version or the old Chihiro entry. Launch each available game from there too.
-5. If anything failed, open **Create a support package** (menu 17). Send the package and the rows for all 19 games, with launch, controls, LaunchBox path and LaunchBox launch marked separately.
+5. If anything failed, open **Create a support package** (menu 17). Send the package and the rows for all 21 games, with launch, controls, LaunchBox path and LaunchBox launch marked separately.
 
 ### Test 82: Repair Silver Strike and check the Golden Tee database
 
@@ -710,6 +710,12 @@ For newly added games in your library, do **Test 70**. For real RPCS3 firmware, 
 3. On that same TPM version, disconnect the test PC. Start TPM with the saved update. Check that it still reaches the menu and uses the saved mapping. Compare the time to a run that uses the same settings but has no saved update. There should be no new line or extra wait for the emulator types file itself. A separate message about not reaching the game rules is not an emulator types message.
 4. Close TPM and set `GameRulesUpdate` to `false` in the test copy of `TeknoParrot-Manager.config.json`. Start TPM and check again. It should ignore the saved update and go back to the check you saw before the update was available. Put the original config setting back when done.
 5. If anything failed, open **Create a support package** (menu 17). Send the package, type and folder names, update version, the on/off results, offline times, and any new line. Do not send keys or secrets.
+
+### Test 89: Chihiro games after TeknoParrot 1.0.0.2361
+
+1. Use TeknoParrot 1.0.0.2361 or newer and select your usual Eggman game list. Put a House of the Dead III game folder (with `hod3xb.xbe`) and a Ghost Squad game folder (with `vsg.xbe`) in your test games folder. Do not use your main game folders.
+2. Run Register. The House of the Dead III game should show as registered under both its older Chihiro profile and its TeknoChi profile, with the same game file. Ghost Squad should show as registered under its TeknoChi profile.
+3. If anything failed, open **Create a support package** (menu 17). Send the package, TeknoParrot version, folder and file names, and the profile names shown for each game.
 
 ### Owner checks
 

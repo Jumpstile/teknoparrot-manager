@@ -170,6 +170,19 @@ Describe 'Emulator types update' {
         [object]::ReferenceEquals($table['Pcsx2x6'], $script:EmulatorBiosRequirements['Pcsx2x6']) | Should -BeTrue
     }
 
+    It 'ignores a signed row for TeknoChi: it keeps the TeknoChi folder, NewEmulator and the cxbxr startup files' {
+        $rows = '[{"Type":"TeknoChi","Folders":["Evil"],"NewEmulator":false}]'
+        $data = ConvertTo-EtBytes (New-EtJson -Version 2 -Rows $rows)
+        Set-EtNetwork -Data $data -Sig (New-EtSignature $data)
+        Invoke-EtUpdate -Root $script:EtRoot
+        $script:TpmGameRulesTypesOverlay.Count | Should -Be 1
+        $row = (Get-TpmPrerequisiteTable)['TeknoChi']
+        @($row['EmulatorFolders']) | Should -Be @('TeknoChi')
+        $row['NewEmulator'] | Should -BeTrue
+        @($row['FilesFolders']) | Should -Be @('cxbxr')
+        $row.Contains('Files') | Should -BeTrue
+    }
+
     It 'keeps the last good saved copy when the new copy cannot be saved' {
         $v2 = ConvertTo-EtBytes (New-EtJson -Version 2)
         Set-EtNetwork -Data $v2 -Sig (New-EtSignature $v2)

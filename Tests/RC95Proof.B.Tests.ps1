@@ -181,7 +181,7 @@ Describe 'RC95 lane B #507: every option for an unresolved game keeps the game f
     }
 }
 
-Describe 'RC95 lane B #495: all 19 TeknoChi profiles get the Chihiro prerequisite, and no TeknoChi folder is expected' {
+Describe 'RC95 lane B #495: all 21 TeknoChi profiles are checked in the TeknoChi folder and get the Chihiro startup files from the cxbxr folder' {
     BeforeAll {
         $scriptPath = Join-Path $PSScriptRoot '..\TeknoParrot-Manager.ps1'
         $source = [System.IO.File]::ReadAllText((Resolve-Path $scriptPath).Path)
@@ -202,35 +202,46 @@ Describe 'RC95 lane B #495: all 19 TeknoChi profiles get the Chihiro prerequisit
         $script:proofRoot = Join-Path $TestDrive 'teknochi'
         $script:proofProfiles = Join-Path $script:proofRoot 'UserProfiles'
         [void][System.IO.Directory]::CreateDirectory($script:proofProfiles)
-        # A real TeknoParrot install has the Chihiro emulator folder; without it the check correctly reports the emulator as missing.
+        # A real TeknoParrot install has the Chihiro emulator folder and, since 1.0.0.2355, the TeknoChi folder; without them the check correctly reports the emulator as missing.
         [void][System.IO.Directory]::CreateDirectory((Join-Path $script:proofRoot 'cxbxr'))
-        $script:teknoCodes = 1..19 | ForEach-Object { 'ProofTeknoChi{0:D2}' -f $_ }
+        [void][System.IO.Directory]::CreateDirectory((Join-Path $script:proofRoot 'TeknoChi'))
+        $script:teknoCodes = 1..21 | ForEach-Object { 'ProofTeknoChi{0:D2}' -f $_ }
         foreach ($code in $script:teknoCodes) {
             $xml = '<?xml version="1.0" encoding="utf-8"?><GameProfile><GameName>{0}</GameName><GamePath></GamePath><EmulatorType>TeknoChi</EmulatorType><EmulationProfile>TeknoChi</EmulationProfile><ExecutableName>game.zip</ExecutableName><DevOnly>true</DevOnly></GameProfile>' -f $code
             [System.IO.File]::WriteAllText((Join-Path $script:proofProfiles ($code + '.xml')), $xml)
         }
     }
 
-    It 'the production table gives TeknoChi the cxbxr startup-file row, not a folder of its own' {
-        $script:EmulatorBiosRequirements.ContainsKey('TeknoChi') | Should -BeTrue
-        $script:EmulatorBiosRequirements['TeknoChi'].SameAs | Should -BeExactly 'cxbxr'
+    It 'the production table checks the TeknoChi folder and uses the startup files of the cxbxr row, which stay in the cxbxr folder' {
+        $row = $script:EmulatorBiosRequirements['TeknoChi']
+        @($row['EmulatorFolders']) | Should -Be @('TeknoChi')
+        $row['NewEmulator'] | Should -BeTrue
+        $row['StartupFilesOf'] | Should -BeExactly 'cxbxr'
+        $table = Get-TpmPrerequisiteTable
+        $built = $table['TeknoChi']
+        @($built['EmulatorFolders']) | Should -Be @('TeknoChi')
+        @($built['FilesFolders']) | Should -Be @('cxbxr')
+        $built['NewEmulator'] | Should -BeTrue
+        $files = { param($requirement) (@(Get-TpmPrerequisiteFileSpecs -Requirement $requirement) | ForEach-Object { $_.RelativeDir + '\' + $_.Name }) -join ',' }
+        (& $files $built) | Should -Not -BeNullOrEmpty
+        (& $files $built) | Should -BeExactly (& $files $table['cxbxr'])
     }
 
-    It 'all 19 TeknoChi profiles are read as TeknoChi and none is missing an emulator or not available' {
+    It 'all 21 TeknoChi profiles are read as TeknoChi and none is missing an emulator or not available' {
         $report = Get-TpmGameTypeReport -Profiles @(Get-ChildItem -LiteralPath $script:proofProfiles -Filter '*.xml') -TeknoParrotRoot $script:proofRoot
-        @(Get-ChildItem -LiteralPath $script:proofProfiles -Filter '*.xml').Count | Should -Be 19
+        @(Get-ChildItem -LiteralPath $script:proofProfiles -Filter '*.xml').Count | Should -Be 21
         @($report.EmulatorMissing).Count | Should -Be 0
         @($report.NotAvailable).Count | Should -Be 0
     }
 
-    It 'the startup-file check expects the cxbxr files for TeknoChi and never a TeknoChi folder' {
-        New-Item -ItemType Directory -Path (Join-Path $script:proofRoot 'cxbxr') -Force | Out-Null
+    It 'the startup-file check expects the cxbxr files for TeknoChi: every missing file is under the cxbxr folder, none under the TeknoChi folder' {
         $found = @(Get-TpmMissingPrerequisites -Profiles @(Get-ChildItem -LiteralPath $script:proofProfiles -Filter '*.xml') -TeknoParrotRoot $script:proofRoot)
         $found.Count | Should -Be 1
         $found[0].EmulatorType | Should -BeExactly 'TeknoChi'
-        $found[0].AffectedGames.Count | Should -Be 19
-        ($found[0].MissingFiles -join ',') | Should -Not -Match 'TeknoChi'
-        ($found[0].MissingFiles -join ',') | Should -Not -Match 'TeknoChi'
+        $found[0].AffectedGames.Count | Should -Be 21
+        @($found[0].MissingItems).Count | Should -Be 4
+        $cxbxr = (Join-Path $script:proofRoot 'cxbxr') + '\'
+        @($found[0].MissingItems | Where-Object { -not ([string]$_.Path).StartsWith($cxbxr, [System.StringComparison]::OrdinalIgnoreCase) }).Count | Should -Be 0
     }
 }
 

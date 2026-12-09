@@ -23,7 +23,7 @@ Symptom: TeknoParrot Manager cannot find any games to add. You may see one of th
 
 - AutoSync says `No game ZIPs found directly in this ZIP folder.` (sometimes followed by `Tip: these folders inside it contain ZIPs -- choose one of them as your game ZIP folder:`)
 - AutoSync says `All games in this ZIP folder are already extracted. Nothing left to extract.` followed by `To register games that are already extracted, choose Register only from the main menu.`
-- Register only says `The games folder TeknoParrot Manager recommended does not exist yet.`
+- Register only says `The games folder was not found:` followed by a folder path.
 
 Cause: you picked the wrong folder, your games are already extracted, or the folder you gave does not exist.
 

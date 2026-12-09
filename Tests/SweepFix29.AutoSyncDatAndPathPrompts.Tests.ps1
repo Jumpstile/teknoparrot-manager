@@ -3,7 +3,7 @@
 # Sweep fix 29, items A to E. The production script is parsed: every function definition is loaded, and the script-body
 # statements under test are cut out of the syntax tree and run against short real folders under $TestDrive.
 # The product itself is never started. Each It names the product change that makes it fail.
-#   A  a ZIP folder whose ZIPs are only in subfolders: the screens say how to change the saved folder
+#   A  a ZIP folder whose ZIPs are only in subfolders: AutoSync asks which folder to use, and the tips say when it asks
 #   B  the AutoSync screen no longer promises that a changed ZIP replaces an existing game folder
 #   C  a path pasted with quotes ("Copy as path") is accepted at the path questions
 #   D  the first-run DAT screen promises the later supplementary DAT recommendation only where it can come
@@ -61,23 +61,110 @@ Describe 'A: a ZIP folder whose ZIPs are only in subfolders' {
     }
 
     It 'the game list shows the folders that have ZIPs and says how to change the saved ZIP folder' {
-        # Who gets hurt: a player who picked the folder above their ZIPs. The saved folder is never asked again, and the old tip
-        # said "choose one of them" without saying how.
-        # Mutation: remove the added line -> the screen tells the player to choose a folder and never says how.
+        # Who gets hurt: a player who picked the folder above their ZIPs. The old tip said to close TeknoParrot Manager and answer N to
+        # "Use these settings?", which asks every first-run question again.
+        # Mutation: put the old tip back.
         $result = Select-GamesInteractive -zipSource $script:S29Fx.Zips -installFolder $script:S29Fx.Games -datIndex @{} -userProfilesDir ''
         @($result).Count | Should -Be 0
         $screen = Get-S29Screen
         $screen | Should -Match ([regex]::Escape($script:S29Sub) + ' \(1 ZIPs\)')
-        $screen | Should -Match 'close TeknoParrot Manager and start it again\. Answer N to "Use these settings\?"'
+        $screen | Should -Match 'start AutoSync from the main menu\. TeknoParrot Manager will ask which folder to use'
+        $screen | Should -Not -Match 'Use these settings'
     }
 
     It 'AutoSync, finding no ZIPs in the saved folder, says the same way to change it' {
-        # Mutation: remove the added line from Invoke-AutoSync -> a Health Check repair or a saved onlySync list ends on a tip with no way out.
+        # Mutation: put the old tip back in Invoke-AutoSync -> a Health Check repair or a saved onlySync list ends on a tip that sends the player to first-run setup.
         $result = Invoke-AutoSync -zipSource $script:S29Fx.Zips -installFolder $script:S29Fx.Games -syncStatePath (Join-Path $script:S29Fx.Games 'sync.json') -DryRun $true -datIndex @{}
         $result.Synced | Should -Be 0
         $screen = Get-S29Screen
         $screen | Should -Match ([regex]::Escape($script:S29Sub) + ' \(1 ZIPs\)')
-        $screen | Should -Match 'close TeknoParrot Manager and start it again\. Answer N to "Use these settings\?"'
+        $screen | Should -Match 'start AutoSync from the main menu\. TeknoParrot Manager will ask which folder to use'
+    }
+
+    It 'asks which folder inside the saved ZIP folder to use and returns the one picked' {
+        # Who gets hurt: a player whose saved ZIP folder is the folder above their ZIPs. Nothing asked again while that folder exists.
+        # Mutation: return the saved folder, or the wrong list entry, for a number.
+        Mock Read-TpmChoice { '1' }
+        Read-TpmZipSubfolderChoice -ZipSource $script:S29Fx.Zips | Should -Be $script:S29Sub
+        $screen = Get-S29Screen
+        $screen | Should -Match ([regex]::Escape('Your game ZIP folder has no game ZIPs in it: ' + $script:S29Fx.Zips))
+        $screen | Should -Match ('1\) ' + [regex]::Escape($script:S29Sub) + ' \(1 ZIP\)')
+        $screen | Should -Match ('Your game ZIP folder is now: ' + [regex]::Escape($script:S29Sub))
+        Should -Invoke Read-TpmChoice -Times 1 -Exactly -ParameterFilter { ($Choices -join ',') -ceq '1,K' -and $Default -ceq 'K' }
+    }
+
+    It 'a number picks that entry of the list, not the first one' {
+        # Mutation: always return the first folder.
+        $second = Join-Path $script:S29Fx.Zips 'Zebra Games'
+        [void][System.IO.Directory]::CreateDirectory($second)
+        [System.IO.File]::WriteAllText((Join-Path $second 'GameTwo.zip'), 'zip')
+        Mock Read-TpmChoice { $row = @($script:S29Lines | Where-Object { $_ -like '*Zebra Games*' })[0]; [string]($row.Trim() -split '\)')[0] }
+        Read-TpmZipSubfolderChoice -ZipSource $script:S29Fx.Zips | Should -Be $second
+    }
+
+    It 'K keeps the saved folder and changes nothing' {
+        # Mutation: return a folder for K, or leave out the sentence that says nothing was changed.
+        Mock Read-TpmChoice { 'K' }
+        Read-TpmZipSubfolderChoice -ZipSource $script:S29Fx.Zips | Should -BeNullOrEmpty
+        Get-S29Screen | Should -Match 'The saved folder was kept\. Nothing was changed\.'
+        Get-S29Screen | Should -Not -Match 'is now:'
+    }
+
+    It 'asks nothing when the folder holds <Name>' -ForEach @(
+        @{ Name = 'a game ZIP'; File = 'Top Game.zip'; Asked = 0 }
+        @{ Name = 'a game ZIP next to the collection information ZIP'; File = 'Top Game.zip'; Asked = 0; Info = '!TeknoParrot Collection 2026-01-01.zip' }
+        @{ Name = 'only the collection information ZIP (it is not a game)'; File = '!TeknoParrot Collection 2026-01-01.zip'; Asked = 1 }
+        @{ Name = 'only the Eggman DAT list ZIP (it is not a game)'; File = 'TeknoParrot Collection 12 RomVault.zip'; Asked = 1 }
+    ) {
+        # Who gets hurt: a player whose ZIP folder is right, asked on every AutoSync run; or a player whose only top-level ZIPs are the collection's own files.
+        # Mutation: ask whatever the folder holds, or count the information ZIPs as games.
+        Mock Read-TpmChoice { 'K' }
+        [System.IO.File]::WriteAllText((Join-Path $script:S29Fx.Zips $File), 'zip')
+        if ($Info) { [System.IO.File]::WriteAllText((Join-Path $script:S29Fx.Zips $Info), 'zip') }
+        Read-TpmZipSubfolderChoice -ZipSource $script:S29Fx.Zips | Should -BeNullOrEmpty
+        Should -Invoke Read-TpmChoice -Times $Asked -Exactly
+    }
+
+    It 'asks nothing and does not fail when the folder cannot be read' {
+        # Who gets hurt: a player whose ZIP folder is on a drive that is not plugged in. Mutation: let the directory error out of the function.
+        Mock Read-TpmChoice { 'K' }
+        Read-TpmZipSubfolderChoice -ZipSource (Join-Path $script:S29Fx.Root 'drive-not-plugged-in') | Should -BeNullOrEmpty
+        Should -Invoke Read-TpmChoice -Times 0 -Exactly
+    }
+
+    It 'asks nothing and says nothing when no folder inside has ZIPs' {
+        # Mutation: show the question with an empty list.
+        Remove-Item -LiteralPath (Join-Path $script:S29Sub 'GameOne.zip')
+        Mock Read-TpmChoice { 'K' }
+        Read-TpmZipSubfolderChoice -ZipSource $script:S29Fx.Zips | Should -BeNullOrEmpty
+        Should -Invoke Read-TpmChoice -Times 0 -Exactly
+        $script:S29Lines.Count | Should -Be 0
+    }
+
+    It 'the main flow asks only in an interactive run, not right after the folder was typed, and saves a pick: <Case>' -ForEach @(
+        @{ Case = 'interactive, a folder is picked'; Unattended = $false; Captured = $false; Answer = '1'; Asked = 1; Changed = $true }
+        @{ Case = 'interactive, K'; Unattended = $false; Captured = $false; Answer = 'K'; Asked = 1; Changed = $false }
+        @{ Case = 'unattended'; Unattended = $true; Captured = $false; Answer = '1'; Asked = 0; Changed = $false }
+        @{ Case = 'the folder was typed a moment ago'; Unattended = $false; Captured = $true; Answer = '1'; Asked = 0; Changed = $false }
+    ) {
+        # Who gets hurt: a scheduled run that waits for an answer nobody gives; a player asked about the folder they just typed; a pick that is not saved.
+        # Mutation: leave out -not $Unattended or -not $zipPathsJustCaptured, or do not mark the pick as captured (Save-Config then skips it).
+        $guard = Get-S29Block { $_ -is $script:S29IfType -and $_.Clauses[0].Item1.Extent.Text -like '*-not $zipPathsJustCaptured*' -and $_.Extent.Text.Contains('Read-TpmZipSubfolderChoice') }
+        $script:S29Answer = $Answer
+        Mock Read-TpmChoice { $script:S29Answer }
+        $mode = 'AutoSync'
+        $zipPathsJustCaptured = $Captured
+        $zipSource = $script:S29Fx.Zips
+        . ([scriptblock]::Create($guard.Extent.Text))
+        Should -Invoke Read-TpmChoice -Times $Asked -Exactly
+        if ($Changed) {
+            $zipSource | Should -Be $script:S29Sub
+            $zipPathsJustCaptured | Should -BeTrue
+            Should -Invoke Write-Log -Times 1 -Exactly -ParameterFilter { $msg -like 'AutoSync: game ZIP folder changed from * to * (chosen from its subfolders).' }
+        } else {
+            $zipSource | Should -Be $script:S29Fx.Zips
+            $zipPathsJustCaptured | Should -Be $Captured
+        }
     }
 }
 
@@ -305,9 +392,9 @@ Describe 'E: the Register only question when the games folder is missing' {
         Get-S29Screen | Should -Match 'Valid commands: Enter to accept the recommendation, B to browse\.'
     }
 
-    It 'names the folder the player typed, and keeps the recommended-folder wording for the saved one' {
-        # Who gets hurt: a player who typed a folder that does not exist and was told "The games folder TeknoParrot Manager recommended ..."
-        # Mutation: print the recommended-folder sentence on every pass of the loop.
+    It 'names the saved games folder that was not found, and says "typed" only for the folder the player typed' {
+        # Who gets hurt: a player who typed the folder on an earlier run, or renamed it since, and was told that a folder "TeknoParrot Manager recommended" does not exist.
+        # Mutation: print the "recommended" sentence again, or the "typed" sentence for the saved folder.
         $loop = Get-S29Block { $_ -is $script:S29WhileType -and $_.Condition.Extent.Text -like '*Test-Path -LiteralPath $gamesInstallFolder -PathType Container*' -and $_.Body.Extent.Text.Contains('Read-TpmStagingFolder') }
         $siblings = @($loop.Parent.Statements)
         $end = [array]::IndexOf($siblings, $loop)
@@ -324,10 +411,12 @@ Describe 'E: the Register only question when the games folder is missing' {
         $tpRoot = $script:S29TpRoot
         $zipSource = $script:S29Fx.Zips
         $zipSourceSupplementary = ''
-        $gamesInstallFolder = Join-Path $script:S29Fx.Root 'saved-games-folder-gone'
+        $savedGone = Join-Path $script:S29Fx.Root 'saved-games-folder-gone'
+        $gamesInstallFolder = $savedGone
         . ([scriptblock]::Create($loopText))
         $registerFolderReady | Should -BeFalse
-        @($script:S29Lines | Where-Object { $_ -ceq 'The games folder TeknoParrot Manager recommended does not exist yet.' }).Count | Should -Be 1
+        @($script:S29Lines | Where-Object { $_ -ceq ('The games folder was not found: ' + $savedGone) }).Count | Should -Be 1
+        @($script:S29Lines | Where-Object { $_ -like '*recommended*' }).Count | Should -Be 0
         @($script:S29Lines | Where-Object { $_ -ceq 'The folder you typed does not exist.' }).Count | Should -Be 1
         Test-Path -LiteralPath $script:S29TypedMissing | Should -BeFalse
     }
