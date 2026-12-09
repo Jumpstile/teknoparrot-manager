@@ -1043,6 +1043,9 @@ Describe 'FIX61 Restore all failure paths (finding 11)' {
         $result.ReasonCode | Should -BeExactly 'PROFILES_RESTORE_NEEDS_ATTENTION'
         $result.RestartRequired | Should -BeFalse
         Get-F61Base64 -Path $fx.Config | Should -BeExactly $configNew
+        # The file on disk is the one from before the restore (settings-new), not the restore point's (settings-old): the summary is true.
+        Get-F61Text -Path $fx.Config | Should -Match 'settings-new'
+        Get-F61Text -Path $fx.Config | Should -Not -Match 'settings-old'
         $result.Summary | Should -Match 'settings were put back to how they were before this restore'
     }
 
