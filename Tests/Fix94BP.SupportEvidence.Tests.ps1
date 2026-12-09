@@ -79,13 +79,20 @@ BeforeAll {
 }
 
 Describe 'Support package system facts (R94BP item 1)' {
+    BeforeAll {
+        $script:f94RealTestPath = Get-Command Test-Path -CommandType Cmdlet
+        $script:f94RealNoReparse = Get-Command Test-TpmNoReparsePath -CommandType Function
+    }
     BeforeEach {
         Mock Write-Log {}
         Mock Get-WinEvent { throw [System.Exception]::new('no events here') }
         Mock Get-TpmSupportRegistryValue { if ($Name -eq 'ProductName') { 'Fixture Windows' } else { 0 } }
+        # Pester 6 fails a call that no filter of a mock matches (Pester 5 hands it to the real command), so every call the filters below do not name goes to the real command.
+        Mock Test-Path { & $script:f94RealTestPath @PesterBoundParameters }
         Mock Test-Path { $false } -ParameterFilter { $LiteralPath -like 'HKLM:*' }
         Mock Get-Service { }
         Mock Get-MpComputerStatus { }
+        Mock Test-TpmNoReparsePath { & $script:f94RealNoReparse @PesterBoundParameters }
         Mock Test-TpmNoReparsePath { $false } -ParameterFilter { $Path -like 'C:\Program Files*\PostgreSQL\*' }
     }
     It 'writes system-facts.json and a plain manifest section from real probes and fake machine answers' {
