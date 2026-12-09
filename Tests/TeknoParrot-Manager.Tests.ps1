@@ -11323,7 +11323,7 @@ Describe "Invoke-CheckForUpdates" {
         }
     }
 
-    It "starts the update of an installation running RC7 to RC8 without asking" {
+    It "starts the update of an installation running RC7 to RC8 after a typed Y" {
         $originalVersion = $ScriptVersion
         $originalLabel = $ReleaseCandidateLabel
         $originalDisplay = $DisplayVersion
@@ -11336,6 +11336,9 @@ Describe "Invoke-CheckForUpdates" {
             }
             Mock Install-TpmManagerRelease { [pscustomobject]@{ Marker = 'install started' } }
 
+            Mock Test-TpmInteractiveInput { $true }
+            Mock Read-TpmChoice { 'Y' }
+            Mock Get-TpmManagerUpdateSkipPath { Join-Path $TestDrive 'no-skip\skipped-release.json' }
             $path = Join-Path $TestDrive 'rc7-current.ps1'
             Set-Content -LiteralPath $path -Value ('$ScriptVersion = "1.0"' + "`n" + '$ReleaseCandidateLabel = "RC7"') -Encoding ascii
             Get-ManagerDisplayVersion | Should -Be 'v1.0 RC7'
@@ -11951,7 +11954,7 @@ $ReleaseCandidateLabel = "RC7"
 }
 
 Describe "Invoke-StartupUpdateCheck" {
-    It "starts the update of final v1.0 for an installation running RC8 without asking" {
+    It "starts the update of final v1.0 for an installation running RC8 after a typed Y" {
         $originalVersion = $ScriptVersion
         $originalLabel = $ReleaseCandidateLabel
         $originalDisplay = $DisplayVersion
@@ -11964,6 +11967,9 @@ Describe "Invoke-StartupUpdateCheck" {
             }
             Mock Install-TpmManagerRelease { [pscustomobject]@{ Marker = 'install started' } }
 
+            Mock Test-TpmInteractiveInput { $true }
+            Mock Read-TpmChoice { 'Y' }
+            Mock Get-TpmManagerUpdateSkipPath { Join-Path $TestDrive 'no-skip\skipped-release.json' }
             $path = Join-Path $TestDrive 'rc8-startup.ps1'
             Set-Content -LiteralPath $path -Value ('$ScriptVersion = "1.0"' + "`n" + '$ReleaseCandidateLabel = "RC8"') -Encoding ascii
             Get-ManagerDisplayVersion | Should -Be 'v1.0 RC8'
@@ -12006,6 +12012,9 @@ Describe "Invoke-StartupUpdateCheck" {
         Mock Get-ManagerUpdateRelease {
             [pscustomobject]@{ TagName = 'v0.99.99'; Name = 'v0.99.99'; Body = 'Notes.'; AssetName = 'x.zip'; DownloadUrl = 'https://github.com/Jumpstile/teknoparrot-manager/releases/download/v0.99.99/x.zip'; Digest = ('sha256:' + (Get-F35FixtureHash -Bytes ([Text.Encoding]::ASCII.GetBytes('download-not-reached')))) }
         }
+        Mock Test-TpmInteractiveInput { $true }
+        Mock Read-TpmChoice { 'Y' }
+        Mock Get-TpmManagerUpdateSkipPath { Join-Path $TestDrive 'no-skip\skipped-release.json' }
         Mock Invoke-TpmDownload { $false }
 
         $root = Join-Path $TestDrive ("startup-readonly-" + [guid]::NewGuid().ToString('N'))

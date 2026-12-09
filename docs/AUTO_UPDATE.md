@@ -11,7 +11,7 @@ The asset-name pattern is version-agnostic.
 
 **In plain words:**
 
-TeknoParrot Manager uses a **backup-first auto-update model**: it installs a newer release by itself and says so on screen.
+TeknoParrot Manager uses a **backup-first auto-update model**: it asks before it installs a newer release (Y updates, N is not now, V shows what's new) and says so on screen.
 
 The updater must never silently replace files. When a newer release exists, it says `Updating TeknoParrot Manager to <version>...` and does these things in order:
 
@@ -346,7 +346,7 @@ Before anything is replaced, or when a failed install was fully undone, you see 
 2. Query latest GitHub Release.
 3. If no newer version exists, report that the user is current and return to the menu.
 4. If a newer version exists, check that TPM's own folder accepts a new file (reason code `UPDATE_FOLDER_NOT_WRITABLE`) and that no other TPM window is updating (reason code `UPDATE_ANOTHER_WINDOW_UPDATING`). Either one stops the update before anything is downloaded.
-5. Show `Updating TeknoParrot Manager to <version>...`. Nothing is asked.
+5. Ask Y/N/V (`Read-TpmManagerUpdateChoice`). Enter means N. Only Y goes on: show `Updating TeknoParrot Manager to <version>...`. N prints `Not updated.` and returns to the menu. V opens that release's own GitHub page (or shows its notes when the page address did not pass the checks), then asks again. Without an interactive window, nothing is installed (reason code `UPDATE_NEEDS_ANSWER`).
 
 **Actual flow, downloading and backing up:**
 
@@ -397,7 +397,7 @@ The startup check is skipped (and logged) on the one run that an update just sta
 1. Runs once, right after the program starts, before the saved-settings question and before any TeknoParrot-root prompts. Never runs in `-Unattended` mode (Unattended is meant to be fast and non-interactive) or in the elevated PostgreSQL resume.
 2. Queries the latest release with a single short-timeout attempt (`-MaxAttempts 1 -TimeoutSec 5`, vs. the menu option's patient 3x/20s retry) so an unreachable GitHub cannot meaningfully delay startup. A failed or timed-out check is logged and the script continues straight to the menu -- no error is shown to the user for what is, from their perspective, an unrequested background check.
 3. If already current: nothing is shown, continues directly to the menu (optionally logged).
-4. If a newer version exists: installs it by itself (`Install-TpmManagerRelease`, the same backup-first install as the menu). Nothing is asked.
+4. If a newer version exists: if the player already chose N for this exact release, nothing is shown (reason code `UPDATE_SKIPPED_BY_PLAYER`). Otherwise it asks Y/N/V, the same question as the menu. Y runs `Install-TpmManagerRelease` (the same backup-first install as the menu). N saves the release tag in `%LOCALAPPDATA%\TeknoParrotManager\Updates\skipped-release.json` (never in config.json), so TPM asks again only when a different release is the latest. If the answer cannot be asked, nothing is installed (`UPDATE_NEEDS_ANSWER`). Menu 16 never reads the skip file.
 5. A read-only target uses the same approved main-menu handling as the menu option; the standalone helper stops after download verification but before backup or replacement.
 
 **How the result is handled:**
@@ -420,7 +420,7 @@ TeknoParrot Manager will not do these things in 1.0.
 
 **No silent behavior:**
 
-- No hidden updating. TPM installs a newer release by itself, but it always says so on screen.
+- No hidden updating. TPM never installs a newer release without a typed Y.
 - No updater service.
 - No scheduled task.
 

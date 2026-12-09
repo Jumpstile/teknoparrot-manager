@@ -176,7 +176,7 @@ Tests 9 to 28 try the rest of the program. Do the ones that fit your games and y
 
 1. At the main menu, type 16 and press Enter (Check for Updates).
 2. Wait for the answer.
-3. You passed if it tells you in plain words that you have the newest version, or that it is updating to a newer one. It never asks you a question. If it updates, it shows a progress bar and then starts the new version by itself in the same window. There may be no newer version yet. That is fine. (Test 29 tries a real update.)
+3. You passed if it tells you in plain words that you have the newest version, or that a newer one is ready and asks Y, N or V. Nothing installs unless you type Y (Enter means N). If you type Y, it shows a progress bar and then starts the new version by itself in the same window. There may be no newer version yet. That is fine. (Test 29 tries a real update.)
 
 ### Test 20: Run AutoSync a second time
 

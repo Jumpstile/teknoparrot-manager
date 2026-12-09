@@ -276,7 +276,7 @@ This is the full menu. Type a number at `Enter 1-18:`.
 | 13 | **Required game patches** | Find, validate, back up, install, verify, or undo a required fix for a supported exact game build, using your local ZIP |
 | 14 | **Library health check** | Reports registered/broken/unregistered games, plus GPU fix / FFB Blaster / dgVoodoo2 / Postgres coverage, ReShade and BepInEx counts, and the games that need BepInEx but do not have it. It also names games TeknoParrot has not released yet, emulators missing from the TeknoParrot folder, and games where you must pick the game file by hand. It changes nothing. Any repair it suggests is a separate choice that you confirm first |
 | 15 | **Restore backup** | Put TeknoParrot game setup files (profiles), LaunchBox's library files, or Postgres databases back from an earlier saved copy. Saved copies are listed newest first |
-| 16 | **Check for Updates** | Check GitHub for a newer TeknoParrot Manager release and install it by itself (RC8.1 and later) |
+| 16 | **Check for Updates** | Check GitHub for a newer TeknoParrot Manager release and ask before installing it (RC8.1 and later) |
 | 17 | **Create Support Package** | Gather safe logs and reports into one ZIP to send when asking for help |
 | 18 | **Exit** | Quit |
 
@@ -1054,7 +1054,7 @@ That line ends with `Press D to see which.` Press D at the prompt to see which g
 
 Mode 16 checks GitHub for the latest release and compares it with the version you are running.
 
-If a newer one exists, TPM installs it by itself. You are not asked anything.
+If a newer one exists, When a new version is ready, TeknoParrot Manager asks first: Y updates, N waits for the next version, V shows what's new. Nothing is installed unless you type Y.
 
 **To update:**
 

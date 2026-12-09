@@ -54,7 +54,7 @@ These are the main things TeknoParrot Manager can do:
 
 - **Library health check (menu 14).** Reports what is registered, broken or missing, without changing anything.
 - **Restore backup (menu 15).** Puts profiles, LaunchBox library files or Postgres databases back from an earlier copy.
-- **Check for Updates (menu 16).** Downloads a new release, checks it, installs it by itself, starts the new version, and puts everything back if something goes wrong. Available from RC8.1.
+- **Check for Updates (menu 16).** Downloads a new release, checks it, installs it after you type Y, starts the new version, and puts everything back if something goes wrong. Available from RC8.1.
 - **Create Support Package (menu 17).** Gathers safe logs and reports into one ZIP to attach to a bug report.
 
 **For beginners**
@@ -100,7 +100,7 @@ The normal backup protects UserProfiles (TeknoParrot's saved game settings) only
 | 13 | **Required game patches** | Find, check, back up, install, verify, or undo a required fix from your local ZIP |
 | 14 | **Library health check** | Report what is registered, broken, or missing, without changing anything |
 | 15 | **Restore backup** | Put profiles, LaunchBox library files, or Postgres databases back from an earlier copy |
-| 16 | **Check for Updates** | Check GitHub for a newer release and install it by itself (RC8.1 and later) |
+| 16 | **Check for Updates** | Check GitHub for a newer release and ask before installing it (RC8.1 and later) |
 | 17 | **Create Support Package** | Gather safe logs and reports into one ZIP to send when asking for help |
 | 18 | **Exit** | Quit |
 
@@ -343,7 +343,7 @@ Modes 1 and 2 offer a preview/dry-run option first (a practice run that does not
 | 14 | **Library health check** | Reports registered/broken/unregistered games plus GPU fix / FFB Blaster / dgVoodoo2 coverage, ReShade and BepInEx counts, and the games that need BepInEx but do not have it. It also names games TeknoParrot has not released yet, emulators missing from the TeknoParrot folder, and games where you must pick the game file by hand. It changes nothing. Any repair it suggests is a separate choice that you confirm first |
 | 15                                                            | **Restore backup**             | Put back a saved copy of TeknoParrot's saved game settings folder (UserProfiles), Postgres, or LaunchBox, or use Reset and Restore. Choice 5 rebuilds one game folder from its ZIP and keeps your old folder. Lists show the newest first. Invalid numbers ask again |
 | **Application**                                               |                                |                                                                                                                                                                                                               |
-| 16                                                            | **Check for Updates**          | You can start it yourself, and TeknoParrot Manager also checks once when it starts (you can turn that off). It checks the latest GitHub release. If a newer one exists, TPM saves a backup, installs it by itself (nothing to answer) and starts the new version. A release made of several files is installed whole, with the same backup first |
+| 16                                                            | **Check for Updates**          | You can start it yourself, and TeknoParrot Manager also checks once when it starts (you can turn that off). It checks the latest GitHub release. If a newer one exists, TPM asks first (Y updates, N is not now, V shows what's new). On Y it saves a backup, installs it and starts the new version. A release made of several files is installed whole, with the same backup first |
 | 17                                                            | **Create Support Package**     | Gathers safe information about TeknoParrot Manager, TeknoParrot, and your games into one ZIP to send when asking for help                                                                                  |
 | 18                                                            | **Exit**                       | Quit the script                                                                                                                                                                                               |
 
@@ -2175,7 +2175,7 @@ Next: choose `[R]` after you fix the cause. Choose `[I]` only if you accept that
 
 ## Check for Updates
 
-Menu 16 checks GitHub for the latest TeknoParrot Manager release and compares it with the version you are running. If a newer one exists, TPM installs it by itself. You are not asked anything.
+Menu 16 checks GitHub for the latest TeknoParrot Manager release and compares it with the version you are running. If a newer one exists, When a new version is ready, TeknoParrot Manager asks first: Y updates, N waits for the next version, V shows what's new. Nothing is installed unless you type Y. Pressing Enter means N.
 
 Before anything is installed, the download is checked against the SHA-256 value GitHub lists for it, and the ZIP is opened and inspected first. If a check fails, nothing is installed.
 
@@ -2213,7 +2213,7 @@ The separate tool `tools\Invoke-TpmAutoUpdate.ps1 -Apply` still refuses a releas
 
 The script also quietly checks for updates once, right when it launches, before it asks whether to use your saved settings. If you are current, or GitHub cannot be reached, nothing is shown.
 
-If a newer version exists, TPM installs it by itself, the same way as menu 16, and starts the new version in the same window. You are not asked anything. You see `Updating TeknoParrot Manager to` and the new version, a progress bar, and then `TeknoParrot Manager updated to` and the new version. If the update does not work, you see `TeknoParrot Manager could not update this time. Your current version is unchanged.` and TPM starts as usual. If TPM's folder is read-only, or another TPM window is already updating, TPM skips the update without a message and starts as usual. It also skips the update when TPM was opened from inside a ZIP, because that is only a temporary copy.
+If a newer version exists, TPM asks the same question as menu 16: Y updates now, N means not now, V opens the notes for that version in your web browser and then asks again. N is remembered for that version, so TPM does not ask again at startup until an even newer version comes out. Menu 16 always asks. Nothing is installed unless you type Y, and Enter means N. If nobody can answer (for example the input is redirected), TPM installs nothing. On Y, TPM starts the new version in the same window. You see `Updating TeknoParrot Manager to` and the new version, a progress bar, and then `TeknoParrot Manager updated to` and the new version. If the update does not work, you see `TeknoParrot Manager could not update this time. Your current version is unchanged.` and TPM starts as usual. If TPM's folder is read-only, or another TPM window is already updating, TPM skips the update without a message and starts as usual. It also skips the update when TPM was opened from inside a ZIP, because that is only a temporary copy.
 
 To skip the check at launch, set `CheckForUpdatesOnStartup` to `false` in `TeknoParrot-Manager.config.json`. The default is `true`.
 
