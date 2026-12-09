@@ -242,6 +242,19 @@ Describe 'Ignore list, Library health and the per-game choices (issue 507)' {
         [System.IO.File]::ReadAllBytes($listPath) | Should -Be $damaged
     }
 
+    It 'an Ignore list file with nothing in it (0 bytes) is an empty list, not a damaged one: a game can still be ignored' {
+        # Who loses: a player whose IgnoredGames.json was cut to 0 bytes (a crash or a full disk while it was saved) and who then could not ignore any game.
+        # Mutation: make Get-TpmIgnoredGames -Strict throw for empty text -> Set-TpmIgnoredGames refuses and the player has to find and delete the file.
+        Set-TpmIgnoredGames -Codes @('Old1')
+        $listPath = Get-TpmIgnoredGamesPath
+        [System.IO.File]::WriteAllBytes($listPath, [byte[]]@())
+
+        @(Get-TpmIgnoredGames -Strict).Count | Should -Be 0
+        Set-TpmIgnoredGames -Codes @('New1')
+
+        @(Get-TpmIgnoredGames -Strict) | Should -Be @('New1')
+    }
+
     It 'a readable list keeps its games when another one is added, and a missing list file is created' {
         Set-TpmIgnoredGames -Codes @('Old1')
         Set-TpmIgnoredGames -Codes @('New1')
