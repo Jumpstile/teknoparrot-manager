@@ -111,7 +111,6 @@ Describe 'Trackball learning' {
         Set-TpmCabinetKeys -State $cabinet -Keys @{ P1ButtonStart = @{ Key = '1'; Source = 'PressedByPlayer' } } -Players 2 -ButtonsPerPlayer 6
         Save-TpmCabinetState -State $cabinet -StateRoot $root
         Mock Read-TpmYesNo { 'Y' }
-        Mock Get-TpmPointingDeviceNames { @('Test ball') }
         Mock Read-TpmTrackballDevice { [pscustomobject]@{ Path = '\\?\HID#VID_1234&PID_5678#7&abc&0&0000#{378de44c-56ef-11d1-bc8c-00a0c91405dd}'; Name = 'Example Trackball' } }
         Mock Read-TpmMouseMove { [pscustomobject]@{ Dx = 300; Dy = 10 } }
         $script:call = 0
@@ -120,7 +119,7 @@ Describe 'Trackball learning' {
         $after = Read-TpmCabinetState -StateRoot $root
         Get-TpmCabinetKey -State $after -Control 'P1ButtonStart' | Should -Be '1'
         $after.Players | Should -Be 2
-        (Get-TpmCabinetTrackball -State $after -Axis 'X').Device | Should -Be 'Test ball'
+        (Get-TpmCabinetTrackball -State $after -Axis 'X').Device | Should -Be ''
         (Get-TpmCabinetTrackball -State $after -Axis 'Y').Source | Should -Be 'PointerMovement'
         (Get-TpmCabinetTrackball -State $after -Axis 'X').DeviceName | Should -Be 'Example Trackball'
     }
@@ -128,7 +127,6 @@ Describe 'Trackball learning' {
     It 'saves nothing when the player says no' {
         $root = New-StateFolder
         Mock Read-TpmYesNo { param($Prompt) if ($Prompt -match 'Save this trackball') { 'N' } else { 'Y' } }
-        Mock Get-TpmPointingDeviceNames { @() }
         Mock Read-TpmTrackballDevice { $null }
         Mock Invoke-TpmLearnTrackballAxes { [pscustomobject]@{ Learned = @('X'); Stopped = $false } }
         Invoke-TpmTrackballLearning -StateRoot $root

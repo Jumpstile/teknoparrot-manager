@@ -4340,9 +4340,17 @@ function Get-TpmSupportSystemFacts {
         $cabinet = Read-TpmControlStateFile -Path $cabinetPath
         if ($cabinet.Status -eq 'Missing') { return [ordered]@{ Recorded = $false; Note = 'TeknoParrot Manager has not saved a Controls choice yet.' } }
         if ($cabinet.Status -ne 'Ok') { return [ordered]@{ Recorded = $false; Note = 'The saved Controls choice could not be read.' } }
+        # What a "learning gave the wrong key" report needs: which key each control got, from where (a file name, never a folder), and the card and trackball choice.
+        $savedKeys = $cabinet.Data.PSObject.Properties['Keys']
+        $keyRows = @(if ($savedKeys -and $savedKeys.Value -is [pscustomobject]) { $savedKeys.Value.PSObject.Properties | ForEach-Object { [ordered]@{ Control = [string]$_.Name; Key = [string]$_.Value.Key; Source = [string]$_.Value.Source; From = $(if ($_.Value.PSObject.Properties['From']) { [string]$_.Value.From } else { '' }) } } })
+        $savedBall = $cabinet.Data.PSObject.Properties['Trackball']
+        $ballRecord = $null
+        if ($savedBall -and $savedBall.Value -is [pscustomobject]) { foreach ($axis in @('X', 'Y')) { $one = $savedBall.Value.PSObject.Properties[$axis]; if ($null -eq $ballRecord -and $one -and $one.Value.PSObject.Properties['DeviceName']) { $ballRecord = $one.Value } } }
+        $ballName = $(if ($ballRecord) { (Redact-TpmSupportText -Text ([string]$ballRecord.DeviceName)).Text } else { '' })
         [ordered]@{
             Recorded = $true; Players = [int]$cabinet.Data.Players; ButtonsPerPlayer = [int]$cabinet.Data.ButtonsPerPlayer
             ControllerKinds = @($cabinet.Data.Devices.PSObject.Properties | ForEach-Object { [string]$_.Name })
+            Keys = $keyRows; CardSet = (@($keyRows | Where-Object { $_.Control -ceq 'Card' }).Count -gt 0); TrackballDevice = $ballName
         }
     }
     $facts['Drives'] = [ordered]@{
@@ -48609,7 +48617,7 @@ function Get-TpmBaselineDetectedLine {
 }
 
 function Invoke-TpmLearnedArcadeScreen {
-    param([Parameter(Mandatory)][string]$StateDir, [Parameter(Mandatory)]$Baseline)
+    param([Parameter(Mandatory)][string]$StateDir, [Parameter(Mandatory)]$Baseline, [string]$UserProfilesDir = '', [string]$NextStep = '')
     $stateRoot = Join-Path $StateDir 'Controls'
     while ($true) {
         $cabinet = Read-TpmCabinetState -StateRoot $stateRoot
@@ -48624,8 +48632,8 @@ function Invoke-TpmLearnedArcadeScreen {
         $choice = Read-TpmChoice -Prompt '  L = learn all controls, C = change one control, K = keep this layout, B = back' -Choices @('L', 'C', 'K', 'B') -Default 'K'
         if ($choice -in @('K', 'B')) { return ($choice -eq 'K') }
         if ($choice -eq 'L') {
-            Invoke-TpmButtonLearning -StateRoot $stateRoot
-            Invoke-TpmTrackballLearning -StateRoot $stateRoot
+            Invoke-TpmButtonLearning -StateRoot $stateRoot -NextStep $NextStep -UserProfilesDir $UserProfilesDir
+            Invoke-TpmTrackballLearning -StateRoot $stateRoot -UserProfilesDir $UserProfilesDir
             continue
         }
         $controls = @(Get-TpmCabinetControlList -Players ([Math]::Max(2, [Math]::Min(4, $cabinet.Players))) -Buttons 8)
@@ -48636,7 +48644,7 @@ function Invoke-TpmLearnedArcadeScreen {
         $index = Read-TpmNumberedListChoice -Rows $rows -Prompt '  Which arcade control? (number, or B to go back)' -Heading 'Arcade controls:' -Visible $rows.Count
         if ($index -lt 0) { continue }
         if ($index -ge $controls.Count) {
-            Invoke-TpmTrackballLearning -StateRoot $stateRoot -Axes (@('X', 'Y')[$index - $controls.Count])
+            Invoke-TpmTrackballLearning -StateRoot $stateRoot -UserProfilesDir $UserProfilesDir -Axes (@('X', 'Y')[$index - $controls.Count])
             continue
         }
         if (-not (Test-TpmKeyPressAvailable)) {
@@ -48654,7 +48662,7 @@ function Invoke-TpmLearnedArcadeScreen {
 # Asks once for the layout, shows it, and lets the user change single buttons. Saves it and returns it, or $null when the
 # user goes back. A connected Xbox-style controller only pre-selects the Xbox choice; the answer is always the user's.
 function Invoke-TpmBaselineChooseScreen {
-    param([Parameter(Mandatory)][string]$StateDir, $Current = $null)
+    param([Parameter(Mandatory)][string]$StateDir, $Current = $null, [string]$UserProfilesDir = '', [string]$NextStep = '')
     Write-Host ''
     Write-TpmText -Text 'Choose your controller layout' -Color Cyan
     Write-TpmText -Text 'You choose this once. TeknoParrot Manager uses it for every game you set up, and you can change it at any time. Nothing in your games changes now.' -Color DarkCyan
@@ -48685,7 +48693,7 @@ function Invoke-TpmBaselineChooseScreen {
         $baseline = New-TpmBaseline -Preset $keys[[int]$pick - 1]
         if ($null -ne $Current -and [string]$Current.Preset -eq $baseline.Preset) { $baseline = $Current }
         if ($baseline.Preset -eq 'LearnedArcade') {
-            if (Invoke-TpmLearnedArcadeScreen -StateDir $StateDir -Baseline $baseline) { break chooseLayout }
+            if (Invoke-TpmLearnedArcadeScreen -StateDir $StateDir -Baseline $baseline -UserProfilesDir $UserProfilesDir -NextStep $NextStep) { break chooseLayout }
             continue chooseLayout
         }
         while ($true) {
@@ -48749,10 +48757,27 @@ function Get-TpmBaselineBatchDetailBlocks {
     return $blocks.ToArray()
 }
 
-# True when the six keys every game shares (Test, Service, Coin 1, Start 1, Coin 2, Start 2) are saved, are key names TPM can write,
-# and no two are the same. Then the game preview does not need to ask about them.
+# The keys every game shares, for this cabinet: Test, Service, Coin 1 and Start 1, and for two or more players also Coin 2 and Start 2.
+# A one-player cabinet has no Coin 2 or Start 2, so TPM never asks for them (Players 0 = not told yet, treated as two players).
+function Get-TpmSharedCabinetKeyList {
+    param([Parameter(Mandatory)]$Cabinet)
+    $all = @(
+        [pscustomobject]@{ Control = 'Test'; Label = 'Test'; Default = 'F12' }
+        [pscustomobject]@{ Control = 'Service'; Label = 'Service'; Default = 'F1' }
+        [pscustomobject]@{ Control = 'Coin1'; Label = 'Coin 1'; Default = '5' }
+        [pscustomobject]@{ Control = 'P1ButtonStart'; Label = 'Start 1'; Default = '1' }
+        [pscustomobject]@{ Control = 'Coin2'; Label = 'Coin 2'; Default = '6' }
+        [pscustomobject]@{ Control = 'P2ButtonStart'; Label = 'Start 2'; Default = '2' }
+    )
+    if ([int]$Cabinet.Players -eq 1) { return @($all | Select-Object -First 4) }
+    return $all
+}
+
+# True when the keys every game shares (see Get-TpmSharedCabinetKeyList) are saved, are key names TPM can write, and no two are the
+# same. Then the game preview does not need to ask about them.
 function Test-TpmSharedCabinetKeysReady {
-    param([Parameter(Mandatory)]$State, [string[]]$Controls = @('Test','Service','Coin1','P1ButtonStart','Coin2','P2ButtonStart'))
+    param([Parameter(Mandatory)]$State, [string[]]$Controls)
+    if (-not $PSBoundParameters.ContainsKey('Controls')) { $Controls = @(Get-TpmSharedCabinetKeyList -Cabinet $State | ForEach-Object { [string]$_.Control }) }
     $seen = @{}
     foreach ($control in $Controls) {
         $key = ConvertTo-TpmRawKeyboardKey (Get-TpmCabinetKey -State $State -Control $control)
@@ -48762,35 +48787,69 @@ function Test-TpmSharedCabinetKeysReady {
     return $true
 }
 
+# Asks for the shared keys unless they are saved, confirmed and unchanged. Returns Keys, Changed (an answer differs from what was
+# saved, so the caller asks before saving) and Confirmed (every answer matched the saved key, so there is nothing to save).
 function Read-TpmSharedCabinetKeys {
     param($Cabinet, [switch]$Change)
-    $controls = @('Test','Service','Coin1','P1ButtonStart','Coin2','P2ButtonStart')
-    $labels = @('Test','Service','Coin 1','Start 1','Coin 2','Start 2')
-    $defaults = @('F12','F1','5','1','6','2')
+    $list = @(Get-TpmSharedCabinetKeyList -Cabinet $Cabinet)
+    $controls = @($list | ForEach-Object { [string]$_.Control })
+    $defaults = @($list | ForEach-Object { [string]$_.Default })
     $keys = @{}
     $used = @{}
     $ask = $Change -or -not $Cabinet.SharedKeysConfirmed -or -not (Test-TpmSharedCabinetKeysReady -State $Cabinet -Controls $controls)
+    $unchanged = $true
     for ($i = 0; $i -lt $controls.Count; $i++) {
         $saved = Get-TpmCabinetKey -State $Cabinet -Control $controls[$i]
         if (ConvertTo-TpmRawKeyboardKey $saved) { $defaults[$i] = $saved }
         $keys[$controls[$i]] = @{ Key = $saved; Source = 'Cabinet' }
     }
-    if (-not $ask) { return @{ Keys = $keys; Changed = $false } }
+    if (-not $ask) { return @{ Keys = $keys; Changed = $false; Confirmed = $false } }
     Write-TpmText -Text 'Your cabinet keys' -Color Cyan
     Write-TpmText -Text 'These keys are shared by your games. Press Enter to keep the key shown.'
     $used.Clear()
     for ($i = 0; $i -lt $controls.Count; $i++) {
         while ($true) {
-            $answer = Read-HostSafe -Prompt ('  {0} [{1}]' -f $labels[$i], $defaults[$i]) -Default $defaults[$i]
+            $answer = Read-HostSafe -Prompt ('  {0} [{1}]' -f $list[$i].Label, $defaults[$i]) -Default $defaults[$i]
             $key = ConvertTo-TpmRawKeyboardKey $answer
             if (-not $key) { Write-TpmText -Text 'TeknoParrot Manager does not know that key. Type a key name such as F12 or 5.' -Color Yellow; continue }
             if ($used.ContainsKey($key)) { Write-TpmText -Text 'That key is already used above. Choose a different key.' -Color Yellow; continue }
             $used[$key] = $true
+            $savedKey = ConvertTo-TpmRawKeyboardKey (Get-TpmCabinetKey -State $Cabinet -Control $controls[$i])
+            if (-not $savedKey -or $savedKey -cne $key) { $unchanged = $false }
             $keys[$controls[$i]] = @{ Key = $answer; Source = 'Cabinet' }
             break
         }
     }
-    return @{ Keys = $keys; Changed = $true }
+    return @{ Keys = $keys; Changed = (-not $unchanged); Confirmed = $unchanged }
+}
+
+# The key for every cabinet control TPM has saved, as the game planner wants it (mapping|None -> key name).
+function Get-TpmLearnedKeyMap {
+    param([Parameter(Mandatory)]$Cabinet)
+    $keys = @{}
+    foreach ($control in (Get-TpmCabinetControlList -Players 4 -Buttons 8)) {
+        $key = Get-TpmCabinetKey -State $Cabinet -Control $control.Control
+        $mapping = if ($control.Control -eq 'Service') { 'Service1' } else { $control.Control }
+        if ($key) { $keys[$mapping + '|None'] = $key }
+    }
+    return $keys
+}
+
+# D on the "Use your learned keys" screen: which games could change if the player filled empty controls, and why the rest are left
+# alone. It only reads. Nothing is asked and nothing is saved.
+function Show-TpmLearnedGameDetails {
+    param([string]$UserProfilesDir, [string]$GameProfilesDir, [string]$StateDir)
+    $stateRoot = Join-Path $StateDir 'Controls'
+    $cabinet = Read-TpmCabinetState -StateRoot $stateRoot
+    if ($cabinet.FileStatus -eq 'Unreadable') { Write-TpmWarning -Text 'TeknoParrot Manager could not read your cabinet settings. Nothing changed.' -Code 'CONTROLS' -ReasonCode 'CABINET_UNREADABLE'; return }
+    $keys = Get-TpmLearnedKeyMap -Cabinet $cabinet
+    if ($keys.Count -eq 0) { Write-TpmText -Text 'TeknoParrot Manager has no saved keys yet, so no game could change. Choose Learn my arcade buttons first.' -Color Yellow; return }
+    $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Controller layout game list' -EnumerationErrorAction SilentlyContinue -EligibleOnly | Sort-Object BaseName)
+    if ($files.Count -eq 0) { Write-TpmText -Text 'No registered games were found.' -Color Yellow; return }
+    $plan = Invoke-TpmBaselineBatch -UserProfilesDir $UserProfilesDir -GameProfilesDir $GameProfilesDir -StateRoot $stateRoot -ProfilePaths @($files | ForEach-Object FullName) -Layout @() -LearnedKeys $keys -LearnedArrangement (Get-TpmCabinetArrangement -State $cabinet) -LearnedPolicy 'Fill'
+    $canChange = @($plan.Results | Where-Object Status -eq 'WouldChange')
+    Write-TpmText -Text ('{0} could get your keys in empty controls. {1} left alone.' -f (Format-TpmGameCount -Count $canChange.Count), (Format-TpmGameCount -Count ($plan.Results.Count - $canChange.Count))) -Color DarkCyan
+    Show-TpmDetailBlocks -Blocks @(foreach ($result in $plan.Results) { @{ Heading = $result.Title; Lines = @(if ($result.StillNeeds.Count) { $result.StillNeeds } else { $result.Reason }) } })
 }
 
 # The line above the learned-key preview question: how many games would change and how many are left alone.
@@ -48814,18 +48873,38 @@ function Get-TpmLearnedGameCountText {
 function Show-TpmLearnedGamePreview {
     param([string]$UserProfilesDir, [string]$GameProfilesDir, [string]$StateDir)
     if (Test-TpmTeknoParrotUiRunning) { Write-TpmWarning -Text 'TeknoParrotUI is open. Close it, then choose this again. Nothing was changed.' -Code 'CONTROLS' -ReasonCode 'TEKNOPARROTUI_RUNNING'; return }
-    Write-TpmText -Text '1 = Keep my game settings (Enter)' -Indent 4
-    Write-TpmText -Text '2 = Fill empty controls' -Indent 4
-    Write-TpmText -Text '3 = Replace keyboard keys and fill empty controls' -Indent 4
-    Write-TpmText -Text '4 = Change my cabinet keys' -Indent 4
-    $choice = Read-TpmChoice -Prompt '  Choose 1, 2, 3 or 4' -Choices @('1', '2', '3', '4') -Default '1'
+    Write-TpmText -Text 'Use your learned keys in your games?' -Color Cyan
+    Write-TpmText -Text 'You see every change before anything is saved. TeknoParrot Manager makes a backup first.' -Color DarkCyan
+    Write-Host ''
+    Write-TpmText -Text '1 = Do not change any game (Enter)' -Indent 4
+    Write-TpmText -Text '2 = Add my keys to empty controls only' -Indent 4
+    Write-TpmText -Text 'Changes: controls that have no key or button yet.' -Indent 8 -Color DarkGray
+    Write-TpmText -Text 'Keeps: every control that is already set, including joystick and gamepad buttons.' -Indent 8 -Color DarkGray
+    Write-TpmText -Text '3 = Add my keys and swap old keyboard keys for mine' -Indent 4
+    Write-TpmText -Text 'Changes: empty controls, and controls that already use a keyboard key.' -Indent 8 -Color DarkGray
+    Write-TpmText -Text 'Keeps: joystick, gamepad, mouse and trackball buttons.' -Indent 8 -Color DarkGray
+    Write-TpmText -Text '4 = Change my cabinet keys (Test, Service, Coin, Start)' -Indent 4
+    Write-TpmText -Text 'Changes: only the keys TeknoParrot Manager remembers for your cabinet. No game is changed.' -Indent 8 -Color DarkGray
+    Write-TpmText -Text 'D = Details: which games can be changed, and why some are left alone.' -Indent 4
+    while ($true) {
+        $choice = Read-TpmChoice -Prompt '  Choose 1, 2, 3, 4 or D' -Choices @('1', '2', '3', '4', 'D') -Default '1'
+        if ($choice -ne 'D') { break }
+        Show-TpmLearnedGameDetails -UserProfilesDir $UserProfilesDir -GameProfilesDir $GameProfilesDir -StateDir $StateDir
+    }
     Write-Log ('CONTROLS choice: {0}' -f $(switch ($choice) { '2' { 'fill empty controls' } '3' { 'replace keyboard keys and fill empty controls' } '4' { 'change cabinet keys' } default { 'keep game settings' } }))
-    if ($choice -notin @('2', '3', '4')) { Write-TpmText -Text 'No game settings changed.' -Color DarkGray; return }
+    if ($choice -notin @('2', '3', '4')) { Write-TpmText -Text 'No game was changed. Your learned keys stay saved in TeknoParrot Manager. To use them later, choose 1 in the Controls menu.' -Color DarkGray; return }
     $stateRoot = Join-Path $StateDir 'Controls'
     $cabinet = Read-TpmCabinetState -StateRoot $stateRoot
     if ($cabinet.FileStatus -eq 'Unreadable') { Write-TpmWarning -Text 'TeknoParrot Manager could not read your cabinet settings. Nothing changed.' -Code 'CONTROLS' -ReasonCode 'CABINET_UNREADABLE'; return }
     $shared = Read-TpmSharedCabinetKeys -Cabinet $cabinet -Change:($choice -eq '4')
-    if ($shared.Changed) {
+    if ($shared.Confirmed) {
+        # Every answer matches the saved key: nothing to ask or save except that the player has now seen them.
+        try {
+            if (-not $cabinet.SharedKeysConfirmed) { $cabinet.SharedKeysConfirmed = $true; Save-TpmCabinetState -State $cabinet -StateRoot $stateRoot }
+        } catch { Write-TpmWarning -Text 'TeknoParrot Manager could not save your cabinet keys. No game settings changed.' -Code 'CONTROLS' -ReasonCode 'CABINET_SAVE_FAILED'; return }
+        Write-TpmText -Text 'Your cabinet keys are confirmed. They will not be asked again.' -Color Green
+    }
+    elseif ($shared.Changed) {
         if ((Read-TpmYesNo -Prompt '  Save your cabinet keys in TeknoParrot Manager? (Y/N)' -Default 'N') -ne 'Y') { Write-TpmText -Text 'Your keys were not saved. No game was changed.' -Color DarkGray; return }
         try {
             Set-TpmCabinetKeys -State $cabinet -Keys $shared.Keys
@@ -48833,13 +48912,8 @@ function Show-TpmLearnedGamePreview {
             Save-TpmCabinetState -State $cabinet -StateRoot $stateRoot
         } catch { Write-TpmWarning -Text 'TeknoParrot Manager could not save your cabinet keys. No game settings changed.' -Code 'CONTROLS' -ReasonCode 'CABINET_SAVE_FAILED'; return }
     }
-    if ($choice -eq '4') { Write-TpmText -Text 'Cabinet keys saved. No game settings changed.' -Color Green; return }
-    $keys = @{}
-    foreach ($control in (Get-TpmCabinetControlList -Players 4 -Buttons 8)) {
-        $key = Get-TpmCabinetKey -State $cabinet -Control $control.Control
-        $mapping = if ($control.Control -eq 'Service') { 'Service1' } else { $control.Control }
-        if ($key) { $keys[$mapping + '|None'] = $key }
-    }
+    if ($choice -eq '4') { if (-not $shared.Confirmed) { Write-TpmText -Text 'Cabinet keys saved. No game settings changed.' -Color Green }; return }
+    $keys = Get-TpmLearnedKeyMap -Cabinet $cabinet
     $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Controller layout game list' -EnumerationErrorAction SilentlyContinue -EligibleOnly | Sort-Object BaseName)
     if ($files.Count -eq 0) { Write-TpmWarning -Text 'No registered games were found.' -Code 'CONTROLS' -ReasonCode 'NO_GAMES'; return }
     $argsForGames = @{ UserProfilesDir = $UserProfilesDir; GameProfilesDir = $GameProfilesDir; StateRoot = $stateRoot
@@ -48872,6 +48946,8 @@ function Show-TpmLearnedGamePreview {
     if ($cardGames.Count -gt 0) {
         Write-TpmText -Text ('Card button not set. {0} with a card control. To set it, choose Learn my arcade buttons and answer the card question.' -f (Format-TpmGameCount -Count $cardGames.Count)) -Color DarkCyan
     }
+    $wouldChange = $signatures.Count
+    Write-TpmText -Text ('{0} would change. {1} {2} left alone (D = Details).' -f (Format-TpmGameCount -Count $wouldChange), (Format-TpmGameCount -Count ($preview.Results.Count - $wouldChange)), $(if (($preview.Results.Count - $wouldChange) -eq 1) { 'is' } else { 'are' })) -Color DarkCyan
     if (-not $signatures.Count) {
         if ((Read-TpmChoice -Prompt '  D = details, B = back' -Choices @('D', 'B') -Default 'B') -eq 'D') { Show-TpmDetailBlocks -Blocks $blocks }
         return $keptResult
@@ -48930,12 +49006,14 @@ function Invoke-TpmBaselineScreen {
     Write-Host ''
     Write-TpmText -Text 'Set up games with my controller layout' -Color Cyan
     $baseline = Read-TpmBaseline -StateDir $StateDir
+    # The game preview follows at once from here, so learning does not send the player back to the Controls menu.
+    $nextStep = 'Next: press K to keep this layout. TeknoParrot Manager then shows which games can use your keys. No game changes until you say yes.'
     if ($null -ne $baseline -and $baseline.Preset -eq 'LearnedArcade') {
-        if (-not (Invoke-TpmLearnedArcadeScreen -StateDir $StateDir -Baseline $baseline)) { return }
+        if (-not (Invoke-TpmLearnedArcadeScreen -StateDir $StateDir -Baseline $baseline -UserProfilesDir $UserProfilesDir -NextStep $nextStep)) { return }
     }
     if ($null -eq $baseline) {
         Write-TpmText -Text 'You have not chosen a controller layout yet.' -Color DarkCyan
-        $baseline = Invoke-TpmBaselineChooseScreen -StateDir $StateDir
+        $baseline = Invoke-TpmBaselineChooseScreen -StateDir $StateDir -UserProfilesDir $UserProfilesDir -NextStep $nextStep
         if ($null -eq $baseline) { return }
     }
     if ($baseline.Preset -eq 'LearnedArcade') {
@@ -49798,6 +49876,8 @@ function Set-TpmCabinetKeys {
     param([Parameter(Mandatory)]$State, [Parameter(Mandatory)]$Keys, [int]$Players = 0, [int]$ButtonsPerPlayer = 0)
     foreach ($control in @($Keys.Keys)) {
         $record = [pscustomobject]@{ Key = [string]$Keys[$control].Key; Source = [string]$Keys[$control].Source; LearnedUtc = (Get-Date).ToUniversalTime().ToString('o') }
+        # Where the key came from (a file name and setting, or "pressed"), so a wrong key can be traced. Never a folder path.
+        if ([string]$Keys[$control].From) { Add-Member -InputObject $record -NotePropertyName From -NotePropertyValue ([string]$Keys[$control].From) }
         Add-Member -InputObject $State.Keys -NotePropertyName ([string]$control) -NotePropertyValue $record -Force
     }
     if ($Players -gt 0) { $State.Players = $Players }
@@ -49850,7 +49930,10 @@ function Get-TpmCabinetControlList {
     [void]$list.Add([pscustomobject]@{ Control = 'Pause'; Label = 'the Pause button'; Optional = $true })
     [void]$list.Add([pscustomobject]@{ Control = 'Menu'; Label = 'the Menu or admin button'; Optional = $true })
     # The card button is the player's own choice: asked in plain words, skippable, never guessed, and a key already used by another control is refused.
-    [void]$list.Add([pscustomobject]@{ Control = 'Card'; Label = 'the button that inserts your game card'; Optional = $true; Ask = 'Do you use a button to insert a game card? (Y = yes, N = I do not use cards)' })
+    [void]$list.Add([pscustomobject]@{ Control = 'Card'; Label = 'the card button'; Optional = $true
+        Intro = 'Some games use a card, like Pokken Tournament. TeknoParrot Manager can put the card on one of your buttons.'
+        Ask = 'Do you want a card button? (Y = yes, N = I don''t use cards)'
+        PressText = 'Press the button you want for the card'; Hint = 'It must be a button no other control uses.' })
     return @($list.ToArray())
 }
 
@@ -49911,9 +49994,11 @@ function Get-TpmLearnedControlGroups {
     $controls = @(Get-TpmCabinetControlList -Players 4 -Buttons 8)
     $show = {
         param($Control)
-        $key = Get-TpmCabinetKey -State $Cabinet -Control ([string]$Control.Control)
+        $record = $Cabinet.Keys.PSObject.Properties[[string]$Control.Control]
+        $key = if ($null -ne $record) { [string]$record.Value.Key } else { '' }
+        $fromFile = ($null -ne $record -and [string]$record.Value.Source -in @('LedBlinkyControls', 'LedBlinkyKeyMap', 'MameSettings', 'ConfigFile', 'TeknoParrotSettings'))
         $label = ([string]$Control.Label) -replace '^Player \d ', '' -replace '^the ', ''
-        [pscustomobject]@{ Label = ($label.Substring(0, 1).ToUpperInvariant() + $label.Substring(1)); Value = $(if ($key) { 'keyboard key ' + $key } else { 'not learned' }) }
+        [pscustomobject]@{ Label = ($label.Substring(0, 1).ToUpperInvariant() + $label.Substring(1)); Value = $(if ($key) { 'keyboard key ' + $key + $(if ($fromFile) { ' (from your files)' } else { '' }) } elseif ([string]$Control.Control -ceq 'Card') { 'not set' } else { 'not learned' }) }
     }
     $groups = New-Object System.Collections.Generic.List[object]
     for ($p = 1; $p -le 4; $p++) {
@@ -49929,7 +50014,7 @@ function Get-TpmLearnedControlGroups {
         $record = Get-TpmCabinetTrackball -State $Cabinet -Axis $axis
         $label = $(if ($axis -eq 'X') { 'Left and right (X)' } else { 'Up and down (Y)' })
         $value = 'not learned'
-        if ($null -ne $record) { $value = 'pointer movement' + $(if ([string]$record.Device) { ' (device: ' + [string]$record.Device + ')' } else { '' }) }
+        if ($null -ne $record) { $value = 'pointer movement ' + $(if ([string]$record.DeviceName) { '(device: ' + [string]$record.DeviceName + ')' } else { '(device not chosen)' }) }
         [void]$rows.Add([pscustomobject]@{ Label = $label; Value = $value })
     }
     [void]$groups.Add([pscustomobject]@{ Title = 'Trackball (not verified with a real trackball)'; Rows = @($rows.ToArray()) })
@@ -49972,12 +50057,6 @@ function Read-TpmMouseMove {
         Start-Sleep -Milliseconds 15
     }
     return ''
-}
-
-# The names Windows gives its pointing devices (a trackball is one). Shown and saved only as a hint; '' entries are dropped.
-function Get-TpmPointingDeviceNames {
-    try { return @(Get-CimInstance -ClassName Win32_PointingDevice -ErrorAction Stop | ForEach-Object { [string]$_.Name } | Where-Object { $_ } | Select-Object -Unique) }
-    catch { return @() }
 }
 
 # The Raw Input mouse device paths Windows lists (the same list TeknoParrot uses). $null when Windows would not give the list.
@@ -50033,9 +50112,15 @@ function Get-TpmRawMouseDevices {
 
 # Asks which listed device is the trackball. Returns { Path; Name } or $null (none listed, or the player said none of them).
 function Read-TpmTrackballDevice {
-    param([scriptblock]$GetDevices = { Get-TpmRawMouseDevices })
+    param([scriptblock]$GetDevices = { Get-TpmRawMouseDevices }, [string[]]$PreferredPaths = @())
     $devices = @(& $GetDevices)
     if ($devices.Count -eq 0) { return $null }
+    # A trackball the player's own games already use (read from their saved game settings) goes first, and the player still answers.
+    $same = @($devices | Where-Object { @($PreferredPaths) -contains [string]$_.Path })
+    if ($same.Count -eq 1) {
+        $devices = @($same[0]) + @($devices | Where-Object { [string]$_.Path -ne [string]$same[0].Path })
+        Write-TpmText -Text ('Your TeknoParrot game settings already use this trackball: {0}.' -f $same[0].Name) -Color DarkCyan
+    }
     if ($devices.Count -eq 1) {
         if ((Read-TpmYesNo -Prompt ('  Is this your trackball: {0}? (Y/N)' -f $devices[0].Name) -Default 'N') -eq 'Y') { return $devices[0] }
         return $null
@@ -50043,6 +50128,23 @@ function Read-TpmTrackballDevice {
     $index = Read-TpmNumberedListChoice -Rows @($devices | ForEach-Object { $_.Name }) -Prompt '  Which one is your trackball? (number, or B if none of them)' -Heading 'TeknoParrot Manager found these mice and trackballs:'
     if ($index -lt 0) { return $null }
     return $devices[$index]
+}
+
+# The Raw Input mouse device paths the player's games already hold on their trackball control. Read-only; '' when none.
+function Get-TpmGameTrackballPaths {
+    param([Parameter(Mandatory)][string]$UserProfilesDir)
+    $paths = New-Object System.Collections.Generic.List[string]
+    try {
+        foreach ($game in @((Get-TpmControlsAllGames -UserProfilesDir $UserProfilesDir).Games)) {
+            $node = Get-TpmTrackballNode -Doc $game.Doc
+            if ($null -eq $node) { continue }
+            $raw = $node.SelectSingleNode('RawInputButton')
+            if ($null -eq $raw -or (Get-TpmNodeText -Node $raw -Name 'DeviceType') -cne 'Mouse') { continue }
+            $path = Get-TpmNodeText -Node $raw -Name 'DevicePath'
+            if ($path -and -not $paths.Contains($path)) { [void]$paths.Add($path) }
+        }
+    } catch { Write-Log ('Controls: the games trackball could not be read: {0}' -f $_.Exception.Message) }
+    return @($paths.ToArray())
 }
 
 # Asks for the two trackball directions in turn. -ReadMove is the movement reader (a script block, so tests need no hardware);
@@ -50225,12 +50327,11 @@ function Invoke-TpmTrackballLearning {
     if ($UserProfilesDir) { Write-TpmText -Text 'TeknoParrot Manager can put the trackball in games that use it. You see the games first and say Y.' -Color DarkCyan }
     $result = Invoke-TpmLearnTrackballAxes -ReadMove { Read-TpmMouseMove } -Axes $Axes
     if ($result.Learned.Count -eq 0) { Write-TpmText -Text 'No trackball movement was learned, so nothing was saved.' -Color Yellow; return }
-    $device = (@(Get-TpmPointingDeviceNames) -join '; ')
-    $picked = Read-TpmTrackballDevice
+    $picked = Read-TpmTrackballDevice -PreferredPaths $(if ($UserProfilesDir) { @(Get-TpmGameTrackballPaths -UserProfilesDir $UserProfilesDir) } else { @() })
     if ($null -eq $picked) { Write-TpmText -Text 'TeknoParrot Manager could not tell which device is your trackball, so no game file will be changed.' -Color Yellow }
     if ((Read-TpmYesNo -Prompt '  Save this trackball? (Y/N)' -Default 'Y') -ne 'Y') { Write-TpmText -Text 'Not saved.' -Color DarkGray; return }
     try {
-        foreach ($axis in $result.Learned) { Set-TpmCabinetTrackball -State $cabinet -Axis $axis -Device $device -DeviceName $(if ($null -ne $picked) { [string]$picked.Name } else { '' }) }
+        foreach ($axis in $result.Learned) { Set-TpmCabinetTrackball -State $cabinet -Axis $axis -DeviceName $(if ($null -ne $picked) { [string]$picked.Name } else { '' }) }
         Save-TpmCabinetState -State $cabinet -StateRoot $StateRoot
         Write-Log ('Controls: learned the trackball direction(s) {0}.' -f ($result.Learned -join ', '))
         Write-TpmText -Text 'Saved. TeknoParrot Manager kept every key you saved before.' -Color Green
@@ -50243,25 +50344,6 @@ function Invoke-TpmTrackballLearning {
         try { Invoke-TpmTrackballGameStep -UserProfilesDir $UserProfilesDir -Device $picked }
         catch { Write-Log ('Controls: the trackball game step failed: {0}' -f $_.Exception.Message); Write-TpmText -Text 'TeknoParrot Manager could not finish the trackball game step. Check your games in TeknoParrotUI.' -Color Yellow }
     }
-}
-
-# Proposals from LEDBlinky's own key map (Get-TpmLedBlinkyKeyMap): control id -> key name, only for the controls asked about and
-# only for LED labels TPM recognizes. Anything else is left for the player to press.
-function Get-TpmKeysFromLedBlinkyMap {
-    param($KeyMap, [Parameter(Mandatory)][object[]]$Controls)
-    $found = [ordered]@{}
-    if ($null -eq $KeyMap -or -not [bool]$KeyMap.Found) { return $found }
-    $wanted = @{}
-    foreach ($control in $Controls) { $wanted[[string]$control.Control] = $true }
-    foreach ($led in @($KeyMap.Controls)) {
-        $id = Get-TpmCabinetControlIdFromLedName -Name ([string]$led.Control)
-        if (-not $id -or -not $wanted.ContainsKey($id) -or $found.Contains($id)) { continue }
-        $code = @($led.InputCodes | Where-Object { ([string]$_) -like 'KEYCODE_*' } | Select-Object -First 1)
-        if ($code.Count -eq 0) { continue }
-        $name = ConvertTo-TpmKeyName -Name ([string]$code[0]) -From Mame
-        if ($name) { $found[$id] = $name }
-    }
-    return $found
 }
 
 # The TPM control id (P1Button1, P1ButtonStart, Coin1, P1ButtonUp ...) for a control name as LEDBlinky and MAME write it
@@ -50414,9 +50496,9 @@ function Read-TpmMameControlKeys {
                 if ($code -and @($controls | Where-Object { $_.Control -eq $port }).Count -eq 0) { [void]$controls.Add([pscustomobject]@{ Control = $port; InputCodes = @($code) }) }
             }
         } catch { $controls.Clear() } finally { if ($null -ne $reader) { $reader.Dispose() } }
-        if ($controls.Count -gt 0) { return [pscustomobject]@{ Found = $true; Controls = @($controls.ToArray()); Players = 0; Disagreements = @() } }
+        if ($controls.Count -gt 0) { return [pscustomobject]@{ Found = $true; Controls = @($controls.ToArray()); Players = 0; Disagreements = @(); File = [System.IO.Path]::GetFileName($file) } }
     }
-    return [pscustomobject]@{ Found = $false; Controls = @(); Players = 0; Disagreements = @() }
+    return [pscustomobject]@{ Found = $false; Controls = @(); Players = 0; Disagreements = @(); File = '' }
 }
 
 # --- The player's own encoder and frontend config files (read-only) ----------------------------------------------------
@@ -50533,27 +50615,129 @@ function Get-TpmControlConfigFiles {
     return @($files.ToArray() | Select-Object -First 8)
 }
 
-# What the player's own button files suggest, as TPM control id -> @{ Key; Source; From }. Sources in order: LEDBlinky, MAME.
-# The first source to name a control wins. A key two controls would share is not suggested (the player presses that one).
-# Returns Keys, Unsure (Id, Code, Why: not suggested), Notes and Details (plain lines), Players and Buttons (0 = unknown).
+# TeknoParrot's plain name for a RawInput keyboard key name (the reverse of ConvertTo-TpmRawKeyboardKey), or '' for a key TPM has no
+# plain name for. A name is only returned when it converts back to the same key, so a key is never guessed.
+function ConvertTo-TpmKeyDisplayName {
+    param([string]$Raw)
+    $r = ([string]$Raw).Trim()
+    $names = @{ LControlKey = 'Left Ctrl'; RControlKey = 'Right Ctrl'; LMenu = 'Left Alt'; RMenu = 'Right Alt'; LShiftKey = 'Left Shift'; RShiftKey = 'Right Shift'
+                Up = 'Up arrow'; Down = 'Down arrow'; Left = 'Left arrow'; Right = 'Right arrow'; Back = 'Backspace' }
+    $display = if ($names.ContainsKey($r)) { $names[$r] } elseif ($r -match '^D([0-9])$') { $Matches[1] } elseif ($r -match '^NumPad([0-9])$') { 'Numpad ' + $Matches[1] } else { $r }
+    if ((ConvertTo-TpmRawKeyboardKey $display) -ceq $r) { return $display }
+    return ''
+}
+
+# The keyboard keys the player already set in TeknoParrot's own game settings (UserProfiles), read-only. Each control's key is the one
+# most of the player's games use (a tie, or a key TPM has no name for, goes to Unsure). A game's joystick, gamepad or mouse bindings are not keys and are ignored.
+# Stops after $MaxFiles files or $MaxSeconds seconds and uses what it read; a file over 1 MB or unreadable is skipped and counted.
+# Returns Found, Controls (Control = TPM id, Key = plain name, Code = RawInput name, Setting = "mapping Test, 14 of 16 games"), Unsure (Id, Code, Why),
+# Disagreements (Id, Control, Chosen, Text), Games (read), Total (files listed), Skipped.
+function Read-TpmTeknoParrotProfileKeys {
+    param([string]$UserProfilesDir = '', [int]$MaxFiles = 2000, [int]$MaxSeconds = 15)
+    $none = [pscustomobject]@{ Found = $false; Controls = @(); Unsure = @(); Players = 0; Disagreements = @(); Games = 0; Total = 0; Skipped = 0 }
+    if ([string]::IsNullOrWhiteSpace($UserProfilesDir) -or -not (Test-Path -LiteralPath $UserProfilesDir -PathType Container)) { return $none }
+    $wanted = @{}
+    foreach ($control in @(Get-TpmCabinetControlList -Players 4 -Buttons 8)) { if ([string]$control.Control -notin @('Exit', 'Pause', 'Menu')) { $wanted[[string]$control.Control] = $true } }
+    $byButton = @{}
+    $table = Get-TpmDirectInputKeyTable
+    foreach ($raw in @($table.Keys)) { $byButton[[int]$table[$raw].Button] = [string]$raw }
+    $keyboardGuid = Get-TpmDirectInputKeyboardGuid
+    $files = @(Get-ChildItem -LiteralPath $UserProfilesDir -Filter '*.xml' -File -ErrorAction SilentlyContinue | Sort-Object Name)
+    $deadline = (Get-Date).AddSeconds($MaxSeconds)
+    $tally = @{}
+    $mappingOf = @{}
+    $games = 0; $skipped = 0; $looked = 0
+    foreach ($file in $files) {
+        if ($looked -ge $MaxFiles -or (Get-Date) -gt $deadline) { break }
+        $looked++
+        if ($file.Length -gt 1MB) { $skipped++; continue }
+        try { $doc = Read-Xml $file.FullName } catch { $skipped++; continue }
+        if ($null -eq $doc -or $null -eq $doc.GameProfile) { $skipped++; continue }
+        $games++
+        $api = [string](Get-ProfileInputApi $doc)
+        $seen = @{}
+        foreach ($node in @(Get-ButtonNodes $doc)) {
+            $mapping = Get-TpmNodeText -Node $node -Name 'InputMapping'
+            $meaning = Get-TpmLearnedControlMeaning -Mapping $mapping -Label (Get-TpmNodeText -Node $node -Name 'ButtonName')
+            $id = if ($meaning -ceq 'Service1') { 'Service' } else { $meaning }
+            if (-not $id -or -not $wanted.ContainsKey($id) -or $seen.ContainsKey($id)) { continue }
+            $fromRaw = ''
+            $rawNode = $node.SelectSingleNode('RawInputButton')
+            if ($null -ne $rawNode -and (Get-TpmNodeText -Node $rawNode -Name 'DeviceType') -ceq 'Keyboard') {
+                $name = Get-TpmNodeText -Node $rawNode -Name 'KeyboardKey'
+                if ($name -and $name -cne 'None') { $fromRaw = $name }
+            }
+            $fromDi = ''
+            $diNode = $node.SelectSingleNode('DirectInputButton')
+            $number = 0
+            if ($null -ne $diNode -and (Get-TpmNodeText -Node $diNode -Name 'JoystickGuid') -ieq $keyboardGuid -and [int]::TryParse((Get-TpmNodeText -Node $diNode -Name 'Button'), [ref]$number)) {
+                $fromDi = $(if ($byButton.ContainsKey($number)) { $byButton[$number] } else { 'DI' + $number })
+            }
+            $raw = $(if ($api -ceq 'DirectInput') { if ($fromDi) { $fromDi } else { $fromRaw } } else { if ($fromRaw) { $fromRaw } else { $fromDi } })
+            if (-not $raw) { continue }
+            $seen[$id] = $true
+            if (-not $tally.ContainsKey($id)) { $tally[$id] = @{}; $mappingOf[$id] = $mapping }
+            $tally[$id][$raw] = 1 + [int]$tally[$id][$raw]
+        }
+    }
+    $controls = New-Object System.Collections.Generic.List[object]
+    $unsure = New-Object System.Collections.Generic.List[object]
+    $disagreements = New-Object System.Collections.Generic.List[object]
+    foreach ($id in @($tally.Keys | Sort-Object)) {
+        $ranked = @($tally[$id].GetEnumerator() | Sort-Object @{ Expression = { $_.Value }; Descending = $true }, @{ Expression = { $_.Key } })
+        $total = [int](@($ranked | ForEach-Object { $_.Value } | Measure-Object -Sum).Sum)
+        $chosen = [string]$ranked[0].Key
+        if ($ranked.Count -gt 1 -and $ranked[0].Value -eq $ranked[1].Value) { [void]$unsure.Add([pscustomobject]@{ Id = $id; Code = $chosen; Why = 'your games use different keys' }); continue }
+        $display = ConvertTo-TpmKeyDisplayName -Raw $chosen
+        if (-not $display) { [void]$unsure.Add([pscustomobject]@{ Id = $id; Code = $chosen; Why = 'TeknoParrot Manager does not know that key name' }); continue }
+        [void]$controls.Add([pscustomobject]@{ Control = $id; Key = $display; Code = $chosen; InputCodes = @(); Setting = ('mapping {0}, {1} of {2} {3}' -f $mappingOf[$id], $ranked[0].Value, $total, $(if ($total -eq 1) { 'game' } else { 'games' })) })
+        if ($ranked.Count -gt 1) {
+            $parts = @($ranked | ForEach-Object { '{0} in {1} {2}' -f $(if ((ConvertTo-TpmKeyDisplayName -Raw ([string]$_.Key))) { ConvertTo-TpmKeyDisplayName -Raw ([string]$_.Key) } else { [string]$_.Key }), $_.Value, $(if ($_.Value -eq 1) { 'game' } else { 'games' }) })
+            [void]$disagreements.Add([pscustomobject]@{ Id = $id; Control = $id; Chosen = $display; Text = ($parts -join ', ') })
+        }
+    }
+    return [pscustomobject]@{ Found = ($controls.Count -gt 0); Controls = @($controls.ToArray()); Unsure = @($unsure.ToArray()); Players = 0; Disagreements = @($disagreements.ToArray()); Games = $games; Total = $files.Count; Skipped = $skipped; Limited = ($looked -lt $files.Count) }
+}
+
+# What the player's own button files suggest, as TPM control id -> @{ Key; Source; From; Where }. Sources in order: the LEDBlinky controls
+# file, the LEDBlinky input map, MAME, the player's encoder or frontend files, then TeknoParrot's own saved game settings.
+# From is the short phrase shown in the list ("your LEDBlinky file"). Where is the file name and setting kept with the key
+# ("LEDBlinkyControls.xml: control P1_BUTTON1"), never a folder path. The first source to name a control wins. A key two controls
+# would share is not suggested (the player presses that one). Exit, Pause and Menu are never suggested: no file names them.
+# Returns Keys, Unsure (Id, Code, Why: not suggested), Notes and Details (plain lines), Players, PlayersFrom and Buttons (0 = unknown),
+# ConfigReads, Sources (Name, Found, Answered: one per place looked at) and TeknoParrot (Games read, Total files, Skipped).
 function Get-TpmCabinetFileSuggestions {
-    param([string]$LedRoot = '', [string]$LaunchBoxRoot = '', [string[]]$ConfigFiles = @())
+    param([string]$LedRoot = '', [string]$LaunchBoxRoot = '', [string[]]$ConfigFiles = @(), [string]$UserProfilesDir = '')
     $sources = New-Object System.Collections.Generic.List[object]
+    $tried = New-Object System.Collections.Generic.List[object]
+    $consider = {
+        param([string]$From, [string]$Source, [string]$File, $Read, [bool]$Usable)
+        [void]$tried.Add([pscustomobject]@{ Name = $From; Found = $Usable; Answered = 0 })
+        if ($Usable) { [void]$sources.Add([pscustomobject]@{ From = $From; Source = $Source; File = $File; Read = $Read }) }
+    }
     $ledRead = Read-TpmLedBlinkyControlKeys -Root $LedRoot
-    if ($ledRead.Found) { [void]$sources.Add([pscustomobject]@{ From = 'your LEDBlinky file'; Source = 'LedBlinkyControls'; Read = $ledRead }) }
+    & $consider 'your LEDBlinky file' 'LedBlinkyControls' 'LEDBlinkyControls.xml' $ledRead ([bool]$ledRead.Found)
+    # LEDBlinky's input map lists every input a control has (a joystick code first, then the key): only the key is used here.
+    $mapRead = Get-TpmLedBlinkyKeyMap -Root @($LedRoot)
+    $mapKeys = @(@($mapRead.Controls) | ForEach-Object { $code = @($_.InputCodes | Where-Object { ([string]$_) -like 'KEYCODE_*' } | Select-Object -First 1); if ($code.Count -gt 0) { [pscustomobject]@{ Control = [string]$_.Control; InputCodes = @($code[0]) } } })
+    & $consider 'your LEDBlinky input map' 'LedBlinkyKeyMap' 'LEDBlinkyInputMap.xml' ([pscustomobject]@{ Controls = $mapKeys; Players = 0; Disagreements = @() }) ([bool]($mapRead.Found -and $mapKeys.Count -gt 0))
     $mameRead = Read-TpmMameControlKeys -Files @(Get-TpmMameCfgFiles -LaunchBoxRoot $LaunchBoxRoot)
-    if ($mameRead.Found) { [void]$sources.Add([pscustomobject]@{ From = 'your MAME settings'; Source = 'MameSettings'; Read = $mameRead }) }
+    & $consider 'your MAME settings' 'MameSettings' ([string]$mameRead.File) $mameRead ([bool]$mameRead.Found)
     # The player's own encoder or frontend config files (found in their usual places, or a path the player gave). Same rules: the
     # first source to name a control wins, and the player confirms every key before anything is saved.
     $configReads = New-Object System.Collections.Generic.List[object]
     foreach ($file in @($ConfigFiles)) {
         $configRead = Read-TpmControlConfigFile -Path $file
         [void]$configReads.Add($configRead)
-        if ($configRead.Found -and @($configRead.Controls).Count -gt 0) { [void]$sources.Add([pscustomobject]@{ From = ('your {0} file ({1})' -f $configRead.Format, $configRead.Source); Source = 'ConfigFile'; Read = $configRead }) }
+        & $consider ('your {0} file ({1})' -f $configRead.Format, $configRead.Source) 'ConfigFile' ([string]$configRead.Source) $configRead ([bool]($configRead.Found -and @($configRead.Controls).Count -gt 0))
     }
-    $all = @(Get-TpmCabinetControlList -Players 4 -Buttons 8 | Where-Object { -not ($_.PSObject.Properties['Optional'] -and $_.Optional) })
+    $teknoParrot = $null
+    if ($UserProfilesDir) {
+        $teknoParrot = Read-TpmTeknoParrotProfileKeys -UserProfilesDir $UserProfilesDir
+        & $consider 'your TeknoParrot game settings' 'TeknoParrotSettings' 'TeknoParrot game settings' $teknoParrot ([bool]$teknoParrot.Found)
+    }
     $wanted = @{}
-    foreach ($control in $all) { $wanted[[string]$control.Control] = [string]$control.Label }
+    foreach ($control in @(Get-TpmCabinetControlList -Players 4 -Buttons 8 | Where-Object { $_.Control -notin @('Exit', 'Pause', 'Menu') })) { $wanted[[string]$control.Control] = [string]$control.Label }
     $keys = [ordered]@{}
     $unsure = New-Object System.Collections.Generic.List[object]
     $notes = New-Object System.Collections.Generic.List[string]
@@ -50562,36 +50746,48 @@ function Get-TpmCabinetFileSuggestions {
     $users = @{}
     foreach ($source in $sources) {
         foreach ($item in @($source.Read.Controls)) {
-            $id = Get-TpmCabinetControlIdFromLedName -Name ([string]$item.Control)
+            # A control that already holds the plain key name and TPM id (TeknoParrot's own settings) skips the MAME-style name conversion.
+            $named = ($null -ne $item.PSObject.Properties['Key'])
+            $id = $(if ($named) { [string]$item.Control } else { Get-TpmCabinetControlIdFromLedName -Name ([string]$item.Control) })
             if (-not $id -or -not $wanted.ContainsKey($id)) { continue }
-            $name = ConvertTo-TpmKeyName -Name ([string]$item.InputCodes[0]) -From Mame
+            $code = $(if ($named) { [string]$item.Code } else { [string]$item.InputCodes[0] })
+            $name = $(if ($named) { [string]$item.Key } else { ConvertTo-TpmKeyName -Name $code -From Mame })
             if ($keys.Contains($id)) {
                 if ($name -and $keys[$id].Key -ne $name) { $sourceDiffers++; [void]$details.Add(('{0}: {1} says {2}, {3} says {4}.' -f $wanted[$id], $keys[$id].From, $keys[$id].Key, $source.From, $name)) }
                 continue
             }
             if (@($unsure | Where-Object { $_.Id -eq $id }).Count -gt 0) { continue }
-            if (-not $name) { [void]$unsure.Add([pscustomobject]@{ Id = $id; Code = [string]$item.InputCodes[0]; Why = 'TeknoParrot Manager does not know that key name' }); continue }
-            if ($users.ContainsKey($name)) { [void]$unsure.Add([pscustomobject]@{ Id = $id; Code = [string]$item.InputCodes[0]; Why = ('{0} is also used for {1}' -f $name, $wanted[$users[$name]]) }); continue }
-            $keys[$id] = @{ Key = $name; Source = $source.Source; From = $source.From }
+            if (-not $name) { [void]$unsure.Add([pscustomobject]@{ Id = $id; Code = $code; Why = 'TeknoParrot Manager does not know that key name' }); continue }
+            if ($users.ContainsKey($name)) { [void]$unsure.Add([pscustomobject]@{ Id = $id; Code = $code; Why = ('{0} is also used for {1}' -f $name, $wanted[$users[$name]]) }); continue }
+            $setting = $(if ($named) { [string]$item.Setting } else { 'control ' + [string]$item.Control })
+            $keys[$id] = @{ Key = $name; Source = $source.Source; From = $source.From; Where = ('{0}: {1}' -f $source.File, $setting) }
             $users[$name] = $id
+        }
+    }
+    # A control TeknoParrot's settings could not give one key for (the games differ, or the key has no plain name) is told to the player.
+    if ($null -ne $teknoParrot) {
+        foreach ($item in @($teknoParrot.Unsure)) {
+            if ($wanted.ContainsKey([string]$item.Id) -and -not $keys.Contains([string]$item.Id) -and @($unsure | Where-Object { $_.Id -eq $item.Id }).Count -eq 0) { [void]$unsure.Add($item) }
         }
     }
     $gameDiffers = 0
     foreach ($source in $sources) {
         foreach ($d in @($source.Read.Disagreements)) {
-            $id = Get-TpmCabinetControlIdFromLedName -Name ([string]$d.Control)
-            if (-not $id -or -not $keys.Contains($id)) { continue }
+            $id = $(if ($null -ne $d.PSObject.Properties['Id']) { [string]$d.Id } else { Get-TpmCabinetControlIdFromLedName -Name ([string]$d.Control) })
+            if (-not $id -or -not $keys.Contains($id) -or $keys[$id].From -cne $source.From) { continue }
             $gameDiffers++
             [void]$details.Add(('{0}: your games use {1}. TeknoParrot Manager chose {2}.' -f $wanted[$id], $d.Text, $keys[$id].Key))
         }
     }
     if ($gameDiffers -gt 0) { [void]$notes.Add(('Your games do not all agree on the key for {0} {1}. TeknoParrot Manager chose the most common one.' -f $gameDiffers, $(if ($gameDiffers -eq 1) { 'control' } else { 'controls' }))) }
     if ($sourceDiffers -gt 0) { [void]$notes.Add(('Your files use different keys for {0} {1}. TeknoParrot Manager used the first source listed.' -f $sourceDiffers, $(if ($sourceDiffers -eq 1) { 'control' } else { 'controls' }))) }
+    foreach ($entry in $tried) { $entry.Answered = @($keys.Values | Where-Object { $_.From -ceq $entry.Name }).Count }
     $players = [int](@($sources | ForEach-Object { $_.Read.Players } | Measure-Object -Maximum).Maximum)
+    $playersFrom = $(if ($players -ge 1) { [string]@($sources | Where-Object { [int]$_.Read.Players -eq $players })[0].From } else { '' })
     $ids = @($keys.Keys)
-    if ($players -lt 1 -and $ids.Count -gt 0) { $players = [int](@($ids | ForEach-Object { if ($_ -match '^(?:P|Coin)(\d)') { [int]$Matches[1] } else { 0 } } | Measure-Object -Maximum).Maximum) }
+    if ($players -lt 1 -and $ids.Count -gt 0) { $players = [int](@($ids | ForEach-Object { if ($_ -match '^(?:P|Coin)(\d)') { [int]$Matches[1] } else { 0 } } | Measure-Object -Maximum).Maximum); $playersFrom = 'your files' }
     $buttons = [int](@($ids | ForEach-Object { if ($_ -match '^P1Button(\d+)$') { [int]$Matches[1] } else { 0 } } | Measure-Object -Maximum).Maximum)
-    return [pscustomobject]@{ Keys = $keys; Unsure = @($unsure.ToArray()); Notes = @($notes.ToArray()); Details = @($details.ToArray()); Players = [math]::Min($players, 4); Buttons = [math]::Min($buttons, 8); ConfigReads = @($configReads.ToArray()) }
+    return [pscustomobject]@{ Keys = $keys; Unsure = @($unsure.ToArray()); Notes = @($notes.ToArray()); Details = @($details.ToArray()); Players = [math]::Min($players, 4); PlayersFrom = $playersFrom; Buttons = [math]::Min($buttons, 8); ConfigReads = @($configReads.ToArray()); Sources = @($tried.ToArray()); TeknoParrot = $teknoParrot }
 }
 
 function Test-TpmKeyPressAvailable { return (-not [Console]::IsInputRedirected) }
@@ -50661,10 +50857,20 @@ function Get-TpmKeysPressedOnTheirOwn {
     return @($names.ToArray())
 }
 
+# The typed way out of a learning step that cannot go on: a key another control already has, or nothing pressed. A typed answer
+# (never a key press) so it can not be mistaken for a learned key. Returns T (try again), S (skip this control) or Q (stop learning).
+function Read-TpmLearnStuckChoice {
+    param([Parameter(Mandatory)][string]$Message)
+    Write-TpmText -Text $Message -Color Yellow
+    Write-TpmText -Text 'T = try another button, S = skip this one, Q = stop learning (keys learned so far are kept)' -Indent 2
+    return (Read-TpmChoice -Prompt '  Choose T, S or Q (Enter = T)' -Choices @('T', 'S', 'Q') -Default 'T')
+}
+
 # Asks for each control in turn ("Press Player 1 Start") and records the key. -ReadKey is the key reader (a script block, so tests
-# need no keyboard); it returns a key name or an object with Key, Also and Held (see Read-TpmLearnKey). Esc skips a control, a key
-# already given to another control is refused, and nothing pressed asks whether to stop. -Known holds keys already given
-# (control id -> key name) so they count for the duplicate check.
+# need no keyboard); it returns a key name or an object with Key, Also and Held (see Read-TpmLearnKey). Esc skips a control that
+# is not optional. A key already given to another control, or nothing pressed in time, asks T, S or Q (try again, skip, stop) as a
+# typed answer, so there is always a way out. -Known holds keys already given (control id -> key name) so they count for the
+# duplicate check.
 # Two things are only reported, never decided: a press that also sent another key (Together), and a button still down after
 # 3 seconds (Held). The first key is kept either way. Together lists, per control, the other keys that came with it.
 function Invoke-TpmLearnKeys {
@@ -50675,26 +50881,41 @@ function Invoke-TpmLearnKeys {
     $together = [ordered]@{}
     $stopped = $false
     $number = 0
+    $allLabels = $null
     foreach ($control in $Controls) {
         $number++
         $optional = ($null -ne $control.PSObject.Properties['Optional'] -and [bool]$control.Optional)
-        $question = if ($null -ne $control.PSObject.Properties['Ask']) { '  ({0} of {1}) {2}' -f $number, $Controls.Count, $control.Ask } else { '  ({0} of {1}) Does your cabinet have {2}? (Y/N)' -f $number, $Controls.Count, $control.Label }
-        if ($optional -and (Read-TpmYesNo -Prompt $question -Default 'N') -ne 'Y') { [void]$skipped.Add([string]$control.Label); continue }
+        if ($optional) {
+            if ($null -ne $control.PSObject.Properties['Intro']) { Write-TpmText -Text ('({0} of {1}) {2}' -f $number, $Controls.Count, $control.Intro) -Color DarkCyan }
+            $question = if ($null -ne $control.PSObject.Properties['Intro']) { '  ' + $control.Ask } elseif ($null -ne $control.PSObject.Properties['Ask']) { '  ({0} of {1}) {2}' -f $number, $Controls.Count, $control.Ask } else { '  ({0} of {1}) Does your cabinet have {2}? (Y/N)' -f $number, $Controls.Count, $control.Label }
+            if ((Read-TpmYesNo -Prompt $question -Default 'N') -ne 'Y') { [void]$skipped.Add([string]$control.Label); continue }
+        }
+        $pressText = if ($null -ne $control.PSObject.Properties['PressText']) { [string]$control.PressText } else { 'Press ' + $control.Label }
+        $hint = if ($null -ne $control.PSObject.Properties['Hint']) { [string]$control.Hint } elseif ($optional) { 'Your cabinet has this button. Press it now.' } else { 'Esc = skip this one' }
         while ($true) {
-            Write-TpmText -Text ('({0} of {1}) Press {2}   ({3})' -f $number, $Controls.Count, $control.Label, $(if ($optional) { 'Esc counts as a key here' } else { 'Esc = skip' })) -Color Cyan
+            Write-TpmText -Text ('({0} of {1}) {2}   ({3})' -f $number, $Controls.Count, $pressText, $hint) -Color Cyan
             $press = & $ReadKey
             $key = Get-TpmPressKey -Press $press
-            if ($key -eq '') {
-                if ((Read-TpmYesNo -Prompt '  Nothing was pressed. Stop learning here? (Y/N)' -Default 'N') -eq 'Y') { $stopped = $true; break }
-                continue
-            }
             if ($key -eq 'Escape' -and -not $optional) { [void]$skipped.Add([string]$control.Label); break }
-            $owner = ''
-            foreach ($name in @($learned.Keys)) { if ($learned[$name] -eq $key) { $owner = $name } }
-            if ($null -ne $Known) { foreach ($name in @($Known.Keys)) { if ([string]$Known[$name] -eq $key -and -not $owner) { $owner = $name } } }
-            if ($owner) {
-                $ownerLabel = @($Controls | Where-Object { $_.Control -eq $owner } | ForEach-Object { $_.Label } | Select-Object -First 1)
-                Write-TpmText -Text ('That key ({0}) is already used for {1}. Press a different control, or Esc to skip.' -f $key, $(if ($ownerLabel.Count) { $ownerLabel[0] } else { $owner })) -Color Yellow
+            $stuck = ''
+            if ($key -eq '') { $stuck = 'Nothing was pressed in 30 seconds.' }
+            else {
+                $owner = ''
+                foreach ($name in @($learned.Keys)) { if ($learned[$name] -eq $key) { $owner = $name } }
+                if ($null -ne $Known) { foreach ($name in @($Known.Keys)) { if ([string]$Known[$name] -eq $key -and -not $owner) { $owner = $name } } }
+                if ($owner) {
+                    $ownerLabel = @($Controls | Where-Object { $_.Control -eq $owner } | ForEach-Object { $_.Label } | Select-Object -First 1)
+                    if ($ownerLabel.Count -eq 0) {
+                        if ($null -eq $allLabels) { $allLabels = @{}; foreach ($item in @(Get-TpmCabinetControlList -Players 4 -Buttons 8)) { $allLabels[[string]$item.Control] = [string]$item.Label } }
+                        if ($allLabels.ContainsKey($owner)) { $ownerLabel = @($allLabels[$owner]) }
+                    }
+                    $stuck = 'That key ({0}) is already used for {1}.' -f $key, $(if ($ownerLabel.Count) { $ownerLabel[0] } else { $owner })
+                }
+            }
+            if ($stuck) {
+                $way = Read-TpmLearnStuckChoice -Message $stuck
+                if ($way -eq 'S') { [void]$skipped.Add([string]$control.Label); break }
+                if ($way -eq 'Q') { $stopped = $true; break }
                 continue
             }
             $learned[[string]$control.Control] = $key
@@ -50862,7 +51083,7 @@ function Get-TpmControllerSetNotice {
 
 # The screen that learns the arcade buttons. Nothing is saved until the player says Y at the end.
 function Invoke-TpmButtonLearning {
-    param([string]$StateRoot = '', [string[]]$ConfigPath = @())
+    param([string]$StateRoot = '', [string[]]$ConfigPath = @(), [string]$NextStep = '', [string]$UserProfilesDir = '')
     Write-Host ''
     Write-TpmText -Text 'Learn my arcade buttons' -Color Cyan
     Write-TpmText -Text 'TeknoParrot Manager asks you to press each control on your cabinet and remembers the key it sends. No game file is changed.' -Color DarkCyan
@@ -50871,23 +51092,33 @@ function Invoke-TpmButtonLearning {
         return
     }
     $cabinet = Read-TpmCabinetState -StateRoot $StateRoot
-    # Read-only look at the player's own button files. It reads only; nothing is saved from it unless the player confirms below.
+    # Looks at the player's own button files first, then asks only for what they do not answer. Reading is read-only: nothing is
+    # changed, and nothing is saved from it unless the player confirms below.
     $ledRoot = [string](Get-Variable -Name ledBlinkyRoot -Scope Script -ValueOnly -ErrorAction SilentlyContinue)
     $launchBoxRoot = [string](Get-Variable -Name lbRoot -Scope Script -ValueOnly -ErrorAction SilentlyContinue)
-    $fromFiles = $null
     $configFiles = @(Get-TpmControlConfigFiles -LaunchBoxRoot $launchBoxRoot -ExtraPath $ConfigPath)
-    if ((Get-TpmLedBlinkyFolderProblem -Path $ledRoot) -eq '' -or @(Get-TpmMameCfgFiles -LaunchBoxRoot $launchBoxRoot).Count -gt 0 -or $configFiles.Count -gt 0) {
-        Write-TpmText -Text 'TeknoParrot Manager found button files on this PC that may already say which key each control sends.' -Color DarkCyan -BlankBefore
-        if ((Read-TpmYesNo -Prompt '  Read my cabinet files first? TeknoParrot Manager only reads them. (Y/N)' -Default 'Y') -eq 'Y') {
-            $fromFiles = Get-TpmCabinetFileSuggestions -LedRoot $ledRoot -LaunchBoxRoot $launchBoxRoot -ConfigFiles $configFiles
-            foreach ($configRead in @($fromFiles.ConfigReads)) { Write-TpmText -Text $configRead.Message -Color DarkCyan -Indent 2 }
-            if ($fromFiles.Keys.Count -eq 0) { Write-TpmText -Text 'TeknoParrot Manager could not get any keys from those files, so you will press the buttons yourself.' -Color Yellow; $fromFiles = $null }
-        }
+    Write-TpmText -Text 'Looking for button files already on this PC. TeknoParrot Manager only reads them.' -Color DarkCyan -BlankBefore
+    $fromFiles = Get-TpmCabinetFileSuggestions -LedRoot $ledRoot -LaunchBoxRoot $launchBoxRoot -ConfigFiles $configFiles -UserProfilesDir $UserProfilesDir
+    foreach ($configRead in @($fromFiles.ConfigReads)) { Write-TpmText -Text $configRead.Message -Color DarkCyan -Indent 2 }
+    foreach ($entry in @($fromFiles.Sources)) { Write-Log ('Controls: button file source "{0}": {1}, answered {2} controls.' -f $entry.Name, $(if ($entry.Found) { 'found' } else { 'not found' }), $entry.Answered) }
+    if ($fromFiles.Keys.Count -eq 0) {
+        Write-TpmText -Text 'No button files with keys were found. You will press each button yourself.' -Color Yellow
+        $fromFiles = $null
+    } else {
+        $foundNames = @(foreach ($entry in @($fromFiles.Sources | Where-Object { $_.Found })) {
+            if ($entry.Name -ceq 'your TeknoParrot game settings') {
+                $tp = $fromFiles.TeknoParrot
+                $entry.Name + $(if ($tp.Limited) { ' (read {0:N0} of {1:N0} games)' -f $tp.Games, $tp.Total } else { ' ({0})' -f (Format-TpmGameCount -Count $tp.Games) })
+            } else { $entry.Name }
+        })
+        Write-TpmText -Text ('Found: {0}.' -f ($foundNames -join ', ')) -Color DarkCyan
     }
     $defaultPlayers = $(if ($null -ne $fromFiles -and $fromFiles.Players -ge 1) { [string]$fromFiles.Players } elseif ($cabinet.Players -ge 1 -and $cabinet.Players -le 4) { [string]$cabinet.Players } else { '2' })
     $defaultButtons = $(if ($null -ne $fromFiles -and $fromFiles.Buttons -ge 1) { [string]$fromFiles.Buttons } elseif ($cabinet.ButtonsPerPlayer -ge 1 -and $cabinet.ButtonsPerPlayer -le 8) { [string]$cabinet.ButtonsPerPlayer } else { '6' })
-    $players = [int](Read-TpmChoice -Prompt '  How many players does your cabinet have? (1-4)' -Choices @('1', '2', '3', '4') -Default $defaultPlayers)
-    $buttons = [int](Read-TpmChoice -Prompt '  How many action buttons does each player have? (1-8)' -Choices @('1', '2', '3', '4', '5', '6', '7', '8') -Default $defaultButtons)
+    $playersNote = $(if ($null -ne $fromFiles -and $fromFiles.Players -ge 1) { ', Enter = {0}, from {1}' -f $fromFiles.Players, $fromFiles.PlayersFrom } else { '' })
+    $buttonsNote = $(if ($null -ne $fromFiles -and $fromFiles.Buttons -ge 1) { ', Enter = {0}, from your files' -f $fromFiles.Buttons } else { '' })
+    $players = [int](Read-TpmChoice -Prompt ('  How many players does your cabinet have? (1-4{0})' -f $playersNote) -Choices @('1', '2', '3', '4') -Default $defaultPlayers)
+    $buttons = [int](Read-TpmChoice -Prompt ('  How many action buttons does each player have? (1-8{0})' -f $buttonsNote) -Choices @('1', '2', '3', '4', '5', '6', '7', '8') -Default $defaultButtons)
     $controls = @(Get-TpmCabinetControlList -Players $players -Buttons $buttons)
     # Controls the player set by hand are never asked again or replaced: a key set by hand is kept, a key cleared by hand stays cleared.
     $own = Read-TpmOwnControls -StateRoot $StateRoot
@@ -50909,8 +51140,8 @@ function Invoke-TpmButtonLearning {
         if ((Read-TpmYesNo -Prompt '  Continue anyway? The keys below may be learned wrong. (Y/N)' -Default 'N') -ne 'Y') { Write-TpmText -Text 'Stopped. Nothing was saved.' -Color DarkGray; return }
     }
 
-    # LEDBlinky keeps its own list of which key each control sends. Offer it first so only the rest has to be pressed.
     # Keys saved last time are kept (the default), so only the controls with no saved key are asked. Answering N presses every control again.
+    # Suggestions from the files read above come next, then the standard keys; only what they do not answer is pressed.
     $keptIds = @{}
     $savedKeys = [ordered]@{}
     foreach ($control in $controls) {
@@ -50939,7 +51170,7 @@ function Invoke-TpmButtonLearning {
             if ($fromFiles.Keys.Contains($id) -and $taken -notcontains $fromFiles.Keys[$id].Key) { $offer[$id] = $fromFiles.Keys[$id] }
             elseif (@($fromFiles.Unsure | Where-Object { $_.Id -eq $id }).Count -gt 0) { [void]$notSure.Add(('{0} ({1})' -f $labels[$id], @($fromFiles.Unsure | Where-Object { $_.Id -eq $id })[0].Code)) }
         }
-        $showDetails = { foreach ($line in @($fromFiles.Details)) { Write-TpmText -Text $line -Color DarkGray -Indent 4 }; foreach ($item in @($fromFiles.Unsure)) { Write-TpmText -Text ('Not suggested: {0} ({1}): {2}.' -f $labels[$item.Id], $item.Code, $item.Why) -Color DarkGray -Indent 4 } }
+        $showDetails = { foreach ($id in $offer.Keys) { Write-TpmText -Text ('{0}: {1}. {2}.' -f $labels[$id], $offer[$id].Key, $offer[$id].Where) -Color DarkGray -Indent 4 }; foreach ($line in @($fromFiles.Details)) { Write-TpmText -Text $line -Color DarkGray -Indent 4 }; foreach ($item in @($fromFiles.Unsure)) { Write-TpmText -Text ('Not suggested: {0} ({1}): {2}.' -f $labels[$item.Id], $item.Code, $item.Why) -Color DarkGray -Indent 4 } }
         while ($offer.Count -gt 0) {
             Write-TpmText -Text ('TeknoParrot Manager can suggest the key for {0} of these {1} controls:' -f $offer.Count, $openControls.Count) -Color DarkCyan -BlankBefore
             $row = 0
@@ -50954,19 +51185,11 @@ function Invoke-TpmButtonLearning {
                 [void]$offer.Remove($drop)
                 continue
             }
-            if ($answer -eq 'Y') { foreach ($id in $offer.Keys) { $keys[$id] = @{ Key = $offer[$id].Key; Source = $offer[$id].Source } } }
+            if ($answer -eq 'Y') { foreach ($id in $offer.Keys) { $keys[$id] = @{ Key = $offer[$id].Key; Source = $offer[$id].Source; From = $offer[$id].Where } } }
+            elseif ($answer -eq 'N') { Write-TpmText -Text 'You will press those controls yourself.' -Color DarkGray }
             break
         }
         $openControls = @($controls | Where-Object { -not $keys.Contains([string]$_.Control) })
-    }
-    $proposed = [ordered]@{}
-    if ($openControls.Count -gt 0) { $proposed = Get-TpmKeysFromLedBlinkyMap -KeyMap (Get-TpmLedBlinkyKeyMap -Root @($ledRoot)) -Controls $openControls }
-    if ($proposed.Count -gt 0) {
-        Write-TpmText -Text ('Your LEDBlinky setup lists the key for {0} of these {1} controls:' -f $proposed.Count, $openControls.Count) -Color DarkCyan -BlankBefore
-        foreach ($id in $proposed.Keys) { Write-TpmText -Text ('{0} = {1}' -f $labels[$id], $proposed[$id]) -Color DarkGray -Indent 4 }
-        if ((Read-TpmYesNo -Prompt '  Use these keys? (Y = yes, N = I will press them myself)' -Default 'Y') -eq 'Y') {
-            foreach ($id in $proposed.Keys) { $keys[$id] = @{ Key = $proposed[$id]; Source = 'LedBlinkyKeyMap' } }
-        }
     }
     # The standard arcade keys (MAME and Ultimarc I-PAC ship with them) for the controls still open. Used only after the player
     # says the encoder was never changed and a button press on the cabinet agrees.
@@ -50984,7 +51207,7 @@ function Invoke-TpmButtonLearning {
             # The two check buttons are pressed against the whole standard layout, even when their own keys are already saved, so the check always asks.
             $check = Test-TpmStandardKeysSpotCheck -Proposed $standard -Controls $controls -ReadKey { Read-TpmLearnKey }
             if ($check.Passed) {
-                foreach ($id in $standardOffer.Keys) { $keys[$id] = @{ Key = $standardOffer[$id]; Source = 'StandardArcadeKeys' } }
+                foreach ($id in $standardOffer.Keys) { $keys[$id] = @{ Key = $standardOffer[$id]; Source = 'StandardArcadeKeys'; From = 'standard arcade keys, checked with your button presses' } }
                 Write-TpmText -Text $(if ($check.Checked -ge 2) { 'Both buttons sent the standard keys, so TeknoParrot Manager will use them.' } else { 'The button you pressed sent the standard key, so TeknoParrot Manager will use the standard keys.' }) -Color Green
             } elseif ($check.Reason -eq 'Different') {
                 Write-TpmText -Text ('That button sent {0}, not the standard key. Your encoder is not set to the standard keys, so you will press each control yourself.' -f $check.Got) -Color Yellow
@@ -51001,7 +51224,7 @@ function Invoke-TpmButtonLearning {
     if ($remaining.Count -gt 0) {
         Write-TpmText -Text 'Turn your cabinet on. When TeknoParrot Manager names a control, press it once. Press Esc to skip one that your cabinet does not have.' -Color DarkCyan -BlankBefore
         $result = Invoke-TpmLearnKeys -Controls $remaining -ReadKey { Read-TpmLearnKey } -Known $known
-        foreach ($id in $result.Keys.Keys) { $keys[$id] = @{ Key = $result.Keys[$id]; Source = 'PressedByPlayer' } }
+        foreach ($id in $result.Keys.Keys) { $keys[$id] = @{ Key = $result.Keys[$id]; Source = 'PressedByPlayer'; From = 'pressed' } }
         $skipped = @($result.Skipped)
         # The player stopped partway: the controls after that point were never asked, so their saved keys stay.
         if ($result.Stopped) { $notAsked = @($remaining | Where-Object { -not $result.Keys.Contains([string]$_.Control) -and $skipped -notcontains [string]$_.Label } | ForEach-Object { [string]$_.Control }) }
@@ -51018,10 +51241,14 @@ function Invoke-TpmButtonLearning {
         Write-TpmText -Text 'No new key was learned. The keys you saved before are kept.' -Color Yellow
         return
     }
+    $fileSources = @('LedBlinkyControls', 'LedBlinkyKeyMap', 'MameSettings', 'ConfigFile', 'TeknoParrotSettings')
     Write-TpmText -Text ('TeknoParrot Manager learned the key for {0} of {1} controls.' -f $keys.Count, $controls.Count) -Color Green
-    if ($skipped.Count -gt 0) { Write-TpmText -Text ('Skipped: ' + ($skipped -join ', ') + '.') -Color DarkGray }
+    $standardCount = @($keys.Values | Where-Object { $_.Source -ceq 'StandardArcadeKeys' }).Count
+    Write-TpmText -Text ('From your files: {0}. Pressed by you: {1}. Kept from last time: {2}.{3}' -f @($keys.Values | Where-Object { $_.Source -in $fileSources }).Count, @($keys.Values | Where-Object { $_.Source -ceq 'PressedByPlayer' }).Count, @($keys.Values | Where-Object { $_.Source -in @('Saved', 'PressedByHand') }).Count, $(if ($standardCount) { ' Standard arcade keys you checked: {0}.' -f $standardCount } else { '' })) -Color DarkGray
+    $notSet = @($controls | Where-Object { -not $keys.Contains([string]$_.Control) } | ForEach-Object { [string]$_.Label })
+    if ($notSet.Count -gt 0) { Write-TpmText -Text ('Not set: ' + (@($notSet | Select-Object -First 8) -join ', ') + $(if ($notSet.Count -gt 8) { ' and {0} more' -f ($notSet.Count - 8) } else { '' }) + '.') -Color DarkGray }
     if ((Read-TpmYesNo -Prompt '  Save this? (Keys you saved before for these controls are replaced. A copy of the old file is kept.) (Y/N)' -Default 'Y') -ne 'Y') {
-        Write-TpmText -Text 'Not saved.' -Color DarkGray
+        Write-TpmText -Text 'Not saved. Your old keys are unchanged. No game was changed.' -Color DarkGray
         return
     }
     try {
@@ -51037,8 +51264,9 @@ function Invoke-TpmButtonLearning {
         $cabinet.EncoderFingerprints = (Get-TpmEncoderFingerprints -Evidence $seen)
         Save-TpmCabinetState -State $cabinet -StateRoot $StateRoot
         Write-Log ('Controls: learned {0} of {1} arcade controls ({2} players, {3} buttons each).' -f $keys.Count, $controls.Count, $players, $buttons)
+        foreach ($id in $newKeys.Keys) { Write-Log ('Controls: saved {0} = {1} (source {2}; {3})' -f $id, $newKeys[$id].Key, $newKeys[$id].Source, $newKeys[$id].From) }
         Write-TpmText -Text 'Saved. TeknoParrot Manager will not ask you to press these again.' -Color Green
-        Write-TpmText -Text 'No game uses these keys yet. To use them: choose Controls 2, pick My learned arcade controls, then choose Controls 1.' -Color DarkCyan
+        Write-TpmText -Text $(if ($NextStep) { $NextStep } else { 'No game uses these keys yet. To use them: choose Controls 2, pick My learned arcade controls, then choose Controls 1.' }) -Color DarkCyan
     } catch {
         Write-Log ('Controls: the learned keys could not be saved: {0}' -f $_.Exception.Message)
         Write-TpmText -Text 'The keys could not be saved, so TeknoParrot Manager will ask again next time.' -Color Yellow
@@ -51963,7 +52191,7 @@ function Invoke-TpmControlsScreen {
         $picked = Read-TpmChoice -Prompt ('  Choose {0} or B' -f ($numbered -join ', ')) -Choices (@($numbered) + @('B')) -Default 'B'
         switch ($picked) {
             '1' { Invoke-DeviceSurvey -StateRoot $StateRoot; Invoke-TpmDeviceKindScreen -StateRoot $StateRoot }
-            '2' { Invoke-TpmButtonLearning -StateRoot $StateRoot; Invoke-TpmTrackballLearning -StateRoot $StateRoot -UserProfilesDir $UserProfilesDir; $evidence = & $look }
+            '2' { Invoke-TpmButtonLearning -StateRoot $StateRoot -UserProfilesDir $UserProfilesDir; Invoke-TpmTrackballLearning -StateRoot $StateRoot -UserProfilesDir $UserProfilesDir; $evidence = & $look }
             '3' {
                 $game = Read-TpmControlsGamePick -UserProfilesDir $UserProfilesDir
                 if ($game) {
@@ -68792,7 +69020,7 @@ $mode = $null
         } else {
             $baselineStateDir = [string]$script:TpmOwnedLayout.State
             if ($controlsChoice -eq '1') { [void](Invoke-TpmBaselineScreen -UserProfilesDir $userProfilesDir -GameProfilesDir $gameProfilesDir -StateDir $baselineStateDir) }
-            elseif ($controlsChoice -eq '2') { [void](Invoke-TpmBaselineChooseScreen -StateDir $baselineStateDir -Current (Read-TpmBaseline -StateDir $baselineStateDir)) }
+            elseif ($controlsChoice -eq '2') { [void](Invoke-TpmBaselineChooseScreen -StateDir $baselineStateDir -Current (Read-TpmBaseline -StateDir $baselineStateDir) -UserProfilesDir $userProfilesDir -NextStep 'Next: press K to keep this layout. Then choose 1 in the Controls menu to use your keys in your games.') }
             elseif ($controlsChoice -eq '5') { Invoke-TpmChangeControlScreen -UserProfilesDir $userProfilesDir -BaselineStateDir $baselineStateDir }
             else { Invoke-TpmControlAuditScreen -UserProfilesDir $userProfilesDir -GameProfilesDir $gameProfilesDir }
         }

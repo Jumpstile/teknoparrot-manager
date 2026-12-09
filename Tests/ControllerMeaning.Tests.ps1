@@ -233,14 +233,15 @@ Describe 'Learning the card button' {
         $result = Invoke-TpmLearnKeys -Controls $controls -ReadKey { 'Z' }
         $result.Keys['P1Button1'] | Should -Be 'Z'
         $result.Keys.Contains('Card') | Should -BeFalse
-        $result.Skipped | Should -Contain 'the button that inserts your game card'
-        ($script:asked -join ' ') | Should -Match 'insert a game card'
-        ($script:asked -join ' ') | Should -Match 'I do not use cards'
+        $result.Skipped | Should -Contain 'the card button'
+        ($script:asked -join ' ') | Should -Match 'Do you want a card button'
+        ($script:asked -join ' ') | Should -Match 'I don''t use cards'
     }
 
     It 'saves the card key the player presses and never reuses another control''s key' {
         $controls = @(Get-TpmCabinetControlList -Players 1 -Buttons 1 | Where-Object { $_.Control -in @('P1Button1', 'Card') })
         Mock Read-TpmYesNo { 'Y' }
+        Mock Read-TpmChoice { 'T' }
         $presses = New-Object System.Collections.Generic.Queue[string]
         foreach ($k in @('Z', 'Z', 'X')) { $presses.Enqueue($k) }
         $result = Invoke-TpmLearnKeys -Controls $controls -ReadKey { $presses.Dequeue() }
@@ -250,9 +251,9 @@ Describe 'Learning the card button' {
 
     It 'shows the card key among the saved cabinet controls and "not learned" when it was skipped' {
         $state = Read-TpmCabinetState -StateRoot (Join-Path $TestDrive 'cabinet-card')
-        (Get-TpmLearnedControlLines -Cabinet $state) -join "`n" | Should -Match 'Button that inserts your game card: not learned'
+        (Get-TpmLearnedControlLines -Cabinet $state) -join "`n" | Should -Match 'Card button: not set'
         Set-TpmCabinetKeys -State $state -Keys @{ Card = @{ Key = 'C'; Source = 'PressedByPlayer' } }
-        (Get-TpmLearnedControlLines -Cabinet $state) -join "`n" | Should -Match 'Button that inserts your game card: keyboard key C'
+        (Get-TpmLearnedControlLines -Cabinet $state) -join "`n" | Should -Match 'Card button: keyboard key C'
     }
 }
 
