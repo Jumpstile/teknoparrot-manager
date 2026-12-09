@@ -408,6 +408,88 @@ Describe 'LB425: games that are not ready to play' {
     }
 }
 
+# A game the player put on the Ignore list is left out of every step. In LaunchBox that means no playlist TeknoParrot Manager makes holds it, whatever the playlist is for.
+Describe 'LB420/425: a game on your Ignore list' {
+    BeforeEach {
+        Mock Write-Log {}
+        Mock Test-LaunchBoxRunning { $false }
+        Mock Wait-TpmForProcessClose { $true }
+        Mock Write-TpmCompactExtractionProgress {}
+    }
+
+    BeforeAll {
+        # g5 would be in every kind of playlist: its hardware family (with g1 and g2), Light gun games, Driving games and Needs setup (its game file is missing).
+        function New-Lb420IgnoreFixture {
+            $fx = New-Lb420Fixture -ExtraGameXml (New-Lb420Game 'g5' 'Ignored One' 'IgnoredOne' -Extra '<Notes>My own note</Notes>')
+            New-Lb420Profile -Dir $fx.Profiles -Code 'IgnoredOne' -GameFolder 'Ignored One (2006)[Sega Lindbergh][TP]' -Gun -Wheel -Missing
+            New-Lb420Metadata -Tp $fx.Tp -Code 'IgnoredOne' -Name 'Ignored One' -Year '2006' -Platform 'SEGA Lindbergh Red'
+            return $fx
+        }
+        function Set-Lb420Ignored {
+            param($Fixture, [string[]]$Codes)
+            $state = Join-Path $Fixture.Tp 'TeknoParrotManager\State'
+            [void][System.IO.Directory]::CreateDirectory($state)
+            [System.IO.File]::WriteAllText((Join-Path $state 'IgnoredGames.json'), ('{{"Schema":1,"Games":[{0}]}}' -f (($Codes | ForEach-Object { '"' + $_ + '"' }) -join ',')))
+        }
+        # The playlists TeknoParrot Manager made: list name -> its game IDs as one comma separated text.
+        function Get-Lb420Lists {
+            param($Fixture)
+            $lists = [ordered]@{}
+            foreach ($file in @(Get-ChildItem -LiteralPath $Fixture.Playlists -Filter 'TeknoParrot *.xml' -ErrorAction SilentlyContinue | Sort-Object Name)) {
+                $lists[$file.BaseName.Substring('TeknoParrot '.Length)] = (@(([xml][System.IO.File]::ReadAllText($file.FullName)).SelectNodes('//PlaylistGame/GameId') | ForEach-Object { $_.InnerText } | Sort-Object) -join ',')
+            }
+            return $lists
+        }
+    }
+
+    It 'is in none of the playlists TeknoParrot Manager makes, and the games that are not ignored stay in theirs' {
+        # Mutation: leave the Ignore-list check out of the playlist step (the Needs setup check alone skipped it) -> the ignored game is in its hardware, Light gun games and Driving games playlists.
+        # Mutation: let the check match every game -> g1 and g2 are missing from their playlists.
+        $fx = New-Lb420IgnoreFixture
+        Set-Lb420Ignored -Fixture $fx -Codes @('ignoredone')
+        (Invoke-Lb420 -Fixture $fx).Outcome | Should -BeExactly 'SAVED'
+        $lists = Get-Lb420Lists $fx
+        (@($lists.Keys) -join '|') | Should -BeExactly 'Driving games|Light gun games|Sega Lindbergh'
+        $lists['Sega Lindbergh'] | Should -BeExactly 'g1,g2'
+        $lists['Light gun games'] | Should -BeExactly 'g1'
+        $lists['Driving games'] | Should -BeExactly 'g2'
+        [string](Get-Lb420Game $fx 'g5').Notes | Should -BeExactly 'My own note'
+        (Invoke-Lb420 -Fixture $fx).Outcome | Should -BeExactly 'NO_CHANGES'
+    }
+
+    It 'is taken out of every playlist it was already in when you put it on the list, whatever capitals the saved name has' {
+        # Mutation: only rebuild the Needs setup playlist when a game becomes ignored -> the game stays in its hardware, Light gun games and Driving games playlists.
+        $fx = New-Lb420IgnoreFixture
+        [void](Invoke-Lb420 -Fixture $fx)
+        $first = Get-Lb420Lists $fx
+        $first['Sega Lindbergh'] | Should -BeExactly 'g1,g2,g5'
+        $first['Light gun games'] | Should -BeExactly 'g1,g5'
+        $first['Driving games'] | Should -BeExactly 'g2,g5'
+        $first['Needs setup'] | Should -BeExactly 'g5'
+        [string](Get-Lb420Game $fx 'g5').Notes | Should -Match 'not ready to play'
+        Set-Lb420Ignored -Fixture $fx -Codes @('IGNOREDONE')
+        (Invoke-Lb420 -Fixture $fx).Outcome | Should -BeExactly 'SAVED'
+        $lists = Get-Lb420Lists $fx
+        (@($lists.Keys) -join '|') | Should -BeExactly 'Driving games|Light gun games|Sega Lindbergh'   # Needs setup held only this game, so TeknoParrot Manager removes that playlist
+        $lists['Sega Lindbergh'] | Should -BeExactly 'g1,g2'
+        $lists['Light gun games'] | Should -BeExactly 'g1'
+        $lists['Driving games'] | Should -BeExactly 'g2'
+        [string](Get-Lb420Game $fx 'g5').Notes | Should -BeExactly 'My own note'
+    }
+
+    It 'is not marked Needs setup when its TeknoParrot profile is gone' {
+        # Mutation: look at the profile before the Ignore list -> the ignored game gets "removed from TeknoParrot" in its notes and a Needs setup playlist.
+        $fx = New-Lb420Fixture -ExtraGameXml (New-Lb420Game 'g6' 'Gone' 'Gone')
+        Set-Lb420Ignored -Fixture $fx -Codes @('Gone')
+        $preview = Invoke-Lb420 -Fixture $fx -PlanOnly
+        $preview.EnrichPlan.NeedsSetup | Should -Be 0
+        (@(Format-TpmLaunchBoxEnrichLine -Plan $preview.EnrichPlan) -join "`n") | Should -Not -Match 'Gone'
+        [void](Invoke-Lb420 -Fixture $fx)
+        [string](Get-Lb420Game $fx 'g6').Notes | Should -Not -Match 'removed from TeknoParrot'
+        @((Get-Lb420Lists $fx).Keys) | Should -Not -Contain 'Needs setup'
+    }
+}
+
 # The shapes below were read from a real LaunchBox library (Data\Playlists and Data\Platforms\TeknoParrot.xml): a manual playlist has one Playlist
 # element followed by PlaylistGame siblings (GameId, GameTitle, GameFileName, GamePlatform, ManualOrder, LaunchBoxDbId), and a game's release is
 # <ReleaseDate>yyyy-MM-dd</ReleaseDate> (there is no ReleaseYear tag; LaunchBox stores a year alone as yyyy-01-01).

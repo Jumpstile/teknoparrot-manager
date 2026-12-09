@@ -61449,13 +61449,13 @@ function Get-TpmLaunchBoxMarkedPlaylists {
 # Reads the LaunchBox library, the profiles and the shared matching engine and builds the planned changes. Writes nothing.
 # Index is the LaunchBox game list index (or $null when the list is not there: the year and developer then come from the Eggman list and
 # TeknoParrot). SetupProblems is code (lower case) -> lines from Get-TpmSetupProblems; $null means "not checked", and then no note is
-# put on or taken off any game.
+# put on or taken off any game. IgnoredCodes are the codes on the Ignore list (any case): that game is never flagged or put in a playlist, and a note it has is taken out.
 # Returns Plans (file plans for the file transaction), Changes and the counts.
 function New-TpmLaunchBoxEnrichPlan {
     param(
         [Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string]$LbRoot, [Parameter(Mandatory)][string]$EmulatorId,
         [Parameter(Mandatory)][string[]]$PlatformNames, [string]$TpRoot = '', [hashtable]$DatIndex = $null, $Index = $null,
-        [hashtable]$SetupProblems = $null, [switch]$SkipDetails, [switch]$SkipPlaylists, $Owned = $null, [string[]]$NotChecked = @()
+        [hashtable]$SetupProblems = $null, [switch]$SkipDetails, [switch]$SkipPlaylists, $Owned = $null, [string[]]$NotChecked = @(), [string[]]$IgnoredCodes = @()
     )
     $plans = New-Object System.Collections.Generic.List[object]
     $changes = New-Object System.Collections.Generic.List[object]
@@ -61502,8 +61502,8 @@ function New-TpmLaunchBoxEnrichPlan {
                     if ($set.Count -gt 0) { $filledGames++; [void]$changes.Add([pscustomobject]@{ Kind = 'Fields'; Title = $title; Name = ''; Count = 0; Fields = $set.ToArray() }) }
                 } elseif ([string]::IsNullOrWhiteSpace((Get-XmlChildText $game 'ReleaseDate')) -or [string]::IsNullOrWhiteSpace((Get-XmlChildText $game 'Developer'))) { $notLooked++ }
             }
-            # An entry TeknoParrot Manager does not look after is never flagged or put in a playlist; a Needs setup note an older version wrote on it is taken out.
-            if (-not (Test-TpmLaunchBoxOwnedGame -Owned $Owned -Node $game)) {
+            # An entry TeknoParrot Manager does not look after, and a game on the Ignore list, is never flagged or put in a playlist; a Needs setup note it has is taken out. Its playlist rows go when the playlists are rebuilt below (its ID is in $tpIds).
+            if (($IgnoredCodes -contains $code) -or -not (Test-TpmLaunchBoxOwnedGame -Owned $Owned -Node $game)) {
                 if ($null -ne $SetupProblems -and (Update-TpmLaunchBoxSetupNote -Node $game -Problems @()) -eq 'Cleared') { $notesTakenOut++; [void]$changes.Add([pscustomobject]@{ Kind = 'NoteTakenOut'; Title = $title; Name = ''; Count = 0; Fields = @() }) }
                 continue
             }
@@ -61663,9 +61663,10 @@ function Invoke-TpmLaunchBoxEnrich {
         $owned = Read-TpmLaunchBoxOwned -LbRoot $root -BackupRoot $BackupRoot
         $setup = $null
         $notChecked = New-Object System.Collections.Generic.List[string]
-        # A game on the Ignore list is left out of every step, so it is not checked and not flagged (Library Health does the same).
-        if ($UserProfilesDir -and (Test-Path -LiteralPath $UserProfilesDir -PathType Container)) { $ignoredCodes = @(Get-TpmIgnoredGames -TeknoParrotRoot $TpRoot); $setup = Get-TpmSetupProblems -ProfileFiles @(Get-ChildItem -LiteralPath $UserProfilesDir -Filter '*.xml' -File -ErrorAction Stop | Where-Object { $ignoredCodes -notcontains [string]$_.BaseName }) -TpRoot $TpRoot -NotChecked $notChecked }
-        $plan = New-TpmLaunchBoxEnrichPlan -UserProfilesDir $UserProfilesDir -LbRoot $root -EmulatorId (Get-XmlChildText $emulatorNode[0] 'ID') -PlatformNames $PlatformNames -TpRoot $TpRoot -DatIndex $DatIndex -Index $gamesDb.Index -SetupProblems $setup -NotChecked @($notChecked.ToArray()) -SkipDetails:$SkipDetails -SkipPlaylists:$SkipPlaylists -Owned $owned
+        # A game on the Ignore list is left out of every step, so it is not checked, not flagged and in no playlist (Library Health does the same).
+        $ignoredCodes = @(Get-TpmIgnoredGames -TeknoParrotRoot $TpRoot)
+        if ($UserProfilesDir -and (Test-Path -LiteralPath $UserProfilesDir -PathType Container)) { $setup = Get-TpmSetupProblems -ProfileFiles @(Get-ChildItem -LiteralPath $UserProfilesDir -Filter '*.xml' -File -ErrorAction Stop | Where-Object { $ignoredCodes -notcontains [string]$_.BaseName }) -TpRoot $TpRoot -NotChecked $notChecked }
+        $plan = New-TpmLaunchBoxEnrichPlan -UserProfilesDir $UserProfilesDir -LbRoot $root -EmulatorId (Get-XmlChildText $emulatorNode[0] 'ID') -PlatformNames $PlatformNames -TpRoot $TpRoot -DatIndex $DatIndex -Index $gamesDb.Index -SetupProblems $setup -NotChecked @($notChecked.ToArray()) -SkipDetails:$SkipDetails -SkipPlaylists:$SkipPlaylists -Owned $owned -IgnoredCodes $ignoredCodes
         foreach ($line in (Format-TpmLaunchBoxEnrichLine -Plan $plan)) { Write-Log ('LaunchBox details and playlists: ' + $line) }
         $changedPlans = @($plan.Plans | Where-Object { $_.Changed })
         if ($PlanOnly) {
