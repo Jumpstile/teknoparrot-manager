@@ -160,7 +160,7 @@ Each step below says what you will see. Do the steps in order.
 
     You will see: the optional [DAT](START-HERE.md#dat) question.
 
-    Using RetroBat, or only a mouse and keyboard? RetroBat mode only changes folder names. TeknoParrot Manager does not set up mouse or keyboard input; you set that in TeknoParrotUI. See [RetroBat / Batocera](#retrobat--batocera) and [Already have games set up? Who does what](#already-have-games-set-up-who-does-what).
+    Using RetroBat, or only a mouse and keyboard? RetroBat mode only changes folder names. TeknoParrot Manager does not set up a mouse and does not aim for you. After you teach it your buttons, it can put your keyboard keys into a game, but only after you say yes and with a backup first. See [RetroBat / Batocera](#retrobat--batocera) and [Already have games set up? Who does what](#already-have-games-set-up-who-does-what).
 
 22. At the DAT question, choose **D** (default) for the optional community matching index. Choose **B** to import one you have. Choose **N** to skip.
 
@@ -2999,7 +2999,7 @@ The suffix is stripped before any profile comparison.
 
 **Before you change any controls, check two things:** the game shows up in TeknoParrotUI, and it starts from TeknoParrotUI.
 
-**Only a mouse and keyboard for now?** TeknoParrot Manager does not set up mouse or keyboard input and does not test your devices. Set the controls for each game in TeknoParrotUI and choose its input type there (RawInput is the mouse and keyboard type). Start that game from TeknoParrot first, and test one game before you trust the rest. Starting a game from TeknoParrot and starting it from RetroBat are two different ways to start it. TeknoParrot Manager does not change how RetroBat starts a game and cannot tell you why one way works and the other does not. If a game works in TeknoParrot but not from RetroBat, look at RetroBat's TeknoParrot settings or ask the RetroBat community.
+**Only a mouse and keyboard for now?** TeknoParrot Manager does not set up a mouse and does not aim for you. After you teach it your buttons, it can put your keyboard keys into a game, but only after you say yes and with a backup first. It does not test your devices. Set the controls for each game in TeknoParrotUI and choose its input type there (RawInput is the mouse and keyboard type). Start that game from TeknoParrot first, and test one game before you trust the rest. Starting a game from TeknoParrot and starting it from RetroBat are two different ways to start it. TeknoParrot Manager does not change how RetroBat starts a game and cannot tell you why one way works and the other does not. If a game works in TeknoParrot but not from RetroBat, look at RetroBat's TeknoParrot settings or ask the RetroBat community.
 
 **Later, with Sinden lightguns:** TeknoParrot Manager can notice that something that looks like a lightgun is plugged in, but it does not set one up. That setup happens in TeknoParrot and in the gun's own software. The crosshair option (5) only copies crosshair pictures to lightgun games.
 
