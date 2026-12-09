@@ -176,6 +176,24 @@ Describe 'Ignore list, Library health and the per-game choices (issue 507)' {
         @(Get-ChildItem -LiteralPath (Join-Path $script:f507Profiles 'FullBackup') -Recurse -Filter 'Lost.xml' -File).Count | Should -Be 1
     }
 
+    It 'Remove keeps a registration whose game file came back while the backup was being made' {
+        # Mutation: no check right before the delete -> a game that works again loses its registration.
+        $gameFile = Join-Path $script:f507Games 'Back\game.exe'
+        New-F507Game -Code 'Back' -GamePath $gameFile
+        $script:f507Reconnect = $gameFile
+        Mock New-TpmVerifiedUserProfilesBackup {
+            [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($script:f507Reconnect))
+            [System.IO.File]::WriteAllText($script:f507Reconnect, 'game')
+            [pscustomobject]@{ Verified = $true; Path = 'backup' }
+        }
+
+        $result = Remove-TpmGameRegistrations -UserProfilesDir $script:f507Profiles -Codes @('Back')
+
+        @($result.Removed).Count | Should -Be 0
+        Test-Path -LiteralPath (Join-Path $script:f507Profiles 'Back.xml') | Should -BeTrue
+        @($result.Failed | ForEach-Object { $_.Reason }) -join ' ' | Should -Match 'came back'
+    }
+
     It 'Details give the profile, platform and the file the game needs, and say "unknown" when the folder name has no version' {
         $report = [pscustomobject]@{ Code = 'Tekken7FR'; Status = 'not-found'; PreviousPath = 'Q:\Games\Tekken 7 Fated Retribution\TekkenGame-Win64-Shipping.exe'; Reason = 'the game file was not found'; Exe = 'TekkenGame-Win64-Shipping.exe'; Platform = 'TeknoParrot' }
 

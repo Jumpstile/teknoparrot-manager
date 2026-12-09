@@ -44319,7 +44319,7 @@ function Remove-TpmGameRegistrations {
         $gamePath = ''
         try { $gameNode = (Read-Xml $profilePath).SelectSingleNode('/GameProfile/GamePath'); if ($gameNode) { $gamePath = [string]$gameNode.InnerText } } catch { $gamePath = '' }
         if ($gamePath -and (Test-TpmGameMutationPath -GamePath $gamePath -RequireLeaf).Valid) { [void]$failed.Add([pscustomobject]@{ Code = $code; Reason = 'its game file is found now, so it was not removed' }); continue }
-        [void]$targets.Add([pscustomobject]@{ Code = $code; Path = $profilePath })
+        [void]$targets.Add([pscustomobject]@{ Code = $code; Path = $profilePath; GamePath = $gamePath })
     }
     if ($targets.Count -eq 0) { return [pscustomobject]@{ Removed = @(); Failed = $failed.ToArray(); Backup = $null } }
     $backup = New-TpmVerifiedUserProfilesBackup -UserProfilesDir $UserProfilesDir -Label 'RemoveRegistration'
@@ -44328,6 +44328,8 @@ function Remove-TpmGameRegistrations {
         return [pscustomobject]@{ Removed = @(); Failed = $failed.ToArray(); Backup = $backup }
     }
     foreach ($target in $targets) {
+        # The drive can come back while the backup runs, so the game file is checked again right before the delete.
+        if ($target.GamePath -and (Test-TpmGameMutationPath -GamePath $target.GamePath -RequireLeaf).Valid) { [void]$failed.Add([pscustomobject]@{ Code = $target.Code; Reason = 'its game file came back while the safety backup was being made, so it was not removed' }); continue }
         try {
             [System.IO.File]::Delete([string]$target.Path)
             if (Test-Path -LiteralPath $target.Path) { throw 'the file is still there after the removal' }
