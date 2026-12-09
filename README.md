@@ -3508,6 +3508,7 @@ It gathers safe diagnostics automatically.
 Manual log attachments are an advanced fallback.
 
 Pull requests are welcome too.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to work on changes and hand off work.
 Full source and version history: [github.com/Jumpstile/teknoparrot-manager](https://github.com/Jumpstile/teknoparrot-manager).
 
 ---
