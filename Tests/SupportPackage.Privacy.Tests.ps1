@@ -43,4 +43,36 @@ Describe 'Support package privacy' {
         @($json.Nested.Items).Count | Should -Be 1
         @($json.Nested.Items)[0] | Should -Be '<user-profile>'
     }
+
+    It 'removes the Games and ZIP folder names outside the user folder from the startup log, and keeps the drive and the folders below them' {
+        # Who it protects: a tester who keeps games under a private family folder name and posts the ZIP on a public GitHub issue.
+        # Mutation: leave Libraries out of the private names -> the folder names stay in the log.
+        $f = New-SupportFixture
+        $games = 'Q:\PrivateFolder\Name\Games'
+        $zips = 'Q:\PrivateFolder\Name\GameZips'
+        Write-SupportText (Join-Path $f.Script 'TeknoParrot-Manager.log') ("[2026-12-01 10:00:00] Startup settings -   Games install folder : $games`r`n[2026-12-01 10:00:01] Startup settings -   ZIP source folder : $zips`r`n[2026-12-01 10:00:02] Registered Cool -> $games\Cool Game\game.exe`r`n[2026-12-01 10:00:03] No game file in $($games.ToUpperInvariant())\Other Game\data`r`n")
+        $r = New-TpmSupportPackage -ScriptRoot $f.Script -OutputRoot $f.Output -ApprovedGamesRoot $games -ZipFolders @($zips) -ComputerName 'TESTPC01' -UserName 'TesterAnna'
+        $r.Succeeded | Should -BeTrue
+        foreach ($entry in (Get-SupportZipEntries $r.PackagePath)) {
+            (Get-SupportZipText $r.PackagePath $entry) | Should -Not -Match 'PrivateFolder' -Because $entry
+        }
+        $log = Get-SupportZipText $r.PackagePath 'diagnostics/tpm-01-TeknoParrot-Manager.log.txt'
+        $log | Should -Match ([regex]::Escape('Games install folder : Q:\<games-folder>'))
+        $log | Should -Match ([regex]::Escape('ZIP source folder : Q:\<zip-folder>'))
+        $log | Should -Match ([regex]::Escape('Registered Cool -> Q:\<games-folder>\Cool Game\game.exe'))
+        $log | Should -Match ([regex]::Escape('No game file in Q:\<games-folder>\Other Game\data'))
+    }
+
+    It 'masks only the configured folder: a sibling folder that starts with the same letters, and the other settings, stay readable' {
+        $games = 'Q:\Family\Games'
+        $previous = Get-Variable -Name TpmSupportPrivateNames -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+        try {
+            $script:TpmSupportPrivateNames = [pscustomobject]@{ Computer = ''; User = ''; Libraries = @(Get-TpmSupportLibraryMasks -GamesRoot ($games + '\') -ZipFolders @($null, '', 'C:\')) }
+            $text = (Redact-TpmSupportText -Text ("in $games.`r`nnext to Q:\Family\Games2\x and Q:\Family\Games-old`r`nLaunchBox D:\LaunchBox")).Text
+        } finally { $script:TpmSupportPrivateNames = $previous }
+        $text | Should -Match ([regex]::Escape('in Q:\<games-folder>.'))
+        $text | Should -Match ([regex]::Escape('Q:\Family\Games2\x'))
+        $text | Should -Match ([regex]::Escape('Q:\Family\Games-old'))
+        $text | Should -Match ([regex]::Escape('D:\LaunchBox'))
+    }
 }

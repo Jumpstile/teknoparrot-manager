@@ -8,8 +8,9 @@ The private key file is supplied by the owner at run time. It is never created h
 belongs in the repository (docs\GAME-RULES-UPDATE.md says how to create it once and where to keep it).
 The file is checked with the same strict rules TPM uses (taken from TeknoParrot-Manager.ps1, so there is one copy of the rules)
 and is refused if it would not pass. The signature is RSA / SHA-256 / PKCS#1 v1.5 over the exact bytes of the file, written as
-base64 to <DataPath>.sig. The signature is then checked against the public key built into TeknoParrot-Manager.ps1; if that key is
-missing or is a different key, the script says so, because TPM would reject the file.
+base64 to <DataPath>.sig. The new signature is first written to a temporary file and checked twice: with its own public half, and
+with the public key built into TeknoParrot-Manager.ps1. Only then is it moved over the old .sig, so a wrong key never replaces a
+signature that works. If the built-in key is missing the script says so; a different key is refused, because TPM would reject the file.
 #>
 [CmdletBinding()]
 param(
@@ -70,14 +71,26 @@ try {
 } finally {
     $rsa.Dispose()
 }
-[System.IO.File]::WriteAllText($SignaturePath, [System.Convert]::ToBase64String($signature), (New-Object System.Text.UTF8Encoding $false))
-if (-not (Test-TpmGameRulesSignature -DataBytes $dataBytes -SignatureBytes ([System.IO.File]::ReadAllBytes($SignaturePath)) -PublicKeyXml $publicXml)) { throw 'The new signature did not verify under its own public key. Nothing should be published.' }
+# The new signature is written to a temporary file next to the real one and checked there, twice: with its own public half, and with the public key built
+# into TeknoParrot Manager (when there is one). Only then is it moved over the old .sig, so a wrong key never replaces a signature that works.
+$temporaryPath = $SignaturePath + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
+try {
+    [System.IO.File]::WriteAllText($temporaryPath, [System.Convert]::ToBase64String($signature), (New-Object System.Text.UTF8Encoding $false))
+    $newSignatureBytes = [System.IO.File]::ReadAllBytes($temporaryPath)
+    if (-not (Test-TpmGameRulesSignature -DataBytes $dataBytes -SignatureBytes $newSignatureBytes -PublicKeyXml $publicXml)) { throw 'The new signature did not verify under its own public key. Nothing should be published. Any signature file that was already there is unchanged.' }
+    $hasEmbeddedKey = -not [string]::IsNullOrWhiteSpace($embeddedKey)
+    if ($hasEmbeddedKey -and -not (Test-TpmGameRulesSignature -DataBytes $dataBytes -SignatureBytes $newSignatureBytes -PublicKeyXml $embeddedKey)) {
+        throw 'This private key does not match the public key built into TeknoParrot Manager, so TeknoParrot Manager would reject the file. Do not publish it. Any signature file that was already there is unchanged.'
+    }
+    # [NullString]::Value, because PowerShell passes a plain $null to a .NET string parameter as an empty string, which File.Replace refuses.
+    if (Test-Path -LiteralPath $SignaturePath -PathType Leaf) { [System.IO.File]::Replace($temporaryPath, $SignaturePath, [NullString]::Value) } else { [System.IO.File]::Move($temporaryPath, $SignaturePath) }
+} finally {
+    if (Test-Path -LiteralPath $temporaryPath) { Remove-Item -LiteralPath $temporaryPath -Force -ErrorAction SilentlyContinue }
+}
 Write-Host ("Signed version {0}: {1}" -f $checked.Document.Version, $SignaturePath)
-if ([string]::IsNullOrWhiteSpace($embeddedKey)) {
+if (-not $hasEmbeddedKey) {
     Write-Warning 'No public key is built into TeknoParrot-Manager.ps1 yet. TeknoParrot Manager ignores this file until the public key below is pasted into $TpmGameRulesPublicKeyXml.'
     Write-Host $publicXml
-} elseif (-not (Test-TpmGameRulesSignature -DataBytes $dataBytes -SignatureBytes ([System.IO.File]::ReadAllBytes($SignaturePath)) -PublicKeyXml $embeddedKey)) {
-    throw 'This private key does not match the public key built into TeknoParrot Manager, so TeknoParrot Manager would reject the file. Do not publish it.'
 } else {
     Write-Host 'The signature matches the public key built into TeknoParrot Manager.'
 }

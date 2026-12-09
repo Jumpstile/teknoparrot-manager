@@ -3179,6 +3179,12 @@ function Redact-TpmSupportText {
     if ($value -ne $before) { $count++ }
     $privateNames = Get-Variable -Name TpmSupportPrivateNames -Scope Script -ValueOnly -ErrorAction SilentlyContinue
     if ($privateNames) {
+        # The Games folder and the ZIP folders the player set up: kept as the drive and a neutral name (set once per support package).
+        foreach ($library in @($privateNames.Libraries)) {
+            $before = $value
+            $value = [regex]::Replace($value, $library.Pattern, $library.Replacement)
+            if ($value -ne $before) { $count++ }
+        }
         foreach ($privateName in @(@{ Name = [string]$privateNames.Computer; Mark = '<computer>' }, @{ Name = [string]$privateNames.User; Mark = '<user>' })) {
             if ($privateName.Name.Trim().Length -lt 3) { continue }
             $before = $value
@@ -3187,6 +3193,22 @@ function Redact-TpmSupportText {
         }
     }
     return [pscustomobject]@{ Text = $value; RedactionCount = $count }
+}
+
+# The Games folder and the ZIP folders the player set up are private even when they are not under \Users\. Each one is replaced by its
+# drive and a neutral name (D:\<games-folder>), so the rest of a path still shows which folder level a message is about.
+function Get-TpmSupportLibraryMasks {
+    param([string]$GamesRoot = '', $ZipFolders = $null)
+    $entries = @(@{ Path = $GamesRoot; Mark = '<games-folder>' })
+    foreach ($zipFolder in @($ZipFolders)) { $entries += @{ Path = [string]$zipFolder; Mark = '<zip-folder>' } }
+    $masks = New-Object System.Collections.Generic.List[object]
+    # Longest first, so a folder inside another one is masked as itself. A bare drive and a UNC path are left to the other patterns.
+    foreach ($entry in @($entries | Sort-Object { ([string]$_.Path).Length } -Descending)) {
+        $path = ([string]$entry.Path).Trim().TrimEnd('\', '/')
+        if ($path -notmatch '^[A-Za-z]:[\\/][^\\/]') { continue }
+        [void]$masks.Add([pscustomobject]@{ Pattern = '(?i)' + [regex]::Escape($path) + '(?![\w-]|\.\w)'; Replacement = $path.Substring(0, 2) + '\' + $entry.Mark })
+    }
+    return $masks.ToArray()
 }
 
 # Every string inside an object goes through Redact-TpmSupportText before the object becomes JSON. JSON doubles every
@@ -5857,7 +5879,8 @@ function New-TpmSupportPackage {
     $activeProgressStarted = $null
     try {
         $previousPrivateNames = Get-Variable -Name TpmSupportPrivateNames -Scope Script -ValueOnly -ErrorAction SilentlyContinue
-        $script:TpmSupportPrivateNames = [pscustomobject]@{ Computer = $ComputerName; User = $UserName }
+        $libraryZipFolders = if ($null -ne $ZipFolders) { $ZipFolders } else { @((Get-Variable -Name zipSource -Scope Script -ValueOnly -ErrorAction SilentlyContinue), (Get-Variable -Name zipSourceSupplementary -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) }
+        $script:TpmSupportPrivateNames = [pscustomobject]@{ Computer = $ComputerName; User = $UserName; Libraries = @(Get-TpmSupportLibraryMasks -GamesRoot $ApprovedGamesRoot -ZipFolders $libraryZipFolders) }
         Start-TpmWorkflowStatus -Context $status
         Start-TpmWorkflowStep -Context $status -StepId 'tpm' -Activity 'Collecting TeknoParrot Manager logs and reports'
         if ([string]::IsNullOrWhiteSpace($OutputRoot)) { $OutputRoot = Join-Path $ScriptRoot 'SupportPackages' }
@@ -43609,11 +43632,14 @@ function Register-GamesLegacy {
                 continue
             }
 
-            # Resolve the exe: dat's Executable path first, then any file in the folder.
+            # Resolve the exe: dat's Executable path first, then any file in the folder. When the list names a game file, only a file of
+            # that name can stand in for it (laid out differently in the folder): an unrelated file (a helper program) never takes its place.
             $folderFull = Join-Path $installBase $origName
             $exeToUse   = $null
+            $datExeLeaf = ''
             if (-not [string]::IsNullOrWhiteSpace($datEntry.Executable)) {
                 $relExe = $datEntry.Executable.TrimStart('\', '/')
+                $datExeLeaf = @($relExe -split '[\\/]')[-1].Trim()
                 if ($relExe) {
                     $datExe = Join-Path $folderFull $relExe
                     if (Test-PathInside $datExe $folderFull) {
@@ -43630,15 +43656,17 @@ function Register-GamesLegacy {
             # a merged ROM set holds the child inside the parent) is not needed beside it.
             $exeFromDat = ($null -ne $exeToUse)
             if (-not $exeToUse) {
-                # Fallback: pick the first matching file already found for this folder
+                # Fallback: pick the first matching file already found for this folder (when the list names a file: the one of that name)
                 $first = @($exeFiles | Where-Object {
                     $_.FullName.Length -gt $folderFull.Length -and
-                    $_.FullName.StartsWith($folderFull + '\')
+                    $_.FullName.StartsWith($folderFull + '\') -and
+                    ($datExeLeaf -eq '' -or @($datExeLeaf, ($datExeLeaf + '.exe'), ($datExeLeaf + '.elf')) -contains $_.Name)
                 })[0]
                 if ($first) { $exeToUse = $first.FullName }
             }
             if (-not $exeToUse) {
                 Write-Log ("DatIndex (pass2): no exe found for '{0}' in folder {1}" -f $datCode, $folderKey)
+                if ($datExeLeaf) { Write-Host ("  {0}: not complete. The game list needs '{1}' in the folder '{2}', and that file is not there. Nothing was registered for it." -f (Get-TpmGameTitle $datCode), $datExeLeaf, $origName) -ForegroundColor Yellow }
                 Add-TpmRegistrationMappingFailure -Folder $origName -Code $datCode -Match 'dat-pass2' -Reason 'EXECUTABLE_MISSING' -TemplatePath $templatePath -DryRun $DryRun
                 [void]$mutationRecords.Failures.Add([pscustomobject]@{ Code=$datCode; WriteAttempted=$false; Reason='EXECUTABLE_MISSING' })
                 continue
@@ -44309,20 +44337,34 @@ function Get-TpmIgnoredGamesPath {
 }
 
 function Get-TpmIgnoredGames {
-    [CmdletBinding()] param([string]$TeknoParrotRoot = '')
+    [CmdletBinding()] param([string]$TeknoParrotRoot = '', [switch]$Strict)
     $path = Get-TpmIgnoredGamesPath -TeknoParrotRoot $TeknoParrotRoot
     if (-not $path -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { return @() }
-    try { return @(@(([System.IO.File]::ReadAllText($path) | ConvertFrom-Json -ErrorAction Stop).Games) | ForEach-Object { [string]$_ } | Where-Object { $_ }) }
-    catch { Write-Log ('Ignored games: the saved list could not be read, so no game is ignored: {0}' -f $_.Exception.Message); return @() }
+    try {
+        $text = [System.IO.File]::ReadAllText($path)
+        $data = $text | ConvertFrom-Json -ErrorAction Stop
+        # -Strict (the writer): a file that has content but no Games entry (a bare list, {}) is not a list TPM made, so it is not replaced either.
+        if ($Strict -and $text.Trim().Length -gt 0 -and ($null -eq $data -or $null -eq $data.PSObject.Properties['Games'])) { throw 'the file has no Games entry, so it is not an Ignore list that TeknoParrot Manager made' }
+        return @(@($data.Games) | ForEach-Object { [string]$_ } | Where-Object { $_ })
+    }
+    catch {
+        # -Strict (the writer): an unreadable list is not an empty one, so the caller stops instead of replacing it.
+        if ($Strict) { throw }
+        Write-Log ('Ignored games: the saved list could not be read, so no game is ignored: {0}' -f $_.Exception.Message); return @()
+    }
 }
 
 # Adds (or, with -Remove, takes out) game codes and saves the list. Throws when the list could not be saved, so no caller reports a
-# game as ignored when it was not.
+# game as ignored when it was not. A list file that cannot be read, or that has content but no Games entry (not a list TPM made), is left as it is (never replaced by a new list): it throws too.
 function Set-TpmIgnoredGames {
     [CmdletBinding()] param([string[]]$Codes = @(), [switch]$Remove)
     $path = Get-TpmIgnoredGamesPath
     if (-not $path) { throw 'TeknoParrot Manager has no settings folder yet, so the Ignore list cannot be saved.' }
-    $current = @(Get-TpmIgnoredGames)
+    try { $current = @(Get-TpmIgnoredGames -Strict) }
+    catch {
+        Write-Log ('Ignored games: the saved list could not be read, so it was left as it is: {0}' -f $_.Exception.Message)
+        throw ('Your Ignore list file ({0}) could not be read, so it was left as it is and nothing was changed. Fix or rename it, then try again.' -f $path)
+    }
     $next = if ($Remove) { @($current | Where-Object { $Codes -notcontains $_ }) } else { @($current + @($Codes | Where-Object { $_ -match '^[\w.\-]+$' }) | Select-Object -Unique) }
     [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($path))
     Write-TpmAtomicTextFile -Path $path -Text ([pscustomobject]@{ Schema = 1; Games = @($next | Sort-Object) } | ConvertTo-Json -Depth 3) -Operation 'Ignore list'
@@ -44565,7 +44607,7 @@ function Get-TpmUnresolvedStatusLine {
 function Invoke-TpmUnresolvedGameOptions {
     [CmdletBinding()] param(
         [object[]]$Reports = @(), [Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string]$GamesInstallFolder,
-        [object[]]$DetailBlocks = @(), [switch]$Interactive
+        [object[]]$DetailBlocks = @(), [switch]$Interactive, [hashtable]$PathGuard = $null
     )
     $fixed = New-Object System.Collections.Generic.List[string]
     $removed = New-Object System.Collections.Generic.List[string]
@@ -44618,10 +44660,11 @@ function Invoke-TpmUnresolvedGameOptions {
                 Write-TpmText -Text ('The Ignore list could not be saved, so no game was ignored: {0}' -f $_.Exception.Message) -Color Yellow
             }
         } elseif ($action -eq 'F') {
-            $manual = Invoke-LibraryHealthManualPathRepair -UserProfilesDir $UserProfilesDir -GamesInstallFolder $GamesInstallFolder -BrokenGames ([string[]]$codes)
-            $savedByHand = @($manual.ChangedItems | ForEach-Object { [string]$_ })
+            $manual = Invoke-LibraryHealthManualPathRepair -UserProfilesDir $UserProfilesDir -GamesInstallFolder $GamesInstallFolder -BrokenGames ([string[]]$codes) -PathGuard $PathGuard
+            # The real result keeps its lists under Mutation (ChangedItems, FailedItems, SkippedItems); it has none at its top level.
+            $savedByHand = @($manual.Mutation.ChangedItems | ForEach-Object { [string]$_ })
             Write-Host ("  Saved by hand: {0}." -f (Format-TpmGameCount -Count $savedByHand.Count)) -ForegroundColor $(if ($savedByHand.Count -gt 0) { 'Green' } else { 'DarkGray' })
-            if (@($manual.FailedItems).Count -gt 0) { Write-Host ("  Could not save: {0}" -f (@($manual.FailedItems) -join ', ')) -ForegroundColor Yellow }
+            if (@($manual.Mutation.FailedItems).Count -gt 0) { Write-Host ("  Could not save: {0}" -f (@($manual.Mutation.FailedItems) -join ', ')) -ForegroundColor Yellow }
             if ($manual.Backup.RootPath) { Write-Host ("  Safety backup: {0}" -f $manual.Backup.RootPath) -ForegroundColor DarkGray }
             foreach ($code in $savedByHand) { [void]$fixed.Add($code) }
             $done = $savedByHand
@@ -69843,13 +69886,12 @@ if (-not $tpRoot) {
     }
 }
 
-# No saved settings were found up front, but the TeknoParrot root the user
-# just chose may already hold them (for example a root outside the folders
-# Find-TeknoParrotRoot scans). Offer them with the same Y/N prompt; nothing is
-# reused without a Y.
-if ($isTrueFirstRun -and -not $configAccepted -and -not $Unattended -and -not $isPostgresRecoveryResume -and $tpRoot) {
+# Settings were not accepted up front (none were found, or the player said N to the remembered install's), but the TeknoParrot root
+# the user just chose may already hold its own (for example a root outside the folders Find-TeknoParrotRoot scans). Offer them with the
+# same Y/N prompt before anything is written there; nothing is reused without a Y. The file just turned down is not asked about again.
+if (-not $configAccepted -and -not $Unattended -and -not $isPostgresRecoveryResume -and $tpRoot) {
     $chosenRootConfig = Get-TpmOwnedConfigPathForRoot -TeknoParrotRoot ([string]$tpRoot)
-    if ($chosenRootConfig -and (Test-Path -LiteralPath $chosenRootConfig -PathType Leaf)) {
+    if ($chosenRootConfig -and (Test-Path -LiteralPath $chosenRootConfig -PathType Leaf) -and ($isTrueFirstRun -or -not [string]::Equals($chosenRootConfig, [string]$configPath, [System.StringComparison]::OrdinalIgnoreCase))) {
         $configPath = $chosenRootConfig
         $isTrueFirstRun = $false
         Write-Host ""
@@ -70164,7 +70206,7 @@ if (-not $eggmanDatZip -and -not $datFilePath -and -not $Unattended -and -not $i
                                 Write-Host ("  Updated: {0}" -f $eggmanDatZip) -ForegroundColor Green
                                 Write-Log "EggmanDat: updated to $eggmanDatZip"
                             }
-                            [void](Save-Config)
+                            # Saved with the other start-up settings below, after the checked restore point (not here, before it).
                         } else {
                             Write-Host "  Download failed -- keeping your current dat file." -ForegroundColor Yellow
                         }
@@ -70267,9 +70309,6 @@ if ([string]$startupLogMerge.Outcome -in @('Appended','Preserved') -and -not $st
 $configPath = Get-TpmConfigPathAfterMigration -CurrentPath ([string]$configPath) -ScriptRoot $PSScriptRoot -Layout $script:TpmOwnedLayout
 # The baseline now describes the settings file that is in use (the managed one once the settings moved).
 if ($null -ne (Get-Variable -Name TpmConfigBaseline -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) { $script:TpmConfigBaseline.Path = [string]$configPath }
-# Remember which TeknoParrot root holds these settings so the next launch can
-# offer to reuse them even when that root is not auto-detected.
-[void](Write-TpmConfigLocator -TeknoParrotRoot ([string]$tpRoot))
 if ($rsSourceDll -and -not (Test-Path -LiteralPath $rsSourceDll -PathType Leaf)) {
     $candidate = Join-Path $script:TpmOwnedLayout.Assets ('ReShade\' + [System.IO.Path]::GetFileName($rsSourceDll))
     if (Test-Path -LiteralPath $candidate -PathType Leaf) { $rsSourceDll = $candidate }
@@ -70322,6 +70361,9 @@ if ($startupRestorePointFailed) {
 } elseif (-not (Save-Config)) {
     Write-Host "  WARNING: Could not save configuration -- settings will not be remembered." -ForegroundColor Yellow
 }
+# Remember which TeknoParrot root holds these settings so the next launch can offer to reuse them even when that root is not
+# auto-detected. Only once settings exist there: a skipped or failed save must not leave the locator pointing at a root with none.
+if (Test-Path -LiteralPath ([string]$script:TpmOwnedLayout.ConfigPath) -PathType Leaf) { [void](Write-TpmConfigLocator -TeknoParrotRoot ([string]$tpRoot)) }
 
 # TeknoParrot update check: says once how many games are new or changed since the last start. Never blocks or stops the menu.
 if (-not $isPostgresRecoveryResume) {
@@ -72154,7 +72196,7 @@ $mode = $null
         if ($healthChoice -eq 'I') {
             # The same Fix, Remove, Skip or Ignore choices as in setup, for the games this check found without a game file.
             $healthReports = @(Get-TpmHealthUnresolvedReports -Result $healthResult -UserProfilesDir $userProfilesDir)
-            [void](Invoke-TpmUnresolvedGameOptions -Reports $healthReports -UserProfilesDir $userProfilesDir -GamesInstallFolder $gamesInstallFolder -DetailBlocks @(Get-TpmRepairDetailBlocks -Reports $healthReports -InstallFolder $gamesInstallFolder) -Interactive)
+            [void](Invoke-TpmUnresolvedGameOptions -Reports $healthReports -UserProfilesDir $userProfilesDir -GamesInstallFolder $gamesInstallFolder -DetailBlocks @(Get-TpmRepairDetailBlocks -Reports $healthReports -InstallFolder $gamesInstallFolder) -Interactive -PathGuard (New-TpmPathGuard -InstallFolder $gamesInstallFolder -DatIndex $datIndex -GameProfilesDir $gameProfilesDir -ProfileSet $profileSet))
             [void](Read-HostSafe '  Press Enter to return to the main menu')
             continue
         }
@@ -72162,10 +72204,10 @@ $mode = $null
             $manualRepair = Invoke-LibraryHealthManualPathRepair -UserProfilesDir $userProfilesDir `
                 -GamesInstallFolder $gamesInstallFolder -BrokenGames ([string[]]@($healthResult.Broken)) -PathGuard (New-TpmPathGuard -InstallFolder $gamesInstallFolder -DatIndex $datIndex -GameProfilesDir $gameProfilesDir -ProfileSet $profileSet)
             Write-Host ("  Manual path repair outcome: {0}" -f $manualRepair.Outcome) -ForegroundColor $(if ($manualRepair.Outcome -eq 'SUCCEEDED') { 'Green' } elseif ($manualRepair.Outcome -eq 'NO_OP') { 'DarkGray' } else { 'Yellow' })
-            Write-Host ("  Manual path repair saved {0} profile(s)." -f @($manualRepair.ChangedItems).Count) -ForegroundColor $(if ($manualRepair.Outcome -eq 'SUCCEEDED') { 'Green' } else { 'DarkGray' })
+            Write-Host ("  Manual path repair saved {0} profile(s)." -f @($manualRepair.Mutation.ChangedItems).Count) -ForegroundColor $(if ($manualRepair.Outcome -eq 'SUCCEEDED') { 'Green' } else { 'DarkGray' })
             if ($manualRepair.Backup.RootPath) { Write-Host ("  Safety backup: {0}" -f $manualRepair.Backup.RootPath) -ForegroundColor DarkGray }
-            if (@($manualRepair.SkippedItems).Count -gt 0) { Write-Host ("  Left unchanged: {0}" -f (@($manualRepair.SkippedItems) -join ', ')) -ForegroundColor DarkGray }
-            if (@($manualRepair.FailedItems).Count -gt 0) { Write-Host ("  Could not save: {0}" -f (@($manualRepair.FailedItems) -join ', ')) -ForegroundColor Yellow }
+            if (@($manualRepair.Mutation.SkippedItems).Count -gt 0) { Write-Host ("  Left unchanged: {0}" -f (@($manualRepair.Mutation.SkippedItems) -join ', ')) -ForegroundColor DarkGray }
+            if (@($manualRepair.Mutation.FailedItems).Count -gt 0) { Write-Host ("  Could not save: {0}" -f (@($manualRepair.Mutation.FailedItems) -join ', ')) -ForegroundColor Yellow }
             foreach ($keptCopyPath in @(Get-TpmTransactionField -Object $manualRepair -Name 'RetainedCopies' -Default @())) { Write-Host ("  A profile was removed while saving. A copy of its new settings is kept in {0}. Restore the safety backup, or rename that file back to the profile name." -f $keptCopyPath) -ForegroundColor Red }
             [void](Read-HostSafe '  Press Enter to return to the main menu')
             continue
@@ -74352,7 +74394,7 @@ if ($doRepair.Trim().ToUpperInvariant() -eq "Y") {
         $repairDetails = @(Get-TpmRepairDetailBlocks -Reports $repair -InstallFolder $gamesInstallFolder)
         $repairSummary = Write-TpmRepairOutcomeSummary -Reports $repair
         # Fix, Remove, Skip, Ignore or Details for the games the automatic search could not resolve (never asked in preview or unattended runs).
-        $unresolvedOptions = Invoke-TpmUnresolvedGameOptions -Reports @($repair | Where-Object { $_.Status -notin @('fixed', 'candidate') }) -UserProfilesDir $userProfilesDir -GamesInstallFolder $gamesInstallFolder -DetailBlocks $repairDetails -Interactive:(-not $Unattended -and -not $dryRunActive)
+        $unresolvedOptions = Invoke-TpmUnresolvedGameOptions -Reports @($repair | Where-Object { $_.Status -notin @('fixed', 'candidate') }) -UserProfilesDir $userProfilesDir -GamesInstallFolder $gamesInstallFolder -DetailBlocks $repairDetails -Interactive:(-not $Unattended -and -not $dryRunActive) -PathGuard (New-TpmPathGuard -InstallFolder $gamesInstallFolder -DatIndex $datIndex -GameProfilesDir $gameProfilesDir -ProfileSet $profileSet)
         $skippedThisRun = @($unresolvedOptions.Skipped)
         $handledGames = @($unresolvedOptions.Fixed) + @($unresolvedOptions.Removed) + @($unresolvedOptions.Ignored)
         $nf    = @($nf | Where-Object { $handledGames -notcontains [string]$_.Code })

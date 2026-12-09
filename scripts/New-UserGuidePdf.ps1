@@ -5,9 +5,12 @@
     -Guide Tester, TeknoParrot-Manager-Tester-Guide.pdf from docs\TESTER-GUIDE.md.
 .DESCRIPTION
     Converts the Markdown guide to HTML (with the screenshots next to it) and prints it
-    to PDF with Microsoft Edge in headless mode. Run this whenever the guide changes,
+    to PDF with Microsoft Edge in headless mode. Edge writes every link into the PDF as an absolute address of the
+    PC that builds it (file:///C:/...), which works nowhere else, so links to other files of the project are
+    written as plain text; web links and links inside the page stay. Run this whenever the guide changes,
     then commit the PDF and its .source-sha256 stamp (docs\). The release package ships the committed PDF, and a test fails if the PDF
     is older than the guide it was built from (the Tester Guide is checked only in release candidate and beta builds).
+    The package check refuses a PDF that still has a link to a drive or network path.
 #>
 [CmdletBinding()]
 param(
@@ -27,6 +30,19 @@ function Get-EdgePrintArguments {
     )
 }
 
+# Edge writes every link of the page into the PDF as an absolute address (here file:///C:/... of the PC that builds the PDF), so a link to
+# another file of this project would only work on that PC. Such a link is turned into its plain text. Web links (http:, https:, mailto:)
+# and links inside the page (#...) stay: they work anywhere.
+function Remove-LocalFileLinks {
+    param([string]$Html)
+    $evaluator = {
+        param($match)
+        if ($match.Groups['href'].Value -match '^(?:#|https?:|mailto:)') { return $match.Value }
+        return $match.Groups['text'].Value
+    }
+    return [regex]::Replace($Html, '(?is)<a\s[^>]*?\bhref\s*=\s*(?:"(?<href>[^"]*)"|''(?<href>[^'']*)'')[^>]*>(?<text>.*?)</a>', $evaluator)
+}
+
 $root = [System.IO.Path]::GetFullPath($SourceRoot)
 $docs = Join-Path $root 'docs'
 $markdownPath = Join-Path $docs $(if ($Guide -eq 'Tester') { 'TESTER-GUIDE.md' } else { 'USER-GUIDE.md' })
@@ -43,7 +59,7 @@ if (-not $edge) { throw 'EDGE_MISSING: Microsoft Edge is needed to print the PDF
 $work = Join-Path ([System.IO.Path]::GetTempPath()) ('tpm-guide-pdf-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
-    $body = (ConvertFrom-Markdown -LiteralPath $markdownPath).Html
+    $body = Remove-LocalFileLinks -Html (ConvertFrom-Markdown -LiteralPath $markdownPath).Html
     $css = @'
 body { font-family: "Segoe UI", Arial, sans-serif; font-size: 11pt; line-height: 1.45; color: #1a1a1a; margin: 0; }
 h1 { font-size: 24pt; border-bottom: 2px solid #1b6f77; padding-bottom: 4px; }

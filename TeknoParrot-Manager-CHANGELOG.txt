@@ -21,8 +21,8 @@
     its own Export and Japan profile. TeknoChi games check their own
     TeknoParrot folder, and the Chihiro startup files stay where they are.
   - A game file that sits in another game's folder is refused with a
-    warning, in registration, Library health and manual repair. Library
-    health has a "Game folders" row for them.
+    warning, in registration, Library health, manual repair and the Fix
+    choice. Library health has a "Game folders" row for them.
   - When two versions of one game share one TeknoParrot profile (Minecraft
     Dungeons Arcade), TeknoParrot Manager says so in plain words. Rebuild
     can switch the game between the two versions, with a backup and an undo.
@@ -31,7 +31,8 @@
   - AutoSync asks which folder to use when a game has two, lists the
     folders inside a ZIP folder with no game ZIPs, names the games it hides
     and shows plain counts.
-  - Register only says which games folder was not found.
+  - Register only says which games folder or game file was not found.
+  - Picking a second TeknoParrot folder offers its own saved settings first.
   - Kollon's disc image is found, and Library health lists games with none.
   - AutoSync no longer sticks on a saved folder record outside the games folder.
   - Library health has Fix, Remove, Skip and Ignore. The Ignore list is
@@ -54,10 +55,9 @@
   Support package
   - Type ? at almost any question to make a support package right away and
     come back to the same question.
-  - It no longer holds your e-mail, PC name or user name. Text is cleaned
-    before it is saved.
-  - Log files are capped at 10 MB.
-  - Making a support package from large logs is much faster.
+  - It no longer holds your e-mail, PC name, user name or game folder names.
+    Text is cleaned before it is saved.
+  - Log files are capped at 10 MB. Packages from large logs are much faster.
 
   Updates, LaunchBox and screens
   - TeknoParrot Manager asks Y, N or V before it updates itself. N is

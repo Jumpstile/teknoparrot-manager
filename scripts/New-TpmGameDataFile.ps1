@@ -60,14 +60,19 @@ $json = (ConvertTo-Json -InputObject $document -Depth 6) -replace "`r`n", "`n"
 if (-not $json.EndsWith("`n")) { $json += "`n" }
 if ($json -cmatch '[^\x09\x0A\x20-\x7E]') { throw 'The built file holds a character outside plain ASCII; nothing was written.' }
 
+# The previous file is read first: it is often the very file this run overwrites (the default output), and the comparison must be with the old content.
+$previous = $null
+if (-not [string]::IsNullOrWhiteSpace($PreviousPath) -and (Test-Path -LiteralPath $PreviousPath -PathType Leaf)) {
+    $previous = Get-Content -LiteralPath $PreviousPath -Raw -Encoding UTF8 | ConvertFrom-Json
+}
+
 $outDir = Split-Path -Parent $OutputPath
 if (-not [string]::IsNullOrWhiteSpace($outDir)) { [void][System.IO.Directory]::CreateDirectory($outDir) }
 [System.IO.File]::WriteAllBytes($OutputPath, [System.Text.Encoding]::ASCII.GetBytes($json))
 
 Write-Host ("Wrote {0}: version {1}, {2} game rows, {3} graphics warnings." -f $OutputPath, $Version, $sortedGames.Count, $sortedGpu.Count)
 foreach ($item in $skipped) { Write-Host "  skipped (not plain text or duplicate): $item" }
-if (-not [string]::IsNullOrWhiteSpace($PreviousPath) -and (Test-Path -LiteralPath $PreviousPath -PathType Leaf)) {
-    $previous = Get-Content -LiteralPath $PreviousPath -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($null -ne $previous) {
     if ([int64]$previous.Version -ge $Version) { Write-Warning "The previous file is version $($previous.Version); TPM only accepts a higher version than the one in use." }
     $before = @{}; foreach ($row in @($previous.Games)) { $before[[string]$row.Profile] = "$($row.Disposition)|$($row.Reason)" }
     $added = 0; $changed = 0

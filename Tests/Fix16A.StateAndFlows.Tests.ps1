@@ -1247,7 +1247,7 @@ Describe 'Top-level FIX16A flows' {
             Where-Object { $_.Member.Extent.Text -eq 'CreateDirectory' }).Count | Should -Be 0
     }
 
-    It 'Finding K: startup re-offers saved settings only for a true first run without accepted settings and not unattended (structural)' {
+    It 'Finding K: startup re-offers saved settings only without accepted settings and not unattended (structural)' {
         $dotSources = @(Get-Fix16TopLevelNodes -Type ([System.Management.Automation.Language.CommandAst]) | Where-Object {
             $_.InvocationOperator -eq [System.Management.Automation.Language.TokenKind]::Dot -and
                 $_.CommandElements[0] -is [System.Management.Automation.Language.VariableExpressionAst] -and
@@ -1260,7 +1260,7 @@ Describe 'Top-level FIX16A flows' {
 
         $guards = @(Get-Fix16TopLevelNodes -Type ([System.Management.Automation.Language.IfStatementAst]) | Where-Object {
             $operands = @(Get-Fix16AndOperandTexts -Expression $_.Clauses[0].Item1)
-            ($operands -contains '$isTrueFirstRun') -and ($operands -contains '-not $configAccepted') -and ($operands -contains '-not $Unattended')
+            ($operands -contains '-not $configAccepted') -and ($operands -contains '-not $Unattended') -and ($operands -contains '-not $isPostgresRecoveryResume')
         })
         $guards.Count | Should -BeGreaterThan 0
         foreach ($reOffer in $reOffers) {
