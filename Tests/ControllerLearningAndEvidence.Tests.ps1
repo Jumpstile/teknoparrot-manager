@@ -269,10 +269,10 @@ Describe 'Control guides' {
         $guide = Get-TpmGameControlGuide -Doc $doc -Title 'Test Game' -Cabinet $cabinet -Verification (Get-TpmControlVerificationState -Code 'g1' -Doc $doc -StateRoot $script:State)
         $start = @($guide.Rows | Where-Object { $_.Cells[3] -eq 'P1ButtonStart' })[0]
         $start.Cells[0] | Should -Be 'Start'
-        $start.Cells[1] | Should -Be 'Key: Left Ctrl'
+        $start.Cells[1] | Should -Be 'Start (key: Left Ctrl)'
         $start.Cells[2] | Should -Be 'Set up'
         $punch = @($guide.Rows | Where-Object { $_.Cells[3] -eq 'P1Button1' })[0]
-        $punch.Cells[1] | Should -Be 'Not learned yet'
+        $punch.Cells[1] | Should -Be 'Button 1 (key not learned yet)'
         $punch.Cells[2] | Should -Be 'Not set up yet'
         ($guide.Lines -join ' ') | Should -Match 'no record that you played'
     }
@@ -569,7 +569,7 @@ Describe 'Key suggestions and light colors in a game guide' {
         $cabinet = Read-TpmCabinetState -StateRoot (New-Folder)
         Set-TpmCabinetKeys -State $cabinet -Keys @{ P1ButtonUp = @{ Key = 'Up arrow'; Source = 'PressedByPlayer' }; P1ButtonDown = @{ Key = 'Down arrow'; Source = 'PressedByPlayer' } }
         $guide = Get-TpmGameControlGuide -Doc (Read-Xml (Join-Path $dir 'g2.xml')) -Title 'G2' -Cabinet $cabinet
-        @($guide.Rows | Where-Object { $_.Cells[3] -eq 'P1ButtonUp' })[0].Cells[1] | Should -Be 'Key: Up arrow'
+        @($guide.Rows | Where-Object { $_.Cells[3] -eq 'P1ButtonUp' })[0].Cells[1] | Should -Be 'Joystick up (key: Up arrow)'
         @($guide.Rows | Where-Object { $_.Cells[3] -eq 'P1ButtonDown' })[0].Cells[1] | Should -Match 'not sure'
         ($guide.Lines -join ' ') | Should -Match 'TeknoParrot Manager can suggest a key for 1 of the 2 controls'
         ($guide.Lines -join ' ') | Should -Match 'not sure what to suggest for: Menu Down'
@@ -619,9 +619,9 @@ Describe 'Does the cabinet fit the game, and shared controls (issue #267)' {
         $guide = Get-TpmGameControlGuide -Doc $doc -Title 'Fight' -Cabinet $cabinet
         ($guide.FitLines -join ' ') | Should -Match 'controls for 2 players. Your cabinet has 1 player'
         ($guide.FitLines -join ' ') | Should -Match 'up to 3 buttons for each player. Your cabinet has 2 buttons'
-        @($guide.Rows | Where-Object { $_.Cells[3] -eq 'P1Button3' })[0].Cells[1] | Should -Be 'Your cabinet has no button 3'
-        @($guide.Rows | Where-Object { $_.Cells[3] -eq 'P2Button1' })[0].Cells[1] | Should -Be 'Your cabinet has no player 2'
-        @($guide.Rows | Where-Object { $_.Cells[3] -eq 'P1Button1' })[0].Cells[1] | Should -Be 'Key: Left Ctrl'
+        @($guide.Rows | Where-Object { $_.Cells[3] -eq 'P1Button3' })[0].Cells[1] | Should -Be 'Your cabinet has no button for this'
+        @($guide.Rows | Where-Object { $_.Cells[3] -eq 'P2Button1' })[0].Cells[1] | Should -Be 'Your cabinet has no button for this'
+        @($guide.Rows | Where-Object { $_.Cells[3] -eq 'P1Button1' })[0].Cells[1] | Should -Be 'Button 1 (key: Left Ctrl)'
     }
 
     It 'says the cabinet is big enough, and says it does not know when the player never gave the size' {

@@ -75,7 +75,7 @@ BeforeAll {
 
     function New-LedProfile {
         param([string]$Dir, [string]$Name, [string]$Description = '', [string[]]$Mappings = @('P1ButtonStart', 'P1ButtonUp', 'P1ButtonDown', 'P1Button1', 'P1Button2', 'Coin1'))
-        $buttons = ($Mappings | ForEach-Object { "<JoystickButtons><ButtonName>$_ name</ButtonName><InputMapping>$_</InputMapping></JoystickButtons>" }) -join ''
+        $buttons = ($Mappings | ForEach-Object { "<JoystickButtons><ButtonName>$(if ($_ -match '^P\dButton(Up|Down|Left|Right)$') { $Matches[1] } else { "$_ name" })</ButtonName><InputMapping>$_</InputMapping></JoystickButtons>" }) -join ''
         $desc = if ($Description) { "<Description>$Description</Description>" } else { '' }
         $xml = "<GameProfile>$desc<GamePath>C:\Games\$Name.exe</GamePath><JoystickButtons>$buttons</JoystickButtons></GameProfile>"
         [System.IO.File]::WriteAllText((Join-Path $Dir "$Name.xml"), $xml)
@@ -543,7 +543,7 @@ Describe 'LEDBlinky lighting export' {
 
     It 'a preview where every game was left out does not say LEDBlinky already has everything' {
         $cabinet = [pscustomobject]@{ Names = @('P1_BUTTON1'); Source = 'DEFAULT' }
-        $plan = [pscustomobject]@{ HasEmulator = $true; HasCabinet = $true; Cabinet = $cabinet; Pairing = $null; Newline = "`r`n"; Groups = @(); SkippedExisting = @(); SkippedNoControls = @('SomeGame'); Unreadable = @(); BlockText = '' }
+        $plan = [pscustomobject]@{ HasEmulator = $true; HasCabinet = $true; Cabinet = $cabinet; Pairing = $null; Newline = "`r`n"; Groups = @(); SkippedExisting = @(); SkippedNoControls = @('SomeGame'); Unreadable = @(); BlockText = ''; Updates = @(); ChangedByUser = @(); OwnCount = 0 }
         Write-TpmLedPreview -Plan $plan -Layout ([pscustomobject]@{ Reports = $TestDrive })
         Should -Invoke Write-TpmOutcome -Times 1 -ParameterFilter { $Title -match 'nothing could be added' -and $Title -notmatch 'already has everything' }
     }
@@ -610,7 +610,7 @@ Describe 'LEDBlinky lighting export' {
         $script:ledShown = New-Object System.Collections.Generic.List[string]
         Mock Write-TpmText { $script:ledShown.Add([string]$Text) }
         Mock Get-TpmControllerEvidence { $null }
-        Mock Get-TpmControlStatePath { [pscustomobject]@{ Colors = (Join-Path $TestDrive 'white-state\led-colors.json') } }
+        Mock Get-TpmControlStatePath { [pscustomobject]@{ Colors = (Join-Path $TestDrive 'white-state\led-colors.json'); Cabinet = (Join-Path $TestDrive 'no-cabinet.json') } }
         Mock Read-TpmChoice { 'B' }
         Invoke-TpmLedBlinkyStep -Install $fx.Install -UserProfilesDir $fx.Profiles -Layout $fx.Layout
         ($script:ledShown -join "`n") | Should -Not -Match '(?i)color'
@@ -637,7 +637,7 @@ Describe 'LEDBlinky lighting export' {
         $fx = New-LedFixture -NoInputMap
         New-LedProfile -Dir $fx.Profiles -Name 'AkaiKatana'
         $stateFile = Join-Path $TestDrive 'ask-state\led-colors.json'
-        Mock Get-TpmControlStatePath { [pscustomobject]@{ Colors = $stateFile } }
+        Mock Get-TpmControlStatePath { [pscustomobject]@{ Colors = $stateFile; Cabinet = (Join-Path $TestDrive 'no-cabinet.json') } }
         Mock Get-TpmControllerEvidence { $null }
         Mock Write-TpmText { }
         Mock Read-TpmChoice { if ($Prompt -match 'default L') { 'D' } else { 'B' } }
@@ -694,7 +694,7 @@ Describe 'LEDBlinky lighting export' {
         $fx = New-LedFixture -NoInputMap
         New-LedProfile -Dir $fx.Profiles -Name 'AkaiKatana' -Mappings @('P1ButtonUp', 'P1Button1')
         $stateFile = Join-Path $TestDrive 'kinds-state\led-colors.json'
-        Mock Get-TpmControlStatePath { [pscustomobject]@{ Colors = $stateFile } }
+        Mock Get-TpmControlStatePath { [pscustomobject]@{ Colors = $stateFile; Cabinet = (Join-Path $TestDrive 'no-cabinet.json') } }
         Mock Get-TpmControllerEvidence { $null }
         Mock Write-TpmText { }
         $script:menuAnswers = [System.Collections.Generic.Queue[string]]::new()

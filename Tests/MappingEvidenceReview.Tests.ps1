@@ -137,6 +137,15 @@ partialgame:
         $e.MissingFromList | Should -Be @('P1Button2')
     }
 
+    It 'shows which exact list was checked, so a pasted screen can be matched to one list' {
+        $hash = (Get-FileHash -LiteralPath $script:ListPath -Algorithm SHA256).Hash
+        $lines = @(Get-TpmMappingEvidenceReviewLines -Review $script:Review)
+        $lines | Should -Contain ('List fingerprint (SHA-256): {0}' -f $hash)
+        @($lines | Where-Object { $_ -like 'List version you gave*' }).Count | Should -Be 0
+        $pinned = Get-TpmMappingEvidenceReview -Evidence (Read-TpmMappingEvidenceFile -Path $script:ListPath) -GameProfilesDir $script:Profiles -SourceCommit '981052e87fa5b6a8f7fc4b29691194c34cfe96f4'
+        @(Get-TpmMappingEvidenceReviewLines -Review $pinned) | Should -Contain 'List version you gave (commit): 981052e87fa5b6a8f7fc4b29691194c34cfe96f4'
+    }
+
     It 'prints plain counts and says the list is not trusted' {
         $text = (Get-TpmMappingEvidenceReviewLines -Review $script:Review) -join "`n"
         $text | Should -Match 'Nothing was changed'

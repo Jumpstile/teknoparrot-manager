@@ -18,7 +18,7 @@ BeforeAll {
         'Get-TpmControlCoverageContract', 'Get-TpmControlBindingFacts', 'Get-TpmControlCoverageInventory',
         'Get-TpmControlCoverageLines', 'Get-TpmControlCoverage', 'Get-TpmControlCoverageWhyText', 'Read-TpmGameTemplate', 'Get-TpmTemplateIdentity',
         'Get-TpmDerivedControlContract', 'Get-TpmGameControlContract', 'Get-TpmControlCoverageAudit', 'Get-TpmControlCoverageAuditSummary',
-        'Test-TpmMappingInPlayerOneScope', 'Get-TpmProfileFriendlyTitle', 'Get-TpmGameTitle'
+        'Test-TpmMappingInPlayerOneScope', 'Get-TpmProfileFriendlyTitle', 'Get-TpmGameTitle', 'Get-TpmLearnedControlMeaning', 'Get-TpmCabinetControlList'
     )
     $functionFile = Join-Path $TestDrive 'coverage-functions.ps1'
     ($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -in $wanted }, $true) | ForEach-Object { $_.Extent.Text }) -join "`r`n`r`n" | Set-Content -LiteralPath $functionFile -Encoding utf8

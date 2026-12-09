@@ -183,7 +183,7 @@ Describe 'Regressions a player would see' {
         $cab = [pscustomobject]@{ Version = 1; Devices = [pscustomobject]@{}; Players = 0; ButtonsPerPlayer = 0; EncodersWhenLearned = -1; EncoderFingerprints = $null; Keys = [pscustomobject]@{}; FileStatus = 'Missing' }
         Set-TpmCabinetKeys -State $cab -Keys @{ P1Button1 = @{ Key = 'A'; Source = 'Pressed' } }
         $guide = Get-TpmGameControlGuide -Doc $doc -Title 'Test Game' -Cabinet $cab
-        @($guide.Rows | Where-Object { $_.Cells[0] -eq 'Drum Left' })[0].Cells[1] | Should -Be 'Key: A'
+        @($guide.Rows | Where-Object { $_.Cells[0] -eq 'Drum Left' })[0].Cells[1] | Should -Be 'Button 1 (key: A)'
         ($guide.Lines -join ' ') | Should -Not -Match 'drum kit'
     }
 
