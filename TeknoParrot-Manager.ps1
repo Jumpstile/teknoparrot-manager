@@ -5008,7 +5008,7 @@ function Get-TpmSupportSharedFolderMap {
 # Games that need attention and why (#639 part 0). Something TPM did that failed or warned (ledger, log) comes first,
 # then games whose controls are partial, missing or unknown, then games that share a folder. The list has no size limit.
 function Get-TpmSupportMustCollectCodes {
-    param($AuditRows = @(), $LedgerProjection = $null, $LogWarnings = @(), $SharedFolders = @{})
+    param($AuditRows = @(), $LedgerProjection = $null, $LogWarnings = @(), $SharedFolders = @{}, $SecondFileMissing = @())
     $games = [ordered]@{}
     $add = {
         param([string]$Code, [string]$Reason, [int]$Priority)
@@ -5030,6 +5030,7 @@ function Get-TpmSupportMustCollectCodes {
         if ([string]$row.Structural -in @('Partial', 'Missing', 'Unknown', 'Unsupported')) { & $add ([string]$row.Code) ('controls:{0}:{1}' -f $row.Structural, $row.Why) 1 }
     }
     foreach ($code in @($SharedFolders.Keys)) { & $add ([string]$code) 'path:shared-folder' 2 }
+    foreach ($code in @($SecondFileMissing)) { & $add ([string]$code) 'path:second-file-missing' 2 }
     return @($games.Values | Sort-Object Priority, Index | ForEach-Object { [pscustomobject]@{ Code = $_.Code; Reasons = $_.Reasons.ToArray(); Priority = $_.Priority } })
 }
 
@@ -5967,6 +5968,7 @@ function New-TpmSupportPackage {
             $auditFailures = 0
             $nameToCode = @{}
             $sharedFolderEntries = New-Object System.Collections.Generic.List[object]
+            $secondFileCodes = New-Object System.Collections.Generic.List[string]
             $activeProgressLabel = if ($profileFiles.Count -gt 0) { 'Support check of game controls' } else { $null }
             $activeProgressPhase = 'Checking'
             $activeProgressCurrent = 0
@@ -5989,6 +5991,7 @@ function New-TpmSupportPackage {
                     $scanDoc = Read-TpmSupportXmlFile -Path $profileFile.FullName -AllowedRoot $UserProfilesDir
                     $scanPath = $scanDoc.SelectSingleNode('/GameProfile/GamePath')
                     if ($scanPath) { [void]$sharedFolderEntries.Add([pscustomobject]@{ Code = [string]$profileFile.BaseName; GamePath = [string]$scanPath.InnerText }) }
+                    if ($null -ne (Get-TpmSecondFileProblem -Doc $scanDoc)) { [void]$secondFileCodes.Add([string]$profileFile.BaseName) }
                     $scanEntries = @(Get-TpmSupportControlEntries -Document $scanDoc)
                     if ($auditRan) { $controlDetails[[string]$profileFile.BaseName] = [pscustomobject]@{ Total = $scanEntries.Count; Set = @($scanEntries | Where-Object { $_.Bound }).Count; InputApi = [string](Get-ProfileInputApi $scanDoc) } }
                     foreach ($keyRow in @(Get-TpmSupportKeyboardRows -Entries $scanEntries)) {
@@ -6007,7 +6010,7 @@ function New-TpmSupportPackage {
             catch { [void]$partialReasons.Add('The TeknoParrot Manager log could not be read for game warnings, so games it warned about may be missing from metadata\must-collect.json.') }
             $twinCodes = @(foreach ($twinOp in @($ledgerProjection.Ledger.Operations)) { foreach ($twinMapping in @($twinOp.Mappings)) { if ([string]$twinMapping.Match -in @('teknochi-twin', 'dat-second-profile')) { [string]$twinMapping.Code } } })
             $sharedFolders = Get-TpmSupportSharedFolderMap -Entries $sharedFolderEntries.ToArray() -GamesRoot $ApprovedGamesRoot -TwinCodes $twinCodes
-            $mustList = @(Get-TpmSupportMustCollectCodes -AuditRows @($auditRows.Values) -LedgerProjection $ledgerProjection -LogWarnings $logWarnings -SharedFolders $sharedFolders)
+            $mustList = @(Get-TpmSupportMustCollectCodes -AuditRows @($auditRows.Values) -LedgerProjection $ledgerProjection -LogWarnings $logWarnings -SharedFolders $sharedFolders -SecondFileMissing $secondFileCodes.ToArray())
             $mustByCode = [System.Collections.Hashtable]::new([System.StringComparer]::OrdinalIgnoreCase)
             foreach ($mustItem in $mustList) { $mustByCode[$mustItem.Code] = $mustItem }
             $profileFiles = @($profileFiles | Sort-Object @{ Expression = { if ($mustByCode.ContainsKey($_.BaseName)) { $mustByCode[$_.BaseName].Priority } elseif ($affectedCodes.Contains($_.BaseName)) { 3 } else { 4 } } }, @{ Expression = { $_.Name } })
@@ -48619,6 +48622,29 @@ function Find-TpmSecondFileByPattern {
     return ''
 }
 
+# A profile that asks for a second game file (HasTwoExecutables and ExecutableName2) whose first game file exists but whose second is not
+# set (State 'not set') or not at the saved path (State 'missing'). $null when there is nothing to report. A missing first game file is a
+# Game paths problem, not this one. Read-only: Library Health and the support package both use it.
+function Get-TpmSecondFileProblem {
+    param([System.Xml.XmlDocument]$Doc)
+    $profileNode = if ($null -ne $Doc) { $Doc.GameProfile } else { $null }
+    if ($null -eq $profileNode) { return $null }
+    $hasTwoNode = $profileNode.SelectSingleNode('HasTwoExecutables')
+    $wantedNode = $profileNode.SelectSingleNode('ExecutableName2')
+    if ($null -eq $hasTwoNode -or $hasTwoNode.InnerText.Trim() -ne 'true' -or $null -eq $wantedNode -or [string]::IsNullOrWhiteSpace($wantedNode.InnerText)) { return $null }
+    $firstNode = $profileNode.SelectSingleNode('GamePath')
+    $firstText = if ($null -ne $firstNode) { $firstNode.InnerText.Trim() } else { '' }
+    if ([string]::IsNullOrEmpty($firstText) -or -not (Test-Path -LiteralPath $firstText -PathType Leaf -ErrorAction SilentlyContinue)) { return $null }
+    $secondNode = $profileNode.SelectSingleNode('GamePath2')
+    $secondText = if ($null -ne $secondNode) { $secondNode.InnerText.Trim() } else { '' }
+    $state = 'not set'
+    if (-not [string]::IsNullOrEmpty($secondText)) {
+        if (Test-Path -LiteralPath $secondText -PathType Leaf -ErrorAction SilentlyContinue) { return $null }
+        $state = 'missing'
+    }
+    return [pscustomobject]@{ File = $wantedNode.InnerText.Trim(); State = $state; Path = $secondText }
+}
+
 # The Preinstall part of the System 11 table row, or $null when the table has none (a test that has not defined the table).
 function Get-TpmS11PreinstallSetting {
     $table = Get-TpmPrerequisiteTable
@@ -48659,6 +48685,7 @@ function Get-TpmGameTypeReport {
     $s11NoSaved = New-Object System.Collections.Generic.List[string]
     $s11Games = 0
     $failed = 0
+    $secondMissing = New-Object System.Collections.Generic.List[object]
     foreach ($pf in $Profiles) {
         try {
             $doc = Read-Xml $pf.FullName
@@ -48722,6 +48749,8 @@ function Get-TpmGameTypeReport {
                 }
             }
             if ($devOnly) { continue }
+            $secondProblem = Get-TpmSecondFileProblem -Doc $doc
+            if ($null -ne $secondProblem) { [void]$secondMissing.Add([pscustomobject]@{ Code = $code; Game = $label; File = $secondProblem.File; State = $secondProblem.State; Path = $secondProblem.Path }) }
             $exeNode = $profileNode.SelectSingleNode('ExecutableName')
             if ($TeknoParrotRoot -and (-not $exeNode -or [string]::IsNullOrWhiteSpace($exeNode.InnerText))) {
                 $pathNode = $profileNode.SelectSingleNode('GamePath')
@@ -48750,6 +48779,7 @@ function Get-TpmGameTypeReport {
         NeedsManualExe  = @($manualExe.ToArray())
         S11Games        = $s11Games
         S11NoSavedFiles = @($s11NoSaved.ToArray())
+        SecondFileMissing = @($secondMissing.ToArray())
     }
 }
 
@@ -48774,6 +48804,10 @@ function Get-TpmGameTypeRows {
     $manualCount = @($Report.NeedsManualExe).Count
     if ($manualCount -gt 0) {
         [void]$rows.Add((New-TpmLibraryHealthRow -Area 'Game files' -Text ('Needs attention - {0} {1} you to pick the game file by hand. Choose D for the list' -f (Format-TpmGameCount -Count $manualCount), $(if ($manualCount -eq 1) { 'needs' } else { 'need' })) -Color 'Yellow'))
+    }
+    $secondCount = @(Get-TpmTransactionField -Object $Report -Name 'SecondFileMissing' -Default @()).Count
+    if ($secondCount -gt 0) {
+        [void]$rows.Add((New-TpmLibraryHealthRow -Area 'Second game file' -Text ('Needs attention - {0} {1} a second game file (for example a disc image) that is not set or not found. Choose D for the list' -f (Format-TpmGameCount -Count $secondCount), $(if ($secondCount -eq 1) { 'needs' } else { 'need' })) -Color 'Yellow'))
     }
     $noSavedCount = @($Report.S11NoSavedFiles).Count
     if ($noSavedCount -gt 0) {
@@ -48818,7 +48852,19 @@ function Get-TpmGameTypeDetailBlocks {
         $notCheckedWhy = if ([bool](Get-TpmTransactionField -Object $Report -Name 'TeknoParrotFolderSet' -Default $true)) { 'TeknoParrot Manager knows no emulator folder for {0}.' -f $(if ($notCheckedTypes.Count -eq 1) { 'it' } else { 'them' }) } else { 'No TeknoParrot folder is set.' }
         [void]$lines.Add(('Emulator folder not checked for game types: {0}. {1}' -f (Join-TpmPostgresSetupNames -Names $notCheckedTypes), $notCheckedWhy))
     }
-    return @(@{ Heading = 'Game types'; Lines = $lines.ToArray() })
+    $blocks = New-Object System.Collections.Generic.List[object]
+    [void]$blocks.Add(@{ Heading = 'Game types'; Lines = $lines.ToArray() })
+    $secondFiles = @(Get-TpmTransactionField -Object $Report -Name 'SecondFileMissing' -Default @())
+    if ($secondFiles.Count -gt 0) {
+        $secondLines = New-Object System.Collections.Generic.List[string]
+        [void]$secondLines.Add('These games need two game files (for example a game ZIP and a disc image). The second one is not set, or it is not where it was saved. Nothing was changed. Run Register only to fill it in, or pick the file in TeknoParrotUI.')
+        foreach ($second in $secondFiles) {
+            [void]$secondLines.Add(('{0} needs {1}: {2}' -f $second.Game, $second.File, $(if ($second.State -eq 'missing') { 'missing at ' + (ConvertTo-TpmDisplayPath $second.Path) } else { 'not set' })))
+            [void]$secondLines.Add(('  Profile: {0}' -f $second.Code))
+        }
+        [void]$blocks.Add(@{ Heading = 'Second game file'; Lines = $secondLines.ToArray() })
+    }
+    return $blocks.ToArray()
 }
 
 # --- System 11 saved files: copied from the player's own set, never replacing a file ---------------------------------------------------

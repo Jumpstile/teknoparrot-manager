@@ -80,3 +80,80 @@ Describe 'The second game file of a game with two game files' {
         [string]$doc.GameProfile.GamePath2 | Should -Be ''
     }
 }
+
+Describe 'Library Health lists games with no second game file and changes nothing' {
+    BeforeEach {
+        Mock Write-Host {}
+        Mock Write-TpmText {}
+        Mock Write-Log {}
+        Mock Write-TpmCompactExtractionProgress {}
+        Mock Read-Host { 'B' }
+        Mock Get-Service { [pscustomobject]@{ Status = 'Stopped' } }
+        Mock Start-Service { throw 'Health Check must never start a service.' }
+        Mock Stop-Service { throw 'Health Check must never stop a service.' }
+    }
+
+    It 'lists the game with no GamePath2 and the game whose GamePath2 is gone, skips a game whose GamePath2 is fine, and leaves every byte as it was' {
+        $root = New-B3fRoot
+        $tp = Join-Path $root 'TeknoParrot'
+        $users = Join-Path $tp 'UserProfiles'
+        $script:PostgresBinDir = Join-Path $tp 'pgsql'
+        $games = Join-Path $root 'Games'
+        $kollon = New-B3fGameFolder -Root $games -Name 'Kollon (1.00)(2007)[Sega Triforce][TP]' -Files @('coh3002t.zip', 'kollon\kollonc.chd')
+        $drive = New-B3fGameFolder -Root $games -Name 'WCCF Drive Checker (1.00)(2008)[Sega Triforce][TP]' -Files @('coh3002t.zip')
+        $fine = New-B3fGameFolder -Root $games -Name 'Fine Game (1.00)(2009)[Sega Triforce][TP]' -Files @('coh3002t.zip', 'fine.chd')
+        $single = New-B3fGameFolder -Root $games -Name 'Single Game (1.00)(2010)[Sega Triforce][TP]' -Files @('coh3002t.zip')
+        Write-B3fProfile -Dir $users -Code 'kollonc' -Name 'Kollon' -GamePath (Join-Path $kollon 'coh3002t.zip')
+        Write-B3fProfile -Dir $users -Code 'wccfdc' -Name 'WCCF Drive Checker' -GamePath (Join-Path $drive 'coh3002t.zip') -GamePath2 (Join-Path $drive 'gone.chd')
+        Write-B3fProfile -Dir $users -Code 'finegame' -Name 'Fine Game' -GamePath (Join-Path $fine 'coh3002t.zip') -GamePath2 (Join-Path $fine 'fine.chd')
+        Write-B3fProfile -Dir $users -Code 'singlegame' -Name 'Single Game' -GamePath (Join-Path $single 'coh3002t.zip') -Two $false
+        [void][System.IO.Directory]::CreateDirectory((Join-Path $tp 'GameProfiles'))
+        foreach ($code in @('kollonc', 'wccfdc', 'finegame', 'singlegame')) { Copy-Item -LiteralPath (Join-Path $users ($code + '.xml')) -Destination (Join-Path (Join-Path $tp 'GameProfiles') ($code + '.xml')) -Force }
+        $before = @{}
+        foreach ($file in Get-ChildItem -LiteralPath $root -Recurse -File) { $before[$file.FullName] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash }
+
+        $result = Invoke-LibraryHealthCheck -UserProfilesDir $users -TpRoot $tp
+        @($result.GameTypes.SecondFileMissing.Code | Sort-Object) | Should -Be @('kollonc', 'wccfdc')
+        $row = @(Get-TpmLibraryHealthRows -Result $result | Where-Object { $_.Area -eq 'Second game file' })
+        $row.Count | Should -Be 1
+        $row[0].Text | Should -BeLike 'Needs attention - 2 games need a second game file*'
+        $row[0].Color | Should -Be 'Yellow'
+        $block = @(Get-TpmLibraryHealthDetailBlocks -Result $result | Where-Object { $_.Heading -eq 'Second game file' })
+        $block.Count | Should -Be 1
+        $text = $block[0].Lines -join "`n"
+        $text | Should -Match 'Kollon needs \*\.chd: not set'
+        $text | Should -Match 'WCCF Drive Checker needs \*\.chd: missing at '
+        $text | Should -Not -Match 'Fine Game|Single Game'
+        $text | Should -Match 'Nothing was changed\. Run Register only to fill it in, or pick the file in TeknoParrotUI\.'
+
+        $after = Get-ChildItem -LiteralPath $root -Recurse -File
+        @($after).Count | Should -Be $before.Count
+        foreach ($file in $after) { (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash | Should -BeExactly $before[$file.FullName] }
+    }
+
+    It 'adds no row when every second game file is where the profile says' {
+        $root = New-B3fRoot
+        $tp = Join-Path $root 'TeknoParrot'
+        $users = Join-Path $tp 'UserProfiles'
+        $script:PostgresBinDir = Join-Path $tp 'pgsql'
+        $fine = New-B3fGameFolder -Root (Join-Path $root 'Games') -Name 'Fine Game (1.00)(2009)[Sega Triforce][TP]' -Files @('coh3002t.zip', 'fine.chd')
+        Write-B3fProfile -Dir $users -Code 'finegame' -Name 'Fine Game' -GamePath (Join-Path $fine 'coh3002t.zip') -GamePath2 (Join-Path $fine 'fine.chd')
+        $result = Invoke-LibraryHealthCheck -UserProfilesDir $users -TpRoot $tp
+        @(Get-TpmLibraryHealthRows -Result $result | Where-Object { $_.Area -eq 'Second game file' }).Count | Should -Be 0
+        @(Get-TpmLibraryHealthDetailBlocks -Result $result | Where-Object { $_.Heading -eq 'Second game file' }).Count | Should -Be 0
+    }
+}
+
+Describe 'The support package collects a game with no second game file first' {
+    It 'marks it must-collect with the reason path:second-file-missing' {
+        $f = New-SupportFixture
+        $folder = New-B3fGameFolder -Root $f.Games -Name 'Kollon (1.00)(2007)[Sega Triforce][TP]' -Files @('coh3002t.zip')
+        Write-B3fProfile -Dir $f.Profiles -Code 'kollonc' -Name 'Kollon' -GamePath (Join-Path $folder 'coh3002t.zip')
+        [void](Add-SupportGame $f 'AAA')
+        $r = New-TpmSupportPackage -ScriptRoot $f.Script -OutputRoot $f.Output -UserProfilesDir $f.Profiles -ApprovedGamesRoot $f.Games
+        $r.Succeeded | Should -BeTrue
+        $must = (Get-SupportZipText $r.PackagePath 'metadata/must-collect.json') | ConvertFrom-Json
+        @($must.Games.Code) | Should -Be @('kollonc')
+        @($must.Games[0].Reasons) | Should -Be @('path:second-file-missing')
+    }
+}
