@@ -7,9 +7,18 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
+$privateTemp=$null
 try{
     # A report file that is already there is refused before the suite runs, not after a run of tens of minutes.
     if(Test-Path -LiteralPath $ResultPath){throw "The Pester result file already exists: $ResultPath. Nothing was run. Use a new report folder."}
+    # Tests that stage files under TEMP must not leave them in the real %TEMP%. TEMP and TMP point at a private folder next to the redirected LOCALAPPDATA and the folder is removed when this child ends.
+    $localAppData=[Environment]::GetEnvironmentVariable('LOCALAPPDATA','Process')
+    if(-not[string]::IsNullOrWhiteSpace($localAppData)){
+        $privateTemp=Join-Path (Split-Path -Parent ($localAppData.TrimEnd('\','/'))) ('tpm-pester-temp-'+[guid]::NewGuid().ToString('N'))
+        [void][IO.Directory]::CreateDirectory($privateTemp)
+        [Environment]::SetEnvironmentVariable('TEMP',$privateTemp,'Process')
+        [Environment]::SetEnvironmentVariable('TMP',$privateTemp,'Process')
+    }
     # Issue #154 real-hardware certification finding: an open-ended
     # -MinimumVersion 5.0 let this harness silently pick up whatever the
     # newest installed Pester happened to be. A real certification run
@@ -100,4 +109,6 @@ try{
 }catch{
     [Console]::Error.WriteLine(($_|Out-String))
     exit 70
+}finally{
+    if($privateTemp){Remove-Item -LiteralPath $privateTemp -Recurse -Force -ErrorAction SilentlyContinue}
 }
