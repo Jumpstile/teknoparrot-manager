@@ -1271,7 +1271,7 @@ function Write-Log {
         if (-not $script:logWarnShown) {
             Write-Host "  WARNING: Cannot write to log file -- this run will not be archived." -ForegroundColor Yellow
             Write-Host "  Log path : $logPath" -ForegroundColor DarkGray
-            Write-Host "  Error    : $($_.Exception.Message)" -ForegroundColor DarkGray
+            Write-Host "  Reason   : the log file could not be opened for writing." -ForegroundColor DarkGray
             $script:logWarnShown = $true
         }
         # Echo every entry that cannot be archived so nothing is silently lost.
@@ -6532,7 +6532,9 @@ function Read-HostSafe {
 # The shortcut is on only inside the interactive main menu loop, never while a support package is being made,
 # and only when TPM has its own folders to write the ZIP to.
 function Test-TpmSupportShortcutOn {
-    return ([bool]$script:TpmSupportShortcutReady -and -not [bool]$script:TpmSupportShortcutBusy -and [bool]$script:TpmOwnedLayout)
+    # A caller that loads only some functions (a test, a fixture) never set the flag; unset means off, also under strict mode.
+    if (-not (Get-Variable -Name TpmSupportShortcutReady -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) { return $false }
+    return (-not [bool]$script:TpmSupportShortcutBusy -and [bool]$script:TpmOwnedLayout)
 }
 
 function Get-TpmSupportShortcutWindowTop { return [int][Console]::WindowTop }

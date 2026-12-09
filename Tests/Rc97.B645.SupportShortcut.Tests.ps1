@@ -39,7 +39,9 @@ BeforeAll {
 
     function Get-NewestSupportZip {
         param([string]$Folder)
-        return (Get-ChildItem -LiteralPath $Folder -Filter '*.zip' | Sort-Object LastWriteTimeUtc | Select-Object -Last 1).FullName
+        $newest = Get-ChildItem -LiteralPath $Folder -Filter '*.zip' | Sort-Object LastWriteTimeUtc | Select-Object -Last 1
+        if (-not $newest) { throw ('No support ZIP was written to ' + $Folder) }
+        return $newest.FullName
     }
 }
 
@@ -476,6 +478,8 @@ Describe 'A failed log write never puts the raw error on the screen' {
         # Who it protects: a tester whose disk is full or read-only: the package fails AND the log cannot take the line.
         Write-Log 'probe: this one is echoed because the log cannot be written'
         Get-ScreenText | Should -Match 'UNLOGGED'
+        Get-ScreenText | Should -Match 'could not be opened for writing'
+        Get-ScreenText | Should -Not -Match 'Access to the path|denied|UnauthorizedAccess'
         $script:screen.Clear()
         $script:answers.Enqueue('?'); $script:answers.Enqueue(''); $script:answers.Enqueue('N')
         Read-HostSafe -Prompt '  Go on? (Y/N)' | Should -Be 'N'
@@ -553,6 +557,15 @@ Describe 'Main menu with piped input: ? is an invalid choice, not a support pack
         @(Get-ChildItem -LiteralPath $fixtureRoot -Recurse -Filter '*.zip' -File -ErrorAction SilentlyContinue).Count | Should -Be 0
         $stdout | Should -Match 'Invalid choice\. Enter 1-\d+\. Commands: H = Help, L = View Log, Q = Quit\.' -Because ('the notice must not offer ? where it does not work. Output ended: ' + $tail)
         $stdout | Should -Not -Match 'You are back where you were|Support package created|Input ended unexpectedly'
+    }
+}
+
+Describe 'The shortcut flag when only some functions are loaded' {
+    It 'is off, not an error, when the flag was never set, even under strict mode' {
+        # Who it protects: every test or fixture that loads Read-HostSafe without the main script's variables; strict mode made them fail on an unset flag.
+        Remove-Variable -Name TpmSupportShortcutReady -Scope Script -ErrorAction SilentlyContinue
+        Set-StrictMode -Version Latest
+        try { Test-TpmSupportShortcutOn | Should -BeFalse } finally { Set-StrictMode -Off }
     }
 }
 
