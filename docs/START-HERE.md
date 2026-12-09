@@ -631,7 +631,7 @@ Extras, only if needed:
 - dgVoodoo2: choose **7) dgVoodoo2 setup** only when an older game crashes or has a graphics problem that its documentation names. It is not a universal crash fix.
 - ReShade: choose **6) ReShade setup** only if you want optional visual effects after the game works.
 - Force feedback (FFB): choose **9) Force feedback setup** only for supported wheel or controller feedback.
-- Region: choose **11) Region setup** if you want your games to start in a country such as USA or Europe. Pick a country, pick all games or some, then type **Y** to confirm. A restore point is saved first. Only countries a game really offers are used. Details are in the Region Setup part of the [User Guide](../TeknoParrot-Manager-User-Guide.pdf).
+- Region: choose **11) Region setup** if you want your games to start in a country such as USA or Europe. Pick a country, pick all games or some, then type **Y** to confirm. A backup of your game settings is saved first. To undo it, choose **15) Restore backup**, then **1**, and pick the copy named "Before changing the game region". Only countries a game really offers are used. Details are in the Region Setup part of the [User Guide](../TeknoParrot-Manager-User-Guide.pdf).
 
 Do not apply unrelated fixes all at once.
 
