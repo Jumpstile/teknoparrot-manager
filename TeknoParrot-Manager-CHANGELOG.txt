@@ -32,6 +32,7 @@
     folders inside a ZIP folder with no game ZIPs, names the games it hides
     and shows plain counts.
   - Register only says which games folder was not found.
+  - Picking a second TeknoParrot folder offers its own saved settings first.
   - Kollon's disc image is found, and Library health lists games with none.
   - AutoSync no longer sticks on a saved folder record outside the games folder.
   - Library health has Fix, Remove, Skip and Ignore. The Ignore list is
@@ -56,8 +57,7 @@
     come back to the same question.
   - It no longer holds your e-mail, PC name or user name. Text is cleaned
     before it is saved.
-  - Log files are capped at 10 MB.
-  - Making a support package from large logs is much faster.
+  - Log files are capped at 10 MB. Packages from large logs are much faster.
 
   Updates, LaunchBox and screens
   - TeknoParrot Manager asks Y, N or V before it updates itself. N is

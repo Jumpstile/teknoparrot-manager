@@ -69763,13 +69763,12 @@ if (-not $tpRoot) {
     }
 }
 
-# No saved settings were found up front, but the TeknoParrot root the user
-# just chose may already hold them (for example a root outside the folders
-# Find-TeknoParrotRoot scans). Offer them with the same Y/N prompt; nothing is
-# reused without a Y.
-if ($isTrueFirstRun -and -not $configAccepted -and -not $Unattended -and -not $isPostgresRecoveryResume -and $tpRoot) {
+# Settings were not accepted up front (none were found, or the player said N to the remembered install's), but the TeknoParrot root
+# the user just chose may already hold its own (for example a root outside the folders Find-TeknoParrotRoot scans). Offer them with the
+# same Y/N prompt before anything is written there; nothing is reused without a Y. The file just turned down is not asked about again.
+if (-not $configAccepted -and -not $Unattended -and -not $isPostgresRecoveryResume -and $tpRoot) {
     $chosenRootConfig = Get-TpmOwnedConfigPathForRoot -TeknoParrotRoot ([string]$tpRoot)
-    if ($chosenRootConfig -and (Test-Path -LiteralPath $chosenRootConfig -PathType Leaf)) {
+    if ($chosenRootConfig -and (Test-Path -LiteralPath $chosenRootConfig -PathType Leaf) -and ($isTrueFirstRun -or -not [string]::Equals($chosenRootConfig, [string]$configPath, [System.StringComparison]::OrdinalIgnoreCase))) {
         $configPath = $chosenRootConfig
         $isTrueFirstRun = $false
         Write-Host ""
