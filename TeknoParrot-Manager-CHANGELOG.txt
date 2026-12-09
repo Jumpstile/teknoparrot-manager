@@ -37,6 +37,9 @@
   - Library health has Fix, Remove, Skip and Ignore. The Ignore list is
     shown and changed one game at a time. Games you ignored or skipped
     stay out of every later step.
+  - If the Ignore list file cannot be read or is not a TeknoParrot Manager
+    list, TeknoParrot Manager leaves it as it is and says so.
+  - Fix and Library health count only the profiles that were really saved.
   - Games that share one ZIP (Bank Panic and its clone, Funky Bee, Time
     Limit) register only when the game list or the folder name proves which
     game it is. The other one is listed as not registered, with the next step.
@@ -56,6 +59,10 @@
     Controls choices changes its buttons.
   - The outside controller list check shows a fingerprint to compare lists.
   - The Controls menu has a Back choice. B, Q or Enter go back.
+  - Changing a pad button or the trackball by hand saves nothing while
+    TeknoParrotUI is open or if the file changed. A cleared button comes
+    back on its own pad, and a pad button already in use is refused.
+  - An unreadable controller list is no longer saved as zero encoders.
 
   Support package
   - Type ? at almost any question to make a support package right away and
@@ -80,13 +87,19 @@
     in Developer. Two Japan versions of one game get different names.
     Adding games skips the Ignore list. Needs setup also says when a
     TeknosArcade game's add-on folder is missing from your TeknoParrot folder.
+  - LaunchBox: a game that is already grouped keeps its default version.
   - The ReShade chooser fits the window and has the M key to step through
     pages. The crosshair preview window stays on the screen.
   - Restore backup lists the newest copy first and has plain names for six
     more saved copies. Bezel and force feedback texts are clearer.
+  - Restoring a LaunchBox backup from another LaunchBox folder no longer
+    offers to remove a file. Remove keeps a game whose file came back.
+    Rebuild says when Undo is not available. A cut-off update's notice names
+    its own backup. Reset and Restore say if settings were put back.
   - Shining Force Cross Elysion and Exlesia: title-movie fixes. The
     Elysion shader recipes accept ZIP names with "Ver. C".
   - Long lines on screen now wrap at word boundaries in a narrow window.
+  - Digits you type at the main menu stay when you resize the window.
 
   v1.0 RC9.6 (changes since RC9.5)
   ----------------------------------------------------------------
@@ -171,15 +184,13 @@
   - dgVoodoo2: a game is no longer called set up when only unrelated files
     were copied; it is skipped when its own files are missing from your
     dgVoodoo2 folder, and the screen says to add them. A game that shares
-    a folder with a failed game is listed as failed. A run that only
-    skipped games, or could not check any game, now says nothing was
-    changed.
+    a folder with a failed game is listed as failed. A run that only skipped
+    games, or could not check any, now says nothing was changed.
   - BepInEx setup stops before changing anything when the game folder
     path is too long, and says to move the game to a shorter folder.
   - Bezels: choosing a whole drive (for example D:\) searches that drive.
-    Undo can no longer put files into a game's old folder after the game
-    moved, and Cancel no longer says your picks were saved when saving
-    failed.
+    Undo no longer puts files into a game's old folder after the game moved,
+    and Cancel no longer says your picks were saved when saving failed.
   - Required patches: leaving the patch ZIP folder question empty skips
     that patch (you are asked again next time) instead of failing. A
     patch that only renames files says so and names them. The removal
@@ -191,17 +202,15 @@
     folder, it only renames the other DLL files instead of refusing, and
     Undo renames them back.
   - Registration: a profile that TeknoParrot left blank can be chosen by
-    hand and is filled in after a checked backup, and a blank second
-    profile is filled in like a first one instead of being counted as
-    registered. Result screens now say "choose Register only again", the
-    real menu name.
+    hand and is filled in after a checked backup; a blank second profile is
+    filled in like a first one instead of being counted as registered.
+    Result screens now say "choose Register only again", the real menu name.
   - Controls: one-game setup no longer says "already set up" when a
     control was skipped. A player 2 button stays on pad 2, and changing a
     player 1 control is no longer refused because player 2 uses that
     button. Stopping "press every control again" early keeps your other
     saved keys, overlapping number ranges (for example 1-5 and 3) no
-    longer switch a game back off, and a game name that is not found is
-    asked again.
+    longer switch a game back off, and an unknown game name is asked again.
   - A folder moved from an older location to another drive is now copied
     and checked before the old folder is removed. If that cannot be done,
     TeknoParrot Manager starts normally and leaves the old folder alone.
@@ -243,8 +252,7 @@
 
   v1.0 RC9.5 (changes since RC9.4)
   ----------------------------------------------------------------
-  - Restore from Backup can now undo a firmware install made by TeknoParrot
-    Manager.
+  - Restore from Backup can undo a firmware install TeknoParrot Manager made.
   - Your TeknoParrot game profiles are better protected. The controller
     layout step now stops if TeknoParrot is open, checks again before each
     change, and confirms the new file is good before it replaces your
@@ -253,8 +261,7 @@
     a valid file before putting it back.
   - The support package now has more to help us find problems: the health
     of your game profiles, the TeknoParrot and TPM versions, TeknoParrot's own
-    logs, the TeknoParrot program version, and any Windows error text from
-    the crash.
+    logs, the TeknoParrot program version, and any Windows crash error text.
   - Guide settings (#351): after your games are added, TPM now also applies
     the guide's profile settings for Akuma, Let's Go Jungle, Elevator Action
     Invasion, Primeval Hunt and Sonic Dash Extreme (Hide Cursor and FPS limit),
@@ -290,7 +297,6 @@
     out) and the last check before installing separately. Every game
     skipped at the last check is named with a plain reason. A game whose
     program type could not be read is no longer described as 32-bit.
-
   - Game path repair no longer offers another edition or version of a
     game just because its game file has the same name (for example Tekken 7:
     Fated Retribution 1.06.00 and the Round 2 4.20 folder). A game whose
@@ -303,7 +309,6 @@
     dgVoodoo2 and the controller steps use one list of ready games, so a
     game that is unresolved, on a drive that is not connected or ignored is
     named once instead of warned about in every step.
-
   - Required patches: Dragon Dance's Game_liong.exe can now be fixed from
     the menu. It only works on the exact original file, saves a copy first
     and Undo puts it back. A ddraw.dll in the game folder is renamed (never
@@ -313,14 +318,12 @@
     Notes has the clicks). Credit: community fix DragonDanceTPFixed by
     Eggmansworld (MIT license). Block King's patch replaces game.exe from
     its JConfig ZIP.
-
   - Required patches: TeknoParrot Manager can now copy a whole folder of
     patch files into a game (or your TeknoParrot folder), all files or none,
     with a saved copy of every file it replaces and one Undo. It never
     downloads the files. The House of the Dead EX and Tatsunoko vs. Capcom
     use it. It creates a missing Wii folder for Tatsunoko vs. Capcom; Undo
     removes only folders it created.
-
   - Library health repair (R) now points a game only at the same game and
     version. It no longer picks a different version's folder just because
     it holds a file with the same name and path. Games that are not on the
@@ -348,8 +351,7 @@
   - Any error you could see on the screen during a run is also written to
     the TeknoParrot Manager log, so it is in the support package too.
   - Health Check no longer stops on a game that uses Internal storage.
-  - Learn my arcade buttons: a control you skip loses its old saved key when
-    you save.
+  - Learn my arcade buttons: a skipped control loses its old saved key on save.
   - dgVoodoo2 names the drives that are not connected and points you to
     Library health check. A game that already had every file is named, and
     the screen says its files were kept, not checked. The ReShade result
@@ -359,15 +361,13 @@
     released them yet, so they show as "not available yet".
   - The status line at the bottom of a screen repaints in place instead of
     erasing and redrawing, and when a console cannot pin it, all of its
-    lines (including what happened to your files) are shown, not only the
-    first.
+    lines (including what happened to your files) are shown, not just one.
   - Before it registers games, TeknoParrot Manager waits up to 30 seconds
     for TeknoParrot to make its first game profile. If none appears, it
     says to open TeknoParrot once and run again.
-  - If PostgreSQL recovery stops, the screen and the log now say which part
+  - If PostgreSQL recovery stops, the screen and log now say which part
     stopped: RecoveryPolicyApply (putting the PostgreSQL login settings file
-    back) or RecoveryServiceStart (starting PostgreSQL again), and what to
-    do next.
+    back) or RecoveryServiceStart (starting PostgreSQL again), and what to do.
   - Library health check: TeknoChi games now need the same Chihiro startup
     files as the older Chihiro games, and it names the missing ones.
   - If TeknoParrot has game profiles for a newer emulator (TeknoZR107) but
@@ -464,7 +464,6 @@
   - The guides now say a Preview still reads your files and writes the log,
     that recovery copies are not private on FAT drives, and that LaunchBox
     must be closed before a restore.
-
   - Several screens now say only what is true: Undo for a rebuilt game, the
     LaunchBox preview and results, the PostgreSQL results, the force
     feedback and BepInEx results, and the library health check, which no
