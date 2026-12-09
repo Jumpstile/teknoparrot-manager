@@ -851,7 +851,7 @@ If anything goes wrong, restore from the backup made at the start of the run.
 
 ### Your controller layout and the controls check
 
-The Controls screen asks `Choose 1, 2, 3, 4 or 5`. Pressing Enter picks 3, which changes nothing. The choices are:
+The Controls screen asks `Choose 1, 2, 3, 4 or 5, or B to go back`. B, Q or Enter takes you back to the main menu without doing anything. The choices are:
 
 - **1 = set up games with my controller layout.** The first time, you choose a layout once: Xbox, PlayStation, Nintendo or arcade stick. You can change any single button, and Test and Service start empty so a stick click cannot open a test menu. Volume Up and Volume Down use the left and right stick clicks (L3 and R3). After that, pick one game, all your games at once (you see a preview and approve once; this is the default, so just press Enter), or game by game (you confirm each game).
 - **2 = choose or change my controller layout.** Your choice is saved in TeknoParrot Manager's own settings folder. If you have not saved a layout yet and TPM finds one kind of controller (a standard gamepad or an arcade encoder), it selects that layout for you and says so. Press Enter to use it, or pick another number. The answer is always yours.

@@ -2487,7 +2487,7 @@
   and "This screen never registers or unpacks games." You can run it any
   time, without going through extraction or registration first.
 
-  The choices (the prompt is "Choose 1, 2, 3, 4 or 5"):
+  The choices (the prompt is "Choose 1, 2, 3, 4 or 5, or B to go back"):
 
     1  Set up my games with my controller layout (Xbox, PlayStation,
        Nintendo or arcade stick).
@@ -2497,8 +2497,9 @@
     4  My controls: learn my buttons, print a control guide, tell
        TeknoParrot Manager a game worked.
     5  Change one control by hand (any game, any button).
+    B  Back to the main menu.
 
-  Press Enter to take choice 3, the check. It changes nothing.
+  Press Enter, B or Q to go back to the main menu without doing anything.
 
   ARCADE STICK LAYOUTS (Controls, choice 2)
 

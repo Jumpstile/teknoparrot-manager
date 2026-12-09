@@ -55140,6 +55140,14 @@ function Invoke-TpmDeviceKindScreen {
     }
 }
 
+# The question of the Controls screen. B, Q and Enter all go back to the main menu: Enter used to pick 3 and start the check of every registered game.
+# Returns 1 to 5, or B to go back.
+function Read-TpmControlsChoice {
+    $choice = Read-TpmChoice -Prompt '  Choose 1, 2, 3, 4 or 5, or B to go back' -Choices @('1', '2', '3', '4', '5', 'B', 'Q') -Default 'B'
+    if ($choice -eq 'Q') { return 'B' }
+    return $choice
+}
+
 # The My controls screen: what TPM knows about the player's controls, and the four things to do about it.
 function Invoke-TpmControlsScreen {
     param([Parameter(Mandatory)][string]$UserProfilesDir, [string]$StateRoot = '')
@@ -72748,7 +72756,9 @@ $mode = $null
         Write-TpmText -Text '3 = check which games have all their controls (changes nothing)' -Indent 4
         Write-TpmText -Text '4 = my controls: learn my buttons, print a control guide, tell TeknoParrot Manager a game worked' -Indent 4
         Write-TpmText -Text '5 = change one control by hand (any game, any button)' -Indent 4
-        $controlsChoice = Read-TpmChoice -Prompt '  Choose 1, 2, 3, 4 or 5' -Choices @('1', '2', '3', '4', '5') -Default '3'
+        Write-TpmText -Text 'B = Back' -Indent 4
+        $controlsChoice = Read-TpmControlsChoice
+        if ($controlsChoice -eq 'B') { continue }
         if ($controlsChoice -eq '4') {
             Invoke-TpmControlsScreen -UserProfilesDir $userProfilesDir
         } else {

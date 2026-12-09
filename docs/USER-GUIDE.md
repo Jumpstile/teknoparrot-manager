@@ -1218,7 +1218,7 @@ If you use the Eggman DAT ZIP, TeknoParrot Manager asks `Check for a newer Eggma
 
 Controls are the buttons, sticks and wheels you set up for a game.
 
-Menu 4 (**Controls**) says: "This sets up your games with your controller layout and checks which games have all their controls." It never registers or unpacks games, so you do not need to run AutoSync or Register first. Use it any time your library is already registered. The prompt is `Choose 1, 2, 3, 4 or 5`. Pressing Enter picks 3, the check, which changes nothing.
+Menu 4 (**Controls**) says: "This sets up your games with your controller layout and checks which games have all their controls." It never registers or unpacks games, so you do not need to run AutoSync or Register first. Use it any time your library is already registered. The prompt is `Choose 1, 2, 3, 4 or 5, or B to go back`. B, Q or Enter takes you back to the main menu without doing anything.
 
 AutoSync and Register end with a **Controller Layout** step. It sets up your games with the layout you chose here (choice 2). In a Preview run it only shows what would change. AutoSync sets controls only after you have saved a layout. The `-Unattended` flag runs only the read-only Library Health Check, so it never sets a layout.
 
