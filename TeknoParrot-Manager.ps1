@@ -56732,7 +56732,8 @@ function Restore-TpmRestorePointAll {
                 return (New-TpmResetRestoreResult -Outcome $undoneOutcome -ReasonCode $(if ([string]$profilesResult.ReasonCode -in @('CHANGED_SINCE_PREVIEW','LINK_INSIDE_USERPROFILES','CANNOT_READ_SETTINGS')) { [string]$profilesResult.ReasonCode } else { 'PROFILES_RESTORE_NOT_COMPLETED' }) -Summary ('The game settings could not be put back: {0} Everything was left as it was just before.' -f [string]$profilesResult.Summary) -SafetyRestorePoint $safety.Path)
             }
             if ($configReplaced -and -not $settingsBack) { $script:TpmConfigRestoreRestartRequired = $true }
-            return (New-TpmResetRestoreResult -Outcome 'ACTION_REQUIRED' -ReasonCode 'PROFILES_RESTORE_NEEDS_ATTENTION' -Summary ('The restore did not finish cleanly: {0} A checked copy of your game settings from just before is kept in: {1}' -f [string]$profilesResult.Summary, $safety.ProfilesBackupPath) -SafetyRestorePoint $safety.Path -RestartRequired ($configReplaced -and -not $settingsBack))
+            $settingsLine = if (-not $configReplaced) { '' } elseif ($settingsBack) { ' Your TeknoParrot Manager settings were put back to how they were before this restore.' } else { ' Your TeknoParrot Manager settings could not be put back to how they were before this restore, so they are still the restored ones.' }
+            return (New-TpmResetRestoreResult -Outcome 'ACTION_REQUIRED' -ReasonCode 'PROFILES_RESTORE_NEEDS_ATTENTION' -Summary ('The restore did not finish cleanly: {0} A checked copy of your game settings from just before is kept in: {1}{2}' -f [string]$profilesResult.Summary, $safety.ProfilesBackupPath, $settingsLine) -SafetyRestorePoint $safety.Path -RestartRequired ($configReplaced -and -not $settingsBack))
         }
     }
     if ($configReplaced) { $script:TpmConfigRestoreRestartRequired = $true }

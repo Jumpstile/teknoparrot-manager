@@ -1021,9 +1021,29 @@ Describe 'FIX61 Restore all failure paths (finding 11)' {
         $result.ReasonCode | Should -BeExactly 'PROFILES_RESTORE_NEEDS_ATTENTION'
         $result.RestartRequired | Should -BeTrue
         $script:TpmConfigRestoreRestartRequired | Should -BeTrue
+        $result.Summary | Should -Match 'settings could not be put back to how they were before this restore'
         $configPath = $fx.Config
         Save-Config | Should -BeFalse
         Get-F61Text -Path $fx.Config | Should -Match 'settings-old'
+    }
+
+    It 'says the TeknoParrot Manager settings were put back when the UserProfiles restore fails and the undo works' {
+        # Mutation: leave the settings out of the summary -> the player cannot tell whether the settings file is the restored one or the old one.
+        $fx = New-F61Fixture -Name 'undook'
+        Install-F61Mocks -Fixture $fx
+        $baseline = New-F61Baseline -Fixture $fx
+        Set-F61File -Path (Join-Path $fx.Profiles 'GameA.xml') -Text (Get-F61GameXml -Name 'Game A' -Value 'a-new')
+        Set-F61File -Path $fx.Config -Text '{"Marker":"settings-new"}'
+        $configNew = Get-F61Base64 -Path $fx.Config
+        $plan = Get-TpmRestorePointChangePlan -RestorePoint $baseline -UserProfilesDir $fx.Profiles -ConfigPath $fx.Config
+        Mock Invoke-RestoreBackup { return [pscustomobject]@{ Outcome = 'ACTION_REQUIRED'; ReasonCode = 'RESTORE_VERIFICATION_FAILED'; Summary = 'The restored profiles do not match.' } }
+
+        $result = Restore-TpmRestorePointAll -RestorePoint $baseline -UserProfilesDir $fx.Profiles -Plan $plan -ConfigPath $fx.Config -RestorePointsRoot $fx.Points
+
+        $result.ReasonCode | Should -BeExactly 'PROFILES_RESTORE_NEEDS_ATTENTION'
+        $result.RestartRequired | Should -BeFalse
+        Get-F61Base64 -Path $fx.Config | Should -BeExactly $configNew
+        $result.Summary | Should -Match 'settings were put back to how they were before this restore'
     }
 
     It 'sets the restart latch when the settings file cannot be put back and cannot be undone' {
