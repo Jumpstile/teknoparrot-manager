@@ -248,3 +248,107 @@ Describe 'AutoSync with a saved record outside the games folder (issue 646)' {
         (Get-SupportZipText $package.PackagePath $entry[0]) | Should -Match 'vs games folder'
     }
 }
+
+Describe 'AutoSync with a saved record inside the games folder (issue 646, part two)' {
+    BeforeEach {
+        $script:logPath = Join-Path $TestDrive ('b646b-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.log')
+        $script:B646Screen = New-Object System.Collections.Generic.List[string]
+        Mock Write-Host { [void]$script:B646Screen.Add([string]$Object) }
+    }
+    AfterEach {
+        $script:TpmOwnedLayout = $null
+        $script:TpmRegistrationLedger = $null
+    }
+
+    It 'unpacks the ZIP when the saved record names another folder in the games folder that the player deleted' {
+        # Who it protects: the player who deleted the game folder to let AutoSync unpack it again and was refused on every run.
+        $fx = New-B646Fixture
+        $gone = Join-Path $fx.Games 'Soccer Brawl old name.teknoparrot'
+        Set-B646SavedRecord -Fixture $fx -LocalPath $gone
+        $outsideBefore = Get-B646TreeDigest $fx.Outside
+        $result = Invoke-B646AutoSync -Fixture $fx
+        $result.UnsafePathSkipped | Should -Be 0 -Because (Get-B646Diagnostic $result)
+        $result.Failed | Should -Be 0 -Because (Get-B646Diagnostic $result)
+        $result.Synced | Should -Be 1 -Because (Get-B646Diagnostic $result)
+        [IO.File]::ReadAllText((Join-Path $fx.Folder 'data\level.bin')) | Should -Be 'level bytes'
+        (Get-B646SavedPath $fx) | Should -Be $fx.Folder
+        Test-Path -LiteralPath $gone | Should -BeFalse
+        Get-B646TreeDigest $fx.Outside | Should -Be $outsideBefore
+        @(Get-ChildItem -LiteralPath $fx.Games -Force | Where-Object { $_.Name -notlike 'TeknoParrot-Manager*' }).Name | Should -Be @($script:B646Name + '.teknoparrot')
+        (Get-Content -LiteralPath $script:logPath -Raw) | Should -Match ([regex]::Escape("stored LocalPath '" + $gone + "' vs games folder '" + $fx.Games + "'"))
+        (Get-Content -LiteralPath $script:logPath -Raw) | Should -Match 'names a folder that no longer exists'
+        $next = Invoke-B646AutoSync -Fixture $fx
+        $next.Synced | Should -Be 0
+        $next.UnsafePathSkipped | Should -Be 0
+    }
+
+    It 'does not refuse a complete game folder that was found when the saved folder is gone; only the saved record is corrected' {
+        $fx = New-B646Fixture
+        $first = Invoke-B646AutoSync -Fixture $fx
+        $first.Synced | Should -Be 1 -Because (Get-B646Diagnostic $first)
+        Set-B646SavedRecord -Fixture $fx -LocalPath (Join-Path $fx.Games 'Soccer Brawl old name.teknoparrot')
+        $folderBefore = Get-B646TreeDigest $fx.Folder
+        $result = Invoke-B646AutoSync -Fixture $fx
+        $result.UnsafePathSkipped | Should -Be 0 -Because (Get-B646Diagnostic $result)
+        $result.Failed | Should -Be 0 -Because (Get-B646Diagnostic $result)
+        $result.Synced | Should -Be 0
+        Get-B646TreeDigest $fx.Folder | Should -Be $folderBefore
+        (Get-B646SavedPath $fx) | Should -Be $fx.Folder
+    }
+
+    It 'a game registered with a game file inside the games folder is not refused because of a stale saved record' {
+        # Who it protects: the player whose TeknoParrot profile already points into the games folder.
+        $fx = New-B646Fixture
+        $first = Invoke-B646AutoSync -Fixture $fx
+        $first.Synced | Should -Be 1 -Because (Get-B646Diagnostic $first)
+        $dat = @{ (Get-NormalizedGameKey $script:B646Name) = [pscustomobject]@{ ProfileCode = 'SOCCER'; OriginalName = $script:B646Name; Executable = 'game.exe' } }
+        $profile = Join-Path $fx.Profiles 'SOCCER.xml'
+        [IO.File]::WriteAllText($profile, ('<GameProfile><GamePath>' + (Join-Path $fx.Folder 'game.exe') + '</GamePath></GameProfile>'), (New-Object Text.UTF8Encoding($false)))
+        $profileBefore = (Get-FileHash -LiteralPath $profile -Algorithm SHA256).Hash
+        $folderBefore = Get-B646TreeDigest $fx.Folder
+        $outsideBefore = Get-B646TreeDigest $fx.Outside
+        foreach ($stale in @($fx.OldFolder, (Join-Path $fx.Games 'Soccer Brawl old name.teknoparrot'))) {
+            Set-B646SavedRecord -Fixture $fx -LocalPath $stale
+            $result = Invoke-B646AutoSync -Fixture $fx -DatIndex $dat
+            $result.UnsafePathSkipped | Should -Be 0 -Because ($stale + ': ' + (Get-B646Diagnostic $result))
+            $result.Failed | Should -Be 0 -Because ($stale + ': ' + (Get-B646Diagnostic $result))
+            $result.Synced | Should -Be 0
+            (Get-B646SavedPath $fx) | Should -Be $fx.Folder
+            Get-B646TreeDigest $fx.Folder | Should -Be $folderBefore
+            Get-B646TreeDigest $fx.Outside | Should -Be $outsideBefore
+            (Get-FileHash -LiteralPath $profile -Algorithm SHA256).Hash | Should -Be $profileBefore
+        }
+    }
+
+    It 'still refuses when the saved folder in the games folder still exists and is a different folder from the one found (two folders)' {
+        # Unchanged behavior (issue 637): the player chooses between the two folders; nothing is written.
+        $fx = New-B646Fixture
+        $first = Invoke-B646AutoSync -Fixture $fx
+        $first.Synced | Should -Be 1 -Because (Get-B646Diagnostic $first)
+        $other = Join-Path $fx.Games 'Soccer Brawl other copy.teknoparrot'
+        Copy-Item -LiteralPath $fx.OldFolder -Destination $other -Recurse
+        Set-B646SavedRecord -Fixture $fx -LocalPath $other
+        $gamesBefore = Get-B646TreeDigest $fx.Games
+        $result = Invoke-B646AutoSync -Fixture $fx
+        $result.UnsafePathSkipped | Should -Be 1 -Because (Get-B646Diagnostic $result)
+        $result.Synced | Should -Be 0
+        @($result.FolderConflicts).Count | Should -Be 1
+        @($result.FolderConflicts)[0].SavedFolder | Should -Be $other
+        @($result.FolderConflicts)[0].ProfileFolder | Should -Be $fx.Folder
+        Get-B646TreeDigest $fx.Games | Should -Be $gamesBefore
+        (Get-Content -LiteralPath $script:logPath -Raw) | Should -Match 'stored LocalPath conflicts with the resolved game root'
+    }
+
+    It 'still refuses when the saved folder in the games folder still exists and no folder is found for the ZIP' {
+        $fx = New-B646Fixture
+        $other = Join-Path $fx.Games 'Soccer Brawl other copy.teknoparrot'
+        Copy-Item -LiteralPath $fx.OldFolder -Destination $other -Recurse
+        Set-B646SavedRecord -Fixture $fx -LocalPath $other
+        $gamesBefore = Get-B646TreeDigest $fx.Games
+        $result = Invoke-B646AutoSync -Fixture $fx
+        $result.UnsafePathSkipped | Should -Be 1 -Because (Get-B646Diagnostic $result)
+        $result.Synced | Should -Be 0
+        Get-B646TreeDigest $fx.Games | Should -Be $gamesBefore
+        (Get-Content -LiteralPath $script:logPath -Raw) | Should -Match 'stored LocalPath conflicts with the new game folder'
+    }
+}
