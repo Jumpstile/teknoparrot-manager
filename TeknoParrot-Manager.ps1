@@ -43972,7 +43972,7 @@ function Register-GamesLegacy {
     }
     # The TeknoChi twin step only follows an older profile that is already registered, so it does not need the Eggman list: a run without
     # the list still gives the TeknoChi profile its older twin's game file.
-    if ($gameProfilesDir -and -not (Test-TpmRegistrationLedgerStopped)) {
+    if ($gameProfilesDir -and ($registered.Count -gt 0 -or $already.Count -gt 0) -and -not (Test-TpmRegistrationLedgerStopped)) {
         Register-TpmTeknoChiTwins -Registered $registered -Already $already -SeenCodes $seenCodes -ClaimedBy $codeClaimedBy -GameProfilesDir $gameProfilesDir -UserProfilesDir $userProfilesDir -DryRun $DryRun -MutationRecords $mutationRecords -BackupState $BackupState -ProfileGamePathBlank $profileGamePathBlank
     }
     # A sibling the second-profile pass registered is no longer unresolved.
