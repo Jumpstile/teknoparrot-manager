@@ -396,6 +396,27 @@ Describe 'LB425: games that are not ready to play' {
         $said | Should -Not -Match 'Ignore list'
     }
 
+    It 'a TeknosArcade game whose add-on package folder is missing is marked Needs setup, and one with no package name is listed as not checked' {
+        # Mutation: drop the package check from Get-TpmSetupProblems -> LaunchBox calls a game ready when TeknoParrot cannot start it (as Library health says).
+        $fx = New-Lb420Fixture
+        $table = @{ TeknosArcade = @{ PackageFolders = $true; NewEmulator = $true } }
+        Mock Get-TpmPrerequisiteTable { $table }
+        $original = [System.IO.File]::ReadAllText((Join-Path $fx.Profiles 'Tekken.xml'))
+        [System.IO.File]::WriteAllText((Join-Path $fx.Profiles 'Tekken.xml'), $original.Replace('<GameProfile>', '<GameProfile><EmulatorType>TeknosArcade</EmulatorType><ArcadePackage>TeknoBankP</ArcadePackage>'))
+        $files = @(Get-ChildItem -LiteralPath $fx.Profiles -Filter '*.xml')
+        $problems = Get-TpmSetupProblems -ProfileFiles $files -TpRoot $fx.Tp
+        @($problems['tekken'])[0] | Should -Match 'add-on TeknoBankP is not in your TeknoParrot folder'
+        # With the package folder in place the game is ready.
+        [void][System.IO.Directory]::CreateDirectory((Join-Path $fx.Tp 'TeknoBankP'))
+        (Get-TpmSetupProblems -ProfileFiles $files -TpRoot $fx.Tp).ContainsKey('tekken') | Should -BeFalse
+        # A game that names no package cannot be checked: it is listed, never called ready.
+        [System.IO.File]::WriteAllText((Join-Path $fx.Profiles 'Tekken.xml'), $original.Replace('<GameProfile>', '<GameProfile><EmulatorType>TeknosArcade</EmulatorType>'))
+        $notChecked = New-Object System.Collections.Generic.List[string]
+        $none = Get-TpmSetupProblems -ProfileFiles $files -TpRoot $fx.Tp -NotChecked $notChecked
+        $none.ContainsKey('tekken') | Should -BeFalse
+        $notChecked | Should -Contain 'tekken'
+    }
+
     It 'a game with startup files missing for its emulator is marked with the file names' {
         $fx = New-Lb420Fixture
         $table = @{ FakeEmu = @{ Label = 'PlayStation 2 BIOS'; RequiredFiles = @('bios.bin'); RelativeDir = 'bios'; EmulatorFolders = @('FakeEmu') } }

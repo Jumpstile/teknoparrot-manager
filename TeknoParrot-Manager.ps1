@@ -48744,6 +48744,27 @@ function Test-TpmS11SavedFilesPresent {
     return (@(Get-ChildItem -LiteralPath $folder -File -Force -ErrorAction SilentlyContinue).Count -gt 0)
 }
 
+# The add-on folder of a game whose loader keeps each game's package in its own folder (TeknosArcade: ArcadePackage). The package name comes
+# from the UserProfile first, then the official GameProfile. State is Present or Missing (the folder was looked for), or NotChecked (no usable package name).
+function Get-TpmArcadePackageState {
+    param([Parameter(Mandatory)]$ProfileNode, [Parameter(Mandatory)][string]$Code, [Parameter(Mandatory)][string]$EmulatorType, [Parameter(Mandatory)]$Requirement, [Parameter(Mandatory)][string]$TeknoParrotRoot)
+    $package = ''
+    $packageFrom = ''
+    $packageNode = $ProfileNode.SelectSingleNode('ArcadePackage')
+    if ($packageNode -and -not [string]::IsNullOrWhiteSpace($packageNode.InnerText)) { $package = $packageNode.InnerText.Trim(); $packageFrom = 'UserProfile' }
+    else {
+        $officialPath = Join-Path (Join-Path $TeknoParrotRoot 'GameProfiles') ($Code + '.xml')
+        if (Test-Path -LiteralPath $officialPath -PathType Leaf) {
+            $officialDoc = Read-Xml $officialPath
+            $officialNode = if ($officialDoc.GameProfile) { $officialDoc.GameProfile.SelectSingleNode('ArcadePackage') } else { $null }
+            if ($officialNode -and -not [string]::IsNullOrWhiteSpace($officialNode.InnerText)) { $package = $officialNode.InnerText.Trim(); $packageFrom = 'GameProfiles' }
+        }
+    }
+    if (-not (Test-TpmPlainFolderName $package)) { return [pscustomobject]@{ Package = ''; From = ''; State = 'NotChecked' } }
+    $found = [bool](Resolve-TpmPrerequisiteEmulatorDir -EmulatorType $EmulatorType -Requirement $Requirement -TeknoParrotRoot $TeknoParrotRoot -ArcadePackage $package)
+    return [pscustomobject]@{ Package = $package; From = $packageFrom; State = $(if ($found) { 'Present' } else { 'Missing' }) }
+}
+
 # Read-only look at the registered profiles for the Library health check. One read per profile.
 #   (a type that is not in the table is checked by the folder its metadata platform names, or one named like the type)
 #   NotAvailable     games the profile marks DevOnly (development only): TeknoParrot has not released them yet. TeknoChi games are the exception for installs up to 1.0.0.2355: they ship in this release
@@ -48791,28 +48812,17 @@ function Get-TpmGameTypeReport {
                     Write-Log ("GameTypes: {0} ({1}) is marked development only, so it is not available yet." -f $code, $type)
                 } elseif ($TeknoParrotRoot -and $requirement.Contains('PackageFolders')) {
                     # The add-on folder is the game's own ArcadePackage: the UserProfile first, then the official GameProfile.
-                    $package = ''
-                    $packageFrom = ''
-                    $packageNode = $profileNode.SelectSingleNode('ArcadePackage')
-                    if ($packageNode -and -not [string]::IsNullOrWhiteSpace($packageNode.InnerText)) { $package = $packageNode.InnerText.Trim(); $packageFrom = 'UserProfile' }
-                    else {
-                        $officialPath = Join-Path (Join-Path $TeknoParrotRoot 'GameProfiles') ($code + '.xml')
-                        if (Test-Path -LiteralPath $officialPath -PathType Leaf) {
-                            $officialDoc = Read-Xml $officialPath
-                            $officialNode = if ($officialDoc.GameProfile) { $officialDoc.GameProfile.SelectSingleNode('ArcadePackage') } else { $null }
-                            if ($officialNode -and -not [string]::IsNullOrWhiteSpace($officialNode.InnerText)) { $package = $officialNode.InnerText.Trim(); $packageFrom = 'GameProfiles' }
-                        }
-                    }
-                    if (-not (Test-TpmPlainFolderName $package)) {
+                    $packageState = Get-TpmArcadePackageState -ProfileNode $profileNode -Code $code -EmulatorType $type -Requirement $requirement -TeknoParrotRoot $TeknoParrotRoot
+                    if ($packageState.State -eq 'NotChecked') {
                         $folderNotChecked[$type] = $true
                         Write-Log ("GameTypes: {0} ({1}) names no usable ArcadePackage, so its add-on folder is not checked." -f $code, $type)
                     } else {
-                        $key = $type + '|' + $package
-                        if (-not $folderChecked.ContainsKey($key)) { $folderChecked[$key] = [bool](Resolve-TpmPrerequisiteEmulatorDir -EmulatorType $type -Requirement $requirement -TeknoParrotRoot $TeknoParrotRoot -ArcadePackage $package) }
+                        $key = $type + '|' + $packageState.Package
+                        $folderChecked[$key] = ($packageState.State -eq 'Present')
                         if (-not $folderChecked[$key]) {
                             if (-not $emulatorMissing.ContainsKey($key)) { $emulatorMissing[$key] = New-Object System.Collections.Generic.List[string] }
                             [void]$emulatorMissing[$key].Add($label)
-                            Write-Log ("GameTypes: {0} ({1}) needs the add-on folder '{2}' (ArcadePackage from {3}); it is not in the TeknoParrot folder." -f $code, $type, $package, $packageFrom)
+                            Write-Log ("GameTypes: {0} ({1}) needs the add-on folder '{2}' (ArcadePackage from {3}); it is not in the TeknoParrot folder." -f $code, $type, $packageState.Package, $packageState.From)
                         }
                     }
                 } elseif ($TeknoParrotRoot -and ($requirement.Contains('EmulatorFolders') -or $type -ieq 'Pcsx2x6')) {
@@ -61034,7 +61044,9 @@ function Invoke-LaunchBoxDirectWrite {
         $skippedMissingGame = 0
         $skippedUnreadable = New-Object System.Collections.Generic.List[string]
         $skippedBadPath = New-Object System.Collections.Generic.List[string]
-        $profiles = @(Get-ChildItem -LiteralPath $userProfilesDir -Filter '*.xml' -File -ErrorAction Stop)
+        # A game on the Ignore list is not added to LaunchBox. An entry LaunchBox already has for it is never deleted.
+        $ignoredCodes = @(Get-TpmIgnoredGames -TeknoParrotRoot $tpRoot)
+        $profiles = @(Get-ChildItem -LiteralPath $userProfilesDir -Filter '*.xml' -File -ErrorAction Stop | Where-Object { $ignoredCodes -notcontains [string]$_.BaseName })
         foreach ($rel in $platformFiles.Keys) {
             $name = $platformFiles[$rel]
             $created = Get-OrCreateLaunchBoxPlatform $docs['Data\Platforms.xml'] $name $tpRoot $lbRoot
@@ -61386,6 +61398,7 @@ function Get-TpmSetupProblems {
     }
     # The saved guide copy tells which ZIPs must stay beside a game ZIP. No saved copy, or one that cannot be read, means no such check (as in Library Health).
     try { $partnerZips = (Get-TpmGuideSetupIndex -GuideRows (Read-TpmSavedGuideRows)).PartnerZips } catch { $partnerZips = @{}; Write-Log ('LaunchBox setup check: the saved guide copy could not be used: {0}' -f $_.Exception.Message) }
+    $prerequisiteTable = Get-TpmPrerequisiteTable
     foreach ($file in $ProfileFiles) {
         try {
             $doc = Read-Xml $file.FullName
@@ -61405,6 +61418,14 @@ function Get-TpmSetupProblems {
             }
             if ($fileFound -and (Get-XmlChildText $doc.GameProfile 'RequiresBepInEx').Trim() -ieq 'true' -and -not (Get-BepInExInstalledVersion -ExeDir ([System.IO.Path]::GetDirectoryName($gamePath)))) {
                 & $add $file.BaseName 'Needs BepInEx in the game folder. Use the BepInEx step in TeknoParrot Manager.'
+            }
+            # A TeknosArcade game also needs its add-on package folder in the TeknoParrot folder (the same check Library health makes). A game with no usable package name is not checked, and says so.
+            $loaderType = (Get-XmlChildText $doc.GameProfile 'EmulatorType').Trim()
+            if ($TpRoot -and $prerequisiteTable.ContainsKey($loaderType) -and $prerequisiteTable[$loaderType].Contains('PackageFolders')) {
+                try { $packageState = Get-TpmArcadePackageState -ProfileNode $doc.GameProfile -Code $file.BaseName -EmulatorType $loaderType -Requirement $prerequisiteTable[$loaderType] -TeknoParrotRoot $TpRoot }
+                catch { $packageState = [pscustomobject]@{ Package = ''; State = 'NotChecked' }; Write-Log ('LaunchBox setup check: the add-on package of {0} could not be checked: {1}' -f $file.Name, $_.Exception.Message) }
+                if ($packageState.State -eq 'Missing') { & $add $file.BaseName ('The TeknoParrot add-on {0} is not in your TeknoParrot folder. Update TeknoParrot, then run Library health check (menu 14).' -f $packageState.Package) }
+                elseif ($packageState.State -eq 'NotChecked' -and $null -ne $NotChecked) { [void]$NotChecked.Add($file.BaseName.ToLowerInvariant()) }
             }
         } catch {
             Write-Log ('LaunchBox setup check: could not read the profile {0}: {1}' -f $file.Name, $_.Exception.Message)
