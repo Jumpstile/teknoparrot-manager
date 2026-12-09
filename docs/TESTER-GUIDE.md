@@ -90,8 +90,9 @@ Do the tests in order. After each test, write down one word: Worked, Failed, or 
 
 1. Start TeknoParrot Manager again.
 2. At the main menu, type 15 and press Enter (Restore backup).
-3. Pick the newest backup in the list.
-4. You passed if your games and settings are back like before.
+3. Type 1 and press Enter (TeknoParrot UserProfiles backup). It lists the saved copies of your game settings, newest first.
+4. Pick the copy named "Before changing the game region" that was saved just before your first region change in Test 3 (step 4). Do not just pick the top one. Every region change saves its own copy, so the newer copies already have your first change in them.
+5. You passed if your games and settings are back like before.
 
 ## More tests: the other menu items
 
