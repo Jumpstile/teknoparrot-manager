@@ -5,8 +5,8 @@
 # note and playlist use the reasons Library Health shares with them (B8D, #425). If one side stopped counting the game, the player would
 # read "needs a second game file" on one screen and nothing on the other, or be sent to fix a game the other screen never named.
 # This pins the Kollon-style case only (a second file that was never saved). It does not say the two screens use one rule for every game:
-# the "Second game file" row leaves out a DevOnly game, a profile that names no ExecutableName2 and a game on the Ignore list, while the
-# Needs setup note flags all three (the Game support list in Library Health has the first two). Which rule should win is a product decision.
+# the "Second game file" row leaves out a DevOnly game and a profile that names no ExecutableName2, while the Needs setup note flags both
+# (the Game support list in Library Health lists them). A game on the Ignore list is left out of both.
 # Every test uses disposable folders under $TestDrive: a made-up TeknoParrot folder, games folder and LaunchBox. Nothing real is touched.
 
 BeforeAll {
@@ -123,5 +123,42 @@ Describe 'A Kollon-style game with no second game file: Library Health and the L
         [string]::IsNullOrWhiteSpace($(if ($null -ne $fineNotes) { [string]$fineNotes.InnerText } else { '' })) | Should -BeTrue
         $needsSetup = [xml][System.IO.File]::ReadAllText((Join-Path $lib.Playlists 'TeknoParrot Needs setup.xml'))
         @($needsSetup.SelectNodes('/LaunchBox/PlaylistGame/GameId') | ForEach-Object { $_.InnerText }) | Should -Be @('g-kollon')
+    }
+
+    It 'a Kollon-style game on the Ignore list is in neither Library Health nor the Needs setup note and playlist, and the other game is still checked' {
+        # Mutation: take the Ignore-list filter out of Invoke-TpmLaunchBoxEnrich -> Kollon is flagged and put in the Needs setup playlist although it is ignored.
+        $lib = New-M5Library
+        [void][System.IO.Directory]::CreateDirectory((Join-Path $lib.Tp 'TeknoParrotManager\State'))
+        [System.IO.File]::WriteAllText((Join-Path $lib.Tp 'TeknoParrotManager\State\IgnoredGames.json'), '{"Schema":1,"Games":["kollonc"]}')
+
+        $result = Invoke-LibraryHealthCheck -UserProfilesDir $lib.Users -TpRoot $lib.Tp
+        @($result.GameTypes.SecondFileMissing).Count | Should -Be 0
+        @($result.GameSupport.NeedsYouNames) | Should -Not -Contain 'Kollon'
+
+        $preview = Invoke-TpmLaunchBoxEnrich -UserProfilesDir $lib.Users -LbRoot $lib.Lb -PlatformNames @('TeknoParrot') -BackupRoot $lib.Backups -TpRoot $lib.Tp -PlanOnly
+        @($preview.EnrichPlan.Changes | Where-Object { $_.Kind -eq 'SetupFlag' }).Count | Should -Be 0
+        $preview.EnrichPlan.NeedsSetup | Should -Be 0
+
+        $written = Invoke-TpmLaunchBoxEnrich -UserProfilesDir $lib.Users -LbRoot $lib.Lb -PlatformNames @('TeknoParrot') -BackupRoot $lib.Backups -TpRoot $lib.Tp
+        $written.Outcome | Should -Not -BeExactly 'FAILED'
+        $platform = [xml][System.IO.File]::ReadAllText($lib.Platform)
+        $note = $platform.SelectSingleNode("/LaunchBox/Game[ID='g-kollon']/Notes")
+        [string]::IsNullOrWhiteSpace($(if ($null -ne $note) { [string]$note.InnerText } else { '' })) | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $lib.Playlists 'TeknoParrot Needs setup.xml') | Should -BeFalse
+    }
+
+    It 'a game already marked Needs setup that you then put on the Ignore list loses the note and leaves the playlist' {
+        # Mutation: take the Ignore-list filter out of Invoke-TpmLaunchBoxEnrich -> the ignored game keeps its note and stays in the playlist.
+        $lib = New-M5Library
+        $first = Invoke-TpmLaunchBoxEnrich -UserProfilesDir $lib.Users -LbRoot $lib.Lb -PlatformNames @('TeknoParrot') -BackupRoot $lib.Backups -TpRoot $lib.Tp
+        $first.Outcome | Should -BeExactly 'SAVED'
+        Test-Path -LiteralPath (Join-Path $lib.Playlists 'TeknoParrot Needs setup.xml') | Should -BeTrue
+        [void][System.IO.Directory]::CreateDirectory((Join-Path $lib.Tp 'TeknoParrotManager\State'))
+        [System.IO.File]::WriteAllText((Join-Path $lib.Tp 'TeknoParrotManager\State\IgnoredGames.json'), '{"Schema":1,"Games":["KOLLONC"]}')
+        $second = Invoke-TpmLaunchBoxEnrich -UserProfilesDir $lib.Users -LbRoot $lib.Lb -PlatformNames @('TeknoParrot') -BackupRoot $lib.Backups -TpRoot $lib.Tp
+        $second.Outcome | Should -Not -BeExactly 'FAILED'
+        $platform = [xml][System.IO.File]::ReadAllText($lib.Platform)
+        [string]$platform.SelectSingleNode("/LaunchBox/Game[ID='g-kollon']/Notes").InnerText | Should -Not -Match 'needs setup'
+        Test-Path -LiteralPath (Join-Path $lib.Playlists 'TeknoParrot Needs setup.xml') | Should -BeFalse
     }
 }

@@ -61663,7 +61663,8 @@ function Invoke-TpmLaunchBoxEnrich {
         $owned = Read-TpmLaunchBoxOwned -LbRoot $root -BackupRoot $BackupRoot
         $setup = $null
         $notChecked = New-Object System.Collections.Generic.List[string]
-        if ($UserProfilesDir -and (Test-Path -LiteralPath $UserProfilesDir -PathType Container)) { $setup = Get-TpmSetupProblems -ProfileFiles @(Get-ChildItem -LiteralPath $UserProfilesDir -Filter '*.xml' -File -ErrorAction Stop) -TpRoot $TpRoot -NotChecked $notChecked }
+        # A game on the Ignore list is left out of every step, so it is not checked and not flagged (Library Health does the same).
+        if ($UserProfilesDir -and (Test-Path -LiteralPath $UserProfilesDir -PathType Container)) { $ignoredCodes = @(Get-TpmIgnoredGames -TeknoParrotRoot $TpRoot); $setup = Get-TpmSetupProblems -ProfileFiles @(Get-ChildItem -LiteralPath $UserProfilesDir -Filter '*.xml' -File -ErrorAction Stop | Where-Object { $ignoredCodes -notcontains [string]$_.BaseName }) -TpRoot $TpRoot -NotChecked $notChecked }
         $plan = New-TpmLaunchBoxEnrichPlan -UserProfilesDir $UserProfilesDir -LbRoot $root -EmulatorId (Get-XmlChildText $emulatorNode[0] 'ID') -PlatformNames $PlatformNames -TpRoot $TpRoot -DatIndex $DatIndex -Index $gamesDb.Index -SetupProblems $setup -NotChecked @($notChecked.ToArray()) -SkipDetails:$SkipDetails -SkipPlaylists:$SkipPlaylists -Owned $owned
         foreach ($line in (Format-TpmLaunchBoxEnrichLine -Plan $plan)) { Write-Log ('LaunchBox details and playlists: ' + $line) }
         $changedPlans = @($plan.Plans | Where-Object { $_.Changed })
