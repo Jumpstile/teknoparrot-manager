@@ -59311,7 +59311,10 @@ function Backup-LaunchBoxFiles {
     if (@($Items).Count -eq 0) { throw 'Cannot back up an empty LaunchBox target inventory.' }
     $backupBase = Get-TpmLaunchBoxBackupRoot -BackupRoot $BackupRoot -LaunchBoxRoot $lbRoot
     if (Test-PathInside -child $backupBase -parent $lbRoot) { throw 'LaunchBox safety backups must be outside the library root.' }
-    $id = (Get-Date).ToString('yyyy-MM-dd_HH-mm-ss', [System.Globalization.CultureInfo]::InvariantCulture) + '-' + [guid]::NewGuid().ToString('N')
+    # Newest sorts first by name: seconds, then 100-nanosecond ticks (never repeated in this session), then the GUID. Older names (seconds, then GUID) still sort by their seconds.
+    $backupTicks = [Math]::Max((Get-Date).Ticks, [long]$script:TpmLaunchBoxBackupLastTicks + 1)
+    $script:TpmLaunchBoxBackupLastTicks = $backupTicks
+    $id = (New-Object System.DateTime -ArgumentList ([long]$backupTicks)).ToString('yyyy-MM-dd_HH-mm-ss-fffffff', [System.Globalization.CultureInfo]::InvariantCulture) + '-' + [guid]::NewGuid().ToString('N')
     $incompleteParent = Join-Path $backupBase '.tpm-incomplete'
     $incomplete = Join-Path $incompleteParent $id
     Assert-TpmNoReparseWriteTarget -Path $incomplete -Operation 'LaunchBox backup staging'
