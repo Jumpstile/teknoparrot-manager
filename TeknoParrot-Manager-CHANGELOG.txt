@@ -31,7 +31,7 @@
   - AutoSync asks which folder to use when a game has two, lists the
     folders inside a ZIP folder with no game ZIPs, names the games it hides
     and shows plain counts.
-  - Register only says which games folder was not found.
+  - Register only says which games folder or game file was not found.
   - Picking a second TeknoParrot folder offers its own saved settings first.
   - Kollon's disc image is found, and Library health lists games with none.
   - AutoSync no longer sticks on a saved folder record outside the games folder.

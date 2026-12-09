@@ -406,3 +406,46 @@ Describe 'FIX21A R4 Register-GamesLegacy requires a verified backup before every
         ($script:fix21aLog -join "`n") | Should -Match 'Registered \(dat/exact\) ZetaQuest -> '
     }
 }
+
+Describe 'Register only: a game file the list names that is missing is never replaced by an unrelated file' {
+    BeforeEach {
+        $script:fix21aEvents = New-Object System.Collections.Generic.List[string]
+        $script:fix21aHost = New-Object System.Collections.Generic.List[string]
+        $script:fix21aLog = New-Object System.Collections.Generic.List[string]
+        Mock Write-Host { [void]$script:fix21aHost.Add([string]$Object) }
+        Mock Save-XmlMaybe { [void]$script:fix21aEvents.Add(('save {0}' -f $path)) }
+        Mock Assert-TpmRegisteredGamePath {}
+        Mock New-TpmVerifiedUserProfilesBackup { [pscustomobject]@{ Required = $true; Attempted = $true; Created = $true; Succeeded = $true; Verified = $true; Path = 'fixture-verified-backup'; Reason = $null; Manifest = @() } }
+    }
+
+    It 'registers nothing and says the game is not complete when the list names neon-main.exe and only another program (neon.exe) is in the folder' {
+        # Who gets hurt: an incomplete extract that still holds a helper program (amdaemon.exe) was reported as a verified registration of the game.
+        # Mutation: take the first file of the folder whatever the list names -> NeonHarbor is registered on the helper program.
+        $scenario = New-Fix21AScenario -Site 'DatPass2'
+        @($scenario.Params.datIndex.Values)[0].Executable = 'neon-main.exe'
+
+        $result = Invoke-Fix21ARegistration -Scenario $scenario -DryRun $false -BackupState (New-Fix21ABackupState)
+
+        (@($result.Registered | ForEach-Object { $_.Code }) -join ',') | Should -BeExactly ''
+        $failures = @($result.MutationRecords.Failures)
+        $failures.Count | Should -Be 1
+        $failures[0].Code | Should -BeExactly 'NeonHarbor'
+        $failures[0].Reason | Should -BeExactly 'EXECUTABLE_MISSING'
+        $failures[0].WriteAttempted | Should -BeFalse
+        Should -Invoke Save-XmlMaybe -Times 0 -Exactly
+        @(Get-ChildItem -LiteralPath $scenario.UserProfiles -Filter '*.xml' -File).Count | Should -Be $scenario.PreExistingProfileCount
+        @($script:fix21aHost | Where-Object { $_ -like '*not complete*neon-main.exe*' }).Count | Should -Be 1
+    }
+
+    It 'still registers the file the list names when it sits in another folder level than the list says' {
+        # Mutation: refuse every fallback once the list names a file -> a game whose extract is laid out differently stops registering.
+        $scenario = New-Fix21AScenario -Site 'DatPass2'
+        @($scenario.Params.datIndex.Values)[0].Executable = 'Binaries\neon.exe'
+
+        $result = Invoke-Fix21ARegistration -Scenario $scenario -DryRun $false -BackupState (New-Fix21ABackupState)
+
+        (@($result.Registered | ForEach-Object { $_.Code }) -join ',') | Should -BeExactly 'NeonHarbor'
+        @($result.MutationRecords.Failures).Count | Should -Be 0
+        @($result.Registered)[0].GamePath | Should -BeLike '*\Neon Harbor\neon.exe'
+    }
+}

@@ -43607,11 +43607,14 @@ function Register-GamesLegacy {
                 continue
             }
 
-            # Resolve the exe: dat's Executable path first, then any file in the folder.
+            # Resolve the exe: dat's Executable path first, then any file in the folder. When the list names a game file, only a file of
+            # that name can stand in for it (laid out differently in the folder): an unrelated file (a helper program) never takes its place.
             $folderFull = Join-Path $installBase $origName
             $exeToUse   = $null
+            $datExeLeaf = ''
             if (-not [string]::IsNullOrWhiteSpace($datEntry.Executable)) {
                 $relExe = $datEntry.Executable.TrimStart('\', '/')
+                $datExeLeaf = @($relExe -split '[\\/]')[-1].Trim()
                 if ($relExe) {
                     $datExe = Join-Path $folderFull $relExe
                     if (Test-PathInside $datExe $folderFull) {
@@ -43628,15 +43631,17 @@ function Register-GamesLegacy {
             # a merged ROM set holds the child inside the parent) is not needed beside it.
             $exeFromDat = ($null -ne $exeToUse)
             if (-not $exeToUse) {
-                # Fallback: pick the first matching file already found for this folder
+                # Fallback: pick the first matching file already found for this folder (when the list names a file: the one of that name)
                 $first = @($exeFiles | Where-Object {
                     $_.FullName.Length -gt $folderFull.Length -and
-                    $_.FullName.StartsWith($folderFull + '\')
+                    $_.FullName.StartsWith($folderFull + '\') -and
+                    ($datExeLeaf -eq '' -or @($datExeLeaf, ($datExeLeaf + '.exe'), ($datExeLeaf + '.elf')) -contains $_.Name)
                 })[0]
                 if ($first) { $exeToUse = $first.FullName }
             }
             if (-not $exeToUse) {
                 Write-Log ("DatIndex (pass2): no exe found for '{0}' in folder {1}" -f $datCode, $folderKey)
+                if ($datExeLeaf) { Write-Host ("  {0}: not complete. The game list needs '{1}' in the folder '{2}', and that file is not there. Nothing was registered for it." -f (Get-TpmGameTitle $datCode), $datExeLeaf, $origName) -ForegroundColor Yellow }
                 Add-TpmRegistrationMappingFailure -Folder $origName -Code $datCode -Match 'dat-pass2' -Reason 'EXECUTABLE_MISSING' -TemplatePath $templatePath -DryRun $DryRun
                 [void]$mutationRecords.Failures.Add([pscustomobject]@{ Code=$datCode; WriteAttempted=$false; Reason='EXECUTABLE_MISSING' })
                 continue
