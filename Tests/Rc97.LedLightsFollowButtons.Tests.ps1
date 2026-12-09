@@ -444,7 +444,7 @@ Describe 'The guide, the lights and the apply plan name the same button' {
 
     It 'a lettered control the player placed on Button 2 shows Button 2 in the guide, lights P1_BUTTON2 and is planned for Button 2' {
         $fx = New-LedFixture
-        $path = New-LedGame -Name 'LetterGame' -Fx $fx -Controls @(, @('Button A', 'LetterButtonA', 'empty')) 
+        $path = New-LedGame -Name 'LetterGame' -Fx $fx -Controls @(, @('Button A', 'LetterButtonA', 'empty'))
         $cabinet = New-LedCabinet -Keys @{ P1Button2 = 'Left Shift'; P1Button1 = 'Left Ctrl' } -Arrangement @{ 'LetterButtonA|None' = 'P1Button2' }
         $guide = Get-TpmGameControlGuide -Doc (Read-Xml $path) -Title 'Letter Game' -Cabinet $cabinet
         (Get-LedCells $guide 'LetterButtonA')[1] | Should -Be 'Button 2 (key: Left Shift)'
