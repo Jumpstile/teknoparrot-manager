@@ -155,13 +155,16 @@ Describe 'Support package system facts (R94BP item 1)' {
         Mock Get-Service {
             if ($Name -contains 'postgresql*') { [pscustomobject]@{ Name = 'postgresql-x64-16'; Status = 'Running' } }
         }
+        # A made-up folder under a user profile (nothing is created on disk), so redaction applies wherever TEMP is.
+        $fakeRoot = 'C:\Users\F94Tester\Program Files'
+        $script:f94Existing = @((Join-Path $fakeRoot 'PostgreSQL\17'))
+        Mock Test-TpmNoReparsePath { $true } -ParameterFilter { $Path -like 'C:\Users\F94Tester\*' }
+        Mock Test-Path { $script:f94Existing -contains $LiteralPath } -ParameterFilter { $LiteralPath -like 'C:\Users\F94Tester\*' }
         $saved = $env:ProgramW6432
         try {
-            $env:ProgramW6432 = Join-Path $TestDrive 'Program Files'
-            $folder = Join-Path $env:ProgramW6432 'PostgreSQL\16'
-            [void][IO.Directory]::CreateDirectory((Join-Path $env:ProgramW6432 'PostgreSQL\17'))
+            $env:ProgramW6432 = $fakeRoot
             (Get-TpmSupportSystemFacts -ScriptRoot $TestDrive).PostgreSql.Services[0].InstallFolder | Should -BeExactly 'not available'
-            [void][IO.Directory]::CreateDirectory($folder)
+            $script:f94Existing += (Join-Path $fakeRoot 'PostgreSQL\16')
             $pg = (Get-TpmSupportSystemFacts -ScriptRoot $TestDrive).PostgreSql
             $pg.Found | Should -BeTrue
             $pg.Services[0].ServiceName | Should -BeExactly 'postgresql-x64-16'
