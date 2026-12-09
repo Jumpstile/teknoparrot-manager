@@ -70186,9 +70186,6 @@ if ([string]$startupLogMerge.Outcome -in @('Appended','Preserved') -and -not $st
 $configPath = Get-TpmConfigPathAfterMigration -CurrentPath ([string]$configPath) -ScriptRoot $PSScriptRoot -Layout $script:TpmOwnedLayout
 # The baseline now describes the settings file that is in use (the managed one once the settings moved).
 if ($null -ne (Get-Variable -Name TpmConfigBaseline -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) { $script:TpmConfigBaseline.Path = [string]$configPath }
-# Remember which TeknoParrot root holds these settings so the next launch can
-# offer to reuse them even when that root is not auto-detected.
-[void](Write-TpmConfigLocator -TeknoParrotRoot ([string]$tpRoot))
 if ($rsSourceDll -and -not (Test-Path -LiteralPath $rsSourceDll -PathType Leaf)) {
     $candidate = Join-Path $script:TpmOwnedLayout.Assets ('ReShade\' + [System.IO.Path]::GetFileName($rsSourceDll))
     if (Test-Path -LiteralPath $candidate -PathType Leaf) { $rsSourceDll = $candidate }
@@ -70241,6 +70238,9 @@ if ($startupRestorePointFailed) {
 } elseif (-not (Save-Config)) {
     Write-Host "  WARNING: Could not save configuration -- settings will not be remembered." -ForegroundColor Yellow
 }
+# Remember which TeknoParrot root holds these settings so the next launch can offer to reuse them even when that root is not
+# auto-detected. Only once settings exist there: a skipped or failed save must not leave the locator pointing at a root with none.
+if (Test-Path -LiteralPath ([string]$script:TpmOwnedLayout.ConfigPath) -PathType Leaf) { [void](Write-TpmConfigLocator -TeknoParrotRoot ([string]$tpRoot)) }
 
 # TeknoParrot update check: says once how many games are new or changed since the last start. Never blocks or stops the menu.
 if (-not $isPostgresRecoveryResume) {

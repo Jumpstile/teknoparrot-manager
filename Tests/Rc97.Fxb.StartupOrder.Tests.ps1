@@ -115,3 +115,80 @@ Describe 'Start-up: a second install that already has saved settings is offered 
         $r.Games | Should -BeExactly 'D:\GamesB'
     }
 }
+
+Describe 'Start-up: the locator is published only once settings exist at the new root' {
+    BeforeAll {
+        # From the restore point step to the end of the statement that publishes the locator.
+        $locatorOffsets = @(Get-FxbCommandOffsets -Name 'Write-TpmConfigLocator')
+        $restoreOffsets = @(Get-FxbCommandOffsets -Name 'Invoke-TpmStartupRestorePoint')
+        if ($locatorOffsets.Count -ne 1 -or $restoreOffsets.Count -ne 1) { throw 'Expected one start-up locator write and one start-up restore point.' }
+        $script:fxbLocatorAfterRestorePoint = ($locatorOffsets[0] -gt $restoreOffsets[0])
+        $statements = @(Get-FxbBodyStatements)
+        $startIndex = -1
+        for ($i = 0; $i -lt $statements.Count; $i++) { if ($statements[$i].Extent.Text -eq '$startupRestorePointFailed = $false') { $startIndex = $i } }
+        $endIndex = -1
+        for ($i = 0; $i -lt $statements.Count; $i++) { if ($statements[$i].Extent.StartOffset -le $locatorOffsets[0] -and $statements[$i].Extent.EndOffset -ge $locatorOffsets[0]) { $endIndex = $i } }
+        if ($startIndex -lt 0) { throw 'The start-up restore point statement was not found.' }
+        $script:fxbSaveBlock = if ($script:fxbLocatorAfterRestorePoint -and $endIndex -ge $startIndex) { (@($statements[$startIndex..$endIndex] | ForEach-Object { $_.Extent.Text }) -join "`r`n") } else { '' }
+    function Invoke-FxbSaveBlock {
+        if (-not $script:fxbSaveBlock) { throw 'The locator is not published after the start-up restore point.' }
+        $Unattended = $false
+        $isPostgresRecoveryResume = $false
+        $userProfilesDir = Join-Path $script:fxbRoot 'UserProfiles'
+        $configPath = $script:fxbOwnedConfig
+        $tpRoot = $script:fxbRoot
+        $script:TpmOwnedLayout = [pscustomobject]@{ ConfigPath = $script:fxbOwnedConfig }
+        . ([scriptblock]::Create($script:fxbSaveBlock))
+    }
+    }
+    BeforeEach {
+        Mock Write-Host {}
+        Mock Write-Log {}
+        Mock Write-TpmResetRestoreText {}
+        $script:fxbPublished = New-Object System.Collections.Generic.List[string]
+        Mock Write-TpmConfigLocator { [void]$script:fxbPublished.Add([string]$TeknoParrotRoot); $true }
+        $script:fxbRoot = Join-Path $TestDrive ('root-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
+        $script:fxbOwnedConfig = Get-TpmOwnedConfigPathForRoot -TeknoParrotRoot $script:fxbRoot
+    }
+    It 'the locator is written after the start-up restore point and the settings save, not before' {
+        # Mutation: write the locator back where it was, before the restore point -> a skipped or failed save leaves it pointing at a root with no settings.
+        $script:fxbLocatorAfterRestorePoint | Should -BeTrue
+    }
+    It 'a skipped save (restore point failed) at a root with no settings leaves the locator alone' {
+        Mock Invoke-TpmStartupRestorePoint { [pscustomobject]@{ Succeeded = $false; Created = $false; Reason = 'test'; RemovableCount = 0 } }
+        Mock Save-Config { throw 'Save-Config must not run after a failed restore point.' }
+        Invoke-FxbSaveBlock
+        $script:fxbPublished.Count | Should -Be 0
+    }
+    It 'a failed settings save at a root with no settings leaves the locator alone' {
+        Mock Invoke-TpmStartupRestorePoint { [pscustomobject]@{ Succeeded = $true; Created = $true; Reason = ''; RemovableCount = 0 } }
+        Mock Save-Config { $false }
+        Invoke-FxbSaveBlock
+        $script:fxbPublished.Count | Should -Be 0
+    }
+    It 'a proven save publishes the locator for that root' {
+        # Mutation: never publish -> the next start cannot offer these settings.
+        Mock Invoke-TpmStartupRestorePoint { [pscustomobject]@{ Succeeded = $true; Created = $true; Reason = ''; RemovableCount = 0 } }
+        Mock Save-Config { Write-FxbText $script:fxbOwnedConfig '{}'; $true }
+        Invoke-FxbSaveBlock
+        @($script:fxbPublished) | Should -Be @($script:fxbRoot)
+    }
+    It 'a skipped save at a root that already has settings still publishes the locator for it' {
+        Write-FxbText $script:fxbOwnedConfig '{}'
+        Mock Invoke-TpmStartupRestorePoint { [pscustomobject]@{ Succeeded = $false; Created = $false; Reason = 'test'; RemovableCount = 0 } }
+        Mock Save-Config { throw 'Save-Config must not run after a failed restore point.' }
+        Invoke-FxbSaveBlock
+        @($script:fxbPublished) | Should -Be @($script:fxbRoot)
+    }
+}
+
+Describe 'Start-up: a newer DAT is not saved before the start-up restore point' {
+    It 'no settings write happens in the script body before the start-up restore point is made' {
+        # Mutation: call Save-Config again right after the DAT update is accepted -> the settings document is written before root checks and before the restore point.
+        $saves = @(Get-FxbCommandOffsets -Name 'Save-Config')
+        $restore = @(Get-FxbCommandOffsets -Name 'Invoke-TpmStartupRestorePoint')
+        $restore.Count | Should -Be 1
+        $saves.Count | Should -BeGreaterThan 0
+        $saves[0] | Should -BeGreaterThan $restore[0]
+    }
+}
