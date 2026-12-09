@@ -6540,10 +6540,13 @@ function Invoke-TpmSupportPackageNow {
     try {
         Write-TpmUnhandledErrorsToLog -Where 'before the support package'
         $supportResult = Invoke-TpmProgressGroup -Title 'Support package' -Action { New-TpmSupportPackage -ScriptRoot $Layout.Root -TeknoParrotRoot $TeknoParrotRoot -UserProfilesDir $UserProfilesDir -ApprovedGamesRoot $ApprovedGamesRoot -LaunchBoxRoot $LaunchBoxRoot -StartedFromWorkflow $StartedFromWorkflow -StartedAt $StartedAt -FromShortcut:$FromShortcut }
-        Write-TpmSupportPackageResult -Result $supportResult -Unattended:$Unattended
+        $resultScreen = Write-TpmSupportPackageResult -Result $supportResult -Unattended:$Unattended
         if ($supportResult.PackagePath) {
             $followUpArgs = if ($FromShortcut) { @{ BackLabel = 'Go back to where you were' } } else { @{} }
             [void](Invoke-TpmSupportPackageFollowUp -PackagePath $supportResult.PackagePath -SupportPackagesRoot $Layout.SupportPackages @followUpArgs)
+        } elseif ($resultScreen -and $resultScreen.DetailsShown -and -not $FromShortcut) {
+            # No ZIP means no follow-up question, and the main menu clears the screen: keep the reason the player asked to see until a key is pressed.
+            [void](Read-HostSafe '  Press Enter to return to menu')
         }
     } finally {
         $script:TpmSupportShortcutBusy = $false
@@ -6594,7 +6597,7 @@ function Read-TpmSupportMenuChoice {
 }
 
 # The result of Create Support Package: what happened and what to do, in a few short lines. The full path and the
-# technical reasons are the Details view and the log.
+# technical reasons are the Details view and the log. Returns what Write-TpmOutcome -PassThru says; DetailsShown tells the caller whether the player read them.
 function Write-TpmSupportPackageResult {
     param([Parameter(Mandatory)]$Result, [switch]$Unattended)
     $packagePath = [string]$Result.PackagePath
@@ -6613,17 +6616,14 @@ function Write-TpmSupportPackageResult {
             foreach ($partialReason in @(Get-TpmTransactionField -Object $Result -Name 'PartialReasons' -Default @())) { if (-not [string]::IsNullOrWhiteSpace([string]$partialReason)) { [void]$detailLines.Add(('Missing: {0}' -f $partialReason)) } }
             foreach ($failedRecord in @(@(Get-TpmTransactionField -Object $Result -Name 'Records' -Default @()) | Where-Object { [string]$_.Status -eq 'CollectionFailed' })) { [void]$detailLines.Add(('Could not collect: {0}' -f [string]$failedRecord.Source)); if ([string]$failedRecord.Detail) { [void]$detailLines.Add(('  Why: {0}' -f [string]$failedRecord.Detail)) } }
             $blocks = @(@{ Heading = 'Support package'; Lines = $detailLines.ToArray() })
-            Write-TpmOutcome -Title 'Support package created, but it is partial.' -Status Attention -Done @($savedText, 'Some of the information could not be collected.') -Next $(if ($partCount -gt 1) { $nextText + ' Tell them it is marked partial, and which game and step failed. Press D to see what is missing.' } else { 'You can still send this ZIP to support. Tell them it is marked partial, and which game and step failed. Press D to see what is missing.' }) -DetailBlocks $blocks -Unattended:$Unattended
-            return
+            return (Write-TpmOutcome -Title 'Support package created, but it is partial.' -Status Attention -Done @($savedText, 'Some of the information could not be collected.') -Next $(if ($partCount -gt 1) { $nextText + ' Tell them it is marked partial, and which game and step failed. Press D to see what is missing.' } else { 'You can still send this ZIP to support. Tell them it is marked partial, and which game and step failed. Press D to see what is missing.' }) -DetailBlocks $blocks -Unattended:$Unattended -PassThru)
         }
-        Write-TpmOutcome -Title 'Support package created.' -Status Ok -Done @($savedText) -Next $nextText -DetailBlocks $blocks -Unattended:$Unattended
-        return
+        return (Write-TpmOutcome -Title 'Support package created.' -Status Ok -Done @($savedText) -Next $nextText -DetailBlocks $blocks -Unattended:$Unattended -PassThru)
     }
     if ($packagePath) {
-        Write-TpmOutcome -Title 'The support ZIP is ready, but a temporary folder could not be removed.' -Status Attention -Done @(('Saved as {0}.' -f $fileName)) -Next 'Send this ZIP to support. You can delete the leftover temporary folder yourself; press D to see which one.' -DetailBlocks $blocks -Unattended:$Unattended
-        return
+        return (Write-TpmOutcome -Title 'The support ZIP is ready, but a temporary folder could not be removed.' -Status Attention -Done @(('Saved as {0}.' -f $fileName)) -Next 'Send this ZIP to support. You can delete the leftover temporary folder yourself; press D to see which one.' -DetailBlocks $blocks -Unattended:$Unattended -PassThru)
     }
-    Write-TpmOutcome -Title 'The support package was not created.' -Status Problem -Next 'Check the TeknoParrot Manager log, then try again.' -DetailBlocks $blocks -Unattended:$Unattended
+    return (Write-TpmOutcome -Title 'The support package was not created.' -Status Problem -Next 'Check the TeknoParrot Manager log, then try again.' -DetailBlocks $blocks -Unattended:$Unattended -PassThru)
 }
 
 # Prompts for a file/folder path with an option to browse for it using a
