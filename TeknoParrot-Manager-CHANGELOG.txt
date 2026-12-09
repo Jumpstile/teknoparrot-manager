@@ -11,6 +11,69 @@
   TeknoParrot. It hides complexity, not detail: repeatable bulk steps, previews,
   backups before changes, a log of what was done. See docs\ADVANCED-USERS.md.
 
+  v1.0 RC9.7 (changes since RC9.6)
+  ----------------------------------------------------------------
+  Games and registering
+  - Fixed: with TeknoParrot 1.0.0.2361 or newer, Chihiro games that have
+    both an older and a TeknoChi profile now register under both, with the
+    older profile kept.
+  - TeknoChi now has 21 games. Each Wangan Midnight Maximum Tune game has
+    its own Export and Japan profile. TeknoChi games check their own
+    TeknoParrot folder, and the Chihiro startup files stay where they are.
+  - A game file that sits in another game's folder is refused with a
+    warning, in registration, Library health and manual repair. Library
+    health has a "Game folders" row for them.
+  - When two versions of one game share one TeknoParrot profile (Minecraft
+    Dungeons Arcade), TeknoParrot Manager says so in plain words. Rebuild
+    can switch the game between the two versions, with a backup and an undo.
+  - A game kept inside a merged ZIP no longer shows under "Needs you" in
+    Library health.
+  - AutoSync asks which folder to use when a game has two, lists the
+    folders inside a ZIP folder with no game ZIPs, names the games it hides
+    and shows plain counts.
+  - Register only says which games folder was not found.
+  - Library health has Fix, Remove, Skip and Ignore. The Ignore list is
+    shown and changed one game at a time. Games you ignored or skipped
+    stay out of every later step.
+
+  Controls
+  - Controller learning reads your own key files first, with no question,
+    and shows where each key came from. It writes learned keys into
+    DirectInput games, accepts the F1 to F10 keys, asks which button a
+    lettered control is, and saves nothing while TeknoParrotUI is open.
+  - Games that only run through TeknoParrot Online say so after Controls
+    changes.
+  - LEDBlinky lights follow the cabinet buttons and are refreshed, with an
+    undo, when your buttons change. Open them from My controls with L.
+  - Quake Arcade: TeknoParrot Manager sets its keys in the game's own
+    settings file. Restore backup has an undo for it, and choice 5 in the
+    Controls choices changes its buttons.
+  - The outside controller list check now shows the list's fingerprint, so
+    you can tell whether two checks used the same list.
+
+  Support package
+  - Type ? at almost any question to make a support package right away and
+    come back to the same question.
+  - It no longer holds your e-mail, PC name or user name. Text is cleaned
+    before it is saved.
+  - Log files are capped at 10 MB.
+  - Making a support package from large logs is much faster.
+
+  Updates, LaunchBox and screens
+  - TeknoParrot Manager asks Y, N or V before it updates itself. N is
+    remembered as "not now". V opens the release page.
+  - TeknoParrot starts minimized from LaunchBox. Existing entries are
+    asked once.
+  - LaunchBox: TeknoParrot Manager changes only games it looks after
+    (year, developer, versions, added games). A TeknoChi game's version
+    name says TeknoChi.
+  - The ReShade chooser fits the window and has the M key to step through
+    pages. The crosshair preview window stays on the screen.
+  - Restore backup has plain names for six more saved copies. Bezel and
+    force feedback texts are clearer.
+  - Shining Force Cross Elysion and Exlesia: title-movie fixes. The
+    Elysion shader recipes accept ZIP names with "Ver. C".
+
   v1.0 RC9.6 (changes since RC9.5)
   ----------------------------------------------------------------
   - The Library health check now checks a new TeknoParrot game type that
