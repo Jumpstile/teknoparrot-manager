@@ -48583,7 +48583,10 @@ function Get-TpmMissingGameSetFiles {
 
 # The second game file of a profile whose ExecutableName2 is a pattern (System 11: "*.chd", the game disc image). It is looked for beside
 # the first game file and in a folder there that is named after one of the game's files or after the game itself (the "game disc
-# directory"). Exactly one match is used; none, or several, return '' so nothing is guessed (the player picks the disc image).
+# directory"). When that finds nothing and the first game file is inside a "[TP]" game folder, the other folders directly inside that
+# folder are looked in too (Kollon keeps its disc image in a folder named "kollon" beside "coh3002t.zip"); a game file that sits in a
+# shared folder never takes a disc image from a neighbor's folder. Exactly one match is used; none, or several, return '' so nothing is
+# guessed (the player picks the disc image).
 function Find-TpmSecondFileByPattern {
     param([string]$PrimaryExePath, [string]$Pattern, [string]$ExecutableName = '', [string]$ProfileCode = '')
     if ($Pattern -notmatch '^[\w*?. \-]+$') { return '' }
@@ -48602,6 +48605,14 @@ function Find-TpmSecondFileByPattern {
     foreach ($candidateFolder in $folders) {
         foreach ($file in @(Get-ChildItem -LiteralPath $candidateFolder -Filter $Pattern -File -ErrorAction SilentlyContinue)) {
             if (($file.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -eq 0) { [void]$found.Add($file.FullName) }
+        }
+    }
+    if ($found.Count -eq 0 -and (Get-TpmGameFolderName -GamePath $PrimaryExePath)) {
+        foreach ($otherFolder in @(Get-ChildItem -LiteralPath $folder -Directory -ErrorAction SilentlyContinue)) {
+            if (($otherFolder.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0 -or $seenFolders.Contains($otherFolder.FullName)) { continue }
+            foreach ($file in @(Get-ChildItem -LiteralPath $otherFolder.FullName -Filter $Pattern -File -ErrorAction SilentlyContinue)) {
+                if (($file.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -eq 0) { [void]$found.Add($file.FullName) }
+            }
         }
     }
     if ($found.Count -eq 1) { return $found[0] }
