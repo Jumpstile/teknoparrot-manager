@@ -21,8 +21,8 @@
     its own Export and Japan profile. TeknoChi games check their own
     TeknoParrot folder, and the Chihiro startup files stay where they are.
   - A game file that sits in another game's folder is refused with a
-    warning, in registration, Library health and manual repair. Library
-    health has a "Game folders" row for them.
+    warning, in registration, Library health, manual repair and the Fix
+    choice. Library health has a "Game folders" row for them.
   - When two versions of one game share one TeknoParrot profile (Minecraft
     Dungeons Arcade), TeknoParrot Manager says so in plain words. Rebuild
     can switch the game between the two versions, with a backup and an undo.

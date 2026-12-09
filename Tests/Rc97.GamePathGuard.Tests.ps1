@@ -443,3 +443,65 @@ Describe 'Library Health warns about Tekken 7 and Tekken 7 Fated Retribution sav
         foreach ($file in Get-ChildItem -LiteralPath $users -Filter '*.xml') { [System.IO.File]::ReadAllText($file.FullName) | Should -BeExactly $before[$file.Name] }
     }
 }
+
+Describe 'Fix from the unresolved games chooser has the same other-game-folder check as manual repair' {
+    BeforeEach {
+        $script:Rc640Log = New-Object System.Collections.Generic.List[string]
+        Mock Write-Log { [void]$script:Rc640Log.Add([string]$msg) }
+        $script:Rc640Said = New-Object System.Collections.Generic.List[string]
+        Mock Write-Host { [void]$script:Rc640Said.Add([string]$Object) }
+        Mock Write-TpmText {}
+        Mock Write-TpmCompactExtractionProgress {}
+        # F (Fix) for the game, then S (Skip) so the list ends; every question about which games is answered A (all).
+        $script:Rc640Choices = New-Object 'System.Collections.Generic.Queue[string]'
+        $script:Rc640Choices.Enqueue('F')
+        $script:Rc640Choices.Enqueue('S')
+        Mock Read-TpmChoice { $script:Rc640Choices.Dequeue() }
+        Mock Read-HostSafe { 'A' }
+        $script:Rc640ChooserRow = [pscustomobject]@{ Code = 'dbzenkai'; Status = 'not-found'; PreviousPath = ($script:Rc640OldDrive + ':\Old\EBOOT.BIN'); Reason = 'the game file was not found'; Exe = 'EBOOT.BIN'; Platform = 'TeknoParrot' }
+    }
+
+    It 'refuses the Tekken 6 file for dbzenkai, saves nothing and asks no question' {
+        # Mutation: do not hand the guard on to the manual repair -> the other game's file is saved for dbzenkai.
+        $lib = New-Rc640Library
+        $profilePath = Join-Path $lib.Users 'dbzenkai.xml'
+        $before = [System.IO.File]::ReadAllText($profilePath)
+        $script:Rc640Pick = $lib.T6Exe
+        Mock Read-PathWithBrowse { $script:Rc640Pick }
+        Mock Read-TpmYesNo { throw 'Nothing is left to confirm, so no question may be asked.' }
+
+        $null = Invoke-TpmUnresolvedGameOptions -Reports @($script:Rc640ChooserRow) -UserProfilesDir $lib.Users -GamesInstallFolder $lib.Games -Interactive -PathGuard (New-Rc640Guard $lib)
+
+        @($script:Rc640Said | Where-Object { $_ -like '*that file is in the folder of another game (Tekken 6*' }).Count | Should -Be 1
+        [System.IO.File]::ReadAllText($profilePath) | Should -BeExactly $before
+    }
+
+    It 'still saves a hand-picked file from a folder the list does not know' {
+        # Mutation: refuse every hand-picked file once the guard is given -> a good repair is refused for no reason.
+        $lib = New-Rc640Library
+        $script:Rc640Pick = $lib.CustomExe
+        Mock Read-PathWithBrowse { $script:Rc640Pick }
+        Mock Read-TpmYesNo { 'Y' }
+        Mock New-TpmVerifiedUserProfilesBackup { [pscustomobject]@{ Verified = $true; Path = (Join-Path $TestDrive 'backup'); Reason = '' } }
+        # (the queue still holds F then S: the list is shown again after a save)
+
+        $null = Invoke-TpmUnresolvedGameOptions -Reports @($script:Rc640ChooserRow) -UserProfilesDir $lib.Users -GamesInstallFolder $lib.Games -Interactive -PathGuard (New-Rc640Guard $lib)
+
+        @($script:Rc640Said | Where-Object { $_ -like '*in the folder of another game*' }).Count | Should -Be 0
+        ([xml][System.IO.File]::ReadAllText((Join-Path $lib.Users 'dbzenkai.xml'))).GameProfile.GamePath | Should -BeExactly $lib.CustomExe
+    }
+
+    It 'both screens that open the chooser (Library health I, and the list after registration) hand it the guard' {
+        # Mutation: drop -PathGuard from one of the two calls -> that screen accepts a file from another game's folder again.
+        $tokens = $null
+        $parseErrors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot '..\TeknoParrot-Manager.ps1'), [ref]$tokens, [ref]$parseErrors)
+        $calls = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Invoke-TpmUnresolvedGameOptions' }, $true) | Where-Object {
+            $inFunction = $false
+            for ($parent = $_.Parent; $null -ne $parent; $parent = $parent.Parent) { if ($parent -is [System.Management.Automation.Language.FunctionDefinitionAst]) { $inFunction = $true; break } }
+            -not $inFunction
+        })
+        $calls.Count | Should -Be 2
+        foreach ($call in $calls) { @($call.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] -and $_.ParameterName -eq 'PathGuard' }).Count | Should -Be 1 }
+    }
+}

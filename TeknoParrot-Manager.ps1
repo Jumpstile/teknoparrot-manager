@@ -44566,7 +44566,7 @@ function Get-TpmUnresolvedStatusLine {
 function Invoke-TpmUnresolvedGameOptions {
     [CmdletBinding()] param(
         [object[]]$Reports = @(), [Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string]$GamesInstallFolder,
-        [object[]]$DetailBlocks = @(), [switch]$Interactive
+        [object[]]$DetailBlocks = @(), [switch]$Interactive, [hashtable]$PathGuard = $null
     )
     $fixed = New-Object System.Collections.Generic.List[string]
     $removed = New-Object System.Collections.Generic.List[string]
@@ -44619,7 +44619,7 @@ function Invoke-TpmUnresolvedGameOptions {
                 Write-TpmText -Text ('The Ignore list could not be saved, so no game was ignored: {0}' -f $_.Exception.Message) -Color Yellow
             }
         } elseif ($action -eq 'F') {
-            $manual = Invoke-LibraryHealthManualPathRepair -UserProfilesDir $UserProfilesDir -GamesInstallFolder $GamesInstallFolder -BrokenGames ([string[]]$codes)
+            $manual = Invoke-LibraryHealthManualPathRepair -UserProfilesDir $UserProfilesDir -GamesInstallFolder $GamesInstallFolder -BrokenGames ([string[]]$codes) -PathGuard $PathGuard
             $savedByHand = @($manual.ChangedItems | ForEach-Object { [string]$_ })
             Write-Host ("  Saved by hand: {0}." -f (Format-TpmGameCount -Count $savedByHand.Count)) -ForegroundColor $(if ($savedByHand.Count -gt 0) { 'Green' } else { 'DarkGray' })
             if (@($manual.FailedItems).Count -gt 0) { Write-Host ("  Could not save: {0}" -f (@($manual.FailedItems) -join ', ')) -ForegroundColor Yellow }
@@ -72101,7 +72101,7 @@ $mode = $null
         if ($healthChoice -eq 'I') {
             # The same Fix, Remove, Skip or Ignore choices as in setup, for the games this check found without a game file.
             $healthReports = @(Get-TpmHealthUnresolvedReports -Result $healthResult -UserProfilesDir $userProfilesDir)
-            [void](Invoke-TpmUnresolvedGameOptions -Reports $healthReports -UserProfilesDir $userProfilesDir -GamesInstallFolder $gamesInstallFolder -DetailBlocks @(Get-TpmRepairDetailBlocks -Reports $healthReports -InstallFolder $gamesInstallFolder) -Interactive)
+            [void](Invoke-TpmUnresolvedGameOptions -Reports $healthReports -UserProfilesDir $userProfilesDir -GamesInstallFolder $gamesInstallFolder -DetailBlocks @(Get-TpmRepairDetailBlocks -Reports $healthReports -InstallFolder $gamesInstallFolder) -Interactive -PathGuard (New-TpmPathGuard -InstallFolder $gamesInstallFolder -DatIndex $datIndex -GameProfilesDir $gameProfilesDir -ProfileSet $profileSet))
             [void](Read-HostSafe '  Press Enter to return to the main menu')
             continue
         }
@@ -74299,7 +74299,7 @@ if ($doRepair.Trim().ToUpperInvariant() -eq "Y") {
         $repairDetails = @(Get-TpmRepairDetailBlocks -Reports $repair -InstallFolder $gamesInstallFolder)
         $repairSummary = Write-TpmRepairOutcomeSummary -Reports $repair
         # Fix, Remove, Skip, Ignore or Details for the games the automatic search could not resolve (never asked in preview or unattended runs).
-        $unresolvedOptions = Invoke-TpmUnresolvedGameOptions -Reports @($repair | Where-Object { $_.Status -notin @('fixed', 'candidate') }) -UserProfilesDir $userProfilesDir -GamesInstallFolder $gamesInstallFolder -DetailBlocks $repairDetails -Interactive:(-not $Unattended -and -not $dryRunActive)
+        $unresolvedOptions = Invoke-TpmUnresolvedGameOptions -Reports @($repair | Where-Object { $_.Status -notin @('fixed', 'candidate') }) -UserProfilesDir $userProfilesDir -GamesInstallFolder $gamesInstallFolder -DetailBlocks $repairDetails -Interactive:(-not $Unattended -and -not $dryRunActive) -PathGuard (New-TpmPathGuard -InstallFolder $gamesInstallFolder -DatIndex $datIndex -GameProfilesDir $gameProfilesDir -ProfileSet $profileSet)
         $skippedThisRun = @($unresolvedOptions.Skipped)
         $handledGames = @($unresolvedOptions.Fixed) + @($unresolvedOptions.Removed) + @($unresolvedOptions.Ignored)
         $nf    = @($nf | Where-Object { $handledGames -notcontains [string]$_.Code })
