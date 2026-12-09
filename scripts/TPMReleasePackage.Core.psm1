@@ -202,13 +202,16 @@ function Get-TPMReleasePackageSourceCommitV1 {
 
 # A link in a PDF that points at a drive path (file:///C:/..., C:\...) or a network path (file://server/share, \\server\share) works only on the PC that
 # built the PDF. This reads the plain link entries Edge writes (/URI, and the file names /F and /UF, as text or as hex) and returns how many of them point at
-# such a path. The text itself is never returned, so a private path cannot reach an error message or a log.
+# such a path. The text itself is never returned, so a private path cannot reach an error message or a log. Only the start of a value decides, and the closing
+# bracket is not needed, so a very long value is still judged. A PDF that keeps objects in compressed object streams (PDF 1.5 and newer) cannot be read this
+# way: -1 is returned for it and the package check refuses it. The PDFs Edge prints are PDF 1.4 and have none.
 function Get-TPMReleasePackagePdfAbsoluteLinkCountV1 {
     param([Parameter(Mandatory = $true)][byte[]]$Bytes)
     $latin1 = [System.Text.Encoding]::GetEncoding(28591)
     $text = $latin1.GetString($Bytes)
+    if ($text -match '/Type\s*/ObjStm') { return -1 }
     $count = 0
-    foreach ($match in [regex]::Matches($text, '/(?:URI|UF|F)\s*(?:\((?<literal>(?:[^()\\]|\\.){0,4096})\)|<(?<hex>[0-9A-Fa-f\s]{0,8192})>)')) {
+    foreach ($match in [regex]::Matches($text, '/(?:URI|UF|F)\s*(?:\((?<literal>(?:[^()\\]|\\.){0,4096})|<(?<hex>[0-9A-Fa-f\s]{0,8192}))')) {
         if ($match.Groups['hex'].Success) {
             $digits = $match.Groups['hex'].Value -replace '\s', ''
             if ($digits.Length % 2 -eq 1) { $digits += '0' }
@@ -357,6 +360,7 @@ function Test-TPMReleasePackageArchiveV1 {
             try { $pdfStream.CopyTo($pdfMemory) } finally { $pdfStream.Dispose() }
             $absoluteLinkCount = Get-TPMReleasePackagePdfAbsoluteLinkCountV1 -Bytes $pdfMemory.ToArray()
             $pdfMemory.Dispose()
+            if ($absoluteLinkCount -lt 0) { throw "PACKAGE_PDF_LINKS_UNCHECKABLE: '$($pdfEntry.FullName)' keeps some of its objects in compressed object streams, so its links cannot be checked. The package check reads only plain PDF objects." }
             if ($absoluteLinkCount -gt 0) { throw "PACKAGE_PDF_ABSOLUTE_LINK: '$($pdfEntry.FullName)' has $absoluteLinkCount link(s) to a drive or network path. They work only on the PC that built the PDF. Rebuild the PDF with scripts\New-UserGuidePdf.ps1." }
         }
 

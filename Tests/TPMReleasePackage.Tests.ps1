@@ -1013,18 +1013,30 @@ Describe 'Release package PDF links' {
             @{ Targets = @('\\server\share\page.html'); Expected = 1 },
             @{ Targets = @('C:\Example\page.html'); Expected = 1 },
             @{ Targets = @('hex:file:///C:/Example/page.html', 'https://example.invalid/page'); Expected = 1 },
-            @{ Targets = @('file:///C:/a.html', 'file:///D:/b.html', 'https://example.invalid/page'); Expected = 2 }
+            @{ Targets = @('file:///C:/a.html', 'file:///D:/b.html', 'https://example.invalid/page'); Expected = 2 },
+            # A very long value is still judged by how it starts.
+            @{ Targets = @('file:///C:/' + ('a' * 20000)); Expected = 1 },
+            @{ Targets = @('hex:file:///C:/' + ('a' * 20000)); Expected = 1 },
+            @{ Targets = @('https://example.invalid/' + ('a' * 20000)); Expected = 0 }
         )
         foreach ($case in $cases) {
             $path = Join-Path $TestDrive ('links-' + [guid]::NewGuid().ToString('N') + '.pdf')
             New-TinyTestPdf -Path $path -LinkTargets $case.Targets
             $count = & $core { param($bytes) Get-TPMReleasePackagePdfAbsoluteLinkCountV1 -Bytes $bytes } ([IO.File]::ReadAllBytes($path))
-            $count | Should -Be $case.Expected -Because ($case.Targets -join ' | ')
+            $count | Should -Be $case.Expected -Because ($case.Targets[0].Substring(0, [Math]::Min(40, $case.Targets[0].Length)))
         }
-        # File names in an annotation (/F and /UF), as text and as hex.
-        foreach ($fragment in @('/F (C:\\Example\\a.exe)', '/UF (\\\\server\\share\\a.pdf)', '/F <433A5C612E657865>')) {
-            $count = & $core { param($bytes) Get-TPMReleasePackagePdfAbsoluteLinkCountV1 -Bytes $bytes } ([System.Text.Encoding]::ASCII.GetBytes("<< /S /Launch $fragment >>"))
-            $count | Should -Be 1 -Because $fragment
+        # File names in an annotation (/F and /UF), as text and as hex, and entries that are not links; a PDF with object streams cannot be read at all (-1).
+        $fragments = @(
+            @{ Text = '/F (C:\\Example\\a.exe)'; Expected = 1 },
+            @{ Text = '/UF (\\\\server\\share\\a.pdf)'; Expected = 1 },
+            @{ Text = '/F <433A5C612E657865>'; Expected = 1 },
+            @{ Text = '/F << /Type /Filespec /F (docs/a.pdf) >>'; Expected = 0 },
+            @{ Text = '/F ()'; Expected = 0 },
+            @{ Text = '/Type /ObjStm /N 1 /First 5'; Expected = -1 }
+        )
+        foreach ($fragment in $fragments) {
+            $count = & $core { param($bytes) Get-TPMReleasePackagePdfAbsoluteLinkCountV1 -Bytes $bytes } ([System.Text.Encoding]::ASCII.GetBytes("<< /S /Launch $($fragment.Text) >>"))
+            $count | Should -Be $fragment.Expected -Because $fragment.Text
         }
     }
 
@@ -1047,6 +1059,21 @@ Describe 'Release package PDF links' {
             Test-Path -LiteralPath $zip | Should -BeFalse -Because $case[0]
         }
         @(Get-ChildItem -LiteralPath $TestDrive -Filter '.tpm-package-*.tmp' -File -Recurse -ErrorAction SilentlyContinue).Count | Should -Be 0
+    }
+
+    It 'refuses a package whose PDF keeps objects in compressed object streams, because its links cannot be checked' -Skip:(-not [bool](Get-Command git -ErrorAction SilentlyContinue)) {
+        $root = Join-Path $TestDrive 'pdf object streams'
+        New-Item -ItemType Directory -Path $root -Force | Out-Null
+        New-PackageSourceFixture -Destination $root -RepositoryRoot $script:repoRoot
+        $pdfPath = Join-Path $root 'TeknoParrot-Manager-User-Guide.pdf'
+        New-TinyTestPdf -Path $pdfPath -LinkTargets @('https://example.invalid/page')
+        [IO.File]::AppendAllText($pdfPath, "9 0 obj`n<< /Type /ObjStm /N 0 /First 0 /Length 0 >>`nendobj`n", [System.Text.Encoding]::ASCII)
+        $zip = Join-Path $TestDrive 'pdf object streams.zip'
+        $failure = $null
+        try { Invoke-PackageBuilder -OutputPath $zip -SourceRoot $root } catch { $failure = $_ }
+        $failure | Should -Not -BeNullOrEmpty
+        $failure.Exception.Message | Should -Match "PACKAGE_PDF_LINKS_UNCHECKABLE: 'TeknoParrot-Manager-User-Guide\.pdf'"
+        Test-Path -LiteralPath $zip | Should -BeFalse
     }
 }
 AfterAll {
