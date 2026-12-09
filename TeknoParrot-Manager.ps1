@@ -29033,7 +29033,8 @@ function Invoke-AutoSync {
         $reason = ''
         $rootRefusalReason = ''; $otherVersionZip = ''
         $targetDir = $null
-        $storedPath = [string](Get-TpmTransactionField -Object $stored -Name 'LocalPath')
+        $recordedLocalPath = [string](Get-TpmTransactionField -Object $stored -Name 'LocalPath')
+        $storedPath = $recordedLocalPath
         if (-not [string]::IsNullOrWhiteSpace($storedPath) -and (Test-TpmPathInOtherGameFolder -Path $storedPath -InstallFolder $installFolder -DatEntry (Get-DatEntryForZipName -RawZipName $rawName -DatIndex $datIndex) -DatIndex $datIndex)) {
             # An earlier run saved another game's folder for this ZIP. That saved record is not proof this ZIP was unpacked, so it is not trusted.
             Write-Log ("AutoSync: the saved folder for '{0}' ({1}) belongs to another game; the saved record is ignored and the ZIP is checked again." -f $rawName, $storedPath)
@@ -29042,13 +29043,20 @@ function Invoke-AutoSync {
         }
         $storedPathFull = $null
         if (-not [string]::IsNullOrWhiteSpace($storedPath)) {
+            $storedIgnoreWhy = ''
             try {
                 $storedPathFull = [System.IO.Path]::GetFullPath($storedPath)
-                if (-not (Test-PathInside $storedPathFull $installFolder)) {
-                    $rootRefusalReason = 'stored LocalPath is outside the install folder'
-                }
+                if (-not (Test-PathInside $storedPathFull $installFolder)) { $storedIgnoreWhy = 'is outside the games folder' }
+                elseif (-not (Test-Path -LiteralPath $storedPathFull)) { $storedIgnoreWhy = 'names a folder that no longer exists' }
             } catch {
-                $rootRefusalReason = 'stored LocalPath could not be resolved safely'
+                $storedIgnoreWhy = 'could not be read as a folder path'
+            }
+            if ($storedIgnoreWhy) {
+                # A saved record that points outside the games folder is never trusted and never blocks the ZIP (issue 646): the ZIP is checked against the games folder like a ZIP with no saved record.
+                Write-Log ("AutoSync: the saved record for '{0}' is ignored ({1}): stored LocalPath '{2}' vs games folder '{3}'. The ZIP is checked against the games folder again." -f $rawName, $storedIgnoreWhy, $storedPath, $installFolder)
+                $stored = $null
+                $storedPath = ''
+                $storedPathFull = $null
             }
         }
         $matchedFolderFull = $null
@@ -29175,18 +29183,21 @@ function Invoke-AutoSync {
                 [void](Update-TpmRegistrationLedgerUnit -OperationId $ledgerOperationId -SourceName $rawName -State SKIPPED -Reason ('SAME_PROFILE_OTHER_VERSION (other ZIP: ' + $otherVersionZip + ')') -Extraction 'REFUSED')
                 $skipped++; continue
             }
+            # The folder this refusal looked at: the folder found for the game, else the folder a new copy would go in.
+            $checkedFolderText = if ($matchedFolderFull) { [string]$matchedFolderFull } elseif ($targetDir) { [string]$targetDir } else { [string]$archiveNamePath }
             $hasFolderConflict = (@($folderConflicts | Where-Object { $_.Name -ceq [string]$rawName }).Count -gt 0)
             if ($hasFolderConflict) {
                 Write-Host "  TeknoParrot Manager skipped '$rawName': this game has two game folders. No files or sync state for this ZIP were changed." -ForegroundColor Yellow
             } else {
                 Write-Host "  TeknoParrot Manager skipped '$rawName': it could not confirm the game folder. No files or sync state for this ZIP were changed." -ForegroundColor Yellow
+                Write-TpmText -Text ("Looked in: {0}. Next: check this game's path in TeknoParrotUI, or use Register only from the main menu on the folder that works, then run AutoSync again. View Log has the exact reason." -f $checkedFolderText) -Color Yellow -Indent 4 -BreakLongWords
             }
-            Write-Log ("AutoSync: refused unproven extraction root for '{0}': {1}" -f $rawName, $rootRefusalReason)
+            Write-Log ("AutoSync: refused unproven extraction root for '{0}': {1}; stored LocalPath '{2}' vs games folder '{3}'" -f $rawName, $rootRefusalReason, $(if ([string]::IsNullOrWhiteSpace($recordedLocalPath)) { '(none)' } else { $recordedLocalPath }), $installFolder)
             [void]$refusedNames.Add([string]$rawName)
             if ($hasFolderConflict) {
                 [void]$failureNotes.Add(("'{0}': this game has two game folders, so nothing was changed. AutoSync asks which one to use when it is run by you, not in a preview or an unattended run." -f $rawName))
             } else {
-                [void]$failureNotes.Add(("'{0}': TeknoParrot Manager could not tell which game folder this ZIP belongs in, so nothing was changed. Check the game path in TeknoParrotUI and which ZIP you selected. Open View Log for the exact reason." -f $rawName))
+                [void]$failureNotes.Add(("'{0}': TeknoParrot Manager could not tell which game folder this ZIP belongs in, so nothing was changed. It looked in '{1}'. Check this game's path in TeknoParrotUI, or use Register only from the main menu on the folder that works, then run AutoSync again. Open View Log for the exact reason." -f $rawName, $checkedFolderText))
             }
             [void](Update-TpmRegistrationLedgerUnit -OperationId $ledgerOperationId -SourceName $rawName -State SKIPPED -Reason 'UNPROVEN_EXTRACTION_ROOT' -Extraction 'REFUSED')
             $unsafePathSkipped++; continue

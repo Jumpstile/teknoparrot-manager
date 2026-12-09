@@ -766,7 +766,7 @@ Describe 'Issue 441: two games that share a name start are both unpacked, and a 
             @(Get-Fix41Residue $fx).Count | Should -Be 0
             $refusal = @(([IO.File]::ReadAllText($script:logPath) -split "`r?`n") | Where-Object { $_.Contains('AutoSync: refused unproven extraction root for ') -and $_.Contains($name) })
             $refusal.Count | Should -Be 1
-            $refusal[0].EndsWith('the install folder or the game folder failed the path safety check') | Should -BeTrue
+            $refusal[0].Contains('the install folder or the game folder failed the path safety check; stored LocalPath ') | Should -BeTrue
         } finally { [IO.Directory]::Delete($link) }
     }
 }

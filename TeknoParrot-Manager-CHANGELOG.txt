@@ -32,6 +32,8 @@
     folders inside a ZIP folder with no game ZIPs, names the games it hides
     and shows plain counts.
   - Register only says which games folder was not found.
+  - AutoSync no longer gets stuck on a game whose saved folder record is
+    outside the games folder.
   - Library health has Fix, Remove, Skip and Ignore. The Ignore list is
     shown and changed one game at a time. Games you ignored or skipped
     stay out of every later step.
@@ -41,15 +43,13 @@
     and shows where each key came from. It writes learned keys into
     DirectInput games, accepts the F1 to F10 keys, asks which button a
     lettered control is, and saves nothing while TeknoParrotUI is open.
-  - Games that only run through TeknoParrot Online say so after Controls
-    changes.
+  - TeknoParrot Online-only games say so after Controls changes.
   - LEDBlinky lights follow the cabinet buttons and are refreshed, with an
     undo, when your buttons change. Open them from My controls with L.
   - Quake Arcade: TeknoParrot Manager sets its keys in the game's own
     settings file. Restore backup has an undo for it, and choice 5 in the
     Controls choices changes its buttons.
-  - The outside controller list check now shows the list's fingerprint, so
-    you can tell whether two checks used the same list.
+  - The outside controller list check shows a fingerprint to compare lists.
 
   Support package
   - Type ? at almost any question to make a support package right away and
