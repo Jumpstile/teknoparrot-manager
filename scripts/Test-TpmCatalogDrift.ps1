@@ -165,8 +165,18 @@ function Compare-TpmCatalogDrift {
             }
         }
     }
+    # The same ZIP named by several profiles of ONE emulator type (Bank Panic and its clone share bankp.zip): registration cannot tell them apart by file name,
+    # so every such cluster with a new or changed profile is listed. Information for a person; it does not change the exit code.
+    $zipClusters = New-Object System.Collections.Generic.List[object]
+    foreach ($file in @($byFile.Keys | Where-Object { $_ -like '*.zip' } | Sort-Object)) {
+        foreach ($group in @($byFile[$file] | Group-Object { [string]$_.EmulatorType } | Sort-Object Name)) {
+            $codes = @($group.Group | ForEach-Object { [string]$_.Code } | Sort-Object -Unique)
+            if ($codes.Count -lt 2 -or @($codes | Where-Object { $touched -contains $_ }).Count -eq 0) { continue }
+            [void]$zipClusters.Add([pscustomobject]@{ File = $file; EmulatorType = [string]$group.Name; Codes = $codes })
+        }
+    }
     $removed = @($pinned.Keys | Where-Object { -not $current.ContainsKey($_) } | Sort-Object)
-    return [pscustomobject]@{ New = $new.ToArray(); Removed = $removed; Changed = $changed.ToArray(); NeedsDecision = $needsDecision.ToArray(); SharedFile = $shared.ToArray(); PinnedCount = $pinned.Count; CurrentCount = $current.Count }
+    return [pscustomobject]@{ New = $new.ToArray(); Removed = $removed; Changed = $changed.ToArray(); NeedsDecision = $needsDecision.ToArray(); SharedFile = $shared.ToArray(); SharedZip = $zipClusters.ToArray(); PinnedCount = $pinned.Count; CurrentCount = $current.Count }
 }
 
 function Get-TpmCatalogDriftReport {
@@ -193,6 +203,13 @@ function Get-TpmCatalogDriftReport {
         [void]$sb.Append('These new or changed profiles name a game file that a profile of another emulator type also names, and they are not a known twin pair. Registration has to guess between them by folder name. Pair them in the TeknoChi twin table if they are the same game, or decide what should happen.' + $nl + $nl)
         [void]$sb.Append('| Game file | Profile | Also named by |' + $nl + '|---|---|---|' + $nl)
         foreach ($item in $Drift.SharedFile) { [void]$sb.Append(('| {0} | {1} ({2}) | {3} ({4}) |' -f $item.File, $item.Code, $item.EmulatorType, $item.OtherCode, $item.OtherEmulatorType) + $nl) }
+        [void]$sb.Append($nl)
+    }
+    if (@($Drift.SharedZip).Count -gt 0) {
+        [void]$sb.Append('## Shared ZIPs (same emulator type)' + $nl + $nl)
+        [void]$sb.Append('Each ZIP below is the game file of several profiles of one emulator type, and at least one profile is new or changed. TeknoParrot Manager registers one of them only when the Eggman list or the folder name proves which game it is, and lists the others as not registered. Information only; it does not change the exit code.' + $nl + $nl)
+        [void]$sb.Append('| Game file | Emulator type | Profiles |' + $nl + '|---|---|---|' + $nl)
+        foreach ($item in $Drift.SharedZip) { [void]$sb.Append(('| {0} | {1} | {2} |' -f $item.File, $item.EmulatorType, (@($item.Codes) -join ', ')) + $nl) }
         [void]$sb.Append($nl)
     }
     $byFamily = @($Drift.New | Where-Object { $_.Source -ne 'GenericDefault' } | Group-Object { if ($_.Family) { $_.Family } else { '(none)' } } | Sort-Object Name)

@@ -102,3 +102,24 @@ Describe 'Compare-TpmCatalogDrift with a pinned profile that no longer reads' {
         (Get-TpmCatalogDriftReport -Drift $drift) | Should -Match 'PinnedBroken \| \(none\) \| not readable: Data at the root level is invalid\.'
     }
 }
+
+Describe 'Compare-TpmCatalogDrift with one ZIP named by several profiles of the same emulator type' {
+    It 'lists a cluster that has a new or changed profile, and leaves out a cluster nobody touched and a ZIP only one profile names' {
+        # Mutation: remove the SharedZip loop -> the nine new Bank Panic, Funky Bee and Time Limit profiles get a clean report although two of them share one ZIP.
+        $row = { param($code, $zip, $hash) [pscustomobject]@{ Code = $code; EmulatorType = 'TeknosArcade'; ExecutableName = $zip; SemanticSha256 = $hash; Unreadable = '' } }
+        $facts = @(
+            (& $row 'bankp_bankp' 'bankp.zip' 'h1'), (& $row 'bankp_bankpt' 'bankp.zip' 'h2'), (& $row 'bankp_combh' 'combh.zip' 'h3'),
+            (& $row 'oldgame_a' 'old.zip' 'h4'), (& $row 'oldgame_b' 'old.zip' 'h5'))
+        $manifest = [pscustomobject]@{ Files = @(
+            [pscustomobject]@{ Root = 'GameProfiles'; ProfileCode = 'oldgame_a'; SemanticSha256 = 'h4' },
+            [pscustomobject]@{ Root = 'GameProfiles'; ProfileCode = 'oldgame_b'; SemanticSha256 = 'h5' }) }
+        $drift = Compare-TpmCatalogDrift -Facts $facts -Manifest $manifest -Index $script:driftIndex
+        @($drift.SharedZip).Count | Should -Be 1
+        $drift.SharedZip[0].File | Should -BeExactly 'bankp.zip'
+        @($drift.SharedZip[0].Codes) -join ',' | Should -BeExactly 'bankp_bankp,bankp_bankpt'
+        $report = Get-TpmCatalogDriftReport -Drift $drift
+        $report | Should -Match '## Shared ZIPs \(same emulator type\)'
+        $report | Should -Match '\| bankp\.zip \| TeknosArcade \| bankp_bankp, bankp_bankpt \|'
+        $report | Should -Not -Match 'old\.zip'
+    }
+}
