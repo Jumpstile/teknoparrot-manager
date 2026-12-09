@@ -164,3 +164,127 @@ Describe 'S3: the LaunchBox step says when LaunchBox is out of step' {
         Get-TpmLaunchBoxStatusLine -UserProfilesDir $TestDrive | Should -BeExactly ''
     }
 }
+
+Describe '#421: playlists keep what the user put there and only hold games TeknoParrot Manager looks after' {
+    BeforeAll {
+        function Invoke-B8dEnrich {
+            param($Fixture, [switch]$PlanOnly, [string[]]$Platforms = @('TeknoParrot'))
+            $r = Invoke-TpmLaunchBoxEnrich -UserProfilesDir $Fixture.Profiles -LbRoot $Fixture.Root -PlatformNames $Platforms -BackupRoot $Fixture.Backups -TpRoot $Fixture.Tp -PlanOnly:$PlanOnly
+            if ($r.Outcome -eq 'FAILED') { throw ('LaunchBox step failed: ' + ($r.Errors -join '; ')) }
+            return $r
+        }
+        function Get-B8dPlaylistIds {
+            param($Fixture, [string]$Name)
+            $path = Join-Path $Fixture.Playlists ('TeknoParrot ' + $Name + '.xml')
+            if (-not (Test-Path -LiteralPath $path)) { return $null }
+            return @(([xml][System.IO.File]::ReadAllText($path)).SelectNodes('/LaunchBox/PlaylistGame/GameId') | ForEach-Object { $_.InnerText })
+        }
+    }
+    BeforeEach {
+        Mock Write-Log {}
+        Mock Test-LaunchBoxRunning { $false }
+        Mock Wait-TpmForProcessClose { $true }
+        Mock Write-TpmCompactExtractionProgress {}
+    }
+
+    It 'the light gun playlist holds games from both platforms' {
+        # Mutation: build groups from one platform only -> a user who picked Arcade loses the TeknoParrot light gun games from the list.
+        $fx = New-B8dFixture -Games @(@{ Id = 'g1'; Title = 'Gun One'; Code = 'GunOne'; Gun = $true }, @{ Id = 'g2'; Title = 'Gun Two'; Code = 'GunTwo'; Gun = $true; Platform = 'Arcade' })
+        Set-B8dOwned -Fixture $fx -Ids @('g1', 'g2')
+        [void](Invoke-B8dEnrich -Fixture $fx -Platforms @(Get-TpmLaunchBoxLookedAfterPlatforms -LbRoot $fx.Root -BackupRoot $fx.Backups))
+        (Get-B8dPlaylistIds -Fixture $fx -Name 'Light gun games' | Sort-Object) -join ',' | Should -BeExactly 'g1,g2'
+    }
+
+    It 'a row the user added to a TeknoParrot Manager playlist is still there after the next run, in front of the Manager rows' {
+        # Mutation: wipe every PlaylistGame -> the games the user dragged in are gone.
+        $fx = New-B8dFixture -Games @(@{ Id = 'g1'; Title = 'One'; Code = 'One' }, @{ Id = 'g2'; Title = 'Two'; Code = 'Two' })
+        Set-B8dOwned -Fixture $fx -Ids @('g1', 'g2')
+        [void](Invoke-B8dEnrich -Fixture $fx)
+        $file = Join-Path $fx.Playlists 'TeknoParrot Namco Super System 23.xml'
+        $text = [System.IO.File]::ReadAllText($file)
+        $mineRow = '<PlaylistGame><GameId>user-x</GameId><GameTitle>My own game</GameTitle><GameFileName>x.exe</GameFileName><GamePlatform>PC</GamePlatform><ManualOrder>7</ManualOrder></PlaylistGame>'
+        [System.IO.File]::WriteAllText($file, $text.Replace('</Playlist>', '</Playlist>' + $mineRow))
+        $platform = [System.IO.File]::ReadAllText($fx.Platform)
+        [System.IO.File]::WriteAllText((Join-Path $fx.Profiles 'Three.xml'), ([System.IO.File]::ReadAllText((Join-Path $fx.Profiles 'One.xml'))))
+        [System.IO.File]::WriteAllText((Join-Path $fx.Tp 'Metadata\Three.json'), ([System.IO.File]::ReadAllText((Join-Path $fx.Tp 'Metadata\One.json')).Replace('One', 'Three')))
+        [System.IO.File]::WriteAllText($fx.Platform, $platform.Replace('</LaunchBox>', '<Game><ID>g3</ID><Title>Three</Title><Platform>TeknoParrot</Platform><Emulator>emu-1</Emulator><ApplicationPath>..\TP\UserProfiles\Three.xml</ApplicationPath></Game></LaunchBox>'))
+        Set-B8dOwned -Fixture $fx -Ids @('g3')
+        $preview = Invoke-B8dEnrich -Fixture $fx -PlanOnly
+        (@(Format-TpmLaunchBoxEnrichLine -Plan $preview.EnrichPlan) -join "`n") | Should -Match 'your 1 added by hand stay'
+        $w = Invoke-B8dEnrich -Fixture $fx
+        $w.Outcome | Should -BeExactly 'SAVED'
+        $ids = @(Get-B8dPlaylistIds -Fixture $fx -Name 'Namco Super System 23')
+        $ids[0] | Should -BeExactly 'user-x'
+        ($ids[1..3] | Sort-Object) -join ',' | Should -BeExactly 'g1,g2,g3'
+        $row = ([xml][System.IO.File]::ReadAllText($file)).SelectSingleNode("/LaunchBox/PlaylistGame[GameId='user-x']")
+        $row.ManualOrder | Should -BeExactly '7'
+    }
+
+    It 'a playlist whose games are gone is removed, one game left is not enough for a hardware playlist, and a playlist the user made is never touched' {
+        # Mutation: only visit the lists that have games -> a stale playlist keeps rows for games that are gone, or a one-game playlist clutters LaunchBox.
+        $fx = New-B8dFixture -Games @(@{ Id = 'g1'; Title = 'One'; Code = 'One'; Gun = $true }, @{ Id = 'g2'; Title = 'Two'; Code = 'Two'; Gun = $true })
+        Set-B8dOwned -Fixture $fx -Ids @('g1', 'g2')
+        [void](Invoke-B8dEnrich -Fixture $fx)
+        (Get-B8dPlaylistIds -Fixture $fx -Name 'Light gun games').Count | Should -Be 2
+        $mine = Join-Path $fx.Playlists 'Mine.xml'
+        [System.IO.File]::WriteAllText($mine, '<LaunchBox><Playlist><PlaylistId>mine</PlaylistId><Name>Mine</Name><Notes>my picks</Notes></Playlist><PlaylistGame><GameId>g1</GameId></PlaylistGame></LaunchBox>')
+        $mineHash = (Get-FileHash -LiteralPath $mine).Hash
+        # g2 leaves LaunchBox: one game is left in each playlist.
+        $doc = [xml][System.IO.File]::ReadAllText($fx.Platform)
+        [void]$doc.DocumentElement.RemoveChild($doc.SelectSingleNode("/LaunchBox/Game[ID='g2']"))
+        $doc.Save($fx.Platform)
+        $preview = Invoke-B8dEnrich -Fixture $fx -PlanOnly
+        $lines = @(Format-TpmLaunchBoxEnrichLine -Plan $preview.EnrichPlan) -join "`n"
+        $lines | Should -Match 'Playlist TeknoParrot Namco Super System 23: will be removed. Only 1 game left; it stays in LaunchBox'
+        $lines | Should -Not -Match 'Light gun games: will be removed'
+        $w = Invoke-B8dEnrich -Fixture $fx
+        $w.Outcome | Should -BeExactly 'SAVED'
+        Test-Path -LiteralPath (Join-Path $fx.Playlists 'TeknoParrot Namco Super System 23.xml') | Should -BeFalse
+        @(Get-B8dPlaylistIds -Fixture $fx -Name 'Light gun games') | Should -Be @('g1')
+        # Both games gone: the light gun playlist goes too.
+        $doc = [xml][System.IO.File]::ReadAllText($fx.Platform)
+        [void]$doc.DocumentElement.RemoveChild($doc.SelectSingleNode("/LaunchBox/Game[ID='g1']"))
+        $doc.Save($fx.Platform)
+        $last = Invoke-B8dEnrich -Fixture $fx
+        Test-Path -LiteralPath (Join-Path $fx.Playlists 'TeknoParrot Light gun games.xml') | Should -BeFalse
+        (Get-FileHash -LiteralPath $mine).Hash | Should -BeExactly $mineHash
+    }
+
+    It 'an entry that is not looked after is taken out of TeknoParrot Manager playlists and never put in, and its old Needs setup note goes' {
+        # Mutation: put every TeknoParrot entry in the lists -> entries the user made or imported land in playlists and get notes.
+        $fx = New-B8dFixture -Games @(
+            @{ Id = 'g1'; Title = 'One'; Code = 'One' }, @{ Id = 'g2'; Title = 'Two'; Code = 'Two' },
+            @{ Id = 'g3'; Title = 'Imported'; Code = 'Three'; NoGameFile = $true; Notes = 'My own words' })
+        Set-B8dOwned -Fixture $fx -Ids @('g1', 'g2')
+        $doc = [xml][System.IO.File]::ReadAllText($fx.Platform)
+        $three = $doc.SelectSingleNode("/LaunchBox/Game[ID='g3']")
+        [void](Update-TpmLaunchBoxSetupNote -Node $three -Problems @('The game file was not found.'))
+        $doc.Save($fx.Platform)
+        $preview = Invoke-B8dEnrich -Fixture $fx -PlanOnly
+        (@(Format-TpmLaunchBoxEnrichLine -Plan $preview.EnrichPlan) -join "`n") | Should -Match 'Imported: its Needs setup note will be taken out'
+        $w = Invoke-B8dEnrich -Fixture $fx
+        $w.Outcome | Should -BeExactly 'SAVED'
+        (Get-B8dPlaylistIds -Fixture $fx -Name 'Needs setup') | Should -BeNullOrEmpty
+        (Get-B8dPlaylistIds -Fixture $fx -Name 'Namco Super System 23' | Sort-Object) -join ',' | Should -BeExactly 'g1,g2'
+        $notes = [string](([xml][System.IO.File]::ReadAllText($fx.Platform)).SelectSingleNode("/LaunchBox/Game[ID='g3']/Notes").InnerText)
+        $notes | Should -BeExactly 'My own words'
+        # Old rows for the imported entry are taken out of a Manager playlist, and the preview says so.
+        $file = Join-Path $fx.Playlists 'TeknoParrot Namco Super System 23.xml'
+        [System.IO.File]::WriteAllText($file, [System.IO.File]::ReadAllText($file).Replace('</LaunchBox>', '<PlaylistGame><GameId>g3</GameId><GameTitle>Imported</GameTitle><ManualOrder>5</ManualOrder></PlaylistGame></LaunchBox>'))
+        $again = Invoke-B8dEnrich -Fixture $fx -PlanOnly
+        (@(Format-TpmLaunchBoxEnrichLine -Plan $again.EnrichPlan) -join "`n") | Should -Match 'Taken out of TeknoParrot playlists: games TeknoParrot Manager did not add \(1\)'
+        [void](Invoke-B8dEnrich -Fixture $fx)
+        (Get-B8dPlaylistIds -Fixture $fx -Name 'Namco Super System 23' | Sort-Object) -join ',' | Should -BeExactly 'g1,g2'
+    }
+
+    It 'a check that could not run leaves the Needs setup playlist alone' {
+        # Mutation: treat "not checked" as "nobody needs setup" -> the playlist is deleted because a folder was missing.
+        $fx = New-B8dFixture -Games @(@{ Id = 'g1'; Title = 'One'; Code = 'One'; NoGameFile = $true }, @{ Id = 'g2'; Title = 'Two'; Code = 'Two' })
+        Set-B8dOwned -Fixture $fx -Ids @('g1', 'g2')
+        [void](Invoke-B8dEnrich -Fixture $fx)
+        (Get-B8dPlaylistIds -Fixture $fx -Name 'Needs setup') | Should -Be @('g1')
+        $r = Invoke-TpmLaunchBoxEnrich -UserProfilesDir (Join-Path $fx.Root 'no-such-folder') -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups -TpRoot $fx.Tp -PlanOnly
+        @($r.EnrichPlan.Changes | Where-Object { $_.Kind -eq 'PlaylistRemoved' }).Count | Should -Be 0
+        Test-Path -LiteralPath (Join-Path $fx.Playlists 'TeknoParrot Needs setup.xml') | Should -BeTrue
+    }
+}

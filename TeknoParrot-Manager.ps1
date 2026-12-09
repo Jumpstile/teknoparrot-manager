@@ -61287,7 +61287,7 @@ function Set-TpmLaunchBoxFieldIfEmpty {
 # real LaunchBox playlist files): one Playlist element, then one PlaylistGame element per game as its sibling (not inside it).
 # Returns Skipped (a playlist of the user's with this name), New and Changed.
 function Update-TpmLaunchBoxPlaylistDocument {
-    param([System.Xml.XmlDocument]$Doc, [string]$Name, [object[]]$Games, [bool]$Exists)
+    param([System.Xml.XmlDocument]$Doc, [string]$Name, [object[]]$Games, [bool]$Exists, [hashtable]$Removable = $null)
     $marker = Get-TpmLaunchBoxPlaylistMarker
     $node = $Doc.SelectSingleNode('/LaunchBox/Playlist')
     $before = $Doc.OuterXml
@@ -61308,11 +61308,15 @@ function Update-TpmLaunchBoxPlaylistDocument {
     # An older Manager wrote the games inside the Playlist element, where LaunchBox does not look for them. Move them out.
     $legacy = @($node.SelectNodes('PlaylistGame'))
     foreach ($old in $legacy) { [void]$node.RemoveChild($old) }
-    $have = @($Doc.SelectNodes('/LaunchBox/PlaylistGame') | ForEach-Object { Get-XmlChildText $_ 'GameId' } | Sort-Object)
+    # Only rows for games from TeknoParrot's own entries (Removable: game ID -> true) are rebuilt. A row for any other game was put there by the user and stays, in its place, before TeknoParrot Manager's rows.
+    $rows = @($Doc.SelectNodes('/LaunchBox/PlaylistGame'))
+    $mine = @($rows | Where-Object { $null -eq $Removable -or $Removable.ContainsKey((Get-XmlChildText $_ 'GameId')) })
+    $have = @($mine | ForEach-Object { Get-XmlChildText $_ 'GameId' } | Sort-Object)
     $want = @($Games | ForEach-Object { [string]$_.Id } | Sort-Object)
+    $takenOut = 0
     if ($legacy.Count -gt 0 -or -not $Exists -or ($have -join '|') -cne ($want -join '|')) {
-        foreach ($old in @($Doc.SelectNodes('/LaunchBox/PlaylistGame'))) { [void]$Doc.DocumentElement.RemoveChild($old) }
-        $order = 0
+        foreach ($old in $mine) { if ($want -cnotcontains (Get-XmlChildText $old 'GameId')) { $takenOut++ }; [void]$Doc.DocumentElement.RemoveChild($old) }
+        $order = $rows.Count - $mine.Count
         foreach ($game in $Games) {
             $entry = $Doc.CreateElement('PlaylistGame')
             $fields = [ordered]@{ GameId = [string]$game.Id; GameTitle = [string]$game.Title; GameFileName = [string]$game.FileName; GamePlatform = [string]$game.Platform; ManualOrder = [string]$order }
@@ -61322,7 +61326,26 @@ function Update-TpmLaunchBoxPlaylistDocument {
             $order++
         }
     }
-    return [pscustomobject]@{ Skipped = $false; New = (-not $Exists); Changed = ((-not $Exists) -or ($before -cne $Doc.OuterXml)) }
+    return [pscustomobject]@{ Skipped = $false; New = (-not $Exists); Changed = ((-not $Exists) -or ($before -cne $Doc.OuterXml)); Kept = ($rows.Count - $mine.Count); TakenOut = $takenOut; Remaining = @($Doc.SelectNodes('/LaunchBox/PlaylistGame')).Count }
+}
+
+# Every playlist TeknoParrot Manager made: a file "TeknoParrot *.xml" that carries its marker. A file that is not marked, or cannot be read, is not one of its own and is left out.
+function Get-TpmLaunchBoxMarkedPlaylists {
+    param([Parameter(Mandatory)][string]$LbRoot)
+    $folder = Join-Path $LbRoot 'Data\Playlists'
+    if (-not (Test-Path -LiteralPath $folder -PathType Container)) { return @() }
+    $found = New-Object System.Collections.Generic.List[object]
+    foreach ($file in @(Get-ChildItem -LiteralPath $folder -Filter 'TeknoParrot *.xml' -File -ErrorAction Stop | Sort-Object Name)) {
+        $rel = 'Data\Playlists\' + $file.Name
+        $path = Get-TpmLaunchBoxPath $LbRoot $rel
+        $state = Get-TpmLaunchBoxFileState $path
+        try { $doc = Read-TpmLaunchBoxXml $path } catch { continue }
+        $node = $doc.SelectSingleNode('/LaunchBox/Playlist')
+        if ($null -eq $node -or (Get-XmlChildText $node 'Notes') -cne (Get-TpmLaunchBoxPlaylistMarker)) { continue }
+        Assert-TpmLaunchBoxState $path $state
+        [void]$found.Add([pscustomobject]@{ RelativePath = $rel; State = $state; Document = $doc; Name = (Get-XmlChildText $node 'NestedName') })
+    }
+    return @($found.ToArray())
 }
 
 # Reads the LaunchBox library, the profiles and the shared matching engine and builds the planned changes. Writes nothing.
@@ -61341,8 +61364,8 @@ function New-TpmLaunchBoxEnrichPlan {
     $groups = [ordered]@{}
     $infoCache = @{}
     $datByCode = Get-TpmDatEntriesByCode -DatIndex $DatIndex
-    $filledGames = 0; $flagged = 0; $cleared = 0; $notLooked = 0; $needsSetup = 0
-    if ($null -ne $SetupProblems) { $groups['Needs setup'] = New-Object System.Collections.Generic.List[object] }
+    $filledGames = 0; $flagged = 0; $cleared = 0; $notLooked = 0; $needsSetup = 0; $notesTakenOut = 0; $rowsTakenOut = 0; $playlistsRemoved = 0
+    $tpIds = @{}
     foreach ($name in $PlatformNames) {
         $safe = Get-SafeLaunchBoxPlatformFileName $name
         if ($safe -cne $name -or $name -in @('.', '..')) { throw 'Platform name must be a safe, unambiguous filename.' }
@@ -61358,6 +61381,7 @@ function New-TpmLaunchBoxEnrichPlan {
             $fileName = [System.IO.Path]::GetFileName((Get-XmlChildText $game 'ApplicationPath'))
             $code = [System.IO.Path]::GetFileNameWithoutExtension($fileName)
             $gameId = Get-XmlChildText $game 'ID'
+            $tpIds[[string]$gameId] = $true
             $title = Get-XmlChildText $game 'Title'
             $profilePath = Join-Path $UserProfilesDir $fileName
             $key = $code.ToLowerInvariant()
@@ -61378,6 +61402,11 @@ function New-TpmLaunchBoxEnrichPlan {
                     if (Set-TpmLaunchBoxFieldIfEmpty -Node $game -Field 'Developer' -Value ([string]$info.Facts.Developer)) { [void]$set.Add([pscustomobject]@{ Field = 'Developer'; Value = [string]$info.Facts.Developer }) }
                     if ($set.Count -gt 0) { $filledGames++; [void]$changes.Add([pscustomobject]@{ Kind = 'Fields'; Title = $title; Name = ''; Count = 0; Fields = $set.ToArray() }) }
                 } elseif ([string]::IsNullOrWhiteSpace((Get-XmlChildText $game 'ReleaseDate')) -or [string]::IsNullOrWhiteSpace((Get-XmlChildText $game 'Developer'))) { $notLooked++ }
+            }
+            # An entry TeknoParrot Manager does not look after is never flagged or put in a playlist; a Needs setup note an older version wrote on it is taken out.
+            if (-not (Test-TpmLaunchBoxOwnedGame -Owned $Owned -Node $game)) {
+                if ($null -ne $SetupProblems -and (Update-TpmLaunchBoxSetupNote -Node $game -Problems @()) -eq 'Cleared') { $notesTakenOut++; [void]$changes.Add([pscustomobject]@{ Kind = 'NoteTakenOut'; Title = $title; Name = ''; Count = 0; Fields = @() }) }
+                continue
             }
             $problems = @()
             if ($null -ne $SetupProblems) {
@@ -61402,35 +61431,57 @@ function New-TpmLaunchBoxEnrichPlan {
         $filePlan.Changed = $filePlan.OriginalXml -cne $filePlan.Document.OuterXml
         [void]$plans.Add($filePlan)
     }
+    # A row for a game on the list is one TeknoParrot Manager wrote, even when LaunchBox no longer has the entry (IDs are never taken off the list).
+    if ($null -ne $Owned) { foreach ($ownedId in @($Owned.Index.Keys)) { $tpIds[[string]$ownedId] = $true } }
     $playlistsNew = 0; $playlistsUpdated = 0
     if (-not $SkipPlaylists) {
-        foreach ($listName in @($groups.Keys)) {
+        # A hardware playlist needs at least 2 games; light gun, driving and Needs setup need 1. Below that none is made, and one TeknoParrot Manager made is taken out of LaunchBox.
+        $special = @('Light gun games', 'Driving games', 'Needs setup')
+        $wantedRel = @{}
+        foreach ($listName in @($groups.Keys | Where-Object { $groups[$_].Count -ge $(if ($_ -in $special) { 1 } else { 2 }) })) {
             $safe = (Get-SafeLaunchBoxPlatformFileName $listName).TrimEnd('.', ' ')
             # LaunchBox nests a playlist by name: the file and Name are "TeknoParrot <list>", NestedName is just "<list>".
             # A playlist already saved under the plain name (older TPM or the user's own) is left exactly as it is, and no second one is made.
             $oldPath = Get-TpmLaunchBoxPath $LbRoot "Data\Playlists\$safe.xml"
             if ((Get-TpmLaunchBoxFileState $oldPath).Exists) { [void]$changes.Add([pscustomobject]@{ Kind = 'PlaylistOldName'; Title = ''; Name = $listName; Count = $groups[$listName].Count; Fields = @() }); continue }
             $rel = 'Data\Playlists\' + (Get-SafeLaunchBoxPlatformFileName ('TeknoParrot ' + $listName)).TrimEnd('.', ' ') + '.xml'
+            $wantedRel[$rel.ToLowerInvariant()] = $true
             $path = Get-TpmLaunchBoxPath $LbRoot $rel
             $state = Get-TpmLaunchBoxFileState $path
-            # A playlist that nothing needs and that was never made stays unmade.
-            if (-not $state.Exists -and $groups[$listName].Count -eq 0) { continue }
             # Plain assignments: an if-expression would unroll the XML document into its child nodes.
             if ($state.Exists) { $doc = Read-TpmLaunchBoxXml $path; Assert-TpmLaunchBoxState $path $state } else { $doc = New-Object System.Xml.XmlDocument; $doc.LoadXml('<LaunchBox />') }
             $filePlan = [pscustomobject]@{ RelativePath = $rel; Before = $state; Document = $doc; OriginalXml = $doc.OuterXml; BaseChildCount = $doc.DocumentElement.ChildNodes.Count; Source = $null; SourceHash = $null; Changed = $false; Delete = $false; AfterHash = $null; FullRewrite = $true }
-            $outcome = Update-TpmLaunchBoxPlaylistDocument -Doc $doc -Name $listName -Games $groups[$listName].ToArray() -Exists $state.Exists
+            $outcome = Update-TpmLaunchBoxPlaylistDocument -Doc $doc -Name $listName -Games $groups[$listName].ToArray() -Exists $state.Exists -Removable $tpIds
             if ($outcome.Skipped) { [void]$changes.Add([pscustomobject]@{ Kind = 'PlaylistSkipped'; Title = ''; Name = $listName; Count = $groups[$listName].Count; Fields = @() }); continue }
             $filePlan.Changed = $filePlan.OriginalXml -cne $filePlan.Document.OuterXml
             if ($filePlan.Changed) {
                 if ($outcome.New) { $playlistsNew++ } else { $playlistsUpdated++ }
-                [void]$changes.Add([pscustomobject]@{ Kind = $(if ($outcome.New) { 'PlaylistNew' } else { 'PlaylistUpdated' }); Title = ''; Name = $listName; Count = $groups[$listName].Count; Fields = @() })
+                $rowsTakenOut += $outcome.TakenOut
+                [void]$changes.Add([pscustomobject]@{ Kind = $(if ($outcome.New) { 'PlaylistNew' } else { 'PlaylistUpdated' }); Title = ''; Name = $listName; Count = $groups[$listName].Count; Kept = $outcome.Kept; Fields = @() })
             }
+            [void]$plans.Add($filePlan)
+        }
+        # Every other playlist TeknoParrot Manager made: its games are gone or too few. It goes when nothing else is in it; rows the user added stay.
+        foreach ($marked in @(Get-TpmLaunchBoxMarkedPlaylists -LbRoot $LbRoot)) {
+            if ($wantedRel.ContainsKey($marked.RelativePath.ToLowerInvariant())) { continue }
+            if ($null -eq $SetupProblems -and $marked.Name -ceq 'Needs setup') { continue }
+            $doc = $marked.Document
+            $filePlan = [pscustomobject]@{ RelativePath = $marked.RelativePath; Before = $marked.State; Document = $doc; OriginalXml = $doc.OuterXml; BaseChildCount = $doc.DocumentElement.ChildNodes.Count; Source = $null; SourceHash = $null; Changed = $false; Delete = $false; AfterHash = $null; FullRewrite = $true }
+            $outcome = Update-TpmLaunchBoxPlaylistDocument -Doc $doc -Name $marked.Name -Games @() -Exists $true -Removable $tpIds
+            $rowsTakenOut += $outcome.TakenOut
+            if ($outcome.Remaining -eq 0) {
+                $filePlan.Changed = $true; $filePlan.Delete = $true; $playlistsRemoved++
+                [void]$changes.Add([pscustomobject]@{ Kind = 'PlaylistRemoved'; Title = ''; Name = $marked.Name; Count = $(if ($groups.Contains($marked.Name)) { $groups[$marked.Name].Count } else { 0 }); Fields = @() })
+            } elseif ($filePlan.OriginalXml -cne $doc.OuterXml) {
+                $filePlan.Changed = $true; $playlistsUpdated++
+                [void]$changes.Add([pscustomobject]@{ Kind = 'PlaylistUpdated'; Title = ''; Name = $marked.Name; Count = $outcome.Remaining; Kept = $outcome.Kept; Fields = @() })
+            } else { continue }
             [void]$plans.Add($filePlan)
         }
     }
     return [pscustomobject]@{
         Plans = $plans.ToArray(); Changes = $changes.ToArray()
-        FilledGames = $filledGames; PlaylistsNew = $playlistsNew; PlaylistsUpdated = $playlistsUpdated; SetupFlagged = $flagged; SetupCleared = $cleared; NotLookedAfter = $notLooked; NeedsSetup = $needsSetup
+        FilledGames = $filledGames; PlaylistsNew = $playlistsNew; PlaylistsUpdated = $playlistsUpdated; PlaylistsRemoved = $playlistsRemoved; SetupFlagged = $flagged; SetupCleared = $cleared; NotLookedAfter = $notLooked; NeedsSetup = $needsSetup; NotesTakenOut = $notesTakenOut; RowsTakenOut = $rowsTakenOut
     }
 }
 
@@ -61445,11 +61496,14 @@ function Format-TpmLaunchBoxEnrichLine {
             'SetupFlag' { [void]$lines.Add(('{0}: {1} marked Needs setup. {2}' -f $change.Title, $(if ($Written) { 'was' } else { 'will be' }), (@($change.Fields) -join ' '))) }
             'SetupCleared' { [void]$lines.Add(('{0}: is ready now, so its Needs setup note {1} removed' -f $change.Title, $(if ($Written) { 'was' } else { 'will be' }))) }
             'PlaylistNew' { [void]$lines.Add(('Playlist {0}: {1} made with {2}' -f $change.Name, $(if ($Written) { 'was' } else { 'will be' }), (Format-TpmGameCount -Count ([int]$change.Count)))) }
-            'PlaylistUpdated' { [void]$lines.Add(('Playlist {0}: {1} updated to {2}' -f $change.Name, $(if ($Written) { 'was' } else { 'will be' }), (Format-TpmGameCount -Count ([int]$change.Count)))) }
+            'PlaylistUpdated' { [void]$lines.Add(('Playlist {0}: {1} updated to {2}{3}' -f $change.Name, $(if ($Written) { 'was' } else { 'will be' }), (Format-TpmGameCount -Count ([int]$change.Count)), $(if ([int]$change.Kept -gt 0) { '; your {0} added by hand stay' -f [int]$change.Kept } else { '' }))) }
+            'PlaylistRemoved' { [void]$lines.Add(('Playlist TeknoParrot {0}: {1} removed. {2}' -f $change.Name, $(if ($Written) { 'was' } else { 'will be' }), $(if ([int]$change.Count -gt 0) { 'Only {0} left; it stays in LaunchBox.' -f (Format-TpmGameCount -Count ([int]$change.Count)) } else { 'None of its games are left.' }))) }
+            'NoteTakenOut' { [void]$lines.Add(('{0}: its Needs setup note {1} taken out, because TeknoParrot Manager does not look after this game' -f $change.Title, $(if ($Written) { 'was' } else { 'will be' }))) }
             'PlaylistSkipped' { [void]$lines.Add(('Playlist TeknoParrot {0}: left alone, because it is not one TeknoParrot Manager made' -f $change.Name)) }
             'PlaylistOldName' { [void]$lines.Add(('Playlist {0}: already exists under that name, so it was left as it is and no new one was made' -f $change.Name)) }
         }
     }
+    if ($Plan.PSObject.Properties['RowsTakenOut'] -and [int]$Plan.RowsTakenOut -gt 0) { [void]$lines.Add(('Taken out of TeknoParrot playlists: games TeknoParrot Manager did not add ({0})' -f [int]$Plan.RowsTakenOut)) }
     if ($Plan.PSObject.Properties['NotLookedAfter'] -and [int]$Plan.NotLookedAfter -gt 0) { [void]$lines.Add(('Left as they are: {0} that TeknoParrot Manager does not look after. It does not fill in their year or developer.' -f (Format-TpmGameCount -Count ([int]$Plan.NotLookedAfter)))) }
     return $lines.ToArray()
 }
@@ -61463,13 +61517,17 @@ function Format-TpmLaunchBoxEnrichTitle {
     if ($playlistTotal -gt 0) { [void]$parts.Add(('{0} {1}' -f $playlistTotal, $(if ($playlistTotal -eq 1) { 'playlist' } else { 'playlists' }))) }
     if ([int]$Plan.SetupFlagged -gt 0) { [void]$parts.Add(('{0} marked Needs setup' -f (Format-TpmGameCount -Count ([int]$Plan.SetupFlagged)))) }
     if ([int]$Plan.SetupCleared -gt 0) { [void]$parts.Add(('{0} ready again' -f (Format-TpmGameCount -Count ([int]$Plan.SetupCleared)))) }
-    if ($Summary) { return ('Fill in or update LaunchBox: {0}.' -f ($parts -join ', ')) }
+    $gone = New-Object System.Collections.Generic.List[string]
+    if ([int]$Plan.PlaylistsRemoved -gt 0) { [void]$gone.Add(('{0} {1}' -f [int]$Plan.PlaylistsRemoved, $(if ([int]$Plan.PlaylistsRemoved -eq 1) { 'playlist' } else { 'playlists' }))) }
+    if ([int]$Plan.NotesTakenOut -gt 0) { [void]$gone.Add(('{0} old Needs setup {1}' -f [int]$Plan.NotesTakenOut, $(if ([int]$Plan.NotesTakenOut -eq 1) { 'note' } else { 'notes' }))) }
+    if ($Summary) { return ('Fill in or update LaunchBox: {0}.' -f ((@($parts) + @($gone | ForEach-Object { 'take out ' + $_ })) -join ', ')) }
     if ($Preview) {
-        if ($parts.Count -eq 0) { return 'Preview: nothing to fill in or update. Nothing would change.' }
-        return ('Preview: LaunchBox would get {0}. Nothing was changed.' -f ($parts -join ' and '))
+        if ($parts.Count -eq 0 -and $gone.Count -eq 0) { return 'Preview: nothing to fill in or update. Nothing would change.' }
+        $said = @(); if ($parts.Count -gt 0) { $said += ('would get ' + ($parts -join ' and ')) }; if ($gone.Count -gt 0) { $said += ('would lose ' + ($gone -join ' and ')) }
+        return ('Preview: LaunchBox {0}. Nothing was changed.' -f ($said -join ' and '))
     }
-    if ($parts.Count -eq 0) { return 'Nothing to fill in or update.' }
-    return ('Filled in {0}.' -f ($parts -join ' and '))
+    if ($parts.Count -eq 0 -and $gone.Count -eq 0) { return 'Nothing to fill in or update.' }
+    return (@($(if ($parts.Count -gt 0) { 'Filled in {0}.' -f ($parts -join ' and ') }), $(if ($gone.Count -gt 0) { 'Took out {0}.' -f ($gone -join ' and ') })) | Where-Object { $_ }) -join ' '
 }
 
 # Fills empty year and developer fields, keeps TPM's playlists and the Needs setup notes. -PlanOnly reads everything and changes nothing.

@@ -68,6 +68,9 @@ BeforeAll {
 
     function Invoke-Sf10Enrich {
         param($Library, [switch]$PlanOnly)
+        # Every game in the library is one TeknoParrot Manager looks after.
+        $listed = @(([xml][System.IO.File]::ReadAllText($Library.Platform)).SelectNodes('/LaunchBox/Game') | ForEach-Object { [pscustomobject]@{ Id = [string]$_.ID; Platform = 'TeknoParrot'; ProfileFile = [System.IO.Path]::GetFileName([string]$_.ApplicationPath) } })
+        [void](Add-TpmLaunchBoxOwnedGames -LbRoot $Library.Root -BackupRoot $Library.Backups -Games $listed)
         $result = Invoke-TpmLaunchBoxEnrich -UserProfilesDir $Library.Profiles -LbRoot $Library.Root -PlatformNames @('TeknoParrot') -BackupRoot $Library.Backups -TpRoot $Library.Tp -PlanOnly:$PlanOnly
         if ($result.Outcome -eq 'FAILED') { throw ('LaunchBox step failed: ' + ($result.Errors -join '; ')) }
         return $result
