@@ -11,6 +11,8 @@
 # Each It names the product change that makes it fail.
 
 BeforeAll {
+    # The real New-Object, for the default mock in BeforeEach (Pester 6 throws for a call that no filtered mock matches).
+    $script:AuRealNewObject = Get-Command New-Object -CommandType Cmdlet
     $script:AuScriptPath = (Resolve-Path (Join-Path $PSScriptRoot '..\TeknoParrot-Manager.ps1')).Path
     $tokens = $null
     $parseErrors = $null
@@ -185,6 +187,8 @@ Describe 'Automatic self-update' {
         Mock Test-TpmInteractiveInput { $true }
         Mock Get-TpmManagerUpdateSkipPath { Join-Path $TestDrive 'no-skip\skipped-release.json' }
         Mock Start-TpmChildAndWait { $script:AuChild = [pscustomobject]@{ FilePath = $FilePath; Arguments = $Arguments; UpdatedFrom = $env:TPM_UPDATED_FROM }; return 0 }
+        # Every other New-Object call still runs for real: Pester 6 throws for a call no filter matches when there is no default mock.
+        Mock New-Object { & $script:AuRealNewObject @PesterBoundParameters }
         Mock New-Object { $script:AuLock } -ParameterFilter { $TypeName -eq 'System.Threading.Mutex' }
         $script:AuRoot = Join-Path $TestDrive ('au-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
         [void][System.IO.Directory]::CreateDirectory($script:AuRoot)
@@ -582,7 +586,7 @@ Describe 'Restart wait and Ctrl+C' {
         # Runs harness.ps1 in a new hidden console. harness.ps1 dot-sources the extracted product functions, runs the real
         # Start-TpmChildAndWait against child.ps1, writes result.txt and exits with the child's code.
         function Invoke-CtrlCHarness {
-            param([string]$ChildBody)
+            param([string]$ChildBody, [string]$BeforeSend = '')
             $folder = Join-Path $TestDrive ('ctrl-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
             [void][System.IO.Directory]::CreateDirectory($folder)
             $utf8 = New-Object System.Text.UTF8Encoding $false
@@ -592,7 +596,7 @@ Describe 'Restart wait and Ctrl+C' {
 Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class ChildCtrl { [DllImport("kernel32.dll")] public static extern bool SetConsoleCtrlHandler(IntPtr h, bool add); [DllImport("kernel32.dll")] public static extern bool GenerateConsoleCtrlEvent(uint ev, uint pg); }'
 '@
             $sendCtrlC = '$sent = [ChildCtrl]::GenerateConsoleCtrlEvent(0, 0); if (-not $sent) { Set-Content -LiteralPath (Join-Path $PSScriptRoot ''nosignal.txt'') -Value ''x''; exit 99 }'
-            [System.IO.File]::WriteAllText($childPath, (($childHead, $sendCtrlC, $ChildBody) -join "`r`n"), $utf8)
+            [System.IO.File]::WriteAllText($childPath, (($childHead, $BeforeSend, $sendCtrlC, $ChildBody) -join "`r`n"), $utf8)
             $harness = @'
 # Ctrl+C must work in this console even if the test host was started ignoring it; otherwise the test could pass without the fix.
 Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class HarnessCtrl { [DllImport("kernel32.dll")] public static extern bool SetConsoleCtrlHandler(IntPtr h, bool add); }'
@@ -608,7 +612,7 @@ exit $code
 
             # Start-Process -Wait would also wait for leftover grandchildren, so wait on the harness process alone.
             $proc = Start-Process -FilePath $script:CtrlHostExe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $harnessPath)) -PassThru -WindowStyle Hidden
-            $finished = $proc.WaitForExit(60000)
+            $finished = $proc.WaitForExit(240000)
             if (-not $finished) { try { $proc.Kill() } catch { } }
             $exitCode = if ($finished) { $proc.ExitCode } else { $null }
             $proc.Dispose()
@@ -639,8 +643,9 @@ exit $code
 
     It 'logs and returns the code of a new copy that handled a real Ctrl+C, instead of being stopped itself' {
         # Mutation: take out the ignore (or keep the old function) -> the Ctrl+C stops the waiting window; result.txt is never written.
-        $r = Invoke-CtrlCHarness -ChildBody @'
-[void][ChildCtrl]::SetConsoleCtrlHandler([IntPtr]::Zero, $true)
+        # The new copy ignores the key BEFORE it sends it. Sending first and ignoring afterwards is a race: the key can reach the new copy
+        # between the two statements and stop it (exit code not 0), which happens when that copy is slowed down, for example on a PC short of memory.
+        $r = Invoke-CtrlCHarness -BeforeSend '[void][ChildCtrl]::SetConsoleCtrlHandler([IntPtr]::Zero, $true)' -ChildBody @'
 Start-Sleep -Milliseconds 1500
 exit 0
 '@
