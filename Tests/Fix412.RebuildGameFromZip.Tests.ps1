@@ -236,6 +236,25 @@ Describe 'Rebuild one game from its ZIP (FIX412)' {
         [IO.File]::ReadAllText((Join-Path $keptAt 'save.dat')) | Should -BeExactly 'my save'
     }
 
+    It 'tells the player Undo is not available when the note about the kept folder could not be saved' {
+        # Mutation: report a plain success -> the player expects Undo to list the old folder, and it never does.
+        $fx = New-F412Fixture
+        $script:f412RealWrite = ${function:Write-TpmAtomicTextFile}
+        Mock Write-TpmAtomicTextFile {
+            if ([string]$Operation -eq 'rebuild record write') { throw 'simulated full disk' }
+            & $script:f412RealWrite @PesterBoundParameters
+        }
+
+        $result = Invoke-TpmRebuildGame -Game (New-F412Game -Fixture $fx) -ZipPath $fx.Zip -InstallFolder $fx.Games -SyncStatePath $fx.SyncState
+
+        $kept = @(Get-ChildItem -LiteralPath $fx.KeptRoot -Directory)
+        $kept.Count | Should -Be 1
+        $result.Summary | Should -Match ([regex]::Escape($kept[0].FullName))
+        $result.Summary | Should -Match 'Undo'
+        $result.Summary | Should -Match 'not available'
+        @(Get-TpmRebuildKeptFolders -InstallFolder $fx.Games).Count | Should -Be 0
+    }
+
     It 'says so when only the AutoSync record of an up-to-date game was repaired' {
         # Mutation: always say "Nothing was changed" for a rebuild that finds the folder already matches -> the repaired record goes unmentioned.
         $fx = New-F412Fixture

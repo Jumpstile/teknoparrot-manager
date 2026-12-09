@@ -58696,6 +58696,7 @@ function Invoke-TpmRebuildGame {
         return (New-TpmResetRestoreResult -Outcome 'NO_OP' -ReasonCode 'ALREADY_MATCHES' -Summary $noChangeText)
     }
     if ($effective -eq 'SUCCEEDED') {
+        $undoNote = ''
         if ($keptAt) {
             try {
                 $record = [ordered]@{ SchemaVersion = 1; CreatedUtc = (Get-Date).ToUniversalTime().ToString('o'); GameFolder = [string]$Game.Folder; KeptFolder = $keptAt; Code = [string]$Game.Code; Name = [string]$Game.Name; Zip = $ZipPath }
@@ -58706,7 +58707,7 @@ function Invoke-TpmRebuildGame {
                 Write-TpmAtomicTextFile -Path ($keptAt + '.tpm.json') -Text (($record | ConvertTo-Json -Depth 4) + "`r`n") -Operation 'rebuild record write'
                 if ($null -ne $plan) { [void](Set-TpmProfileProgram -ProfilePath $profilePath -GamePath $plan.NewGamePath -Bypass '1') }
             } catch {
-                if ($null -eq $plan) { Write-Log ('Rebuild: the record of the kept folder could not be saved (the folder is still there) -- ' + $_.Exception.Message) }
+                if ($null -eq $plan) { $undoNote = ' Undo is not available for this rebuild, because TeknoParrot Manager could not save its note about the old folder. To go back, move the old folder back yourself.'; Write-Log ('Rebuild: the record of the kept folder could not be saved (the folder is still there) -- ' + $_.Exception.Message) }
                 else {
                     # The folders were swapped but the settings did not follow (or there is no record to undo with): swap them back, so the game is as it was.
                     Write-Log ('Rebuild: the version switch could not be finished, so the old folder is put back -- ' + $_.Exception.Message)
@@ -58727,7 +58728,7 @@ function Invoke-TpmRebuildGame {
             if ($plan.BypassChanged) { $switched += ' TeknoParrot Manager turned off the game''s own file check so it starts cleanly. Option 2 puts that back too.' }
             return (New-TpmResetRestoreResult -Outcome 'SUCCEEDED' -ReasonCode 'VERSION_SWITCHED' -Summary $switched -ChangedItems @([string]$Game.Folder, $profilePath))
         }
-        return (New-TpmResetRestoreResult -Outcome 'SUCCEEDED' -ReasonCode 'REBUILT' -Summary ('Done. {0} was rebuilt from its ZIP and checked. Your old folder was not deleted. It is kept here: {1}' -f $Game.Name, $keptAt) -ChangedItems @([string]$Game.Folder))
+        return (New-TpmResetRestoreResult -Outcome 'SUCCEEDED' -ReasonCode 'REBUILT' -Summary ('Done. {0} was rebuilt from its ZIP and checked. Your old folder was not deleted. It is kept here: {1}{2}' -f $Game.Name, $keptAt, $undoNote) -ChangedItems @([string]$Game.Folder))
     }
     if ($effective -eq 'ROLLED_BACK_VERIFIED') {
         return (New-TpmResetRestoreResult -Outcome 'ROLLED_BACK_VERIFIED' -ReasonCode 'ROLLED_BACK' -Summary 'The rebuild did not finish. Your old folder was put back exactly as it was.')
