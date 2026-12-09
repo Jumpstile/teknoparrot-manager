@@ -139,6 +139,7 @@ jobs:
             "$PWD\Tests\TpmRequiredPatchTmntNativeMainComponents.Tests.ps1",
             "$PWD\Tests\TpmRequiredPatchKofMainComponents.Tests.ps1",
             "$PWD\Tests\TpmRequiredPatchMkdxUsa106MainComponent.Tests.ps1",
+            "$PWD\Tests\Launchers.ExitAndFolder.Tests.ps1",
             "$PWD\Tests\TpmRequiredPatchGashaaaan2MainDependencies.Tests.ps1"
           )
           $config.Run.Exit = $true
