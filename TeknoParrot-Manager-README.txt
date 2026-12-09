@@ -1903,8 +1903,8 @@
 
   15) Restore backup
        Puts back a saved copy. It opens the "Restore from Backup" screen
-       with six choices (1 to 6, plus B to go back). Type 1, 2, 3, 4, 5
-       or 6 and press Enter. Pressing only Enter goes back to the main
+       with seven choices (1 to 7, plus B to go back). Type 1, 2, 3, 4, 5,
+       6 or 7 and press Enter. Pressing only Enter goes back to the main
        menu:
 
          1) TeknoParrot UserProfiles backup
@@ -1928,6 +1928,10 @@
          6) Undo a firmware install: remove the firmware folder that
             TeknoParrot Manager installed for an emulator. You see how many
             files and about how many MB will be removed, and type YES.
+         7) Undo TeknoParrot Manager's last Quake key change: put back the
+            copy of Quake's settings file it saved first. If Quake has
+            saved the file since, you must type YES, and the file as it is
+            now is kept first.
 
        Lists of saved copies show the newest one first:
 
@@ -6240,7 +6244,7 @@
   To restore a saved copy:
 
   1. At the main menu, type 15 and press Enter. That is "Restore backup".
-     You will see: the "Restore from Backup" screen with options 1 to 6,
+     You will see: the "Restore from Backup" screen with options 1 to 7,
      plus B to go back.
 
   2. Type 1 and press Enter to choose TeknoParrot UserProfiles backups.
@@ -6265,6 +6269,8 @@
       from its ZIP file (see mode 15 above).
     - 6 is "Undo a firmware install". It removes a firmware folder that
       TeknoParrot Manager installed. Type YES to confirm (see mode 15 above).
+    - 7 is "Undo TeknoParrot Manager's last Quake key change". It puts back
+      the copy of Quake's settings file it saved first (see mode 15 above).
 
   The confirmation checks still apply before files or databases are
   changed.

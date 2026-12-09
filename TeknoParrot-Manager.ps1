@@ -4139,10 +4139,13 @@ function Get-TpmSupportInstalledGameCodes {
     return [ordered]@{ Status = 'checked'; Count = $codes.Count; Codes = $codes.ToArray() }
 }
 
-function Get-TpmSupportTeknoParrotSettings {
-    param([string]$Root)
+# Loads TeknoParrot's ParrotData.xml read-only through a size-capped stream that must stay inside the TeknoParrot folder, with no DTD
+# and no resolver. Returns the XmlDocument, or $null when the file is missing or cannot be read safely. The file also holds TeknoParrot
+# Online account values: a caller reads only the one node it needs and never logs, saves or sends anything else from it.
+function Read-TpmParrotDataSafe {
+    param([Parameter(Mandatory)][string]$Root)
     $path = Join-Path $Root 'ParrotData.xml'
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return [ordered]@{ Status = 'not found' } }
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
     try {
         $opened = Open-TpmSupportSafeFileStream -SourcePath $path -AllowedRoot $Root -MaximumBytes 1MB
         try {
@@ -4156,9 +4159,47 @@ function Get-TpmSupportTeknoParrotSettings {
                 $doc.Load($reader)
             } finally { $reader.Dispose() }
         } finally { $opened.Stream.Dispose() }
-    } catch { throw 'ParrotData.xml could not be read safely.' }
+        return $doc
+    } catch { return $null }
+}
+
+# The sign-in check may read ONE value from ParrotData.xml: /ParrotData/IsLoggedIn. This streams the file and skips every other element
+# without returning it, so no document of the file (and so no account value) is ever built. Returns the trimmed text, or '' when the file
+# is missing, unsafe, has a DTD, or does not hold exactly one such element.
+function Read-TpmParrotDataIsLoggedIn {
+    param([Parameter(Mandatory)][string]$Root)
+    $path = Join-Path $Root 'ParrotData.xml'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return '' }
+    try {
+        $opened = Open-TpmSupportSafeFileStream -SourcePath $path -AllowedRoot $Root -MaximumBytes 1MB
+        try {
+            $settings = [System.Xml.XmlReaderSettings]::new()
+            $settings.XmlResolver = $null
+            $settings.DtdProcessing = [System.Xml.DtdProcessing]::Prohibit
+            $reader = [System.Xml.XmlReader]::Create($opened.Stream, $settings)
+            try {
+                [void]$reader.MoveToContent()
+                if ($reader.NodeType -ne [System.Xml.XmlNodeType]::Element -or $reader.LocalName -cne 'ParrotData' -or $reader.IsEmptyElement) { return '' }
+                [void]$reader.Read()
+                $values = New-Object System.Collections.Generic.List[string]
+                while (-not $reader.EOF -and $reader.NodeType -ne [System.Xml.XmlNodeType]::EndElement) {
+                    if ($reader.NodeType -ne [System.Xml.XmlNodeType]::Element) { [void]$reader.Read(); continue }
+                    if ($reader.LocalName -ceq 'IsLoggedIn') { [void]$values.Add($reader.ReadElementContentAsString()) } else { $reader.Skip() }
+                }
+                if ($values.Count -eq 1) { return $values[0].Trim() }
+                return ''
+            } finally { $reader.Dispose() }
+        } finally { $opened.Stream.Dispose() }
+    } catch { return '' }
+}
+
+function Get-TpmSupportTeknoParrotSettings {
+    param([string]$Root)
+    if (-not (Test-Path -LiteralPath (Join-Path $Root 'ParrotData.xml') -PathType Leaf)) { return [ordered]@{ Status = 'not found' } }
+    $doc = Read-TpmParrotDataSafe -Root $Root
+    if ($null -eq $doc) { throw 'ParrotData.xml could not be read safely.' }
     $facts = [ordered]@{ Status = 'checked' }
-    foreach ($field in @('Language', 'UpdateChannel', 'FirstTimeSetupComplete', 'DatXmlLocation', 'GameProfilesPath', 'MetadataPath', 'GamesPath')) {
+    foreach ($field in @('Language', 'UpdateChannel', 'FirstTimeSetupComplete', 'IsLoggedIn', 'DatXmlLocation', 'GameProfilesPath', 'MetadataPath', 'GamesPath')) {
         $nodes = $doc.SelectNodes('//' + $field)
         $value = if ($nodes.Count -eq 1) { $nodes[0].InnerText.Trim() } else { '' }
         $facts[$field] = if (-not $value) { 'not recorded' } else {
@@ -4168,11 +4209,118 @@ function Get-TpmSupportTeknoParrotSettings {
                     else { 'other (not collected)' }
                 }
                 'UpdateChannel' { if ($value -in @('stable','release','beta','preview')) { $value.ToLowerInvariant() } else { 'other (not collected)' } }
-                'FirstTimeSetupComplete' { if ($value -in @('true','false')) { $value -eq 'true' } else { 'not recorded' } }
+                { $_ -in @('FirstTimeSetupComplete', 'IsLoggedIn') } { if ($value -in @('true','false')) { $value -eq 'true' } else { 'not recorded' } }
                 default { if ($value.StartsWith('\\')) { 'network path (redacted)' } elseif ($value -match '^[A-Z]:[\\/]') { 'local or mapped path (redacted)' } else { 'relative or other path (redacted)' } }
             }
         }
     }
+    return $facts
+}
+
+# The registered games that only run through TeknoParrot Online, by profile code. Reads the games' own files only; ParrotData.xml is not opened.
+function Get-TpmSupportTpoOnlyGames {
+    param([Parameter(Mandatory)][string]$Root)
+    $directory = Join-Path $Root 'UserProfiles'
+    if (-not (Test-Path -LiteralPath $directory -PathType Container)) { return [ordered]@{ Status = 'not found'; Count = 0; Codes = @() } }
+    if (-not (Test-TpmNoReparsePath -Path $directory)) { throw 'The registered game folder could not be checked safely.' }
+    $codes = [System.Collections.Generic.List[string]]::new()
+    try {
+        foreach ($file in ([System.IO.DirectoryInfo]::new($directory)).EnumerateFiles('*.xml')) {
+            if ($file.Extension -ieq '.xml' -and -not ($file.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -and (Test-TpmGameTpoExclusive -Code $file.BaseName -GameProfilesDir (Join-Path $Root 'GameProfiles'))) {
+                [void]$codes.Add((Get-TpmSupportSafeName -Value $file.BaseName))
+            }
+        }
+    } catch { throw 'The registered games could not be listed.' }
+    return [ordered]@{ Status = 'checked'; Count = $codes.Count; Codes = $codes.ToArray() }
+}
+
+# What support needs to see about TPM's change to Quake's key file: the undo record (a path is shown only as its kind), the outcome of the newest
+# attempt, the trackball answer, and the player's answers for Quake's buttons. TPM's own small files, plus a read-only look at three of the game's files, the nGlide check and the saved-game list.
+function Get-TpmSupportQuakeFacts {
+    param([Parameter(Mandatory)][string]$StateRoot, [string]$TeknoParrotRoot = '', [string]$WindowsFolder = '')
+    $folder = Join-Path $StateRoot 'Quake'
+    $kind = { param([string]$Path) if ($Path.StartsWith('\\')) { 'network path (redacted)' } elseif ($Path -match '^[A-Za-z]:[\\/]') { 'local or mapped path (redacted)' } else { 'relative or other path (redacted)' } }
+    $read = {
+        param([string]$Name)
+        $path = Join-Path $folder $Name
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -gt 262144) { return $null }
+        try { return ([System.IO.File]::ReadAllText($path) | ConvertFrom-Json -ErrorAction Stop) } catch { return $null }
+    }
+    $facts = [ordered]@{}
+    $receipt = & $read 'receipt.json'
+    $facts['UndoRecord'] = if ($null -eq $receipt) { [ordered]@{ Status = 'none' } } else {
+        [ordered]@{
+            Status = 'found'; Schema = [string]$receipt.Schema; TimeUtc = [string]$receipt.TimeUtc; BeforeSha = [string]$receipt.BeforeSha; AfterSha = [string]$receipt.AfterSha
+            ConfigPath = (& $kind ([string]$receipt.ConfigPath)); BackupPath = (& $kind ([string]$receipt.BackupPath))
+            Lines = @(@($receipt.Lines) | Where-Object { $_ } | ForEach-Object { [ordered]@{ Line = [int]$_.Line; Old = [string]$_.Old; New = [string]$_.New } })
+        }
+    }
+    $attempt = & $read 'last-attempt.json'
+    $facts['NewestAttempt'] = if ($null -eq $attempt) { [ordered]@{ Status = 'none' } } else {
+        [ordered]@{ Status = 'found'; TimeUtc = [string]$attempt.TimeUtc; Outcome = [string]$attempt.Outcome; Detail = (Redact-TpmSupportText -Text ([string]$attempt.Detail)).Text }
+    }
+    $cabinet = Read-TpmCabinetState -StateRoot $StateRoot
+    $trackball = Get-TpmCabinetDeviceAnswer -State $cabinet -Class 'PointerOrTrackball'
+    $facts['Trackball'] = if ($null -eq $trackball) { 'never asked' } elseif ($trackball) { 'yes' } else { 'no' }
+    $choices = [ordered]@{}
+    foreach ($row in @((Get-TpmQuakeActionTable).Rows | Where-Object { $_.Ask })) {
+        $answer = Get-TpmGameChoice -State $cabinet -Game 'Quake' -Control $row.Control
+        $choices[$row.Control] = if ($null -eq $answer) { 'not answered' } elseif (-not $answer) { 'nothing' } else { $answer }
+    }
+    $facts['Choices'] = $choices
+    # Read only, never a write: the game's own quake.rc and config.cfg (first 64 KB, redacted like every other fact), the nGlide check and the saved-game list.
+    $id1 = ''
+    try {
+        $userProfile = if ($TeknoParrotRoot) { Join-Path $TeknoParrotRoot 'UserProfiles\Quake.xml' } else { '' }
+        if ($userProfile -and (Test-Path -LiteralPath $userProfile -PathType Leaf) -and (Get-Item -LiteralPath $userProfile).Length -le 262144) {
+            $gamePath = [System.Net.WebUtility]::HtmlDecode([regex]::Match([System.IO.File]::ReadAllText($userProfile), '<GamePath>([^<]*)</GamePath>').Groups[1].Value).Trim()
+            $configPath = Get-TpmQuakeConfigPath -GamePath $gamePath
+            if ($configPath) { $id1 = [System.IO.Path]::GetDirectoryName($configPath) }
+        }
+    } catch { $id1 = '' }
+    $id1Ok = [bool]($id1 -and (Test-Path -LiteralPath $id1 -PathType Container) -and (Test-TpmNoReparsePath -Path $id1))
+    $noGame = 'Quake Arcade is not set up in TeknoParrot, or its game folder was not found, so this was not read.'
+    $readText = {
+        param([string]$Name)
+        $path = if ($id1Ok) { Join-Path $id1 $Name } else { '' }
+        if (-not $path) { return [ordered]@{ Status = 'not found'; Note = $noGame } }
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or -not (Test-TpmNoReparsePath -Path $path)) { return [ordered]@{ Status = 'not found'; Note = ('{0} was not found in the game''s ID1 folder.' -f $Name) } }
+        try {
+            $cap = 65536
+            $stream = [System.IO.File]::Open($path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+            try {
+                $buffer = New-Object byte[] $cap
+                $got = 0
+                while ($got -lt $cap) { $n = $stream.Read($buffer, $got, $cap - $got); if ($n -le 0) { break }; $got += $n }
+                $size = $stream.Length
+            } finally { $stream.Dispose() }
+            return [ordered]@{ Status = 'found'; SizeBytes = $size; CutAtBytes = $(if ($size -gt $cap) { $cap } else { 0 }); Text = (Redact-TpmSupportText -Text ([System.Text.Encoding]::GetEncoding(28591).GetString($buffer, 0, $got))).Text }
+        } catch { return [ordered]@{ Status = 'not available'; Note = ('{0} could not be read.' -f $Name) } }
+    }
+    $facts['QuakeRc'] = & $readText 'quake.rc'
+    $facts['ConfigCfg'] = & $readText 'config.cfg'
+    $facts['NGlide'] = try {
+        $windows = if ($WindowsFolder) { $WindowsFolder } else { [Environment]::GetFolderPath('Windows') }
+        $glide = @(foreach ($sub in @('SysWOW64', 'System32')) {
+            foreach ($name in @('glide2x.dll', 'glide3x.dll')) {
+                $file = Join-Path (Join-Path $windows $sub) $name
+                if (Test-Path -LiteralPath $file -PathType Leaf) {
+                    $info = (Get-Item -LiteralPath $file).VersionInfo
+                    $label = (Redact-TpmSupportText -Text ('{0} {1}' -f $info.ProductName, $info.CompanyName)).Text.Trim()
+                    [ordered]@{ Folder = $sub; File = $name; ProductAndCompany = $label; SaysNGlide = [bool]($label -match 'nGlide|Zeus') }
+                }
+            }
+        })
+        $verdict = if (@($glide | Where-Object { $_.SaysNGlide }).Count -gt 0) { 'found' } elseif ($glide.Count -gt 0) { 'a Glide file was found, but it does not say nGlide' } else { 'not found' }
+        [ordered]@{ Status = $verdict; Files = $glide; Note = 'Looked for glide2x.dll and glide3x.dll in the Windows system folders. Nothing was installed.' }
+    } catch { [ordered]@{ Status = 'not available'; Note = 'The nGlide check could not be done.' } }
+    $facts['Saves'] = try {
+        if (-not $id1Ok) { [ordered]@{ Status = 'not found'; Note = $noGame } }
+        else {
+            $saves = @(Get-ChildItem -LiteralPath $id1 -Filter 's*.sav' -File -ErrorAction Stop | Sort-Object Name | Select-Object -First 50 | ForEach-Object { [ordered]@{ Name = (Redact-TpmSupportText -Text $_.Name).Text; SizeBytes = [long]$_.Length } })
+            if ($saves.Count -eq 0) { [ordered]@{ Status = 'none found'; Note = 'There are no saved games (s*.sav) in the game''s ID1 folder.' } } else { [ordered]@{ Status = 'found'; Files = $saves } }
+        }
+    } catch { [ordered]@{ Status = 'not available'; Note = 'The saved games could not be listed.' } }
     return $facts
 }
 
@@ -4334,6 +4482,7 @@ function Get-TpmSupportSystemFacts {
             Settings = Invoke-TpmSupportProbe { Get-TpmSupportTeknoParrotSettings -Root $TeknoParrotRoot }
             GameProfiles = Invoke-TpmSupportProbe { Get-TpmSupportInstalledGameCodes -Directory (Join-Path $TeknoParrotRoot 'GameProfiles') -Extension '.xml' }
             Metadata = Invoke-TpmSupportProbe { Get-TpmSupportInstalledGameCodes -Directory (Join-Path $TeknoParrotRoot 'Metadata') -Extension '.json' }
+            TpoOnlyGames = Invoke-TpmSupportProbe { Get-TpmSupportTpoOnlyGames -Root $TeknoParrotRoot }
         }
     }
     $facts['GameControllers'] = Invoke-TpmSupportProbe {
@@ -4360,6 +4509,7 @@ function Get-TpmSupportSystemFacts {
             Keys = $keyRows; CardSet = (@($keyRows | Where-Object { $_.Control -ceq 'Card' }).Count -gt 0); TrackballDevice = $ballName
         }
     }
+    $facts['Quake'] = Invoke-TpmSupportProbe { Get-TpmSupportQuakeFacts -StateRoot (Join-Path $ScriptRoot 'State\Controls') -TeknoParrotRoot $TeknoParrotRoot }
     $facts['Drives'] = [ordered]@{
         TeknoParrot = Invoke-TpmSupportProbe { Get-TpmSupportDriveFact -Path $TeknoParrotRoot }
         Games = Invoke-TpmSupportProbe { Get-TpmSupportDriveFact -Path $GamesRoot }
@@ -5626,6 +5776,8 @@ function Invoke-TpmAtomicFileReplace {
 # (Save-Config uses it to notice a save made by another window between its read and the replace).
 # With -RetainedTempPaths (a List[string]) the exact path of the temp this call created is added when that temp still exists on
 # return (kept on purpose, or its removal failed), so a caller can clean only an object this call proves it owns.
+# With -Encoding the text is written (and read back for -Validate) in that encoding instead of UTF-8 without a byte-order mark. Quake's
+# settings file passes Latin-1, which keeps every byte of a file that is not UTF-8.
 function Write-TpmAtomicTextFile {
     param(
         [Parameter(Mandatory)][string]$Path,
@@ -5633,7 +5785,8 @@ function Write-TpmAtomicTextFile {
         [scriptblock]$Validate = $null,
         [string]$Operation = 'atomic file write',
         [string]$ReplacedCopyPath = '',
-        [System.Collections.Generic.List[string]]$RetainedTempPaths = $null
+        [System.Collections.Generic.List[string]]$RetainedTempPaths = $null,
+        [System.Text.Encoding]$Encoding = $null
     )
     $full = [System.IO.Path]::GetFullPath($Path)
     $directory = [System.IO.Path]::GetDirectoryName($full)
@@ -5647,7 +5800,7 @@ function Write-TpmAtomicTextFile {
     if (Test-Path -LiteralPath $full -PathType Container) {
         throw "Refusing $Operation to '$full': a folder exists at the target path."
     }
-    $encoding = New-Object System.Text.UTF8Encoding $false
+    if ($null -eq $Encoding) { $Encoding = New-Object System.Text.UTF8Encoding $false }
     $tmpPath = $full + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
     $tmpCreated = $false
     $hadTarget = $false
@@ -5655,7 +5808,7 @@ function Write-TpmAtomicTextFile {
     $stream = $null
     $tmpMade = $false
     try {
-        $bytes = $encoding.GetBytes($Text)
+        $bytes = $Encoding.GetBytes($Text)
         $stream = New-Object System.IO.FileStream($tmpPath, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
         $tmpCreated = $true
         $tmpMade = $true
@@ -5664,7 +5817,7 @@ function Write-TpmAtomicTextFile {
         $stream.Dispose()
         $stream = $null
         if ($null -ne $Validate) {
-            $readBack = [System.IO.File]::ReadAllText($tmpPath, $encoding)
+            $readBack = [System.IO.File]::ReadAllText($tmpPath, $Encoding)
             if (-not [bool](& $Validate $readBack)) {
                 throw "Refusing $Operation to '$full': the written temporary content failed validation."
             }
@@ -6110,6 +6263,7 @@ function Update-TpmProfileToOwnGameFolder {
         $backupRoot = if ($DryRun) { '' } else { [string](Get-TpmTransactionField -Object $BackupState['Backup'] -Name 'RootPath') }
         [void]$RegistrationState.Repointed.Add([pscustomobject]@{ Code = $code; Game = $gameName; OldPath = $oldPath; NewPath = $newExe; BackupPath = $backupRoot; SecondFileMissing = $secondFileMissing })
         Write-Log ("Profile {0} pointed at {1} (another game's folder); now points at {2}." -f $code, $oldPath, $newExe)
+        if (-not $DryRun) { Write-Log ("GamePath set: {0} old='{1}' new='{2}' reason=own-folder match=profile-repoint" -f $code, $oldPath, $newExe) }
         if ($secondFileMissing) { Write-Log ("Profile {0}: its second game file ({1}) was in another game's folder and was cleared; no matching file was found in {2}." -f $code, $oldPath2, $folderFull) }
     } catch {
         $saveFailure = Resolve-TpmRegistrationSaveFailure -WriteAttempted $writeAttempted -PreState $preWriteState -Message $_.Exception.Message
@@ -6138,7 +6292,7 @@ function Add-TpmUnavailableDriveGame {
 # With -SearchFolder (the games folder that was scanned) it also offers to point the games found there at it, using the
 # same repair, safety backup and reviewed-candidate rules as the Library health check (R). Nothing is saved unless the user says Y.
 function Write-TpmUnavailableDriveSummary {
-    param([string]$SearchFolder = '', [string]$UserProfilesDir = '', [hashtable]$ProfileIndex = $null)
+    param([string]$SearchFolder = '', [string]$UserProfilesDir = '', [hashtable]$ProfileIndex = $null, [hashtable]$PathGuard = $null)
     if (-not (Get-Variable -Name TpmUnavailableDriveGames -Scope Script -ErrorAction SilentlyContinue)) { return }
     $games = $script:TpmUnavailableDriveGames
     if ($null -eq $games -or $games.Count -eq 0) { return }
@@ -6155,7 +6309,7 @@ function Write-TpmUnavailableDriveSummary {
     $games.Clear()
     if (-not $SearchFolder -or -not $UserProfilesDir -or $null -eq $ProfileIndex) { return }
     try {
-        $plan = Repair-GamePaths -userProfilesDir $UserProfilesDir -installFolder $SearchFolder -profileIndex $ProfileIndex -DryRun:$true -OnlyGames ([string[]]$allCodes)
+        $plan = Repair-GamePaths -userProfilesDir $UserProfilesDir -installFolder $SearchFolder -profileIndex $ProfileIndex -DryRun:$true -OnlyGames ([string[]]$allCodes) -PathGuard $PathGuard
         $candidates = @($plan.Reports | Where-Object { $_.Status -eq 'candidate' })
         if ($candidates.Count -eq 0) { return }
         $left = $allCodes.Count - $candidates.Count
@@ -6175,7 +6329,7 @@ function Write-TpmUnavailableDriveSummary {
             $answer = Read-TpmYesNo -Prompt '  Point them there now, with a backup? (Y/N)' -Default 'N'
         }
         if ($answer -ne 'Y') { Write-Host "  Nothing was changed. The games stay skipped." -ForegroundColor DarkGray; return }
-        $done = Repair-GamePaths -userProfilesDir $UserProfilesDir -installFolder $SearchFolder -profileIndex $ProfileIndex -DryRun:$false -ReviewedCandidates $candidates -OnlyGames ([string[]]@($candidates | ForEach-Object { [string]$_.Code }))
+        $done = Repair-GamePaths -userProfilesDir $UserProfilesDir -installFolder $SearchFolder -profileIndex $ProfileIndex -DryRun:$false -ReviewedCandidates $candidates -OnlyGames ([string[]]@($candidates | ForEach-Object { [string]$_.Code })) -PathGuard $PathGuard
         $fixedCount = @($done.Reports | Where-Object { $_.Status -eq 'fixed' }).Count
         if ($done.Outcome -eq 'SUCCEEDED') {
             Write-Host ("  Done. {0} pointed at the new folder." -f (Format-TpmGameCount -Count $fixedCount)) -ForegroundColor Green
@@ -41283,10 +41437,72 @@ function Register-Games {
     }
     return $registrationResult
 }
+# The install-root folder that holds $Path and the Eggman list entry that folder is named after: Leaf and Entry, or $null when the path is
+# outside the install root, directly in it, or the list does not name the folder. Shared by Get-TpmPathFolderGame and Test-TpmPathInOtherGameFolder.
+function Get-TpmDatEntryForPathFolder {
+    param([string]$Path, [string]$InstallFolder, [hashtable]$DatIndex)
+    try {
+        $root = [System.IO.Path]::GetFullPath($InstallFolder).TrimEnd([char[]]"\/")
+        $full = [System.IO.Path]::GetFullPath($Path)
+        if (-not (Test-PathInside -child $full -parent $root)) { return $null }
+        $leaf = ($full.Substring($root.Length).TrimStart([char[]]"\/") -split '[\\/]')[0]
+        if ([string]::IsNullOrWhiteSpace($leaf)) { return $null }
+        $entry = Get-DatEntryForZipName -RawZipName (Get-TpmZipBaseName $leaf) -DatIndex $DatIndex
+        if ($null -eq $entry) { return $null }
+        return [pscustomobject]@{ Leaf = $leaf; Entry = $entry }
+    } catch { return $null }
+}
+# #640: which game the Eggman list says owns the games-folder folder that holds $Path. Context holds InstallFolder and DatIndex, and
+# optionally GameProfilesDir and ProfileSet, so a list code that registration maps to a local profile name counts as the same game.
+# Returns Codes (every profile code the list gives that folder, plus the local names they resolve to), Name and Folder, or $null when
+# the answer is unknown: no list, a path outside the games folder, or a folder the list does not name (a custom or renamed folder).
+# Unknown never blocks and never warns. Nothing is written and no game is guessed from a folder name.
+function Get-TpmPathFolderGame {
+    param([string]$Path, [hashtable]$Context)
+    if ($null -eq $Context -or -not $Context.DatIndex -or $Context.DatIndex.Count -eq 0 -or [string]::IsNullOrWhiteSpace($Path) -or [string]::IsNullOrWhiteSpace([string]$Context.InstallFolder)) { return $null }
+    $folder = Get-TpmDatEntryForPathFolder -Path $Path -InstallFolder ([string]$Context.InstallFolder) -DatIndex $Context.DatIndex
+    if ($null -eq $folder) { return $null }
+    $entry = $folder.Entry
+    $leaf = $folder.Leaf
+    try {
+        $named = New-Object System.Collections.Generic.List[object]
+        [void]$named.Add($entry)
+        if ($entry.PSObject.Properties['Alternates'] -and $entry.Alternates) { foreach ($alternate in $entry.Alternates) { [void]$named.Add($alternate) } }
+        $codes = New-Object System.Collections.Generic.List[string]
+        foreach ($one in $named) {
+            foreach ($listCode in @([string]$one.ProfileCode, [string]$one.ProfileCode2)) {
+                if ([string]::IsNullOrWhiteSpace($listCode)) { continue }
+                [void]$codes.Add($listCode)
+                if ($Context.GameProfilesDir) { [void]$codes.Add([string](Resolve-ProfileCode $listCode ([string]$Context.GameProfilesDir) $Context.ProfileSet)) }
+            }
+        }
+        if ($codes.Count -eq 0) { return $null }
+        $title = ([string]$entry.OriginalName -split '[\(\[]', 2)[0].Trim()
+        return [pscustomobject]@{ Codes = $codes.ToArray(); Name = $(if ($title) { $title } else { $leaf }); Folder = $leaf }
+    } catch { return $null }
+}
+
+# #640: what Get-TpmPathFolderGame needs, built once per run from the script's own settings; $null when no Eggman list is loaded.
+function New-TpmPathGuard {
+    param([string]$InstallFolder, [hashtable]$DatIndex, [string]$GameProfilesDir = '', $ProfileSet = $null)
+    if ($null -eq $DatIndex -or $DatIndex.Count -eq 0) { return $null }
+    return @{ InstallFolder = $InstallFolder; DatIndex = $DatIndex; GameProfilesDir = $GameProfilesDir; ProfileSet = $ProfileSet }
+}
+
 # Writes one game's GamePath (and secondary exe) into its profile and reads it back. A verified backup comes first, the
 # before-state is recorded for failure reporting, and the saved path is verified after the save.
+# #640: with PathGuard (see Get-TpmPathFolderGame) a file inside the folder of a game the Eggman list names as ANOTHER game is refused
+# before anything is read or written; the ledger reason starts with CROSS_GAME_FOLDER. Without PathGuard (no list, or the second-profile
+# passes, where a second profile in the same folder is correct) nothing is judged. Every verified write logs one "GamePath set:" line.
 function Set-TpmRegistrationGamePath {
-    param([string]$TemplatePath, [string]$ExePath, [string]$UserProfile, $DryRun, $BackupState, [string]$UserProfilesDir, $MutationRecords, [ref]$PreWriteState, [ref]$WriteAttempted)
+    param([string]$TemplatePath, [string]$ExePath, [string]$UserProfile, $DryRun, $BackupState, [string]$UserProfilesDir, $MutationRecords, [ref]$PreWriteState, [ref]$WriteAttempted, [hashtable]$PathGuard = $null, [string]$MatchKind = '')
+    $profileCode = [System.IO.Path]::GetFileNameWithoutExtension($UserProfile)
+    if ($PathGuard) {
+        $otherGame = Get-TpmPathFolderGame -Path $ExePath -Context $PathGuard
+        if ($null -ne $otherGame -and @($otherGame.Codes) -notcontains $profileCode) {
+            throw ('CROSS_GAME_FOLDER: this game file is in the folder of another game ({0}), so nothing was written for {1}.' -f $otherGame.Name, $profileCode)
+        }
+    }
     $tpl = Read-Xml $TemplatePath
     # SelectSingleNode returns the node if it exists (even when empty)
     # and $null only when truly absent. This avoids creating a second
@@ -41299,10 +41515,22 @@ function Set-TpmRegistrationGamePath {
     $gp.InnerText = $ExePath
     [void](Set-SecondaryExecutablePath $tpl $ExePath -ProfileCode ([System.IO.Path]::GetFileNameWithoutExtension($TemplatePath)))
     if (-not $DryRun) { [void](Confirm-TpmRegistrationSafetyBackup -State $BackupState -UserProfilesDir $UserProfilesDir) }
-    if (-not $DryRun) { $PreWriteState.Value = Get-TpmProfileWriteFingerprint -Path $UserProfile }
+    $oldPath = ''
+    if (-not $DryRun) {
+        $PreWriteState.Value = Get-TpmProfileWriteFingerprint -Path $UserProfile
+        try {
+            if (Test-Path -LiteralPath $UserProfile -PathType Leaf) {
+                $oldNode = (Read-Xml $UserProfile).GameProfile.SelectSingleNode('GamePath')
+                if ($oldNode) { $oldPath = [string]$oldNode.InnerText }
+            }
+        } catch { $oldPath = '(could not be read)' }
+    }
     $WriteAttempted.Value = -not $DryRun
     Save-XmlMaybe $tpl $UserProfile $DryRun
-    if (-not $DryRun) { Assert-TpmRegisteredGamePath -ProfilePath $UserProfile -ExpectedGamePath $ExePath -RegistrationState $MutationRecords }
+    if (-not $DryRun) {
+        Assert-TpmRegisteredGamePath -ProfilePath $UserProfile -ExpectedGamePath $ExePath -RegistrationState $MutationRecords
+        Write-Log ("GamePath set: {0} old='{1}' new='{2}' reason=registration match={3}" -f $profileCode, $oldPath, $ExePath, $MatchKind)
+    }
 }
 
 function Register-GamesLegacy {
@@ -41313,6 +41541,7 @@ function Register-GamesLegacy {
           [string]$tpRootDir = '', [hashtable]$subFolderMap = $null,
           [string[]]$GameFolders = $null, [hashtable]$BackupState = $null)
     if ($null -eq $datIndex) { $datIndex = @{} }
+    $pathGuard = if ($datIndex.Count -gt 0) { @{ InstallFolder = $installFolder; DatIndex = $datIndex; GameProfilesDir = $gameProfilesDir; ProfileSet = $profileSet } } else { $null }
     $gameFileExtensions = @(Get-TpmProfileFileExtensions -ProfileIndex $profileIndex)
 
     $discoveryStarted = Get-Date
@@ -41607,7 +41836,7 @@ function Register-GamesLegacy {
                     $registrationWriteAttempted = $false; $ledgerMapping = $null; $preWriteState = $null
                     try {
                         $ledgerMapping = Start-TpmRegistrationMapping -Folder $folderName -Code $code -Match 'exe-fuzzy' -IntendedPath $exe.FullName -TemplatePath $bestFuzzy.TemplatePath -DryRun $DryRun
-                        Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlankProfile) { $userProfile } else { $bestFuzzy.TemplatePath }) -ExePath $exe.FullName -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $userProfilesDir -MutationRecords $mutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$registrationWriteAttempted)
+                        Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlankProfile) { $userProfile } else { $bestFuzzy.TemplatePath }) -ExePath $exe.FullName -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $userProfilesDir -MutationRecords $mutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$registrationWriteAttempted) -PathGuard $pathGuard -MatchKind 'exe-fuzzy'
                         Complete-TpmRegistrationMapping -MappingId $ledgerMapping -Outcome VERIFIED
                         [void]$registered.Add([pscustomobject]@{
                             Code        = $code
@@ -41711,7 +41940,7 @@ function Register-GamesLegacy {
                                         $registrationWriteAttempted = $false; $ledgerMapping = $null; $preWriteState = $null
                                         try {
                                             $ledgerMapping = Start-TpmRegistrationMapping -Folder $folderName -Code $datCode -Match 'dat-exact' -IntendedPath $exeToUse -TemplatePath $templatePath -DryRun $DryRun
-                                            Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlankProfile) { $userProfile } else { $templatePath }) -ExePath $exeToUse -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $userProfilesDir -MutationRecords $mutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$registrationWriteAttempted)
+                                            Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlankProfile) { $userProfile } else { $templatePath }) -ExePath $exeToUse -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $userProfilesDir -MutationRecords $mutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$registrationWriteAttempted) -PathGuard $pathGuard -MatchKind 'dat-exact'
                                             Complete-TpmRegistrationMapping -MappingId $ledgerMapping -Outcome VERIFIED
                                             [void]$registered.Add([pscustomobject]@{
                                                 Code     = $datCode
@@ -41845,7 +42074,7 @@ function Register-GamesLegacy {
         $registrationWriteAttempted = $false; $ledgerMapping = $null; $preWriteState = $null
         try {
             $ledgerMapping = Start-TpmRegistrationMapping -Folder $folderName -Code $code -Match 'exe-single' -IntendedPath $exe.FullName -TemplatePath $match.TemplatePath -DryRun $DryRun
-            Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlankProfile) { $userProfile } else { $match.TemplatePath }) -ExePath $exe.FullName -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $userProfilesDir -MutationRecords $mutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$registrationWriteAttempted)
+            Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlankProfile) { $userProfile } else { $match.TemplatePath }) -ExePath $exe.FullName -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $userProfilesDir -MutationRecords $mutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$registrationWriteAttempted) -PathGuard $pathGuard -MatchKind 'exe-single'
             Complete-TpmRegistrationMapping -MappingId $ledgerMapping -Outcome VERIFIED
             [void]$registered.Add([pscustomobject]@{ Code = $code; GamePath = $exe.FullName })
             Write-Log "Registered $code -> $($exe.FullName)"
@@ -42005,7 +42234,7 @@ function Register-GamesLegacy {
             $registrationWriteAttempted = $false; $ledgerMapping = $null; $preWriteState = $null
             try {
                 $ledgerMapping = Start-TpmRegistrationMapping -Folder $origName -Code $datCode -Match 'dat-pass2' -IntendedPath $exeToUse -TemplatePath $templatePath -DryRun $DryRun
-                Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlankProfile) { $userProfile } else { $templatePath }) -ExePath $exeToUse -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $userProfilesDir -MutationRecords $mutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$registrationWriteAttempted)
+                Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlankProfile) { $userProfile } else { $templatePath }) -ExePath $exeToUse -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $userProfilesDir -MutationRecords $mutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$registrationWriteAttempted) -PathGuard $pathGuard -MatchKind 'dat-pass2'
                 Complete-TpmRegistrationMapping -MappingId $ledgerMapping -Outcome VERIFIED
                 $label = if ($datScore -lt 1.0) { "dat/fuzzy $([Math]::Round($datScore,2))" } else { "dat/exact" }
                 [void]$registered.Add([pscustomobject]@{
@@ -42142,7 +42371,7 @@ function Register-GamesLegacy {
             $registrationWriteAttempted = $false; $ledgerMapping = $null; $preWriteState = $null
             try {
                 $ledgerMapping = Start-TpmRegistrationMapping -Folder $origName -Code $bestCode -Match 'code-pass3' -IntendedPath $exeToUse -TemplatePath $templatePath -DryRun $DryRun
-                Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlankProfile) { $userProfile } else { $templatePath }) -ExePath $exeToUse -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $userProfilesDir -MutationRecords $mutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$registrationWriteAttempted)
+                Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlankProfile) { $userProfile } else { $templatePath }) -ExePath $exeToUse -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $userProfilesDir -MutationRecords $mutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$registrationWriteAttempted) -PathGuard $pathGuard -MatchKind 'code-pass3'
                 Complete-TpmRegistrationMapping -MappingId $ledgerMapping -Outcome VERIFIED
                 [void]$registered.Add([pscustomobject]@{
                     Code        = $bestCode
@@ -42226,6 +42455,7 @@ function Register-GamesLegacy {
                 $registrationWriteAttempted = -not $DryRun
                 Save-XmlMaybe $sfTpl $sfUserProfile $DryRun
                 if (-not $DryRun) { Assert-TpmRegisteredGamePath -ProfilePath $sfUserProfile -ExpectedGamePath $sfExePath -RegistrationState $mutationRecords }
+                if (-not $DryRun) { Write-Log ("GamePath set: {0} old='' new='{1}' reason=registration match=subfolder-map" -f $sfCode, $sfExePath) }
                 Complete-TpmRegistrationMapping -MappingId $ledgerMapping -Outcome VERIFIED
                 [void]$registered.Add([pscustomobject]@{ Code = $sfCode; GamePath = $sfExePath; SubFolderMatch = $true })
                 Write-Log "Registered (subFolderMap) $sfCode -> $sfExePath"
@@ -42278,7 +42508,8 @@ function Invoke-ManualRegistrationChoices {
         [Parameter(Mandatory)][string]$GameProfilesDir,
         [Parameter(Mandatory)][string]$InstallFolder,
         [Parameter(Mandatory)]$Result,
-        [bool]$DryRun = $false
+        [bool]$DryRun = $false,
+        [hashtable]$PathGuard = $null
     )
     $legacy = $Result.TechnicalDetails
     $manualLedger = $null
@@ -42316,6 +42547,13 @@ function Invoke-ManualRegistrationChoices {
             $templatePath = Join-Path $GameProfilesDir ($code + ".xml")
             $userProfilePath = Join-Path $UserProfilesDir ($code + ".xml")
             if (-not (Test-Path -LiteralPath $templatePath -PathType Leaf)) { $decision.Reason='TEMPLATE_MISSING'; continue }
+            # #640: a file inside the folder of a game the Eggman list names as ANOTHER game is never saved for this profile.
+            $otherGame = if ($PathGuard) { Get-TpmPathFolderGame -Path ([string]$info.Exe) -Context $PathGuard } else { $null }
+            if ($null -ne $otherGame -and @($otherGame.Codes) -notcontains $code) {
+                $decision.Reason = 'CROSS_GAME_FOLDER'
+                Write-Host ("  That file is in the folder of another game ({0}), so {1} was not changed. Nothing was written." -f $otherGame.Name, (Get-TpmGameTitle $code)) -ForegroundColor Yellow
+                continue
+            }
             # A profile with no game file saved yet (TeknoParrot keeps one for a game that was added but not set up) is filled in, like the automatic
             # passes do. A profile that cannot be read, or that already has a game file, is left alone.
             $fillBlankProfile = $false
@@ -42349,6 +42587,7 @@ function Invoke-ManualRegistrationChoices {
             Save-XmlMaybe $template $userProfilePath $DryRun
             if ($DryRun) { $decision.Outcome='PREVIEW'; $decision.Reason='DRY_RUN'; continue }
             Assert-TpmRegisteredGamePath -ProfilePath $userProfilePath -ExpectedGamePath $exeFullPath -RegistrationState $legacy.MutationRecords
+            Write-Log ("GamePath set: {0} old='' new='{1}' reason=registration match=manual-choice" -f $code, $exeFullPath)
             Complete-TpmRegistrationMapping -MappingId $ledgerMapping -Outcome VERIFIED
             [void]$legacy.Registered.Add([pscustomobject]@{ Code=$code; GamePath=$exeFullPath; ManualChoice=$true })
             $decision.Outcome='REGISTERED'
@@ -43032,7 +43271,7 @@ function Select-TpmMovedGameCandidate {
 # because there is no safe way to know which game the file belongs to.
 # Profiles with a valid, working path are left untouched.
 function Repair-GamePaths {
-    param([string]$userProfilesDir,[string]$installFolder,[hashtable]$profileIndex,[bool]$DryRun=$false,[object[]]$ReviewedCandidates=@(),[string[]]$OnlyGames=@())
+    param([string]$userProfilesDir,[string]$installFolder,[hashtable]$profileIndex,[bool]$DryRun=$false,[object[]]$ReviewedCandidates=@(),[string[]]$OnlyGames=@(),[hashtable]$PathGuard=$null)
     $attachReports = {
         param([object]$Transaction,[object[]]$Reports)
         $stillBroken=@($Reports | Where-Object { $_.Status -ne 'fixed' -and $_.Status -ne 'candidate' })
@@ -43045,7 +43284,7 @@ function Repair-GamePaths {
         return $Transaction
     }
     if ($DryRun) {
-        $legacyReports=Repair-GamePathsLegacy -userProfilesDir $userProfilesDir -installFolder $installFolder -profileIndex $profileIndex -DryRun:$true -ReviewedCandidates $ReviewedCandidates -OnlyGames $OnlyGames
+        $legacyReports=Repair-GamePathsLegacy -userProfilesDir $userProfilesDir -installFolder $installFolder -profileIndex $profileIndex -DryRun:$true -ReviewedCandidates $ReviewedCandidates -OnlyGames $OnlyGames -PathGuard $PathGuard
         $reports=@($legacyReports)
         $items=@($reports | ForEach-Object Code)
         $skipped=@($reports | Where-Object { $_.Status -in @('candidate','ambiguous','not-reviewed') } | ForEach-Object Code)
@@ -43053,7 +43292,7 @@ function Repair-GamePaths {
         $tx=New-TpmProfileTransactionResult -WorkflowKey 'LibraryHealth' -OperationKey 'AutoRepairPaths' -Outcome 'NO_OP' -ProductState 'UNCHANGED' -Summary 'Library Health repair planning made no profile changes.' -Items $items -FailedItems $failed -SkippedItems $skipped -ReasonCode 'REPAIR_PLAN_ONLY' -FinalChecks @('The repair plan was read without writing profile or backup data.')
         return (& $attachReports $tx $reports)
     }
-    $legacyPlan=Repair-GamePathsLegacy -userProfilesDir $userProfilesDir -installFolder $installFolder -profileIndex $profileIndex -DryRun:$true -ReviewedCandidates $ReviewedCandidates -OnlyGames $OnlyGames
+    $legacyPlan=Repair-GamePathsLegacy -userProfilesDir $userProfilesDir -installFolder $installFolder -profileIndex $profileIndex -DryRun:$true -ReviewedCandidates $ReviewedCandidates -OnlyGames $OnlyGames -PathGuard $PathGuard
     $plan=@($legacyPlan)
     if ($plan.Count -eq 0) {
         $tx=New-TpmProfileTransactionResult -WorkflowKey 'LibraryHealth' -OperationKey 'AutoRepairPaths' -Outcome 'NO_OP' -ProductState 'UNCHANGED' -Summary 'All selected profile paths are already valid.' -ReasonCode 'NO_CHANGES_NEEDED' -FinalChecks @('A read-only candidate scan found no profile requiring a path repair.')
@@ -43077,7 +43316,7 @@ function Repair-GamePaths {
     $hadValidatedList = ($null -ne (Get-Variable -Name TpmValidatedGameList -Scope Script -ValueOnly -ErrorAction SilentlyContinue))
     Clear-TpmValidatedGameList
     $blocked=@($plan | Where-Object { $_.PSObject.Properties['Conflict'] } | ForEach-Object Code)
-    $legacy=Repair-GamePathsLegacy -userProfilesDir $userProfilesDir -installFolder $installFolder -profileIndex $profileIndex -DryRun:$false -ReviewedCandidates $ReviewedCandidates -OnlyGames $OnlyGames -BlockedCodes $blocked
+    $legacy=Repair-GamePathsLegacy -userProfilesDir $userProfilesDir -installFolder $installFolder -profileIndex $profileIndex -DryRun:$false -ReviewedCandidates $ReviewedCandidates -OnlyGames $OnlyGames -BlockedCodes $blocked -PathGuard $PathGuard
     $reports=@($legacy)
     $items=@($reports | ForEach-Object Code)
     $changed=@($reports | Where-Object Status -eq 'fixed' | ForEach-Object Code)
@@ -43121,7 +43360,7 @@ function Get-TpmRepairConflictReason {
 }
 
 function Repair-GamePathsLegacy {
-    param([string]$userProfilesDir, [string]$installFolder, [hashtable]$profileIndex, [bool]$DryRun = $false, [object[]]$ReviewedCandidates = @(), [string[]]$OnlyGames = @(), [string[]]$BlockedCodes = @())
+    param([string]$userProfilesDir, [string]$installFolder, [hashtable]$profileIndex, [bool]$DryRun = $false, [object[]]$ReviewedCandidates = @(), [string[]]$OnlyGames = @(), [string[]]$BlockedCodes = @(), [hashtable]$PathGuard = $null)
 
     # Map filename (lowercased) -> list of full paths found on disk.
     # Uses Get-GameFiles so .xbe, .dll, ELF, disc images, and extension-less
@@ -43302,6 +43541,15 @@ function Repair-GamePathsLegacy {
             continue
         }
         $newPath = [string]$repairPathCheck.ResolvedPath
+        # #640: a file inside the folder of a game the Eggman list names as ANOTHER game is never used, in the plan or in the apply step.
+        $crossGame = if ($PathGuard) { Get-TpmPathFolderGame -Path $newPath -Context $PathGuard } else { $null }
+        if ($null -ne $crossGame -and @($crossGame.Codes) -notcontains [string]$f.BaseName) {
+            [void]$reports.Add([pscustomobject]@{
+                Code = $f.BaseName; Status = 'ambiguous'; Outcome = 'STILL BROKEN'; CrossGame = $true
+                Exe = $exeName; PreviousPath = $curPath; Reason = ('the game file found is in the folder of another game (' + $crossGame.Name + '), so TeknoParrot Manager did not use it. Pick the right file yourself.'); CandidatePaths = @($newPath)
+            })
+            continue
+        }
         if ($BlockedCodes -contains [string]$f.BaseName) {
             [void]$reports.Add([pscustomobject]@{
                 Code = $f.BaseName; Status = 'ambiguous'; Outcome = 'STILL BROKEN'; Conflict = $true
@@ -43346,6 +43594,7 @@ function Repair-GamePathsLegacy {
                     Exe = $exeName; PreviousPath = $curPath; NewPath = $newPath; Verified = $true
                 })
                 Write-Log "Repair: fixed and verified $($f.BaseName) -> $newPath"
+                Write-Log ("GamePath set: {0} old='{1}' new='{2}' reason=repair match=exe-name-search" -f $f.BaseName, $curPath, $newPath)
             } else {
                 $verifyReason = if (-not $verifiedPath) { 'saved profile has an empty GamePath' }
                     elseif ($verifiedPath -ine $newPath) { 'saved profile GamePath did not match the reviewed candidate' }
@@ -43402,10 +43651,10 @@ function Get-TpmKeptSaveCopyPath {
 # executable rather than having TPM infer a folder or executable. No profile is
 # saved until the user confirms the complete selection and the backup succeeds.
 function Invoke-LibraryHealthManualPathRepair {
-    param([Parameter(Mandatory)][string]$UserProfilesDir,[Parameter(Mandatory)][string]$GamesInstallFolder,[Parameter(Mandatory)][string[]]$BrokenGames)
+    param([Parameter(Mandatory)][string]$UserProfilesDir,[Parameter(Mandatory)][string]$GamesInstallFolder,[Parameter(Mandatory)][string[]]$BrokenGames,[hashtable]$PathGuard=$null)
     $hadValidatedList = ($null -ne (Get-Variable -Name TpmValidatedGameList -Scope Script -ValueOnly -ErrorAction SilentlyContinue))
     Clear-TpmValidatedGameList
-    $legacy=Invoke-LibraryHealthManualPathRepairLegacy -UserProfilesDir $UserProfilesDir -GamesInstallFolder $GamesInstallFolder -BrokenGames $BrokenGames
+    $legacy=Invoke-LibraryHealthManualPathRepairLegacy -UserProfilesDir $UserProfilesDir -GamesInstallFolder $GamesInstallFolder -BrokenGames $BrokenGames -PathGuard $PathGuard
     $items=@($BrokenGames)
     $changed=@(Get-TpmTransactionField -Object $legacy -Name 'SavedCodes' -Default @())
     $failed=@($legacy.Errors)
@@ -43423,7 +43672,8 @@ function Invoke-LibraryHealthManualPathRepairLegacy {
     param(
         [Parameter(Mandatory)][string]$UserProfilesDir,
         [Parameter(Mandatory)][string]$GamesInstallFolder,
-        [Parameter(Mandatory)][string[]]$BrokenGames
+        [Parameter(Mandatory)][string[]]$BrokenGames,
+        [hashtable]$PathGuard = $null
     )
 
     $plans = New-Object System.Collections.Generic.List[object]
@@ -43461,6 +43711,13 @@ function Invoke-LibraryHealthManualPathRepairLegacy {
                 -not (Test-TpmNoReparsePath -Path $pathCheck.ResolvedPath)) {
                 $reason = if ($pathCheck.Reason) { $pathCheck.Reason } else { 'the selected path is outside the configured games root or uses an unsafe reparse path' }
                 Write-Host ("  {0}: TeknoParrot Manager rejected this path ({1}); left unchanged." -f (Get-TpmGameTitle $code), $reason) -ForegroundColor Yellow
+                [void]$errors.Add($code)
+                continue
+            }
+            # #640: the player picked this file, but it sits in the folder of a game the Eggman list names as ANOTHER game.
+            $crossGame = if ($PathGuard) { Get-TpmPathFolderGame -Path ([string]$pathCheck.ResolvedPath) -Context $PathGuard } else { $null }
+            if ($null -ne $crossGame -and @($crossGame.Codes) -notcontains [string]$code) {
+                Write-Host ("  {0}: that file is in the folder of another game ({1}); left unchanged." -f (Get-TpmGameTitle $code), $crossGame.Name) -ForegroundColor Yellow
                 [void]$errors.Add($code)
                 continue
             }
@@ -43526,10 +43783,12 @@ function Invoke-LibraryHealthManualPathRepairLegacy {
                 $plan.GamePathNode = $plan.Document.CreateElement('GamePath')
                 [void]$plan.Document.GameProfile.AppendChild($plan.GamePathNode)
             }
+            $oldGamePathText = [string]$plan.GamePathNode.InnerText
             $plan.GamePathNode.InnerText = $plan.SelectedPath
             [void](Set-SecondaryExecutablePath $plan.Document $plan.SelectedPath -ProfileCode ([string]$plan.Code))
             Save-Xml -doc $plan.Document -path $plan.ProfilePath
             [void]$savedCodes.Add([string]$plan.Code)
+            Write-Log ("GamePath set: {0} old='{1}' new='{2}' reason=manual-repair match=chosen-by-player" -f $plan.Code, $oldGamePathText, $plan.SelectedPath)
         } catch {
             $keptCopy = Get-TpmKeptSaveCopyPath -Text $_.Exception.Message
             if ($keptCopy) {
@@ -43558,7 +43817,7 @@ function Invoke-LibraryHealthManualPathRepairLegacy {
 # configured local or NAS drive, so their existence checks can access that
 # configured path. Safe to run any time as a fast health check.
 function Invoke-LibraryHealthCheck {
-    param([string]$UserProfilesDir, [string]$LogPath, [string]$TpRoot)
+    param([string]$UserProfilesDir, [string]$LogPath, [string]$TpRoot, [hashtable]$PathGuard = $null)
 
     $discoveryFailed = $false
     $profileDiscoveryError = $null
@@ -43584,6 +43843,8 @@ function Invoke-LibraryHealthCheck {
     $pathProblemDetails = New-Object System.Collections.ArrayList
     $empty = New-Object System.Collections.ArrayList
     $unreadable = New-Object System.Collections.ArrayList
+    $tpoOnly = New-Object System.Collections.ArrayList
+    $crossGame = New-Object System.Collections.ArrayList
     $postgresNeeded = New-Object System.Collections.ArrayList
     $postgresConfigured = 0
     $postgresNeededLabels = New-Object System.Collections.Generic.List[string]
@@ -43639,13 +43900,26 @@ function Invoke-LibraryHealthCheck {
                 [void]$postgresInventoryErrors.Add(('Profile {0} PostgreSQL fields could not be classified: {1}' -f $pf.BaseName, $_.Exception.Message))
                 Write-Log "HealthCheck: PostgreSQL profile classification failed for $($pf.Name) -- $_"
             }
+            # A game that only runs through TeknoParrot Online needs a sign-in nothing here can give it. This is a read-only note.
+            if (-not [string]::IsNullOrWhiteSpace($TpRoot)) {
+                $tpoCheck = Test-TpmTpoSignIn -TeknoParrotRoot $TpRoot -Code $pf.BaseName
+                if ($tpoCheck.TpoOnly) { [void]$tpoOnly.Add([pscustomobject]@{ Code = $pf.BaseName; SignIn = $tpoCheck.SignIn; Lines = @($tpoCheck.Lines) }) }
+            }
             $gpNode = $doc.GameProfile.SelectSingleNode('GamePath')
             $curPath = if ($gpNode) { $gpNode.InnerText.Trim() } else { '' }
             if ([string]::IsNullOrWhiteSpace($curPath)) {
                 [void]$empty.Add($pf.BaseName)
             } else {
                 $pathCheck = Test-TpmGameMutationPath -GamePath $curPath -RequireLeaf
-                if ($pathCheck.Valid) { [void]$valid.Add($pf.BaseName) }
+                if ($pathCheck.Valid) {
+                    [void]$valid.Add($pf.BaseName)
+                    # #640: warn only. A working path inside the folder of a game the Eggman list names as ANOTHER game may start the wrong game.
+                    # The profile is never changed and no other game file is suggested.
+                    $otherGame = if ($PathGuard) { Get-TpmPathFolderGame -Path $curPath -Context $PathGuard } else { $null }
+                    if ($null -ne $otherGame -and @($otherGame.Codes) -notcontains $pf.BaseName) {
+                        [void]$crossGame.Add([pscustomobject]@{ Code = $pf.BaseName; Label = (Get-TpmGameDisplayLabel -ProfilePath $pf.FullName -Fallback $pf.BaseName); SavedPath = $curPath; OtherGame = $otherGame.Name; OtherFolder = $otherGame.Folder })
+                    }
+                }
                 elseif ([string]$pathCheck.ReasonCode -eq 'DEVICE_UNAVAILABLE') {
                     [void]$driveUnavailable.Add($pf.BaseName)
                     [void]$pathProblemDetails.Add([pscustomobject]@{ Code = $pf.BaseName; Drive = (Get-TpmSavedPathDrive -Path $curPath); SavedPath = $curPath; Why = 'the drive is not connected' })
@@ -43965,6 +44239,8 @@ function Invoke-LibraryHealthCheck {
         LastFullRun = $lastFullRun
         LogPath = $LogPath
         GameSupport = $gameSupport
+        TpoOnly = @($tpoOnly.ToArray())
+        CrossGameFolder = @($crossGame.ToArray())
     }
     Write-TpmLibraryHealthReport -Result $result
     return $result
@@ -44062,6 +44338,14 @@ function Get-TpmLibraryHealthRows {
         [void]$rows.Add((New-TpmLibraryHealthRow -Area 'Controls' -Text ($coverageText + '. Choose D for the list') -Color $(if ($notSet -gt 0) { 'Yellow' } else { 'DarkGray' })))
     }
     if ([bool](Get-TpmTransactionField -Object $Result -Name 'ControlsCheckFailed' -Default $false)) { [void]$rows.Add((New-TpmLibraryHealthRow -Area 'Controls' -Text 'Could not check' -Color 'Yellow')) }
+    $crossGameFolders = @(Get-TpmTransactionField -Object $Result -Name 'CrossGameFolder' -Default @())
+    if ($crossGameFolders.Count -gt 0) {
+        [void]$rows.Add((New-TpmLibraryHealthRow -Area 'Game folders' -Text ('Needs attention - {0} {1} set to a file inside another game''s folder. Choose D for the list' -f (Format-TpmGameCount -Count $crossGameFolders.Count), $(if ($crossGameFolders.Count -eq 1) { 'is' } else { 'are' })) -Color 'Yellow'))
+    }
+    $tpoOnlyGames = @(Get-TpmTransactionField -Object $Result -Name 'TpoOnly' -Default @())
+    if ($tpoOnlyGames.Count -gt 0) {
+        [void]$rows.Add((New-TpmLibraryHealthRow -Area 'TeknoParrot Online' -Text ('Note - {0} only {1} through TeknoParrot Online. Sign in to TeknoParrot Online in TeknoParrotUI before you play. Choose D for the list' -f (Format-TpmGameCount -Count $tpoOnlyGames.Count), $(if ($tpoOnlyGames.Count -eq 1) { 'runs' } else { 'run' })) -Color 'DarkGray'))
+    }
     $prerequisiteRow = Get-TpmLibraryHealthPrerequisiteRow -Result $Result
     if ($null -ne $prerequisiteRow) { [void]$rows.Add($prerequisiteRow) }
     $gameSupport = Get-TpmTransactionField -Object $Result -Name 'GameSupport' -Default $null
@@ -44332,6 +44616,17 @@ function Get-TpmLibraryHealthDetailBlocks {
         $coverageSummary = Get-TpmControlCoverageAuditSummary -Audit $controlCoverage
         foreach ($coverageBlock in @($coverageSummary.Blocks)) { [void]$blocks.Add(@{ Heading = ('Controls: ' + $coverageBlock.Heading); Lines = @($coverageBlock.Lines) }) }
         [void]$blocks.Add(@{ Heading = 'Controls: what this means'; Lines = @($coverageSummary.Note) })
+    }
+    $tpoOnlyGames = @(Get-TpmTransactionField -Object $Result -Name 'TpoOnly' -Default @())
+    if ($tpoOnlyGames.Count -gt 0) { [void]$blocks.Add(@{ Heading = 'TeknoParrot Online'; Lines = @($tpoOnlyGames | ForEach-Object { @($_.Lines) }) }) }
+    $crossGameFolders = @(Get-TpmTransactionField -Object $Result -Name 'CrossGameFolder' -Default @())
+    if ($crossGameFolders.Count -gt 0) {
+        [void]$blocks.Add(@{ Heading = 'Game folders'; Lines = @($crossGameFolders | ForEach-Object {
+            ('{0} is set to a file inside another game''s folder ({1}). It may start the wrong game or not start. Choose the right game file in TeknoParrotUI, or put the game in its own folder (named like its ZIP) and run Register only.' -f $_.Label, $_.OtherGame)
+            ('  Profile: {0}' -f $_.Code)
+            ('  Saved path: {0}' -f $_.SavedPath)
+            ('  Folder: {0}' -f $_.OtherFolder)
+        }) })
     }
 
     $lines = New-Object System.Collections.Generic.List[string]
@@ -44840,7 +45135,7 @@ function Register-TpmDatSecondProfiles {
         $writeAttempted = $false; $ledgerMapping = $null; $preWriteState = $null
         try {
             $ledgerMapping = Start-TpmRegistrationMapping -Folder $folderName -Code $second -Match 'dat-second-profile' -IntendedPath $gameFile -TemplatePath $templatePath -DryRun $DryRun
-            Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlank) { $userProfile } else { $templatePath }) -ExePath $gameFile -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $UserProfilesDir -MutationRecords $MutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$writeAttempted)
+            Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlank) { $userProfile } else { $templatePath }) -ExePath $gameFile -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $UserProfilesDir -MutationRecords $MutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$writeAttempted) -MatchKind 'dat-second-profile'
             Complete-TpmRegistrationMapping -MappingId $ledgerMapping -Outcome VERIFIED
             [void]$Registered.Add([pscustomobject]@{ Code = $second; GamePath = $gameFile; DatMatch = $true; SecondProfile = $true })
             Write-Log "Registered (dat/second profile) $second -> $gameFile"
@@ -44965,7 +45260,7 @@ function Register-TpmTeknoChiTwins {
         $writeAttempted = $false; $ledgerMapping = $null; $preWriteState = $null
         try {
             $ledgerMapping = Start-TpmRegistrationMapping -Folder $folderName -Code $twin -Match 'teknochi-twin' -IntendedPath $gameFile -TemplatePath $templatePath -DryRun $DryRun
-            Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlank) { $userProfile } else { $templatePath }) -ExePath $gameFile -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $UserProfilesDir -MutationRecords $MutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$writeAttempted)
+            Set-TpmRegistrationGamePath -TemplatePath $(if ($fillBlank) { $userProfile } else { $templatePath }) -ExePath $gameFile -UserProfile $userProfile -DryRun $DryRun -BackupState $BackupState -UserProfilesDir $UserProfilesDir -MutationRecords $MutationRecords -PreWriteState ([ref]$preWriteState) -WriteAttempted ([ref]$writeAttempted) -MatchKind 'teknochi-twin'
             Complete-TpmRegistrationMapping -MappingId $ledgerMapping -Outcome VERIFIED
             [void]$Registered.Add([pscustomobject]@{ Code = $twin; GamePath = $gameFile; DatMatch = $true; SecondProfile = $true })
             Write-Log "Registered (teknochi twin of $older) $twin -> $gameFile"
@@ -45235,16 +45530,9 @@ function Resolve-TpmAutoSyncNewGameFolder {
 function Test-TpmPathInOtherGameFolder {
     param([string]$Path, [string]$InstallFolder, $DatEntry, [hashtable]$DatIndex)
     if ($null -eq $DatEntry -or -not $DatIndex -or $DatIndex.Count -eq 0 -or [string]::IsNullOrWhiteSpace($Path) -or [string]::IsNullOrWhiteSpace($InstallFolder)) { return $false }
-    try {
-        $root = [System.IO.Path]::GetFullPath($InstallFolder).TrimEnd([char[]]"\/")
-        $full = [System.IO.Path]::GetFullPath($Path)
-        if (-not (Test-PathInside -child $full -parent $root)) { return $false }
-        $leaf = ($full.Substring($root.Length).TrimStart([char[]]"\/") -split '[\\/]')[0]
-        if ([string]::IsNullOrWhiteSpace($leaf)) { return $false }
-        $folderEntry = Get-DatEntryForZipName -RawZipName (Get-TpmZipBaseName $leaf) -DatIndex $DatIndex
-        if ($null -eq $folderEntry -or [string]::IsNullOrWhiteSpace([string]$folderEntry.ProfileCode)) { return $false }
-        return ([string]$folderEntry.ProfileCode -ine [string]$DatEntry.ProfileCode)
-    } catch { return $false }
+    $folder = Get-TpmDatEntryForPathFolder -Path $Path -InstallFolder $InstallFolder -DatIndex $DatIndex
+    if ($null -eq $folder -or [string]::IsNullOrWhiteSpace([string]$folder.Entry.ProfileCode)) { return $false }
+    return ([string]$folder.Entry.ProfileCode -ine [string]$DatEntry.ProfileCode)
 }
 
 # Folder-name matching (Get-StagingFolderMap above) cannot recognize a
@@ -48240,6 +48528,8 @@ function Get-TpmBaselineReasonText {
         'Unreadable'   { return 'The settings file for this game could not be read.' }
         'NoControls'   { return 'TeknoParrot Manager does not recognize the names this game uses for its player 1 controls, so it cannot tell which controls the game needs. Set its controls in TeknoParrotUI.' }
         'NoControlList' { return 'TeknoParrot''s own file for this game lists no controller settings, so TeknoParrot Manager cannot set its controls. Set them in TeknoParrotUI if the game offers any.' }
+        'QuakeNoConfig' { return 'TeknoParrot Manager could not find Quake''s settings file (ID1\config.cfg). Nothing was changed.' }
+        'QuakeBadFile' { return 'Quake''s settings file has a line TeknoParrot Manager cannot read safely. Nothing was changed.' }
         'OwnUnreadable' { return 'TeknoParrot Manager could not read the list of controls you set by hand, so it left this game alone.' }
         default        { return '' }
     }
@@ -48649,7 +48939,7 @@ function Get-TpmBaselineGamePlan {
     $code = [System.IO.Path]::GetFileNameWithoutExtension($ProfilePath)
     $plan = [pscustomobject]@{
         Code = $code; Title = (Get-TpmGameTitle -Code $code); Status = 'Unreadable'; ReasonCode = 'Unreadable'; Reason = (Get-TpmBaselineReasonText 'Unreadable'); Rows = @(); AddCount = 0; KeepCount = 0; NotInGameCount = 0; OwnCount = 0; SkippedCount = 0
-        StillNeeds = @(); CurrentApi = ''; NeedsApiChange = $false; Source = ''; Signature = ''; Doc = $null; TemplateSha256 = ''; TemplatePath = ''; Slots = @()
+        StillNeeds = @(); CurrentApi = ''; NeedsApiChange = $false; Source = ''; Signature = ''; Doc = $null; TemplateSha256 = ''; TemplatePath = ''; Slots = @(); Kind = ''; Quake = $null; Summary = ''
     }
     $refuse = { param($Status, $ReasonCode) $plan.Status = $Status; $plan.ReasonCode = $ReasonCode; $plan.Reason = Get-TpmBaselineReasonText $ReasonCode; return $plan }
     $userSha = ''
@@ -48666,6 +48956,7 @@ function Get-TpmBaselineGamePlan {
     if ($null -eq $template) { return (& $refuse 'Refused' 'NoTemplate') }
     $plan.TemplateSha256 = $template.Sha256; $plan.TemplatePath = $template.Path
     if ($null -ne $LearnedKeys) {
+        if (Test-TpmQuakeArcade -Code $code -Template $template) { return (Get-TpmQuakeGamePlan -Plan $plan -Keys $LearnedKeys -Policy $LearnedPolicy -StateRoot $StateRoot -GameProfilesDir $GameProfilesDir) }
         if (@(Get-ButtonNodes $template.Doc).Count -eq 0) { return (& $refuse 'Refused' 'NoControlList') }
         foreach ($name in @('EmulationProfile','GameProfileRevision','ExecutableName','EmulatorType')) {
             $expected = Get-TpmNodeText -Node $template.Doc.GameProfile -Name $name
@@ -48924,6 +49215,639 @@ function Restore-TpmLearnedGameBackup {
     finally { if ($created) { Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue } }
 }
 
+# =============================================================================
+# QUAKE ARCADE KEY FILE (ID1\config.cfg)
+# =============================================================================
+# TeknoParrot's own file for Quake Arcade lists no controls, so the player's cabinet keys go into the game's own key file instead. Only the
+# bind lines for the keys TPM places and the Free Play line are ever changed; every other byte stays as it is. The change is proved on a
+# disposable copy first, a safety copy is kept, and the result is read back (and rolled back) before TPM says it worked.
+
+# True for Quake Arcade: the profile is Quake and TeknoParrot's own file names glquake_decrypted.exe. No other game is touched.
+function Test-TpmQuakeArcade {
+    param([string]$Code, $Template)
+    return ($Code -ieq 'Quake' -and $null -ne $Template -and (Get-TpmNodeText -Node $Template.Doc.GameProfile -Name 'ExecutableName') -ieq 'glquake_decrypted.exe')
+}
+
+# What each cabinet control does in Quake Arcade. Only actions are here, never keys: the player's own cabinet keys fill them in.
+# Where each comes from: the game's own Default.cfg (AUX6 +forward, AUX5 +back, AUX7 +moveleft, AUX4 +moveright) and backup.cfg (+attack,
+# +strafe, +speed, +left, +right); +jump is the standard Quake name. With a trackball the joystick steps sideways, like the arcade;
+# without one it turns (TurnAction). Buttons 5-8 and Exit are chosen by the player (Ask) from the actions the game's own files use.
+# Version is part of the preview, so a change to this table makes an old preview ask again.
+function Get-TpmQuakeActionTable {
+    return [pscustomobject]@{
+        Version = 1
+        Rows = @(
+            [pscustomobject]@{ Control = 'P1ButtonUp'; Label = 'Move forward (joystick up)'; Action = '+forward' }
+            [pscustomobject]@{ Control = 'P1ButtonDown'; Label = 'Move back (joystick down)'; Action = '+back' }
+            [pscustomobject]@{ Control = 'P1ButtonLeft'; Label = 'Step left (joystick left)'; Action = '+moveleft'; TurnLabel = 'Turn left (joystick left)'; TurnAction = '+left' }
+            [pscustomobject]@{ Control = 'P1ButtonRight'; Label = 'Step right (joystick right)'; Action = '+moveright'; TurnLabel = 'Turn right (joystick right)'; TurnAction = '+right' }
+            [pscustomobject]@{ Control = 'P1Button1'; Label = 'Fire (button 1)'; Action = '+attack' }
+            [pscustomobject]@{ Control = 'P1Button2'; Label = 'Strafe (button 2)'; Action = '+strafe' }
+            [pscustomobject]@{ Control = 'P1Button3'; Label = 'Jump (button 3)'; Action = '+jump' }
+            [pscustomobject]@{ Control = 'P1Button4'; Label = 'Run (button 4)'; Action = '+speed' }
+            [pscustomobject]@{ Control = 'P1Button5'; Label = 'Button 5'; Ask = $true }
+            [pscustomobject]@{ Control = 'P1Button6'; Label = 'Button 6'; Ask = $true }
+            [pscustomobject]@{ Control = 'P1Button7'; Label = 'Button 7'; Ask = $true }
+            [pscustomobject]@{ Control = 'P1Button8'; Label = 'Button 8'; Ask = $true }
+            [pscustomobject]@{ Control = 'Exit'; Label = 'Exit button'; Ask = $true; Quit = $true }
+        )
+    }
+}
+
+# A Quake action in plain words when TPM knows it; any other action is shown as Quake spells it.
+function Get-TpmQuakeActionWords {
+    param([string]$Action)
+    $words = @{
+        '+forward' = 'move forward'; '+back' = 'move back'; '+moveleft' = 'step left'; '+moveright' = 'step right'; '+left' = 'turn left'; '+right' = 'turn right'
+        '+attack' = 'fire'; '+strafe' = 'strafe'; '+jump' = 'jump'; '+speed' = 'run'; '+movedown' = 'swim down'; '+lookup' = 'look up'; '+lookdown' = 'look down'
+        '+mlook' = 'look with the trackball'; '+klook' = 'look with the joystick'; 'a_freeplay' = 'add a free credit'; 'clrcredits' = 'clear credits'; 'quit' = 'quit the game'
+    }
+    if ($words.ContainsKey([string]$Action)) { return $words[[string]$Action] }
+    return [string]$Action
+}
+
+# The Quake name for a cabinet key as the player knows it ("Left Ctrl", "Up arrow", "Z"), or '' when Quake has no name for it
+# (Escape, the keypad and F13-F24 included: Escape always opens Quake's menu).
+function ConvertTo-TpmQuakeKeyName {
+    param([string]$Key)
+    $raw = ConvertTo-TpmRawKeyboardKey $Key
+    if (-not $raw) { return '' }
+    switch -CaseSensitive -Regex ($raw) {
+        '^[A-Z]$' { return $raw.ToLowerInvariant() }
+        '^D([0-9])$' { return $Matches[1] }
+        '^F(?:[1-9]|1[0-2])$' { return $raw }
+        '^(?:Up|Down|Left|Right)$' { return ($raw.ToUpperInvariant() + 'ARROW') }
+        '^[LR]ControlKey$' { return 'CTRL' }
+        '^[LR]Menu$' { return 'ALT' }
+        '^[LR]ShiftKey$' { return 'SHIFT' }
+    }
+    $names = @{ Space = 'SPACE'; Enter = 'ENTER'; Tab = 'TAB'; Back = 'BACKSPACE'; Insert = 'INS'; Delete = 'DEL'; Home = 'HOME'; End = 'END'; PageUp = 'PGUP'; PageDown = 'PGDN' }
+    if ($names.ContainsKey($raw)) { return $names[$raw] }
+    return ''
+}
+
+# SHA-256 of some bytes as upper-case hex, the same form Get-FileHash gives.
+function Get-TpmQuakeBytesSha256 {
+    param([Parameter(Mandatory)][AllowEmptyCollection()][byte[]]$Bytes)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return (($sha.ComputeHash($Bytes) | ForEach-Object { $_.ToString('X2') }) -join '') } finally { $sha.Dispose() }
+}
+
+# Where the game keeps its key file: ID1\config.cfg beside the program the profile names. '' when there is no usable game path.
+function Get-TpmQuakeConfigPath {
+    param([string]$GamePath)
+    try {
+        if ([string]::IsNullOrWhiteSpace($GamePath) -or -not [System.IO.Path]::IsPathRooted($GamePath)) { return '' }
+        return (Join-Path ([System.IO.Path]::GetDirectoryName($GamePath)) 'ID1\config.cfg')
+    } catch { return '' }
+}
+
+# The lines of a settings text, each with its own line ending (CRLF, LF, or none on the last line), so joining them gives the text back exactly.
+function Split-TpmQuakeLines {
+    param([AllowEmptyString()][string]$Text)
+    $lines = New-Object 'System.Collections.Generic.List[string]'
+    $start = 0
+    while ($start -lt $Text.Length) {
+        $end = $Text.IndexOf("`n", $start)
+        if ($end -lt 0) { [void]$lines.Add($Text.Substring($start)); break }
+        [void]$lines.Add($Text.Substring($start, $end - $start + 1))
+        $start = $end + 1
+    }
+    return ,$lines.ToArray()
+}
+
+# One line of Quake's settings: the key and action of a bind line, or $null for any other line. Multi is true when the line holds ";" (several commands).
+function ConvertFrom-TpmQuakeBindLine {
+    param([string]$Line)
+    $found = [regex]::Match($Line, '^\s*bind\s+"?(?<key>[^"\s;]+)"?\s+(?<rest>.*)$', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    if (-not $found.Success) { return $null }
+    $rest = $found.Groups['rest'].Value.Trim()
+    $quoted = [regex]::Match($rest, '^"(?<action>[^"]*)"')
+    $action = if ($quoted.Success) { $quoted.Groups['action'].Value } else { @($rest -split '[\s;]')[0] }
+    return [pscustomobject]@{ Key = $found.Groups['key'].Value; Action = ([string]$action).Trim(); Multi = $Line.Contains(';') }
+}
+
+# Plans the change to Quake's key file. Pure: it reads the bytes it is given and writes nothing. A placement is a control with its Quake action and
+# Quake key name. Fill keeps a key Quake already binds to something else; Replace rewrites those lines in place. New binds go at the end (a later
+# line wins in Quake). Free Play is a_demo "1". Every other line is copied byte for byte, whatever its bytes. Refused is plain text when the file
+# starts with a byte-order mark or a line holds several commands on a key TPM would set; otherwise ''.
+function Get-TpmQuakeConfigPlan {
+    param(
+        [Parameter(Mandatory)][AllowEmptyCollection()][byte[]]$Bytes,
+        [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Placements,
+        [ValidateSet('Fill', 'Replace')][string]$Policy = 'Fill'
+    )
+    $plan = [pscustomobject]@{ Refused = ''; BeforeSha = (Get-TpmQuakeBytesSha256 -Bytes $Bytes); NewBytes = $Bytes; Changed = $false; Rows = @(); ChangedLines = @(); Placements = @($Placements); Policy = $Policy }
+    $mark = ($Bytes.Length -ge 3 -and $Bytes[0] -eq 0xEF -and $Bytes[1] -eq 0xBB -and $Bytes[2] -eq 0xBF) -or
+        ($Bytes.Length -ge 2 -and (($Bytes[0] -eq 0xFF -and $Bytes[1] -eq 0xFE) -or ($Bytes[0] -eq 0xFE -and $Bytes[1] -eq 0xFF)))
+    if ($mark -or $Bytes.Length -gt 1MB) { $plan.Refused = 'The settings file is not plain Quake text.'; return $plan }
+    $latin1 = [System.Text.Encoding]::GetEncoding(28591)
+    $text = $latin1.GetString($Bytes)
+    $lines = Split-TpmQuakeLines -Text $text
+    $eol = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $parsed = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($line in $lines) { [void]$parsed.Add((ConvertFrom-TpmQuakeBindLine -Line $line)) }
+    # A key Quake spells with one character is matched exactly; a named key (CTRL, ALT, ...) is matched without regard to case.
+    $same = { param([string]$A, [string]$B) if ($A.Length -eq 1 -or $B.Length -eq 1) { $A -ceq $B } else { $A -ieq $B } }
+    foreach ($placement in $Placements) {
+        for ($i = 0; $i -lt $parsed.Count; $i++) {
+            if ($null -ne $parsed[$i] -and $parsed[$i].Multi -and (& $same $parsed[$i].Key ([string]$placement.QuakeKey))) { $plan.Refused = 'A key TPM would set shares a line with other commands.'; return $plan }
+        }
+    }
+    $rows = New-Object System.Collections.ArrayList
+    $changed = New-Object System.Collections.ArrayList
+    $appended = New-Object System.Collections.ArrayList
+    $edits = @{}
+    foreach ($placement in $Placements) {
+        $want = 'bind "{0}" "{1}"' -f $placement.QuakeKey, $placement.Action
+        $hits = @(for ($i = 0; $i -lt $parsed.Count; $i++) { if ($null -ne $parsed[$i] -and (& $same $parsed[$i].Key ([string]$placement.QuakeKey))) { $i } })
+        $kind = 'Add'; $oldAction = ''
+        if ($hits.Count -gt 0) {
+            $oldAction = $parsed[$hits[$hits.Count - 1]].Action
+            $wrong = @($hits | Where-Object { $parsed[$_].Action -ine [string]$placement.Action })
+            if ($wrong.Count -eq 0 -or ($Policy -eq 'Fill' -and $oldAction -ieq [string]$placement.Action)) { $kind = 'Keep' }
+            elseif ($Policy -eq 'Fill') { $kind = 'Kept' }
+            else {
+                $kind = 'Replace'
+                foreach ($i in $wrong) { $edits[$i] = $want; [void]$changed.Add([pscustomobject]@{ Control = $placement.Control; Line = ($i + 1); Old = $lines[$i].TrimEnd("`r", "`n"); New = $want }) }
+            }
+        } else {
+            [void]$appended.Add($want)
+            [void]$changed.Add([pscustomobject]@{ Control = $placement.Control; Line = ($lines.Count + $appended.Count); Old = ''; New = $want })
+        }
+        [void]$rows.Add([pscustomobject]@{ Control = $placement.Control; Label = $placement.Label; Action = $placement.Action; Key = $placement.Key; QuakeKey = $placement.QuakeKey; Kind = $kind; OldAction = $oldAction })
+    }
+    # Free Play: Quake's a_demo is 1 when on. Any number that equals 1 ("1", "1.000000") counts as on.
+    $isOn = {
+        param([string]$Line)
+        $number = 0.0
+        $found = [regex]::Match($Line, '^\s*a_demo\s+"?(?<value>[0-9.]+)"?')
+        $found.Success -and [double]::TryParse($found.Groups['value'].Value, [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$number) -and $number -eq 1.0
+    }
+    $demo = @(for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^\s*a_demo(\s|$)') { $i } })
+    $freePlay = 'Add'
+    if ($demo.Count -gt 0) {
+        if (& $isOn $lines[$demo[$demo.Count - 1]]) { $freePlay = 'Keep' }
+        else {
+            $freePlay = 'Replace'
+            foreach ($i in $demo) { if (-not (& $isOn $lines[$i])) { $edits[$i] = 'a_demo "1"'; [void]$changed.Add([pscustomobject]@{ Control = 'FreePlay'; Line = ($i + 1); Old = $lines[$i].TrimEnd("`r", "`n"); New = 'a_demo "1"' }) } }
+        }
+    } else {
+        [void]$appended.Add('a_demo "1"')
+        [void]$changed.Add([pscustomobject]@{ Control = 'FreePlay'; Line = ($lines.Count + $appended.Count); Old = ''; New = 'a_demo "1"' })
+    }
+    [void]$rows.Add([pscustomobject]@{ Control = 'FreePlay'; Label = 'Free Play'; Action = 'a_demo "1"'; Key = ''; QuakeKey = ''; Kind = $freePlay; OldAction = '' })
+    $out = New-Object System.Text.StringBuilder
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $line = $lines[$i]
+        if ($edits.ContainsKey($i)) {
+            $ending = if ($line.EndsWith("`r`n")) { "`r`n" } elseif ($line.EndsWith("`n")) { "`n" } else { '' }
+            $line = $edits[$i] + $ending
+        }
+        [void]$out.Append($line)
+    }
+    if ($appended.Count -gt 0) {
+        if ($out.Length -gt 0 -and [string]$out[$out.Length - 1] -ne "`n") { [void]$out.Append($eol) }
+        foreach ($added in $appended) { [void]$out.Append($added).Append($eol) }
+    }
+    $plan.NewBytes = $latin1.GetBytes($out.ToString())
+    $plan.Rows = @($rows)
+    $plan.ChangedLines = @($changed)
+    $plan.Changed = ($changed.Count -gt 0)
+    return $plan
+}
+
+# What the player's saved answers say about one game's control: the chosen action, '' when they chose nothing, $null when never asked.
+function Get-TpmGameChoice {
+    param([Parameter(Mandatory)]$State, [Parameter(Mandatory)][string]$Game, [Parameter(Mandatory)][string]$Control)
+    $games = $State.PSObject.Properties['GameChoices']
+    if ($null -eq $games -or $null -eq $games.Value) { return $null }
+    $one = $games.Value.PSObject.Properties[$Game]
+    if ($null -eq $one -or $null -eq $one.Value) { return $null }
+    $record = $one.Value.PSObject.Properties[$Control]
+    if ($null -eq $record -or $null -eq $record.Value) { return $null }
+    return [string]$record.Value.Action
+}
+
+function Set-TpmGameChoice {
+    param([Parameter(Mandatory)]$State, [Parameter(Mandatory)][string]$Game, [Parameter(Mandatory)][string]$Control, [AllowEmptyString()][string]$Action)
+    if ($null -eq $State.PSObject.Properties['GameChoices']) { Add-Member -InputObject $State -NotePropertyName GameChoices -NotePropertyValue ([pscustomobject]@{}) -Force }
+    if ($null -eq $State.GameChoices.PSObject.Properties[$Game]) { Add-Member -InputObject $State.GameChoices -NotePropertyName $Game -NotePropertyValue ([pscustomobject]@{}) -Force }
+    Add-Member -InputObject $State.GameChoices.PSObject.Properties[$Game].Value -NotePropertyName $Control -NotePropertyValue ([pscustomobject]@{ Action = $Action; Source = 'Asked' }) -Force
+}
+
+# Forgets every saved answer for one game, so it is asked again.
+function Remove-TpmGameChoices {
+    param([Parameter(Mandatory)]$State, [Parameter(Mandatory)][string]$Game)
+    if ($null -ne $State.PSObject.Properties['GameChoices'] -and $null -ne $State.GameChoices.PSObject.Properties[$Game]) { [void]$State.GameChoices.PSObject.Properties.Remove($Game) }
+}
+
+# The actions Quake's own files (backup.cfg and Default.cfg beside config.cfg) already bind to keys, minus the ones already placed, with plain words
+# where TPM knows them and the name Quake uses otherwise. Nothing is invented. Exit also gets quit.
+function Get-TpmQuakeCommandChoices {
+    param([string]$ConfigPath = '', [string[]]$Placed = @(), [switch]$IncludeQuit)
+    $choices = New-Object System.Collections.ArrayList
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($action in @($Placed)) { [void]$seen.Add([string]$action) }
+    $latin1 = [System.Text.Encoding]::GetEncoding(28591)
+    $folder = if ($ConfigPath) { [System.IO.Path]::GetDirectoryName($ConfigPath) } else { '' }
+    foreach ($name in @('backup.cfg', 'Default.cfg')) {
+        if (-not $folder) { break }
+        $file = Join-Path $folder $name
+        try {
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or -not (Test-TpmNoReparsePath -Path $file) -or (Get-Item -LiteralPath $file).Length -gt 1MB) { continue }
+            foreach ($line in (Split-TpmQuakeLines -Text $latin1.GetString([System.IO.File]::ReadAllBytes($file)))) {
+                $bind = ConvertFrom-TpmQuakeBindLine -Line $line
+                if ($null -eq $bind -or $bind.Multi -or -not $bind.Action -or -not $seen.Add($bind.Action)) { continue }
+                [void]$choices.Add([pscustomobject]@{ Action = $bind.Action; Text = (Get-TpmQuakeActionWords -Action $bind.Action) })
+            }
+        } catch { Write-Log ('Quake config: {0} could not be read for the list of actions -- {1}' -f $name, $_.Exception.Message) }
+    }
+    if ($IncludeQuit -and $seen.Add('quit')) { [void]$choices.Add([pscustomobject]@{ Action = 'quit'; Text = (Get-TpmQuakeActionWords -Action 'quit') }) }
+    return @($choices | Sort-Object -Property Text)
+}
+
+# Asks the player only what TPM cannot tell about Quake: whether the cabinet has a trackball (once; every game reuses the answer), and what
+# Button 5-8 and Exit should do, chosen from the actions Quake's own files use. Saves the answers in the cabinet file. -Change forgets the
+# saved Quake answers first and asks again. Returns $false when the answers could not be saved, so nothing is changed after it.
+function Read-TpmQuakeChoices {
+    param([Parameter(Mandatory)]$Cabinet, [Parameter(Mandatory)][string]$StateRoot, [Parameter(Mandatory)][hashtable]$Keys, [string]$ProfilePath = '', [switch]$Change)
+    $configPath = ''
+    try { if ($ProfilePath) { $configPath = Get-TpmQuakeConfigPath -GamePath (Get-TpmNodeText -Node (Read-Xml $ProfilePath).GameProfile -Name 'GamePath') } } catch { $configPath = '' }
+    $trackball = Get-TpmCabinetDeviceAnswer -State $Cabinet -Class 'PointerOrTrackball'
+    $changed = $false
+    if ($Change) { Remove-TpmGameChoices -State $Cabinet -Game 'Quake'; $changed = $true }
+    if ($null -eq $trackball -or $Change) {
+        Write-Host ''
+        Write-TpmText -Text 'Quake turns with the trackball, and the joystick steps sideways, like the arcade. Without a trackball, the joystick turns.' -Color DarkCyan
+        $default = if ($null -eq $trackball) { '' } elseif ($trackball) { 'Y' } else { 'N' }
+        $trackball = ((Read-TpmYesNo -Prompt '  Does your cabinet have a trackball? (Y/N)' -Default $default) -eq 'Y')
+        Set-TpmCabinetDevice -State $Cabinet -Class 'PointerOrTrackball' -Has $trackball -Source 'Asked'
+        $changed = $true
+    }
+    $table = Get-TpmQuakeActionTable
+    $placed = New-Object System.Collections.Generic.List[string]
+    foreach ($row in @($table.Rows | Where-Object { -not $_.Ask })) { [void]$placed.Add($(if ($row.TurnAction -and -not $trackball) { $row.TurnAction } else { $row.Action })) }
+    foreach ($row in @($table.Rows | Where-Object { $_.Ask })) {
+        $key = [string]$Keys[$row.Control + '|None']
+        if (-not $key) { continue }
+        $saved = Get-TpmGameChoice -State $Cabinet -Game 'Quake' -Control $row.Control
+        if ($null -ne $saved) { if ($saved) { [void]$placed.Add($saved) }; continue }
+        $options = @(Get-TpmQuakeCommandChoices -ConfigPath $configPath -Placed $placed.ToArray() -IncludeQuit:([bool]$row.Quit))
+        if ($options.Count -eq 0) { continue }
+        $index = Read-TpmNumberedListChoice -Rows @($options | ForEach-Object { [string]$_.Text }) -Prompt ('  What should {0} ({1}) do in Quake? (number, or Enter for nothing)' -f $row.Label, $key) -Heading ('{0} ({1})' -f $row.Label, $key) -Visible 8
+        $action = if ($index -ge 0) { [string]$options[$index].Action } else { '' }
+        Set-TpmGameChoice -State $Cabinet -Game 'Quake' -Control $row.Control -Action $action
+        if ($action) { [void]$placed.Add($action) }
+        $changed = $true
+    }
+    if ($changed) {
+        try { Save-TpmCabinetState -State $Cabinet -StateRoot $StateRoot }
+        catch {
+            Write-Log ('Quake config: the answers could not be saved -- ' + $_.Exception.Message)
+            Write-TpmText -Text 'TeknoParrot Manager could not save your Quake choices. No game settings changed.' -Color Yellow
+            return $false
+        }
+    }
+    return $true
+}
+
+# Read-only. Fills the plan for Quake Arcade from the player's cabinet keys, the saved answers and the key file itself. Nothing is written. A control
+# TPM cannot place is "not set" with its reason, never guessed. Signature is <file SHA>|QuakeRule:<table version>|<policy>|<rows>.
+function Get-TpmQuakeGamePlan {
+    param([Parameter(Mandatory)]$Plan, [Parameter(Mandatory)][hashtable]$Keys, [string]$Policy = 'Fill', [string]$StateRoot = '', [string]$GameProfilesDir = '')
+    $refuse = { param([string]$ReasonCode) $Plan.Status = 'Refused'; $Plan.ReasonCode = $ReasonCode; $Plan.Reason = Get-TpmBaselineReasonText $ReasonCode; return $Plan }
+    $Plan.Kind = 'QuakeConfig'
+    $gamePath = Get-TpmNodeText -Node $Plan.Doc.GameProfile -Name 'GamePath'
+    $config = Get-TpmQuakeConfigPath -GamePath $gamePath
+    if (-not $config -or -not (Test-Path -LiteralPath $config -PathType Leaf) -or -not (Test-TpmNoReparsePath -Path $config)) { return (& $refuse 'QuakeNoConfig') }
+    try { $bytes = [System.IO.File]::ReadAllBytes($config) } catch { return (& $refuse 'QuakeNoConfig') }
+    $cabinet = Read-TpmCabinetState -StateRoot $StateRoot
+    $trackball = Get-TpmCabinetDeviceAnswer -State $cabinet -Class 'PointerOrTrackball'
+    $turn = ($null -ne $trackball -and -not $trackball)
+    $table = Get-TpmQuakeActionTable
+    $placements = New-Object System.Collections.ArrayList
+    $notSet = New-Object System.Collections.ArrayList
+    $used = @{}
+    foreach ($row in $table.Rows) {
+        $label = if ($turn -and $row.TurnLabel) { $row.TurnLabel } else { $row.Label }
+        $key = [string]$Keys[$row.Control + '|None']
+        if (-not $key) {
+            # Buttons 5-8 and Exit are only asked about when a key is learned for them, so no key there is not worth a line.
+            if (-not $row.Ask) { [void]$notSet.Add([pscustomobject]@{ Label = $label; Reason = 'No key is learned for this control.' }) }
+            continue
+        }
+        if ($row.Ask) {
+            $action = Get-TpmGameChoice -State $cabinet -Game 'Quake' -Control $row.Control
+            if ($null -eq $action) { [void]$notSet.Add([pscustomobject]@{ Label = $label; Reason = 'You have not chosen what this button does in Quake.' }); continue }
+            if (-not $action) { [void]$notSet.Add([pscustomobject]@{ Label = $label; Reason = 'You chose nothing for this button.' }); continue }
+        } elseif ($row.TurnAction) {
+            if ($null -eq $trackball) { [void]$notSet.Add([pscustomobject]@{ Label = $label; Reason = 'TeknoParrot Manager has not asked yet if your cabinet has a trackball.' }); continue }
+            $action = if ($turn) { $row.TurnAction } else { $row.Action }
+        } else { $action = $row.Action }
+        $quakeKey = ConvertTo-TpmQuakeKeyName $key
+        if (-not $quakeKey) {
+            $why = if ([string](ConvertTo-TpmRawKeyboardKey $key) -ceq 'Escape') { 'Escape always opens Quake''s menu, so it cannot be used for this.' } else { ('Quake has no name for {0}. Learn another key for this button, or choose it in Quake''s own menu.' -f $key) }
+            [void]$notSet.Add([pscustomobject]@{ Label = $label; Reason = $why }); continue
+        }
+        if ($used.ContainsKey($quakeKey)) {
+            $first = $used[$quakeKey]
+            $why = if ($first.Key -ieq $key) { ('{0} is already used for {1}.' -f $key, $first.Label) } else { ('Quake cannot tell {0} from {1}.' -f $first.Key, $key) }
+            [void]$notSet.Add([pscustomobject]@{ Label = $label; Reason = $why }); continue
+        }
+        $used[$quakeKey] = [pscustomobject]@{ Key = $key; Label = $label }
+        [void]$placements.Add([pscustomobject]@{ Control = $row.Control; Label = $label; Action = $action; Key = $key; QuakeKey = $quakeKey })
+    }
+    $quake = Get-TpmQuakeConfigPlan -Bytes $bytes -Placements @($placements) -Policy $(if ($Policy -eq 'Replace') { 'Replace' } else { 'Fill' })
+    if ($quake.Refused) { return (& $refuse 'QuakeBadFile') }
+    $details = New-Object System.Collections.Generic.List[string]
+    $said = New-Object System.Collections.Generic.List[string]
+    foreach ($row in $quake.Rows) {
+        switch ($row.Kind) {
+            'Add' { if ($row.Control -eq 'FreePlay') { [void]$said.Add('Free Play: turn on.'); [void]$details.Add('Free Play: turn on.') } else { $line = '{0}: add {1}.' -f $row.Label, $row.Key; [void]$said.Add($line); [void]$details.Add($line) } }
+            'Replace' {
+                if ($row.Control -eq 'FreePlay') { [void]$said.Add('Free Play: turn on.'); [void]$details.Add('Free Play: turn on.') }
+                else { $line = '{0}: change {1}. Quake used it for {2}.' -f $row.Label, $row.Key, (Get-TpmQuakeActionWords -Action $row.OldAction); [void]$said.Add($line); [void]$details.Add($line) }
+            }
+            'Keep' { if ($row.Control -ne 'FreePlay') { [void]$details.Add(('{0}: keep current setting.' -f $row.Label)) } }
+            'Kept' { [void]$details.Add(('{0}: kept. Quake already uses {1} for {2}.' -f $row.Label, $row.Key, (Get-TpmQuakeActionWords -Action $row.OldAction))) }
+        }
+    }
+    foreach ($item in $notSet) { [void]$details.Add(('{0}: not set. {1}' -f $item.Label, $item.Reason)) }
+    [void]$details.Add('File: ' + $config)
+    foreach ($change in $quake.ChangedLines) { [void]$details.Add($(if ($change.Old) { 'Line {0}: {1} becomes {2}' -f $change.Line, $change.Old, $change.New } else { 'Added at the end: {0}' -f $change.New })) }
+    $todo = New-Object System.Collections.Generic.List[string]
+    $tpoRoot = if ($GameProfilesDir) { [System.IO.Path]::GetDirectoryName($GameProfilesDir.TrimEnd('\', '/')) } else { '' }
+    if ($tpoRoot) { foreach ($line in @((Test-TpmTpoSignIn -TeknoParrotRoot $tpoRoot -Code 'Quake' -GameProfilesDir $GameProfilesDir).Lines)) { [void]$todo.Add($line) } }
+    [void]$todo.Add('To play, load a saved game from the game''s menu. Starting a new game only goes back to the attract screen.')
+    [void]$details.Add('Still yours to do:')
+    foreach ($line in $todo) { [void]$details.Add('  ' + $line) }
+    $summary = ($said -join ' ')
+    if ($notSet.Count -gt 0) { $summary += (' Not set: {0}. Open Details to see why.' -f (@($notSet | ForEach-Object { $_.Label }) -join ', ')) }
+    $Plan.Quake = [pscustomobject]@{
+        ConfigPath = $config; GameFolder = [System.IO.Path]::GetDirectoryName($gamePath); BeforeSha = $quake.BeforeSha; NewBytes = $quake.NewBytes
+        Rows = $quake.Rows; ChangedLines = $quake.ChangedLines; Placements = $quake.Placements; Policy = $quake.Policy; Todo = $todo.ToArray()
+    }
+    $Plan.StillNeeds = $details.ToArray()
+    $Plan.Summary = $summary.Trim()
+    $Plan.AddCount = @($quake.ChangedLines | Where-Object { $_.Control -ne 'FreePlay' }).Count
+    $Plan.Status = if ($quake.Changed) { 'Ready' } else { 'NoChange' }
+    $Plan.ReasonCode = ''; $Plan.Reason = ''
+    $Plan.Signature = '{0}|QuakeRule:{1}|{2}|{3}' -f $quake.BeforeSha, $table.Version, $quake.Policy, (@($quake.Rows | ForEach-Object { '{0}={1}={2}={3}' -f $_.Control, $_.Kind, $_.QuakeKey, $_.Action }) -join ',')
+    return $Plan
+}
+
+# Writes Quake's key file from the planned bytes through the product's atomic writer, as Latin-1 so every byte of a file that is not UTF-8 survives.
+# The text read back from the temporary file must equal the planned text. The proof on a copy and the real write both go through here.
+function Write-TpmQuakeConfigFile {
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][byte[]]$NewBytes, [System.Collections.Generic.List[string]]$RetainedTempPaths = $null)
+    $latin1 = [System.Text.Encoding]::GetEncoding(28591)
+    $text = $latin1.GetString($NewBytes)
+    $validate = { param([string]$ReadBack) $ReadBack -ceq $text }.GetNewClosure()
+    Write-TpmAtomicTextFile -Path $Path -Text $text -Encoding $latin1 -Validate $validate -Operation 'Quake settings change' -RetainedTempPaths $RetainedTempPaths
+}
+
+# The proof checks on the copy. Returns '' when every check passes, otherwise which one failed in plain words: the copy reads back exactly as
+# planned, only the planned lines differ from the original (in the same order), and planning again finds nothing left to change.
+function Test-TpmQuakeProof {
+    param([Parameter(Mandatory)]$Quake, [Parameter(Mandatory)][AllowEmptyCollection()][byte[]]$OldBytes, [Parameter(Mandatory)][byte[]]$ReadBack)
+    if ((Get-TpmQuakeBytesSha256 -Bytes $ReadBack) -ne (Get-TpmQuakeBytesSha256 -Bytes $Quake.NewBytes)) { return 'the copy did not read back exactly as planned' }
+    $latin1 = [System.Text.Encoding]::GetEncoding(28591)
+    $before = Split-TpmQuakeLines -Text $latin1.GetString($OldBytes)
+    $after = Split-TpmQuakeLines -Text $latin1.GetString($ReadBack)
+    $replaced = @{}
+    $added = New-Object System.Collections.Generic.List[string]
+    foreach ($change in @($Quake.ChangedLines)) { if ($change.Old) { $replaced[[int]$change.Line] = [string]$change.New } else { [void]$added.Add([string]$change.New) } }
+    if ($after.Count -ne $before.Count + $added.Count) { return 'the copy has a different number of lines than planned' }
+    for ($i = 0; $i -lt $before.Count; $i++) {
+        if ($before[$i] -ceq $after[$i]) { continue }
+        $now = $after[$i].TrimEnd("`r", "`n")
+        if ($replaced.ContainsKey($i + 1) -and $now -ceq $replaced[$i + 1]) { continue }
+        # The last line of the original may only gain the line ending it was missing.
+        if ($added.Count -gt 0 -and $i -eq $before.Count - 1 -and $now -ceq $before[$i].TrimEnd("`r", "`n")) { continue }
+        return ('line {0} changed but was not planned' -f ($i + 1))
+    }
+    for ($j = 0; $j -lt $added.Count; $j++) { if ($after[$before.Count + $j].TrimEnd("`r", "`n") -cne $added[$j]) { return 'an added line is not what was planned' } }
+    $again = Get-TpmQuakeConfigPlan -Bytes $ReadBack -Placements @($Quake.Placements) -Policy ([string]$Quake.Policy)
+    if ($again.Refused -or $again.Changed) { return 'planning again on the copy still found something to change' }
+    return ''
+}
+
+# Keeps the outcome of the newest attempt for support. Best effort: a failure here never changes what the player is told.
+function Save-TpmQuakeAttempt {
+    param([Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][string]$Outcome, [string]$Detail = '')
+    try {
+        [void][System.IO.Directory]::CreateDirectory($Folder)
+        Write-TpmAtomicTextFile -Path (Join-Path $Folder 'last-attempt.json') -Text (([ordered]@{ TimeUtc = (Get-Date).ToUniversalTime().ToString('o'); Outcome = $Outcome; Detail = $Detail }) | ConvertTo-Json) -Operation 'Quake attempt record'
+    } catch { Write-Log ('Quake config: the attempt record could not be saved -- ' + $_.Exception.Message) }
+}
+
+# Writes the planned change to Quake's key file. Order matters, and any failed step stops with the file as it was: closed check, fresh read,
+# proof on a disposable copy, a verified safety copy, closed check again, the write, a read back, a rollback when it did not come out right,
+# then the undo record. Fills and returns the baseline result (Status Changed or Failed, Lines, Todo).
+function Invoke-TpmQuakeConfigApply {
+    param([Parameter(Mandatory)]$Plan, [Parameter(Mandatory)]$Result, [Parameter(Mandatory)][string]$StateRoot)
+    $q = $Plan.Quake
+    Add-Member -InputObject $Result -NotePropertyName Lines -NotePropertyValue @() -Force
+    Add-Member -InputObject $Result -NotePropertyName Todo -NotePropertyValue @() -Force
+    $latin1 = [System.Text.Encoding]::GetEncoding(28591)
+    $fail = {
+        param([string]$Reason)
+        $Result.Status = 'Failed'; $Result.Added = 0; $Result.Verified = $false; $Result.Reason = $Reason
+        Write-Log ('Quake config: {0}' -f $Reason)
+        return $Result
+    }
+    $isOpen = { (@(Get-TpmFolderProcesses -Folder $q.GameFolder).Count -gt 0) -or [bool](Get-Process -Name 'TeknoParrotUi' -ErrorAction Ignore) }
+    $changedMeanwhile = { $Result.Status = 'Refused'; $Result.ReasonCode = 'Changed'; $Result.Reason = Get-TpmBaselineReasonText 'Changed'; return $Result }
+    if (& $isOpen) { return (& $fail 'Quake Arcade is open. Close it, then try again. Nothing was changed.') }
+    if ([string]::IsNullOrWhiteSpace($StateRoot)) { return (& $fail 'TeknoParrot Manager has no place to keep the safety copy. Nothing was changed.') }
+    $quakeState = Join-Path $StateRoot 'Quake'
+    if (-not (Test-TpmNoReparsePath -Path $quakeState)) { return (& $fail 'The folder for the safety copy is not safe to use. Nothing was changed.') }
+    try { $live = [System.IO.File]::ReadAllBytes($q.ConfigPath) } catch { return (& $fail 'TeknoParrot Manager could not read Quake''s settings file. Nothing was changed.') }
+    if ((Get-TpmQuakeBytesSha256 -Bytes $live) -ne $q.BeforeSha) { return (& $changedMeanwhile) }
+    # The proof: do the very same write on a disposable copy and check the copy before the real file is touched.
+    $proof = Join-Path $quakeState ('proof-' + [guid]::NewGuid().ToString('N'))
+    $proofFailure = ''
+    try {
+        [void][System.IO.Directory]::CreateDirectory($proof)
+        $copy = Join-Path $proof 'config.cfg'
+        [System.IO.File]::Copy($q.ConfigPath, $copy)
+        if ((Get-FileHash -LiteralPath $copy -Algorithm SHA256 -ErrorAction Stop).Hash -ne $q.BeforeSha) { $proofFailure = 'the copy did not match the original file' }
+        else {
+            Write-TpmQuakeConfigFile -Path $copy -NewBytes $q.NewBytes
+            $proofFailure = Test-TpmQuakeProof -Quake $q -OldBytes $live -ReadBack ([System.IO.File]::ReadAllBytes($copy))
+        }
+    } catch { $proofFailure = 'the test write failed: ' + $_.Exception.Message }
+    finally {
+        if (Test-Path -LiteralPath $proof) { Remove-Item -LiteralPath $proof -Recurse -Force -ErrorAction SilentlyContinue }
+        if (Test-Path -LiteralPath $proof) { Write-Log ('Quake config: the test copy folder could not be removed: ' + $proof) }
+    }
+    if ($proofFailure) {
+        Save-TpmQuakeAttempt -Folder $quakeState -Outcome 'ProofFailed' -Detail $proofFailure
+        $Result.Lines = @('Check that failed: ' + $proofFailure)
+        return (& $fail 'TeknoParrot Manager tested the change on a copy first and the copy did not come out right, so Quake''s settings were not changed.')
+    }
+    # The safety copy, checked by hash before anything is written.
+    $backupDir = Join-Path $quakeState ('backup-' + (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssfff', [System.Globalization.CultureInfo]::InvariantCulture) + 'Z')
+    $backupFile = Join-Path $backupDir 'config.cfg'
+    $dropBackup = { if (Test-Path -LiteralPath $backupDir) { Remove-Item -LiteralPath $backupDir -Recurse -Force -ErrorAction SilentlyContinue } }
+    $backupOk = $false
+    try {
+        [void][System.IO.Directory]::CreateDirectory($backupDir)
+        [System.IO.File]::Copy($q.ConfigPath, $backupFile)
+        $backupOk = ((Get-FileHash -LiteralPath $backupFile -Algorithm SHA256 -ErrorAction Stop).Hash -eq $q.BeforeSha)
+    } catch { $backupOk = $false }
+    if (-not $backupOk) { & $dropBackup; Save-TpmQuakeAttempt -Folder $quakeState -Outcome 'BackupFailed'; return (& $fail 'The safety copy could not be checked. Nothing was changed.') }
+    # The real write. Closed check and fresh read again: the proof and the copy took time.
+    if (& $isOpen) { & $dropBackup; return (& $fail 'Quake Arcade is open. Close it, then try again. Nothing was changed.') }
+    $retained = New-Object 'System.Collections.Generic.List[string]'
+    $writeError = ''
+    try {
+        if ((Get-TpmQuakeBytesSha256 -Bytes ([System.IO.File]::ReadAllBytes($q.ConfigPath))) -ne $q.BeforeSha) { & $dropBackup; return (& $changedMeanwhile) }
+        Write-TpmQuakeConfigFile -Path $q.ConfigPath -NewBytes $q.NewBytes -RetainedTempPaths $retained
+    } catch { $writeError = $_.Exception.Message }
+    $afterSha = Get-TpmQuakeBytesSha256 -Bytes $q.NewBytes
+    $nowSha = ''
+    try { $nowSha = Get-TpmQuakeBytesSha256 -Bytes ([System.IO.File]::ReadAllBytes($q.ConfigPath)) } catch { $nowSha = '' }
+    $removeTemps = { foreach ($temp in $retained) { try { Remove-Item -LiteralPath $temp -Force -ErrorAction Stop } catch { Write-Log ('Quake config: a leftover temporary file was not removed: ' + $temp) } } }
+    if (-not $writeError -and $nowSha -eq $afterSha) {
+        $changedLines = @($q.ChangedLines)
+        foreach ($change in $changedLines) { Write-Log ('Quake config: {0} line {1} ''{2}'' -> ''{3}''' -f $q.ConfigPath, $change.Line, $change.Old, $change.New) }
+        $note = ''
+        try {
+            $receipt = [ordered]@{
+                Schema = 'TPM.QuakeConfigUndo.v1'; ConfigPath = $q.ConfigPath; BackupPath = $backupFile; BeforeSha = $q.BeforeSha; AfterSha = $afterSha
+                TimeUtc = (Get-Date).ToUniversalTime().ToString('o'); Lines = @($changedLines | ForEach-Object { [ordered]@{ Line = $_.Line; Old = $_.Old; New = $_.New } })
+            }
+            $readsBack = { param([string]$Written) ([string](($Written | ConvertFrom-Json -ErrorAction Stop).AfterSha)) -ceq $afterSha }.GetNewClosure()
+            Write-TpmAtomicTextFile -Path (Join-Path $quakeState 'receipt.json') -Text ($receipt | ConvertTo-Json -Depth 5) -Operation 'Quake undo record' -Validate $readsBack
+            # One-step undo keeps only the newest safety copy; older ones TPM made are removed.
+            foreach ($older in @(Get-ChildItem -LiteralPath $quakeState -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^backup-\d{8}T\d{9}Z$' -and $_.FullName -ine $backupDir })) {
+                Remove-Item -LiteralPath $older.FullName -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        } catch {
+            $note = 'TeknoParrot Manager could not save the record that lets you undo this change. The old file is kept in: ' + $backupDir
+            Write-Log ('Quake config: the undo record could not be saved -- ' + $_.Exception.Message)
+            # An older record would point at the older safety copy and make undo untrue, so it goes too.
+            Remove-Item -LiteralPath (Join-Path $quakeState 'receipt.json') -Force -ErrorAction SilentlyContinue
+        }
+        Save-TpmQuakeAttempt -Folder $quakeState -Outcome 'Changed'
+        $parts = @(if (@($changedLines | Where-Object { $_.Control -ne 'FreePlay' }).Count -gt 0) { 'set your cabinet keys' }; if (@($changedLines | Where-Object { $_.Control -eq 'FreePlay' }).Count -gt 0) { 'turned on Free Play' })
+        $Result.Status = 'Changed'; $Result.Verified = $true; $Result.Added = $Plan.AddCount; $Result.Reason = ''
+        $Result.Lines = @(('{0}: TeknoParrot Manager {1} in the game''s own settings. A copy of the old file was kept.' -f $Result.Title, ($parts -join ' and ')))
+        if ($note) { $Result.Lines += $note }
+        $Result.Todo = @($q.Todo)
+        Write-Log 'Quake config: the change was written and read back.'
+        return $Result
+    }
+    $failure = if ($writeError) { $writeError } else { 'the saved file did not match what was written.' }
+    if ($nowSha -eq $q.BeforeSha) {
+        & $removeTemps; & $dropBackup
+        Save-TpmQuakeAttempt -Folder $quakeState -Outcome 'LeftAsItWas' -Detail $failure
+        return (& $fail ('Quake''s settings were left as they were: ' + $failure))
+    }
+    # The file is neither the old one nor the new one: put the old text back and check it.
+    $rollbackError = ''
+    try { Write-TpmAtomicTextFile -Path $q.ConfigPath -Text ($latin1.GetString($live)) -Encoding $latin1 -Operation 'Quake settings rollback' -RetainedTempPaths $retained } catch { $rollbackError = $_.Exception.Message }
+    $backSha = ''
+    try { $backSha = Get-TpmQuakeBytesSha256 -Bytes ([System.IO.File]::ReadAllBytes($q.ConfigPath)) } catch { $backSha = '' }
+    if ($backSha -eq $q.BeforeSha) {
+        & $removeTemps; & $dropBackup
+        Save-TpmQuakeAttempt -Folder $quakeState -Outcome 'RolledBack' -Detail $failure
+        return (& $fail 'The change could not be checked, so Quake''s settings were put back.')
+    }
+    # A temporary file may hold the only good copy here, so it is kept and the safety copy is named.
+    Save-TpmQuakeAttempt -Folder $quakeState -Outcome 'NeedsRestore' -Detail ($failure + ' ' + $rollbackError)
+    return (& $fail ('The change could not be checked and could not be put back ({0}). Your safety copy is in: {1}' -f $rollbackError, $backupDir))
+}
+
+# One-step undo of TPM's last change to Quake's key file (Restore menu, choice 7). The undo record names the file, the safety copy and the
+# SHA-256 of the file before and after TPM's change; it is trusted only when the safety copy sits in TPM's own Quake folder. While the file
+# is still exactly what TPM wrote, the old copy goes back. If Quake has saved the file since, the player must type YES, and the file as it
+# is now is copied aside first so nothing is lost. After a verified undo the record and the safety copy are removed.
+function Undo-TpmQuakeConfigChange {
+    param([Parameter(Mandatory)][string]$StateRoot)
+    $quakeState = Join-Path $StateRoot 'Quake'
+    $receiptPath = Join-Path $quakeState 'receipt.json'
+    $stop = { param([string]$Code, [string]$Text) Write-Log ('Quake undo: {0} -- {1}' -f $Code, $Text); return (New-TpmResetRestoreResult -Outcome 'FAILED_BEFORE_MUTATION' -ReasonCode $Code -Summary $Text) }
+    $receipt = $null
+    try {
+        if ((Test-Path -LiteralPath $receiptPath -PathType Leaf) -and (Get-Item -LiteralPath $receiptPath).Length -le 262144) {
+            $receipt = [System.IO.File]::ReadAllText($receiptPath) | ConvertFrom-Json -ErrorAction Stop
+        }
+    } catch { $receipt = $null }
+    if ($null -eq $receipt -or [string]$receipt.Schema -cne 'TPM.QuakeConfigUndo.v1') {
+        return (New-TpmResetRestoreResult -Outcome 'NO_OP' -ReasonCode 'NOTHING_TO_UNDO' -Summary 'TeknoParrot Manager has not changed Quake''s keys, so there is nothing to undo.')
+    }
+    $config = [string]$receipt.ConfigPath; $backup = [string]$receipt.BackupPath
+    $beforeSha = [string]$receipt.BeforeSha; $afterSha = [string]$receipt.AfterSha
+    $trusted = $false; $backupDir = ''
+    try {
+        $backupDir = [System.IO.Path]::GetDirectoryName($backup)
+        $trusted = [bool]($config -and $backup -and $beforeSha -and $afterSha -and
+            [System.IO.Path]::IsPathRooted($config) -and [System.IO.Path]::GetFileName($config) -ieq 'config.cfg' -and
+            [System.IO.Path]::GetFileName([System.IO.Path]::GetDirectoryName($config)) -ieq 'ID1' -and
+            [System.IO.Path]::GetFileName($backup) -ieq 'config.cfg' -and [System.IO.Path]::GetFileName($backupDir) -match '^backup-\d{8}T\d{9}Z$' -and
+            (Test-PathInside -child $backup -parent $quakeState))
+    } catch { $trusted = $false }
+    if (-not $trusted) { return (& $stop 'RECORD_NOT_TRUSTED' 'TeknoParrot Manager cannot trust its record of the last Quake change, so nothing was put back.') }
+    $gameFolder = [System.IO.Path]::GetDirectoryName([System.IO.Path]::GetDirectoryName($config))
+    if ((@(Get-TpmFolderProcesses -Folder $gameFolder).Count -gt 0) -or [bool](Get-Process -Name 'TeknoParrotUi' -ErrorAction Ignore)) {
+        return (& $stop 'PROGRAM_RUNNING' 'Quake Arcade is open. Close it, then try again. Nothing was put back.')
+    }
+    if (-not (Test-Path -LiteralPath $config -PathType Leaf) -or -not (Test-Path -LiteralPath $backup -PathType Leaf) -or
+        -not (Test-TpmNoReparsePath -Path $config) -or -not (Test-TpmNoReparsePath -Path $backup)) {
+        return (& $stop 'FILE_MISSING' 'Quake''s settings file or the safety copy is missing or not safe to use, so nothing was put back.')
+    }
+    try {
+        $backupSha = (Get-FileHash -LiteralPath $backup -Algorithm SHA256 -ErrorAction Stop).Hash
+        $liveSha = (Get-FileHash -LiteralPath $config -Algorithm SHA256 -ErrorAction Stop).Hash
+    } catch { return (& $stop 'FILE_UNREADABLE' 'A file needed for the undo could not be read, so nothing was put back.') }
+    if ($backupSha -ne $beforeSha) { return (& $stop 'SAFETY_COPY_CHANGED' 'The safety copy is not what TeknoParrot Manager saved, so nothing was put back.') }
+    $aside = ''
+    if ($liveSha -ne $afterSha) {
+        $answer = Read-TpmResetRestoreAnswer -Intro 'Quake has saved its settings since TeknoParrot Manager changed them. Putting back the old copy also undoes any setting you changed in the game since then.' -Prompt 'Type YES to go on'
+        if ($answer.Trim().ToUpperInvariant() -ne 'YES') { return (New-TpmResetRestoreResult -Outcome 'NO_OP' -ReasonCode 'USER_DECLINED' -Summary 'Canceled. Nothing was changed.') }
+        $aside = Join-Path $quakeState ('before-undo-' + (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssfff', [System.Globalization.CultureInfo]::InvariantCulture) + 'Z')
+        try {
+            [void][System.IO.Directory]::CreateDirectory($aside)
+            [System.IO.File]::Copy($config, (Join-Path $aside 'config.cfg'))
+            if ((Get-FileHash -LiteralPath (Join-Path $aside 'config.cfg') -Algorithm SHA256 -ErrorAction Stop).Hash -ne $liveSha) { throw 'the copy did not match' }
+        } catch { return (& $stop 'ASIDE_COPY_FAILED' 'The settings Quake saved could not be copied aside first, so nothing was put back.') }
+    }
+    $restored = Restore-TpmLearnedGameBackup -Path $config -BackupFile $backup -BeforeSha $beforeSha -WrittenSha $liveSha
+    $nowSha = ''
+    try { $nowSha = (Get-FileHash -LiteralPath $config -Algorithm SHA256 -ErrorAction Stop).Hash } catch { $nowSha = '' }
+    if ($restored -and $nowSha -eq $beforeSha) {
+        foreach ($gone in @($receiptPath, $backupDir)) {
+            try { Remove-Item -LiteralPath $gone -Recurse -Force -ErrorAction Stop } catch { Write-Log ('Quake undo: a leftover was not removed: ' + $gone) }
+        }
+        Save-TpmQuakeAttempt -Folder $quakeState -Outcome 'Undone'
+        Write-Log 'Quake undo: the old settings file was put back and checked.'
+        $summary = 'Quake''s keys are back to how they were before TeknoParrot Manager changed them.'
+        if ($aside) { $summary += ' The settings Quake saved since then are kept in: ' + $aside }
+        return (New-TpmResetRestoreResult -Outcome 'SUCCEEDED' -ReasonCode 'RESTORED' -Summary $summary -ChangedItems @($config))
+    }
+    if ($nowSha -eq $liveSha) { return (& $stop 'RESTORE_FAILED' 'TeknoParrot Manager could not put Quake''s old settings back. Nothing was changed.') }
+    Write-Log ('Quake undo: the file is neither the old nor the saved one. The safety copy is kept in: ' + $backupDir)
+    return (New-TpmResetRestoreResult -Outcome 'ACTION_REQUIRED' -ReasonCode 'RESTORE_NOT_VERIFIED' -Summary ('Quake''s settings file did not come out as expected after the undo. The safety copy is kept in: ' + $backupDir))
+}
+
+# Restore backup > Undo TeknoParrot Manager's last Quake key change.
+function Invoke-TpmQuakeUndoMenu {
+    param([Parameter(Mandatory)][string]$StateRoot)
+    Write-TpmResetRestoreHeader -Title 'Undo the last Quake key change'
+    Write-Host ''
+    Write-TpmResetRestoreText -Text 'This puts back the copy of Quake''s settings file that TeknoParrot Manager saved before it set your keys. It never touches a file TeknoParrot Manager did not change.'
+    $result = $null
+    try { $result = Undo-TpmQuakeConfigChange -StateRoot $StateRoot }
+    catch {
+        Write-Log ('Quake undo: stopped unexpectedly -- ' + $_.Exception.Message)
+        $result = New-TpmResetRestoreResult -Outcome 'ACTION_REQUIRED' -ReasonCode 'STOPPED_UNEXPECTEDLY' -Summary 'The undo stopped unexpectedly. Open the log from the main menu (L) to see why. Check Quake''s settings before you try again.'
+    }
+    Write-TpmResetRestoreResult -Result $result
+}
+
 # Applies the layout to one profile file. With -DryRun nothing is written. ExpectedSignature is the Signature of the preview
 # the user approved; when the game's files are not the same any more nothing is written.
 # Order: read, plan, verified backup, stage and check the new XML, then replace the live file.
@@ -48954,6 +49878,7 @@ function Invoke-TpmBaselineApply {
     $result.Added = $plan.AddCount
     $result.ApiChanged = $plan.NeedsApiChange
     if ($DryRun) { $result.Status = 'WouldChange'; return $result }
+    if ($plan.Kind -eq 'QuakeConfig') { return (Invoke-TpmQuakeConfigApply -Plan $plan -Result $result -StateRoot $StateRoot) }
     $doc = $plan.Doc
     $staged = @{ Sha = '' }
     $backupFile = $null
@@ -49437,14 +50362,17 @@ function Show-TpmLearnedGamePreview {
     Write-TpmText -Text 'Keeps: joystick, gamepad, mouse and trackball buttons.' -Indent 8 -Color DarkGray
     Write-TpmText -Text '4 = Change my cabinet keys (Test, Service, Coin, Start)' -Indent 4
     Write-TpmText -Text 'Changes: only the keys TeknoParrot Manager remembers for your cabinet. No game is changed.' -Indent 8 -Color DarkGray
+    # Quake Arcade has one question no other game has: what its buttons do in Quake. Line 5 is shown only when Quake Arcade is set up.
+    $quakeHere = ((Test-Path -LiteralPath (Join-Path $UserProfilesDir 'Quake.xml') -PathType Leaf) -and (Test-TpmQuakeArcade -Code 'Quake' -Template (Read-TpmGameTemplate -Code 'Quake' -GameProfilesDir $GameProfilesDir)))
+    if ($quakeHere) { Write-TpmText -Text '5 = Change my Quake buttons' -Indent 4 }
     Write-TpmText -Text 'D = Details: which games can be changed, and why some are left alone.' -Indent 4
     while ($true) {
-        $choice = Read-TpmChoice -Prompt '  Choose 1, 2, 3, 4 or D' -Choices @('1', '2', '3', '4', 'D') -Default '1'
+        $choice = Read-TpmChoice -Prompt $(if ($quakeHere) { '  Choose 1, 2, 3, 4, 5 or D' } else { '  Choose 1, 2, 3, 4 or D' }) -Choices @(@('1', '2', '3', '4') + @(if ($quakeHere) { '5' }) + @('D')) -Default '1'
         if ($choice -ne 'D') { break }
         Show-TpmLearnedGameDetails -UserProfilesDir $UserProfilesDir -GameProfilesDir $GameProfilesDir -StateDir $StateDir
     }
-    Write-Log ('CONTROLS choice: {0}' -f $(switch ($choice) { '2' { 'fill empty controls' } '3' { 'replace keyboard keys and fill empty controls' } '4' { 'change cabinet keys' } default { 'keep game settings' } }))
-    if ($choice -notin @('2', '3', '4')) { Write-TpmText -Text 'No game was changed. Your learned keys stay saved in TeknoParrot Manager. To use them later, choose 1 in the Controls menu.' -Color DarkGray; return }
+    Write-Log ('CONTROLS choice: {0}' -f $(switch ($choice) { '2' { 'fill empty controls' } '3' { 'replace keyboard keys and fill empty controls' } '4' { 'change cabinet keys' } '5' { 'change Quake buttons' } default { 'keep game settings' } }))
+    if ($choice -notin @('2', '3', '4', '5')) { Write-TpmText -Text 'No game was changed. Your learned keys stay saved in TeknoParrot Manager. To use them later, choose 1 in the Controls menu.' -Color DarkGray; return }
     $stateRoot = Join-Path $StateDir 'Controls'
     $cabinet = Read-TpmCabinetState -StateRoot $stateRoot
     if ($cabinet.FileStatus -eq 'Unreadable') { Write-TpmWarning -Text 'TeknoParrot Manager could not read your cabinet settings. Nothing changed.' -Code 'CONTROLS' -ReasonCode 'CABINET_UNREADABLE'; return }
@@ -49468,6 +50396,13 @@ function Show-TpmLearnedGamePreview {
     $keys = Get-TpmLearnedKeyMap -Cabinet $cabinet
     $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Controller layout game list' -EnumerationErrorAction SilentlyContinue -EligibleOnly | Sort-Object BaseName)
     if ($files.Count -eq 0) { Write-TpmWarning -Text 'No registered games were found.' -Code 'CONTROLS' -ReasonCode 'NO_GAMES'; return }
+    # 5 = change the Quake buttons: only Quake, and its old lines are replaced so the new answers take effect.
+    if ($choice -eq '5') {
+        $files = @($files | Where-Object { $_.BaseName -ieq 'Quake' })
+        if ($files.Count -eq 0) { Write-TpmText -Text 'Quake Arcade is not ready to set up yet. No game settings changed.' -Color Yellow; return }
+    }
+    $quakeFile = @($files | Where-Object { $_.BaseName -ieq 'Quake' })
+    if ($quakeHere -and $quakeFile.Count -gt 0 -and -not (Read-TpmQuakeChoices -Cabinet $cabinet -StateRoot $stateRoot -Keys $keys -ProfilePath $quakeFile[0].FullName -Change:($choice -eq '5'))) { return }
     $argsForGames = @{ UserProfilesDir = $UserProfilesDir; GameProfilesDir = $GameProfilesDir; StateRoot = $stateRoot
         ProfilePaths = @($files | ForEach-Object FullName); Layout = @(); LearnedKeys = $keys; LearnedArrangement = (Get-TpmCabinetArrangement -State $cabinet)
         LearnedPolicy = $(if ($choice -eq '2') { 'Fill' } else { 'Replace' }) }
@@ -49487,6 +50422,7 @@ function Show-TpmLearnedGamePreview {
         $unset = @($result.StillNeeds | Where-Object { $_ -match ': not set\. TeknoParrot Manager cannot safely change this control\.$' } | ForEach-Object { $_ -replace ': not set\..*$', '' })
         $said = $(if ($changes.Count -and $result.Plan -and $result.Plan.CurrentApi -ceq 'DirectInput') { $(if ($changes.Count -eq 1) { '1 control gets your keyboard key.' } else { '{0} controls get your keyboard keys.' -f $changes.Count }) + ' Its controller type stays DirectInput.' } elseif ($changes.Count) { $changes -join ' ' } elseif ($result.Reason) { $result.Reason } else { 'No keys to change.' })
         if ($unset.Count -and -not $result.Reason) { $said += (' Not set: {0}. Open Details to see why.' -f ($unset -join ', ')); $unsetByPath[$result.Path] = $unset -join ', ' }
+        if ($null -ne $result.Plan -and $result.Plan.Kind -eq 'QuakeConfig' -and $result.Plan.Summary) { $said = [string]$result.Plan.Summary }
         Write-TpmText -Text ('{0}: {1}' -f $result.Title, $said) -Indent 2
         $countText = Get-TpmLearnedGameCountText -Result $result
         @{ Heading = $result.Title; Lines = @(if ($countText) { $countText }; if ($result.StillNeeds.Count) { $result.StillNeeds } else { $result.Reason }) }
@@ -49515,7 +50451,12 @@ function Show-TpmLearnedGamePreview {
     foreach ($result in $done.Results) {
         Write-TpmControlSlotLog -Result $result -Stage 'saved'
         $planned = @($plannedByPath[$result.Path])
-        if ($result.Status -eq 'Changed') {
+        $extra = if ($null -ne $result.PSObject.Properties['Lines']) { @($result.Lines) } else { @() }
+        if ($result.Status -eq 'Changed' -and $extra.Count -gt 0) {
+            foreach ($line in $extra) { Write-TpmText -Text $line -Color Green }
+            if (@($result.Todo).Count -gt 0) { Write-TpmText -Text 'Still yours to do:' -Color Yellow; foreach ($line in @($result.Todo)) { Write-TpmText -Text $line -Indent 2 -Color Yellow } }
+        }
+        elseif ($result.Status -eq 'Changed') {
             $note = if ($unsetByPath.ContainsKey($result.Path)) { ' Not set: {0}.' -f $unsetByPath[$result.Path] }
             if ($result.Plan -and $result.Plan.CurrentApi -ceq 'DirectInput') { Write-TpmText -Text ('Saved and checked: {0} {1} in {2}. A backup was kept.{3}' -f $planned.Count, $(if ($planned.Count -eq 1) { 'control' } else { 'controls' }), $result.Title, $note) -Color Green }
             else { Write-TpmText -Text "$($result.Title): keys saved and checked.$note" -Color Green }
@@ -49527,6 +50468,7 @@ function Show-TpmLearnedGamePreview {
         else {
             $reason = if ($result.Reason) { $result.Reason } else { 'The game no longer matches the preview.' }
             Write-TpmWarning -Text "$($result.Title): keys not confirmed. $reason" -Code 'CONTROLS' -ReasonCode $(if ($result.ReasonCode) { $result.ReasonCode } else { [string]$result.Status })
+            foreach ($line in $extra) { Write-TpmText -Text $line -Indent 2 -Color Yellow }
         }
     }
     Write-Log ('CONTROLS saved: changed={0} not-changed={1}' -f $done.Changed, ($done.Results.Count - $done.Changed))
@@ -49600,6 +50542,8 @@ function Invoke-TpmBaselineScreen {
             $coverage = Get-TpmControlCoverage -Code $found[$index].BaseName -UserProfilesDir $UserProfilesDir -GameProfilesDir $GameProfilesDir
             if ($null -ne $coverage) { Write-Host ''; foreach ($line in (Get-TpmControlCoverageLines -Inventory $coverage)) { Write-TpmText -Text $line -Color DarkCyan } }
         } catch { Write-Log ('Baseline: the controls of {0} could not be read -- {1}' -f $title, $_.Exception.Message) }
+        # A game that only runs through TeknoParrot Online also needs a sign-in no controller layout can give it.
+        foreach ($line in @((Test-TpmTpoSignIn -TeknoParrotRoot ([System.IO.Path]::GetDirectoryName($GameProfilesDir.TrimEnd('\', '/'))) -Code $found[$index].BaseName -GameProfilesDir $GameProfilesDir).Lines)) { Write-TpmText -Text $line -Color Yellow }
         Write-Host ''
         Write-TpmText -Text ('How will you play {0}?' -f $title) -Color Cyan
         Write-TpmText -Text 'A = arcade controls (nothing changes)' -Indent 4
@@ -50285,11 +51229,11 @@ function Get-TpmControlDeviceClass {
 function Read-TpmCabinetState {
     param([string]$StateRoot = '')
     $file = Read-TpmControlStateFile -Path (Get-TpmControlStatePath -StateRoot $StateRoot).Cabinet
-    $state = [pscustomobject]@{ Version = 1; Devices = [pscustomobject]@{}; Players = 0; ButtonsPerPlayer = 0; EncodersWhenLearned = -1; EncoderFingerprints = $null; Keys = [pscustomobject]@{}; Trackball = [pscustomobject]@{}; Arrangement = [pscustomobject]@{}; SharedKeysConfirmed = $false; FileStatus = $file.Status }
+    $state = [pscustomobject]@{ Version = 1; Devices = [pscustomobject]@{}; Players = 0; ButtonsPerPlayer = 0; EncodersWhenLearned = -1; EncoderFingerprints = $null; Keys = [pscustomobject]@{}; Trackball = [pscustomobject]@{}; Arrangement = [pscustomobject]@{}; GameChoices = [pscustomobject]@{}; SharedKeysConfirmed = $false; FileStatus = $file.Status }
     if ($file.Status -eq 'Ok') {
         $confirmed = $file.Data.PSObject.Properties['SharedKeysConfirmed']
         $state.SharedKeysConfirmed = $null -ne $confirmed -and $confirmed.Value -is [bool] -and $confirmed.Value
-        foreach ($name in @('Devices', 'Keys', 'Trackball', 'Arrangement')) {
+        foreach ($name in @('Devices', 'Keys', 'Trackball', 'Arrangement', 'GameChoices')) {
             $property = $file.Data.PSObject.Properties[$name]
             if ($property -and $property.Value -is [System.Management.Automation.PSCustomObject]) { $state.$name = $property.Value }
         }
@@ -50315,6 +51259,9 @@ function Save-TpmCabinetState {
     }
     if ($State.PSObject.Properties['Arrangement'] -and @($State.Arrangement.PSObject.Properties).Count -gt 0) {
         Add-Member -InputObject $data -NotePropertyName Arrangement -NotePropertyValue $State.Arrangement
+    }
+    if ($State.PSObject.Properties['GameChoices'] -and @($State.GameChoices.PSObject.Properties).Count -gt 0) {
+        Add-Member -InputObject $data -NotePropertyName GameChoices -NotePropertyValue $State.GameChoices
     }
     Save-TpmControlStateFile -Path (Get-TpmControlStatePath -StateRoot $StateRoot).Cabinet -Data $data
 }
@@ -55026,6 +55973,7 @@ function Get-TpmPlainReasonTable {
         'RESTORE_FAILED_ROLLED_BACK' = 'The restore could not finish, so your earlier settings were put back.'
         'RESTORE_ROLLBACK_FAILED' = 'The restore could not finish and your earlier settings could not be fully put back.'
         'RESTORE_VERIFICATION_FAILED' = 'The restored settings did not match the backup. Your earlier settings were kept for recovery.'
+        'RESTORE_NOT_VERIFIED' = 'The settings file did not come out as expected after the undo. TeknoParrot Manager kept its safety copy.'
         'RESTORE_NOT_PERFORMED' = 'The restore was not done, so nothing was changed.'
         'RESTORED' = 'The settings were restored and checked.'
         'NOT_A_GAME_PROFILE' = 'That item is not a game settings file.'
@@ -65912,6 +66860,35 @@ function Read-TpmGameTemplate {
     } catch { return $null }
 }
 
+# True only when TeknoParrot's own file for the game says IsTpoExclusive is exactly true: the game runs only through TeknoParrot Online.
+function Test-TpmGameTpoExclusive {
+    param([Parameter(Mandatory)][string]$Code, [string]$GameProfilesDir = '')
+    $template = Read-TpmGameTemplate -Code $Code -GameProfilesDir $GameProfilesDir
+    if ($null -eq $template) { return $false }
+    $flag = $template.Doc.GameProfile.SelectSingleNode('IsTpoExclusive')
+    return ($null -ne $flag -and $flag.InnerText.Trim() -ceq 'true')
+}
+
+# Says whether a game needs a TeknoParrot Online sign-in. Read-only, never throws, never blocks. TpoOnly is true only for a game whose own
+# file says it runs only through TeknoParrot Online; every other game returns at once and ParrotData.xml is not opened. SignIn is 'No' only
+# when ParrotData.xml has exactly one IsLoggedIn node and it says false; anything else is 'Unknown'. TeknoParrotUI may not keep that value
+# fresh, so TPM never says the player IS signed in. No other value in ParrotData.xml is read, logged or kept.
+function Test-TpmTpoSignIn {
+    param([Parameter(Mandatory)][string]$TeknoParrotRoot, [Parameter(Mandatory)][string]$Code, [string]$GameProfilesDir = '')
+    $result = [pscustomobject]@{ TpoOnly = $false; SignIn = 'Unknown'; Lines = @() }
+    try {
+        if ([string]::IsNullOrWhiteSpace($GameProfilesDir)) { $GameProfilesDir = Join-Path $TeknoParrotRoot 'GameProfiles' }
+        if (-not (Test-TpmGameTpoExclusive -Code $Code -GameProfilesDir $GameProfilesDir)) { return $result }
+        $result.TpoOnly = $true
+        $result.Lines = @(('{0} only runs through TeknoParrot Online. Sign in to TeknoParrot Online in TeknoParrotUI before you play.' -f (Get-TpmGameTitle -Code $Code -TpRoot $TeknoParrotRoot)))
+        if ((Read-TpmParrotDataIsLoggedIn -Root $TeknoParrotRoot) -ceq 'false') {
+            $result.SignIn = 'No'
+            $result.Lines = @($result.Lines) + 'TeknoParrotUI''s settings say you are not signed in.'
+        }
+    } catch { $result.SignIn = 'Unknown' }
+    return $result
+}
+
 # What the game file says about itself. A saved game profile is only compared with it when all three agree.
 function Get-TpmTemplateIdentity {
     param([Parameter(Mandatory)]$TemplateDoc)
@@ -68874,6 +69851,8 @@ $mode = $null
         Write-Host "     exactly what its ZIP holds (your old folder is kept)"
         Write-Host "  6) Undo a firmware install: remove the firmware folder that"
         Write-Host "     TeknoParrot Manager installed for an emulator"
+        Write-Host "  7) Undo TeknoParrot Manager's last Quake key change: put back"
+        Write-Host "     the copy of Quake's settings file it saved first"
         Write-Host "  B) Back to the main menu"
         $restoreStatus = New-TpmWorkflowStatusContext -WorkflowKey 'Restore' -Title 'Restore from backup' -Steps @(
             @{ Id = 'select'; Label = 'Select the backup to restore' }
@@ -68881,12 +69860,19 @@ $mode = $null
         [void](Start-TpmWorkflowStatus -Context $restoreStatus)
         [void](Start-TpmWorkflowStep -Context $restoreStatus -StepId 'select' -Activity 'Choosing a backup')
         [void](Set-TpmWorkflowWaiting -Context $restoreStatus -Message 'Choose which backup to restore.' -UserAction 'Enter a backup choice')
-        $restoreChoice = Read-TpmChoice -Prompt "  Enter 1-6, or B to go back" -Choices @('1', '2', '3', '4', '5', '6', 'B', '0') -Default 'B'
+        $restoreChoice = Read-TpmChoice -Prompt "  Enter 1-7, or B to go back" -Choices @('1', '2', '3', '4', '5', '6', '7', 'B', '0') -Default 'B'
         $restoreResult = $null
         [void](Clear-TpmWorkflowFooter -Context $restoreStatus)
         if ($restoreChoice -in @('B', '0')) {
             [void](Stop-TpmWorkflowStatus -Context $restoreStatus -Reason 'Back to the main menu')
             [void](Close-TpmWorkflowStatus -Context $restoreStatus)
+            continue
+        }
+        if ($restoreChoice -eq '7') {
+            [void](Stop-TpmWorkflowStatus -Context $restoreStatus -Reason 'Quake key undo opened')
+            [void](Close-TpmWorkflowStatus -Context $restoreStatus)
+            Invoke-TpmQuakeUndoMenu -StateRoot (Join-Path ([string]$script:TpmOwnedLayout.State) 'Controls')
+            [void](Read-HostSafe '  Press Enter to return to menu')
             continue
         }
         if ($restoreChoice -eq '6') {
@@ -69009,7 +69995,7 @@ $mode = $null
         [void](Start-TpmWorkflowStatus -Context $healthStatus)
         [void](Start-TpmWorkflowStep -Context $healthStatus -StepId 'inspect' -Activity 'Checking library and emulator state')
         [void](Clear-TpmWorkflowFooter -Context $healthStatus)
-        $healthResult = Invoke-TpmProgressGroup -Title 'Library health check' -Action { Invoke-LibraryHealthCheck -UserProfilesDir $userProfilesDir -LogPath $logPath -TpRoot $tpRoot }
+        $healthResult = Invoke-TpmProgressGroup -Title 'Library health check' -Action { Invoke-LibraryHealthCheck -UserProfilesDir $userProfilesDir -LogPath $logPath -TpRoot $tpRoot -PathGuard (New-TpmPathGuard -InstallFolder $gamesInstallFolder -DatIndex $datIndex -GameProfilesDir $gameProfilesDir -ProfileSet $profileSet) }
         $healthCompletionSummary = if ([string]$healthResult.Outcome -eq 'ACTION_REQUIRED') { 'Library report prepared with incomplete coverage' } else { 'Health check finished' }
         [void](Complete-TpmWorkflowStep -Context $healthStatus -Summary $healthCompletionSummary -NextStep 'Review the action items')
         [void](Start-TpmWorkflowStep -Context $healthStatus -StepId 'report' -Activity 'Preparing the read-only summary')
@@ -69065,7 +70051,7 @@ $mode = $null
                     }
                     $repairIndex = Build-ProfileIndex -gameProfilesDir $gameProfilesDir
                     $repairSearchGroup = Invoke-TpmProgressGroup -Title 'Health repair search' -Action {
-                        $repairPlan = Repair-GamePaths -userProfilesDir $userProfilesDir -installFolder $searchRoot -profileIndex $repairIndex -DryRun:$true -OnlyGames ([string[]]$healthRepairGames)
+                        $repairPlan = Repair-GamePaths -userProfilesDir $userProfilesDir -installFolder $searchRoot -profileIndex $repairIndex -DryRun:$true -OnlyGames ([string[]]$healthRepairGames) -PathGuard (New-TpmPathGuard -InstallFolder $searchRoot -DatIndex $datIndex -GameProfilesDir $gameProfilesDir -ProfileSet $profileSet)
                         [pscustomobject]@{ Outcome = $repairPlan.Outcome; Succeeded = ($repairPlan.Outcome -in @('SUCCEEDED','NO_OP')); Reports = @($repairPlan.Reports) }
                     }
                     $repairReports = @($repairSearchGroup.Reports)
@@ -69089,7 +70075,7 @@ $mode = $null
                         Write-Host '  [N] Leave them unchanged' -ForegroundColor White
                         $applyChoice = Read-TpmYesNo -Prompt '  Choose Y or N' -Default 'N'
                         if ($applyChoice -eq 'Y') {
-                            $repairTransaction = Invoke-TpmProgressGroup -Title 'Health repair apply' -Action { Repair-GamePaths -userProfilesDir $userProfilesDir -installFolder $searchRoot -profileIndex $repairIndex -DryRun:$false -ReviewedCandidates $repairCandidates -OnlyGames ([string[]]$healthRepairGames) }
+                            $repairTransaction = Invoke-TpmProgressGroup -Title 'Health repair apply' -Action { Repair-GamePaths -userProfilesDir $userProfilesDir -installFolder $searchRoot -profileIndex $repairIndex -DryRun:$false -ReviewedCandidates $repairCandidates -OnlyGames ([string[]]$healthRepairGames) -PathGuard (New-TpmPathGuard -InstallFolder $searchRoot -DatIndex $datIndex -GameProfilesDir $gameProfilesDir -ProfileSet $profileSet) }
                             $repairReports = @($repairTransaction.Reports)
                             $repairSummary = Write-LibraryHealthRepairResults -Reports $repairReports
                             if ($repairTransaction.Outcome -eq 'SUCCEEDED') {
@@ -69174,7 +70160,7 @@ $mode = $null
         }
         if ($healthChoice -eq 'M' -and @($healthResult.Broken).Count -gt 0) {
             $manualRepair = Invoke-LibraryHealthManualPathRepair -UserProfilesDir $userProfilesDir `
-                -GamesInstallFolder $gamesInstallFolder -BrokenGames ([string[]]@($healthResult.Broken))
+                -GamesInstallFolder $gamesInstallFolder -BrokenGames ([string[]]@($healthResult.Broken)) -PathGuard (New-TpmPathGuard -InstallFolder $gamesInstallFolder -DatIndex $datIndex -GameProfilesDir $gameProfilesDir -ProfileSet $profileSet)
             Write-Host ("  Manual path repair outcome: {0}" -f $manualRepair.Outcome) -ForegroundColor $(if ($manualRepair.Outcome -eq 'SUCCEEDED') { 'Green' } elseif ($manualRepair.Outcome -eq 'NO_OP') { 'DarkGray' } else { 'Yellow' })
             Write-Host ("  Manual path repair saved {0} profile(s)." -f @($manualRepair.ChangedItems).Count) -ForegroundColor $(if ($manualRepair.Outcome -eq 'SUCCEEDED') { 'Green' } else { 'DarkGray' })
             if ($manualRepair.Backup.RootPath) { Write-Host ("  Safety backup: {0}" -f $manualRepair.Backup.RootPath) -ForegroundColor DarkGray }
@@ -71043,7 +72029,7 @@ if ($skipAutoSyncRegistration) {
 if ($Unattended -or $dryRunActive -or $skipAutoSyncRegistration) {
     Write-TpmUnavailableDriveSummary
 } else {
-    Write-TpmUnavailableDriveSummary -SearchFolder $gamesInstallFolder -UserProfilesDir $userProfilesDir -ProfileIndex $profileIndex
+    Write-TpmUnavailableDriveSummary -SearchFolder $gamesInstallFolder -UserProfilesDir $userProfilesDir -ProfileIndex $profileIndex -PathGuard (New-TpmPathGuard -InstallFolder $gamesInstallFolder -DatIndex $datIndex -GameProfilesDir $gameProfilesDir -ProfileSet $profileSet)
 }
 # Frees the locked Dragon Dance fonts after AutoSync or Register only (never in a preview). Never stops the run; problems go to the log.
 if (-not $dryRunActive) { Invoke-TpmAutoReleaseFonts -TpRoot $tpRoot -UserProfilesDir $userProfilesDir -ManagerRoot $PSScriptRoot -ProgramRoot $PSScriptRoot }
@@ -71167,6 +72153,7 @@ if ($duplicateConflicts.Count -gt 0 -and $dryRunActive) {
                     if (-not $dryRunActive) {
                         Assert-TpmRegisteredGamePath -ProfilePath $userProfilePath -ExpectedGamePath $info.Exe -RegistrationState $result.TechnicalDetails.MutationRecords
                         Complete-TpmRegistrationMapping -MappingId $ledgerMapping -Outcome VERIFIED
+                        Write-Log ("GamePath set: {0} old='{1}' new='{2}' reason=duplicate-choice match=duplicate-switch" -f $code, $currentExe, $info.Exe)
                         $switchVerified = $true
                         if ($result.TechnicalDetails.MutationRecords.Changed -notcontains $code) { [void]$result.TechnicalDetails.MutationRecords.Changed.Add($code) }
                         $resolvedFolder = (Join-Path $switchRoot $folderName).TrimEnd('\')
@@ -71212,7 +72199,7 @@ if ($result.TechnicalDetails -and $result.TechnicalDetails.PSObject.Properties['
 
 if ($manualRegData.Count -gt 0 -and -not $Unattended -and -not $dryRunActive) {
     $result = Invoke-ManualRegistrationChoices -ManualRegData $manualRegData -UserProfilesDir $userProfilesDir `
-        -GameProfilesDir $gameProfilesDir -InstallFolder $gamesInstallFolder -Result $result -DryRun $dryRunActive
+        -GameProfilesDir $gameProfilesDir -InstallFolder $gamesInstallFolder -Result $result -DryRun $dryRunActive -PathGuard (New-TpmPathGuard -InstallFolder $gamesInstallFolder -DatIndex $datIndex -GameProfilesDir $gameProfilesDir -ProfileSet $profileSet)
 }
 Invoke-TpmRegionChoice -Codes @($result.Registered | ForEach-Object { [string]$_.Code } | Select-Object -Unique) -UserProfilesDir $userProfilesDir -Result $result -DryRun $dryRunActive -Unattended:$Unattended
 Invoke-TpmCdImageFolders -UserProfilesDir $userProfilesDir -InstallFolder $gamesInstallFolder -DryRun $dryRunActive -Unattended:$Unattended
@@ -71339,7 +72326,7 @@ if ($doRepair.Trim().ToUpperInvariant() -eq "Y") {
     Write-Host ""
     Write-Host "Repairing game paths..." -ForegroundColor Cyan
     $repairGroup = Invoke-TpmProgressGroup -Title 'Game path repair' -Action {
-        $repairPlan = Repair-GamePaths -userProfilesDir $userProfilesDir -installFolder $gamesInstallFolder -profileIndex $profileIndex -DryRun $dryRunActive
+        $repairPlan = Repair-GamePaths -userProfilesDir $userProfilesDir -installFolder $gamesInstallFolder -profileIndex $profileIndex -DryRun $dryRunActive -PathGuard (New-TpmPathGuard -InstallFolder $gamesInstallFolder -DatIndex $datIndex -GameProfilesDir $gameProfilesDir -ProfileSet $profileSet)
         $planReports = @($repairPlan.Reports)
         $planOutcome = [string]$repairPlan.Outcome
         $planReason = [string](Get-TpmTransactionField -Object $repairPlan -Name 'ReasonCode' -Default '')

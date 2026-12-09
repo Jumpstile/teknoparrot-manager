@@ -1815,7 +1815,7 @@
 
   Symptom: you need your earlier controls or settings back after a change.
 
-  Choose 15) Restore backup from the main menu. It shows six choices:
+  Choose 15) Restore backup from the main menu. It shows seven choices:
 
   - TeknoParrot UserProfiles backup
   - Postgres database backup
@@ -1827,6 +1827,8 @@
   - Undo a firmware install: remove the firmware folder that TeknoParrot
     Manager installed for an emulator (you see how many files and about how
     many MB go, and type YES)
+  - Undo TeknoParrot Manager's last Quake key change: put back the copy of
+    Quake's settings file it saved first
 
   Cause: the current settings are no longer what you want. These are
   separate kinds of saved copy.
@@ -1854,10 +1856,10 @@
 
   3. At the main menu, type 15 to choose 15) Restore backup.
 
-     You will see: the Restore from Backup screen with six numbered
+     You will see: the Restore from Backup screen with seven numbered
      choices, plus B to go back.
 
-     Next: type 1, 2, 3, 4, 5, or 6. Pressing only Enter goes back to the
+     Next: type 1, 2, 3, 4, 5, 6, or 7. Pressing only Enter goes back to the
      main menu.
 
   4. Type 1 for your game settings (UserProfiles).
@@ -3843,11 +3845,13 @@
          6) Undo a firmware install: remove the firmware folder that
             TeknoParrot Manager installed for an emulator (you see how many
             files and about how many MB go, and type YES)
+         7) Undo TeknoParrot Manager's last Quake key change: put back the
+            copy of Quake's settings file it saved first
 
        Next: go to step 2. (UserProfiles is TeknoParrot's saved game
        settings folder.)
 
-    2. Type 1, 2, 3, 4, 5 or 6 and press Enter.
+    2. Type 1, 2, 3, 4, 5, 6 or 7 and press Enter.
        You will see: a list of saved copies, newest first.
        If you press Enter alone, you go back to the main menu.
 
