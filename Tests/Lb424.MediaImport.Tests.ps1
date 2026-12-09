@@ -62,7 +62,7 @@ INSERT INTO Games VALUES (62, 'Frogger (Raw Thrills)', 'Arcade', 2013, NULL, 'Ra
         [void][System.IO.Directory]::CreateDirectory((Join-Path $pics 'sub'))
         $emuId = [guid]::NewGuid().ToString()
         $otherEmu = [guid]::NewGuid().ToString()
-        [System.IO.File]::WriteAllText((Join-Path $lb 'Data\Emulators.xml'), "<LaunchBox><Emulator><ID>$emuId</ID><Title>TeknoParrot</Title><ApplicationPath>C:\TP\TeknoParrotUi.exe</ApplicationPath></Emulator></LaunchBox>")
+        [System.IO.File]::WriteAllText((Join-Path $lb 'Data\Emulators.xml'), "<LaunchBox><Emulator><ID>$emuId</ID><Title>TeknoParrot</Title><ApplicationPath>C:\TP\TeknoParrotUi.exe</ApplicationPath></Emulator><EmulatorPlatform><Emulator>$emuId</Emulator><Platform>TeknoParrot</Platform></EmulatorPlatform></LaunchBox>")
         $game = { param($title, $emu, $app) "<Game><ID>$([guid]::NewGuid())</ID><Title>$title</Title><Platform>TeknoParrot</Platform><Emulator>$emu</Emulator><ApplicationPath>$app</ApplicationPath></Game>" }
         $games = @(
             (& $game 'Time Crisis 4' $emuId (Join-Path $profiles 'tc4.xml')),

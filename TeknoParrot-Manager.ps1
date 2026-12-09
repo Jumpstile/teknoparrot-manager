@@ -61074,7 +61074,7 @@ function Add-TpmLaunchBoxOwnedGames {
     foreach ($entry in @($owned.Games)) { [void]$list.Add($entry) }
     $when = (Get-Date).ToString('o')
     $added = 0
-    foreach ($game in @($Games)) {
+    foreach ($game in @($Games | Where-Object { $_ })) {
         if ($owned.Index.ContainsKey([string]$game.Id)) { continue }
         [void]$list.Add([pscustomobject][ordered]@{ Id = [string]$game.Id; Platform = [string]$game.Platform; ProfileFile = [string]$game.ProfileFile; How = $How; When = $when })
         $added++
@@ -61141,6 +61141,21 @@ function Get-TpmLaunchBoxUnlistedGames {
         }
     }
     return @($found.ToArray())
+}
+
+# The platforms the steps work on without asking: the ones games TeknoParrot Manager looks after are on, plus the ones TeknoParrot is
+# linked to in LaunchBox (where the adoption question looks). Names that are not safe file names are left out.
+function Get-TpmLaunchBoxLookedAfterPlatforms {
+    param([Parameter(Mandatory)][string]$LbRoot, [string]$BackupRoot)
+    $names = New-Object System.Collections.Generic.List[string]
+    foreach ($entry in @((Read-TpmLaunchBoxOwned -LbRoot $LbRoot -BackupRoot $BackupRoot).Games)) { [void]$names.Add([string]$entry.Platform) }
+    $emulatorsPath = Get-TpmLaunchBoxPath $LbRoot 'Data\Emulators.xml'
+    if ((Get-TpmLaunchBoxFileState $emulatorsPath).Exists) {
+        $doc = Read-TpmLaunchBoxXml $emulatorsPath
+        $emulatorIds = @($doc.SelectNodes('/LaunchBox/Emulator') | Where-Object { (Get-XmlChildText $_ 'Title') -eq 'TeknoParrot' } | ForEach-Object { Get-XmlChildText $_ 'ID' })
+        foreach ($link in @($doc.SelectNodes('/LaunchBox/EmulatorPlatform'))) { if ((Get-XmlChildText $link 'Emulator') -in $emulatorIds) { [void]$names.Add((Get-XmlChildText $link 'Platform')) } }
+    }
+    return @($names | Where-Object { $_ -and $_ -notin @('.', '..') -and (Get-SafeLaunchBoxPlatformFileName $_) -ceq $_ } | Sort-Object -Unique)
 }
 
 # =============================================================================
@@ -61326,7 +61341,7 @@ function New-TpmLaunchBoxEnrichPlan {
     $groups = [ordered]@{}
     $infoCache = @{}
     $datByCode = Get-TpmDatEntriesByCode -DatIndex $DatIndex
-    $filledGames = 0; $flagged = 0; $cleared = 0; $notLooked = 0
+    $filledGames = 0; $flagged = 0; $cleared = 0; $notLooked = 0; $needsSetup = 0
     if ($null -ne $SetupProblems) { $groups['Needs setup'] = New-Object System.Collections.Generic.List[object] }
     foreach ($name in $PlatformNames) {
         $safe = Get-SafeLaunchBoxPlatformFileName $name
@@ -61378,7 +61393,7 @@ function New-TpmLaunchBoxEnrichPlan {
             if ($family) { $listNames += $family }
             if ($info.Kind.LightGun) { $listNames += 'Light gun games' }
             if ($info.Kind.Driving) { $listNames += 'Driving games' }
-            if ($problems.Count -gt 0) { $listNames += 'Needs setup' }
+            if ($problems.Count -gt 0) { $listNames += 'Needs setup'; $needsSetup++ }
             foreach ($listName in $listNames) {
                 if (-not $groups.Contains($listName)) { $groups[$listName] = New-Object System.Collections.Generic.List[object] }
                 [void]$groups[$listName].Add($entry)
@@ -61415,7 +61430,7 @@ function New-TpmLaunchBoxEnrichPlan {
     }
     return [pscustomobject]@{
         Plans = $plans.ToArray(); Changes = $changes.ToArray()
-        FilledGames = $filledGames; PlaylistsNew = $playlistsNew; PlaylistsUpdated = $playlistsUpdated; SetupFlagged = $flagged; SetupCleared = $cleared; NotLookedAfter = $notLooked
+        FilledGames = $filledGames; PlaylistsNew = $playlistsNew; PlaylistsUpdated = $playlistsUpdated; SetupFlagged = $flagged; SetupCleared = $cleared; NotLookedAfter = $notLooked; NeedsSetup = $needsSetup
     }
 }
 
@@ -62392,10 +62407,9 @@ function Invoke-TpmLaunchBoxChangeStep {
     $root = $LbRoot
     if (-not $root) { $root = Read-TpmLaunchBoxFolder }
     if (-not $root) { return }
-    $platformChoice = Read-TpmChoice -Prompt '  Platform: 1 Arcade, 2 TeknoParrot, 3 Both, B back' -Choices @('1', '2', '3', 'B') -Default '2'
-    if ($platformChoice -eq 'B') { return }
-    $platforms = switch ($platformChoice) { '1' { @('Arcade') } '2' { @('TeknoParrot') } '3' { @('Arcade', 'TeknoParrot') } }
-    if ($Kind -eq 'Group') { Invoke-TpmLaunchBoxAdoptStep -LbRoot $root -PlatformNames $platforms }
+    $platforms = @(Get-TpmLaunchBoxStepPlatforms -LbRoot $root -Ask:($Kind -eq 'Group'))
+    if ($platforms.Count -eq 0) { return }
+    Invoke-TpmLaunchBoxAdoptStep -LbRoot $root -PlatformNames $platforms
     $intro = if ($Kind -eq 'Group') { 'Regions and versions of the same game become one game with a version picker. Only games it looks after are grouped. The default version follows the region you chose in Region setup.' } else { 'Moved profiles get their new location and old TeknoParrot Manager names are made clean. Entries without a TeknoParrot profile stay in LaunchBox. Open Details to see them.' }
     Write-TpmText -Text ('First TeknoParrot Manager only reads your LaunchBox files. ' + $intro) -Color DarkCyan
     $plan = Invoke-TpmLaunchBoxLibraryChange -Kind $Kind -UserProfilesDir $UserProfilesDir -LbRoot $root -PlatformNames $platforms -TpRoot $TpRoot -DatIndex $DatIndex -PlanOnly
@@ -62446,15 +62460,50 @@ function Invoke-TpmLaunchBoxAdoptStep {
     }
 }
 
+# Screen helper: the platforms a step works on without asking, or (-Ask, for the version step) the old question. Says why when there is nothing to work on.
+function Get-TpmLaunchBoxStepPlatforms {
+    param([Parameter(Mandatory)][string]$LbRoot, [switch]$Ask)
+    if ($Ask) {
+        $platformChoice = Read-TpmChoice -Prompt '  Platform: 1 Arcade, 2 TeknoParrot, 3 Both, B back' -Choices @('1', '2', '3', 'B') -Default '2'
+        if ($platformChoice -eq 'B') { return @() }
+        return @(switch ($platformChoice) { '1' { 'Arcade' } '2' { 'TeknoParrot' } '3' { 'Arcade'; 'TeknoParrot' } })
+    }
+    try { $names = @(Get-TpmLaunchBoxLookedAfterPlatforms -LbRoot (Resolve-TpmLaunchBoxRoot $LbRoot)) } catch { Write-TpmText -Text $_.Exception.Message -Color Yellow; return @() }
+    if ($names.Count -eq 0) { Write-TpmText -Text 'TeknoParrot Manager found no TeknoParrot games in LaunchBox. Choose A first to add them.' -Color Yellow }
+    return $names
+}
+
+# Keeping LaunchBox current without a background job: when the LaunchBox step opens, read what the Sync and details steps would change and
+# say so in one line. Reads only; writes nothing. A list that cannot be read, or any other trouble, gives no line (the steps say it themselves).
+function Get-TpmLaunchBoxStatusLine {
+    param([string]$UserProfilesDir, [string]$TpRoot = '', [hashtable]$DatIndex = $null)
+    try {
+        $root = Get-TpmSavedLaunchBoxFolder
+        if (-not $root -or -not $UserProfilesDir -or -not (Test-Path -LiteralPath $UserProfilesDir -PathType Container)) { return '' }
+        if (@((Read-TpmLaunchBoxOwned -LbRoot $root).Games).Count -eq 0) { return '' }
+        $platforms = @(Get-TpmLaunchBoxLookedAfterPlatforms -LbRoot $root)
+        if ($platforms.Count -eq 0) { return '' }
+        $sync = Invoke-TpmLaunchBoxLibraryChange -Kind Sync -UserProfilesDir $UserProfilesDir -LbRoot $root -PlatformNames $platforms -TpRoot $TpRoot -DatIndex $DatIndex -PlanOnly
+        $enrich = Invoke-TpmLaunchBoxEnrich -UserProfilesDir $UserProfilesDir -LbRoot $root -PlatformNames $platforms -TpRoot $TpRoot -DatIndex $DatIndex -PlanOnly
+        if ($sync.Outcome -eq 'FAILED' -or $enrich.Outcome -eq 'FAILED') { return '' }
+        if ([int]$sync.WouldChangeFiles -eq 0 -and [int]$enrich.WouldChangeFiles -eq 0) { return '' }
+        $update = if ($sync.PSObject.Properties['ChangePlan']) { @($sync.ChangePlan.Moved).Count + @($sync.ChangePlan.Renamed).Count } else { 0 }
+        $notReady = if ($enrich.PSObject.Properties['EnrichPlan']) { [int]$enrich.EnrichPlan.NeedsSetup } else { 0 }
+        return ('LaunchBox is out of step: {0} to update and {1} not ready to play. Choose S or G below to see and fix them.' -f (Format-TpmGameCount -Count $update), (Format-TpmGameCount -Count $notReady))
+    } catch {
+        Write-Log ('LaunchBox status line: {0}' -f $_.Exception.Message)
+        return ''
+    }
+}
+
 # The menu step: preview, ask, then write.
 function Invoke-TpmLaunchBoxEnrichStep {
     param([string]$UserProfilesDir, [string]$LbRoot, [string]$TpRoot = '', [hashtable]$DatIndex = $null)
     $root = $LbRoot
     if (-not $root) { $root = Read-TpmLaunchBoxFolder }
     if (-not $root) { return }
-    $platformChoice = Read-TpmChoice -Prompt '  Platform: 1 Arcade, 2 TeknoParrot, 3 Both, B back' -Choices @('1', '2', '3', 'B') -Default '2'
-    if ($platformChoice -eq 'B') { return }
-    $platforms = switch ($platformChoice) { '1' { @('Arcade') } '2' { @('TeknoParrot') } '3' { @('Arcade', 'TeknoParrot') } }
+    $platforms = @(Get-TpmLaunchBoxStepPlatforms -LbRoot $root)
+    if ($platforms.Count -eq 0) { return }
     Invoke-TpmLaunchBoxAdoptStep -LbRoot $root -PlatformNames $platforms
     Write-TpmText -Text 'First TeknoParrot Manager only reads your LaunchBox files. Empty year and developer boxes of the games it looks after get filled in from the LaunchBox game list, the Eggman list and TeknoParrot. Boxes you filled in are never changed. It keeps playlists by hardware, light gun and driving games, and marks games that cannot start yet with a Needs setup note and playlist.' -Color DarkCyan
     $plan = Invoke-TpmLaunchBoxEnrich -UserProfilesDir $UserProfilesDir -LbRoot $root -PlatformNames $platforms -TpRoot $TpRoot -DatIndex $DatIndex -PlanOnly
@@ -62989,6 +63038,8 @@ function Invoke-TpmLaunchBoxStep {
     } elseif ($Unattended) {
         Write-Log "Unattended: LaunchBox reference export skipped."
     } else {
+        $lbStatusLine = Get-TpmLaunchBoxStatusLine -UserProfilesDir $userProfilesDir -TpRoot $tpRoot -DatIndex $datIndex
+        if ($lbStatusLine) { Write-TpmText -Text $lbStatusLine -Color Yellow }
         if ($Direct) { Write-TpmLaunchBoxOffer -Direct } else { Write-TpmLaunchBoxOffer }
         # Answers given for [P] Preview become the defaults for [A] (Enter
         # reuses them); [A] still plans read-only and asks before any write.
@@ -63042,6 +63093,9 @@ function Invoke-TpmLaunchBoxStep {
                 if (Confirm-TpmLaunchBoxChange -Result $lbPlanResult -Kind Add -AlreadyShownSummary $lbShownBefore) {
                     $lbWriteResult = Invoke-LaunchBoxDirectWrite -userProfilesDir $userProfilesDir -tpRoot $tpRoot -lbRoot $writeRoot -platformNames $targetPlatforms @lbTitleParams
                     Write-TpmLaunchBoxResult -Result $lbWriteResult
+                    if ($lbWriteResult.Outcome -eq 'SAVED' -and (Get-TpmLaunchBoxAddedCount -Result $lbWriteResult) -gt 0 -and (Read-TpmYesNo -Prompt 'Also update the TeknoParrot playlists and Needs setup notes now? (Y/N)' -Default 'Y') -eq 'Y') {
+                        Invoke-TpmLaunchBoxEnrichStep -UserProfilesDir $userProfilesDir -LbRoot $writeRoot -TpRoot $tpRoot -DatIndex $datIndex
+                    }
                 }
             }
         } elseif ($lbChoice -eq 'G') {
@@ -64850,9 +64904,8 @@ function Invoke-TpmLaunchBoxMediaStep {
     $kindChoice = Read-TpmChoice -Prompt '  Picture type: 1 Clear logos, 2 Box front, B back' -Choices @('1', '2', 'B') -Default '1'
     if ($kindChoice -eq 'B') { return }
     $kind = if ($kindChoice -eq '2') { 'BoxFront' } else { 'ClearLogo' }
-    $platChoice = Read-TpmChoice -Prompt '  Platform: 1 TeknoParrot, 2 Arcade, 3 Both, B back' -Choices @('1', '2', '3', 'B') -Default '1'
-    if ($platChoice -eq 'B') { return }
-    $platforms = switch ($platChoice) { '1' { @('TeknoParrot') } '2' { @('Arcade') } '3' { @('Arcade', 'TeknoParrot') } }
+    $platforms = @(Get-TpmLaunchBoxStepPlatforms -LbRoot $root)
+    if ($platforms.Count -eq 0) { return }
     try {
         # The game list (when LaunchBox has it) lets the shared matching engine tell games apart by ID; without it, names alone are used.
         $gamesDb = Get-TpmGamesDbForLaunchBox -LaunchBoxRoot $root

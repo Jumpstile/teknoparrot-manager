@@ -23,6 +23,7 @@ Describe 'LaunchBox offer after New game only' {
 function Invoke-TpmLaunchBoxEnrichStep { param($UserProfilesDir, $LbRoot, $TpRoot, $DatIndex) }
 function Invoke-TpmLaunchBoxChangeStep { param($Kind, $UserProfilesDir, $LbRoot, $TpRoot, $DatIndex) }
 function Invoke-TpmLaunchBoxMediaStep { param($lbRoot, $userProfilesDir, [switch]$Unattended, [switch]$DryRun, $TpRoot, $DatIndex) }
+function Get-TpmLaunchBoxStatusLine { param($UserProfilesDir, $TpRoot, $DatIndex) '' }
         $script:TpmOwnedLayout = @{ Reports = $TestDrive }
         $script:NextChoice = 'B'
     }
