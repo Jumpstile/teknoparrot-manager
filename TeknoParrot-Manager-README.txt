@@ -5322,7 +5322,9 @@
   TeknoParrotUI and it starts from TeknoParrotUI.
 
   Only a mouse and keyboard for now? TeknoParrot Manager does not set up
-  mouse or keyboard input and does not test your devices. Set the controls
+  a mouse and does not aim for you. After you teach it your buttons, it
+  can put your keyboard keys into a game, but only after you say yes and
+  with a backup first. It does not test your devices. Set the controls
   for one game in TeknoParrotUI and choose its input type there (RawInput
   is the mouse and keyboard type). Start that game from TeknoParrot first,
   and test one game before you trust the rest. Starting a game
@@ -6009,6 +6011,10 @@
   list uses a button name that is not known, or two game actions share one
   controller button. Five known spelling mistakes in such lists are
   corrected and counted. The same inputs always give the same details file.
+
+  It also prints the list's fingerprint (SHA-256), and the commit if you
+  gave one with -MappingEvidenceCommit, so you can tell whether two checks
+  used the same list.
 
   This check only reads. It does not change any game setup file, and it
   does not trust, apply or ship the list.

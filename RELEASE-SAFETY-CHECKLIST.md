@@ -1,5 +1,5 @@
 # TPM Release Gate
-STATUS: RC9.7 is in progress. The current code is RC9.6 (commit 1c68894). No RC9.7 release has been published. Every later release (Version 1.0) must pass this gate first.
+STATUS: v1.0 RC9.6 is the latest published release. RC9.7 is built but not published. Every later release (Version 1.0) must pass this gate first.
 - [ ] Complete source engineering: all applicable universal progress UI operations, final/cancel/stall lifecycle, PostgreSQL safety, exact-candidate reconciliation of release:rc-required issues.
 - [ ] Preserve proof of source SHA, changed files, dispositions, required runtime assets and private backup ref.
 - [ ] Owner approves the real final progress-UI screenshot (not a mockup).

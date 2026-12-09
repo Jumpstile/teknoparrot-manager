@@ -507,7 +507,7 @@ These tests try the new parts of RC9. Do them first if you are short on time.
 
 1. Use this only if you are comfortable with PowerShell and you have a controller list such as RetroBat's teknoparrot.yml. Skip this test if not.
 2. In PowerShell, in the TPM folder, run: `.\TeknoParrot-Manager.ps1 -MappingEvidenceFile "C:\path\to\teknoparrot.yml" -ValidationRoot "C:\path\to\TeknoParrot" -ValidationJsonPath "C:\path\to\new-details.json"`.
-3. You passed if it says nothing was changed and prints plain counts, and the only new file is the one you named. Check that no file in GameProfiles or UserProfiles changed.
+3. You passed if it says nothing was changed, prints plain counts and a line that starts List fingerprint, and the only new file is the one you named. Check that no file in GameProfiles or UserProfiles changed.
 4. Run it again with the same list and TeknoParrot folder, but name a different details file: `-ValidationJsonPath "C:\path\to\second-details.json"`. You passed if the plain counts are the same and the two details files say the same things.
 
 ### Test 64: Startup files for Chihiro or PlayStation 3 style arcade games (ask once, one Y)
