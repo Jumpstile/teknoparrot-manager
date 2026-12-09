@@ -44,3 +44,101 @@ Describe 'New-TpmGameDataFile compares with the previous file as it was before t
         [System.IO.File]::ReadAllBytes($previousCopy) | Should -Be $before
     }
 }
+
+Describe 'Sign-TpmGameData never replaces a signature that works with one that failed a check' {
+    BeforeAll {
+        # The signer takes the strict checking functions and the built-in public key from a manager script. The stub made here holds the real
+        # functions and a TEST public key, so the owner's real key is never involved.
+        $tokens = $null
+        $parseErrors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:repoRoot 'TeknoParrot-Manager.ps1'), [ref]$tokens, [ref]$parseErrors)
+        if ($parseErrors.Count -gt 0) { throw 'Owner tool tests could not parse the production script.' }
+        $wanted = @('Test-TpmGameRulesSignature', 'Test-TpmGameRulesDocument', 'Test-TpmGameRulesTypesDocument', 'Test-TpmPlainFolderName')
+        $script:signerFunctions = (@($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -in $wanted }, $true) | ForEach-Object { $_.Extent.Text }) -join "`r`n")
+        $script:signer = Join-Path $script:repoRoot 'scripts\Sign-TpmGameData.ps1'
+        $makeKey = { $rsa = New-Object System.Security.Cryptography.RSACryptoServiceProvider(2048); try { [pscustomobject]@{ Private = $rsa.ToXmlString($true); Public = $rsa.ToXmlString($false) } } finally { $rsa.Dispose() } }
+        $script:keyA = & $makeKey
+        $script:keyB = & $makeKey
+
+        # A folder with the data file's place, a manager stub that has the given built-in public key, and both test private keys.
+        function New-SignerCase {
+            param([string]$BuiltInPublicXml)
+            $folder = Join-Path $TestDrive ('sign-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+            [void][System.IO.Directory]::CreateDirectory($folder)
+            $stub = Join-Path $folder 'manager-stub.ps1'
+            [System.IO.File]::WriteAllText($stub, ($script:signerFunctions + "`r`n`$TpmGameRulesMaxBytes = 1048576`r`n`$TpmGameRulesTypesMaxBytes = 65536`r`n`$TpmGameRulesPublicKeyXml = '" + $BuiltInPublicXml + "'`r`n"), (New-Object System.Text.UTF8Encoding $false))
+            [System.IO.File]::WriteAllText((Join-Path $folder 'key-a.xml'), $script:keyA.Private)
+            [System.IO.File]::WriteAllText((Join-Path $folder 'key-b.xml'), $script:keyB.Private)
+            return [pscustomobject]@{ Folder = $folder; Stub = $stub; Data = (Join-Path $folder 'TpmGameRules.json'); Sig = (Join-Path $folder 'TpmGameRules.json.sig'); KeyA = (Join-Path $folder 'key-a.xml'); KeyB = (Join-Path $folder 'key-b.xml') }
+        }
+        function Write-RulesData {
+            param([string]$Path, [int]$Version)
+            [System.IO.File]::WriteAllBytes($Path, [System.Text.Encoding]::ASCII.GetBytes(('{{"Format":"TpmGameRulesV1","Version":{0},"Games":[{{"Profile":"Alpha","Disposition":"not-supported","Reason":"Broken on purpose for the test."}}],"GpuWarnings":[{{"Profile":"Alpha","Vendor":"NVIDIA"}}]}}' -f $Version)))
+        }
+        function Invoke-Signer {
+            param($Case, [string]$KeyPath)
+            & $script:signer -DataPath $Case.Data -PrivateKeyPath $KeyPath -ManagerScriptPath $Case.Stub
+        }
+    }
+    BeforeEach {
+        # A plain variable, not $script:, because the mocks run while the signer script is the current script scope.
+        $signerSaid = New-Object System.Collections.Generic.List[string]
+        Mock Write-Host { [void]$signerSaid.Add([string]$Object) }
+        Mock Write-Warning {}
+    }
+
+    It 'keeps the signature that works, byte for byte, when the new key is not the built-in key, and does not say "Signed"' {
+        # Who loses: the owner who signs again with the wrong key (after a key change): the old .sig that worked is replaced and the pair no longer verifies.
+        # Mutation: write the signature next to the data before the built-in key check (the old order).
+        $case = New-SignerCase -BuiltInPublicXml $script:keyA.Public
+        Write-RulesData -Path $case.Data -Version 2
+        Invoke-Signer $case $case.KeyA
+        $worked = [System.IO.File]::ReadAllBytes($case.Sig)
+        $signerSaid.Clear()
+
+        { Invoke-Signer $case $case.KeyB } | Should -Throw '*does not match the public key built into TeknoParrot Manager*'
+
+        [System.IO.File]::ReadAllBytes($case.Sig) | Should -Be $worked
+        @($signerSaid | Where-Object { $_ -like 'Signed version*' }) | Should -BeNullOrEmpty
+        @(Get-ChildItem -LiteralPath $case.Folder -Filter '*.tmp' -Force) | Should -BeNullOrEmpty
+    }
+
+    It 'creates no signature file when the new key is not the built-in key and there was none' {
+        $case = New-SignerCase -BuiltInPublicXml $script:keyA.Public
+        Write-RulesData -Path $case.Data -Version 2
+
+        { Invoke-Signer $case $case.KeyB } | Should -Throw '*does not match the public key built into TeknoParrot Manager*'
+
+        Test-Path -LiteralPath $case.Sig | Should -BeFalse
+        @(Get-ChildItem -LiteralPath $case.Folder -Filter '*.tmp' -Force) | Should -BeNullOrEmpty
+    }
+
+    It 'replaces the old signature with a new one that verifies when the key is the built-in key' {
+        $case = New-SignerCase -BuiltInPublicXml $script:keyA.Public
+        Write-RulesData -Path $case.Data -Version 2
+        Invoke-Signer $case $case.KeyA
+        $first = [System.IO.File]::ReadAllBytes($case.Sig)
+        Write-RulesData -Path $case.Data -Version 3
+        $signerSaid.Clear()
+
+        Invoke-Signer $case $case.KeyA
+
+        [System.IO.File]::ReadAllBytes($case.Sig) | Should -Not -Be $first
+        $signerSaid | Should -Contain 'The signature matches the public key built into TeknoParrot Manager.'
+        $signerSaid.Clear()
+        & $script:signer -DataPath $case.Data -Verify -ManagerScriptPath $case.Stub
+        @($signerSaid | Where-Object { $_ -like 'OK: version 3, signature matches*' }).Count | Should -Be 1
+        @(Get-ChildItem -LiteralPath $case.Folder -Filter '*.tmp' -Force) | Should -BeNullOrEmpty
+    }
+
+    It 'still signs when no public key is built in yet, and shows the public key to paste in' {
+        $case = New-SignerCase -BuiltInPublicXml ''
+        Write-RulesData -Path $case.Data -Version 2
+
+        Invoke-Signer $case $case.KeyA
+
+        Test-Path -LiteralPath $case.Sig | Should -BeTrue
+        $signerSaid | Should -Contain $script:keyA.Public
+        Should -Invoke Write-Warning -Times 1 -Exactly
+    }
+}
