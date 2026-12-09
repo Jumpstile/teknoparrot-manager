@@ -203,6 +203,24 @@ Describe 'Issue 422: group the versions of one game' {
             $app.Name | Should -BeExactly $(if ($type -eq 'TeknoChi') { 'Chi Game (TeknoChi)' } else { 'Chi Game (ChiB)' })
         }
     }
+
+    It 'two Japan versions of one game on different loaders get different names in the version picker' {
+        # Mutation: name both after the region only -> LaunchBox lists two versions called "Wangan Tune (Japan)" and the player cannot tell them apart.
+        $extra = ''
+        foreach ($item in @(@('g7', 'WmmtEx'), @('g8', 'WmmtJ'), @('g9', 'WmmtChiJ'))) {
+            $extra += ('<Game><ID>{0}</ID><Title>Wangan Tune</Title><Platform>TeknoParrot</Platform><Emulator>emu-1</Emulator><ApplicationPath>..\TP\UserProfiles\{1}.xml</ApplicationPath><DatabaseID>99</DatabaseID></Game>' -f $item[0], $item[1])
+        }
+        $fx = New-VerFixture -ExtraGameXml $extra
+        foreach ($item in @(@('WmmtEx', 'cxbxr', 'Wangan Tune'), @('WmmtJ', 'cxbxr', 'Wangan Tune (Japan)'), @('WmmtChiJ', 'TeknoChi', 'Wangan Tune (Japan)'))) {
+            [System.IO.File]::WriteAllText((Join-Path $fx.Profiles ($item[0] + '.xml')), ('<GameProfile><EmulatorType>{0}</EmulatorType><GamePath>C:\x\game.exe</GamePath></GameProfile>' -f $item[1]))
+            [System.IO.File]::WriteAllText((Join-Path $fx.Tp ('Metadata\' + $item[0] + '.json')), ('{{"game_name":"{0}","platform":"SEGA Chihiro","release_year":"2007"}}' -f $item[2]))
+        }
+        $plan = New-TpmLaunchBoxGroupPlan -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -EmulatorId 'emu-1' -PlatformNames @('TeknoParrot') -TpRoot $fx.Tp -Owned $fx.Owned
+        $names = @($plan.Plans[0].Document.SelectNodes('/LaunchBox/AdditionalApplication[Region="Japan"]') | ForEach-Object { [string]$_.Name })
+        $names.Count | Should -Be 2
+        $names | Should -Contain 'Wangan Tune (Japan, TeknoChi)'
+        $names | Should -Contain 'Wangan Tune (Japan, cxbxr)'
+    }
 }
 
 # Issue #423: keep LaunchBox in step with the TeknoParrot library.

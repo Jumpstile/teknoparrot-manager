@@ -15,7 +15,8 @@
   ----------------------------------------------------------------
   Games and registering
   - Fixed: with TeknoParrot 1.0.0.2361 or newer, Chihiro games with both an
-    older and a TeknoChi profile now register under both, keeping the older.
+    older and a TeknoChi profile now register under both, keeping the older,
+    also when no game list is used.
   - TeknoChi now has 21 games. Each Wangan Midnight Maximum Tune game has
     its own Export and Japan profile. TeknoChi games check their own
     TeknoParrot folder, and the Chihiro startup files stay where they are.
@@ -36,6 +37,11 @@
   - Library health has Fix, Remove, Skip and Ignore. The Ignore list is
     shown and changed one game at a time. Games you ignored or skipped
     stay out of every later step.
+  - Games that share one ZIP (Bank Panic and its clone, Funky Bee, Time
+    Limit) register only when the game list or the folder name proves which
+    game it is. The other one is listed as not registered, with the next step.
+  - AutoSync leaves a raw game ZIP (such as bankp.zip) as it is and says to
+    copy it into your games folder and use Register only.
 
   Controls
   - Controller learning reads your own key files first, with no question,
@@ -58,6 +64,8 @@
     not even in file names. From a game folder it copies only .cfg, .rc and
     .ini files, and its folder list names only your games folder and folders
     with games.
+  - It lists the TeknoParrot version and whether TeknoParrot's catalog
+    files (GameDiscovery and Metadata) exist, by name and size only.
   - Log files are capped at 10 MB. Packages from large logs are much faster.
   - When a package cannot be made, its Details wait for you to press Enter.
 
@@ -68,6 +76,10 @@
   - LaunchBox: TeknoParrot Manager changes only games it looks after
     (details, versions, playlists, notes, pictures). S offers to remove
     games gone from TeknoParrot (you say yes). TeknoChi versions say TeknoChi.
+  - LaunchBox no longer puts a TeknoParrot package name (such as TeknoBankP)
+    in Developer. Two Japan versions of one game get different names.
+    Adding games skips the Ignore list. Needs setup also says when a
+    TeknosArcade game's add-on folder is missing from your TeknoParrot folder.
   - The ReShade chooser fits the window and has the M key to step through
     pages. The crosshair preview window stays on the screen.
   - Restore backup lists the newest copy first and has plain names for six
@@ -263,30 +275,21 @@
     axis number and device when the game file names them.
   - Learn my arcade buttons can now learn a trackball (left and right, up and
     down) by watching the pointer move, then asks which device is your
-    trackball (TPM reads it from the Windows Raw Input device list). For
-    games whose own file has a single trackball control, it shows which games
-    will get your trackball and, only after you say Y, writes the trackball
-    device into that one control. A saved copy of your game settings is made
-    first, the file is read back, and Undo puts it back. A trackball that is
-    already set is kept unless you say to replace it, and a game whose file
-    looks different is left alone and listed to set up by hand. If TPM cannot
-    read the device, it writes nothing. It does not switch anything to
-    XInput. Not verified with a real trackball.
-
-
+    trackball. It shows which games will get it and, only after you say Y,
+    writes the device into that one control, after a saved copy; the file is
+    read back and Undo puts it back. A trackball already set is kept unless
+    you say to replace it, and a game whose file looks different is left
+    alone. If TPM cannot read the device, it writes nothing. It does not
+    switch anything to XInput. Not verified with a real trackball.
   - First-run setup now searches every local drive for TeknoParrot (the
-    drive root, the folders in it, and the usual game and emulator folders),
-    not only a few fixed folders. It shows each install it finds with its
-    drive letter, full path and version, says which drives it searched, and
-    lets you pick one, search again, browse, or quit. Nothing is changed
-    until you choose.
-
+    drive root, the folders in it, and the usual game and emulator folders).
+    It shows each install it finds with its drive letter, full path and
+    version, and lets you pick one, search again, browse, or quit. Nothing
+    is changed until you choose.
   - ReShade setup: the result now shows the first check (ready and left
-    out) and the last check before installing separately. Every game that
-    was ready but skipped at the last check is named with a plain reason,
-    and the protected count says how many were found at each check. A game
-    whose program type could not be read is no longer described as 32-bit
-    in the advice.
+    out) and the last check before installing separately. Every game
+    skipped at the last check is named with a plain reason. A game whose
+    program type could not be read is no longer described as 32-bit.
 
   - Game path repair no longer offers another edition or version of a
     game just because its game file has the same name (for example Tekken 7:
@@ -303,24 +306,20 @@
 
   - Required patches: Dragon Dance's Game_liong.exe can now be fixed from
     the menu. It only works on the exact original file, saves a copy first
-    and Undo puts it back. If ddraw.dll is in the game folder it is renamed
-    (never deleted) because the game crashes with it, and Undo renames it
-    back. It also asks Windows to let go of the two game fonts each time
-    it starts, after AutoSync or Register only, and when you open the
-    patch screen; you do nothing. It does not launch the game, so the
-    fonts can be locked again right after you play, until it next starts
-    or you open the patch screen.
-    The NVIDIA 640x480 screen size is still a manual step;
-    Game Notes has the clicks. Credit: the community fix DragonDanceTPFixed
-    by Eggmansworld (MIT license).
-    Block King's patch replaces game.exe from its JConfig ZIP.
+    and Undo puts it back. A ddraw.dll in the game folder is renamed (never
+    deleted) and Undo renames it back. It also asks Windows to release the
+    two game fonts at each start and when you open the patch screen; you do
+    nothing. The NVIDIA 640x480 screen size is still a manual step (Game
+    Notes has the clicks). Credit: community fix DragonDanceTPFixed by
+    Eggmansworld (MIT license). Block King's patch replaces game.exe from
+    its JConfig ZIP.
 
   - Required patches: TeknoParrot Manager can now copy a whole folder of
-    patch files into a game (or into your TeknoParrot folder), all files
-    together or none, with a saved copy of every file it replaces and one
-    Undo. It never downloads the files. The House of the Dead EX and Tatsunoko
-    vs. Capcom use it and are switched on. It creates a missing Wii folder
-    for Tatsunoko vs. Capcom; Undo removes only folders it created.
+    patch files into a game (or your TeknoParrot folder), all files or none,
+    with a saved copy of every file it replaces and one Undo. It never
+    downloads the files. The House of the Dead EX and Tatsunoko vs. Capcom
+    use it. It creates a missing Wii folder for Tatsunoko vs. Capcom; Undo
+    removes only folders it created.
 
   - Library health repair (R) now points a game only at the same game and
     version. It no longer picks a different version's folder just because
@@ -406,7 +405,8 @@
     shows TeknoParrot's own platform, release year and known issues for
     games with no notes of their own, marked as coming from TeknoParrot.
   - When TeknoParrot has been updated, TeknoParrot Manager now tells you at
-    start how many games are new or changed, and if a profile cannot be read.
+    start how many games are new or have a changed revision, and if a
+    profile cannot be read.
   - Game rules (game notes and graphics-card warnings) can now be updated
     without a new TeknoParrot Manager release. The update is a small signed
     data file. It never changes your game or TeknoParrot files, and you can

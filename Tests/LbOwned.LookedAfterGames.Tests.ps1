@@ -127,6 +127,22 @@ Describe 'Issues 420 and 422: the games TeknoParrot Manager looks after' {
         ([xml][System.IO.File]::ReadAllText($fx.Platform)).SelectSingleNode('/LaunchBox/Game[ApplicationPath="..\UserProfiles\Alpha.xml"]') | Should -Not -BeNullOrEmpty
     }
 
+    It 'adding games skips a game on the Ignore list and never deletes an entry LaunchBox already has for it' {
+        # Mutation: take the Ignore list out of Invoke-LaunchBoxDirectWrite -> an ignored game is added to LaunchBox.
+        $fx = New-OwnFixture
+        Mock Get-TpmIgnoredGames { @('Alpha', 'Beta') }
+        [void](Invoke-OwnAdd $fx)
+        $games = @(([xml][System.IO.File]::ReadAllText($fx.Platform)).SelectNodes('/LaunchBox/Game'))
+        $games.Count | Should -Be 1
+        $games[0].ID | Should -BeExactly 'user-1'
+        Mock Get-TpmIgnoredGames { @('Beta') }
+        $fx2 = New-OwnFixture
+        [void](Invoke-OwnAdd $fx2)
+        $paths = @(([xml][System.IO.File]::ReadAllText($fx2.Platform)).SelectNodes('/LaunchBox/Game') | ForEach-Object { [string]$_.ApplicationPath })
+        $paths | Should -Contain '..\UserProfiles\Alpha.xml'
+        @($paths | Where-Object { $_ -like '*Beta.xml' }).Count | Should -Be 1
+    }
+
     It 'a preview of adding games writes no list' {
         $fx = New-OwnFixture
         $preview = Invoke-LaunchBoxDirectWrite -userProfilesDir $fx.Profiles -tpRoot $fx.Tp -lbRoot $fx.Root -platformNames @('TeknoParrot') -BackupRoot $fx.Backups -PlanOnly
