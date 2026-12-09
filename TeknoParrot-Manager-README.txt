@@ -6010,6 +6010,10 @@
   controller button. Five known spelling mistakes in such lists are
   corrected and counted. The same inputs always give the same details file.
 
+  It also prints the list's fingerprint (SHA-256), and the commit if you
+  gave one with -MappingEvidenceCommit, so you can tell whether two checks
+  used the same list.
+
   This check only reads. It does not change any game setup file, and it
   does not trust, apply or ship the list.
 
