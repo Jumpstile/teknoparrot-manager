@@ -15,7 +15,7 @@ BeforeAll {
         'Get-TpmTeknoChiTwinTable', 'Register-TpmTeknoChiTwins', 'Test-TpmKnownTwinPair', 'Confirm-TpmRegistrationSafetyBackup', 'Set-SecondaryExecutablePath', 'Get-TpmMissingGameSetFiles',
         'Get-TpmGameFileSet', 'Get-ExeAlternatives', 'Test-TpmGameMutationPath', 'Get-TpmTransactionField', 'Read-Xml',
         'Get-PrimaryExecutableName', 'Save-XmlMaybe', 'Get-TpmProfileWriteFingerprint', 'Resolve-TpmRegistrationSaveFailure',
-        'Assert-TpmRegisteredGamePath', 'Set-TpmRegistrationGamePath', 'Test-PathInside'
+        'Assert-TpmRegisteredGamePath', 'Set-TpmRegistrationGamePath', 'Test-PathInside', 'Get-TpmGameTitle', 'Get-TpmPathFolderGame', 'Get-TpmDatEntryForPathFolder'
     )
     $functions = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in $wanted }, $true))
     if (@($functions | ForEach-Object { $_.Name } | Sort-Object -Unique).Count -ne $wanted.Count) {
