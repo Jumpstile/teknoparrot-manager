@@ -34,17 +34,15 @@
   - Register only says which games folder was not found.
   - Kollon's disc image is found, and Library health lists games with none.
   - AutoSync no longer sticks on a saved folder record outside the games folder.
-  - Library health has Fix, Remove, Skip and Ignore. The Ignore list is
-    shown and changed one game at a time. Games you ignored or skipped
-    stay out of every later step.
+  - Library health has Fix, Remove, Skip and Ignore. Games you ignore or skip
+    stay out of later steps. You change the Ignore list one game at a time.
 
   Controls
   - Controller learning reads your own key files first, with no question,
     and shows where each key came from. It writes learned keys into
     DirectInput games, accepts the F1 to F10 keys, asks which button a
     lettered control is, and saves nothing while TeknoParrotUI is open.
-  - Learned keys no longer land on gear controls, and the card button on newer
-    TeknoChi and other newer games is now set.
+  - Learned keys no longer land on gear controls; the card button is now set.
   - TeknoParrot Online-only games say so after Controls changes.
   - LEDBlinky lights follow the cabinet buttons and are refreshed, with an
     undo, when your buttons change. Open them from My controls with L.
@@ -989,10 +987,12 @@
 
   v1.0 RC1 and v0.26 to v0.99.44 BETA  (2026-06-10 to 2026-07-03)
   ----------------------------------------------------------------
-The first version (v0.26) registers extracted games, matches game names,
-extracts game ZIPs, copies controls between games of the same type, repairs
-broken game paths, exports to LaunchBox and restores from backup. The betas
-added RetroBat/Batocera support, custom crosshairs and thumbnails, ReShade and
-dgVoodoo2 setup, safer downloads and many fixes. RC1 added better auto-update.
+  The first version (v0.26, 2026-06-10) registers extracted games, matches game
+  names, extracts game ZIPs, copies controls between games of the same type,
+  repairs broken game paths, exports to LaunchBox and restores from backup. The
+  betas added RetroBat/Batocera support, custom crosshairs and thumbnails,
+  ReShade and dgVoodoo2 setup, an unattended mode for Task Scheduler, safer
+  downloads and many fixes. RC1 added the pcsx2x6 crosshair path fix, more
+  reliable auto-update and BIOS/firmware detection.
 
 ===============================================================================
