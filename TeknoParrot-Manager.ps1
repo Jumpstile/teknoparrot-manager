@@ -43908,6 +43908,10 @@ function Register-GamesLegacy {
 function Invoke-ManualRegistrationChoices {
     param(
         [Parameter(Mandatory)][hashtable]$ManualRegData,
+    }
+    # The TeknoChi twin step only follows an older profile that is already registered, so it does not need the Eggman list: a run without
+    # the list still gives the TeknoChi profile its older twin's game file.
+    if ($gameProfilesDir -and -not (Test-TpmRegistrationLedgerStopped)) {
         [Parameter(Mandatory)][string]$UserProfilesDir,
         [Parameter(Mandatory)][string]$GameProfilesDir,
         [Parameter(Mandatory)][string]$InstallFolder,
@@ -46682,6 +46686,12 @@ function Register-TpmTeknoChiTwins {
 # a folder. When the game list names the ZIP's game, only its profile code is claimed: the lossy normalized names read the
 # same for different games (for example an "APM3 Edition" whose profile code reads like the original game's name), and
 # claiming them made the second game look like a duplicate of the first. Without a list entry the ZIP's own names are claimed.
+        # The TeknoChi profile names its own launch file. The older profile's file must be one of them, or the file is not proven to be this game's.
+        $newerNames = @((Get-TpmGameFileSet -ExecutableName ([string](Get-PrimaryExecutableName $templatePath))).Choices)
+        if ($newerNames.Count -gt 0 -and @($newerNames | Where-Object { [string]$_ -ieq [System.IO.Path]::GetFileName($gameFile) }).Count -eq 0) {
+            Write-Log ("TeknoChi twin: {0} was left alone because its game file is named {1}, not {2} (the file of {3})" -f $twin, ($newerNames -join ' or '), [System.IO.Path]::GetFileName($gameFile), $older)
+            continue
+        }
 function Get-TpmAutoSyncClaimKeys {
     param([string]$RawZipName, [hashtable]$DatIndex = $null)
     $entry = Get-DatEntryForZipName -RawZipName $RawZipName -DatIndex $DatIndex
