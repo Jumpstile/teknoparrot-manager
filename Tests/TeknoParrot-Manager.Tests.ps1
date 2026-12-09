@@ -7843,7 +7843,8 @@ function Exit-PostgresRecoveryResume {
     It "explains temporary administrator access and the complete UAC recovery handoff" {
         Write-PostgresAdministratorGuidance -Operation Recovery
 
-        $guidance = $script:postgresGuidanceMessages -join [Environment]::NewLine
+        # The window width decides where a long line wraps (the text is written with Write-TpmText), so the sentences are matched with the line breaks turned into spaces.
+        $guidance = ($script:postgresGuidanceMessages -join ' ') -replace '\s+', ' '
         $guidance | Should -Match 'temporary administrator access'
         # FIX95 (B1): the elevated non-install operation no longer touches the password.
         $guidance | Should -Match 'safely rebuild the local PostgreSQL data for these games'
@@ -7860,7 +7861,7 @@ function Exit-PostgresRecoveryResume {
     It "uses the same UAC expectations for PostgreSQL installation" {
         Write-PostgresAdministratorGuidance -Operation Install
 
-        $guidance = $script:postgresGuidanceMessages -join [Environment]::NewLine
+        $guidance = ($script:postgresGuidanceMessages -join ' ') -replace '\s+', ' '
         $guidance | Should -Match 'temporary administrator access'
         $guidance | Should -Match 'safely install the local PostgreSQL component for these games'
         $guidance | Should -Match 'permission window \(User Account Control\)'
