@@ -547,7 +547,7 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a change in a game file. Game Notes shows the exact line. TPM does not edit it."
+      "Reason": "Runs as is. To change the screen size, edit the game's settings file; Game Notes shows the exact line."
     },
     {
       "Profile": "BattleFantasia",
@@ -953,7 +953,7 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TPM's shipped profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
     },
     {
       "Profile": "ChaosCodeNSOC103",
@@ -1617,7 +1617,21 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TPM's shipped profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
+    },
+    {
+      "Profile": "EFMM",
+      "Game": "Escape from Monster Manor",
+      "Loader": "Standalone",
+      "Disposition": "not-supported",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "unsupported",
+        "notes"
+      ],
+      "Reason": "This game runs on its own, outside TeknoParrot. Start it from its own folder; Game Notes shows how."
     },
     {
       "Profile": "eca",
@@ -1646,7 +1660,7 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TPM's shipped profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
     },
     {
       "Profile": "EnEinsPerfektewelt",
@@ -2026,7 +2040,7 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TPM's shipped profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
     },
     {
       "Profile": "Gashaaaan2",
@@ -2443,7 +2457,7 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a change in a game file. Game Notes shows the exact line. TPM does not edit it."
+      "Reason": "Runs as is. To change the screen size, edit the game's settings file; Game Notes shows the exact line. LAN play also needs a cabinet number set in the same file."
     },
     {
       "Profile": "GrooveCoaster2",
@@ -2480,7 +2494,7 @@
         "notes",
         "linked_profile"
       ],
-      "Reason": "Pick the right version or setup. Game Notes shows which one."
+      "Reason": "The guide says not to use this old version. Use Ghost Squad Evolution (Elfloader2) instead; TPM can apply its shader fix."
     },
     {
       "Profile": "GSEVOELF2",
@@ -2926,7 +2940,7 @@
         "general_issues",
         "linked_profile"
       ],
-      "Reason": "TPM's shipped profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
     },
     {
       "Profile": "ID6",
@@ -3137,7 +3151,7 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a change in a game file. Game Notes shows the exact line. TPM does not edit it."
+      "Reason": "Runs as is. To change the screen size, edit the game's settings file; Game Notes shows the exact line."
     },
     {
       "Profile": "KanColle740",
@@ -3149,7 +3163,7 @@
         "general_issues",
         "gpu-text"
       ],
-      "Reason": "TPM's shipped profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
     },
     {
       "Profile": "Kasiori",
@@ -4046,7 +4060,7 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TPM's shipped profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
     },
     {
       "Profile": "OllieKing",
@@ -4634,7 +4648,7 @@
         "notes",
         "linked_profile"
       ],
-      "Reason": "TPM's shipped profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
     },
     {
       "Profile": "RaidenIVNesica",
@@ -4951,7 +4965,7 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TPM's shipped profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
     },
     {
       "Profile": "SeaWolf",
@@ -5149,18 +5163,18 @@
       "Profile": "ShiningForceCrossExlesia",
       "Game": "Shining Force: Cross Exlesia",
       "Loader": "TeknoParrot",
-      "Disposition": "not-supported",
+      "Disposition": "tpm-applies-patch",
       "Also": [
         "tpm-warns",
         "guided"
       ],
       "Signals": [
-        "broken",
+        "recipe",
         "gpu-warning",
         "notes",
         "gpu-text"
       ],
-      "Reason": "The guide lists this game as broken. TPM can register it but cannot make it work."
+      "Reason": "TPM can apply the guide's title-movie fix. Your game files must match the Zenith Ver. 2.0 set."
     },
     {
       "Profile": "ShiningForceCrossRaid",
@@ -5292,7 +5306,7 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TPM's shipped profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
     },
     {
       "Profile": "skytargt",
@@ -5652,7 +5666,7 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a change in a game file. Game Notes shows the exact line. TPM does not edit it."
+      "Reason": "Runs as is. To change the screen size, edit the game's settings file; Game Notes shows the exact line."
     },
     {
       "Profile": "StarTrekVoyager",
@@ -5664,7 +5678,7 @@
         "notes",
         "linked_profile"
       ],
-      "Reason": "TPM's shipped profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
     },
     {
       "Profile": "StarTrekVoyagerElf2",
@@ -6170,7 +6184,7 @@
       "Signals": [
         "general_issues"
       ],
-      "Reason": "TPM's shipped profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
     },
     {
       "Profile": "TargetBravo",
@@ -6181,7 +6195,7 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TPM's shipped profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
     },
     {
       "Profile": "TargetTerrorGold",
@@ -7305,7 +7319,7 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TPM's shipped profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
     },
     {
       "Profile": "WMMT5DX",
@@ -7316,7 +7330,7 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TPM's shipped profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
     },
     {
       "Profile": "WMMT5DXPlus",
@@ -7327,7 +7341,7 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TPM's shipped profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
     },
     {
       "Profile": "WMMT6",
@@ -7339,7 +7353,7 @@
         "notes",
         "setup_exe2"
       ],
-      "Reason": "TPM's shipped profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
     },
     {
       "Profile": "WMMT6R",
@@ -7350,7 +7364,7 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TPM's shipped profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
     },
     {
       "Profile": "WMMT6RR",
@@ -7362,7 +7376,7 @@
         "notes",
         "general_issues"
       ],
-      "Reason": "TPM's shipped profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
     },
     {
       "Profile": "WonderlandWars",

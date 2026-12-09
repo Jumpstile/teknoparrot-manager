@@ -155,7 +155,7 @@ Describe 'FIX81 required patches: the game list (item 4)' {
     It 'gives every shipped recipe a unique name with no bracket, no date and no tag' {
         # Mutation: show the exact build name for colliding builds -> 25 names carry brackets, a date and [TP].
         $entries = @((Get-Content -LiteralPath $script:F81RecipesPath -Raw -Encoding UTF8 | ConvertFrom-Json).Entries)
-        $entries.Count | Should -Be 141
+        $entries.Count | Should -Be 143
         $groups = @(Get-TpmRequiredPatchGameGroups -Entries $entries)
         $nameOfBuild = @{}
         foreach ($group in $groups) { $nameOfBuild[$group.BuildName] = [string]$group.Name }
@@ -604,6 +604,19 @@ Describe 'FIX81 required patch menu end to end (mocked, one folder question per 
         $text | Should -Match 'Optional, not installed: Lost Land Adventure\.'
         $text | Should -Match 'Only optional patches apply to your games\. Nothing was changed\.'
         $text | Should -Not -Match 'None of your registered games has a patch'
+    }
+
+    It 'keeps the title movie fix out of "all my registered games" and says what it does and that a backup is kept' {
+        # Mutation: drop the title movie recipe from the optional list -> A installs a game program change nobody picked.
+        $movie = New-F81Entry -Id 'shining-force-cross-elysion-title-movie-self-executable' -Build 'Shining Force Cross Elysion (2.06.00 Ver C)(2012-12-29)(JPN)[Sega RingEdge][TP]'
+        $script:F81Entries = @($movie)
+        [IO.File]::WriteAllText((Join-Path $script:F81Root ($movie.ProfileId + '.xml')), '<GameProfile />')
+        Install-F81Mocks -Width 120 -Answers @('A', '')
+        Invoke-TpmRequiredPatchMenu -TpRoot $script:F81Root -UserProfilesDir $script:F81Root -ManagerRoot $script:F81Root -ProgramRoot $script:F81Root
+        (Get-F81Flat) | Should -Match 'Optional, not installed: Shining Force Cross Elysion\. The title movie fix is optional\. To use it, choose M and pick the game\.'
+        Install-F81Mocks -Width 120
+        Write-TpmRequiredPatchPlan -Candidates @([pscustomobject]@{ Entry = $movie })
+        (Get-F81Flat) | Should -Match 'Title movie fix: makes the opening movie play from the game folder instead of the internet\. It changes the game program, so TeknoParrot Manager saves a backup first\.'
     }
 
     It 'says plainly that nothing can be undone, and shows no game list, when no patch has a saved undo copy' {

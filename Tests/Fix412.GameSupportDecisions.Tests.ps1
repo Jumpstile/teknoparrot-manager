@@ -93,15 +93,15 @@ Describe 'Third-party items for the guided games' {
         $script:f412Checks = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\scripts\TpmThirdPartyChecks.json') -Raw | ConvertFrom-Json
     }
 
-    It 'covers exactly the 16 games with a plain third-party or firewall message, each a guided row, with a message in plain words' {
+    It 'covers exactly the 17 games with a plain third-party or firewall message, each a guided row, with a message in plain words' {
         $names = @($script:f412Checks.Entries | ForEach-Object { $_.Profile } | Sort-Object)
-        $names.Count | Should -Be 16
-        @($names | Sort-Object -Unique).Count | Should -Be 16
+        $names.Count | Should -Be 17
+        @($names | Sort-Object -Unique).Count | Should -Be 17
         foreach ($entry in @($script:f412Checks.Entries)) {
             $row = @($script:f412Decisions.Profiles | Where-Object { $_.Profile -eq $entry.Profile })
             $row.Count | Should -Be 1 -Because $entry.Profile
             # A game whose file part has a recipe (Block King game.exe, Dragon Dance game_liong.exe, Street Fighter V 3.53) is a patch row that is still guided for the rest.
-            if ($entry.Profile -cin @('DragonDanceNesica', 'BlockKing', 'StreetFighterVTypeArcade353')) { $row[0].Disposition | Should -BeExactly 'tpm-applies-patch'; @($row[0].Also) | Should -Contain 'guided'; $row[0].Reason | Should -Match 'catalog' } else { $row[0].Disposition | Should -BeExactly 'guided'; $row[0].Reason | Should -Match 'never downloads' }
+            if ($entry.Profile -cin @('DragonDanceNesica', 'BlockKing', 'StreetFighterVTypeArcade353', 'GSEVOELF2')) { $row[0].Disposition | Should -BeExactly 'tpm-applies-patch'; @($row[0].Also) | Should -Contain 'guided'; $row[0].Reason | Should -Match 'catalog' } else { $row[0].Disposition | Should -BeExactly 'guided'; $row[0].Reason | Should -Match 'never downloads' }
             $entry.Message | Should -Match 'never (downloads|installs|replaces|runs)' -Because $entry.Profile
         }
     }
