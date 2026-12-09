@@ -608,4 +608,27 @@ Describe 'FIX52 ReShade chooser and main menu follow every size change' {
             $screen.Rows.Count | Should -BeLessOrEqual $script:menuSize.Height
         }
     }
+
+    It 'keeps the digits already typed at the main menu when the window changes size, so 1, a resize and 7 is still 17' {
+        # Who it protects: a player who types 17 (Support) and resizes or maximizes the window between the two digits. The reader threw the
+        # first digit away, so the menu opened option 7 (dgVoodoo2) instead of Support.
+        # Mutation: return Value = '' on the size change (the old reader) -> the second question ends with 7, not 17.
+        # Mutation: do not echo the restored digits -> the prompt after the redraw shows no 1 before the 7.
+        $script:MainMenuTypedBeforeResize = $null
+        Mock Get-ConsoleContentWidth { [int]$script:surface.Width }
+        Mock Get-ConsoleContentHeight { [int]$script:surface.Height }
+        Set-Fix52Script -Steps @('1', { Set-Fix52SurfaceSize -Width 100 }, $null, $null, '7', 'ENTER')
+        $first = Read-MainMenuChoiceResponsive -Prompt 'Enter 1-18: ' -InitialWidth 110 -InitialHeight 150
+        $first.Redraw | Should -BeTrue
+        $first.Value | Should -Be '1'
+        # The menu loop draws the menu at the new size and asks the same question again.
+        $script:surface = New-Fix52Surface -Width 100
+        $second = Read-MainMenuChoiceResponsive -Prompt 'Enter 1-18: ' -InitialWidth 100 -InitialHeight 150
+        $second.Redraw | Should -BeFalse
+        $second.Value | Should -Be '17'
+        @($script:surface.Rows | Where-Object { ([string]$_).TrimEnd() -eq 'Enter 1-18: 17' }).Count | Should -Be 1 -Because 'the player sees the first digit again before typing the second'
+        # Nothing typed, nothing carried over: a later question that has no typed digits starts empty.
+        Set-Fix52Script -Steps @('ENTER')
+        (Read-MainMenuChoiceResponsive -Prompt 'Enter 1-18: ' -InitialWidth 100 -InitialHeight 150).Value | Should -Be ''
+    }
 }

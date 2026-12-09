@@ -8,7 +8,7 @@ AutoSync and Register only use the same controller layout. Their last step is th
 
 ## Your choices
 
-Menu 4 says "This sets up your games with your controller layout and checks which games have all their controls." Then it asks "Choose 1, 2, 3, 4 or 5". Pressing Enter picks 3, which changes nothing.
+Menu 4 says "This sets up your games with your controller layout and checks which games have all their controls." Then it asks "Choose 1, 2, 3, 4 or 5, or B to go back". B, Q or Enter takes you back to the main menu without doing anything.
 
 - **1 - Set up games with my controller layout.** The first time, choose a layout once: Xbox, PlayStation, Nintendo, arcade stick or "My learned arcade controls". You can change any single button. Test and Service start empty. Volume Up and Volume Down use the left and right stick clicks (L3 and R3). Then set up one game, all your games at once (one preview, one `Y`), or game by game (a `Y` for each game). A saved copy of your `UserProfiles` is made first. You can put it back with [[Restore Backup]].
 - **2 - Choose or change my controller layout.** TPM saves your choice. If your arcade controls send keyboard keys, choose **My learned arcade controls**. TPM does not change the game's input type.

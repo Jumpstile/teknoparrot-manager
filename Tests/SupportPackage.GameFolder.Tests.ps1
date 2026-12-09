@@ -40,6 +40,35 @@ Describe 'Support package: the game folder of a game that needs attention' {
         @($r.Records | Where-Object { $_.Source -like '*settings files over 64 KB' })[0].Status | Should -Be 'IntentionallyExcluded'
     }
 
+    It 'copies a game''s .cfg, .rc and .ini settings files but never a text, JSON, log or batch file, and names a file in the player''s own folder without the user name' {
+        # Who it protects: a player who keeps private notes (my-notes.txt, notes.json) beside a game that needs attention and shares the ZIP in public.
+        # Mutation: put .txt, .json, .log and .bat back in the settings extensions of Write-TpmSupportGameFolderEvidence -> the notes are copied into the ZIP.
+        $f = New-SupportFixture
+        $gameRoot = Add-SupportGame $f 'ZZ_Quake'
+        Write-SupportText (Join-Path $gameRoot 'ID1\config.cfg') 'bind w "+forward"'
+        Write-SupportText (Join-Path $gameRoot 'ID1\quake.rc') 'exec config.cfg'
+        Write-SupportText (Join-Path $gameRoot 'Saves\TesterAnna\player.ini') 'volume=5'
+        Write-SupportText (Join-Path $gameRoot 'my-notes.txt') 'PRIVATE-NOTE the garage code is 4711'
+        Write-SupportText (Join-Path $gameRoot 'notes.json') '{"note":"PRIVATE-JSON"}'
+        Write-SupportText (Join-Path $gameRoot 'server.log') 'PRIVATE-LOG'
+        Write-SupportText (Join-Path $gameRoot 'start.bat') 'echo PRIVATE-BAT'
+        Write-AttentionLog $f @('ZZ_Quake')
+        $r = New-TpmSupportPackage -ScriptRoot $f.Script -OutputRoot $f.Output -UserProfilesDir $f.Profiles -ApprovedGamesRoot $f.Games -UserName 'TesterAnna'
+        $r.Succeeded | Should -BeTrue
+        $entries = Get-SupportZipEntries $r.PackagePath
+        $copies = @($entries | Where-Object { $_ -like 'metadata/games/ZZ_Quake*/cfg-*' })
+        @($copies | Where-Object { $_ -like '*cfg-ID1_config.cfg.txt' }).Count | Should -Be 1
+        @($copies | Where-Object { $_ -like '*cfg-ID1_quake.rc.txt' }).Count | Should -Be 1
+        @($copies | Where-Object { $_ -like '*cfg-Saves_user_player.ini.txt' }).Count | Should -Be 1
+        $copies.Count | Should -Be 3
+        $all = Get-SupportAllZipText $r.PackagePath
+        $all | Should -Not -Match 'PRIVATE-|garage code'
+        $all | Should -Not -Match 'TesterAnna' -Because 'neither a file name nor a file holds the user name'
+        # The file names are still listed, as the README says, so a support person can see that the files exist.
+        $list = Get-SupportZipText $r.PackagePath (@($entries | Where-Object { $_ -like 'metadata/games/ZZ_Quake*/folder-list.txt' })[0])
+        $list | Should -Match 'my-notes\.txt'
+    }
+
     It 'lists a game outside the Games folder but copies none of its files and says why' {
         $f = New-SupportFixture
         $outside = Join-Path $f.Root 'Elsewhere\ZZ_Out'

@@ -503,6 +503,34 @@ Describe 'FIX80 Create Support Package (audit item 14)' {
         $script:F80Log | Should -Contain 'Result detail [Support package]: Reason: Access to the path is denied.'
     }
 
+    It 'keeps the reason on screen until Enter when a package was not created and the player opened Details (<Case>)' -TestCases @(
+        @{ Case = 'menu 17, Details'; Answers = @('D', ''); FromShortcut = $false; Prompts = 2 }
+        @{ Case = 'menu 17, Enter'; Answers = @(''); FromShortcut = $false; Prompts = 1 }
+        @{ Case = 'the ? shortcut, Details'; Answers = @('D'); FromShortcut = $true; Prompts = 1 }
+    ) {
+        param($Case, $Answers, $FromShortcut, $Prompts)
+        # Who it protects: a player whose package could not be made and who presses D to see why. The main menu clears the screen
+        # when it comes back, so the reason was gone before it could be read. The ? shortcut goes back to the same question without
+        # clearing anything, and a player who only pressed Enter has read all there is.
+        # Mutation: drop the Read-HostSafe pause after Details in Invoke-TpmSupportPackageNow -> menu 17 + D asks only one question.
+        Mock Write-TpmUnhandledErrorsToLog { }
+        Mock Invoke-TpmProgressGroup { & $Action }
+        Mock New-TpmSupportPackage { [pscustomobject]@{ Succeeded = $false; PackagePath = ''; Errors = @('There is not enough space on the disk.') } }
+        Install-F80Mocks -Interactive $true -Answers $Answers
+        $script:F80ScreenAtPrompt = New-Object System.Collections.Generic.List[string]
+        Mock Read-HostSafe {
+            [void]$script:F80ScreenAtPrompt.Add((Get-F80Flat))
+            [void]$script:F80Prompts.Add([string]$Prompt)
+            return $script:F80Answers.Dequeue()
+        }
+        Invoke-TpmSupportPackageNow -Layout ([pscustomobject]@{ Root = $TestDrive; SupportPackages = $TestDrive }) -FromShortcut:$FromShortcut
+        $script:F80Prompts.Count | Should -Be $Prompts
+        if ($Prompts -eq 2) {
+            $script:F80Prompts[1] | Should -BeExactly '  Press Enter to return to menu'
+            $script:F80ScreenAtPrompt[1] | Should -Match 'Reason: There is not enough space on the disk\.'
+        }
+    }
+
     It 'keeps the support results inside the console at <Width> columns' -TestCases @(
         @{ Width = 40 }, @{ Width = 60 }, @{ Width = 120 }
     ) {
