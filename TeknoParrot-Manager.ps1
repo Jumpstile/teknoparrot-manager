@@ -61426,7 +61426,7 @@ function Add-TpmLaunchBoxOwnedGames {
     $when = (Get-Date).ToString('o')
     $added = 0
     $learned = 0
-    $fact = { param($row, $name) if ($row.PSObject.Properties[$name]) { [string]$row.$name } else { '' } }
+    $fact = { param($row, $name) $p = $row.PSObject.Properties[$name]; if ($p) { [string]$p.Value } else { '' } }
     foreach ($game in @($Games | Where-Object { $_ })) {
         $id = [string]$game.Id
         $code = & $fact $game 'ProfileCode'
@@ -61435,7 +61435,8 @@ function Add-TpmLaunchBoxOwnedGames {
             $record = $owned.Records[$id]
             if ($code -and -not $record.PSObject.Properties['ProfileCode']) { Add-Member -InputObject $record -NotePropertyName ProfileCode -NotePropertyValue $code; $learned++ }
             foreach ($more in @(@('OtherProfileFiles', (& $fact $game 'NewProfileFile'), [System.StringComparison]::OrdinalIgnoreCase), @('Titles', $title, [System.StringComparison]::Ordinal))) {
-                $known = @(if ($record.PSObject.Properties[$more[0]]) { $record.($more[0]) })
+                $p = $record.PSObject.Properties[$more[0]]
+                $known = @(if ($p) { $p.Value })
                 if (-not $more[1] -or @($known | Where-Object { [string]::Equals([string]$_, $more[1], $more[2]) }).Count -gt 0) { continue }
                 Add-Member -InputObject $record -NotePropertyName $more[0] -NotePropertyValue @($known + $more[1]) -Force
                 $learned++
@@ -62675,7 +62676,7 @@ function Get-TpmRenamedProfileFiles {
     }
     if ($looking.Count -eq 0) { return $follow }
     $inUse = @{}
-    foreach ($path in @($Doc.SelectNodes('/LaunchBox/Game/ApplicationPath | /LaunchBox/AdditionalApplication/ApplicationPath'))) { $inUse[($path.InnerText -replace '^.*[\\/]', '').ToLowerInvariant()] = $true }
+    foreach ($path in @($Doc.SelectNodes('/LaunchBox/Game/ApplicationPath | /LaunchBox/AdditionalApplication/ApplicationPath'))) { $text = $path.InnerText; $inUse[$text.Substring($text.LastIndexOfAny([char[]]'\/') + 1).ToLowerInvariant()] = $true }
     $freeCount = @{}
     $freePath = @{}
     foreach ($key in @($ProfileFiles.Keys)) {
