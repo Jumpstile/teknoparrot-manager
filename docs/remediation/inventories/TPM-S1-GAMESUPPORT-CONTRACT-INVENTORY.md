@@ -6,8 +6,8 @@ Status: implementation basis for `TPM-S1-CURRENT-RELEASE-GAMESUPPORT-002`
 
 | Specification | Authority used in this slice | Invariant extracted |
 |---|---|---|
-| `contracts/snapshots/TPM-GAME-SUPPORT-RELEASE-1.0.0.2366-ASSET-00B084DC/snapshot-manifest.json` | Accepted immutable current-release evidence | SnapshotId, asset SHA, source-proof commit, and catalog counts are exact; source proof is semantic evidence, not official release provenance |
-| `contracts/snapshots/TPM-GAME-SUPPORT-RELEASE-1.0.0.2366-ASSET-00B084DC/delta.json` | Accepted machine-generated historical/current comparison | Added/removed/changed/unchanged counts and identities are regenerated and compared, never hand-edited |
+| `contracts/snapshots/TPM-GAME-SUPPORT-RELEASE-1.0.0.2367-ASSET-EAD262A7/snapshot-manifest.json` | Accepted immutable current-release evidence | SnapshotId, asset SHA, source-proof commit, and catalog counts are exact; source proof is semantic evidence, not official release provenance |
+| `contracts/snapshots/TPM-GAME-SUPPORT-RELEASE-1.0.0.2367-ASSET-EAD262A7/delta.json` | Accepted machine-generated historical/current comparison | Added/removed/changed/unchanged counts and identities are regenerated and compared, never hand-edited |
 | `contracts/_schema/GameSupportContractV1.3.schema.json` | Current additive static contract schema | Contract fields are static evidence and declarations; runtime state is excluded |
 | `contracts/_schema/GameSupportContractRegistryV1.3.schema.json` | Current registry schema | One registry binds one SnapshotId, source identity, expected count, totals, audit, gate, and sorted contracts |
 | Pinned `GameProfiles`, `GameSetup`, and `Metadata` roots | Source serialization contract | Profile filename stem is canonical identity; optional evidence joins by case-insensitive stem; raw source hashes remain evidence |
