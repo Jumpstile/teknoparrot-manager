@@ -28,7 +28,7 @@ BeforeAll {
             $env:LOCALAPPDATA = $Sandbox
             try { return (& $Start) } finally { $env:LOCALAPPDATA = $saved }
         }
-    # Tests only. The two child-process tests below start the whole product, which writes the per-user settings locator at startup.
+    # Tests only. The two child-process tests below start the whole product, which saves the per-user settings locator at startup only once settings exist in the managed folder.
     # TPM_TEST_CONFIG_LOCATOR_PATH (read by Get-TpmConfigLocatorPath) sends that file to this run's TestDrive, so a test run never rewrites the real one.
     $script:SavedTestLocatorPath = [System.Environment]::GetEnvironmentVariable('TPM_TEST_CONFIG_LOCATOR_PATH', 'Process')
     $script:TestLocatorPath = Join-Path $TestDrive 'per-user\State\ConfigLocator.json'
@@ -13645,11 +13645,8 @@ Describe "TeknoParrot-Manager.ps1 -Unattended real child-process fixture (issue 
         # proving HealthCheck's read-only scan never wrote to it.
         (Get-Item -LiteralPath (Join-Path $fakeTpRoot 'TeknoParrotUi.exe')).Length | Should -Be 0
 
-        # The child inherited TPM_TEST_CONFIG_LOCATOR_PATH from the file-level BeforeAll: its settings locator is under TestDrive, not in the real per-user folder.
-        Test-Path -LiteralPath $script:TestLocatorPath -PathType Leaf | Should -BeTrue -Because 'the product wrote its settings locator where the test variable pointed, so the redirect reached the child'
-        $locatorRoot = [string]([System.IO.File]::ReadAllText($script:TestLocatorPath) | ConvertFrom-Json).TeknoParrotRoot
-        [TpmFileIdentityInterop]::GetIdentity($locatorRoot) | Should -Be ([TpmFileIdentityInterop]::GetIdentity($fakeTpRoot)) -Because 'the locator must name this fixture fake TeknoParrot root'
-        Remove-Item -LiteralPath $script:TestLocatorPath -Force
+        # The settings stay in the script folder (an unattended run does not move them), so no settings file exists in the managed folder, and the product saves a settings locator only once settings exist at that root.
+        Test-Path -LiteralPath $script:TestLocatorPath | Should -BeFalse -Because 'no settings file exists in the managed folder, so no settings locator is saved for this root'
     }
 
     It "loads a legacy saved config with no UnattendedMode field at all without throwing under Set-StrictMode, and fails safely (no mode chosen) rather than crashing" {
@@ -13749,11 +13746,8 @@ Describe "TeknoParrot-Manager.ps1 -Unattended real child-process fixture (issue 
         $process.ExitCode | Should -Be 1 -Because 'no UnattendedMode means no mode was chosen; this must be the pre-existing safe failure, not a new crash'
         $stdout | Should -Match 'Mode must be set before starting' -Because 'this is the pre-existing, expected safe failure for no mode chosen'
 
-        # Same proof for the strict-mode wrapper run: the locator went to TestDrive, not to the real per-user folder.
-        Test-Path -LiteralPath $script:TestLocatorPath -PathType Leaf | Should -BeTrue -Because 'the product wrote its settings locator where the test variable pointed, so the redirect reached the child'
-        $locatorRoot = [string]([System.IO.File]::ReadAllText($script:TestLocatorPath) | ConvertFrom-Json).TeknoParrotRoot
-        [TpmFileIdentityInterop]::GetIdentity($locatorRoot) | Should -Be ([TpmFileIdentityInterop]::GetIdentity($fakeTpRoot)) -Because 'the locator must name this fixture fake TeknoParrot root'
-        Remove-Item -LiteralPath $script:TestLocatorPath -Force
+        # Same for the strict-mode wrapper run: the settings stay in the script folder, so no settings locator is saved.
+        Test-Path -LiteralPath $script:TestLocatorPath | Should -BeFalse -Because 'no settings file exists in the managed folder, so no settings locator is saved for this root'
     }
 }
 
