@@ -302,6 +302,24 @@
       "GameProfileRevision": "6"
     },
     {
+      "Code": "bankp_bankp",
+      "EmulatorType": "TeknosArcade",
+      "ExecutableName": "bankp.zip",
+      "GameProfileRevision": "2"
+    },
+    {
+      "Code": "bankp_bankpt",
+      "EmulatorType": "TeknosArcade",
+      "ExecutableName": "bankp.zip",
+      "GameProfileRevision": "2"
+    },
+    {
+      "Code": "bankp_combh",
+      "EmulatorType": "TeknosArcade",
+      "ExecutableName": "combh.zip",
+      "GameProfileRevision": "2"
+    },
+    {
       "Code": "BaseballHeroes",
       "EmulatorType": "TeknoParrot",
       "ExecutableName": "",
@@ -5540,6 +5558,30 @@
       "GameProfileRevision": "6"
     },
     {
+      "Code": "funkybee_funkybee",
+      "EmulatorType": "TeknosArcade",
+      "ExecutableName": "funkybee.zip",
+      "GameProfileRevision": "2"
+    },
+    {
+      "Code": "funkybee_funkybeeb",
+      "EmulatorType": "TeknosArcade",
+      "ExecutableName": "funkybee.zip",
+      "GameProfileRevision": "2"
+    },
+    {
+      "Code": "funkybee_skylancr",
+      "EmulatorType": "TeknosArcade",
+      "ExecutableName": "skylancr.zip",
+      "GameProfileRevision": "2"
+    },
+    {
+      "Code": "funkybee_skylancre",
+      "EmulatorType": "TeknosArcade",
+      "ExecutableName": "skylancr.zip",
+      "GameProfileRevision": "2"
+    },
+    {
       "Code": "fvipers",
       "EmulatorType": "TeknoModel2",
       "ExecutableName": "fvipers.zip",
@@ -6206,16 +6248,16 @@
       "GameProfileRevision": "3"
     },
     {
-      "Code": "harley_m3",
-      "EmulatorType": "TeknoModel3",
-      "ExecutableName": "harley.zip",
-      "GameProfileRevision": "12"
-    },
-    {
       "Code": "Harley",
       "EmulatorType": "ElfLdr2",
       "ExecutableName": "chopperM.elf",
       "GameProfileRevision": "14"
+    },
+    {
+      "Code": "harley_m3",
+      "EmulatorType": "TeknoModel3",
+      "ExecutableName": "harley.zip",
+      "GameProfileRevision": "12"
     },
     {
       "Code": "HauntedMuseum",
@@ -6252,6 +6294,12 @@
       "EmulatorType": "TeknoMacaw",
       "ExecutableName": "popn.dll",
       "GameProfileRevision": "5"
+    },
+    {
+      "Code": "higemaru_higemaru",
+      "EmulatorType": "TeknosArcade",
+      "ExecutableName": "higemaru.zip",
+      "GameProfileRevision": "1"
     },
     {
       "Code": "HogWild",
@@ -7094,6 +7142,12 @@
       "GameProfileRevision": "11"
     },
     {
+      "Code": "mjkidai_mjkjidai",
+      "EmulatorType": "TeknosArcade",
+      "ExecutableName": "mjkjidai.zip",
+      "GameProfileRevision": "3"
+    },
+    {
       "Code": "mk4",
       "EmulatorType": "TeknoZeus",
       "ExecutableName": "mk4.zip",
@@ -7146,6 +7200,18 @@
       "EmulatorType": "TeknoS23",
       "ExecutableName": "motoxgo.zip",
       "GameProfileRevision": "9"
+    },
+    {
+      "Code": "mouser_mouser",
+      "EmulatorType": "TeknosArcade",
+      "ExecutableName": "mouser.zip",
+      "GameProfileRevision": "2"
+    },
+    {
+      "Code": "mouser_mouserc",
+      "EmulatorType": "TeknosArcade",
+      "ExecutableName": "mouser.zip",
+      "GameProfileRevision": "2"
     },
     {
       "Code": "mrdrillr",
@@ -7976,13 +8042,13 @@
       "GameProfileRevision": "9"
     },
     {
-      "Code": "mvs_lbowling_link",
+      "Code": "mvs_lbowling",
       "EmulatorType": "TeknoMVS",
       "ExecutableName": "lbowling.zip",
       "GameProfileRevision": "9"
     },
     {
-      "Code": "mvs_lbowling",
+      "Code": "mvs_lbowling_link",
       "EmulatorType": "TeknoMVS",
       "ExecutableName": "lbowling.zip",
       "GameProfileRevision": "9"
@@ -9644,18 +9710,6 @@
       "GameProfileRevision": "5"
     },
     {
-      "Code": "R-Tuned",
-      "EmulatorType": "Lindbergh",
-      "ExecutableName": "",
-      "GameProfileRevision": "20"
-    },
-    {
-      "Code": "R-TunedElf2",
-      "EmulatorType": "ElfLdr2",
-      "ExecutableName": "",
-      "GameProfileRevision": "20"
-    },
-    {
       "Code": "RabbidsHollywood",
       "EmulatorType": "TeknoParrot",
       "ExecutableName": "Game.exe",
@@ -9896,6 +9950,18 @@
       "GameProfileRevision": "3"
     },
     {
+      "Code": "R-Tuned",
+      "EmulatorType": "Lindbergh",
+      "ExecutableName": "",
+      "GameProfileRevision": "20"
+    },
+    {
+      "Code": "R-TunedElf2",
+      "EmulatorType": "ElfLdr2",
+      "ExecutableName": "",
+      "GameProfileRevision": "20"
+    },
+    {
       "Code": "RumbleFish2Nesica",
       "EmulatorType": "TeknoParrot",
       "ExecutableName": "Game.exe",
@@ -9914,15 +9980,15 @@
       "GameProfileRevision": "6"
     },
     {
-      "Code": "sams64_2",
-      "EmulatorType": "TeknoHNG64",
-      "ExecutableName": "sams64_2.zip",
-      "GameProfileRevision": "5"
-    },
-    {
       "Code": "sams64",
       "EmulatorType": "TeknoHNG64",
       "ExecutableName": "sams64.zip",
+      "GameProfileRevision": "5"
+    },
+    {
+      "Code": "sams64_2",
+      "EmulatorType": "TeknoHNG64",
+      "ExecutableName": "sams64_2.zip",
       "GameProfileRevision": "5"
     },
     {
@@ -10481,403 +10547,403 @@
       "Code": "ss32_alien3",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "alien3.zip",
-      "GameProfileRevision": "10"
+      "GameProfileRevision": "11"
     },
     {
       "Code": "ss32_alien3j",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "alien3j.zip",
-      "GameProfileRevision": "10"
+      "GameProfileRevision": "11"
     },
     {
       "Code": "ss32_alien3u",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "alien3u.zip",
-      "GameProfileRevision": "10"
+      "GameProfileRevision": "11"
     },
     {
       "Code": "ss32_arabfgt",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "arabfgt.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_arabfgtj",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "arabfgtj.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_arabfgtu",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "arabfgtu.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_arescue",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "arescue.zip",
-      "GameProfileRevision": "10"
+      "GameProfileRevision": "11"
     },
     {
       "Code": "ss32_arescuej",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "arescuej.zip",
-      "GameProfileRevision": "10"
+      "GameProfileRevision": "11"
     },
     {
       "Code": "ss32_arescueu",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "arescueu.zip",
-      "GameProfileRevision": "10"
+      "GameProfileRevision": "11"
     },
     {
       "Code": "ss32_as1",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "as1.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_as1a",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "as1a.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_as1b",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "as1b.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_as1c",
       "EmulatorType": "TeknoSS32",
-      "ExecutableName": "as1c.zip",
-      "GameProfileRevision": "9"
+      "ExecutableName": "as1c.zip;as1.zip",
+      "GameProfileRevision": "13"
     },
     {
       "Code": "ss32_brival",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "brival.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_brivalj",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "brivalj.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_darkedge",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "darkedge.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_darkedgej",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "darkedgej.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_dbzvrvs",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "dbzvrvs.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_f1en",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "f1en.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_f1enj",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "f1enj.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_f1enu",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "f1enu.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_f1lap",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "f1lap.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_f1lapj",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "f1lapj.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_f1lapt",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "f1lapt.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_ga2",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "ga2.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_ga2j",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "ga2j.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_ga2u",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "ga2u.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_harddunk",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "harddunk.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_harddunkj",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "harddunkj.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_holo",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "holo.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_jleague",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "jleague.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_jleagueo",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "jleagueo.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_jpark",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "jpark.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_jparkj",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "jparkj.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_jparkja",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "jparkja.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_jparkjc",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "jparkjc.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_kokoroj",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "kokoroj.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_kokoroj2",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "kokoroj2.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_kokoroja",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "kokoroja.zip",
-      "GameProfileRevision": "9"
-    },
-    {
-      "Code": "ss32_orunners_link",
-      "EmulatorType": "TeknoSS32",
-      "ExecutableName": "orunners.zip",
-      "GameProfileRevision": "11"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_orunners",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "orunners.zip",
-      "GameProfileRevision": "11"
+      "GameProfileRevision": "12"
     },
     {
-      "Code": "ss32_orunnersj_link",
+      "Code": "ss32_orunners_link",
       "EmulatorType": "TeknoSS32",
-      "ExecutableName": "orunnersj.zip",
-      "GameProfileRevision": "11"
+      "ExecutableName": "orunners.zip",
+      "GameProfileRevision": "12"
     },
     {
       "Code": "ss32_orunnersj",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "orunnersj.zip",
-      "GameProfileRevision": "11"
+      "GameProfileRevision": "12"
     },
     {
-      "Code": "ss32_orunnersu_link",
+      "Code": "ss32_orunnersj_link",
       "EmulatorType": "TeknoSS32",
-      "ExecutableName": "orunnersu.zip",
-      "GameProfileRevision": "11"
+      "ExecutableName": "orunnersj.zip",
+      "GameProfileRevision": "12"
     },
     {
       "Code": "ss32_orunnersu",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "orunnersu.zip",
-      "GameProfileRevision": "11"
+      "GameProfileRevision": "12"
+    },
+    {
+      "Code": "ss32_orunnersu_link",
+      "EmulatorType": "TeknoSS32",
+      "ExecutableName": "orunnersu.zip",
+      "GameProfileRevision": "12"
     },
     {
       "Code": "ss32_radm",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "radm.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_radmu",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "radmu.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_radr",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "radr.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_radrj",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "radrj.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_radru",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "radru.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_scross",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "scross.zip",
-      "GameProfileRevision": "9"
-    },
-    {
-      "Code": "ss32_scrossa_link",
-      "EmulatorType": "TeknoSS32",
-      "ExecutableName": "scrossa.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_scrossa",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "scrossa.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
+    },
+    {
+      "Code": "ss32_scrossa_link",
+      "EmulatorType": "TeknoSS32",
+      "ExecutableName": "scrossa.zip",
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_scrossu",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "scrossu.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_slipstrm",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "slipstrm.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_slipstrmh",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "slipstrmh.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_sonic",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "sonic.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_sonicp",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "sonicp.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_spidman",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "spidman.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_spidmanj",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "spidmanj.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_spidmanu",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "spidmanu.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_svf",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "svf.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_svfo",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "svfo.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_svs",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "svs.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_titlef",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "titlef.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_titlefj",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "titlefj.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "ss32_titlefu",
       "EmulatorType": "TeknoSS32",
       "ExecutableName": "titlefu.zip",
-      "GameProfileRevision": "9"
+      "GameProfileRevision": "10"
     },
     {
       "Code": "SSASR",
@@ -11156,13 +11222,13 @@
       "GameProfileRevision": "7"
     },
     {
-      "Code": "stv_fhboxers_link",
+      "Code": "stv_fhboxers",
       "EmulatorType": "TeknoSTV",
       "ExecutableName": "fhboxers.zip",
       "GameProfileRevision": "7"
     },
     {
-      "Code": "stv_fhboxers",
+      "Code": "stv_fhboxers_link",
       "EmulatorType": "TeknoSTV",
       "ExecutableName": "fhboxers.zip",
       "GameProfileRevision": "7"
@@ -12028,116 +12094,128 @@
     {
       "Code": "TeknoChiCrazyTaxi",
       "EmulatorType": "TeknoChi",
-      "ExecutableName": "",
-      "GameProfileRevision": "6"
+      "ExecutableName": "ctx_ac[r].xbe",
+      "GameProfileRevision": "9"
     },
     {
       "Code": "TeknoChiGhostSquad",
       "EmulatorType": "TeknoChi",
-      "ExecutableName": "",
-      "GameProfileRevision": "6"
+      "ExecutableName": "vsg.xbe",
+      "GameProfileRevision": "10"
     },
     {
       "Code": "TeknoChiGolf2005",
       "EmulatorType": "TeknoChi",
-      "ExecutableName": "",
-      "GameProfileRevision": "7"
+      "ExecutableName": "golf.xbe",
+      "GameProfileRevision": "12"
     },
     {
       "Code": "TeknoChiGolfNextTours",
       "EmulatorType": "TeknoChi",
-      "ExecutableName": "",
-      "GameProfileRevision": "7"
+      "ExecutableName": "golf.xbe",
+      "GameProfileRevision": "12"
     },
     {
       "Code": "TeknoChiGundam",
       "EmulatorType": "TeknoChi",
-      "ExecutableName": "",
-      "GameProfileRevision": "7"
+      "ExecutableName": "gs.xbe",
+      "GameProfileRevision": "10"
     },
     {
       "Code": "TeknoChiMJ2",
       "EmulatorType": "TeknoChi",
-      "ExecutableName": "",
-      "GameProfileRevision": "7"
+      "ExecutableName": "mj2.xbe",
+      "GameProfileRevision": "12"
     },
     {
       "Code": "TeknoChiMJ3",
       "EmulatorType": "TeknoChi",
-      "ExecutableName": "",
-      "GameProfileRevision": "7"
+      "ExecutableName": "mj3.xbe",
+      "GameProfileRevision": "12"
     },
     {
       "Code": "TeknoChiMJ3Evolution",
       "EmulatorType": "TeknoChi",
-      "ExecutableName": "",
-      "GameProfileRevision": "7"
+      "ExecutableName": "mj3.xbe",
+      "GameProfileRevision": "12"
     },
     {
       "Code": "TeknoChiOllieKing",
       "EmulatorType": "TeknoChi",
-      "ExecutableName": "",
-      "GameProfileRevision": "7"
+      "ExecutableName": "OllieKing.xbe",
+      "GameProfileRevision": "10"
     },
     {
       "Code": "TeknoChiOutRun2",
       "EmulatorType": "TeknoChi",
-      "ExecutableName": "",
-      "GameProfileRevision": "7"
+      "ExecutableName": "outrun2.xbe",
+      "GameProfileRevision": "11"
     },
     {
       "Code": "TeknoChiOutRun2RevB",
       "EmulatorType": "TeknoChi",
-      "ExecutableName": "",
-      "GameProfileRevision": "6"
+      "ExecutableName": "outrun2.xbe",
+      "GameProfileRevision": "10"
     },
     {
       "Code": "TeknoChiOutRun2SP",
       "EmulatorType": "TeknoChi",
-      "ExecutableName": "",
-      "GameProfileRevision": "6"
+      "ExecutableName": "outrun2.xbe",
+      "GameProfileRevision": "10"
     },
     {
       "Code": "TeknoChiQuestOfD",
       "EmulatorType": "TeknoChi",
-      "ExecutableName": "",
-      "GameProfileRevision": "7"
+      "ExecutableName": "project_d.xbe",
+      "GameProfileRevision": "13"
     },
     {
       "Code": "TeknoChiQuestOfDTheBattleKingdom",
       "EmulatorType": "TeknoChi",
-      "ExecutableName": "",
-      "GameProfileRevision": "7"
+      "ExecutableName": "project_d.xbe",
+      "GameProfileRevision": "13"
     },
     {
       "Code": "TeknoChiQuestOfDVer302",
       "EmulatorType": "TeknoChi",
-      "ExecutableName": "",
-      "GameProfileRevision": "7"
+      "ExecutableName": "project_d.xbe",
+      "GameProfileRevision": "13"
     },
     {
       "Code": "TeknoChiTheHouseOfTheDeadIII",
       "EmulatorType": "TeknoChi",
-      "ExecutableName": "",
-      "GameProfileRevision": "4"
+      "ExecutableName": "hod3xb.xbe",
+      "GameProfileRevision": "9"
     },
     {
       "Code": "TeknoChiVirtuaCop3",
       "EmulatorType": "TeknoChi",
-      "ExecutableName": "",
-      "GameProfileRevision": "5"
+      "ExecutableName": "vc3.xbe",
+      "GameProfileRevision": "9"
     },
     {
       "Code": "TeknoChiWanganMidnightMaximumTune",
       "EmulatorType": "TeknoChi",
-      "ExecutableName": "",
-      "GameProfileRevision": "7"
+      "ExecutableName": "V307.xbe",
+      "GameProfileRevision": "12"
     },
     {
       "Code": "TeknoChiWanganMidnightMaximumTune2",
       "EmulatorType": "TeknoChi",
-      "ExecutableName": "",
-      "GameProfileRevision": "7"
+      "ExecutableName": "V322.xbe",
+      "GameProfileRevision": "12"
+    },
+    {
+      "Code": "TeknoChiWanganMidnightMaximumTune2Japan",
+      "EmulatorType": "TeknoChi",
+      "ExecutableName": "V322.xbe",
+      "GameProfileRevision": "4"
+    },
+    {
+      "Code": "TeknoChiWanganMidnightMaximumTuneJapan",
+      "EmulatorType": "TeknoChi",
+      "ExecutableName": "V307.xbe",
+      "GameProfileRevision": "4"
     },
     {
       "Code": "teknodos_agro",
@@ -14720,6 +14798,18 @@
       "GameProfileRevision": "13"
     },
     {
+      "Code": "timelimit_progress",
+      "EmulatorType": "TeknosArcade",
+      "ExecutableName": "progress.zip",
+      "GameProfileRevision": "2"
+    },
+    {
+      "Code": "timelimit_timelimt",
+      "EmulatorType": "TeknosArcade",
+      "ExecutableName": "timelimt.zip",
+      "GameProfileRevision": "2"
+    },
+    {
       "Code": "TippinBloks",
       "EmulatorType": "ElfLdr2",
       "ExecutableName": "game",
@@ -15098,16 +15188,16 @@
       "GameProfileRevision": "11"
     },
     {
-      "Code": "vf3tb_m3",
-      "EmulatorType": "TeknoModel3",
-      "ExecutableName": "vf3.zip;vf3tb.zip",
-      "GameProfileRevision": "12"
-    },
-    {
       "Code": "VF3TB",
       "EmulatorType": "TeknoParrot",
       "ExecutableName": "arashi.exe",
       "GameProfileRevision": "2"
+    },
+    {
+      "Code": "vf3tb_m3",
+      "EmulatorType": "TeknoModel3",
+      "ExecutableName": "vf3.zip;vf3tb.zip",
+      "GameProfileRevision": "12"
     },
     {
       "Code": "VF5",
