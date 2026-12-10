@@ -305,6 +305,12 @@ Describe '#423: keep LaunchBox in step, and offer to remove games whose TeknoPar
             Set-B8dOwned -Fixture $fx -Ids @('g1', 'g2', 'g3')
             return $fx
         }
+        # The Gone fixture without the unlisted entry, plus Late: a looked-after game whose profile is there now and can be taken away later.
+        function New-B8dLateFixture {
+            $fx = New-B8dFixture -Games @(@{ Id = 'g1'; Title = 'One'; Code = 'One' }, @{ Id = 'g2'; Title = 'Two'; Code = 'Two' }, @{ Id = 'g3'; Title = 'Gone'; Code = 'Gone'; NoProfile = $true }, @{ Id = 'g4'; Title = 'Late'; Code = 'Late' })
+            Set-B8dOwned -Fixture $fx -Ids @('g1', 'g2', 'g3', 'g4')
+            return $fx
+        }
     }
     BeforeEach {
         Mock Write-Log {}
@@ -400,6 +406,23 @@ Describe '#423: keep LaunchBox in step, and offer to remove games whose TeknoPar
         (Test-TpmLaunchBoxOwnedGame -Owned $owned -Node $node) | Should -BeTrue
     }
 
+    It 'removes only the games in the list the player approved: a game that lost its profile afterwards stays, and an empty list removes nothing' {
+        # Mutation: take -ApprovedRemovals out of the removal -> every game whose profile is missing at write time goes, including Late, which was never in the preview.
+        $fx = New-B8dLateFixture
+        $approved = @((Invoke-B8dSync -Fixture $fx -PlanOnly -WithRemovals).ChangePlan.Gone | ForEach-Object { $_.Key })
+        $approved | Should -Be @('TeknoParrot|g3')
+        Remove-Item -LiteralPath (Join-Path $fx.Profiles 'Late.xml') -Force
+        $before = (Get-FileHash -LiteralPath $fx.Platform).Hash
+        $none = Invoke-TpmLaunchBoxLibraryChange -Kind Sync -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups -TpRoot $fx.Tp -WithRemovals -ApprovedRemovals @()
+        $none.Outcome | Should -BeExactly 'NO_CHANGES'
+        (Get-FileHash -LiteralPath $fx.Platform).Hash | Should -BeExactly $before
+        $r = Invoke-TpmLaunchBoxLibraryChange -Kind Sync -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups -TpRoot $fx.Tp -WithRemovals -ApprovedRemovals $approved
+        $r.Outcome | Should -BeExactly 'SAVED'
+        (Get-B8dGameIds -Fixture $fx) -join ',' | Should -BeExactly 'g1,g2,g4'
+        (Format-TpmLaunchBoxSyncTitle -Plan $r.ChangePlan) | Should -Match '1 removed'
+        (@(Format-TpmLaunchBoxSyncLine -Plan $r.ChangePlan) -join "`n") | Should -Match 'Gone from TeknoParrot: Late \[TeknoParrot\]'
+    }
+
     Context 'the screen' {
         BeforeEach {
             Mock Write-TpmText {}
@@ -427,6 +450,16 @@ Describe '#423: keep LaunchBox in step, and offer to remove games whose TeknoPar
             $script:B8dRemoveAnswer = 'Y'; $script:B8dBackups = $fx.Backups
             Invoke-TpmLaunchBoxChangeStep -Kind Sync -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -TpRoot $fx.Tp
             (Get-B8dGameIds -Fixture $fx) -join ',' | Should -BeExactly 'g1,g2,u1'
+        }
+
+        It 'removes only the games shown in the preview: a game whose profile goes missing while the questions wait stays, and the player is told' {
+            # Mutation: take -ApprovedRemovals out of the write call -> the game that lost its profile after the preview is removed with the one the player approved.
+            $fx = New-B8dLateFixture
+            $script:B8dRemoveAnswer = 'Y'; $script:B8dBackups = $fx.Backups; $script:B8dLateProfile = Join-Path $fx.Profiles 'Late.xml'
+            Mock Wait-TpmForProcessClose { Remove-Item -LiteralPath $script:B8dLateProfile -Force -ErrorAction SilentlyContinue; $true }
+            Invoke-TpmLaunchBoxChangeStep -Kind Sync -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -TpRoot $fx.Tp
+            (Get-B8dGameIds -Fixture $fx) -join ',' | Should -BeExactly 'g1,g2,g4'
+            Should -Invoke Write-TpmText -Times 1 -Exactly -ParameterFilter { $Text -like 'More games lost their TeknoParrot profile after the preview (1 game).*' }
         }
     }
 }
