@@ -78,8 +78,8 @@
   - When a package cannot be made, its Details wait for you to press Enter.
 
   Updates, LaunchBox and screens
-  - TeknoParrot Manager asks Y, N or V before it updates itself. N is
-    remembered as "not now". V opens the release page.
+  - TeknoParrot Manager asks Y, N or V before it updates itself. V opens
+    the release page. N means "not now" (start-up check only).
   - TeknoParrot starts minimized from LaunchBox. Existing ones are asked once.
   - LaunchBox: TeknoParrot Manager changes only games it looks after
     (details, versions, playlists, notes, pictures). S offers to remove
