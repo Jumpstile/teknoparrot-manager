@@ -230,6 +230,15 @@ Describe 'FIX73 the off value comes from the profile itself' {
         $plan.Offer | Should -BeFalse
     }
 
+    It 'does not warn about CRT Shader Default when the field hint says Default is None, and still warns for Lottes or an unexplained Default' {
+        # Mutation: treat every Default as active -> a TeknoChi profile at its default gets a false native-shader warning and turn-off offer.
+        $opts = '<FieldOptions><string>Default</string><string>None</string><string>Lottes</string></FieldOptions><Hint>Default is None. Lottes draws scanlines.</Hint>'
+        $plain = '<FieldOptions><string>Default</string><string>None</string><string>Lottes</string></FieldOptions>'
+        @((Get-F73Warnings -Text (New-F73ProfileText -Name 'D1' -Value 'Default' -Options $opts)).Fields | Where-Object { $_.IsCrtShader }).Count | Should -Be 0
+        @((Get-F73Warnings -Text (New-F73ProfileText -Name 'D2' -Value 'Lottes' -Options $opts)).Fields | Where-Object { $_.IsCrtShader }).Count | Should -Be 1
+        @((Get-F73Warnings -Text (New-F73ProfileText -Name 'D3' -Value 'Default' -Options $plain)).Fields | Where-Object { $_.IsCrtShader }).Count | Should -Be 1
+    }
+
     It 'treats only the field named CRT Shader as the native CRT shader' {
         # Mutation: match any detected field (for example SSAA) as the CRT shader -> the SSAA field gets IsCrtShader and could be turned off.
         $warnings = Get-F73Warnings -Text (New-F73ProfileText -Name 'Only')

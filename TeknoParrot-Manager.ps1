@@ -14137,6 +14137,12 @@ function Get-TpmReShadeNativeShaderWarnings {
         if ([string]::IsNullOrWhiteSpace($name) -or [string]::IsNullOrWhiteSpace($value)) { continue }
         if ($name -notmatch '(?i)(?:\bCRT\b|SSAA|shader|scanline|post[\s-]*process|anti[\s-]*alias)') { continue }
         if ($value -match '^(?i:0|false|off|none|disabled|no)$') { continue }
+        # TeknoParrot 1.0.0.2367 TeknoChi profiles list "Default" for CRT Shader and say in the field's own Hint "Default is None". Only that
+        # stated meaning counts as off; a Default with no such Hint (another loader) is still treated as on.
+        if ($value -ieq 'Default') {
+            $hintNode = $field.SelectSingleNode('Hint')
+            if ($hintNode -and ([string]$hintNode.InnerText) -match '(?i)\bdefault\s+is\s+(?:none|off|disabled)\b') { continue }
+        }
         $isCrtShader = (([string]$field.FieldName).Trim() -match '^(?i:CRT\s*Shader)$')
         $offValue = if ($isCrtShader) { Get-TpmReShadeNativeOffValue -FieldNode $field -CurrentValue $value } else { $null }
         [void]$detected.Add([pscustomobject]@{ Field = $name; Value = $value; IsCrtShader = $isCrtShader; OffValue = $offValue })
