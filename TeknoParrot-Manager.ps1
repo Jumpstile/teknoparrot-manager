@@ -50220,6 +50220,12 @@ function Test-TpmDirectionName {
     return (Test-ButtonNameDirectional $plain)
 }
 
+# True when a game's own name for a control is a gear word (Gear 1 to Gear 9, Neutral, Shift Up, Shift Down, Shifter). A gear is not a cabinet button.
+function Test-TpmGearLabel {
+    param([string]$Label = '')
+    return ([regex]::Replace([string]$Label, '\s+', ' ').Trim() -match '^(?:gear [1-9]|neutral|shift (?:up|down)|shifter)$')
+}
+
 # Which cabinet control one of a game's controls stands for (Coin1, P1ButtonStart, P1ButtonUp, P2Button3, Test, Service1, Card ...), or '' when
 # TPM cannot tell. The words on the control win over its mapping id, because some games reuse an id for something else (a "Player 1 Up"
 # slot on P1Button1). Only whole names are read: an optional game or player prefix ("Pokken", "Player 1", "P1", "1P") and then Start,
@@ -50263,9 +50269,10 @@ function Get-TpmLearnedControlMeaning {
         $found = 'Test'
     } elseif ($rest -match '^service(?: ?(\d))?(?: button)?$') {
         $found = 'Service' + $(if ($Matches[1]) { $Matches[1] } else { '1' })
-    } elseif ($rest -match '^(?:insert (?:[a-z]+ )?)?card$') {
+    } elseif ($rest -match '^(?:(?:insert (?:[a-z]+ )?)?card|card in/out)$') {
         $found = 'Card'
     }
+    if (Test-TpmGearLabel $name) { return '' }
     if ($found -or $LabelOnly) { return $found }
     if ($id -cmatch '^(Test|Service\d*|Coin[1-4]|P[1-4]Button(Start|Up|Down|Left|Right|[1-8]))$') { return $id }
     return ''
@@ -50556,6 +50563,7 @@ function Get-TpmLearnedGameLines {
         $why = ''; $whyOutcome = 'Skipped'
         if ($reason) { $why = $reason; $whyOutcome = $reasonOutcome }
         elseif ($id -cnotlike '*|None') { $why = 'This control is an analog axis.' }
+        elseif (Test-TpmGearLabel $label) { $why = 'This control is a gear. TeknoParrot Manager does not set it.' }
         elseif (-not $meaning) {
             $why = if ($id -cmatch '^[A-Za-z]+Button[A-Z]\|None$') { 'TeknoParrot Manager does not know which of your buttons this control is. It asks you, then remembers your answer.' } else { 'TeknoParrot Manager does not know which cabinet button this control is.' }
             $whyOutcome = 'Unknown'

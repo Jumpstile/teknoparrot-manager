@@ -100,6 +100,21 @@ Describe 'Get-TpmLearnedControlMeaning' {
         Get-TpmLearnedControlMeaning -Mapping 'P1ButtonUp' -Label 'Menu Up' -LabelOnly | Should -BeExactly ''
         Get-TpmLearnedControlMeaning -Mapping 'P1ButtonUp' -Label 'Up' -LabelOnly | Should -BeExactly 'P1ButtonUp'
     }
+
+    It 'a gear word is never a cabinet slot, whatever id it sits on; Card In/Out is the Card slot and no other TPSystem label is' -ForEach @(
+        @{ Mapping = 'P2ButtonUp'; Label = 'Gear 1'; Expected = '' }
+        @{ Mapping = 'P2Button3'; Label = 'Gear 6'; Expected = '' }
+        @{ Mapping = 'P2ButtonLeft'; Label = 'Neutral'; Expected = '' }
+        @{ Mapping = 'P1Button5'; Label = 'Shift Down'; Expected = '' }
+        @{ Mapping = 'P1Button6'; Label = 'Shift Up'; Expected = '' }
+        @{ Mapping = 'P2ButtonRight'; Label = 'Shifter'; Expected = '' }
+        @{ Mapping = 'TPSystem1'; Label = 'Card In/Out'; Expected = 'Card' }
+        @{ Mapping = 'TPSystem1'; Label = 'Player 1 Card In/Out'; Expected = 'Card' }
+        @{ Mapping = 'TPSystem2'; Label = 'Volume Up'; Expected = '' }
+        @{ Mapping = 'TPSystem3'; Label = 'Menu'; Expected = '' }
+    ) {
+        Get-TpmLearnedControlMeaning -Mapping $Mapping -Label $Label | Should -BeExactly $Expected
+    }
 }
 
 Describe 'Learned keys by meaning' {
@@ -203,6 +218,37 @@ Describe 'Learned keys by meaning' {
     It 'two controls with the same meaning are both left alone' {
         $controls = @(@('Test', 'Test', 'F12'), @('Start', 'P1ButtonStart', $null), @('Player 1 Start', 'ExtensionOne5', $null))
         $path = New-MeaningGame -Dir $script:Dir -GameDir $script:Game -Name 'TwoStarts' -Controls $controls
+        $before = [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
+        $result = Invoke-MeaningApply -Path $path -Keys (& $script:LearnedKeys) -Save
+        $result.Status | Should -Be 'NoChange'
+        @($result.Slots | Where-Object { $_.Outcome -eq 'Unknown' -and $_.Reason -match 'could not match one control' }).Count | Should -Be 2
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($path)) | Should -BeExactly $before
+    }
+
+    It 'WMMT shape: gear controls on player 2 and P1Button5/6 ids get no learned key and are never player 2 buttons; the card control is set' {
+        $controls = @(@('Test', 'Test', 'F12'), @('Coin', 'Coin1', 'D5'), @('Gear 1', 'P2ButtonUp', $null), @('Gear 2', 'P2ButtonDown', $null), @('Neutral', 'P2Button1', $null),
+            @('Shift Down', 'P1Button5', $null), @('Shift Up', 'P1Button6', $null), @('Card In/Out', 'TPSystem1', $null), @('Volume Up', 'TPSystem2', $null))
+        $path = New-MeaningGame -Dir $script:Dir -GameDir $script:Game -Name 'GearLike' -Controls $controls
+        $keys = & $script:LearnedKeys
+        $keys['P2ButtonUp|None'] = 'W'; $keys['P2ButtonDown|None'] = 'S'; $keys['P2Button1|None'] = 'Q'; $keys['P1Button6|None'] = 'X'
+        $before = Read-Xml $path
+        $result = Invoke-MeaningApply -Path $path -Keys $keys -Save
+        $result.Status | Should -Be 'Changed'
+        $doc = Read-Xml $path
+        foreach ($mapping in @('P2ButtonUp', 'P2ButtonDown', 'P2Button1', 'P1Button5', 'P1Button6', 'TPSystem2')) { (Get-MeaningNode $doc $mapping).OuterXml | Should -BeExactly (Get-MeaningNode $before $mapping).OuterXml }
+        Get-MeaningKey $doc 'TPSystem1' | Should -Be 'C'
+        foreach ($label in @('Gear 1', 'Gear 2', 'Neutral', 'Shift Down', 'Shift Up')) {
+            $slot = @($result.Slots | Where-Object Label -ceq $label)[0]
+            $slot.Outcome | Should -Be 'Skipped'
+            $slot.Meaning | Should -BeExactly ''
+            $slot.Reason | Should -Match 'is a gear'
+        }
+        @(Get-TpmControlMeanings -Nodes @(Get-ButtonNodes $doc)).Meaning.Values | Where-Object { $_ -cmatch '^P2' } | Should -BeNullOrEmpty
+    }
+
+    It 'two Card In/Out controls (Ghost Squad style) are both left alone' {
+        $controls = @(@('Test', 'Test', 'F12'), @('Player 1 Card In/Out', 'TPSystem1', $null), @('Player 2 Card In/Out', 'TPSystem2', $null))
+        $path = New-MeaningGame -Dir $script:Dir -GameDir $script:Game -Name 'TwoCards' -Controls $controls
         $before = [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
         $result = Invoke-MeaningApply -Path $path -Keys (& $script:LearnedKeys) -Save
         $result.Status | Should -Be 'NoChange'

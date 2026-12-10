@@ -51,6 +51,7 @@
     and shows where each key came from. It writes learned keys into
     DirectInput games, accepts the F1 to F10 keys, asks which button a
     lettered control is, and saves nothing while TeknoParrotUI is open.
+  - Learned keys no longer land on gear controls; the card button is now set.
   - TeknoParrot Online-only games say so after Controls changes.
   - LEDBlinky lights follow the cabinet buttons and are refreshed, with an
     undo, when your buttons change. Open them from My controls with L.
