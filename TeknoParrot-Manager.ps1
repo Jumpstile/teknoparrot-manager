@@ -45340,6 +45340,7 @@ function Invoke-LibraryHealthManualPathRepairLegacy {
     } catch {
         Write-Host ("  {0}" -f $_.Exception.Message) -ForegroundColor Red
         Write-Host "  No manual path repairs were saved." -ForegroundColor Red
+        Write-Log ('HealthCheck manual repair: the safety backup failed, so no path repairs were saved -- {0}' -f ((Redact-TpmSupportText -Text ([string]$_.Exception.Message)).Text -replace '\s+', ' ').Trim())
         return [pscustomobject]@{ Updated = 0; Skipped = @($skipped); Errors = @($errors) + @($plans | ForEach-Object { $_.Code }); BackupPath = $null }
     }
 

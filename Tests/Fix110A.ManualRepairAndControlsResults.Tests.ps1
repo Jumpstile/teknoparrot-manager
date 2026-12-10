@@ -179,4 +179,18 @@ Describe 'FIX110A S-23 manual path repair names the games that were really saved
         @($result.Mutation.ChangedItems).Count | Should -Be 0
         [System.IO.File]::ReadAllText($fixture.ProfilePaths['AGAME']) | Should -BeExactly $before
     }
+
+    It 'writes the reason the safety backup failed to the log, without the user folder name' {
+        # Who it protects: a tester whose manual path repair says "No manual path repairs were saved" and who sends the log: it must say why.
+        # Mutation: take the Write-Log line out of the backup failure handler -> the log has no line about the failed backup.
+        $fixture = New-F110aRepairFixture -Codes @('AGAME')
+        $script:f110aFixture = $fixture
+        Mock Read-PathWithBrowse { $script:f110aFixture.Exes['AGAME'] }
+        Mock New-TpmVerifiedUserProfilesBackup { [pscustomobject]@{ Verified = $false; Succeeded = $false; Reason = 'no room in C:\Users\Someone\Backups'; Path = $null } }
+        $null = Invoke-LibraryHealthManualPathRepair -UserProfilesDir $fixture.Profiles -GamesInstallFolder $fixture.Games -BrokenGames @('AGAME')
+        $line = @($script:f110aLog | Where-Object { $_ -like 'HealthCheck manual repair: the safety backup failed*' })
+        $line.Count | Should -Be 1
+        $line[0] | Should -Match 'no room in'
+        $line[0] | Should -Not -Match 'Someone'
+    }
 }
