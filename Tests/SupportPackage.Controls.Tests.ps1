@@ -27,6 +27,21 @@ Describe 'Support package: learned controller data' {
         @($r.Records | Where-Object { $_.Destination -eq 'metadata\controls\cabinet.json' }).Count | Should -Be 1
     }
 
+    It 'does not copy the vendor and product numbers an older version saved as a trackball name' {
+        # Who it protects: a tester who posts the package on a public GitHub issue. Older versions named a mouse Windows did not name "Mouse (VID_xxxx&PID_xxxx)";
+        # Windows PowerShell 5.1 wrote the & in the file as \u0026, PowerShell 7 as &.
+        # Mutation: take the old-name rule out of Redact-TpmSupportText -> the numbers are in the copied cabinet file and in the Controls choice facts.
+        $f = New-SupportFixture
+        Write-SupportText (Join-Path $f.Script 'State\Controls\cabinet.json') '{"Version":1,"Players":2,"ButtonsPerPlayer":6,"Keys":{},"Trackball":{"X":{"Axis":"X","DeviceName":"Mouse (VID_AAAA\u0026PID_BBBB)"},"Y":{"Axis":"Y","DeviceName":"Mouse (VID_AAAA&PID_BBBB)"}}}'
+        $r = New-TpmSupportPackage -ScriptRoot $f.Script -OutputRoot $f.Output
+        $r.Succeeded | Should -BeTrue
+        foreach ($entry in (Get-SupportZipEntries $r.PackagePath)) { (Get-SupportZipText $r.PackagePath $entry) | Should -Not -Match 'VID_AAAA|PID_BBBB' -Because $entry }
+        $copied = (Get-SupportZipText $r.PackagePath 'metadata/controls/cabinet.json') | ConvertFrom-Json
+        $copied.Trackball.X.DeviceName | Should -BeExactly 'Mouse (<device-id>)'
+        $copied.Trackball.Y.DeviceName | Should -BeExactly 'Mouse (<device-id>)'
+        ((Get-SupportZipText $r.PackagePath 'metadata/system-facts.json') | ConvertFrom-Json).ControlsChoice.TrackballDevice | Should -BeExactly 'Mouse (<device-id>)'
+    }
+
     It 'has no controls folder when TPM saved nothing' {
         $f = New-SupportFixture
         $r = New-TpmSupportPackage -ScriptRoot $f.Script -OutputRoot $f.Output

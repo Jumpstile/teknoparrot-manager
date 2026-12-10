@@ -124,6 +124,18 @@ Describe 'Trackball learning' {
         (Get-TpmCabinetTrackball -State $after -Axis 'X').DeviceName | Should -Be 'Example Trackball'
     }
 
+    It 'saves a plain name, never the vendor and product numbers, for a mouse Windows gave no name' {
+        # Mutation: name an unnamed mouse after its vendor and product numbers again -> they are saved in the cabinet file and later copied into support packages.
+        $root = New-StateFolder
+        Mock Read-TpmYesNo { 'Y' }
+        Mock Read-TpmRawInputMousePaths { @('\\?\HID#VID_AAAA&PID_BBBB&MI_00#8&1&0&0000#{378de44c-56ef-11d1-bc8c-00a0c91405dd}') }
+        Mock Get-CimInstance { @() }
+        Mock Invoke-TpmLearnTrackballAxes { [pscustomobject]@{ Learned = @('X', 'Y'); Stopped = $false } }
+        Invoke-TpmTrackballLearning -StateRoot $root
+        (Get-TpmCabinetTrackball -State (Read-TpmCabinetState -StateRoot $root) -Axis 'X').DeviceName | Should -Be 'Mouse 1'
+        [System.IO.File]::ReadAllText((Get-TpmControlStatePath -StateRoot $root).Cabinet) | Should -Not -Match 'VID_|PID_'
+    }
+
     It 'saves nothing when the player says no' {
         $root = New-StateFolder
         Mock Read-TpmYesNo { param($Prompt) if ($Prompt -match 'Save this trackball') { 'N' } else { 'Y' } }
@@ -278,7 +290,8 @@ Describe 'Finding the trackball in the Raw Input device list' {
         $found.Count | Should -Be 2
         $found[0].Name | Should -Be 'Example Trackball'
         $found[0].Path | Should -Be '\\?\HID#VID_1234&PID_5678#7&abc&0&0000#{378de44c-56ef-11d1-bc8c-00a0c91405dd}'
-        $found[1].Name | Should -Be 'Mouse (VID_AAAA&PID_BBBB)'
+        $found[1].Name | Should -Be 'Mouse 2'
+        ($found | ForEach-Object { $_.Name }) -join ' ' | Should -Not -Match 'VID_|PID_'
     }
     It 'returns no device when Windows would not give the list, and the player picks none' {
         @(Get-TpmRawMouseDevices -ReadPaths { $null } -ReadNames { @() }).Count | Should -Be 0

@@ -3186,6 +3186,10 @@ function Redact-TpmSupportText {
     $before = $value
     $value = [regex]::Replace($value, '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', '<email>')
     if ($value -ne $before) { $count++ }
+    # The name older versions saved for a mouse Windows did not name held its vendor and product numbers (Windows PowerShell 5.1 writes the & in JSON as \u0026).
+    $before = $value
+    $value = [regex]::Replace($value, '(?i)Mouse \(VID_[0-9A-F]{4}(?:&|\\u0026)PID_[0-9A-F]{4}\)', 'Mouse (<device-id>)')
+    if ($value -ne $before) { $count++ }
     $privateNames = Get-Variable -Name TpmSupportPrivateNames -Scope Script -ValueOnly -ErrorAction SilentlyContinue
     if ($privateNames) {
         # The Games folder and the ZIP folders the player set up: kept as the drive and a neutral name (set once per support package).
@@ -45336,6 +45340,7 @@ function Invoke-LibraryHealthManualPathRepairLegacy {
     } catch {
         Write-Host ("  {0}" -f $_.Exception.Message) -ForegroundColor Red
         Write-Host "  No manual path repairs were saved." -ForegroundColor Red
+        Write-Log ('HealthCheck manual repair: the safety backup failed, so no path repairs were saved -- {0}' -f ((Redact-TpmSupportText -Text ([string]$_.Exception.Message)).Text -replace '\s+', ' ').Trim())
         return [pscustomobject]@{ Updated = 0; Skipped = @($skipped); Errors = @($errors) + @($plans | ForEach-Object { $_.Code }); BackupPath = $null }
     }
 
@@ -53313,7 +53318,9 @@ public static class TpmRawInputProbe {
 }
 
 # The pointing devices a trackball could be, as { Path; Name }. Only real USB or Bluetooth (HID) devices with a vendor and product
-# number are listed, so remote-desktop and other made-up mice are left out. The name is the one Windows gives that device.
+# number are listed, so remote-desktop and other made-up mice are left out. The name is the one Windows gives that device. A device
+# Windows gives no name is called Mouse and its place in the list (Mouse 2): the name is saved and goes into the support package, so
+# it never holds the vendor and product numbers.
 # -ReadPaths and -ReadNames are script blocks so tests need no hardware. Returns @() when the list cannot be read.
 function Get-TpmRawMouseDevices {
     param([scriptblock]$ReadPaths = { Read-TpmRawInputMousePaths }, [scriptblock]$ReadNames = { try { @(Get-CimInstance -ClassName Win32_PointingDevice -ErrorAction Stop | ForEach-Object { [pscustomobject]@{ Id = [string]$_.PNPDeviceID; Name = [string]$_.Name } }) } catch { @() } })
@@ -53323,10 +53330,9 @@ function Get-TpmRawMouseDevices {
     $devices = New-Object System.Collections.Generic.List[object]
     foreach ($path in @($paths | Where-Object { $_ } | Select-Object -Unique)) {
         if (([string]$path) -notmatch '^\\\\\?\\HID#(VID_[0-9A-Fa-f]{4}&PID_[0-9A-Fa-f]{4})[^#]*#') { continue }
-        $ids = $Matches[1]
         $pnp = (([string]$path) -replace '^\\\\\?\\', '' -replace '#\{[0-9A-Fa-f-]+\}$', '') -replace '#', '\'
         $hit = @($names | Where-Object { [string]$_.Id -ieq $pnp } | Select-Object -First 1)
-        $name = $(if ($hit.Count -gt 0 -and [string]$hit[0].Name) { [string]$hit[0].Name } else { 'Mouse (' + $ids + ')' })
+        $name = $(if ($hit.Count -gt 0 -and [string]$hit[0].Name) { [string]$hit[0].Name } else { 'Mouse ' + ($devices.Count + 1) })
         [void]$devices.Add([pscustomobject]@{ Path = [string]$path; Name = $name })
     }
     return @($devices.ToArray())
@@ -54460,8 +54466,10 @@ function Invoke-TpmButtonLearning {
         if ($result.Stopped) { $notAsked = @($remaining | Where-Object { -not $result.Keys.Contains([string]$_.Control) -and $skipped -notcontains [string]$_.Label } | ForEach-Object { [string]$_.Control }) }
     }
     Write-Host ''
-    if ($keys.Count -eq 0) { Write-TpmText -Text 'No key was learned, so nothing was saved.' -Color Yellow; return }
-    if ($keptIds.Count -eq $keys.Count) {
+    # A control the player was asked to press again and skipped is one the cabinet does not have: its old saved key goes too, after the Save question below.
+    $skippedSaved = @($savedKeys.Keys | Where-Object { -not $keptIds.ContainsKey($_) -and -not $keys.Contains($_) -and $notAsked -notcontains $_ })
+    if ($keys.Count -eq 0 -and $skippedSaved.Count -eq 0) { Write-TpmText -Text 'No key was learned, so nothing was saved.' -Color Yellow; return }
+    if ($keptIds.Count -eq $keys.Count -and $skippedSaved.Count -eq 0) {
         if ([int]$cabinet.Players -ne $players -or [int]$cabinet.ButtonsPerPlayer -ne $buttons) {
             try {
                 Set-TpmCabinetKeys -State $cabinet -Keys @{} -Players $players -ButtonsPerPlayer $buttons
@@ -54477,6 +54485,7 @@ function Invoke-TpmButtonLearning {
     Write-TpmText -Text ('From your files: {0}. Pressed by you: {1}. Kept from last time: {2}.{3}' -f @($keys.Values | Where-Object { $_.Source -in $fileSources }).Count, @($keys.Values | Where-Object { $_.Source -ceq 'PressedByPlayer' }).Count, @($keys.Values | Where-Object { $_.Source -in @('Saved', 'PressedByHand') }).Count, $(if ($standardCount) { ' Standard arcade keys you checked: {0}.' -f $standardCount } else { '' })) -Color DarkGray
     $notSet = @($controls | Where-Object { -not $keys.Contains([string]$_.Control) } | ForEach-Object { [string]$_.Label })
     if ($notSet.Count -gt 0) { Write-TpmText -Text ('Not set: ' + (@($notSet | Select-Object -First 8) -join ', ') + $(if ($notSet.Count -gt 8) { ' and {0} more' -f ($notSet.Count - 8) } else { '' }) + '.') -Color DarkGray }
+    if ($skippedSaved.Count -gt 0) { Write-TpmText -Text ('Saving also removes the keys you saved before for the {0} you skipped.' -f (Format-TpmCountNoun -Count $skippedSaved.Count -Singular 'control')) -Color Yellow }
     if ((Read-TpmYesNo -Prompt '  Save this? (Keys you saved before for these controls are replaced. A copy of the old file is kept.) (Y/N)' -Default 'Y') -ne 'Y') {
         Write-TpmText -Text 'Not saved. Your old keys are unchanged. No game was changed.' -Color DarkGray
         return
@@ -54485,18 +54494,24 @@ function Invoke-TpmButtonLearning {
         $newKeys = [ordered]@{}
         foreach ($id in $keys.Keys) { if (-not $keptIds.ContainsKey($id)) { $newKeys[$id] = $keys[$id] } }
         Set-TpmCabinetKeys -State $cabinet -Keys $newKeys -Players $players -ButtonsPerPlayer $buttons
-        # A control the player was asked to press again and skipped is one the cabinet does not have: its old saved key goes too.
-        foreach ($id in $savedKeys.Keys) { if (-not $keptIds.ContainsKey($id) -and -not $keys.Contains($id) -and $notAsked -notcontains $id) { Remove-TpmCabinetKey -State $cabinet -Control $id } }
+        foreach ($id in $skippedSaved) { Remove-TpmCabinetKey -State $cabinet -Control $id }
         # The six shared keys are now saved, known and all different, so the game preview does not ask for them again.
         if (Test-TpmSharedCabinetKeysReady -State $cabinet) { $cabinet.SharedKeysConfirmed = $true }
-        $seen = Get-TpmControllerEvidence -Salt (Get-TpmControllerSalt -StateRoot $StateRoot -Create)
-        $cabinet.EncodersWhenLearned = (Get-TpmEncoderCount -Evidence $seen)
-        $cabinet.EncoderFingerprints = (Get-TpmEncoderFingerprints -Evidence $seen)
+        if ($newKeys.Count -gt 0) {
+            $seen = Get-TpmControllerEvidence -Salt (Get-TpmControllerSalt -StateRoot $StateRoot -Create)
+            $cabinet.EncodersWhenLearned = (Get-TpmEncoderCount -Evidence $seen)
+            $cabinet.EncoderFingerprints = (Get-TpmEncoderFingerprints -Evidence $seen)
+        }
         Save-TpmCabinetState -State $cabinet -StateRoot $StateRoot
         Write-Log ('Controls: learned {0} of {1} arcade controls ({2} players, {3} buttons each).' -f $keys.Count, $controls.Count, $players, $buttons)
         foreach ($id in $newKeys.Keys) { Write-Log ('Controls: saved {0} = {1} (source {2}; {3})' -f $id, $newKeys[$id].Key, $newKeys[$id].Source, $newKeys[$id].From) }
-        Write-TpmText -Text 'Saved. TeknoParrot Manager will not ask you to press these again.' -Color Green
-        Write-TpmText -Text $(if ($NextStep) { $NextStep } else { 'No game uses these keys yet. To use them: choose Controls 2, pick My learned arcade controls, then choose Controls 1.' }) -Color DarkCyan
+        if ($skippedSaved.Count -gt 0) { Write-Log ('Controls: removed the saved key of {0}.' -f ($skippedSaved -join ', ')) }
+        if ($newKeys.Count -gt 0) {
+            Write-TpmText -Text 'Saved. TeknoParrot Manager will not ask you to press these again.' -Color Green
+            Write-TpmText -Text $(if ($NextStep) { $NextStep } else { 'No game uses these keys yet. To use them: choose Controls 2, pick My learned arcade controls, then choose Controls 1.' }) -Color DarkCyan
+        } else {
+            Write-TpmText -Text 'Saved. The keys you saved before for the controls you skipped were removed.' -Color Green
+        }
     } catch {
         Write-Log ('Controls: the learned keys could not be saved: {0}' -f $_.Exception.Message)
         Write-TpmText -Text 'The keys could not be saved, so TeknoParrot Manager will ask again next time.' -Color Yellow
@@ -62593,11 +62608,13 @@ function Format-TpmLaunchBoxGroupTitle {
 # TeknoParrot Manager looks after only. A title the owner typed or a title with a Games Database ID is left alone. A looked-after game whose
 # TeknoParrot profile is gone is listed in Gone; with -WithRemovals the plan also removes it (its entry, its AlternateName, CustomField and
 # GameControllerSupport rows, and its rows in playlists TeknoParrot Manager made). A game that still has versions grouped under it is never
-# removed, and nothing else is touched. Writes nothing.
+# removed, and nothing else is touched. Writes nothing. -ApprovedRemovals (the Key of each Gone entry the owner said yes to, empty for none)
+# limits the removal to exactly those entries: a game that lost its profile later is listed in Gone and stays. Without it every Gone entry is
+# a candidate, which is what a preview shows; Invoke-TpmLaunchBoxLibraryChange never writes that.
 function New-TpmLaunchBoxSyncPlan {
     param(
         [Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string]$LbRoot, [Parameter(Mandatory)][string]$EmulatorId,
-        [Parameter(Mandatory)][string[]]$PlatformNames, [string]$TpRoot = '', [hashtable]$DatIndex = $null, $Owned = $null, [switch]$WithRemovals
+        [Parameter(Mandatory)][string[]]$PlatformNames, [string]$TpRoot = '', [hashtable]$DatIndex = $null, $Owned = $null, [switch]$WithRemovals, [string[]]$ApprovedRemovals = $null
     )
     $profileFiles = @{}
     foreach ($file in @(Get-ChildItem -LiteralPath $UserProfilesDir -Filter '*.xml' -File -ErrorAction Stop)) { $profileFiles[$file.Name.ToLowerInvariant()] = $file.FullName }
@@ -62640,7 +62657,8 @@ function New-TpmLaunchBoxSyncPlan {
             $profileFile = $profileFiles[$fileName.ToLowerInvariant()]
             if (-not $profileFile) {
                 $gameId = (Get-XmlChildText $game 'ID').Trim()
-                if (@($doc.SelectNodes('/LaunchBox/AdditionalApplication') | Where-Object { (Get-XmlChildText $_ 'GameID') -eq $gameId }).Count -gt 0) { [void]$kept.Add($title) } else { [void]$goneHere.Add([pscustomobject]@{ Id = $gameId; Title = $title; Platform = $name; ProfileFile = $fileName; InPlaylists = @(); Node = $game }) }
+                $removalKey = $name + '|' + $gameId
+                if (@($doc.SelectNodes('/LaunchBox/AdditionalApplication') | Where-Object { (Get-XmlChildText $_ 'GameID') -eq $gameId }).Count -gt 0) { [void]$kept.Add($title) } else { [void]$goneHere.Add([pscustomobject]@{ Id = $gameId; Key = $removalKey; Title = $title; Platform = $name; ProfileFile = $fileName; InPlaylists = @(); Node = $game; Removing = [bool]($WithRemovals -and ($null -eq $ApprovedRemovals -or @($ApprovedRemovals) -contains $removalKey)) }) }
                 continue
             }
             $expected = Get-RelativePath $LbRoot $profileFile
@@ -62675,14 +62693,15 @@ function New-TpmLaunchBoxSyncPlan {
                 [void]$moved.Add([pscustomobject]@{ Title = (Get-XmlChildText $app 'Name'); Old = $application; New = $expected })
             }
         }
-        if ($WithRemovals -and $goneHere.Count -gt 0) {
+        $removeHere = @($goneHere | Where-Object { $_.Removing })
+        if ($removeHere.Count -gt 0) {
             $goneIds = @{}
-            foreach ($item in $goneHere) { $goneIds[$item.Id] = $true }
+            foreach ($item in $removeHere) { $goneIds[$item.Id] = $true }
             foreach ($related in @($doc.SelectNodes('/LaunchBox/AlternateName | /LaunchBox/CustomField | /LaunchBox/GameControllerSupport'))) {
                 $link = @($related.ChildNodes | Where-Object { $_.Name -ieq 'GameID' } | Select-Object -First 1)
                 if ($link.Count -gt 0 -and $goneIds.ContainsKey($link[0].InnerText.Trim())) { [void]$doc.DocumentElement.RemoveChild($related) }
             }
-            foreach ($item in $goneHere) { [void]$doc.DocumentElement.RemoveChild($item.Node) }
+            foreach ($item in $removeHere) { [void]$doc.DocumentElement.RemoveChild($item.Node) }
         }
         foreach ($item in $goneHere) { [void]$gone.Add($item) }
         $filePlan.Changed = $filePlan.OriginalXml -cne $filePlan.Document.OuterXml
@@ -62690,13 +62709,14 @@ function New-TpmLaunchBoxSyncPlan {
     }
     if ($gone.Count -gt 0) {
         $goneIds = @{}
-        foreach ($item in $gone) { $goneIds[$item.Id] = $true }
+        $removedIds = @{}
+        foreach ($item in $gone) { $goneIds[$item.Id] = $true; if ($item.Removing) { $removedIds[$item.Id] = $true } }
         $markedPlaylists = @(Get-TpmLaunchBoxMarkedPlaylists -LbRoot $LbRoot)
         $markedPaths = @{}
         foreach ($marked in $markedPlaylists) {
             $markedPaths[$marked.RelativePath.ToLowerInvariant()] = $true
-            $rows = @($marked.Document.SelectNodes('/LaunchBox/PlaylistGame') | Where-Object { $goneIds.ContainsKey((Get-XmlChildText $_ 'GameId')) })
-            if ($WithRemovals -and $rows.Count -gt 0) {
+            $rows = @($marked.Document.SelectNodes('/LaunchBox/PlaylistGame') | Where-Object { $removedIds.ContainsKey((Get-XmlChildText $_ 'GameId')) })
+            if ($rows.Count -gt 0) {
                 foreach ($row in $rows) { [void]$marked.Document.DocumentElement.RemoveChild($row) }
                 [void]$plans.Add([pscustomobject]@{ RelativePath = $marked.RelativePath; Before = $marked.State; Document = $marked.Document; OriginalXml = ''; BaseChildCount = $marked.Document.DocumentElement.ChildNodes.Count; Source = $null; SourceHash = $null; Changed = $true; Delete = $false; AfterHash = $null; FullRewrite = $true })
             }
@@ -62715,7 +62735,7 @@ function New-TpmLaunchBoxSyncPlan {
             }
         }
     }
-    return [pscustomobject]@{ Plans = $plans.ToArray(); Kept = $kept.ToArray(); Moved = $moved.ToArray(); Renamed = $renamed.ToArray(); Blocked = $blocked; Gone = @($gone | ForEach-Object { [pscustomobject]@{ Id = $_.Id; Title = $_.Title; Platform = $_.Platform; ProfileFile = $_.ProfileFile; InPlaylists = @($_.InPlaylists) } }); Removing = [bool]$WithRemovals }
+    return [pscustomobject]@{ Plans = $plans.ToArray(); Kept = $kept.ToArray(); Moved = $moved.ToArray(); Renamed = $renamed.ToArray(); Blocked = $blocked; Gone = @($gone | ForEach-Object { [pscustomobject]@{ Id = $_.Id; Key = $_.Key; Title = $_.Title; Platform = $_.Platform; ProfileFile = $_.ProfileFile; InPlaylists = @($_.InPlaylists); Removing = [bool]$_.Removing } }) }
 }
 
 # The preview lines for the Details view and the log. Pure: plan in, strings out.
@@ -62725,7 +62745,7 @@ function Format-TpmLaunchBoxSyncLine {
     foreach ($title in @($Plan.Kept)) { [void]$lines.Add(('Kept {0}: no TeknoParrot profile was found. To remove it, use LaunchBox.' -f $title)) }
     foreach ($item in @($Plan.Gone)) {
         $where = if (@($item.InPlaylists).Count -gt 0) { ' Also listed in your playlists: {0}.' -f (@($item.InPlaylists) -join ', ') } else { '' }
-        if ($Plan.Removing) { [void]$lines.Add(('Remove {0} [{1}] from LaunchBox: its TeknoParrot profile {2} is missing. Its pictures stay.{3}' -f $item.Title, $item.Platform, $item.ProfileFile, $where)) }
+        if ($item.Removing) { [void]$lines.Add(('Remove {0} [{1}] from LaunchBox: its TeknoParrot profile {2} is missing. Its pictures stay.{3}' -f $item.Title, $item.Platform, $item.ProfileFile, $where)) }
         else { [void]$lines.Add(('Gone from TeknoParrot: {0} [{1}]. Its TeknoParrot profile is missing.{2}' -f $item.Title, $item.Platform, $where)) }
     }
     foreach ($item in @($Plan.Moved)) { [void]$lines.Add(('Move {0}: the profile is now at {1}.' -f $item.Title, $item.New)) }
@@ -62737,7 +62757,7 @@ function Format-TpmLaunchBoxSyncLine {
 # The one plain title line.
 function Format-TpmLaunchBoxSyncTitle {
     param([Parameter(Mandatory)]$Plan, [switch]$Preview, [switch]$Summary)
-    $moved = @($Plan.Moved).Count; $renamed = @($Plan.Renamed).Count; $removed = $(if ($Plan.Removing) { @($Plan.Gone).Count } else { 0 })
+    $moved = @($Plan.Moved).Count; $renamed = @($Plan.Renamed).Count; $removed = @($Plan.Gone | Where-Object { $_.Removing }).Count
     if ($Summary) {
         if ($removed -gt 0) { return ('Fix the location for {0}, rename {1} and remove {2} from LaunchBox.' -f (Format-TpmGameCount -Count $moved), (Format-TpmGameCount -Count $renamed), (Format-TpmGameCount -Count $removed)) }
         return ('Fix the location for {0} and rename {1}. No entries will be removed.' -f (Format-TpmGameCount -Count $moved), (Format-TpmGameCount -Count $renamed))
@@ -62755,10 +62775,12 @@ function Format-TpmLaunchBoxSyncTitle {
 
 # One run of a library change ('Group' or 'Sync'): -PlanOnly reads everything and changes nothing; otherwise the files are written
 # through the LaunchBox file transaction (verified backup, read-back, rollback). Returns the same kind of result as
-# Invoke-LaunchBoxDirectWrite plus ChangePlan. The caller makes sure LaunchBox and BigBox are closed before a write.
+# Invoke-LaunchBoxDirectWrite plus ChangePlan. The caller makes sure LaunchBox and BigBox are closed before a write. A write with -WithRemovals
+# must carry -ApprovedRemovals (the Key of each Gone entry the player said yes to, empty for none); without it the write is refused.
 function Invoke-TpmLaunchBoxLibraryChange {
-    param([Parameter(Mandatory)][ValidateSet('Group', 'Sync')][string]$Kind, [string]$UserProfilesDir, [string]$LbRoot, [string[]]$PlatformNames, [string]$BackupRoot, [string]$TpRoot = '', [hashtable]$DatIndex = $null, [switch]$PlanOnly, [switch]$WithRemovals)
+    param([Parameter(Mandatory)][ValidateSet('Group', 'Sync')][string]$Kind, [string]$UserProfilesDir, [string]$LbRoot, [string[]]$PlatformNames, [string]$BackupRoot, [string]$TpRoot = '', [hashtable]$DatIndex = $null, [switch]$PlanOnly, [switch]$WithRemovals, [string[]]$ApprovedRemovals = $null)
     try {
+        if ($Kind -eq 'Sync' -and $WithRemovals -and -not $PlanOnly -and $null -eq $ApprovedRemovals) { throw 'Removing games needs the list of games the player approved. Nothing was changed.' }
         $root = Resolve-TpmLaunchBoxRoot $LbRoot
         if (-not (Test-Path -LiteralPath $root -PathType Container -ErrorAction Stop) -or -not (Test-TpmNoReparsePath $root)) { throw 'Choose a safe existing LaunchBox root.' }
         if (@($PlatformNames).Count -eq 0) { throw 'Choose at least one LaunchBox platform.' }
@@ -62779,7 +62801,7 @@ function Invoke-TpmLaunchBoxLibraryChange {
             $lines = @(Format-TpmLaunchBoxGroupLine -Plan $plan)
         } else {
             $owned = Read-TpmLaunchBoxOwned -LbRoot $root -BackupRoot $BackupRoot
-            $plan = New-TpmLaunchBoxSyncPlan -UserProfilesDir $UserProfilesDir -LbRoot $root -EmulatorId $emulatorId -PlatformNames $PlatformNames -TpRoot $TpRoot -DatIndex $DatIndex -Owned $owned -WithRemovals:$WithRemovals
+            $plan = New-TpmLaunchBoxSyncPlan -UserProfilesDir $UserProfilesDir -LbRoot $root -EmulatorId $emulatorId -PlatformNames $PlatformNames -TpRoot $TpRoot -DatIndex $DatIndex -Owned $owned -WithRemovals:$WithRemovals -ApprovedRemovals $ApprovedRemovals
             $lines = @(Format-TpmLaunchBoxSyncLine -Plan $plan)
         }
         foreach ($line in $lines) { Write-Log ('LaunchBox {0}: {1}' -f $Kind.ToLowerInvariant(), $line) }
@@ -62913,6 +62935,7 @@ function Invoke-TpmLaunchBoxChangeStep {
     $intro = if ($Kind -eq 'Group') { 'Regions and versions of the same game become one game with a version picker. Only games it looks after are grouped. The default version follows the region you chose in Region setup when the game is grouped. A game that is already grouped keeps its default.' } else { 'Moved profiles get their new location and old TeknoParrot Manager names are made clean, for the games it looks after. A game whose TeknoParrot profile is gone is only removed if you say yes.' }
     Write-TpmText -Text ('First TeknoParrot Manager only reads your LaunchBox files. ' + $intro) -Color DarkCyan
     $withRemovals = ($Kind -eq 'Sync')
+    $approved = @()
     $plan = Invoke-TpmLaunchBoxLibraryChange -Kind $Kind -UserProfilesDir $UserProfilesDir -LbRoot $root -PlatformNames $platforms -TpRoot $TpRoot -DatIndex $DatIndex -PlanOnly -WithRemovals:$withRemovals
     if ($withRemovals -and $plan.PSObject.Properties['ChangePlan'] -and @($plan.ChangePlan.Gone).Count -gt 0) {
         $goneLines = @(Format-TpmLaunchBoxSyncLine -Plan $plan.ChangePlan | Where-Object { $_ -like 'Remove *' })
@@ -62921,17 +62944,24 @@ function Invoke-TpmLaunchBoxChangeStep {
         if ($answer -ne 'Y') {
             $withRemovals = $false
             $plan = Invoke-TpmLaunchBoxLibraryChange -Kind $Kind -UserProfilesDir $UserProfilesDir -LbRoot $root -PlatformNames $platforms -TpRoot $TpRoot -DatIndex $DatIndex -PlanOnly
+        } else {
+            # Only the games in the list the player said yes to are removed by the write below, even if the library changed while the questions waited.
+            $approved = @($plan.ChangePlan.Gone | ForEach-Object { $_.Key })
         }
     }
     if (-not (Confirm-TpmLaunchBoxChange -Result $plan -Kind $Kind)) { return }
-    $written = Invoke-TpmLaunchBoxLibraryChange -Kind $Kind -UserProfilesDir $UserProfilesDir -LbRoot $root -PlatformNames $platforms -TpRoot $TpRoot -DatIndex $DatIndex -WithRemovals:$withRemovals
+    $written = Invoke-TpmLaunchBoxLibraryChange -Kind $Kind -UserProfilesDir $UserProfilesDir -LbRoot $root -PlatformNames $platforms -TpRoot $TpRoot -DatIndex $DatIndex -WithRemovals:$withRemovals -ApprovedRemovals $approved
+    $late = @()
     if ($written.PSObject.Properties['ChangePlan'] -and $written.Outcome -in @('SAVED', 'NO_CHANGES')) {
         $title = if ($Kind -eq 'Group') { Format-TpmLaunchBoxGroupTitle -Plan $written.ChangePlan } else { Format-TpmLaunchBoxSyncTitle -Plan $written.ChangePlan }
         $lines = if ($Kind -eq 'Group') { @(Format-TpmLaunchBoxGroupLine -Plan $written.ChangePlan) } else { @(Format-TpmLaunchBoxSyncLine -Plan $written.ChangePlan) }
         $written | Add-Member -NotePropertyName PlainTitle -NotePropertyValue $title -Force
         $written | Add-Member -NotePropertyName EnrichLines -NotePropertyValue @($lines) -Force
+        if ($withRemovals) { $late = @($written.ChangePlan.Gone | Where-Object { -not $_.Removing }) }
     }
     Write-TpmLaunchBoxResult -Result $written
+    # A game that lost its profile after the preview was not in the list the player said yes to, so it stays in LaunchBox.
+    if ($late.Count -gt 0) { Write-TpmText -Text ('More games lost their TeknoParrot profile after the preview ({0}). They were not removed. Choose S again to look at them.' -f (Format-TpmGameCount -Count $late.Count)) -Color Yellow }
     if ($written.BackupPath) { Write-TpmText -Text 'To undo this, open Restore in the main menu and choose the LaunchBox backup.' -Color DarkCyan }
 }
 
