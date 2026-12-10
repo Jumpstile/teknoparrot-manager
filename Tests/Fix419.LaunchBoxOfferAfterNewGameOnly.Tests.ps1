@@ -24,6 +24,7 @@ function Invoke-TpmLaunchBoxEnrichStep { param($UserProfilesDir, $LbRoot, $TpRoo
 function Invoke-TpmLaunchBoxChangeStep { param($Kind, $UserProfilesDir, $LbRoot, $TpRoot, $DatIndex) }
 function Invoke-TpmLaunchBoxMediaStep { param($lbRoot, $userProfilesDir, [switch]$Unattended, [switch]$DryRun, $TpRoot, $DatIndex) }
 function Get-TpmLaunchBoxStatusLine { param($UserProfilesDir, $TpRoot, $DatIndex) '' }
+function Update-TpmLaunchBoxOwnedIdentities { param($UserProfilesDir) }
         $script:TpmOwnedLayout = @{ Reports = $TestDrive }
         $script:NextChoice = 'B'
     }

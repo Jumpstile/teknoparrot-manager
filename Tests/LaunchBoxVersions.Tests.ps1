@@ -311,3 +311,173 @@ Describe 'Issue 423: keep LaunchBox in step with the library' {
         (Get-FileHash -LiteralPath $fx.Platform).Hash | Should -BeExactly $hash
     }
 }
+
+# Issue #423 (second part): a game follows its profile file when TeknoParrot gives that file a new name, and a title TeknoParrot Manager wrote
+# itself is updated when TeknoParrot names the game differently. What a user sees or loses: the preview shows an update (not a removal and an
+# add), the entry keeps its play count and stays looked after, a title the owner typed and an entry TeknoParrot Manager does not look after are
+# never touched, anything uncertain follows nothing, a write that fails or is undone strands nothing, and a list saved by an older build still works.
+# What this CANNOT prove: that TeknoParrot's real profiles keep the same GameName when a file is renamed (the fixture assumes it).
+Describe 'Issue 423: LaunchBox follows a renamed profile file and a retitled game' {
+    BeforeAll {
+        # Fantasy is saved with the profile's own name, the way TeknoParrot Manager saves a game it adds.
+        function New-FollowFixture {
+            param([string[]]$NotOwned = @(), [switch]$NoName)
+            $fx = New-VerFixture -NotOwned $NotOwned
+            [System.IO.File]::WriteAllText((Join-Path $fx.Profiles 'Fantasy.xml'), '<GameProfile><GameName>FantasySoccerGame</GameName><GamePath>C:\x\game.exe</GamePath></GameProfile>')
+            if (-not $NoName) { [void](Add-TpmLaunchBoxOwnedGames -LbRoot $fx.Root -BackupRoot $fx.Backups -Games @([pscustomobject]@{ Id = 'g3'; ProfileCode = 'FantasySoccerGame' })) }
+            return $fx
+        }
+        # A new file name for the same game, with its TeknoParrot metadata beside it.
+        function Rename-FantasyProfile {
+            param($Fixture, [string]$NewName = 'FantasyRenamed')
+            Move-Item -LiteralPath (Join-Path $Fixture.Profiles 'Fantasy.xml') -Destination (Join-Path $Fixture.Profiles ($NewName + '.xml'))
+            Copy-Item -LiteralPath (Join-Path $Fixture.Tp 'Metadata\Fantasy.json') -Destination (Join-Path $Fixture.Tp ('Metadata\' + $NewName + '.json'))
+        }
+        function Invoke-FollowSync {
+            param($Fixture, [switch]$PlanOnly, [switch]$WithRemovals)
+            return (Invoke-TpmLaunchBoxLibraryChange -Kind Sync -UserProfilesDir $Fixture.Profiles -LbRoot $Fixture.Root -PlatformNames @('TeknoParrot') -TpRoot $Fixture.Tp -BackupRoot $Fixture.Backups -PlanOnly:$PlanOnly -WithRemovals:$WithRemovals)
+        }
+    }
+    BeforeEach {
+        Mock Write-Log {}
+        Mock Test-LaunchBoxRunning { $false }
+        Mock Write-TpmCompactExtractionProgress {}
+    }
+
+    It 'a profile file with a new name keeps its entry: the preview shows an update, never a removal and an add' {
+        # Mutation: match by file name only -> the renamed game looks gone and is offered for removal, and adding it again makes a second entry without the play count.
+        $fx = New-FollowFixture
+        Rename-FantasyProfile $fx
+        $platformHash = (Get-FileHash -LiteralPath $fx.Platform).Hash
+        $listHash = (Get-FileHash -LiteralPath $fx.Owned.Path).Hash
+        $preview = Invoke-FollowSync $fx -PlanOnly -WithRemovals
+        (Get-FileHash -LiteralPath $fx.Platform).Hash | Should -BeExactly $platformHash
+        (Get-FileHash -LiteralPath $fx.Owned.Path).Hash | Should -BeExactly $listHash
+        @($preview.ChangePlan.Gone).Count | Should -Be 0
+        $lines = @(Format-TpmLaunchBoxSyncLine -Plan $preview.ChangePlan) -join "`n"
+        $lines | Should -Match 'Follow Fantasy: its profile file has a new name, FantasyRenamed.xml \(it was Fantasy.xml\)'
+        $lines | Should -Not -Match 'Remove |Gone from TeknoParrot'
+        $written = Invoke-FollowSync $fx -WithRemovals
+        $written.Outcome | Should -BeExactly 'SAVED'
+        $doc = Read-VerPlatform $fx
+        @($doc.SelectNodes('/LaunchBox/Game')).Count | Should -Be 3
+        $node = $doc.SelectSingleNode('/LaunchBox/Game[ID="g3"]')
+        $node.ApplicationPath | Should -Be '..\TP\UserProfiles\FantasyRenamed.xml'
+        $node.PlayCount | Should -BeExactly '3'
+        # Still looked after under the new name, and under the old one (Restore puts the old name back).
+        $owned = Read-TpmLaunchBoxOwned -LbRoot $fx.Root -BackupRoot $fx.Backups
+        (Test-TpmLaunchBoxOwnedGame -Owned $owned -Node $node) | Should -BeTrue
+        $node.SelectSingleNode('ApplicationPath').InnerText = '..\TP\UserProfiles\Fantasy.xml'
+        (Test-TpmLaunchBoxOwnedGame -Owned $owned -Node $node) | Should -BeTrue
+        $again = Invoke-FollowSync $fx -PlanOnly -WithRemovals
+        @($again.ChangePlan.Moved).Count + @($again.ChangePlan.Gone).Count | Should -Be 0
+    }
+
+    It 'a game whose title TeknoParrot Manager wrote gets the new title; a title the owner typed, or one TeknoParrot Manager did not write, is left alone' {
+        # Mutation: update any title that is not a known name -> the owner's own title, or a title from before TeknoParrot Manager kept a record, is overwritten.
+        $fx = New-FollowFixture
+        $xml = [System.IO.File]::ReadAllText($fx.Platform).Replace('<Title>Fantasy</Title>', '<Title>Fantasy Old Name</Title>').Replace('<Title>TooSpicyJ</Title>', '<Title>Spicy Old Name</Title>').Replace('<Title>TooSpicyU</Title>', '<Title>My Spicy Game</Title>')
+        [System.IO.File]::WriteAllText($fx.Platform, $xml)
+        # TeknoParrot Manager wrote the old Fantasy title, and the title g2 had before the owner typed over it. g1 has a record with no titles.
+        [void](Add-TpmLaunchBoxOwnedGames -LbRoot $fx.Root -BackupRoot $fx.Backups -Games @([pscustomobject]@{ Id = 'g3'; WrittenTitle = 'Fantasy Old Name' }, [pscustomobject]@{ Id = 'g2'; WrittenTitle = 'TooSpicyU' }))
+        $preview = Invoke-FollowSync $fx -PlanOnly
+        @($preview.ChangePlan.Renamed | ForEach-Object { $_.Old + ' > ' + $_.New }) | Should -Be @('Fantasy Old Name > Fantasy Soccer')
+        (Invoke-FollowSync $fx).Outcome | Should -BeExactly 'SAVED'
+        $doc = Read-VerPlatform $fx
+        $doc.SelectSingleNode('/LaunchBox/Game[ID="g3"]').Title | Should -BeExactly 'Fantasy Soccer'
+        $doc.SelectSingleNode('/LaunchBox/Game[ID="g2"]').Title | Should -BeExactly 'My Spicy Game'
+        $doc.SelectSingleNode('/LaunchBox/Game[ID="g1"]').Title | Should -BeExactly 'Spicy Old Name'
+        # The new title is remembered too, so the next change of name is followed as well.
+        $owned = Read-TpmLaunchBoxOwned -LbRoot $fx.Root -BackupRoot $fx.Backups
+        @(Get-TpmLaunchBoxOwnedFact -Owned $owned -Id 'g3' -Name 'Titles') | Should -Be @('Fantasy Old Name', 'Fantasy Soccer')
+        @(Get-TpmLaunchBoxOwnedFact -Owned $owned -Id 'g1' -Name 'Titles').Count | Should -Be 0
+    }
+
+    It 'a title TeknoParrot Manager wrote is not swapped for the profile code when TeknoParrot has no name for the game' {
+        # Mutation: always follow the newest name -> a TeknoParrot folder without its metadata turns "Fantasy Soccer" into "Fantasy".
+        $fx = New-FollowFixture
+        $xml = [System.IO.File]::ReadAllText($fx.Platform).Replace('<Title>Fantasy</Title>', '<Title>Fantasy Soccer</Title>')
+        [System.IO.File]::WriteAllText($fx.Platform, $xml)
+        [void](Add-TpmLaunchBoxOwnedGames -LbRoot $fx.Root -BackupRoot $fx.Backups -Games @([pscustomobject]@{ Id = 'g3'; WrittenTitle = 'Fantasy Soccer' }))
+        Remove-Item -LiteralPath (Join-Path $fx.Tp 'Metadata\Fantasy.json')
+        $plan = Invoke-FollowSync $fx -PlanOnly
+        @($plan.ChangePlan.Renamed | Where-Object { $_.Id -eq 'g3' }).Count | Should -Be 0
+    }
+
+    It 'an entry TeknoParrot Manager does not look after is never followed, retitled or offered for removal' {
+        # Mutation: look at every TeknoParrot-emulator entry -> an entry the user made or imported is repointed or renamed.
+        $fx = New-FollowFixture -NotOwned @('g3')
+        $xml = [System.IO.File]::ReadAllText($fx.Platform).Replace('<Title>Fantasy</Title>', '<Title>Fantasy Old Name</Title>')
+        [System.IO.File]::WriteAllText($fx.Platform, $xml)
+        Rename-FantasyProfile $fx
+        $before = (Read-VerPlatform $fx).SelectSingleNode('/LaunchBox/Game[ID="g3"]').OuterXml
+        $written = Invoke-FollowSync $fx -WithRemovals
+        $written.Outcome | Should -BeExactly 'SAVED'
+        @($written.ChangePlan.Gone).Count | Should -Be 0
+        (Read-VerPlatform $fx).SelectSingleNode('/LaunchBox/Game[ID="g3"]').OuterXml | Should -BeExactly $before
+    }
+
+    It 'a profile name that is not certain follows nothing: two files have it, or another entry already uses the file' {
+        # Mutation: follow the first file with the name -> an entry is pointed at the wrong copy, or two entries end up on one profile.
+        $fx = New-FollowFixture
+        Rename-FantasyProfile $fx
+        Copy-Item -LiteralPath (Join-Path $fx.Profiles 'FantasyRenamed.xml') -Destination (Join-Path $fx.Profiles 'FantasyCopy.xml')
+        $plan = Invoke-FollowSync $fx -PlanOnly
+        @($plan.ChangePlan.Gone | ForEach-Object { $_.Id }) | Should -Be @('g3')
+        @($plan.ChangePlan.Moved).Count | Should -Be 0
+        Remove-Item -LiteralPath (Join-Path $fx.Profiles 'FantasyCopy.xml')
+        $xml = [System.IO.File]::ReadAllText($fx.Platform).Replace('</LaunchBox>', '<Game><ID>u9</ID><Title>Mine</Title><Platform>TeknoParrot</Platform><Emulator>emu-1</Emulator><ApplicationPath>..\TP\UserProfiles\FantasyRenamed.xml</ApplicationPath></Game></LaunchBox>')
+        [System.IO.File]::WriteAllText($fx.Platform, $xml)
+        $plan = Invoke-FollowSync $fx -PlanOnly
+        @($plan.ChangePlan.Gone | ForEach-Object { $_.Id }) | Should -Be @('g3')
+        @($plan.ChangePlan.Moved).Count | Should -Be 0
+    }
+
+    It 'a write that fails leaves the game looked after, and the next run finishes the job' {
+        # Mutation: save the new file name only after the write, or replace the old one -> a refused or undone write strands the entry as one nobody looks after.
+        $fx = New-FollowFixture
+        Rename-FantasyProfile $fx
+        $hash = (Get-FileHash -LiteralPath $fx.Platform).Hash
+        Mock Test-LaunchBoxRunning { $true }
+        (Invoke-FollowSync $fx).Outcome | Should -BeExactly 'FAILED'
+        (Get-FileHash -LiteralPath $fx.Platform).Hash | Should -BeExactly $hash
+        $owned = Read-TpmLaunchBoxOwned -LbRoot $fx.Root -BackupRoot $fx.Backups
+        (Test-TpmLaunchBoxOwnedGame -Owned $owned -Node (Read-VerPlatform $fx).SelectSingleNode('/LaunchBox/Game[ID="g3"]')) | Should -BeTrue
+        Mock Test-LaunchBoxRunning { $false }
+        (Invoke-FollowSync $fx).Outcome | Should -BeExactly 'SAVED'
+        $node = (Read-VerPlatform $fx).SelectSingleNode('/LaunchBox/Game[ID="g3"]')
+        $node.ApplicationPath | Should -Be '..\TP\UserProfiles\FantasyRenamed.xml'
+        (Test-TpmLaunchBoxOwnedGame -Owned (Read-TpmLaunchBoxOwned -LbRoot $fx.Root -BackupRoot $fx.Backups) -Node $node) | Should -BeTrue
+    }
+
+    It 'a list saved by an older build loads and still works, keeps every value when facts are added, and is filled in from the profile files' {
+        # Mutation: reject or rewrite an older record -> a list saved by an earlier build looks unreadable or loses what it said.
+        $fx = New-FollowFixture -NoName
+        $records = '{"Id":"g3","Platform":"TeknoParrot","ProfileFile":"Fantasy.xml","How":"Adopted","When":"2026-01-01T00:00:00.0000000+00:00"},{"Id":"g2","Platform":"TeknoParrot","ProfileFile":"TooSpicyU.xml","How":"Added","When":"2026-01-02T00:00:00.0000000+00:00"},{"Id":"g8","Platform":"TeknoParrot","ProfileFile":"Gone.xml","How":"Added","When":"2026-01-03T00:00:00.0000000+00:00"}'
+        [System.IO.File]::WriteAllText($fx.Owned.Path, ('{{"Schema":1,"LaunchBoxRoot":"x","AdoptAskedCount":2,"Games":[{0}]}}' -f $records))
+        $owned = Read-TpmLaunchBoxOwned -LbRoot $fx.Root -BackupRoot $fx.Backups
+        @($owned.Games).Count | Should -Be 3
+        @(Get-TpmLaunchBoxOwnedFact -Owned $owned -Id 'g3' -Name 'ProfileCode').Count | Should -Be 0
+        # It still works the old way: a moved TeknoParrot folder gives the entry its new path.
+        $xml = [System.IO.File]::ReadAllText($fx.Platform).Replace('..\TP\UserProfiles\Fantasy.xml', '..\OldTP\UserProfiles\Fantasy.xml')
+        [System.IO.File]::WriteAllText($fx.Platform, $xml)
+        $plan = Invoke-FollowSync $fx -PlanOnly
+        (@(Format-TpmLaunchBoxSyncLine -Plan $plan.ChangePlan) -join "`n") | Should -Match 'Move Fantasy: the profile is now at'
+        # The step that opens the LaunchBox menu fills in the name of the one profile that has one, and nothing else changes.
+        Mock Get-TpmSavedLaunchBoxFolder { $fx.Root }
+        Mock Get-TpmLaunchBoxBackupRoot { $fx.Backups }
+        Update-TpmLaunchBoxOwnedIdentities -UserProfilesDir $fx.Profiles
+        $after = Read-TpmLaunchBoxOwned -LbRoot $fx.Root -BackupRoot $fx.Backups
+        @($after.Games).Count | Should -Be 3
+        $after.AdoptAskedCount | Should -Be 2
+        (@($after.Games | ForEach-Object { '{0}|{1}|{2}|{3}' -f $_.Id, $_.Platform, $_.ProfileFile, $_.How }) -join ';') | Should -BeExactly 'g3|TeknoParrot|Fantasy.xml|Adopted;g2|TeknoParrot|TooSpicyU.xml|Added;g8|TeknoParrot|Gone.xml|Added'
+        { [datetime]$after.Games[0].When } | Should -Not -Throw
+        @(Get-TpmLaunchBoxOwnedFact -Owned $after -Id 'g3' -Name 'ProfileCode') | Should -Be @('FantasySoccerGame')
+        @(Get-TpmLaunchBoxOwnedFact -Owned $after -Id 'g2' -Name 'ProfileCode').Count | Should -Be 0
+        @(Get-TpmLaunchBoxOwnedFact -Owned $after -Id 'g8' -Name 'ProfileCode').Count | Should -Be 0
+        # A second run has nothing to add and leaves the file as it is.
+        $bytes = [System.IO.File]::ReadAllBytes($after.Path)
+        Update-TpmLaunchBoxOwnedIdentities -UserProfilesDir $fx.Profiles
+        [System.IO.File]::ReadAllBytes($after.Path) | Should -Be $bytes
+    }
+}
