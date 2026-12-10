@@ -201,7 +201,7 @@ It compares the list with your installed game profiles and prints plain counts. 
 
 5. After registration, open `TeknoParrotUi.exe` yourself to see the games.
 
-   TeknoParrot Manager never opens it for you.
+   TeknoParrot Manager opens it only if you answer Y to `Open TeknoParrot now? (Y/N)`, which it asks only while TeknoParrot's own first-time setup is not finished.
 
 ### More detail
 

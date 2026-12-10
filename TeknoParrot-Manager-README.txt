@@ -1189,8 +1189,10 @@
   - Your games extracted into one subfolder per game, or as ZIP files for
     AutoSync to extract.
 
-  TeknoParrot Manager never updates TeknoParrot, never opens it, and never
-  checks whether its game setup files are fresh.
+  TeknoParrot Manager never updates TeknoParrot and never checks whether its
+  game setup files are fresh. It opens TeknoParrot only if you answer Y to
+  "Open TeknoParrot now? (Y/N)", which it asks only while TeknoParrot's own
+  first-time setup is not finished.
 
   Verified install and first-run steps:
   TeknoParrot-Manager-QuickStart.txt, sections 2 and 3.
@@ -5366,8 +5368,11 @@
   Eggman DAT (optional): a list of game names that helps match folders to
   games. It is not a game download.
   TeknoParrotUI's own first-time window: it belongs to TeknoParrot.
-  TeknoParrot Manager does not open or finish it. Open TeknoParrotUI once
-  yourself before you register.
+  TeknoParrot Manager does not finish it for you. Open TeknoParrotUI once
+  yourself before you register. If its setup is still not finished when a
+  run ends, TeknoParrot Manager shows the steps first and only then asks
+  "Open TeknoParrot now? (Y/N)" (Enter means No). Y only starts
+  TeknoParrot; TeknoParrot Manager does not change anything in it.
 
 
 -------------------------------------------------------------------------------
@@ -6157,9 +6162,10 @@
                  removed. A game whose game file is found now is not
                  removed (the reason says so). There is no Undo key on
                  this screen; the backup folder is the way back.
-                 TeknoParrot Manager does not remember removed games,
-                 so if the game's files show up in your games folder
-                 later, the next scan registers it again.
+                 TeknoParrot Manager does not remember removed games.
+                 A later Register only or AutoSync may register one
+                 again, but only if its files are in your games folder
+                 and TeknoParrot Manager is sure which game they are.
 
     S (Skip)     Leaves the games out until you close TeknoParrot
                  Manager. "Nothing was changed." Nothing is saved. They

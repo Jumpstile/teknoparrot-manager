@@ -1224,7 +1224,7 @@ function Test-TpmOwnedMigrationStartupAllowed {
 }
 $script:TpmSessionRunId = $null
 $script:LatestTpmWorkflowResult = $null
-$script:TpmSupportShortcutReady = $false   # true only while the interactive main menu loop runs: ? makes a support package at a question (#645)
+$script:TpmSupportShortcutReady = $false   # true from start-up (once TPM's own folders exist) while input is interactive: ? makes a support package at a question (#645)
 $script:TpmSupportShortcutBusy = $false    # true while a support package is being made, so ? cannot start a second one inside it
 $script:TpmSupportHintRow = -1              # console row where the last "Type ?" hint line was printed
 $script:TpmRegistrationLedger = $null       # active durable registration-ledger context (#352/#365)
@@ -5008,7 +5008,7 @@ function Read-TpmSupportJsonFile {
 
 
 # Game codes the TPM log warned about, read from the redacted log copies already in the package folder (never the live log).
-# Reads "WARN [AREA] REASON: text code=<code>" and "AutoSync: refused '<name>'" (matched to a game by its code or title).
+# Reads "WARN [AREA] REASON: text code=<code>" (what Write-TpmWarning writes with -ProfileCode; REASON may be a status word such as Failed) and "AutoSync: refused '<name>'" (matched to a game by its code or title).
 function Get-TpmSupportLogWarnings {
     param($Records, [string]$DiagnosticsDirectory, $NameToCode = @{})
     $found = New-Object System.Collections.Generic.List[object]
@@ -5016,7 +5016,7 @@ function Get-TpmSupportLogWarnings {
         $record = $Records | Where-Object { $_.Status -eq 'Collected' -and $_.Source -eq $source } | Select-Object -First 1
         if (-not $record) { continue }
         foreach ($line in [System.IO.File]::ReadLines((Join-Path $DiagnosticsDirectory $record.Destination))) {
-            if ($line -match 'WARN \[(?<area>[A-Z]+)\] (?<reason>[A-Z_]+): .*?\bcode=(?<code>[\w.-]+)') {
+            if ($line -match 'WARN \[(?<area>[A-Z]+)\] (?<reason>[A-Za-z_]+): .*?\bcode=(?<code>[\w.-]+)') {
                 [void]$found.Add([pscustomobject]@{ Code = $Matches['code']; Reason = $Matches['reason'] })
             } elseif ($line -match "AutoSync: refused '(?<name>[^']+)'") {
                 $key = $Matches['name'].Trim().ToLowerInvariant()
@@ -6769,8 +6769,8 @@ function Read-HostSafe {
     }
 }
 
-# The shortcut is on only inside the interactive main menu loop, never while a support package is being made,
-# and only when TPM has its own folders to write the ZIP to.
+# The shortcut is on from start-up (once TPM's own folders exist, so there is a place to write the ZIP) through the interactive main menu loop,
+# never while a support package is being made.
 function Test-TpmSupportShortcutOn {
     # A caller that loads only some functions (a test, a fixture) never set the flag; unset means off, also under strict mode.
     if (-not (Get-Variable -Name TpmSupportShortcutReady -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) { return $false }
@@ -14523,6 +14523,8 @@ function Write-TpmReShadeNativeCrtOutcome {
     $otherLook = @(@(Get-TpmTransactionField -Object $State -Name 'OtherLook' -Default @()) | Sort-Object)
     $notReached = @($State.Items.Keys | Where-Object { $recordedGames -notcontains [string]$_ -and $otherLook -notcontains [string]$_ } | Sort-Object)
     $noOffChoice = @($State.NotOffered)
+    # The Restore backup screen lists a saved copy by a plain label ("Before turning off the CRT look, today 10:00"), not by its folder name.
+    $backupLabel = if ($State.BackupOk -and -not [string]::IsNullOrWhiteSpace([string]$State.BackupPath)) { (Get-TpmUserProfilesBackupInfo -Name ([System.IO.Path]::GetFileName(([string]$State.BackupPath).TrimEnd('\', '/')))).Text } else { '' }
     $notChangedParts = New-Object System.Collections.Generic.List[string]
     if ($left.Count -gt 0) { [void]$notChangedParts.Add(('{0} could not be changed. {1}' -f (Format-TpmGameCount -Count $left.Count), $(if ($left.Count -eq 1) { 'Its game profile is as it was.' } else { 'Their game profiles are as they were.' }))) }
     if ($notReached.Count -gt 0) { [void]$notChangedParts.Add(('{0} did not get ReShade, so its CRT look stays on.' -f (Format-TpmGameCount -Count $notReached.Count))) }
@@ -14536,7 +14538,7 @@ function Write-TpmReShadeNativeCrtOutcome {
         $status = 'Problem'
         $title = Get-TpmReShadeNativeCrtDamagedText -Count $damaged.Count
         if ($done.Count -gt 0) { $doneLines = @(("TeknoParrot's own CRT look was turned off for {0}." -f (Format-TpmGameCount -Count $done.Count))) }
-        $next = if ($State.BackupOk -and -not [string]::IsNullOrWhiteSpace([string]$State.BackupPath)) { 'Open Restore backup from the main menu and pick the saved copy named {0}.' -f [System.IO.Path]::GetFileName(([string]$State.BackupPath).TrimEnd('\', '/')) } else { 'Open Restore backup from the main menu and pick the newest saved copy.' }
+        $next = if ($backupLabel) { 'Open Restore backup from the main menu. Pick the saved copy named "{0}".' -f $backupLabel } else { 'Open Restore backup from the main menu and pick the newest saved copy.' }
     } elseif ($done.Count -gt 0) {
         $title = ("TeknoParrot's own CRT look was turned off for {0}." -f (Format-TpmGameCount -Count $done.Count))
         if ($alreadyOff.Count -gt 0) { $title += (' {0} already had it off.' -f (Format-TpmGameCount -Count $alreadyOff.Count)) }
@@ -14578,7 +14580,9 @@ function Write-TpmReShadeNativeCrtOutcome {
         [void]$blocks.Add(@{ Heading = [string]$gameName; Color = 'Yellow'; Lines = @('Result: not changed', ('What happened: ' + (Get-TpmReShadeNativeCrtOutcomeText -Outcome 'NoOffChoice'))) })
     }
     if ($State.BackupOk) {
-        [void]$blocks.Add(@{ Heading = 'Saved copy of your game profiles'; Color = 'DarkGray'; Lines = @(('Folder: ' + [string]$State.BackupPath)) })
+        $backupLines = @('Folder: ' + [string]$State.BackupPath)
+        if ($backupLabel) { $backupLines = @('Name in Restore backup: ' + $backupLabel) + $backupLines }
+        [void]$blocks.Add(@{ Heading = 'Saved copy of your game profiles'; Color = 'DarkGray'; Lines = $backupLines })
     } elseif ($State.BackupTried) {
         [void]$blocks.Add(@{ Heading = 'Saved copy of your game profiles'; Color = 'Yellow'; Lines = @('Folder: none was made, because it could not be verified') })
     }
@@ -19503,11 +19507,11 @@ function Read-TpmReShadeTerminalInput {
         [scriptblock]$OnUpdate = $null,
         [scriptblock]$OnFallback = $null
     )
-    if (-not $PumpPreviewMessages -and -not $PollConsoleResize) { return Read-HostSafe $Prompt -NoSupportShortcut }
+    if (-not $PumpPreviewMessages -and -not $PollConsoleResize) { return Read-HostSafe $Prompt }
     try {
-        if (Test-TpmConsoleInputRedirected) { return Read-HostSafe $Prompt -NoSupportShortcut }
+        if (Test-TpmConsoleInputRedirected) { return Read-HostSafe $Prompt }
     } catch {
-        return Read-HostSafe $Prompt -NoSupportShortcut
+        return Read-HostSafe $Prompt
     }
     try {
         if (Get-Command -Name Suspend-TpmProgressLine -ErrorAction SilentlyContinue) { Suspend-TpmProgressLine }
@@ -19519,6 +19523,16 @@ function Read-TpmReShadeTerminalInput {
                 $keyInfo = Read-TpmConsoleKey
                 if ($keyInfo.Key -eq [ConsoleKey]::Enter) {
                     Write-TpmConsoleText "`n"
+                    # A typed ? makes a support package and asks this same question again, like every other question (#645).
+                    if ($buffer.ToString().Trim() -eq '?' -and (Test-TpmSupportShortcutOn)) {
+                        # As in Read-HostSafe, the progress line is live again while the package is made and paused again for this question.
+                        if (Get-Command -Name Resume-TpmProgressLine -ErrorAction SilentlyContinue) { Resume-TpmProgressLine }
+                        try { Invoke-TpmSupportShortcut }
+                        finally { if (Get-Command -Name Suspend-TpmProgressLine -ErrorAction SilentlyContinue) { Suspend-TpmProgressLine } }
+                        [void]$buffer.Clear()
+                        Write-TpmConsoleText ($Prompt + ': ')
+                        continue
+                    }
                     return $buffer.ToString()
                 }
                 if ($keyInfo.Key -eq [ConsoleKey]::Backspace) {
@@ -19535,7 +19549,7 @@ function Read-TpmReShadeTerminalInput {
             }
         } catch {
             Write-TpmConsoleText "`n"
-            return Read-HostSafe $Prompt -NoSupportShortcut
+            return Read-HostSafe $Prompt
         }
         if ($PumpPreviewMessages) { try { [Windows.Forms.Application]::DoEvents() } catch {} }
         if ($OnIdle) {
@@ -44786,7 +44800,7 @@ function Invoke-TpmUnresolvedGameOptions {
                 foreach ($code in @($removal.Removed)) { [void]$removed.Add([string]$code) }
                 $done = @($removal.Removed)
                 if (@($removal.Removed).Count -gt 0) { Write-TpmText -Text ('Removed from TeknoParrot: {0}. No game file was touched.' -f (Format-TpmGameCount -Count @($removal.Removed).Count)) -Color Green }
-                if (@($removal.Removed).Count -gt 0) { Write-TpmText -Text 'TeknoParrot Manager does not keep a list of removed games. If a removed game''s files show up in your games folder later, the next scan registers it again. Use Ignore instead to keep a game registered but left out of the steps.' -Color DarkGray }
+                if (@($removal.Removed).Count -gt 0) { Write-TpmText -Text 'TeknoParrot Manager does not keep a list of removed games. A later Register only or AutoSync may register one again. That only happens if its files are in your games folder and TeknoParrot Manager is sure which game they are. Use Ignore instead to keep a game registered but left out of the steps.' -Color DarkGray }
                 foreach ($problem in @($removal.Failed)) { Write-TpmText -Text ('{0} was not removed: {1}.' -f (Get-TpmGameTitle -Code ([string]$problem.Code)), $problem.Reason) -Color Yellow }
                 if ($null -ne $removal.Backup -and $removal.Backup.Path) { Write-TpmText -Text ('Safety backup (to undo): {0}' -f $removal.Backup.Path) -Color DarkGray }
             } else {
@@ -50352,10 +50366,11 @@ function Write-TpmControlSlotLog {
 }
 
 # A warning the player sees on the screen and that is also in the log with a code, so the two always agree.
+# -ProfileCode is the game the warning is about. It goes into the log line only, as " code=<profile>", which is what the support package reads to find that game.
 function Write-TpmWarning {
-    param([Parameter(Mandatory)][string]$Text, [Parameter(Mandatory)][string]$Code, [Parameter(Mandatory)][string]$ReasonCode, [int]$Indent = 2)
+    param([Parameter(Mandatory)][string]$Text, [Parameter(Mandatory)][string]$Code, [Parameter(Mandatory)][string]$ReasonCode, [int]$Indent = 2, [string]$ProfileCode = '')
     Write-TpmText -Text $Text -Color Yellow -Indent $Indent
-    Write-Log ('WARN [{0}] {1}: {2}' -f $Code, $ReasonCode, $Text)
+    Write-Log ('WARN [{0}] {1}: {2}{3}' -f $Code, $ReasonCode, $Text, $(if ($ProfileCode -match '^[\w.-]+$') { ' code=' + $ProfileCode } else { '' }))
 }
 
 # A key as the player knows it ("1", "Left Ctrl", "Up arrow"), for the lines the player reads. Name is a RawInput or DirectInput key name.
@@ -51691,6 +51706,22 @@ function Invoke-TpmBaselineBatch {
         [void]$results.Add((Invoke-TpmBaselineApply -UserProfilesDir $UserProfilesDir -ProfilePath $p -GameProfilesDir $GameProfilesDir -Layout $Layout -DryRun $DryRun -BackupState $state -ExpectedSignature ([string]$Signatures[$p]) -StateRoot $StateRoot -LearnedKeys $LearnedKeys -LearnedPolicy $LearnedPolicy -LearnedArrangement $LearnedArrangement))
     }
     $all = @($results)
+    # One change record per game the player approved (its preview gave it a signature): what happened to its file, or why it was left alone (#639).
+    # A game that was never approved writes nothing here, so a long run cannot push the real results out of the support package.
+    if (-not $DryRun) {
+        foreach ($row in $all) {
+            $approved = [string]$Signatures[[string]$row.Path]
+            if (-not $approved) { continue }
+            $uiOpen = ([bool]$blocked -and [string]$row.Reason -ceq $blocked) -or [string]$row.ReasonCode -ceq 'TEKNOPARROTUI_RUNNING'
+            $recorded = if ($uiOpen) { 'Refused' } else { switch ([string]$row.Status) { 'Changed' { 'Changed' } 'NoChange' { 'Unchanged' } 'Refused' { 'Refused' } 'Unsupported' { 'Refused' } default { 'Failed' } } }
+            # A Quake settings file lives in the game folder, so the profile's own before and after would say nothing about it.
+            $files = @()
+            if ($null -eq $row.Plan -or [string]$row.Plan.Kind -ne 'QuakeConfig') {
+                $files = @([ordered]@{ Path = [System.IO.Path]::GetFileName([string]$row.Path); Before = [ordered]@{ Sha256 = ($approved -split '\|', 2)[0] }; After = (Get-TpmChangeFileState -Path ([string]$row.Path)); Backup = $(if ($null -ne $row.Backup -and $row.Backup.Path) { [System.IO.Path]::GetFileName([string]$row.Backup.Path) } else { '' }) })
+            }
+            Add-TpmChangeRecord -Step 'ControlsApply' -Code ([string]$row.Code) -Result $recorded -Reason $(if ($row.ReasonCode) { [string]$row.ReasonCode } else { [string]$row.Reason }) -TeknoParrotUiRunning $uiOpen -Choice $(if ($null -ne $LearnedKeys) { 'learned keys: ' + $LearnedPolicy } else { 'controller layout' }) -Files $files
+        }
+    }
     return [pscustomobject]@{
         Results     = $all
         Changed     = @($all | Where-Object Status -in @('Changed', 'WouldChange')).Count
@@ -52154,11 +52185,11 @@ function Show-TpmLearnedGamePreview {
         }
         elseif ($result.ReasonCode -ceq 'TEKNOPARROTUI_RUNNING') {
             $what = if ($planned.Count) { '{0} {1} not set because TeknoParrotUI was open.' -f ($planned -join ', '), $(if ($planned.Count -eq 1) { 'was' } else { 'were' }) } else { 'TeknoParrotUI was open.' }
-            Write-TpmWarning -Text ('{0}: {1} Nothing in this game was saved.' -f $result.Title, $what) -Code 'CONTROLS' -ReasonCode 'TEKNOPARROTUI_RUNNING'
+            Write-TpmWarning -Text ('{0}: {1} Nothing in this game was saved.' -f $result.Title, $what) -Code 'CONTROLS' -ReasonCode 'TEKNOPARROTUI_RUNNING' -ProfileCode ([string]$result.Code)
         }
         else {
             $reason = if ($result.Reason) { $result.Reason } else { 'The game no longer matches the preview.' }
-            Write-TpmWarning -Text "$($result.Title): keys not confirmed. $reason" -Code 'CONTROLS' -ReasonCode $(if ($result.ReasonCode) { $result.ReasonCode } else { [string]$result.Status })
+            Write-TpmWarning -Text "$($result.Title): keys not confirmed. $reason" -Code 'CONTROLS' -ReasonCode $(if ($result.ReasonCode) { $result.ReasonCode } else { [string]$result.Status }) -ProfileCode ([string]$result.Code)
             foreach ($line in $extra) { Write-TpmText -Text $line -Indent 2 -Color Yellow }
         }
     }
@@ -70524,6 +70555,10 @@ if (-not (Test-Path -LiteralPath $userProfilesDir)) {
 
 Write-Log "Validated. tpRoot=$tpRoot install=$gamesInstallFolder"
 
+# TeknoParrot Manager's own folders and log are ready, so from here a ? typed at a start-up question makes a support package like at any other question (#645).
+# The questions before this point (saved settings, folders, the tidy-up offer) cannot: there is nowhere yet to write the ZIP. The main menu loop sets this again before every menu.
+$script:TpmSupportShortcutReady = Test-TpmInteractiveInput -Unattended:$Unattended
+
 # =============================================================================
 # SECTION 4 -- Save configuration
 # =============================================================================
@@ -75138,13 +75173,6 @@ if ([string]::IsNullOrWhiteSpace([string]$script:postgresSuperPasswordEncrypted)
 # TeknoParrot's own first-time setup is separate from TPM's work. Say once what is left to do (issue #260).
 $wizardAdviceLines = @(Get-TeknoParrotWizardAdviceLines -WizardState (Get-TeknoParrotWizardState -TeknoParrotRoot $tpRoot) -TeknoParrotRoot $tpRoot)
 foreach ($wizardAdviceLine in $wizardAdviceLines) { [void]$onboardingFollowUp.Add($wizardAdviceLine) }
-# Offer to open TeknoParrot for them. Opening it only starts the program; TeknoParrot Manager writes nothing to TeknoParrot.
-$tpUiPath = Join-Path $tpRoot 'TeknoParrotUi.exe'
-if ($wizardAdviceLines.Count -gt 0 -and -not $Unattended -and -not $dryRunActive -and (Test-Path -LiteralPath $tpUiPath -PathType Leaf)) {
-    if ((Read-TpmYesNo -Prompt '  Open TeknoParrot now? (Y/N)' -Default 'N') -eq 'Y') {
-        try { Start-Process -FilePath $tpUiPath -WorkingDirectory $tpRoot } catch { Write-Host '  TeknoParrot could not be opened from here. Please open it yourself.' -ForegroundColor Yellow; Write-Log "Could not open TeknoParrotUi.exe: $($_.Exception.Message)" }
-    }
-}
 
 
 # Third-party items (#351): scripts\TpmThirdPartyChecks.json says, per game, what the player must get from someone else. TPM shows the plain
@@ -75573,6 +75601,18 @@ if ($hasAnyAction) {
             -GameNotesPath $gameNotesPathForReport `
             -OnboardingFollowUp $onboardingFollowUp.ToArray() `
             -RunId (Get-TpmSessionRunId)
+    }
+
+    # Offer to open TeknoParrot only now, after the first-time setup steps above, so the question comes after the words that explain it (issue #260).
+    # Opening it only starts the program; TeknoParrot Manager writes nothing to TeknoParrot.
+    if ($wizardAdviceLines.Count -gt 0 -and -not $Unattended -and -not $dryRunActive) {
+        $tpUiPath = Join-Path $tpRoot 'TeknoParrotUi.exe'
+        if (Test-Path -LiteralPath $tpUiPath -PathType Leaf) {
+            Write-Host ''
+            if ((Read-TpmYesNo -Prompt '  Open TeknoParrot now? (Y/N)' -Default 'N') -eq 'Y') {
+                try { Start-Process -FilePath $tpUiPath -WorkingDirectory $tpRoot } catch { Write-Host '  TeknoParrot could not be opened from here. Please open it yourself.' -ForegroundColor Yellow; Write-Log "Could not open TeknoParrotUi.exe: $($_.Exception.Message)" }
+            }
+        }
     }
 }
 

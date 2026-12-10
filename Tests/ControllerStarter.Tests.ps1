@@ -703,6 +703,54 @@ Describe 'Controller layout apply' {
         Test-Path (Join-Path $script:Dir 'FullBackup') | Should -BeFalse
     }
 
+    It 'records what happened to each approved game for the support package, and writes nothing for a game that was not approved' {
+        # Who it protects: a tester who sends a support package after the layout was applied: it must say which games were changed (the file before and after) and which were left alone.
+        # Mutation: take the call to Add-TpmChangeRecord out of the batch -> no record is written and the support package never shows a last apply.
+        foreach ($n in 'GameA', 'GameB', 'GameC') { [void](New-CtlTemplate -Dir $script:Game -Name $n) }
+        $a = New-CtlProfile -Dir $script:Dir -Name 'GameA'
+        $b = New-CtlProfile -Dir $script:Dir -Name 'GameB'
+        $c = New-CtlProfile -Dir $script:Dir -Name 'GameC'
+        $stateFolder = Join-Path $script:Root 'State'
+        $script:TpmOwnedLayout = [pscustomobject]@{ State = $stateFolder }
+        try {
+            $preview = Invoke-TpmBaselineBatch -UserProfilesDir $script:Dir -ProfilePaths @($a, $b) -GameProfilesDir $script:Game -Layout $script:Layout -DryRun $true
+            $signatures = @{}
+            foreach ($row in $preview.Results) { $signatures[$row.Path] = $row.Signature }
+            [void](Invoke-TpmBaselineBatch -UserProfilesDir $script:Dir -ProfilePaths @($a, $b, $c) -GameProfilesDir $script:Game -Layout $script:Layout -DryRun $false -Signatures $signatures)
+            $records = @((Get-TpmSupportChangeRecords -StateDirectory $stateFolder).Records)
+        } finally { $script:TpmOwnedLayout = $null }
+        @($records | Where-Object { $_.Step -eq 'ControlsApply' }).Count | Should -Be 2
+        @($records | ForEach-Object { $_.Code } | Sort-Object) | Should -Be @('GameA', 'GameB')
+        $one = @($records | Where-Object { $_.Code -eq 'GameA' })[0]
+        $one.Result | Should -Be 'Changed'
+        $one.TeknoParrotUiRunning | Should -BeFalse
+        $one.Files[0].Path | Should -Be 'GameA.xml'
+        $one.Files[0].Before.Sha256 | Should -Not -Be $one.Files[0].After.Sha256
+        $one.Files[0].After.Sha256 | Should -Be (Get-FileHash -LiteralPath $a -Algorithm SHA256).Hash
+        $one.Files[0].Backup | Should -Match '^ControllerLayout_'
+    }
+
+    It 'records a refusal for an approved game while TeknoParrotUI is open, and the game file stays as it was' {
+        # Who it protects: a tester whose layout was not saved because TeknoParrotUI was open: the package must say so for that game.
+        [void](New-CtlTemplate -Dir $script:Game -Name 'GameA')
+        $path = New-CtlProfile -Dir $script:Dir -Name 'GameA'
+        $before = [IO.File]::ReadAllBytes($path)
+        $stateFolder = Join-Path $script:Root 'State'
+        $script:TpmOwnedLayout = [pscustomobject]@{ State = $stateFolder }
+        try {
+            $preview = Invoke-TpmBaselineBatch -UserProfilesDir $script:Dir -ProfilePaths @($path) -GameProfilesDir $script:Game -Layout $script:Layout -DryRun $true
+            Mock Get-Process { [pscustomobject]@{ Id = 1 } } -ParameterFilter { $Name -eq 'TeknoParrotUi' }
+            [void](Invoke-TpmBaselineBatch -UserProfilesDir $script:Dir -ProfilePaths @($path) -GameProfilesDir $script:Game -Layout $script:Layout -DryRun $false -Signatures @{ $path = $preview.Results[0].Signature })
+            $records = @((Get-TpmSupportChangeRecords -StateDirectory $stateFolder).Records)
+        } finally { $script:TpmOwnedLayout = $null }
+        $records.Count | Should -Be 1
+        $records[0].Step | Should -Be 'ControlsApply'
+        $records[0].Code | Should -Be 'GameA'
+        $records[0].Result | Should -Be 'Refused'
+        $records[0].TeknoParrotUiRunning | Should -BeTrue
+        [IO.File]::ReadAllBytes($path) | Should -Be $before
+    }
+
     It 'keeps a newer profile when a change during the safety backup makes it fail' {
         [void](New-CtlTemplate -Dir $script:Game -Name 'GameA')
         $script:CtlChangedDuringBackup = New-CtlProfile -Dir $script:Dir -Name 'GameA'

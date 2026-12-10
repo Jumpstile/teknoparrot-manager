@@ -292,12 +292,14 @@ These tests try the fixes made in RC8.2.
 
 ### Test 35: Your controller is found
 
-1. Plug in a gamepad (wired or wireless) BEFORE you start the program. Then start it.
-2. When it asks about your controls, look for the line "Found: a gamepad that Windows sees as a standard (XInput) controller." If you ran this test before, the program first shows "You answered these before:" and asks "Keep these answers? (Y = yes, N = answer again)". Type N so it asks again.
-3. You should get ONE question: "Use this controller for all games?" Type Y. It changes no game file (it only saves your answer in its own settings folder).
-4. Now close the program, unplug the controller, and start it again. The program shows "You answered these before:" and asks "Keep these answers? (Y = yes, N = answer again)". Type N, then answer the control questions.
-5. You passed if step 3 asked one question, and step 4 asked the full list of questions like before. Tell us what controller you have.
-6. Stuck buttons, the standard arcade keys, key suggestions, light colors and "TPM noticed I changed my arcade encoder" need a real arcade encoder. They are in `docs/RC9-OWNER-TEST-PLAN.md`, Part 3 (steps 112 to 128).
+1. Plug in a gamepad (wired or wireless) BEFORE you start the program. Then start it. The program does not ask which controls you have when it starts.
+2. At the main menu, type 4 and press Enter (Controls). Type 4 (My controls), then type 1 ("Tell TeknoParrot Manager which controls I have").
+3. Look for the line "Found: a gamepad that Windows sees as a standard (XInput) controller." If you ran this test before, the program first shows "You answered these before:" and asks "Keep these answers? (Y = yes, N = answer again)". Type N so it asks again.
+4. You should get ONE question: "Use this controller for all games?" Type Y. It changes no game file (it only saves your answer in its own settings folder). You only get this question when the program is sure it sees your gamepad and you have not told it you own another kind of controller (an arcade stick, for example). If you get the full list of questions instead, tell us.
+5. A second screen, "Tell TeknoParrot Manager what each device is", opens next. Type B and press Enter to finish it. Type B again at "My controls", then press Enter to go back to the main menu.
+6. Now close the program, unplug the controller, and start it again. Go to 4, then 4, then 1 as in step 2. The program shows "You answered these before:" and asks "Keep these answers? (Y = yes, N = answer again)". Type N, then answer the control questions. Finish with B on the "what each device is" screen, as in step 5.
+7. You passed if step 4 asked one question, and step 6 asked the full list of questions like before. Tell us what controller you have.
+8. Stuck buttons, the standard arcade keys, key suggestions, light colors and "TPM noticed I changed my arcade encoder" need a real arcade encoder. They are in `docs/RC9-OWNER-TEST-PLAN.md`, Part 3 (steps 112 to 128).
 
 ## New in RC8.3: tests 36 to 40
 
@@ -754,7 +756,8 @@ For newly added games in your library, do **Test 70**. For real RPCS3 firmware, 
 6. Choose B. You passed if TPM says "You are back where you were. Nothing was changed." and asks the Restore question from step 3 again. Go back to the main menu the normal way.
 7. Choose 1 (AutoSync) and continue to the first Yes/No question after TPM has looked at your ZIPs. Type ? and press Enter, wait for the package, then choose B. You passed if the same Yes/No question comes back and the progress bar (if one was showing) is still drawn correctly. Answer N, or go on as usual. You passed if AutoSync goes on exactly as it would have without the package.
 8. Open the newest ZIP in the SupportPackages folder. In MANIFEST.txt, you passed if a line starts "Started from: the ? shortcut, during AutoSync". In metadata\workflow-result.json, you passed if StartedFrom shows Place "Shortcut" and the AutoSync workflow.
-9. You failed if ? was taken as an answer, if TPM asked a question before making the package, if a second package started while the first was being made, if you came back to a different question or to the main menu, or if anything changed because of the package. If anything failed, open **Create a support package** (menu 17). Send the package and say which step failed and what the screen said.
+9. Choose 6 (ReShade setup) and go on to the look chooser, the list that ends with the question "Choice". Type ? and press Enter. You passed if TPM makes a support package and then asks "Choice" again.
+10. You failed if ? was taken as an answer (including as a ReShade look), if TPM asked a question before making the package, if a second package started while the first was being made, if you came back to a different question or to the main menu, or if anything changed because of the package. If anything failed, open **Create a support package** (menu 17). Send the package and say which step failed and what the screen said.
 
 ### Owner checks
 

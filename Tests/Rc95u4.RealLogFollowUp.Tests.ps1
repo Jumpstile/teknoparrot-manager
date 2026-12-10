@@ -115,7 +115,7 @@ Describe 'Real-log follow-up (RC9.5 u4)' {
         Get-TpmUnresolvedStatusLine -Report $nothing | Should -BeExactly 'Registered: yes. Game file found: no. Right version: unknown. Ready: no.'
     }
 
-    It 'E: the screen says a removed game is registered again when its files show up, and shows the status line in the list' {
+    It 'E: the screen does not promise that a removed game is registered again; it says a later run may do it only when sure, and shows the status line in the list' {
         $script:tpRoot = ''
         $script:u4Said = New-Object System.Collections.Generic.List[string]
         Mock Write-TpmText { $script:u4Said.Add([string]$Text) }
@@ -127,7 +127,11 @@ Describe 'Real-log follow-up (RC9.5 u4)' {
         $result = Invoke-TpmUnresolvedGameOptions -Reports @($row) -UserProfilesDir $script:u4Profiles -GamesInstallFolder $script:u4Games -Interactive
         @($result.Removed) | Should -Be @('JumpBox')
         ($script:u4Said -join "`n") | Should -Match 'Registered: yes\. Game file found: no\. Right version: unknown\. Ready: no\.'
-        ($script:u4Said -join "`n") | Should -Match 'next scan registers it again'
+        # Who it protects: a player who removes a game and would otherwise expect it back by itself.
+        $said = ($script:u4Said -join "`n")
+        $said | Should -Match 'may register one again'
+        $said | Should -Match 'only happens if its files are in your games folder and .+ is sure which game they are'
+        $said | Should -Not -Match 'next scan registers it again'
     }
 
     It 'D: the PostgreSQL setup-needed message explains in plain words that setup creates the database and needs the password saved first' {
