@@ -54460,8 +54460,10 @@ function Invoke-TpmButtonLearning {
         if ($result.Stopped) { $notAsked = @($remaining | Where-Object { -not $result.Keys.Contains([string]$_.Control) -and $skipped -notcontains [string]$_.Label } | ForEach-Object { [string]$_.Control }) }
     }
     Write-Host ''
-    if ($keys.Count -eq 0) { Write-TpmText -Text 'No key was learned, so nothing was saved.' -Color Yellow; return }
-    if ($keptIds.Count -eq $keys.Count) {
+    # A control the player was asked to press again and skipped is one the cabinet does not have: its old saved key goes too, after the Save question below.
+    $skippedSaved = @($savedKeys.Keys | Where-Object { -not $keptIds.ContainsKey($_) -and -not $keys.Contains($_) -and $notAsked -notcontains $_ })
+    if ($keys.Count -eq 0 -and $skippedSaved.Count -eq 0) { Write-TpmText -Text 'No key was learned, so nothing was saved.' -Color Yellow; return }
+    if ($keptIds.Count -eq $keys.Count -and $skippedSaved.Count -eq 0) {
         if ([int]$cabinet.Players -ne $players -or [int]$cabinet.ButtonsPerPlayer -ne $buttons) {
             try {
                 Set-TpmCabinetKeys -State $cabinet -Keys @{} -Players $players -ButtonsPerPlayer $buttons
@@ -54477,6 +54479,7 @@ function Invoke-TpmButtonLearning {
     Write-TpmText -Text ('From your files: {0}. Pressed by you: {1}. Kept from last time: {2}.{3}' -f @($keys.Values | Where-Object { $_.Source -in $fileSources }).Count, @($keys.Values | Where-Object { $_.Source -ceq 'PressedByPlayer' }).Count, @($keys.Values | Where-Object { $_.Source -in @('Saved', 'PressedByHand') }).Count, $(if ($standardCount) { ' Standard arcade keys you checked: {0}.' -f $standardCount } else { '' })) -Color DarkGray
     $notSet = @($controls | Where-Object { -not $keys.Contains([string]$_.Control) } | ForEach-Object { [string]$_.Label })
     if ($notSet.Count -gt 0) { Write-TpmText -Text ('Not set: ' + (@($notSet | Select-Object -First 8) -join ', ') + $(if ($notSet.Count -gt 8) { ' and {0} more' -f ($notSet.Count - 8) } else { '' }) + '.') -Color DarkGray }
+    if ($skippedSaved.Count -gt 0) { Write-TpmText -Text ('Saving also removes the keys you saved before for the {0} you skipped.' -f (Format-TpmCountNoun -Count $skippedSaved.Count -Singular 'control')) -Color Yellow }
     if ((Read-TpmYesNo -Prompt '  Save this? (Keys you saved before for these controls are replaced. A copy of the old file is kept.) (Y/N)' -Default 'Y') -ne 'Y') {
         Write-TpmText -Text 'Not saved. Your old keys are unchanged. No game was changed.' -Color DarkGray
         return
@@ -54485,18 +54488,24 @@ function Invoke-TpmButtonLearning {
         $newKeys = [ordered]@{}
         foreach ($id in $keys.Keys) { if (-not $keptIds.ContainsKey($id)) { $newKeys[$id] = $keys[$id] } }
         Set-TpmCabinetKeys -State $cabinet -Keys $newKeys -Players $players -ButtonsPerPlayer $buttons
-        # A control the player was asked to press again and skipped is one the cabinet does not have: its old saved key goes too.
-        foreach ($id in $savedKeys.Keys) { if (-not $keptIds.ContainsKey($id) -and -not $keys.Contains($id) -and $notAsked -notcontains $id) { Remove-TpmCabinetKey -State $cabinet -Control $id } }
+        foreach ($id in $skippedSaved) { Remove-TpmCabinetKey -State $cabinet -Control $id }
         # The six shared keys are now saved, known and all different, so the game preview does not ask for them again.
         if (Test-TpmSharedCabinetKeysReady -State $cabinet) { $cabinet.SharedKeysConfirmed = $true }
-        $seen = Get-TpmControllerEvidence -Salt (Get-TpmControllerSalt -StateRoot $StateRoot -Create)
-        $cabinet.EncodersWhenLearned = (Get-TpmEncoderCount -Evidence $seen)
-        $cabinet.EncoderFingerprints = (Get-TpmEncoderFingerprints -Evidence $seen)
+        if ($newKeys.Count -gt 0) {
+            $seen = Get-TpmControllerEvidence -Salt (Get-TpmControllerSalt -StateRoot $StateRoot -Create)
+            $cabinet.EncodersWhenLearned = (Get-TpmEncoderCount -Evidence $seen)
+            $cabinet.EncoderFingerprints = (Get-TpmEncoderFingerprints -Evidence $seen)
+        }
         Save-TpmCabinetState -State $cabinet -StateRoot $StateRoot
         Write-Log ('Controls: learned {0} of {1} arcade controls ({2} players, {3} buttons each).' -f $keys.Count, $controls.Count, $players, $buttons)
         foreach ($id in $newKeys.Keys) { Write-Log ('Controls: saved {0} = {1} (source {2}; {3})' -f $id, $newKeys[$id].Key, $newKeys[$id].Source, $newKeys[$id].From) }
-        Write-TpmText -Text 'Saved. TeknoParrot Manager will not ask you to press these again.' -Color Green
-        Write-TpmText -Text $(if ($NextStep) { $NextStep } else { 'No game uses these keys yet. To use them: choose Controls 2, pick My learned arcade controls, then choose Controls 1.' }) -Color DarkCyan
+        if ($skippedSaved.Count -gt 0) { Write-Log ('Controls: removed the saved key of {0}.' -f ($skippedSaved -join ', ')) }
+        if ($newKeys.Count -gt 0) {
+            Write-TpmText -Text 'Saved. TeknoParrot Manager will not ask you to press these again.' -Color Green
+            Write-TpmText -Text $(if ($NextStep) { $NextStep } else { 'No game uses these keys yet. To use them: choose Controls 2, pick My learned arcade controls, then choose Controls 1.' }) -Color DarkCyan
+        } else {
+            Write-TpmText -Text 'Saved. The keys you saved before for the controls you skipped were removed.' -Color Green
+        }
     } catch {
         Write-Log ('Controls: the learned keys could not be saved: {0}' -f $_.Exception.Message)
         Write-TpmText -Text 'The keys could not be saved, so TeknoParrot Manager will ask again next time.' -Color Yellow
