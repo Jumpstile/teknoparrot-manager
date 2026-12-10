@@ -18,7 +18,7 @@
     "journey": "update-check",
     "goal": "User is asked Y, N or V first, and TPM updates only after Y.",
     "requiredPhrases": [
-      "Update now",
+      "Yes, update now",
       "Updating TeknoParrot Manager to"
     ],
     "forbiddenPhrases": [

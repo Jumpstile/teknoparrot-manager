@@ -40730,11 +40730,11 @@ function Read-TpmManagerUpdateChoice {
         Write-TpmText -Text 'A new version of TeknoParrot Manager is ready.' -BlankBefore
         Write-TpmText -Text ('You have: {0}' -f (Get-ManagerDisplayVersion))
         Write-TpmText -Text ('New version: {0}' -f $LatestDisplay)
-        Write-TpmText -Text "Y = Update now. Only TeknoParrot Manager's own files change, and a backup is kept." -BlankBefore -HangingIndent 4
-        Write-TpmText -Text ('N = Not now. {0}' -f $notNow) -HangingIndent 4
-        Write-TpmText -Text "V = See what's new. It opens in your web browser." -HangingIndent 4
-        Write-TpmText -Text 'D = Details' -HangingIndent 4
-        $answer = Read-TpmChoice -Prompt '  Your choice (Y/N/V/D)' -Choices @('Y', 'N', 'V', 'D') -Default 'N'
+        Write-TpmText -Text "Y = Yes, update now. Only TeknoParrot Manager's own files change, and a backup is kept." -BlankBefore -HangingIndent 4
+        Write-TpmText -Text ('N = No, not now. {0}' -f $notNow) -HangingIndent 4
+        Write-TpmText -Text "V = View what's new. It opens in your web browser." -HangingIndent 4
+        Write-TpmText -Text 'D = Details, for people who want the technical information.' -HangingIndent 4
+        $answer = Read-TpmChoice -Prompt '  Type Y, N, V or D, then press Enter. Just pressing Enter means N.' -Choices @('Y', 'N', 'V', 'D') -Default 'N'
         if ($answer -eq 'Y' -or $answer -eq 'N') { Write-Log "ManagerUpdate: player chose $answer for $tag."; return $answer }
         if ($answer -eq 'D') {
             $skipPath = if ($Caller -eq 'Startup') { Get-TpmManagerUpdateSkipPath } else { $null }

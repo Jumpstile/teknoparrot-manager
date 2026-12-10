@@ -198,4 +198,21 @@ Describe 'Update choices' {
             $script:UcAsked | Should -Be 1
         }
     }
+
+    Context 'The question screen' {
+        It 'shows Yes, No, View and Details labels and says what Enter does (<Caller>)' -ForEach @(
+            @{ Caller = 'Startup'; NotNow = "I won't ask again until there is a newer version." }
+            @{ Caller = 'Menu'; NotNow = 'Nothing changes.' }
+        ) {
+            # Mutation: change a label back to the old words, drop the line that says what Enter does, or show the Startup sentence on the menu.
+            $null = Read-TpmManagerUpdateChoice -Release (New-UcRelease) -LatestDisplay 'v1.0 RC9.6' -Caller $Caller
+            foreach ($line in @(
+                "Y = Yes, update now. Only TeknoParrot Manager's own files change, and a backup is kept."
+                "N = No, not now. $NotNow"
+                "V = View what's new. It opens in your web browser."
+                'D = Details, for people who want the technical information.'
+            )) { ($script:UcScreen -ccontains $line) | Should -BeTrue -Because "the screen shows: $line" }
+            Should -Invoke Read-TpmChoice -Times 1 -Exactly -ParameterFilter { $Prompt -ceq '  Type Y, N, V or D, then press Enter. Just pressing Enter means N.' -and $Default -ceq 'N' -and (($Choices -join ',') -ceq 'Y,N,V,D') }
+        }
+    }
 }
