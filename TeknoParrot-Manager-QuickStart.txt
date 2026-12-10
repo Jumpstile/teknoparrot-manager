@@ -2138,7 +2138,7 @@
                              checks the download, looks inside the ZIP,
                              backs up every file it replaces and installs
                              it. Then the new version starts in the same
-                             window. N skips it for now. V shows what is
+                             window. N = No, not now. V = View what's
                              new. Builds before RC8.1 (RC8, RC7): install
                              the newest release by hand once from the
                              Releases page.

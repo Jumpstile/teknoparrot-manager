@@ -1,6 +1,6 @@
 # Check for Updates (menu 16)
 
-Check for Updates looks for a newer TeknoParrot Manager on GitHub. If a newer version exists, TPM asks you first: Y updates now, N is not now (Enter means N), V shows what is new in your web browser. Only a typed Y installs the update. Then the new version starts in the same window.
+Check for Updates looks for a newer TeknoParrot Manager on GitHub. If a newer version exists, TPM asks Y, N or V first: Y = Yes, update now. N = No, not now (Enter means N). V = View what's new. It opens in your web browser. Only a typed Y installs the update. Then the new version starts in the same window.
 
 ---
 
@@ -8,7 +8,7 @@ Check for Updates looks for a newer TeknoParrot Manager on GitHub. If a newer ve
 
 1. Start TeknoParrot Manager and type `16` at the main menu.
 2. If you already have the newest version, you see `You have the newest version (<version>).` That is the end.
-3. If a newer version exists, you see `A new version of TeknoParrot Manager is ready.` and the question `Your choice (Y/N/V/D)`. Type `V` to see what is new (it opens in your web browser); the question comes back. Type `N` or press Enter to skip the update: you see `Not updated.` and return to the menu. Type `Y` to update: you see `Updating TeknoParrot Manager to <new version>...` and a progress bar, then `TeknoParrot Manager updated to <new version>. Restarting.` and the new version starts in the same window.
+3. If a newer version exists, you see `A new version of TeknoParrot Manager is ready.` and the question `Type Y, N, V or D, then press Enter. Just pressing Enter means N.` D shows details. Type `V` to view what's new (it opens in your web browser); the question comes back. Type `N` or press Enter to skip the update: you see `Not updated.` and return to the menu. Type `Y` to update: you see `Updating TeknoParrot Manager to <new version>...` and a progress bar, then `TeknoParrot Manager updated to <new version>. Restarting.` and the new version starts in the same window.
 
 If GitHub cannot be reached, you see `TeknoParrot Manager could not check for updates right now. Your current version is unchanged.` Try again later.
 

@@ -5008,11 +5008,11 @@
     Mode 16 checks GitHub for the newest TeknoParrot Manager release. It
     compares it with the version you are running.
 
-    If a newer version exists, TPM asks Y, N or V. Y updates now, N is not
-    now (Enter means N), and V shows what is new in your web browser. Only
-    a typed Y installs the update and starts the new version for you. A
-    quiet check at startup asks the same question. See "Automatic check at
-    startup" below.
+    If a newer version exists, TPM asks Y, N or V. Y = Yes, update now.
+    N = No, not now (Enter means N). V = View what's new: it opens in your
+    web browser. Only a typed Y installs the update and starts the new
+    version for you. A quiet check at startup asks the same question. See
+    "Automatic check at startup" below.
 
     If you are already up to date, it says "You have the newest version"
     and waits for Enter. Then you are back at the menu.

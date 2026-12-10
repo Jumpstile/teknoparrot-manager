@@ -2559,14 +2559,14 @@ Next: choose `[R]` after you fix the cause. Choose `[I]` only if you accept that
 
 ## Check for Updates
 
-Menu 16 checks GitHub for the latest TeknoParrot Manager release and compares it with the version you are running. If a newer one exists, TPM asks you first: Y updates now, N is not now (Enter means N), V shows what is new in your web browser. Only a typed Y installs the update.
+Menu 16 checks GitHub for the latest TeknoParrot Manager release and compares it with the version you are running. If a newer one exists, TPM asks Y, N or V first: Y = Yes, update now. N = No, not now (Enter means N). V = View what's new. It opens in your web browser. Only a typed Y installs the update.
 
 Before anything is installed, the download is checked against the SHA-256 value GitHub lists for it, and the ZIP is opened and inspected first. If a check fails, nothing is installed.
 
 ### What you will see
 
 - If you are already current, it says `You have the newest version` and waits for you to press Enter before it returns to the menu.
-- If a newer version exists, you see `A new version of TeknoParrot Manager is ready.` and the question `Your choice (Y/N/V/D)`. After Y you see `Updating TeknoParrot Manager to` and the new version, a progress bar, and then `TeknoParrot Manager updated to` and the new version with `Restarting.` The new version starts in the same window. You do not start it yourself. After N you see `Not updated.` and return to the menu.
+- If a newer version exists, you see `A new version of TeknoParrot Manager is ready.` and the question `Type Y, N, V or D, then press Enter. Just pressing Enter means N.` D shows details. After Y you see `Updating TeknoParrot Manager to` and the new version, a progress bar, and then `TeknoParrot Manager updated to` and the new version with `Restarting.` The new version starts in the same window. You do not start it yourself. After N you see `Not updated.` and return to the menu.
 - If GitHub cannot be reached, it says `TeknoParrot Manager could not check for updates right now. Your current version is unchanged.`
 - If the update fails partway, it says `TeknoParrot Manager could not update this time. Your current version is unchanged.` Every file is put back the way it was, and you return to the menu.
 - If TPM's own folder is read-only (for example under Program Files), it says `TeknoParrot Manager cannot update itself here because its folder is read-only. Move it to a folder you can write to.` Nothing is downloaded.
