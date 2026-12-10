@@ -775,9 +775,9 @@ Describe 'FIX80 migration question (audit item 17)' {
     BeforeAll {
         $script:F80Layout = [pscustomobject]@{ Root = 'C:\Tpm\TeknoParrot\TeknoParrotManager' }
         $script:F80Destinations = @(
-            [pscustomobject]@{ Item = [pscustomobject]@{ Name = 'TeknoParrot-Manager.config.json' }; Bucket = 'State'; Destination = 'C:\Tpm\TeknoParrot\TeknoParrotManager\State\TeknoParrot-Manager.config.json' },
-            [pscustomobject]@{ Item = [pscustomobject]@{ Name = 'TeknoParrot-Manager.log' }; Bucket = 'Logs'; Destination = 'C:\Tpm\TeknoParrot\TeknoParrotManager\Logs\TeknoParrot-Manager.log' },
-            [pscustomobject]@{ Item = [pscustomobject]@{ Name = 'CustomThumbnails' }; Bucket = 'Assets'; Destination = 'C:\Tpm\TeknoParrot\TeknoParrotManager\Assets\CustomThumbnails' }
+            [pscustomobject]@{ Item = [pscustomobject]@{ Name = 'TeknoParrot-Manager.config.json'; IsDirectory = $false }; Bucket = 'State'; Destination = 'C:\Tpm\TeknoParrot\TeknoParrotManager\State\TeknoParrot-Manager.config.json' },
+            [pscustomobject]@{ Item = [pscustomobject]@{ Name = 'TeknoParrot-Manager.log'; IsDirectory = $false }; Bucket = 'Logs'; Destination = 'C:\Tpm\TeknoParrot\TeknoParrotManager\Logs\TeknoParrot-Manager.log' },
+            [pscustomobject]@{ Item = [pscustomobject]@{ Name = 'CustomThumbnails'; IsDirectory = $true }; Bucket = 'Assets'; Destination = 'C:\Tpm\TeknoParrot\TeknoParrotManager\Assets\CustomThumbnails' }
         )
     }
 
@@ -788,7 +788,7 @@ Describe 'FIX80 migration question (audit item 17)' {
         $lines = @(Get-F80Lines)
         $lines | Should -Contain '  TeknoParrot Manager can tidy its own files into one folder.'
         $lines | Should -Contain '  Your games and TeknoParrot files are not touched.'
-        $lines | Should -Contain '  Files you put in the old SupportPackages folder will be moved too.'
+        $lines | Should -Contain '  Everything inside these old folders moves too, even files you added yourself: CustomThumbnails.'
         $lines | Should -Contain '  If you say N, nothing changes. It will ask again next time.'
         @($lines | Where-Object { $_.Trim() }).Count | Should -Be 4
         (Get-F80Flat) | Should -Not -Match 'C:\\|->|Destination root|Not moved|State:|Logs:'
@@ -821,7 +821,8 @@ Describe 'FIX80 migration question (audit item 17)' {
         @($blocks | ForEach-Object { $_.Heading }) | Should -Be @('Where the files go', 'TeknoParrot-Manager.config.json', 'TeknoParrot-Manager.log', 'CustomThumbnails')
         $general = @($blocks[0].Lines)
         $general | Should -Contain 'Folder: C:\Tpm\TeknoParrot\TeknoParrotManager'
-        $general | Should -Contain 'Not moved: games, ROM ZIP sources, TeknoParrot installation files, LaunchBox data, and other frontend data. Everything inside the old SupportPackages folder is moved with it.'
+        $general | Should -Contain 'Not moved: games, ROM ZIP sources, TeknoParrot installation files, LaunchBox data, and other frontend data.'
+        $general | Should -Contain 'Everything inside these old folders moves with them, even files you added yourself: CustomThumbnails.'
         $general | Should -Contain 'If you choose N: nothing is moved. TeknoParrot Manager starts normally and asks again next time.'
         $general | Should -Contain 'Report, saved only if you choose Y: C:\Tpm\Reports\TPM-migration-1.md'
         @($blocks[2].Lines) | Should -Be @('Group: Logs', 'Goes to: C:\Tpm\TeknoParrot\TeknoParrotManager\Logs\TeknoParrot-Manager.log')

@@ -517,9 +517,11 @@
       answer Y or N. Press D first if you want to see the list of files.
 
       Y moves TPM's own files (its settings, reports, log and similar
-      folders) into one managed folder inside the TeknoParrot folder. Your
-      games and TeknoParrot files are not touched. N changes nothing, and
-      it asks again next time. Either answer is safe.
+      folders) into one managed folder inside the TeknoParrot folder. When
+      a folder moves, everything inside it moves too, even files you added
+      yourself. The screen names each folder. Your games and TeknoParrot
+      files are not touched. N changes nothing, and it asks again next
+      time. Either answer is safe.
 
       You will see: the main menu.
 
