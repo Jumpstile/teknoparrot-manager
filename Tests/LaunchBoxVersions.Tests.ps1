@@ -339,9 +339,11 @@ Describe 'Issue 423: LaunchBox follows a renamed profile file and a retitled gam
             Move-Item -LiteralPath (Join-Path $Fixture.Profiles 'Fantasy.xml') -Destination (Join-Path $Fixture.Profiles ($NewName + '.xml'))
             Copy-Item -LiteralPath (Join-Path $Fixture.Tp 'Metadata\Fantasy.json') -Destination (Join-Path $Fixture.Tp ('Metadata\' + $NewName + '.json'))
         }
+        # A write that may remove games carries the list the player approved (none here) where the change function asks for one.
         function Invoke-FollowSync {
             param($Fixture, [switch]$PlanOnly, [switch]$WithRemovals)
-            return (Invoke-TpmLaunchBoxLibraryChange -Kind Sync -UserProfilesDir $Fixture.Profiles -LbRoot $Fixture.Root -PlatformNames @('TeknoParrot') -TpRoot $Fixture.Tp -BackupRoot $Fixture.Backups -PlanOnly:$PlanOnly -WithRemovals:$WithRemovals)
+            $approval = if (-not $PlanOnly -and (Get-Command Invoke-TpmLaunchBoxLibraryChange).Parameters.ContainsKey('ApprovedRemovals')) { @{ ApprovedRemovals = @() } } else { @{} }
+            return (Invoke-TpmLaunchBoxLibraryChange -Kind Sync -UserProfilesDir $Fixture.Profiles -LbRoot $Fixture.Root -PlatformNames @('TeknoParrot') -TpRoot $Fixture.Tp -BackupRoot $Fixture.Backups -PlanOnly:$PlanOnly -WithRemovals:$WithRemovals @approval)
         }
     }
     BeforeEach {
