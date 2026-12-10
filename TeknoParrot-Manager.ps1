@@ -62609,7 +62609,8 @@ function Format-TpmLaunchBoxGroupTitle {
 # TeknoParrot profile is gone is listed in Gone; with -WithRemovals the plan also removes it (its entry, its AlternateName, CustomField and
 # GameControllerSupport rows, and its rows in playlists TeknoParrot Manager made). A game that still has versions grouped under it is never
 # removed, and nothing else is touched. Writes nothing. -ApprovedRemovals (the Key of each Gone entry the owner said yes to, empty for none)
-# limits the removal to exactly those entries: a game that lost its profile later is listed in Gone and stays.
+# limits the removal to exactly those entries: a game that lost its profile later is listed in Gone and stays. Without it every Gone entry is
+# a candidate, which is what a preview shows; Invoke-TpmLaunchBoxLibraryChange never writes that.
 function New-TpmLaunchBoxSyncPlan {
     param(
         [Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string]$LbRoot, [Parameter(Mandatory)][string]$EmulatorId,
@@ -62774,10 +62775,12 @@ function Format-TpmLaunchBoxSyncTitle {
 
 # One run of a library change ('Group' or 'Sync'): -PlanOnly reads everything and changes nothing; otherwise the files are written
 # through the LaunchBox file transaction (verified backup, read-back, rollback). Returns the same kind of result as
-# Invoke-LaunchBoxDirectWrite plus ChangePlan. The caller makes sure LaunchBox and BigBox are closed before a write.
+# Invoke-LaunchBoxDirectWrite plus ChangePlan. The caller makes sure LaunchBox and BigBox are closed before a write. A write with -WithRemovals
+# must carry -ApprovedRemovals (the Key of each Gone entry the player said yes to, empty for none); without it the write is refused.
 function Invoke-TpmLaunchBoxLibraryChange {
     param([Parameter(Mandatory)][ValidateSet('Group', 'Sync')][string]$Kind, [string]$UserProfilesDir, [string]$LbRoot, [string[]]$PlatformNames, [string]$BackupRoot, [string]$TpRoot = '', [hashtable]$DatIndex = $null, [switch]$PlanOnly, [switch]$WithRemovals, [string[]]$ApprovedRemovals = $null)
     try {
+        if ($Kind -eq 'Sync' -and $WithRemovals -and -not $PlanOnly -and $null -eq $ApprovedRemovals) { throw 'Removing games needs the list of games the player approved. Nothing was changed.' }
         $root = Resolve-TpmLaunchBoxRoot $LbRoot
         if (-not (Test-Path -LiteralPath $root -PathType Container -ErrorAction Stop) -or -not (Test-TpmNoReparsePath $root)) { throw 'Choose a safe existing LaunchBox root.' }
         if (@($PlatformNames).Count -eq 0) { throw 'Choose at least one LaunchBox platform.' }

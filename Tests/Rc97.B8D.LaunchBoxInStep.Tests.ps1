@@ -291,7 +291,13 @@ Describe '#423: keep LaunchBox in step, and offer to remove games whose TeknoPar
     BeforeAll {
         function Invoke-B8dSync {
             param($Fixture, [switch]$PlanOnly, [switch]$WithRemovals)
-            return (Invoke-TpmLaunchBoxLibraryChange -Kind Sync -UserProfilesDir $Fixture.Profiles -LbRoot $Fixture.Root -PlatformNames @('TeknoParrot') -BackupRoot $Fixture.Backups -TpRoot $Fixture.Tp -PlanOnly:$PlanOnly -WithRemovals:$WithRemovals)
+            # A write that removes games carries the list the preview showed, as the screen does when the player says Y.
+            $approved = $null
+            if ($WithRemovals -and -not $PlanOnly) {
+                $preview = Invoke-B8dSync -Fixture $Fixture -PlanOnly -WithRemovals
+                $approved = @(if ($preview.PSObject.Properties['ChangePlan']) { $preview.ChangePlan.Gone | ForEach-Object { $_.Key } })
+            }
+            return (Invoke-TpmLaunchBoxLibraryChange -Kind Sync -UserProfilesDir $Fixture.Profiles -LbRoot $Fixture.Root -PlatformNames @('TeknoParrot') -BackupRoot $Fixture.Backups -TpRoot $Fixture.Tp -PlanOnly:$PlanOnly -WithRemovals:$WithRemovals -ApprovedRemovals $approved)
         }
         function Get-B8dGameIds {
             param($Fixture)
@@ -406,13 +412,17 @@ Describe '#423: keep LaunchBox in step, and offer to remove games whose TeknoPar
         (Test-TpmLaunchBoxOwnedGame -Owned $owned -Node $node) | Should -BeTrue
     }
 
-    It 'removes only the games in the list the player approved: a game that lost its profile afterwards stays, and an empty list removes nothing' {
-        # Mutation: take -ApprovedRemovals out of the removal -> every game whose profile is missing at write time goes, including Late, which was never in the preview.
+    It 'removes only the games in the list the player approved: a game that lost its profile afterwards stays, an empty list removes nothing, and no list refuses the write' {
+        # Mutation: take -ApprovedRemovals out of the removal, or let a write with -WithRemovals and no list go ahead -> every game whose profile is missing goes, including Late, which was never in the preview.
         $fx = New-B8dLateFixture
         $approved = @((Invoke-B8dSync -Fixture $fx -PlanOnly -WithRemovals).ChangePlan.Gone | ForEach-Object { $_.Key })
         $approved | Should -Be @('TeknoParrot|g3')
         Remove-Item -LiteralPath (Join-Path $fx.Profiles 'Late.xml') -Force
         $before = (Get-FileHash -LiteralPath $fx.Platform).Hash
+        $refused = Invoke-TpmLaunchBoxLibraryChange -Kind Sync -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups -TpRoot $fx.Tp -WithRemovals
+        $refused.Outcome | Should -BeExactly 'FAILED'
+        ($refused.Errors -join ' ') | Should -Match 'list of games the player approved'
+        (Get-FileHash -LiteralPath $fx.Platform).Hash | Should -BeExactly $before
         $none = Invoke-TpmLaunchBoxLibraryChange -Kind Sync -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups -TpRoot $fx.Tp -WithRemovals -ApprovedRemovals @()
         $none.Outcome | Should -BeExactly 'NO_CHANGES'
         (Get-FileHash -LiteralPath $fx.Platform).Hash | Should -BeExactly $before
