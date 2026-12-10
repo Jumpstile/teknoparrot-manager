@@ -2331,7 +2331,7 @@
   EVERY TEKNOPARROT GAME
 
   TPM is checked against every game profile in TeknoParrot
-  1.0.0.2349 (2,599 of them), and against the Eggman game list (a community
+  1.0.0.2365 (2,614 of them), and against the Eggman game list (a community
   list of game names) and guide. docs\GAME-SUPPORT.md lists every game
   and what TPM does for it. These cases work with no extra steps:
 
