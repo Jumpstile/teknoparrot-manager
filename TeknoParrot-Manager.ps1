@@ -5004,7 +5004,7 @@ function Read-TpmSupportJsonFile {
 
 
 # Game codes the TPM log warned about, read from the redacted log copies already in the package folder (never the live log).
-# Reads "WARN [AREA] REASON: text code=<code>" and "AutoSync: refused '<name>'" (matched to a game by its code or title).
+# Reads "WARN [AREA] REASON: text code=<code>" (what Write-TpmWarning writes with -ProfileCode; REASON may be a status word such as Failed) and "AutoSync: refused '<name>'" (matched to a game by its code or title).
 function Get-TpmSupportLogWarnings {
     param($Records, [string]$DiagnosticsDirectory, $NameToCode = @{})
     $found = New-Object System.Collections.Generic.List[object]
@@ -5012,7 +5012,7 @@ function Get-TpmSupportLogWarnings {
         $record = $Records | Where-Object { $_.Status -eq 'Collected' -and $_.Source -eq $source } | Select-Object -First 1
         if (-not $record) { continue }
         foreach ($line in [System.IO.File]::ReadLines((Join-Path $DiagnosticsDirectory $record.Destination))) {
-            if ($line -match 'WARN \[(?<area>[A-Z]+)\] (?<reason>[A-Z_]+): .*?\bcode=(?<code>[\w.-]+)') {
+            if ($line -match 'WARN \[(?<area>[A-Z]+)\] (?<reason>[A-Za-z_]+): .*?\bcode=(?<code>[\w.-]+)') {
                 [void]$found.Add([pscustomobject]@{ Code = $Matches['code']; Reason = $Matches['reason'] })
             } elseif ($line -match "AutoSync: refused '(?<name>[^']+)'") {
                 $key = $Matches['name'].Trim().ToLowerInvariant()
@@ -50351,10 +50351,11 @@ function Write-TpmControlSlotLog {
 }
 
 # A warning the player sees on the screen and that is also in the log with a code, so the two always agree.
+# -ProfileCode is the game the warning is about. It goes into the log line only, as " code=<profile>", which is what the support package reads to find that game.
 function Write-TpmWarning {
-    param([Parameter(Mandatory)][string]$Text, [Parameter(Mandatory)][string]$Code, [Parameter(Mandatory)][string]$ReasonCode, [int]$Indent = 2)
+    param([Parameter(Mandatory)][string]$Text, [Parameter(Mandatory)][string]$Code, [Parameter(Mandatory)][string]$ReasonCode, [int]$Indent = 2, [string]$ProfileCode = '')
     Write-TpmText -Text $Text -Color Yellow -Indent $Indent
-    Write-Log ('WARN [{0}] {1}: {2}' -f $Code, $ReasonCode, $Text)
+    Write-Log ('WARN [{0}] {1}: {2}{3}' -f $Code, $ReasonCode, $Text, $(if ($ProfileCode -match '^[\w.-]+$') { ' code=' + $ProfileCode } else { '' }))
 }
 
 # A key as the player knows it ("1", "Left Ctrl", "Up arrow"), for the lines the player reads. Name is a RawInput or DirectInput key name.
@@ -51690,6 +51691,22 @@ function Invoke-TpmBaselineBatch {
         [void]$results.Add((Invoke-TpmBaselineApply -UserProfilesDir $UserProfilesDir -ProfilePath $p -GameProfilesDir $GameProfilesDir -Layout $Layout -DryRun $DryRun -BackupState $state -ExpectedSignature ([string]$Signatures[$p]) -StateRoot $StateRoot -LearnedKeys $LearnedKeys -LearnedPolicy $LearnedPolicy -LearnedArrangement $LearnedArrangement))
     }
     $all = @($results)
+    # One change record per game the player approved (its preview gave it a signature): what happened to its file, or why it was left alone (#639).
+    # A game that was never approved writes nothing here, so a long run cannot push the real results out of the support package.
+    if (-not $DryRun) {
+        foreach ($row in $all) {
+            $approved = [string]$Signatures[[string]$row.Path]
+            if (-not $approved) { continue }
+            $uiOpen = ([bool]$blocked -and [string]$row.Reason -ceq $blocked) -or [string]$row.ReasonCode -ceq 'TEKNOPARROTUI_RUNNING'
+            $recorded = if ($uiOpen) { 'Refused' } else { switch ([string]$row.Status) { 'Changed' { 'Changed' } 'NoChange' { 'Unchanged' } 'Refused' { 'Refused' } 'Unsupported' { 'Refused' } default { 'Failed' } } }
+            # A Quake settings file lives in the game folder, so the profile's own before and after would say nothing about it.
+            $files = @()
+            if ($null -eq $row.Plan -or [string]$row.Plan.Kind -ne 'QuakeConfig') {
+                $files = @([ordered]@{ Path = [System.IO.Path]::GetFileName([string]$row.Path); Before = [ordered]@{ Sha256 = ($approved -split '\|', 2)[0] }; After = (Get-TpmChangeFileState -Path ([string]$row.Path)); Backup = $(if ($null -ne $row.Backup -and $row.Backup.Path) { [System.IO.Path]::GetFileName([string]$row.Backup.Path) } else { '' }) })
+            }
+            Add-TpmChangeRecord -Step 'ControlsApply' -Code ([string]$row.Code) -Result $recorded -Reason $(if ($row.ReasonCode) { [string]$row.ReasonCode } else { [string]$row.Reason }) -TeknoParrotUiRunning $uiOpen -Choice $(if ($null -ne $LearnedKeys) { 'learned keys: ' + $LearnedPolicy } else { 'controller layout' }) -Files $files
+        }
+    }
     return [pscustomobject]@{
         Results     = $all
         Changed     = @($all | Where-Object Status -in @('Changed', 'WouldChange')).Count
@@ -52153,11 +52170,11 @@ function Show-TpmLearnedGamePreview {
         }
         elseif ($result.ReasonCode -ceq 'TEKNOPARROTUI_RUNNING') {
             $what = if ($planned.Count) { '{0} {1} not set because TeknoParrotUI was open.' -f ($planned -join ', '), $(if ($planned.Count -eq 1) { 'was' } else { 'were' }) } else { 'TeknoParrotUI was open.' }
-            Write-TpmWarning -Text ('{0}: {1} Nothing in this game was saved.' -f $result.Title, $what) -Code 'CONTROLS' -ReasonCode 'TEKNOPARROTUI_RUNNING'
+            Write-TpmWarning -Text ('{0}: {1} Nothing in this game was saved.' -f $result.Title, $what) -Code 'CONTROLS' -ReasonCode 'TEKNOPARROTUI_RUNNING' -ProfileCode ([string]$result.Code)
         }
         else {
             $reason = if ($result.Reason) { $result.Reason } else { 'The game no longer matches the preview.' }
-            Write-TpmWarning -Text "$($result.Title): keys not confirmed. $reason" -Code 'CONTROLS' -ReasonCode $(if ($result.ReasonCode) { $result.ReasonCode } else { [string]$result.Status })
+            Write-TpmWarning -Text "$($result.Title): keys not confirmed. $reason" -Code 'CONTROLS' -ReasonCode $(if ($result.ReasonCode) { $result.ReasonCode } else { [string]$result.Status }) -ProfileCode ([string]$result.Code)
             foreach ($line in $extra) { Write-TpmText -Text $line -Indent 2 -Color Yellow }
         }
     }

@@ -86,4 +86,25 @@ Describe 'Support package: games that need attention' {
         $found[0].Code | Should -Be 'PACK'
         $found[0].Reason | Should -Be 'AUTOSYNC_REFUSED'
     }
+
+    It 'finds the game a controls warning was written about, from the log line the warning writer really writes, and keeps the code off the screen' {
+        # Who it protects: the tester whose controls save failed for one game: that game must be on the package's list of games that need attention.
+        # Mutation: write the warning without the game code -> the log line has no code= and the game is never found.
+        $script:warnLog = New-Object System.Collections.Generic.List[string]
+        $script:warnScreen = New-Object System.Collections.Generic.List[string]
+        Mock Write-TpmText { [void]$script:warnScreen.Add([string]$Text) }
+        Mock Write-Log { [void]$script:warnLog.Add('[2026-12-01 10:00:00] ' + $msg) }
+        Write-TpmWarning -Text 'Pack Game: keys not confirmed. The new keys did not read back.' -Code 'CONTROLS' -ReasonCode 'Failed' -ProfileCode 'PACK'
+        Write-TpmWarning -Text 'No registered games were found.' -Code 'CONTROLS' -ReasonCode 'NO_GAMES'
+        ($script:warnScreen -join ' ') | Should -Not -Match 'code='
+        $dir = Join-Path $TestDrive ('warn-' + [guid]::NewGuid().ToString('N'))
+        [void][IO.Directory]::CreateDirectory($dir)
+        Write-SupportText (Join-Path $dir 'tpm-01.txt') (($script:warnLog -join "`r`n") + "`r`n")
+        $records = New-Object System.Collections.Generic.List[object]
+        [void]$records.Add([pscustomobject]@{ Source = 'TPM:TeknoParrot-Manager.log'; Status = 'Collected'; Destination = 'tpm-01.txt' })
+        $found = @(Get-TpmSupportLogWarnings -Records $records -DiagnosticsDirectory $dir -NameToCode @{})
+        $found.Count | Should -Be 1
+        $found[0].Code | Should -Be 'PACK'
+        $found[0].Reason | Should -Be 'Failed'
+    }
 }
