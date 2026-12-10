@@ -3923,7 +3923,7 @@ function Get-TpmSupportProfileSnapshotText {
             $name = if ($nameNode) { [string]$nameNode.InnerText } else { '' }
             $type = if ($typeNode) { [string]$typeNode.InnerText } else { '' }
             $value = if ($valueNode) { [string]$valueNode.InnerText } else { '' }
-            $sensitiveName = ($category + ' ' + $name) -match '(?i)pass(word)?|secret|token|credential|api.?key|connection.?string'
+            $sensitiveName = ($category + ' ' + $name) -match '(?i)pass(word)?|secret|token|credential|api.?key|connection.?string|\bonline[\s_-]*id\b'
             $safeValue = if ($sensitiveName) { '<redacted-field>' } else { (Redact-TpmSupportText -Text $value).Text }
             $lines.Add(('  Category={0}; Field={1}; Type={2}; Value={3}' -f
                 (Redact-TpmSupportText -Text $category).Text,
@@ -5211,7 +5211,7 @@ function Save-TpmSupportRedactedXml {
     foreach ($field in @($Document.SelectNodes('//FieldInformation'))) {
         $category = $field.SelectSingleNode('CategoryName'); $fieldName = $field.SelectSingleNode('FieldName'); $fieldValue = $field.SelectSingleNode('FieldValue')
         $label = ('{0} {1}' -f $(if ($category) { $category.InnerText } else { '' }), $(if ($fieldName) { $fieldName.InnerText } else { '' }))
-        if ($fieldValue -and $fieldValue.InnerText -and $label -match '(?i)pass(word)?|secret|token|credential|api.?key|connection.?string') { $fieldValue.InnerText = '<redacted>'; $count++ }
+        if ($fieldValue -and $fieldValue.InnerText -and $label -match '(?i)pass(word)?|secret|token|credential|api.?key|connection.?string|\bonline[\s_-]*id\b') { $fieldValue.InnerText = '<redacted>'; $count++ }
     }
     $settings = New-Object System.Xml.XmlWriterSettings
     $settings.Indent = $true
