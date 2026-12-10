@@ -75107,13 +75107,6 @@ if ([string]::IsNullOrWhiteSpace([string]$script:postgresSuperPasswordEncrypted)
 # TeknoParrot's own first-time setup is separate from TPM's work. Say once what is left to do (issue #260).
 $wizardAdviceLines = @(Get-TeknoParrotWizardAdviceLines -WizardState (Get-TeknoParrotWizardState -TeknoParrotRoot $tpRoot) -TeknoParrotRoot $tpRoot)
 foreach ($wizardAdviceLine in $wizardAdviceLines) { [void]$onboardingFollowUp.Add($wizardAdviceLine) }
-# Offer to open TeknoParrot for them. Opening it only starts the program; TeknoParrot Manager writes nothing to TeknoParrot.
-$tpUiPath = Join-Path $tpRoot 'TeknoParrotUi.exe'
-if ($wizardAdviceLines.Count -gt 0 -and -not $Unattended -and -not $dryRunActive -and (Test-Path -LiteralPath $tpUiPath -PathType Leaf)) {
-    if ((Read-TpmYesNo -Prompt '  Open TeknoParrot now? (Y/N)' -Default 'N') -eq 'Y') {
-        try { Start-Process -FilePath $tpUiPath -WorkingDirectory $tpRoot } catch { Write-Host '  TeknoParrot could not be opened from here. Please open it yourself.' -ForegroundColor Yellow; Write-Log "Could not open TeknoParrotUi.exe: $($_.Exception.Message)" }
-    }
-}
 
 
 # Third-party items (#351): scripts\TpmThirdPartyChecks.json says, per game, what the player must get from someone else. TPM shows the plain
@@ -75542,6 +75535,18 @@ if ($hasAnyAction) {
             -GameNotesPath $gameNotesPathForReport `
             -OnboardingFollowUp $onboardingFollowUp.ToArray() `
             -RunId (Get-TpmSessionRunId)
+    }
+
+    # Offer to open TeknoParrot only now, after the first-time setup steps above, so the question comes after the words that explain it (issue #260).
+    # Opening it only starts the program; TeknoParrot Manager writes nothing to TeknoParrot.
+    if ($wizardAdviceLines.Count -gt 0 -and -not $Unattended -and -not $dryRunActive) {
+        $tpUiPath = Join-Path $tpRoot 'TeknoParrotUi.exe'
+        if (Test-Path -LiteralPath $tpUiPath -PathType Leaf) {
+            Write-Host ''
+            if ((Read-TpmYesNo -Prompt '  Open TeknoParrot now? (Y/N)' -Default 'N') -eq 'Y') {
+                try { Start-Process -FilePath $tpUiPath -WorkingDirectory $tpRoot } catch { Write-Host '  TeknoParrot could not be opened from here. Please open it yourself.' -ForegroundColor Yellow; Write-Log "Could not open TeknoParrotUi.exe: $($_.Exception.Message)" }
+            }
+        }
     }
 }
 

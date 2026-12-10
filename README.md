@@ -2610,7 +2610,7 @@ The suffix is stripped before any profile comparison.
 - **ZIP source folder (AutoSync only):** where your game ZIPs are. TeknoParrot Manager only reads from it.
 - **Games folder (also called the staging folder):** AutoSync unpacks games here. For Register only, it is the parent folder of games you already unpacked. It must not overlap either program or any ZIP source folder.
 - **Eggman DAT (optional):** a list of game names that helps match folders to games. It is not a game download.
-- **TeknoParrotUI's own first-time window:** it belongs to TeknoParrot. TeknoParrot Manager does not open or finish it. Open TeknoParrotUI once yourself before you register.
+- **TeknoParrotUI's own first-time window:** it belongs to TeknoParrot. TeknoParrot Manager does not finish it for you. Open TeknoParrotUI once yourself before you register. If its setup is still not finished when a run ends, TeknoParrot Manager shows the steps first and only then asks `Open TeknoParrot now? (Y/N)` (Enter means No). Y only starts TeknoParrot; TeknoParrot Manager does not change anything in it.
 
 ---
 
