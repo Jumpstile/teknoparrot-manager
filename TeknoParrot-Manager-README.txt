@@ -2176,13 +2176,12 @@
   THE STAGING FOLDER
 -------------------------------------------------------------------------------
 
-  AutoSync unpacks your games into a staging folder. Your original ZIP files
-  stay where they are, in their source folders.
+  AutoSync unpacks your games into a staging folder.
 
-  TeknoParrot Manager never deletes your ZIP files. Keep them for now:
-  resetting a game folder, or unpacking a game again, needs the original
-  ZIP. Once your games work and you have your own backup, you can archive
-  or delete the ZIP files yourself.
+  Your ZIP files stay where they are. TPM never deletes them. Keep them
+  until the game works and you have your own backup; after that you can
+  delete them yourself to save space. Resetting a game folder, or
+  unpacking a game again, needs the original ZIP.
 
   On first setup, TeknoParrot Manager picks a safe default for you. It
   builds it from the TeknoParrot location you set, for example
@@ -5308,10 +5307,17 @@
 
   Where should the games folder be? TeknoParrot Manager puts games in the
   games folder you chose and does not move them again. It does not move
-  games into RetroBat's folders. If RetroBat does not show your games, use
-  the games folder where RetroBat looks for TeknoParrot games (RetroBat's
-  own guide says where). To change it, answer N at "Use these settings?
-  (Y/N, D = show them)" and choose the new games folder.
+  games into RetroBat's folders. RetroBat looks for TeknoParrot games in
+  the roms\teknoparrot folder inside your RetroBat folder. Each game
+  folder there must end in .teknoparrot, .parrot or .game (for example
+  MKDX.teknoparrot), and its name must match the game's profile name (the
+  TeknoParrot profile file name without .xml). Namco 357/369 games use a
+  different RetroBat folder, roms\namco3xx, and the ending .game. For any
+  other game RetroBat does not show, check the RetroBat wiki page for that
+  game's system. RetroBat starts TeknoParrot with its own launch and its
+  own gun and controller mapping; it does not copy TeknoParrot's mouse and
+  keyboard settings. To change your games folder, answer N at "Use these
+  settings? (Y/N, D = show them)" and choose the new games folder.
 
   Who does what:
     TeknoParrot Manager  Adds your games to TeknoParrot, sets up controls

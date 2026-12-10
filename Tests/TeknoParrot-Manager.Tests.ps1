@@ -405,7 +405,7 @@ Describe "Issue #217 AutoSync first-run guidance" {
     It "explains the staging folder role before path selection" {
         $script:ProductionSource | Should -Match "Staging folder for game files"
         $script:ProductionSource | Should -Match "AutoSync extracts your games into this folder"
-        $script:ProductionSource | Should -Match "Your original ZIPs stay where they are"
+        $script:ProductionSource | Should -Match "Your ZIP files stay where they are. TPM never deletes them."
         $script:ProductionSource | Should -Match "Press Enter to use this location, or B to choose another"
     }
     It "cross-references the staging folder from the ZIP prompt" {
@@ -422,9 +422,10 @@ Describe "Issue #217 AutoSync first-run guidance" {
         $script:ProductionSource | Should -Not -Match "Is this a RetroBat/Batocera installation\?"
         $script:ProductionSource | Should -Match ([regex]::Escape('if (-not $configAccepted -and -not $Unattended)'))
     }
-    It "tells a RetroBat user that only the folder names change and where the games folder is" {
+    It "tells a RetroBat user that only the folder names change and which RetroBat folder holds the games" {
         $script:ProductionSource | Should -Match ([regex]::Escape("RetroBat mode only changes the folder names. TeknoParrot Manager does not move games into RetroBat's folders and does not change RetroBat."))
-        $script:ProductionSource | Should -Match ([regex]::Escape("Your games folder is: {0}. If RetroBat does not show your games"))
+        $script:ProductionSource | Should -Match ([regex]::Escape("Your games folder is: {0}. RetroBat looks for TeknoParrot games in the roms\teknoparrot folder inside your RetroBat folder"))
+        $script:ProductionSource | Should -Match ([regex]::Escape("Namco 357/369 games use roms\namco3xx and end in .game instead."))
     }
 }
 Describe "Issue #217/#250 safe staging selection" {
@@ -12230,7 +12231,7 @@ Describe "Path-concept non-conflation guard (Part 2 item 9)" {
     }
     It "the staging folder prompt still pairs the plain phrase with the technical term on first mention" {
         $script:ProductionSource | Should -Match ([regex]::Escape("Staging folder for game files"))
-        $script:ProductionSource | Should -Match ([regex]::Escape("AutoSync extracts your games into this folder, one folder per game. Your original ZIPs stay where they are."))
+        $script:ProductionSource | Should -Match ([regex]::Escape("AutoSync extracts your games into this folder, one folder per game."))
     }
 }
 
