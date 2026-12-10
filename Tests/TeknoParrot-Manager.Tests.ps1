@@ -405,7 +405,7 @@ Describe "Issue #217 AutoSync first-run guidance" {
     It "explains the staging folder role before path selection" {
         $script:ProductionSource | Should -Match "Staging folder for game files"
         $script:ProductionSource | Should -Match "AutoSync extracts your games into this folder"
-        $script:ProductionSource | Should -Match "Your ZIP files stay where they are. TPM never deletes them."
+        $script:ProductionSource | Should -Match ([regex]::Escape('Write-TpmText -Text "Your ZIP files stay where they are. TeknoParrot Manager never deletes them. Keep them until'))
         $script:ProductionSource | Should -Match "Press Enter to use this location, or B to choose another"
     }
     It "cross-references the staging folder from the ZIP prompt" {
