@@ -249,8 +249,8 @@ These tests try the fixes made in RC8.2.
 
 1. Do this only if you use RC8.1, RC8.2, RC8.3, RC8.4, RC9, RC9.1, RC9.2, RC9.3, RC9.4 or RC9.5. Do not delete anything first.
 2. In your old version, at the main menu, type 16 and press Enter (Check for Updates).
-3. Your old version tells you a newer version is ready. It must ASK before it installs. Say yes. (Only a version that already updates by itself does not ask.)
-4. Wait until it says it is done. Your old version asks you to close the program and start it again yourself. A version that updates by itself starts the new version in the same window instead.
+3. Your old version tells you a newer version is ready. It must ASK before it installs. Say yes.
+4. Wait until it says it is done. Your old version asks you to close the program and start it again yourself. (RC9.6 and newer start the new version in the same window instead.)
 5. You passed if the title at the top now says v1.0 RC9.6, and your games and settings are all still there. Write down any message that did not make sense.
 
 ### Test 30: Preview before setting up controls
@@ -519,11 +519,12 @@ These tests try the new parts of RC9. Do them first if you are short on time.
 4. Read the list. It should say what it found, what is already in place, what is missing (by file name) and the folders it searched. Press Y once.
 5. You passed if one Y installed everything it found, and the result names what was installed, already matching, missing or invalid. It failed if it asked you to approve each game or each file one by one.
 
-### Test 65: Update at start (nothing to answer)
+### Test 65: Update at start (it asks Y, N or V)
 
-1. Do this only on a PC that runs a version that updates by itself, while a newer release is on the release page. Skip this test if not.
-2. Start TPM. You passed if it says `Updating TeknoParrot Manager to` and the new version before the "use saved settings?" question, shows a progress bar, says `TeknoParrot Manager updated to` and the new version, and starts the new version in the same window.
-3. You also passed if it never asked a Y/N question and you did not start TPM again yourself.
+1. Do this only on a PC that runs a version that asks before it updates and then restarts by itself (RC9.7 or newer), while a newer release is on the release page. Skip this test if not.
+2. Start TPM. You passed if, before the "use saved settings?" question, it says that a new version is ready and asks `Your choice (Y/N/V/D)`. It failed if it showed `Updating TeknoParrot Manager to` before you typed Y.
+3. Type V and press Enter. You passed if what is new opens in your web browser and the same question comes back.
+4. Type Y and press Enter. You passed if it says `Updating TeknoParrot Manager to` and the new version, shows a progress bar, says `TeknoParrot Manager updated to` and the new version, and starts the new version in the same window. It failed if you had to start TPM again yourself.
 
 ### Test 66: A game with two versions, or two profiles
 

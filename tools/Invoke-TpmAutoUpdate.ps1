@@ -66,7 +66,7 @@ Write-UpdaterInfo "Selected asset  : $($asset.name)"
 
 if ($CheckOnly -and -not $Apply) {
     Write-UpdaterInfo 'Check only. -Apply replaces only TeknoParrot-Manager.ps1 and refuses release packages that contain other files.'
-    Write-UpdaterInfo 'To install a complete release, start TeknoParrot Manager. It installs a newer release by itself when it starts, or choose 16 (Check for Updates). It backs up every file it replaces.'
+    Write-UpdaterInfo 'To install a complete release, start TeknoParrot Manager. If a newer release is out, it asks Y, N or V when you choose 16 (Check for Updates), and it can ask when it starts. Only Y installs it, and it backs up every file it replaces.'
     return
 }
 
@@ -91,7 +91,7 @@ if ($Apply) {
             throw $emptyMessage
         }
         if (-not $packageCheck.SingleScript) {
-            $refusalMessage = "This release is a multi-file package. This tool replaces only TeknoParrot-Manager.ps1, so nothing was installed. To install the whole release safely, start TeknoParrot Manager. It installs a newer release by itself when it starts, or choose 16 (Check for Updates). It backs up every file it replaces and puts everything back if anything goes wrong. Release page: https://github.com/$Owner/$Repository/releases"
+            $refusalMessage = "This release is a multi-file package. This tool replaces only TeknoParrot-Manager.ps1, so nothing was installed. To install the whole release safely, start TeknoParrot Manager. If a newer release is out, it asks Y, N or V when you choose 16 (Check for Updates), and it can ask when it starts. Only Y installs it. It backs up every file it replaces and puts everything back if anything goes wrong. Release page: https://github.com/$Owner/$Repository/releases"
             Write-UpdaterInfo $refusalMessage
             Write-UpdaterInfo ("Package contains {0} other file(s), for example: {1}" -f $packageCheck.ExtraEntryCount, (@($packageCheck.ExtraEntrySample) -join ', '))
             throw $refusalMessage

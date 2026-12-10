@@ -1054,12 +1054,12 @@ That line ends with `Press D to see which.` Press D at the prompt to see which g
 
 Mode 16 checks GitHub for the latest release and compares it with the version you are running.
 
-If a newer one exists, When a new version is ready, TeknoParrot Manager asks first: Y updates, N waits for the next version, V shows what's new. Nothing is installed unless you type Y.
+If a newer one exists, TeknoParrot Manager asks first: Y updates, N means not now, V shows what's new. Nothing is installed unless you type Y.
 
 **To update:**
 
 1. Choose mode 16 to check for updates.
-   You will see: the result of the check. If a newer version exists, you see `Updating TeknoParrot Manager to` and the new version.
+   You will see: the result of the check. If a newer version exists, you see the question `Your choice (Y/N/V/D)`. After Y you see `Updating TeknoParrot Manager to` and the new version.
 
 2. TPM does five things:
    1) Downloads the update and checks that it is the real file.

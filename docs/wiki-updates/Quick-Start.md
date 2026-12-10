@@ -181,10 +181,10 @@ Many result screens say `Press D for details`. Press `D` for the full technical 
 
   APPLICATION
   -----------
-  16) Check for Updates -- Check the latest GitHub release and install
-                        a newer version by itself. TeknoParrot Manager
-                        backs up its own files first and restarts itself
-                        when done.
+  16) Check for Updates -- Check the latest GitHub release. If a newer
+                        one exists, TeknoParrot Manager asks Y, N or V.
+                        Only Y installs it: it backs up its own files
+                        first, then restarts itself when done.
   17) Create Support Package -- Gather safe TeknoParrot Manager, TeknoParrot, and game diagnostics
                         into one ZIP you can send when asking for help.
   18) Exit

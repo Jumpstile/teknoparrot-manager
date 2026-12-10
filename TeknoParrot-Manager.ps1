@@ -70909,7 +70909,7 @@ function Get-MainMenuSections {
         Header = 'Application'
         Column = 'Right'
         Items  = @(
-            [pscustomobject]@{ Number = 16; Mode = 'CheckForUpdates'; Label = 'Check for Updates'; ShortDesc = 'Check the latest GitHub release and install it.'; FullDesc = @('Check the latest GitHub release. If a newer', 'one exists, TeknoParrot Manager asks Y, N or V.', 'Only Y installs it: it backs up its own files', 'first, then restarts itself when done.') }
+            [pscustomobject]@{ Number = 16; Mode = 'CheckForUpdates'; Label = 'Check for Updates'; ShortDesc = 'Check the latest GitHub release and ask before installing it.'; FullDesc = @('Check the latest GitHub release. If a newer', 'one exists, TeknoParrot Manager asks Y, N or V.', 'Only Y installs it: it backs up its own files', 'first, then restarts itself when done.') }
             [pscustomobject]@{ Number = 17; Mode = 'Support'; Label = 'Create Support Package'; ShortDesc = 'Gather safe logs and reports into one ZIP.'; FullDesc = @('Gather safe TeknoParrot Manager, TeknoParrot, and game diagnostics', 'into one ZIP you can send when asking for help.') }
             [pscustomobject]@{ Number = 18; Mode = 'Exit'; Label = 'Exit'; ShortDesc = ''; FullDesc = @() }
         )

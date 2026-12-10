@@ -13,7 +13,7 @@ The asset-name pattern is version-agnostic.
 
 TeknoParrot Manager uses a **backup-first auto-update model**: it asks before it installs a newer release (Y updates, N is not now, V shows what's new) and says so on screen.
 
-The updater must never silently replace files. When a newer release exists, it says `Updating TeknoParrot Manager to <version>...` and does these things in order:
+The updater must never silently replace files. It asks first, and after a typed Y it says `Updating TeknoParrot Manager to <version>...`. In order, it does these things:
 
 1. It finds the latest release on GitHub.
 2. It downloads the release ZIP and checks its SHA-256 (a fingerprint check) against the one GitHub published.
