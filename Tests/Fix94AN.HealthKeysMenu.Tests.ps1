@@ -61,6 +61,7 @@ Describe 'Learning arcade buttons: a skipped control loses its old key' {
         Mock Get-TpmControllerEvidence { [pscustomobject]@{ EvidenceStatus = 'Observed'; DeviceObservations = @() } }
         Mock Get-TpmEncoderCount { 0 }
         Mock Get-TpmEncoderFingerprints { @() }
+        Mock Get-TpmControlConfigFiles { @() }
     }
 
     It 'removes the saved key of a control skipped on "press every control again", and keeps a control that was kept' {
