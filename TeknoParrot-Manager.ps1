@@ -3186,6 +3186,10 @@ function Redact-TpmSupportText {
     $before = $value
     $value = [regex]::Replace($value, '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', '<email>')
     if ($value -ne $before) { $count++ }
+    # The name older versions saved for a mouse Windows did not name held its vendor and product numbers (Windows PowerShell 5.1 writes the & in JSON as \u0026).
+    $before = $value
+    $value = [regex]::Replace($value, '(?i)Mouse \(VID_[0-9A-F]{4}(?:&|\\u0026)PID_[0-9A-F]{4}\)', 'Mouse (<device-id>)')
+    if ($value -ne $before) { $count++ }
     $privateNames = Get-Variable -Name TpmSupportPrivateNames -Scope Script -ValueOnly -ErrorAction SilentlyContinue
     if ($privateNames) {
         # The Games folder and the ZIP folders the player set up: kept as the drive and a neutral name (set once per support package).
@@ -53313,7 +53317,9 @@ public static class TpmRawInputProbe {
 }
 
 # The pointing devices a trackball could be, as { Path; Name }. Only real USB or Bluetooth (HID) devices with a vendor and product
-# number are listed, so remote-desktop and other made-up mice are left out. The name is the one Windows gives that device.
+# number are listed, so remote-desktop and other made-up mice are left out. The name is the one Windows gives that device. A device
+# Windows gives no name is called Mouse and its place in the list (Mouse 2): the name is saved and goes into the support package, so
+# it never holds the vendor and product numbers.
 # -ReadPaths and -ReadNames are script blocks so tests need no hardware. Returns @() when the list cannot be read.
 function Get-TpmRawMouseDevices {
     param([scriptblock]$ReadPaths = { Read-TpmRawInputMousePaths }, [scriptblock]$ReadNames = { try { @(Get-CimInstance -ClassName Win32_PointingDevice -ErrorAction Stop | ForEach-Object { [pscustomobject]@{ Id = [string]$_.PNPDeviceID; Name = [string]$_.Name } }) } catch { @() } })
@@ -53323,10 +53329,9 @@ function Get-TpmRawMouseDevices {
     $devices = New-Object System.Collections.Generic.List[object]
     foreach ($path in @($paths | Where-Object { $_ } | Select-Object -Unique)) {
         if (([string]$path) -notmatch '^\\\\\?\\HID#(VID_[0-9A-Fa-f]{4}&PID_[0-9A-Fa-f]{4})[^#]*#') { continue }
-        $ids = $Matches[1]
         $pnp = (([string]$path) -replace '^\\\\\?\\', '' -replace '#\{[0-9A-Fa-f-]+\}$', '') -replace '#', '\'
         $hit = @($names | Where-Object { [string]$_.Id -ieq $pnp } | Select-Object -First 1)
-        $name = $(if ($hit.Count -gt 0 -and [string]$hit[0].Name) { [string]$hit[0].Name } else { 'Mouse (' + $ids + ')' })
+        $name = $(if ($hit.Count -gt 0 -and [string]$hit[0].Name) { [string]$hit[0].Name } else { 'Mouse ' + ($devices.Count + 1) })
         [void]$devices.Add([pscustomobject]@{ Path = [string]$path; Name = $name })
     }
     return @($devices.ToArray())
