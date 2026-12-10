@@ -2763,10 +2763,14 @@
 
     S   Keeps LaunchBox in step with TeknoParrot, after a preview and a
         backup. Moved profiles get the new location and old TeknoParrot
-        Manager names become the clean title. Entries without a profile
-        stay in LaunchBox. Open Details to see which ones. S can offer
-        to remove them (default No). Names you typed and games with a
-        Games Database ID are never renamed. If most or all games in a
+        Manager names become the clean title. If TeknoParrot gave a
+        game's profile file a new name, S follows it, so the entry keeps
+        its play count and playlists. A name TeknoParrot Manager wrote
+        itself, and you did not change, is updated when TeknoParrot
+        names the game differently. Entries without a profile stay in
+        LaunchBox. Open Details to see which ones. S can offer to remove
+        them (default No). Names you typed and games with a Games
+        Database ID are never renamed. If most or all games in a
         platform file have no profile, that file is left alone (it might
         be the wrong folder). Restore undoes the changes.
 

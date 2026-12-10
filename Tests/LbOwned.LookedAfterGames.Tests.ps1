@@ -74,6 +74,19 @@ Describe 'Issues 420 and 422: the games TeknoParrot Manager looks after' {
         Test-Path -LiteralPath $owned.Path -PathType Leaf | Should -BeTrue
     }
 
+    It 'a game TeknoParrot Manager adds is saved with the profile''s own identity and the title it wrote' {
+        # Mutation: save only the file name -> a later rename of the profile file leaves the entry with nothing to find its game by.
+        $fx = New-OwnFixture
+        [System.IO.File]::WriteAllText((Join-Path $fx.Profiles 'Alpha.xml'), ('<GameProfile><GameName>AlphaGameName</GameName><EmulatorType>Lindbergh</EmulatorType><ExecutableName>alpha.elf</ExecutableName><GamePath>{0}</GamePath></GameProfile>' -f (Join-Path $fx.Home 'Alpha.exe')))
+        (Invoke-OwnAdd $fx).Outcome | Should -BeExactly 'SAVED'
+        $owned = Read-TpmLaunchBoxOwned -LbRoot $fx.Root -BackupRoot $fx.Backups
+        $id = [string]$owned.Games[0].Id
+        @(Get-TpmLaunchBoxOwnedFact -Owned $owned -Id $id -Name 'ProfileCode') | Should -Be @(Get-TpmProfileIdentity -ProfilePath (Join-Path $fx.Profiles 'Alpha.xml'))
+        @(Get-TpmLaunchBoxOwnedFact -Owned $owned -Id $id -Name 'ProfileCode')[0] | Should -Match 'AlphaGameName.*Lindbergh.*alpha\.elf'
+        $node = ([xml][System.IO.File]::ReadAllText($fx.Platform)).SelectSingleNode("/LaunchBox/Game[ID='$id']")
+        @(Get-TpmLaunchBoxOwnedFact -Owned $owned -Id $id -Name 'Titles') | Should -Be @([string]$node.Title)
+    }
+
     It 'a game the user points at another profile is no longer looked after, and without a list nothing is' {
         # Mutation: trust the ID alone -> a user who re-points an entry at another game sees it changed or grouped.
         $fx = New-OwnFixture
