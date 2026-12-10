@@ -192,7 +192,7 @@ Each step below says what you will see. Do the steps in order.
 
     You will see: your game in its list.
 
-    TeknoParrot Manager never opens the UI. It also does not check whether the game setup files ([profiles](START-HERE.md#profile)) are current.
+    TeknoParrot Manager opens the UI only if you answer Y to `Open TeknoParrot now? (Y/N)`, which it asks only while TeknoParrot's own first-time setup is not finished. It also does not check whether the game setup files ([profiles](START-HERE.md#profile)) are current.
 
 27. Set and save that game's controls in TeknoParrotUI before using its launch action.
 
@@ -475,7 +475,7 @@ This script automates the copy-and-fill step.
 
 TeknoParrot picks the games up the next time it starts.
 
-**Profile updates:** TeknoParrotUI keeps the `GameProfiles` folder current. TeknoParrot Manager downloads no profiles. It does not open TeknoParrotUI for you.
+**Profile updates:** TeknoParrotUI keeps the `GameProfiles` folder current. TeknoParrot Manager downloads no profiles. It opens TeknoParrotUI only if you answer Y to `Open TeknoParrot now? (Y/N)`, which it asks only while TeknoParrot's own first-time setup is not finished.
 
 Games it cannot match are listed in the ACTION REQUIRED report.
 

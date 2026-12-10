@@ -1189,8 +1189,10 @@
   - Your games extracted into one subfolder per game, or as ZIP files for
     AutoSync to extract.
 
-  TeknoParrot Manager never updates TeknoParrot, never opens it, and never
-  checks whether its game setup files are fresh.
+  TeknoParrot Manager never updates TeknoParrot and never checks whether its
+  game setup files are fresh. It opens TeknoParrot only if you answer Y to
+  "Open TeknoParrot now? (Y/N)", which it asks only while TeknoParrot's own
+  first-time setup is not finished.
 
   Verified install and first-run steps:
   TeknoParrot-Manager-QuickStart.txt, sections 2 and 3.

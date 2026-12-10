@@ -303,9 +303,10 @@
      Next: go to section 4.
 
   Keeping TeknoParrot up to date is your job, not TeknoParrot Manager's.
-  TeknoParrot Manager does not update TeknoParrot, does not check whether the
-  setup files in GameProfiles are current, and never opens TeknoParrotUI for
-  you.
+  TeknoParrot Manager does not update TeknoParrot and does not check whether
+  the setup files in GameProfiles are current. It opens TeknoParrotUI only if
+  you answer Y to "Open TeknoParrot now? (Y/N)", which it asks only while
+  TeknoParrot's own first-time setup is not finished.
 
   Stuck? See Missing or old profiles (see Troubleshooting below).
 
