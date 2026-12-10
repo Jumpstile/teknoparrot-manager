@@ -7,7 +7,7 @@ Describe 'Setup screens account for every game and offer a way back' {
         function Write-Log {}
         function Invoke-TpmCps3SupplementaryOffer {}
         function Invoke-TpmS11PreinstallOffer {}
-        $want = @('Get-TpmDgVoodoo2ResultView', 'Get-TpmDgVoodoo2GameOutcomes', 'Get-TpmStepCountsLine', 'Get-TpmBackupFolderLine', 'Get-TpmDriveSkipNext', 'Format-TpmNameList', 'Get-TpmGameTitle', 'Join-TpmPostgresSetupNames', 'Read-TpmOptionalStepChoice', 'Get-TpmOptionalStepName', 'Get-TpmOptionalStepHelpBlocks')
+        $want = @('Get-TpmDgVoodoo2ResultView', 'Get-TpmDgVoodoo2GameOutcomes', 'Get-TpmStepCountsLine', 'Get-TpmBackupFolderLine', 'Get-TpmDriveSkipNext', 'Format-TpmNameList', 'Get-TpmGameTitle', 'Join-TpmPostgresSetupNames', 'Read-TpmOptionalStepChoice', 'Get-TpmOptionalStepName', 'Get-TpmOptionalStepHelpBlocks', 'Format-TpmYesNoPrompt', 'Get-TpmAnswerHelp')
         $funcs = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $want -contains $n.Name }, $true)
         foreach ($f in $funcs) { . ([scriptblock]::Create($f.Extent.Text)) }
         function Get-TpmTransactionField { param($Object, $Name, $Default) if ($null -ne $Object -and $Object.PSObject.Properties[$Name]) { return $Object.$Name } return $Default }
@@ -57,7 +57,7 @@ Describe 'ReShade one-by-one questions: Back returns to the previous game (issue
     BeforeAll {
         $src = Join-Path (Split-Path -Parent $PSScriptRoot) 'TeknoParrot-Manager.ps1'
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($src, [ref]$null, [ref]$null)
-        foreach ($f in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Read-TpmReShadeOneByOneAnswers' }, $true)) { . ([scriptblock]::Create($f.Extent.Text)) }
+        foreach ($f in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in @('Read-TpmReShadeOneByOneAnswers', 'Get-TpmAnswerHelp') }, $true)) { . ([scriptblock]::Create($f.Extent.Text)) }
         function Get-TpmGameTitle { param($Name) return "Title $Name" }
         $script:Replies = New-Object System.Collections.Queue
         $script:Prompts = New-Object System.Collections.Generic.List[string]
@@ -74,7 +74,7 @@ Describe 'ReShade one-by-one questions: Back returns to the previous game (issue
         $r.Answers['two'] | Should -BeTrue
         $r.Answers['three'] | Should -BeTrue
         $script:Prompts.Count | Should -Be 5
-        $script:Prompts[2] | Should -Be '  Install for Title one? [Y] Yes  [N] No  [B] Back  (game 1 of 3, default Y)'
+        $script:Prompts[2] | Should -Be '  Install for Title one? (game 1 of 3) Y = Yes, install it. N = No, skip this game. B = Go back. Just pressing Enter means Y.'
     }
     It 'Back on the first game leaves the questions without any answers' {
         Start-Replies 'B'
@@ -85,7 +85,7 @@ Describe 'ReShade one-by-one questions: Back returns to the previous game (issue
     It 'asks every game with the same wording and counts them' {
         Start-Replies 'Y', 'N', 'Y'
         [void](Read-TpmReShadeOneByOneAnswers -Games $script:Games)
-        $script:Prompts[1] | Should -Be '  Install for Title two? [Y] Yes  [N] No  [B] Back  (game 2 of 3, default Y)'
-        $script:Prompts[2] | Should -Be '  Install for Title three? [Y] Yes  [N] No  [B] Back  (game 3 of 3, default Y)'
+        $script:Prompts[1] | Should -Be '  Install for Title two? (game 2 of 3) Y = Yes, install it. N = No, skip this game. B = Go back. Just pressing Enter means Y.'
+        $script:Prompts[2] | Should -Be '  Install for Title three? (game 3 of 3) Y = Yes, install it. N = No, skip this game. B = Go back. Just pressing Enter means Y.'
     }
 }

@@ -803,7 +803,7 @@ function Invoke-TpmOwnedMigration {
     } elseif (-not $Unattended) {
         Write-TpmOwnedMigrationOffer -Layout $Layout -Destinations $destinations -ReportPath $reportPath
         $migrationDetailBlocks = Get-TpmOwnedMigrationDetailBlocks -Layout $Layout -Destinations $destinations -ReportPath $reportPath
-        if ((Read-TpmYesNo -Prompt 'Tidy up now? (Y/N, D = show the list)' -Default 'N' -DetailsAction { Show-TpmDetailBlocks -Blocks $migrationDetailBlocks }) -ne 'Y') {
+        if ((Read-TpmYesNo -Prompt 'Tidy up now?' -Default 'N' -AnswerKind Action -DetailsAction { Show-TpmDetailBlocks -Blocks $migrationDetailBlocks }) -ne 'Y') {
             return (New-TpmProfileTransactionResult -WorkflowKey 'OwnedStateMigration' -OperationKey 'RelocateOwnedState' -Outcome 'NO_OP' -ProductState 'UNCHANGED' -Summary 'State migration was declined; no managed state was changed.' -Items $itemIds -SkippedItems $itemIds -ReasonCode 'DECLINED' -FinalChecks @('The migration prompt was declined before the first move.'))
         }
     }
@@ -6816,14 +6816,52 @@ function Invoke-TpmSupportShortcut {
     }
     Write-TpmText -Text 'You are back where you were. Nothing was changed.'
 }
+# The plain words that follow a question, built in one place so the same kind of answer reads the same wherever it is asked.
+# -Words (letter = what it does, in the order shown) gives "Y = Yes, do it. N = No, leave it as it is."; -Letters alone gives
+# "Type Y, N or V, then press Enter." for lettered answers printed on the lines above. Both end with what a bare Enter does, taken
+# from the -Default the caller also gives the reader (empty: Enter does nothing, so nothing is said about it).
+function Get-TpmAnswerHelp {
+    param([System.Collections.IDictionary]$Words = $null, [string[]]$Letters = @(), [string]$Default = '')
+    $parts = New-Object System.Collections.Generic.List[string]
+    if ($null -ne $Words) {
+        foreach ($letter in $Words.Keys) { [void]$parts.Add(('{0} = {1}' -f $letter, $Words[$letter])) }
+    } else {
+        $last = $Letters.Count - 1
+        $list = if ($last -gt 0) { ($Letters[0..($last - 1)] -join ', ') + ' or ' + $Letters[$last] } else { $Letters -join '' }
+        [void]$parts.Add(('Type {0}, then press Enter.' -f $list))
+    }
+    if (-not [string]::IsNullOrWhiteSpace($Default)) { [void]$parts.Add(('Just pressing Enter means {0}.' -f $Default.Trim().ToUpperInvariant())) }
+    return ($parts -join ' ')
+}
+
+# A yes/no question with the plain words for each answer after it: Y and N always, D when the caller offers details. -Kind Action (the
+# usual kind) is something the player says yes or no to; -Kind Fact asks about the player's own setup. -Words replaces the words of one letter or adds one (B).
+function Format-TpmYesNoPrompt {
+    param(
+        [Parameter(Mandatory)][string]$Prompt,
+        [string]$Default = '',
+        [string]$Kind = 'Action',
+        [System.Collections.IDictionary]$Words = $null,
+        [switch]$Details
+    )
+    $answers = if ($Kind -eq 'Fact') { [ordered]@{ Y = 'Yes.'; N = 'No.' } } else { [ordered]@{ Y = 'Yes, do it.'; N = 'No, leave it as it is.' } }
+    if ($null -ne $Words) { foreach ($letter in @($Words.Keys)) { $answers[[string]$letter] = [string]$Words[$letter] } }
+    if ($Details -and -not $answers.Contains('D')) { $answers['D'] = 'Show the details.' }
+    return ('{0} {1}' -f $Prompt.TrimEnd(), (Get-TpmAnswerHelp -Words $answers -Default $Default))
+}
+
 function Read-TpmYesNo {
-    param([Parameter(Mandatory)][string]$Prompt, [string]$Default = '', [object]$WorkflowContext = $null, [scriptblock]$DetailsAction = $null)
+    param([Parameter(Mandatory)][string]$Prompt, [string]$Default = '', [object]$WorkflowContext = $null, [scriptblock]$DetailsAction = $null, [ValidateSet('Action', 'Fact')][string]$AnswerKind, [System.Collections.IDictionary]$AnswerWords = $null)
     if ($Default -and $Default.ToUpperInvariant() -notin @('Y', 'N')) { throw "Invalid yes/no default '$Default'." }
+    # -AnswerKind or -AnswerWords adds the plain answer words after the question (Format-TpmYesNoPrompt), built from this call's own -Default so the screen cannot say
+    # something else about Enter. Without either, the prompt is shown exactly as written. The names are not plain Kind and Words on purpose: a DetailsAction block
+    # runs inside this function and reads its caller's variables, so a parameter named Kind or Words here would hide the caller's own $Kind.
+    $answerShown = if ($AnswerKind -or $null -ne $AnswerWords) { Format-TpmYesNoPrompt -Prompt $Prompt -Default $Default -Kind $AnswerKind -Words $AnswerWords -Details:($null -ne $DetailsAction) } else { $Prompt }
     do {
         $raw = if ($WorkflowContext) {
-            Read-TpmWorkflowInput -Context $WorkflowContext -Prompt $Prompt
+            Read-TpmWorkflowInput -Context $WorkflowContext -Prompt $answerShown
         } else {
-            Read-HostSafe $Prompt -Default $Default
+            Read-HostSafe $answerShown -Default $Default
         }
         if ($WorkflowContext -and $raw -eq '' -and $null -ne $Default) { $raw = $Default }
         $answer = ([string]$raw).Trim().ToUpperInvariant()
@@ -7628,7 +7666,7 @@ function Write-TpmUnavailableDriveSummary {
         if ($left -gt 0) { Write-Host ("  {0} not found there, so {1} skipped." -f (Format-TpmGameCount -Count $left), $(if ($left -eq 1) { 'it stays' } else { 'they stay' })) -ForegroundColor DarkGray }
         Write-Host "  Point them there now?" -ForegroundColor Cyan
         Write-Host "  [Y] Yes, with a backup  [P] Preview first  [N] No, leave them" -ForegroundColor White
-        $answer = Read-TpmChoice -Prompt '  Choose Y, P or N' -Choices @('Y', 'P', 'N') -Default 'P'
+        $answer = Read-TpmChoice -Prompt (Get-TpmAnswerHelp -Letters 'Y', 'P', 'N' -Default 'P') -Choices @('Y', 'P', 'N') -Default 'P'
         if ($answer -eq 'P') {
             foreach ($candidate in $candidates) {
                 Write-Host ("    {0}" -f (Get-TpmGameTitle ([string]$candidate.Code))) -ForegroundColor DarkGray
@@ -7636,7 +7674,7 @@ function Write-TpmUnavailableDriveSummary {
                 Write-Host ("      after : {0}" -f (ConvertTo-TpmDisplayPath $candidate.NewPath)) -ForegroundColor White
             }
             Write-Host "  Nothing has been changed yet." -ForegroundColor DarkGray
-            $answer = Read-TpmYesNo -Prompt '  Point them there now, with a backup? (Y/N)' -Default 'N'
+            $answer = Read-TpmYesNo -Prompt '  Point them there now, with a backup?' -Default 'N' -AnswerKind Action
         }
         if ($answer -ne 'Y') { Write-Host "  Nothing was changed. The games stay skipped." -ForegroundColor DarkGray; return }
         $done = Repair-GamePaths -userProfilesDir $UserProfilesDir -installFolder $SearchFolder -profileIndex $ProfileIndex -DryRun:$false -ReviewedCandidates $candidates -OnlyGames ([string[]]@($candidates | ForEach-Object { [string]$_.Code })) -PathGuard $PathGuard
@@ -11180,7 +11218,7 @@ function Invoke-TpmCps3SupplementaryOffer {
     Write-Host ""
     Write-Host "  Without them your games still work; the first boot is just slower." -ForegroundColor DarkCyan
     Write-Host ""
-    $answer = Read-TpmYesNo -Prompt '  Copy CPS3 files you already have? (Y/N, default N)' -Default 'N'
+    $answer = Read-TpmYesNo -Prompt '  Copy CPS3 files you already have?' -Default 'N' -AnswerKind Action
     if ($answer -ne 'Y') {
         Write-Host "  Skipped. Nothing was changed. Your CPS3 games still work (slower first boot)." -ForegroundColor DarkGray
         Write-Log 'CPS3 supplementary: offer declined.'
@@ -11218,7 +11256,7 @@ function Invoke-TpmCps3SupplementaryOffer {
             Write-Host ""
             Write-Host ("  {0} existing CPS3 cache file(s) differ from the expected ones and were left alone." -f @($result.Conflicts).Count) -ForegroundColor Yellow
             Write-TpmText -Text "They are regenerable caches. Replacing keeps a recovery copy until the new files verify." -Indent 2
-            $again = Read-TpmYesNo -Prompt '  Replace them with the verified files from your location? (Y/N, default N)' -Default 'N'
+            $again = Read-TpmYesNo -Prompt '  Replace them with the verified files from your location?' -Default 'N' -AnswerKind Action
             if ($again -eq 'Y') { $priorInstalled = @($result.Installed).Count; $replace = $true; continue }
         }
         break
@@ -21252,7 +21290,7 @@ function Read-TpmReShadeOneByOneAnswers {
     $backedOut = $false
     while ($askIndex -lt $Games.Count) {
         $pf = $Games[$askIndex]
-        $askAnswer = Read-TpmChoice -Prompt ("  Install for {0}? [Y] Yes  [N] No  [B] Back  (game {1} of {2}, default Y)" -f (Get-TpmGameTitle $pf.BaseName), ($askIndex + 1), $Games.Count) -Choices @('Y', 'N', 'B') -Default 'Y'
+        $askAnswer = Read-TpmChoice -Prompt ("  Install for {0}? (game {1} of {2}) {3}" -f (Get-TpmGameTitle $pf.BaseName), ($askIndex + 1), $Games.Count, (Get-TpmAnswerHelp -Words ([ordered]@{ Y = 'Yes, install it.'; N = 'No, skip this game.'; B = 'Go back.' }) -Default 'Y')) -Choices @('Y', 'N', 'B') -Default 'Y'
         if ($askAnswer -eq 'B') {
             if ($askIndex -eq 0) { $backedOut = $true; break }
             $askIndex--
@@ -21494,7 +21532,7 @@ function Invoke-ReShadeSetupLegacy {
             Write-TpmText -Text ('You selected {0}. {1}' -f (Format-TpmGameCount -Count $selectedGames.Count), $canChangeText) -Color Cyan
             if ($leftAlone -gt 0 -and $willChangeNow -gt 0) { Write-TpmText -Text ('{0} will be left alone. Press D to see why.' -f $leftAlone) -Color Yellow }
             if ($willChangeNow -gt 0) { Write-TpmText -Text ('Apply {0} to {1}? This changes files in those game folders.' -f $selectedProfile.FriendlyName, (Format-TpmGameCount -Count $willChangeNow)) -Color Cyan -BlankBefore }
-            Write-Host $(if ($willChangeNow -gt 0) { '  [Y] Yes' } else { '  [Y] Continue' })
+            Write-Host $(if ($willChangeNow -gt 0) { '  [Y] Yes, apply it' } else { '  [Y] Continue' })
             Write-Host '  [S] Select games one by one'
             Write-Host '  [B] Back'
             Write-Host '  [D] Details'
@@ -21577,14 +21615,14 @@ function Invoke-ReShadeSetupLegacy {
             $options = Get-TpmReShadeChooserOptions -GameId $pf.BaseName
             if ($options.Restore.Found -and $options.Restore.Valid) {
                 Write-Host ("  R) Reapply previous trusted profile for {0}: {1}" -f (Get-TpmGameTitle $pf.BaseName), $options.Restore.Profile.FriendlyName) -ForegroundColor DarkCyan
-                $restoreAnswer = Read-TpmYesNo -Prompt ("  Reapply {0} for this game? (Y/N, default N)" -f $options.Restore.Profile.FriendlyName) -Default 'N'
+                $restoreAnswer = Read-TpmYesNo -Prompt ("  Reapply {0} for this game?" -f $options.Restore.Profile.FriendlyName) -Default 'N' -AnswerKind Action
                 if ($restoreAnswer -match '^(Y|y)$') { $restoreSelections[$pf.BaseName] = $options.Restore }
             } elseif ($options.Restore.Found) {
                 Write-Host (Get-TpmReShadePreviousProfileNotice -GameName (Get-TpmGameTitle $pf.BaseName) -Reason ([string]$options.Restore.Reason)) -ForegroundColor Yellow
             }
             if ($options.Remembered.Found -and $options.Remembered.Valid -and -not $restoreSelections.ContainsKey($pf.BaseName)) {
                 Write-Host ("  Remembered for {0}: {1}" -f (Get-TpmGameTitle $pf.BaseName), $options.Remembered.Profile.FriendlyName) -ForegroundColor DarkCyan
-                $rememberAnswer = Read-TpmYesNo -Prompt ("  Use remembered {0} for this game? (Y/N, default N)" -f $options.Remembered.Profile.FriendlyName) -Default 'N'
+                $rememberAnswer = Read-TpmYesNo -Prompt ("  Use remembered {0} for this game?" -f $options.Remembered.Profile.FriendlyName) -Default 'N' -AnswerKind Action
                 if ($rememberAnswer -match '^(Y|y)$') { $rememberedSelections[$pf.BaseName] = $options.Remembered }
             }
         }
@@ -23276,7 +23314,7 @@ function Invoke-TpmPostgresRegistrationOffer {
     if ($otherCount -gt 0) { Write-Host ('  {0} other game(s) already registered also still need PostgreSQL settings.' -f $otherCount) -ForegroundColor DarkCyan }
     if ($alreadySet -gt 0) { Write-Host ('  {0} game(s) are already set up and will not be touched.' -f $alreadySet) -ForegroundColor DarkCyan }
     Write-Host '  Nothing changes unless you say yes.' -ForegroundColor DarkCyan
-    $accepted = ((Read-TpmYesNo -Prompt '  Set up PostgreSQL now? (Y/N)') -eq 'Y')
+    $accepted = ((Read-TpmYesNo -Prompt '  Set up PostgreSQL now?' -AnswerKind Action) -eq 'Y')
     Write-Log ('Registration offer: PostgreSQL setup for {0} new game(s): {1}.' -f $newGames.Count, $(if ($accepted) { 'accepted' } else { 'declined' }))
     if (-not $accepted) {
         Write-Host '  Nothing was changed. These games will not start until PostgreSQL is set up.' -ForegroundColor Yellow
@@ -26249,15 +26287,16 @@ function Get-Pcsx2CursorPathReport {
 # lightgun UserProfile (backs up profiles first).
 function Read-TpmCrosshairYesNo {
     param([Parameter(Mandatory)][string]$Prompt, [string]$Default = 'Y', [object]$WorkflowContext = $null)
+    $shown = Format-TpmYesNoPrompt -Prompt $Prompt -Default $Default
     do {
         if ($WorkflowContext) {
-            Set-TpmWorkflowWaiting -Context $WorkflowContext -Message $Prompt -UserAction $Prompt
+            Set-TpmWorkflowWaiting -Context $WorkflowContext -Message $shown -UserAction $shown
             Clear-TpmWorkflowFooter -Context $WorkflowContext
-            $raw = Read-HostSafe $Prompt
+            $raw = Read-HostSafe $shown
             Clear-TpmWorkflowFooter -Context $WorkflowContext
             Resume-TpmWorkflowStatus -Context $WorkflowContext
         } else {
-            $raw = Read-HostSafe $Prompt -Default $Default
+            $raw = Read-HostSafe $shown -Default $Default
         }
         if ($WorkflowContext -and $raw -eq '') { $raw = $Default }
         $answer = ([string]$raw).Trim().ToUpperInvariant()
@@ -26647,7 +26686,7 @@ function Invoke-TpmBezelUndoMenu {
     Write-TpmText -Text 'Bezels TeknoParrot Manager copied:' -Color Cyan -BlankBefore
     foreach ($id in @($state.Applied.Keys | Sort-Object)) { Write-TpmText -Text ('{0}: {1}' -f $id, $state.Applied[$id].Source) -Indent 4 }
     Write-TpmText -Text 'Undo removes each one, and puts back the bezel you had before where TeknoParrot Manager saved a copy. A file you changed since is left alone.' -Color DarkGray
-    if ((Read-TpmYesNo -Prompt '  Undo these bezels? (Y/N, default N)' -Default 'N') -ne 'Y') { Write-TpmText -Text 'Nothing was changed.' -Color DarkGray; return }
+    if ((Read-TpmYesNo -Prompt '  Undo these bezels?' -Default 'N' -AnswerKind Action) -ne 'Y') { Write-TpmText -Text 'Nothing was changed.' -Color DarkGray; return }
     $result = Invoke-TpmBezelUndo -StateRoot $StateRoot
     Write-Log ('Bezels: undo outcome={0} undone={1} leftAlone={2}' -f $result.Outcome, ($result.Undone -join ','), ($result.LeftAlone -join ','))
     if ($result.Outcome -in @('SUCCEEDED', 'NO_OP')) {
@@ -26711,7 +26750,7 @@ function Invoke-TpmBezelSetup {
         $mine = @($rows | Where-Object { $_.Status -eq 'UserBezel' })
         if ($mine.Count -gt 0) {
             Write-TpmText -Text ('{0} already has a bezel you placed there.' -f (Format-TpmGameCount -Count $mine.Count)) -Color Yellow -BlankBefore
-            $replace = ((Read-TpmYesNo -Prompt '  Replace them? A copy of each is saved first and Undo puts it back. (Y/N, default N)' -Default 'N') -eq 'Y')
+            $replace = ((Read-TpmYesNo -Prompt '  Replace them? A copy of each is saved first and Undo puts it back.' -Default 'N' -AnswerKind Action) -eq 'Y')
         }
         $result = Invoke-TpmBezelApply -Rows $rows -ReplaceUserBezels:$replace -StateRoot $StateRoot
         Write-Log ('Bezels: apply outcome={0} applied={1} notSaved={2}' -f $result.Outcome, ($result.Applied -join ','), ($result.NotSaved -join ','))
@@ -26855,7 +26894,7 @@ function Invoke-CrosshairSetup {
     $p2Name = [System.IO.Path]::GetFileNameWithoutExtension($valid[$p2Idx])
     Write-Host ""
     Write-Host "  P1: $p1Name    P2: $p2Name" -ForegroundColor Green
-    $crosshairConfirm = Read-TpmCrosshairYesNo -Prompt "  Apply these crosshairs? (Y/N, default Y)" -Default 'Y' -WorkflowContext $WorkflowContext
+    $crosshairConfirm = Read-TpmCrosshairYesNo -Prompt "  Apply these crosshairs?" -Default 'Y' -WorkflowContext $WorkflowContext
     if ($crosshairConfirm -ne 'Y') {
         Write-Host "  Crosshair setup canceled. No files were changed." -ForegroundColor Yellow
         Write-Log "Crosshairs: canceled before deployment."
@@ -26942,7 +26981,7 @@ function Invoke-CrosshairSetup {
                         Write-Log ("Crosshairs: PCSX2 is installed but not set up for TeknoParrot yet ({0})." -f $prereqState.Reason)
                         Write-TpmText -Text "TeknoParrot Manager found PCSX2, but it has not been set up for TeknoParrot yet." -Color DarkGray -Indent 4
                         Write-TpmText -Text "TeknoParrot Manager can start PCSX2 once so it sets itself up, then add the crosshair files and check the result." -Color DarkGray -Indent 4 -MaxWidth 0
-                        $firstRunAnswer = Read-TpmYesNo -Prompt "  Configure Automatically? (Y/N)" -WorkflowContext $WorkflowContext
+                        $firstRunAnswer = Read-TpmYesNo -Prompt "  Configure Automatically?" -AnswerKind Action -WorkflowContext $WorkflowContext
                         if ($firstRunAnswer -eq "Y") {
                             if (-not (Wait-TpmForProcessClose -ProcessNames @('pcsx2-qtx64') -FriendlyName 'PCSX2')) {
                                 Write-TpmText -Text "PCSX2 crosshairs were skipped because PCSX2 is still open. Other crosshairs will still be installed." -Color Yellow -Indent 4 -MaxWidth 0
@@ -27093,7 +27132,7 @@ function Invoke-CrosshairSetup {
     if ($allGamesRefused) {
         Write-Log 'Crosshairs: cursor-hide setup not offered because every lightgun game was refused; no profile was changed.'
     } elseif ($errors -eq 0) {
-        $hideCursor = Read-TpmYesNo -Prompt "  Also hide the Windows cursor for all lightgun games? (Y/N)" -WorkflowContext $WorkflowContext
+        $hideCursor = Read-TpmYesNo -Prompt "  Also hide the Windows cursor for all lightgun games?" -AnswerKind Action -WorkflowContext $WorkflowContext
     } else {
         Write-TpmText -Text 'Cursor hiding was not offered because crosshair setup needs attention. Review the failure before retrying.' -Color Yellow -Indent 2 -MaxWidth 0
         Write-Log 'Crosshairs: cursor-hide setup not offered after an unverified deployment or cursor-path result.'
@@ -30725,7 +30764,7 @@ function Get-EggmanDatOwnedFallback {
     if (-not $ownedRole.Safe) { return $null }
     Write-Host ("  TeknoParrot Manager can save the new DAT list in its own folder instead: {0}" -f $ownedFolder) -ForegroundColor Green
     Write-Host '  Your current DAT file stays where it is.' -ForegroundColor DarkCyan
-    if ((Read-TpmYesNo -Prompt 'Download the latest DAT list there? (Y/N)') -eq 'Y') {
+    if ((Read-TpmYesNo -Prompt 'Download the latest DAT list there?' -AnswerKind Action) -eq 'Y') {
         return [pscustomobject]@{ Status = 'FallbackSelected'; DestinationPath = $null; DestinationFolder = $ownedFolder; Reason = 'TeknoParrot Manager data folder.' }
     }
     Write-Host '  Keeping the current DAT. No download was started.' -ForegroundColor Yellow
@@ -30760,7 +30799,7 @@ function Resolve-EggmanDatUpdateDestination {
         if ($candidates.Count -gt 0) {
             $candidate = $candidates[0]
             Write-Host ("  Safe external DAT folder found: {0}" -f $candidate.Path) -ForegroundColor Green
-            $choice = Read-TpmYesNo -Prompt 'Download latest DAT there? (Y/N)'
+            $choice = Read-TpmYesNo -Prompt 'Download latest DAT there?' -AnswerKind Action
             if ($choice -eq 'Y') {
                 return [pscustomobject]@{
                     Status = 'FallbackSelected'
@@ -30868,7 +30907,7 @@ function Invoke-EggmanDatDownloadInteractive {
             if ($candidates.Count -gt 0) {
                 $candidate = $candidates[0]
                 Write-Host ("  Safe external DAT folder found: {0}" -f $candidate.Path) -ForegroundColor Green
-                $choice = Read-TpmYesNo -Prompt 'Download latest DAT there? (Y/N)'
+                $choice = Read-TpmYesNo -Prompt 'Download latest DAT there?' -AnswerKind Action
                 if ($choice -eq 'Y') {
                     $defaultSavePath = Join-Path $candidate.Path $safeDatFileName
                     $defaultDestination = Get-EggmanDatPathRole -Path $defaultSavePath -RequestedRole Destination -ProgramDirectory $ProgramDirectory
@@ -32031,7 +32070,7 @@ function Start-PostgresRecoveryAsAdministrator {
             Write-Log 'Postgres recovery: the repair request was used and no fresh retry exists; no retry was offered.'
             return $false
         }
-        $retry = Read-TpmYesNo -Prompt '  Try again? (Y/N)'
+        $retry = Read-TpmYesNo -Prompt '  Try again?' -AnswerKind Action
         if ($retry -ne 'Y') {
             [void](Remove-PostgresRecoveryState -Path $statePath -ClaimPath ($statePath + '.claim'))
             return $false
@@ -35151,7 +35190,7 @@ function Select-FFBPluginWheel {
     if ($controllers.Count -eq 0) {
         Write-TpmText -Text 'No game controllers were found. Plug in your wheel and turn it on, then run this again later.' -Color Yellow -Indent 2
         Write-TpmText -Text 'You can also go on without a wheel now. The wheel can be set later by running Force feedback again.' -Color DarkGray -Indent 2 -MaxWidth 0
-        $go = Read-TpmYesNo -Prompt '  Go on without a wheel? Choose Y or N' -Default 'Y'
+        $go = Read-TpmYesNo -Prompt '  Go on without a wheel?' -Default 'Y' -AnswerKind Action
         if ($go -eq 'Y') { return (& $none) }
         return (& $none $true)
     }
@@ -35535,7 +35574,7 @@ function Invoke-FFBPluginSetup {
         if ($saved) {
             Write-Host "  Could not reach GitHub to look for the newest plugin." -ForegroundColor Yellow
             Write-Host ("  A saved copy of the plugin ({0}) is on this PC and passed its check. It may not be the newest one." -f $saved.Revision) -ForegroundColor Yellow
-            if ((Read-TpmYesNo -Prompt '  Use the saved copy? Choose Y or N' -Default 'Y') -eq 'Y') { $source = $saved }
+            if ((Read-TpmYesNo -Prompt '  Use the saved copy?' -Default 'Y' -AnswerKind Action) -eq 'Y') { $source = $saved }
         }
     }
     if (-not $source -or -not (Test-FFBPluginTag -Tag ([string]$source.Revision))) {
@@ -35704,7 +35743,7 @@ function Invoke-FFBPluginSetup {
         }
         Write-Host "  [Y] Keep native FFB Blaster (recommended)" -ForegroundColor White
         Write-Host "  [N] Use the optional plugin instead" -ForegroundColor White
-        $ans = Read-TpmYesNo -Prompt '  Choose Y or N' -Default 'Y'
+        $ans = Read-TpmYesNo -Prompt (Get-TpmAnswerHelp -Letters 'Y', 'N' -Default 'Y') -Default 'Y'
         $useNativeForOverlaps = ($ans -ne "N")
     }
     $switchWanted = ($overlaps.Count -gt 0 -and -not $useNativeForOverlaps)
@@ -35891,7 +35930,7 @@ function Invoke-FFBPluginSetup {
             Write-Host ("  The settings file for {0} (FFBPlugin.ini) was changed after TeknoParrot Manager installed it." -f $plan.Label) -ForegroundColor Yellow
             Write-TpmText -Text "Keep your version, or replace it with the new one? Your old file is backed up if you replace it." -Color White -Indent 2
             $showDiff = { Show-FFBPluginIniDifferences -YourPath $askedFile.Dest -NewPath $askedFile.Src }
-            $replaceIt = Read-TpmYesNo -Prompt '  Replace your file with the new one? Choose Y or N (D shows the differences)' -Default 'N' -DetailsAction $showDiff
+            $replaceIt = Read-TpmYesNo -Prompt '  Replace your file with the new one?' -Default 'N' -DetailsAction $showDiff -AnswerWords @{ D = 'Show the differences.' }
             if ($replaceIt -eq 'Y') { $askedFile.Action = 'Replace'; $plan.ReplaceChanged = @([string]$askedFile.Dest) } else { $askedFile.Action = 'Leave' }
         }
         # Our own files are replaced as one group per game (one backup-and-remove), so unchanged ones that already match are re-placed too.
@@ -35919,7 +35958,7 @@ function Invoke-FFBPluginSetup {
         if ($switchWanted) { Write-Host ("    Switch off native FFB Blaster for {0} game(s) that use the plugin instead" -f $overlaps.Count) -ForegroundColor White }
         if ($nativeCleanup.Count -gt 0) { Write-Host ("    Remove old plugin files TeknoParrot Manager added to {0} game(s) that keep native FFB Blaster" -f $nativeCleanup.Count) -ForegroundColor White }
         Write-TpmText -Text "Every file that gets replaced is backed up first. No game file has been changed yet." -Color DarkGray -Indent 2
-        $go = Read-TpmYesNo -Prompt '  Go ahead? Choose Y or N' -Default 'Y'
+        $go = Read-TpmYesNo -Prompt '  Go ahead?' -Default 'Y' -AnswerKind Action
         if ($go -ne 'Y') {
             $savedNote = if ([bool]$download.Staged) { '' } else { ' The plugin release is saved for next time.' }
             Write-Host ("  No game was changed.{0}" -f $savedNote) -ForegroundColor Green
@@ -36645,7 +36684,7 @@ function Invoke-FFBBlasterSetup {
     Write-TpmText -Text 'FFB Blaster needs one. Join at teknoparrot.com/en/Home/Subscription' -Color DarkGray
     Write-Host "  [Y] Yes -- turn on FFB Blaster" -ForegroundColor White
     Write-Host "  [N] No -- skip FFB Blaster" -ForegroundColor White
-    $hasSub = Read-TpmYesNo -Prompt "  Choose Y or N" -Default 'N'
+    $hasSub = Read-TpmYesNo -Prompt (Get-TpmAnswerHelp -Letters 'Y', 'N' -Default 'N') -Default 'N'
     if ($hasSub -ne "Y") {
         Write-Host "  Skipped -- no membership." -ForegroundColor DarkGray
         Write-Log "FFBBlaster setup: skipped -- user has no TeknoParrot membership."
@@ -38912,7 +38951,7 @@ function Invoke-BepInExUpdateCheckLegacy {
     # Nothing is installed until the user chooses Y. E lets the user take games off the list first.
     while ($true) {
         Write-TpmBepInExQueue -Queue @($outdated | Sort-Object Label) -Numbers $queueNumbers -Offered $offeredCount
-        $installChoice = Read-TpmChoice -Prompt ("  [Y] Install/update  [E] Edit the list (remove games)  [B] Back  [N] Cancel  -- {0}" -f (Format-TpmGameCount -Count $outdated.Count)) -Choices @('Y', 'E', 'B', 'N') -Default 'B'
+        $installChoice = Read-TpmChoice -Prompt ("  Install or update {0}? {1}" -f (Format-TpmGameCount -Count $outdated.Count), (Get-TpmAnswerHelp -Words ([ordered]@{ Y = 'Yes, install or update them.'; E = 'Edit the list (remove games).'; B = 'Go back.'; N = 'No, cancel.' }) -Default 'B')) -Choices @('Y', 'E', 'B', 'N') -Default 'B'
         if ($installChoice -ne 'E') { break }
         $removeAnswer = ([string](Read-HostSafe '  Type the numbers of the games to remove (like 2,4), or press Enter to keep the list')).Trim()
         if ($removeAnswer -eq '') { continue }
@@ -42886,7 +42925,7 @@ function Invoke-TpmRegionSetup {
     Write-Host ''
     $whyNot = if ($toNeutral) { 'have no automatic choice' } else { 'do not offer it' }
     Write-TpmText -Text ('{0} will be changed to {1}. Games that {2} stay as they are: {3}. Games that already have it: {4}.' -f (Format-TpmGameCount -Count $plan.Count), $target, $whyNot, $notOffered.Count, $alreadyHave.Count) -Color Yellow -Indent 2
-    if ((Read-TpmYesNo -Prompt '  Change them now? (Y/N)' -Default 'N') -ne 'Y') {
+    if ((Read-TpmYesNo -Prompt '  Change them now?' -Default 'N' -AnswerKind Action) -ne 'Y') {
         Write-Host '  Nothing was changed.' -ForegroundColor DarkGray
         Write-Log 'Region setup: the user declined the change.'
         return
@@ -44777,7 +44816,7 @@ function Invoke-TpmUnresolvedGameOptions {
             $done = $savedByHand
         } elseif ($action -eq 'R') {
             Write-TpmText -Text ('This takes {0} out of TeknoParrot. Your game files are not deleted. A safety backup of your TeknoParrot profiles is made first.' -f (Format-TpmNameList -Names $codes -Limit 5)) -Color Yellow
-            if ((Read-TpmYesNo -Prompt '  Remove them from TeknoParrot? (Y/N)' -Default 'N') -eq 'Y') {
+            if ((Read-TpmYesNo -Prompt '  Remove them from TeknoParrot?' -Default 'N' -AnswerKind Action) -eq 'Y') {
                 $removal = Remove-TpmGameRegistrations -UserProfilesDir $UserProfilesDir -Codes $codes
                 foreach ($code in @($removal.Removed)) { [void]$removed.Add([string]$code) }
                 $done = @($removal.Removed)
@@ -45322,7 +45361,7 @@ function Invoke-LibraryHealthManualPathRepairLegacy {
     }
     Write-Host ""
     Write-TpmText -Text "TeknoParrot Manager will save only the explicitly selected paths after making a safety backup." -Color Yellow -Indent 0
-    $confirm = Read-TpmYesNo -Prompt '  Save these path repairs? (Y/N)' -Default 'N'
+    $confirm = Read-TpmYesNo -Prompt '  Save these path repairs?' -Default 'N' -AnswerKind Action
     if ($confirm -ne 'Y') {
         foreach ($plan in $plans) { [void]$skipped.Add($plan.Code) }
         Write-Host "  Manual path repair canceled. Nothing was changed." -ForegroundColor DarkGray
@@ -48665,7 +48704,7 @@ function Invoke-TpmPrerequisiteReview {
     if ($Interactive -and $withPlan.Count -gt 0) {
         $fixable = @($withPlan | Where-Object { $_.Plan.AllInstallable })
         $choices = if ($fixable.Count -gt 0) { @('Y', 'N', 'D', 'O') } else { @('N', 'D', 'O') }
-        $prompt = if ($fixable.Count -gt 0) { '  Y = install what was found, N = not now, D = details, O = open the folder' } else { '  N = continue, D = details, O = open the folder' }
+        $prompt = if ($fixable.Count -gt 0) { Get-TpmAnswerHelp -Words ([ordered]@{ Y = 'Yes, install what was found.'; N = 'No, not now.'; D = 'Show the details.'; O = 'Open the folder.' }) -Default 'N' } else { Get-TpmAnswerHelp -Words ([ordered]@{ N = 'Continue.'; D = 'Show the details.'; O = 'Open the folder.' }) -Default 'N' }
         do {
             Write-Host ''
             $choice = Read-TpmChoice -Prompt $prompt -Choices $choices -Default 'N'
@@ -48689,7 +48728,7 @@ function Invoke-TpmPrerequisiteReview {
                     Write-Host ''
                     Write-Host '  A different file with the same name is already in the folder.' -ForegroundColor Yellow
                     Write-TpmText -Text 'TeknoParrot Manager can replace it. It saves a backup copy of your file first.' -Color DarkCyan -Indent 2
-                    if ((Read-TpmYesNo -Prompt '  Replace it? Y = replace, N = keep mine' -Default 'N') -eq 'Y') {
+                    if ((Read-TpmYesNo -Prompt '  Replace it?' -Default 'N' -AnswerKind Action) -eq 'Y') {
                         # Files the first pass already copied still count; the second pass only reports its own.
                         $outcome.CopiedEarlier = @($install.Installed).Count + @($install.Replaced).Count
                         $install = Invoke-TpmPrerequisiteInstall -Plan $outcome.Plan -TpRoot $TpRoot -ReplaceNames @($install.KeptExisting)
@@ -49321,7 +49360,7 @@ function Invoke-TpmS11PreinstallOffer {
     Write-Host ""
     if ($null -ne $plan -and $plan.Valid) {
         Write-TpmText -Text 'TeknoParrot Manager found the set in your own game collection.' -Indent 2 -Color DarkCyan
-        if ((Read-TpmYesNo -Prompt '  Copy the saved files for these games? (Y/N, default Y)' -Default 'Y') -ne 'Y') {
+        if ((Read-TpmYesNo -Prompt '  Copy the saved files for these games?' -Default 'Y' -AnswerKind Action) -ne 'Y') {
             Write-Host "  Skipped. Nothing was changed." -ForegroundColor DarkGray
             Write-Log 'System 11 saved files: offer declined.'
             return $null
@@ -49332,7 +49371,7 @@ function Invoke-TpmS11PreinstallOffer {
             Write-Host '  The saved-files set in your collection could not be used.' -ForegroundColor Yellow
         }
         $chosen = ''
-        if ((Read-TpmYesNo -Prompt '  Do you have the saved-files set? (Y/N, default N)' -Default 'N') -ne 'Y') {
+        if ((Read-TpmYesNo -Prompt '  Do you have the saved-files set?' -Default 'N' -AnswerKind Fact) -ne 'Y') {
             Write-Host "  Skipped. Nothing was changed." -ForegroundColor DarkGray
             Write-Log 'System 11 saved files: offer declined (no set in the collection folders).'
             return $null
@@ -63084,7 +63123,7 @@ function Invoke-TpmLaunchBoxPlayerStep {
     $written = Invoke-TpmLaunchBoxPlayerFields -UserProfilesDir $UserProfilesDir -LbRoot $root -PlatformNames $platforms -TpRoot $TpRoot
     Write-TpmLaunchBoxPlayerResult -Result $written
     if ($written.Outcome -ne 'SAVED' -or -not $written.BackupPath) { return }
-    if ((Read-TpmYesNo -Prompt '  Undo this now and put your old LaunchBox files back? (Y/N)' -Default 'N') -eq 'Y') {
+    if ((Read-TpmYesNo -Prompt '  Undo this now and put your old LaunchBox files back?' -Default 'N' -AnswerKind Action) -eq 'Y') {
         Write-TpmLaunchBoxResult -Result (Restore-TpmLaunchBoxPlayerFields -Written $written -LbRoot $root)
     } else {
         Write-TpmText -Text 'To undo later, open Restore in the main menu and choose the LaunchBox backup.' -Color DarkCyan
@@ -63128,7 +63167,7 @@ function Invoke-TpmLaunchBoxStartMinimizedStep {
         $root = Resolve-TpmLaunchBoxRoot $LbRoot
         if ($null -eq (Get-TpmLaunchBoxStartMinimizedEdit -Root $root -TpRoot $TpRoot)) { return }
         Write-TpmText -Text 'TeknoParrot Manager can add --startMinimized to TeknoParrot''s command line in LaunchBox, after a backup.' -Color DarkCyan -BlankBefore
-        if ((Read-TpmYesNo -Prompt 'Keep TeknoParrot''s window behind the game when you start it from LaunchBox? (Y/N, Enter = Y)' -Default 'Y') -eq 'N') { & $remember 'No'; return }
+        if ((Read-TpmYesNo -Prompt 'Keep TeknoParrot''s window behind the game when you start it from LaunchBox?' -Default 'Y' -AnswerKind Action) -eq 'N') { & $remember 'No'; return }
         if (-not (Wait-TpmForProcessClose -ProcessNames @('LaunchBox','BigBox') -FriendlyName 'LaunchBox or BigBox')) {
             Write-TpmText -Text 'LaunchBox is still open, so nothing was changed. TeknoParrot Manager will ask again next time.' -Color Yellow
             return
@@ -63151,7 +63190,7 @@ function Invoke-TpmLaunchBoxStartMinimizedStep {
             return
         }
         Write-TpmText -Text ('TeknoParrot Manager changed one line, read the file back and checked it. Your old file is saved in: {0}' -f $written.BackupPath) -Color DarkCyan
-        if ((Read-TpmYesNo -Prompt 'Undo this now and put your old LaunchBox file back? (Y/N)' -Default 'N') -eq 'Y') {
+        if ((Read-TpmYesNo -Prompt 'Undo this now and put your old LaunchBox file back?' -Default 'N' -AnswerKind Action) -eq 'Y') {
             $undone = Restore-TpmLaunchBoxPlayerFields -Written $written -LbRoot $root -BackupRoot $BackupRoot
             Write-TpmLaunchBoxResult -Result $undone
             if ($undone.Outcome -eq 'SAVED') { & $remember 'No' }
@@ -63280,8 +63319,8 @@ function Invoke-RestoreLaunchBoxBackup {
         $restoreIntoOther = [bool]($snapshot.Root -and $snapshot.Root -ine $lbRoot)
         if ($restoreIntoOther) { Write-TpmText -Text 'WARNING: this snapshot was taken from a different LaunchBox folder than the restore target.' -Color Red -Indent 2 }
         # One question only: when the snapshot came from another folder, the question says so; otherwise the normal one.
-        $restorePrompt = if ($restoreIntoOther) { 'This snapshot belongs to a different LaunchBox folder. Restore it into the target folder anyway, after a verified backup of its current state? (Y/N)' } else { 'Restore these files into {0} after a verified backup of their current state? (Y/N)' -f $lbRoot }
-        if ((Read-TpmYesNo -Prompt $restorePrompt -Default 'N') -ne 'Y') {
+        $restorePrompt = if ($restoreIntoOther) { 'This snapshot belongs to a different LaunchBox folder. Restore it into the target folder anyway, after a verified backup of its current state?' } else { 'Restore these files into {0} after a verified backup of their current state?' -f $lbRoot }
+        if ((Read-TpmYesNo -Prompt $restorePrompt -Default 'N' -AnswerKind Action) -ne 'Y') {
             $cancel = New-TpmLaunchBoxResult NO_CHANGES 'LaunchBox restore canceled before library writes.'; $cancel.Cancelled=$true; return $cancel
         }
         if (-not (Wait-TpmForProcessClose -ProcessNames @('LaunchBox','BigBox') -FriendlyName 'LaunchBox or BigBox')) {
@@ -63305,7 +63344,7 @@ function Invoke-RestoreLaunchBoxBackup {
                     $kept += [pscustomobject]@{ Path=$record.RelativePath; Reason='it changed after TeknoParrot Manager created it (LaunchBox or the user modified it); TeknoParrot Manager never deletes a changed file' }
                     continue
                 }
-                if ((Read-TpmYesNo -Prompt ("Remove the file {0}? TeknoParrot Manager added it earlier and you have not changed it. (Y/N)" -f $record.RelativePath) -Default 'N') -ne 'Y') {
+                if ((Read-TpmYesNo -Prompt ("Remove the file {0}? TeknoParrot Manager added it earlier and you have not changed it." -f $record.RelativePath) -Default 'N' -AnswerKind Action) -ne 'Y') {
                     $kept += [pscustomobject]@{ Path=$record.RelativePath; Reason='its removal was declined' }
                     continue
                 }
@@ -63512,7 +63551,7 @@ function Read-TpmLaunchBoxTitleChoices {
     $withOptions = @($Review | Where-Object { @($_.Options).Count -gt 0 })
     if ($withOptions.Count -eq 0) { return $choices }
     Write-TpmText -Text ('{0} could not be matched for sure.' -f (Format-TpmGameCount -Count $withOptions.Count)) -Color Yellow -BlankBefore
-    if ((Read-TpmYesNo -Prompt 'Look at them one by one and pick a name for each? (Y/N)' -Default 'N') -ne 'Y') { return $choices }
+    if ((Read-TpmYesNo -Prompt 'Look at them one by one and pick a name for each?' -Default 'N' -AnswerKind Action) -ne 'Y') { return $choices }
     foreach ($item in $withOptions) {
         Write-TpmText -Text $item.Title -Color Cyan -BlankBefore
         $options = @($item.Options)
@@ -63608,7 +63647,7 @@ function Invoke-TpmLaunchBoxStep {
                 if (Confirm-TpmLaunchBoxChange -Result $lbPlanResult -Kind Add -AlreadyShownSummary $lbShownBefore) {
                     $lbWriteResult = Invoke-LaunchBoxDirectWrite -userProfilesDir $userProfilesDir -tpRoot $tpRoot -lbRoot $writeRoot -platformNames $targetPlatforms @lbTitleParams
                     Write-TpmLaunchBoxResult -Result $lbWriteResult
-                    if ($lbWriteResult.Outcome -eq 'SAVED' -and (Get-TpmLaunchBoxAddedCount -Result $lbWriteResult) -gt 0 -and (Read-TpmYesNo -Prompt 'Also update the TeknoParrot playlists and Needs setup notes now? (Y/N)' -Default 'Y') -eq 'Y') {
+                    if ($lbWriteResult.Outcome -eq 'SAVED' -and (Get-TpmLaunchBoxAddedCount -Result $lbWriteResult) -gt 0 -and (Read-TpmYesNo -Prompt 'Also update the TeknoParrot playlists and Needs setup notes now?' -Default 'Y' -AnswerKind Action) -eq 'Y') {
                         Invoke-TpmLaunchBoxEnrichStep -UserProfilesDir $userProfilesDir -LbRoot $writeRoot -TpRoot $tpRoot -DatIndex $datIndex
                     }
                 }
@@ -64982,12 +65021,12 @@ function Invoke-TpmLedBlinkyStep {
         if ($plan.HasEmulator -and ($plan.Groups.Count + $plan.Updates.Count) -gt 0) {
             Write-TpmText -Text 'Close LEDBlinky and its editor first. TeknoParrot Manager will not close them for you.' -Color Yellow -BlankBefore
             Write-TpmText -Text 'Lights follow the buttons each game uses on your cabinet.' -Color DarkCyan
-            if ((Read-TpmYesNo -Prompt 'Add exactly these entries after saving a copy? (Y/N)' -Default 'N') -eq 'Y') {
+            if ((Read-TpmYesNo -Prompt 'Add exactly these entries after saving a copy?' -Default 'N' -AnswerKind Action) -eq 'Y') {
                 Write-TpmLedResult -Result (Invoke-TpmLedBlinkyAdd -Install $Install -Plan $plan -Layout $Layout)
             } else { Write-TpmText -Text 'Nothing was changed.' -Color DarkGray }
         }
     } elseif ($choice -eq 'U') {
-        if ((Read-TpmYesNo -Prompt 'Undo the last change this tool made to LEDBlinky? (Y/N)' -Default 'N') -eq 'Y') {
+        if ((Read-TpmYesNo -Prompt 'Undo the last change this tool made to LEDBlinky?' -Default 'N' -AnswerKind Action) -eq 'Y') {
             Write-TpmLedResult -Result (Invoke-TpmLedBlinkyUndo -Install $Install -Layout $Layout)
         } else { Write-TpmText -Text 'Nothing was changed.' -Color DarkGray }
     }
@@ -65454,7 +65493,7 @@ function Invoke-TpmLaunchBoxMediaStep {
         $replace = $false
         if ($plan.Existing.Count -gt 0) {
             Write-TpmText -Text ('{0} already have a picture.' -f (Format-TpmGameCount -Count $plan.Existing.Count)) -Color Yellow -BlankBefore
-            if ((Read-TpmYesNo -Prompt 'Keep the pictures you already have? (Y = keep, N = replace them; old ones are saved so Undo can bring them back)' -Default 'Y') -eq 'N') {
+            if ((Read-TpmYesNo -Prompt 'Keep the pictures you already have?' -Default 'Y' -AnswerWords @{ Y = 'Yes, keep them.'; N = 'No, replace them. Old ones are saved so Undo can bring them back.' }) -eq 'N') {
                 $replace = $true
                 $plan = Get-TpmLaunchBoxMediaPlan -lbRoot $root -userProfilesDir $userProfilesDir -imageFolder $folder -platformNames $platforms -Kind $kind -ReplaceExisting @engine
             }
@@ -65481,7 +65520,7 @@ function Invoke-TpmLaunchBoxMediaStep {
                 Write-TpmText -Text ('Game: {0}' -f $m.Game.Title) -Color White -BlankBefore
                 Write-TpmText -Text ('Picture: {0}' -f [System.IO.Path]::GetFileName($cand.Image)) -Color White
                 Write-TpmText -Text $m.Reason -Color DarkGray
-                if ((Read-TpmYesNo -Prompt 'Is this the right picture for this game? (Y/N, D = details)' -Default 'N' -DetailsAction { Show-TpmDetailBlocks -Blocks $detailBlocks }) -eq 'Y') {
+                if ((Read-TpmYesNo -Prompt 'Is this the right picture for this game?' -Default 'N' -AnswerKind Fact -DetailsAction { Show-TpmDetailBlocks -Blocks $detailBlocks }) -eq 'Y') {
                     [void]$selected.Add([pscustomobject]@{ Game = $m.Game; Image = $cand.Image; Dest = $cand.Dest; Replaces = $m.Replaces })
                     break
                 }
@@ -65489,7 +65528,7 @@ function Invoke-TpmLaunchBoxMediaStep {
         }
         if ($selected.Count -eq 0) { Write-TpmText -Text 'No pictures to copy. Nothing was changed.' -Color DarkGray -BlankBefore; return }
         Write-TpmText -Text ('Ready to copy {0} picture(s) into LaunchBox.' -f $selected.Count) -Color Cyan -BlankBefore
-        if ((Read-TpmYesNo -Prompt 'Copy exactly these pictures now? (Y/N, D = details)' -Default 'N' -DetailsAction { Show-TpmDetailBlocks -Blocks $detailBlocks }) -ne 'Y') {
+        if ((Read-TpmYesNo -Prompt 'Copy exactly these pictures now?' -Default 'N' -AnswerKind Action -DetailsAction { Show-TpmDetailBlocks -Blocks $detailBlocks }) -ne 'Y') {
             Write-TpmText -Text 'Canceled. Nothing was changed.' -Color DarkGray; return
         }
         if (-not (Wait-TpmLaunchBoxClosedForPictures)) { return }
@@ -67564,7 +67603,7 @@ function Invoke-TpmOwnPictureOffer {
     Write-TpmText -Text 'These games have no picture:' -Color Yellow
     Write-TpmText -Text (Format-TpmNameList -Names $names -Limit 15) -Color Yellow -Indent 4
     $detailBlocks = @(@{ Heading = 'Games without a picture'; Lines = @($names) })
-    $answer = Read-TpmYesNo -Prompt 'Do you want to pick your own pictures for some of them? (Y/N, D = Details)' -DetailsAction { Show-TpmDetailBlocks -Blocks $detailBlocks }
+    $answer = Read-TpmYesNo -Prompt 'Do you want to pick your own pictures for some of them?' -AnswerKind Action -DetailsAction { Show-TpmDetailBlocks -Blocks $detailBlocks }
     if ($answer -ne 'Y') { return [pscustomobject]@{ Offered = $true; Added = 0; Skipped = 0 } }
     $chosen = @(Select-RegisteredGamesInteractive -UserProfilesDir $UserProfilesDir -Profiles $missing)
     $iconsDir = Join-Path $TpRoot 'Icons'
@@ -68104,11 +68143,10 @@ function Read-TpmOptionalStepChoice {
     param([Parameter(Mandatory)][ValidateSet('ReShade', 'DgVoodoo2', 'GpuFix')][string]$Step, [string]$Default = 'N', [switch]$AllowBack)
     $helpBlocks = Get-TpmOptionalStepHelpBlocks -Step $Step
     $verb = if ($Step -eq 'GpuFix') { 'Apply now?' } else { 'Set up now?' }
-    $defaultText = if ($Default) { (', default {0}' -f $Default) } else { '' }
     Write-Host ''
     if ($AllowBack) {
         # B goes back to the step before this one, so a step that was skipped by accident can be done after all. Returns 'Y', 'N' or 'B'.
-        $backPrompt = 'Optional: {0}. {1} (Y/N, B = go back one step, D = what is this{2})' -f (Get-TpmOptionalStepName -Step $Step), $verb, $defaultText
+        $backPrompt = Format-TpmYesNoPrompt -Prompt ('Optional: {0}. {1}' -f (Get-TpmOptionalStepName -Step $Step), $verb) -Default $Default -Words ([ordered]@{ B = 'Go back one step.'; D = 'Show what this is.' }) -Details
         while ($true) {
             $backAnswer = ([string](Read-HostSafe $backPrompt -Default $Default)).Trim().ToUpperInvariant()
             if ($backAnswer -eq 'D') { Show-TpmDetailBlocks -Blocks $helpBlocks; continue }
@@ -68116,7 +68154,7 @@ function Read-TpmOptionalStepChoice {
             Write-Host '  Please choose Y, N or B.' -ForegroundColor Yellow
         }
     }
-    return (Read-TpmYesNo -Prompt ('Optional: {0}. {1} (Y/N, D = what is this{2})' -f (Get-TpmOptionalStepName -Step $Step), $verb, $defaultText) -Default $Default -DetailsAction { Show-TpmDetailBlocks -Blocks $helpBlocks })
+    return (Read-TpmYesNo -Prompt ('Optional: {0}. {1}' -f (Get-TpmOptionalStepName -Step $Step), $verb) -Default $Default -DetailsAction { Show-TpmDetailBlocks -Blocks $helpBlocks } -AnswerWords @{ D = 'Show what this is.' })
 }
 
 # Said instead of the question when an earlier step did not finish.
@@ -69954,7 +69992,7 @@ if (Test-Path -LiteralPath $configPath) {
             Write-Log "Unattended: auto-accepted saved settings."
             $use = "Y"
         } else {
-            $use = Read-TpmYesNo -Prompt 'Use these settings? (Y/N, D = show them)' -DetailsAction { Show-TpmStartupSummary -Title 'Saved configuration found:' -Rows ($savedRows.ToArray()) -Mode Details }
+            $use = Read-TpmYesNo -Prompt 'Use these settings?' -DetailsAction { Show-TpmStartupSummary -Title 'Saved configuration found:' -Rows ($savedRows.ToArray()) -Mode Details } -AnswerWords @{ Y = 'Yes, use them.'; N = 'No, enter your settings again.' }
             if ($use -eq 'Y') { Write-Host 'Using your saved settings.' -ForegroundColor DarkCyan }
         }
         if ($use.ToUpperInvariant() -eq "Y") {
@@ -70099,7 +70137,7 @@ if (-not $configAccepted -and -not $Unattended) {
     Write-Host "  This sets how new game folders are named. If unsure, press Enter (N)." -ForegroundColor DarkCyan
     Write-Host "  N = Standard style: GameName  (used by LaunchBox and most other frontends)" -ForegroundColor DarkCyan
     Write-Host "  Y = RetroBat/Batocera style: GameName.teknoparrot" -ForegroundColor DarkCyan
-    $rbChoice = Read-TpmYesNo -Prompt "  Use RetroBat folder naming? (Y/N, default N)" -Default 'N'
+    $rbChoice = Read-TpmYesNo -Prompt "  Use RetroBat folder naming?" -Default 'N' -AnswerWords @{ Y = 'Yes, use the RetroBat style.'; N = 'No, use the standard style.' }
     $retroBat = ($rbChoice -eq "Y")
     if ($retroBat) {
         Write-Log "RetroBat mode enabled by user."
@@ -70321,7 +70359,7 @@ if (-not $eggmanDatZip -and -not $datFilePath -and -not $Unattended -and -not $i
     # optional -- so only "currently using" appears here.
     $currentSizeMBPreCheck = if (Test-Path -LiteralPath $eggmanDatZip) { [Math]::Round((Get-Item -LiteralPath $eggmanDatZip).Length / 1MB, 1) } else { 0 }
     Write-Host ("  Currently using  : {0}  ({1} MB)" -f (Split-Path -Leaf $eggmanDatZip), $currentSizeMBPreCheck) -ForegroundColor Cyan
-    $checkUpdate = Read-TpmYesNo -Prompt "Check for a newer Eggman dat release? (Y/N)"
+    $checkUpdate = Read-TpmYesNo -Prompt "Check for a newer Eggman dat release?" -AnswerKind Action
     if ($checkUpdate -eq 'Y') {
         # Select and revalidate the destination before contacting GitHub.
         # Reading the current DAT for comparison is allowed; writing a
@@ -70351,7 +70389,7 @@ if (-not $eggmanDatZip -and -not $datFilePath -and -not $Unattended -and -not $i
                     $doUpdate = if ($updateDestination.Status -eq 'FallbackSelected') {
                         'Y'
                     } else {
-                        Read-TpmYesNo -Prompt "  Download and switch to the latest release? (Y/N)"
+                        Read-TpmYesNo -Prompt "  Download and switch to the latest release?" -AnswerKind Action
                     }
                     if ($doUpdate -eq 'Y') {
                         $preferredUpdatePath = Join-Path ([System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath($eggmanDatZip))) ([System.IO.Path]::GetFileName($rel.FileName))
@@ -71832,7 +71870,7 @@ function Invoke-TpmFfbSetupMode {
     [void](Set-TpmWorkflowWaiting -Context $status -Message 'TeknoParrot Manager can add the optional third-party force-feedback plugin.' -UserAction 'Answer Y or N')
     Write-TpmText -Text '[Y] Set up the free FFB plugin (the newest version; each game gets its own settings file)' -Color White -Indent 2
     Write-Host '  [N] Skip the optional plugin' -ForegroundColor White
-    $choice = Read-TpmYesNo -Prompt '  Choose Y or N' -Default 'N'
+    $choice = Read-TpmYesNo -Prompt (Get-TpmAnswerHelp -Letters 'Y', 'N' -Default 'N') -Default 'N'
     [void](Resume-TpmWorkflowStatus -Context $status)
     $plugin = $null
     $wheel = $null
@@ -72284,7 +72322,7 @@ $mode = $null
                         }
                         Write-Host '  [Y] Apply only these reviewed candidates' -ForegroundColor White
                         Write-Host '  [N] Leave them unchanged' -ForegroundColor White
-                        $applyChoice = Read-TpmYesNo -Prompt '  Choose Y or N' -Default 'N'
+                        $applyChoice = Read-TpmYesNo -Prompt (Get-TpmAnswerHelp -Letters 'Y', 'N' -Default 'N') -Default 'N'
                         if ($applyChoice -eq 'Y') {
                             $repairTransaction = Invoke-TpmProgressGroup -Title 'Health repair apply' -Action { Repair-GamePaths -userProfilesDir $userProfilesDir -installFolder $searchRoot -profileIndex $repairIndex -DryRun:$false -ReviewedCandidates $repairCandidates -OnlyGames ([string[]]$healthRepairGames) -PathGuard (New-TpmPathGuard -InstallFolder $searchRoot -DatIndex $datIndex -GameProfilesDir $gameProfilesDir -ProfileSet $profileSet) }
                             $repairReports = @($repairTransaction.Reports)
@@ -73789,7 +73827,7 @@ $mode = $null
                 Write-Host "  [Unattended] Continuing with network staging folder." -ForegroundColor Yellow
                 Write-Log "Unattended: network staging folder -- continuing."
             } else {
-                $contNet = Read-TpmYesNo -Prompt "  Continue with network staging folder? (Y/N)"
+                $contNet = Read-TpmYesNo -Prompt "  Continue with network staging folder?" -AnswerKind Action
                 if ($contNet.ToUpperInvariant() -ne "Y") {
                     Write-Host "Aborted." -ForegroundColor Yellow
                     Write-Log "Aborted: user declined network staging folder."
@@ -74299,7 +74337,7 @@ if ($duplicateConflicts.Count -gt 0 -and $dryRunActive) {
     Write-Host ""
     Write-Host ("  {0} duplicate profile conflict(s) found (one profile code claimed by two folders)." -f $duplicateConflicts.Count) -ForegroundColor Yellow
     Write-TpmText -Text "Tip: using the latest DAT can resolve these. Download it when AutoSync offers it, then register again." -Color DarkCyan -Indent 2 -MaxWidth 0
-    $resolveChoice = Read-TpmYesNo -Prompt "  Resolve them now by picking which folder keeps the profile? (Y/N)"
+    $resolveChoice = Read-TpmYesNo -Prompt "  Resolve them now by picking which folder keeps the profile?" -AnswerKind Action
     if ($resolveChoice -eq "Y") {
         $dupLedger = $null
         if (-not $dryRunActive -and (Test-TpmRegistrationLedgerConfigured)) {
@@ -74527,7 +74565,7 @@ if ($Unattended) {
     Write-Log "Unattended: repair = Y."
     $doRepair = "Y"
 } else {
-    $doRepair = Read-TpmYesNo -Prompt "Check for and repair broken game paths now? (Y/N)"
+    $doRepair = Read-TpmYesNo -Prompt "Check for and repair broken game paths now?" -AnswerKind Action
 }
 $nf   = @(); $amb2 = @(); $skippedThisRun = @()   # initialize so the final summary can reference them safely
 if ($doRepair.Trim().ToUpperInvariant() -eq "Y") {
@@ -74606,7 +74644,7 @@ if ($dryRunActive) {
 } else {
     $thumbnailHelpBlocks = Get-TpmThumbnailHelpBlocks
     Write-TpmText -Text 'TeknoParrot Manager can download small pictures for your games. It never downloads the games.' -Color DarkCyan
-    $doThumb = Read-TpmYesNo -Prompt "Download the missing game pictures? (Y/N, D = use your own pictures)" -DetailsAction { Show-TpmDetailBlocks -Blocks $thumbnailHelpBlocks }
+    $doThumb = Read-TpmYesNo -Prompt "Download the missing game pictures?" -DetailsAction { Show-TpmDetailBlocks -Blocks $thumbnailHelpBlocks } -AnswerWords @{ D = 'Show how to use your own pictures instead.' }
 }
 if ($doThumb -eq "Y") {
     Write-Host ""
@@ -74694,7 +74732,7 @@ if (-not $dryRunActive -and -not $Unattended -and -not $includeSupplementary -an
     Write-Host ("  {0} game(s) had an uncertain match this run. An extra version-info" -f $result.Ambiguous.Count) -ForegroundColor Yellow
     Write-Host "  file (supplementary DAT) may help. Choose Y only if you already have" -ForegroundColor Yellow
     Write-Host "  that .dat file." -ForegroundColor Yellow
-    $askSuppNow = Read-TpmYesNo -Prompt "  Add a supplementary DAT file now? (Y/N, default N)" -Default 'N'
+    $askSuppNow = Read-TpmYesNo -Prompt "  Add a supplementary DAT file now?" -Default 'N' -AnswerKind Action
     if ($askSuppNow -eq 'Y') {
         $rawSuppNow = Read-PathWithBrowse "  Path to supplementary dat file" -Mode File -FileFilter "dat files (*.dat)|*.dat|All files (*.*)|*.*"
         if ($rawSuppNow -and (Test-Path -LiteralPath $rawSuppNow)) {
@@ -74792,7 +74830,7 @@ if ($dryRunActive) {
     $doCrosshairs = "N"
     Write-Log "Unattended: crosshair setup skipped."
 } else {
-    $doCrosshairs = Read-TpmYesNo -Prompt "Configure custom crosshairs for lightgun games? (Y/N)"
+    $doCrosshairs = Read-TpmYesNo -Prompt "Configure custom crosshairs for lightgun games?" -AnswerKind Action
 }
 if ($doCrosshairs -eq "Y") {
     Write-Host ""
@@ -75493,7 +75531,7 @@ if ($hasAnyAction) {
             )
             Write-Log ("Emulator component not found: " + ($componentDetailLines -join ' | '))
             if (-not $Unattended -and -not $dryRunActive) {
-                if ((Read-TpmYesNo -Prompt '  Show the technical details? (Y/N)' -Default 'N') -eq 'Y') {
+                if ((Read-TpmYesNo -Prompt '  Show the technical details?' -Default 'N' -AnswerKind Action) -eq 'Y') {
                     foreach ($componentDetailLine in $componentDetailLines) { Write-Host ("    " + $componentDetailLine) -ForegroundColor DarkGray }
                 }
             } else {

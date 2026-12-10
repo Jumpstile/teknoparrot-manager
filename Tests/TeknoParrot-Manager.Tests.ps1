@@ -6455,7 +6455,7 @@ function Read-Host {
     if ($script:ProtectedResume) { [Console]::Out.WriteLine('PROTECTED_PROMPT_CALLED') }
     return ''
 }
-function Read-TpmYesNo { param([string]$Prompt, [string]$Default = '') return 'Y' }
+function Read-TpmYesNo { param([string]$Prompt, [string]$Default = '', [string]$AnswerKind, $AnswerWords, $DetailsAction, $WorkflowContext) return 'Y' }
 function Read-ConfirmedPostgresPassword { param([string]$Prompt) return 'fixture-password' }
 function ConvertTo-SecureString { param([string]$String) return 'fixture-secure' }
 function ConvertFrom-SecureStringPlain { param([object]$Secure) return 'fixture-password' }
@@ -7892,7 +7892,7 @@ function Exit-PostgresRecoveryResume {
         $script:ProductionSource | Should -Match '\[F\] Enter the existing PostgreSQL password \(recommended\)'
         $script:ProductionSource | Should -Match ([regex]::Escape("[X] I do not know the password"))
         $script:ProductionSource | Should -Not -Match "\[X\] Reset the PostgreSQL password"
-        $script:ProductionSource | Should -Not -Match 'Repair the PostgreSQL password now\? \(Y/N\)'
+        $script:ProductionSource | Should -Not -Match 'Repair the PostgreSQL password now\?'
         $script:ProductionSource | Should -Not -Match 'Start-PostgresRecoveryAsAdministrator [^\r\n]*-Operation Recovery'
         $script:ProductionSource | Should -Match 'PostgresRecoveryResumeToken'
         $script:ProductionSource | Should -Not -Match '(?i)right-click TeknoParrot-Manager\.bat|select PostgreSQL setup \(mode 11\) again'
@@ -8025,7 +8025,7 @@ function Exit-PostgresRecoveryResume {
     It "keeps UAC denial retryable without claiming recovery" {
         $script:ProductionSource | Should -Match 'Windows did not give TeknoParrot Manager permission to continue'
         $script:ProductionSource | Should -Match 'Nothing was changed by the failed automatic repair'
-        $script:ProductionSource | Should -Match "Read-TpmYesNo -Prompt '  Try again\? \(Y/N\)'"
+        $script:ProductionSource | Should -Match "Read-TpmYesNo -Prompt '  Try again\?' -AnswerKind Action"
         $script:ProductionSource | Should -Match 'saved repair information is still available'
     }
 
@@ -8935,7 +8935,7 @@ Describe "BepInEx authorized-root and transaction guards" {
 
             $result.Outcome | Should -Be 'NO_OP'
             $script:bepChoicePrompts.Count | Should -Be 2 -Because 'R is not a choice, so it is asked again until B is typed'
-            $script:bepChoicePrompts[0] | Should -Match '\[Y\] Install/update'
+            $script:bepChoicePrompts[0] | Should -Match 'Install or update .+\? Y = Yes, install or update them\. E = Edit the list \(remove games\)\. B = Go back\. N = No, cancel\. Just pressing Enter means B\.'
             $script:bepChoicePrompts[0] | Should -Not -Match '(?i)repair|\[R\]'
             Should -Invoke Invoke-TpmDownload -Times 0 -Exactly
             Should -Invoke New-TpmStagingDirectory -Times 0 -Exactly
@@ -9793,7 +9793,7 @@ Describe "Crosshair profile-planning progress" {
             param($Prompt,$Default)
             $script:crosshairInputCalls++
             if ($script:crosshairInputCalls -gt 5) { throw 'test guard: input loop did not terminate' }
-            if ($Prompt -match '(?i)Y/N') { 'Y' } else { '0' }
+            if ($Prompt -match '(?i)Y = Yes') { 'Y' } else { '0' }
         }
         Mock Resolve-Pcsx2Directory { $null }
         Mock Test-TpmGameMutationPath {
@@ -12388,7 +12388,7 @@ Describe "RC8 main-menu command routing and visibility" {
         $script:ProductionSource | Should -Match '(?s)if \(\$modeChoice -eq ''H''\).*Show-MainMenuHelp'
         $script:ProductionSource | Should -Match '(?s)if \(\$modeChoice -eq ''L''\).*Open-TpmLogsAndReports'
         $script:ProductionSource | Should -Match 'Open-TpmLogsAndReports -LogsPath \$script:TpmOwnedLayout\.Logs -ReportsPath \$script:TpmOwnedLayout\.Reports'
-        $script:ProductionSource | Should -Not -Match "Run in PREVIEW mode first\?.*\(Y/N"
+        $script:ProductionSource | Should -Not -Match "Run in PREVIEW mode first\?"
     }
     It "does not advertise unattended mode in the normal footer" {
         $footer = Get-MainMenuFooterRows -Geometry (Get-MainMenuGeometry -Tier Compact -ViewportWidth 80 -ViewportHeight 25)
@@ -17272,7 +17272,7 @@ Describe "ReShade trusted profile restore" {
         $source | Should -Match 'Enter or Space'
         $source | Should -Match 'Close-TpmCrosshairPreviewSession -Session \$session'
         $source | Should -Match 'The built-in preview closed or could not open\. Any choice already made was kept; enter each missing number in the console\.'
-        $source | Should -Match 'Apply these crosshairs\? \(Y/N, default Y\)'
+        $source | Should -Match 'Read-TpmCrosshairYesNo -Prompt "  Apply these crosshairs\?" -Default ''Y'''
         $source | Should -Match '\$crosshairConfirm'
         $source | Should -Match 'Read-HostSafe'
         $source | Should -Match 'Read-TpmWorkflowInput -Context \$WorkflowContext'
@@ -19330,7 +19330,7 @@ Describe 'TPM-owned layout and legacy migration' {
         [IO.File]::ReadAllText($source) | Should -BeExactly 'startup-log'
         [IO.File]::ReadAllText($config) | Should -BeExactly '{}'
         Test-Path -LiteralPath (Join-Path $layout.Logs 'TeknoParrot-Manager.log') | Should -BeFalse
-        Should -Invoke Read-TpmYesNo -Times 1 -Exactly -ParameterFilter { $Prompt -eq 'Tidy up now? (Y/N, D = show the list)' }
+        Should -Invoke Read-TpmYesNo -Times 1 -Exactly -ParameterFilter { $Prompt -eq 'Tidy up now?' }
     }
 
     It 'writes no report file when the user answers N, and startup is allowed' {
@@ -19763,7 +19763,7 @@ Describe 'TPM-owned layout and legacy migration' {
     }
 
     It 'explains migration categories, destination, exclusions, and safe decline' {
-        $script:ProductionSource | Should -Match ([regex]::Escape("'Tidy up now? (Y/N, D = show the list)'"))
+        $script:ProductionSource | Should -Match ([regex]::Escape("'Tidy up now?'"))
         foreach ($category in @('State','Logs','Reports','Backups','SupportPackages','Assets','Cache')) {
             $script:ProductionSource | Should -Match ([regex]::Escape($category))
         }
@@ -19787,7 +19787,7 @@ Describe 'TPM-owned layout and legacy migration' {
 
     It 'uses one membership decision prompt' {
         $script:ProductionSource | Should -Match 'Do you have a paid TeknoParrot membership\?'
-        $script:ProductionSource | Should -Match '\$hasSub = Read-TpmYesNo -Prompt "  Choose Y or N"'
+        $script:ProductionSource | Should -Match ([regex]::Escape('$hasSub = Read-TpmYesNo -Prompt (Get-TpmAnswerHelp -Letters ''Y'', ''N'' -Default ''N'') -Default ''N'''))
         $script:ProductionSource | Should -Not -Match 'Read-TpmYesNo -Prompt "  Do you have an active, paid TeknoParrot membership'
         $script:ProductionSource | Should -Match "NO_SUPPORTED_PLUGIN_TARGET"
         $script:ProductionSource | Should -Match "NATIVE_PREFERRED"

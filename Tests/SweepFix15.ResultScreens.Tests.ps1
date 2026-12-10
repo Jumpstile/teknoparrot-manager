@@ -184,7 +184,7 @@ Describe 'ReShade setup: the one-by-one question and the cancel line' {
         foreach ($answer in @('S', 'N')) { $script:sf15Answers.Enqueue($answer) }
         $result = Invoke-ReShadeSetupLegacy -UserProfilesDir $script:sf15Profiles -SourceDll $script:sf15Dll
         $script:sf15Prompts.Count | Should -Be 2
-        $script:sf15Prompts[1] | Should -BeLike '*Install for*(game 1 of 1, default Y)'
+        $script:sf15Prompts[1] | Should -BeLike '*Install for*(game 1 of 1) Y = Yes, install it. N = No, skip this game. B = Go back. Just pressing Enter means Y.'
         $result.Cancelled | Should -BeTrue
         $result.Reason | Should -BeExactly 'USER_CANCELLED'
         Should -Invoke Install-TpmReShadeProfileDeployment -Times 0 -Exactly

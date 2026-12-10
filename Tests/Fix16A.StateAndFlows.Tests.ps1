@@ -144,7 +144,7 @@ BeforeAll {
         throw 'Unprotect-PostgresRecoveryEnvelope must be mocked by the test.'
     }
     function Read-TpmYesNo {
-        param([Parameter(Mandatory)][string]$Prompt, [string]$Default = '', [object]$WorkflowContext = $null, [scriptblock]$DetailsAction = $null)
+        param([Parameter(Mandatory)][string]$Prompt, [string]$Default = '', [object]$WorkflowContext = $null, [scriptblock]$DetailsAction = $null, [string]$AnswerKind, [System.Collections.IDictionary]$AnswerWords = $null)
         throw 'Read-TpmYesNo must be mocked by the test.'
     }
 
@@ -1093,7 +1093,7 @@ Describe 'Startup settings selection (FIX21A R3)' {
 
             . $offer
 
-            Should -Invoke Read-TpmYesNo -Times 1 -Exactly -ParameterFilter { $Prompt -eq 'Use these settings? (Y/N, D = show them)' }
+            Should -Invoke Read-TpmYesNo -Times 1 -Exactly -ParameterFilter { $Prompt -eq 'Use these settings?' }
             # The saved settings are no longer listed on screen (they are in the log and behind the D key).
             Should -Invoke Write-Host -Times 0 -Exactly -ParameterFilter { $Object -eq 'Saved configuration found:' -or $Object -like '*TeknoParrot root*' }
             Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -eq 'TeknoParrot Manager found your saved settings.' }
@@ -1105,7 +1105,7 @@ Describe 'Startup settings selection (FIX21A R3)' {
 
             . $offer
 
-            Should -Invoke Read-TpmYesNo -Times 2 -Exactly -ParameterFilter { $Prompt -eq 'Use these settings? (Y/N, D = show them)' }
+            Should -Invoke Read-TpmYesNo -Times 2 -Exactly -ParameterFilter { $Prompt -eq 'Use these settings?' }
             Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -eq 'Using your saved settings.' }
             $configAccepted | Should -BeTrue
             $tpRoot | Should -BeExactly 'D:\TPX'

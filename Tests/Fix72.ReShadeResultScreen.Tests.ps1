@@ -361,7 +361,7 @@ Describe 'FIX72 result screen: a short plain summary, a plain choice, every fact
         $screen.Choice | Should -BeExactly $Choice -Because $Case
         if ($null -eq $Mode) { $screen.PendingApplyMode | Should -BeNullOrEmpty -Because $Case } else { $screen.PendingApplyMode | Should -BeExactly $Mode -Because $Case }
         if ($null -eq $Action) { $screen.PendingReShadeAction | Should -BeNullOrEmpty -Because $Case } else { $screen.PendingReShadeAction | Should -BeExactly $Action -Because $Case }
-        @($script:fix72Prompts | Where-Object { $_ -like '*(Y/N)*' }).Count | Should -Be 0
+        @($script:fix72Prompts | Where-Object { $_ -match '\(Y/N\)|Y = Yes' }).Count | Should -Be 0
         if ($Case -eq 'A') { (Get-Fix72Text -Rows $script:fix72Rows) | Should -Match 'a copy of the old files is saved, so you can undo it' }
     }
 

@@ -140,8 +140,8 @@ Describe 'Starting TeknoParrot minimized from LaunchBox (B644M)' {
         $before = [System.IO.File]::ReadAllText($fx.Emulators)
         $beforeHash = Get-SmHash $fx.Emulators
         Invoke-SmStep $fx -Answers @('Y', 'N')
-        $script:SmPrompts[0] | Should -BeExactly 'Keep TeknoParrot''s window behind the game when you start it from LaunchBox? (Y/N, Enter = Y)'
-        $script:SmPrompts[1] | Should -BeExactly 'Undo this now and put your old LaunchBox file back? (Y/N)'
+        $script:SmPrompts[0] | Should -BeExactly 'Keep TeknoParrot''s window behind the game when you start it from LaunchBox?'
+        $script:SmPrompts[1] | Should -BeExactly 'Undo this now and put your old LaunchBox file back?'
         $written = $script:SmResults[0]
         $written.Outcome | Should -BeExactly 'SAVED'
         $written.BackupVerified | Should -BeTrue
