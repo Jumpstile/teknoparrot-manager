@@ -44449,7 +44449,7 @@ function Get-TpmIgnoredGames {
         # -Strict (the writer): a file that has content but is not the list TPM writes ({ "Games": [ "code", ... ] }: a bare list or string, {}, a Games entry that is not a list of text) is not a list TPM made, so it is not replaced either.
         if ($Strict -and $text.Trim().Length -gt 0) {
             $gamesEntry = if ($null -ne $data) { $data.PSObject.Properties['Games'] } else { $null }
-            $rightShape = $text.TrimStart().StartsWith('{') -and $null -ne $gamesEntry -and ($null -eq $gamesEntry.Value -or ($gamesEntry.Value -is [array] -and @($gamesEntry.Value | Where-Object { $_ -isnot [string] }).Count -eq 0))
+            $rightShape = $text.TrimStart().StartsWith('{') -and $null -ne $gamesEntry -and $gamesEntry.Value -is [array] -and @($gamesEntry.Value | Where-Object { $_ -isnot [string] }).Count -eq 0
             if (-not $rightShape) { throw 'the file is not an Ignore list that TeknoParrot Manager made (it has no Games list of game codes)' }
         }
         return @(@($data.Games) | ForEach-Object { [string]$_ } | Where-Object { $_ })

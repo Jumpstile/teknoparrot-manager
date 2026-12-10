@@ -278,7 +278,7 @@ Describe 'Ignore list, Library health and the per-game choices (issue 507)' {
         # Mutation: remove the shape check in Get-TpmIgnoredGames -Strict -> the file is replaced and Old1 and Old2 are lost.
         Set-TpmIgnoredGames -Codes @('Old1')
         $listPath = Get-TpmIgnoredGamesPath
-        foreach ($content in @('[ "Old1", "Old2" ]', '{}', '{ "Codes": [ "Old1" ] }', '"Old1"', '{ "Games": "Old1" }', '{ "Games": { "a": 1 } }', '{ "Games": [ "Old1", 2 ] }', '[ { "Games": [ "Old1" ] } ]')) {
+        foreach ($content in @('[ "Old1", "Old2" ]', '{}', '{ "Codes": [ "Old1" ] }', '"Old1"', '{ "Games": "Old1" }', '{ "Games": null }', '{ "Games": { "a": 1 } }', '{ "Games": [ "Old1", 2 ] }', '[ { "Games": [ "Old1" ] } ]')) {
             [System.IO.File]::WriteAllText($listPath, $content)
             $before = [System.IO.File]::ReadAllBytes($listPath)
             { Set-TpmIgnoredGames -Codes @('New1') } | Should -Throw '*could not be read, so it was left as it is*' -Because $content

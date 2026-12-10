@@ -595,7 +595,7 @@ Describe 'Restart wait and Ctrl+C' {
             $childHead = @'
 Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class ChildCtrl { [DllImport("kernel32.dll")] public static extern bool SetConsoleCtrlHandler(IntPtr h, bool add); [DllImport("kernel32.dll")] public static extern bool GenerateConsoleCtrlEvent(uint ev, uint pg); }'
 '@
-            $sendCtrlC = '$sent = [ChildCtrl]::GenerateConsoleCtrlEvent(0, 0); if (-not $sent) { Set-Content -LiteralPath (Join-Path $PSScriptRoot ''nosignal.txt'') -Value ''x''; exit 99 }'
+            $sendCtrlC = 'Set-Content -LiteralPath (Join-Path $PSScriptRoot ''sending.txt'') -Value ''x''; $sent = [ChildCtrl]::GenerateConsoleCtrlEvent(0, 0); if (-not $sent) { Set-Content -LiteralPath (Join-Path $PSScriptRoot ''nosignal.txt'') -Value ''x''; exit 99 }'
             # The new copy sends its key only after the waiting window has said it ignores Ctrl+C (ready.txt, written by the harness at the moment the product makes that call),
             # so the test does not depend on who gets going first. If that call never happens the wait ends after 60 s and the key is sent anyway, so a missing ignore still fails the test.
             $waitReady = '$ready = Join-Path $PSScriptRoot ''ready.txt''; $clock = [System.Diagnostics.Stopwatch]::StartNew(); while (-not (Test-Path -LiteralPath $ready) -and $clock.Elapsed.TotalSeconds -lt 60) { Start-Sleep -Milliseconds 50 }'
@@ -607,7 +607,7 @@ Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; pu
 . '@FUNCTIONS@'
 # Same Windows call as the product's, but it also writes ready.txt when the window starts ignoring Ctrl+C.
 $realNative = Get-TpmConsoleCtrlNative
-Add-Type -TypeDefinition 'using System; public static class HarnessReadyNative { public static System.Reflection.MethodInfo Real; public static bool SetConsoleCtrlHandler(IntPtr h, bool add) { bool r = (bool)Real.Invoke(null, new object[] { h, add }); if (add && h == IntPtr.Zero) System.IO.File.WriteAllText(@"@READY@", "x"); return r; } }'
+Add-Type -TypeDefinition 'using System; public static class HarnessReadyNative { public static System.Reflection.MethodInfo Real; public static bool SetConsoleCtrlHandler(IntPtr h, bool add) { bool r = (bool)Real.Invoke(null, new object[] { h, add }); if (r && add && h == IntPtr.Zero) System.IO.File.WriteAllText(@"@READY@", "x"); return r; } }'
 [HarnessReadyNative]::Real = $realNative.GetMethod('SetConsoleCtrlHandler')
 function Get-TpmConsoleCtrlNative { return [HarnessReadyNative] }
 function Write-Log { param([string]$msg) Add-Content -LiteralPath '@LOG@' -Value $msg }
@@ -629,6 +629,8 @@ exit $code
                 ExitCode  = $exitCode
                 Result    = if (Test-Path -LiteralPath (Join-Path $folder 'result.txt')) { (Get-Content -LiteralPath (Join-Path $folder 'result.txt') -Raw).Trim() } else { $null }
                 NoSignal  = Test-Path -LiteralPath (Join-Path $folder 'nosignal.txt')
+                Ready     = Test-Path -LiteralPath (Join-Path $folder 'ready.txt')
+                Sending   = Test-Path -LiteralPath (Join-Path $folder 'sending.txt')
                 Survived  = Test-Path -LiteralPath (Join-Path $folder 'survived.txt')
                 Folder    = $folder
             }
@@ -658,6 +660,8 @@ Start-Sleep -Milliseconds 1500
 exit 0
 '@
         if ($r.NoSignal) { Set-ItResult -Skipped -Because 'Windows could not send Ctrl+C on this machine'; return }
+        $r.Ready | Should -BeTrue -Because 'the waiting window must have started ignoring Ctrl+C before the key was sent, or this run proves nothing'
+        $r.Sending | Should -BeTrue -Because 'the new copy must have reached the point of sending the key'
         $r.Finished | Should -BeTrue
         $r.ExitCode | Should -Be 0
         $r.Result | Should -Be 'returned 0'
@@ -670,6 +674,8 @@ Start-Sleep -Seconds 5
 Set-Content -LiteralPath (Join-Path $PSScriptRoot 'survived.txt') -Value 'x'
 '@
         if ($r.NoSignal) { Set-ItResult -Skipped -Because 'Windows could not send Ctrl+C on this machine'; return }
+        $r.Ready | Should -BeTrue -Because 'the waiting window must have started ignoring Ctrl+C before the key was sent, or this run proves nothing'
+        $r.Sending | Should -BeTrue -Because 'the new copy must have reached the point of sending the key'
         $r.Finished | Should -BeTrue
         $r.Survived | Should -BeFalse
         $r.Result | Should -Not -BeNullOrEmpty
