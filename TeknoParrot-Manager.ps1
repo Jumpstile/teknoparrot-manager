@@ -61379,9 +61379,9 @@ function Invoke-LaunchBoxDirectWrite {
 # A game is looked after only when its ID is on the list AND the file name of its ApplicationPath is still the one saved with it
 # (a user who points an entry at another game takes it off the list). IDs are never removed: an entry that is gone from LaunchBox is
 # ignored, and a Restore that brings it back puts it under care again. No pruning code, so undo stays simple.
-# A record may also hold what TeknoParrot Manager learned later (issue #423): ProfileCode (the profile's own name for the game, which stays the
-# same when its file is renamed), Titles (the titles it wrote) and OtherProfileFiles (the file names the profile has had). Facts are only ever
-# added, never replaced or taken away, and a record without them (an older one) works as before.
+# A record may also hold what TeknoParrot Manager learned later (issue #423): ProfileCode (the profile's own identity: the GameName, loader and
+# game file named inside the profile, which stay the same when its file is renamed), Titles (the titles it wrote) and OtherProfileFiles (the file
+# names the profile has had). Facts are only ever added, never replaced or taken away, and a record without them (an older one) works as before.
 # File: <parent of the LaunchBox backup folder>\LaunchBoxOwned\<library key>.json, never inside the LaunchBox folder.
 
 function Get-TpmLaunchBoxOwnedPath {
@@ -61414,8 +61414,8 @@ function Read-TpmLaunchBoxOwned {
 }
 
 # Adds games to the list and saves it: a new temp file, read back and compared, then swapped in. A game that is already on the list is
-# never replaced; it only gains what TeknoParrot Manager has learned since (issue #423): ProfileCode (the profile's own name for the game),
-# NewProfileFile (a file name the game's profile now has) and WrittenTitle (a title TeknoParrot Manager wrote). Nothing learned is ever taken
+# never replaced; it only gains what TeknoParrot Manager has learned since (issue #423): ProfileCode (the profile's own identity),
+# NewProfileFile (a file name the game's profile now has) and WrittenTitle (a title it wrote that LaunchBox has). Nothing learned is ever taken
 # away, so a change that fails or is undone never leaves the list wrong, and a record without these (an older one) keeps working.
 # -AdoptAskedCount (0 or more) also stores how many unlisted entries the user was last asked about. Returns how many games were added.
 function Add-TpmLaunchBoxOwnedGames {
@@ -61467,7 +61467,7 @@ function Add-TpmLaunchBoxOwnedGames {
 }
 
 # What TeknoParrot Manager has saved about one looked-after game besides its ID and profile file (issue #423): ProfileCode (the profile's own
-# name for the game), Titles (the titles it wrote, the newest last) and OtherProfileFiles (the file names the game's profile has had).
+# identity), Titles (the titles it wrote, the newest last) and OtherProfileFiles (the file names the game's profile has had).
 # Older records have none of them, so the answer is an empty list. Pure: a list and an ID in, strings out.
 function Get-TpmLaunchBoxOwnedFact {
     param($Owned, [string]$Id, [Parameter(Mandatory)][ValidateSet('ProfileCode', 'Titles', 'OtherProfileFiles')][string]$Name)
@@ -61490,14 +61490,20 @@ function Test-TpmLaunchBoxOwnedGame {
     return (@(Get-TpmLaunchBoxOwnedFact -Owned $Owned -Id $id -Name 'OtherProfileFiles') -contains $fileName)
 }
 
-# The profile's own name for the game (issue #423): the GameName inside the profile file. It is neither the file name nor the title a player
-# sees, and it stays the same when the profile file is renamed. Empty when the file is not a readable game profile or has no name.
+# The profile's own identity (issue #423), read from inside the profile file: its GameName, its loader (EmulatorType) and the game file it starts
+# (ExecutableName), joined with "|". It is neither the file name nor the title a player sees, and it stays the same when the profile file is
+# renamed. Empty, meaning no identity, when the file is not a readable game profile or any of the three is blank: nothing less is trusted.
 function Get-TpmProfileIdentity {
     param([string]$ProfilePath)
-    try { return (Get-XmlChildText (Read-Xml $ProfilePath).GameProfile 'GameName').Trim() } catch { return '' }
+    try {
+        $gameProfile = (Read-Xml $ProfilePath).GameProfile
+        $parts = @(foreach ($field in 'GameName', 'EmulatorType', 'ExecutableName') { (Get-XmlChildText $gameProfile $field).Trim() })
+        if (@($parts | Where-Object { -not $_ }).Count -gt 0) { return '' }
+        return ($parts -join '|')
+    } catch { return '' }
 }
 
-# Records saved by an older version have no profile name. This fills it in, quietly, from the profile file each game was saved with, so a later
+# Records saved by an older version have no profile identity. This fills it in, quietly, from the profile file each game was saved with, so a later
 # rename of that file can be followed. It writes only TeknoParrot Manager's own list, never LaunchBox, and any trouble leaves the list as it is.
 function Update-TpmLaunchBoxOwnedIdentities {
     param([string]$UserProfilesDir)
@@ -61513,7 +61519,7 @@ function Update-TpmLaunchBoxOwnedIdentities {
             if ($name) { [void]$rows.Add([pscustomobject]@{ Id = [string]$entry.Id; ProfileCode = $name }) }
         }
         if ($rows.Count -gt 0) { [void](Add-TpmLaunchBoxOwnedGames -LbRoot $root -Games $rows.ToArray()) }
-    } catch { Write-Log ('LaunchBox: could not fill in the profile names of the games TeknoParrot Manager looks after: {0}' -f $_.Exception.Message) }
+    } catch { Write-Log ('LaunchBox: could not fill in the profile identities of the games TeknoParrot Manager looks after: {0}' -f $_.Exception.Message) }
 }
 
 # What the support package keeps of the list: no file path, the LaunchBox folder shortened by the usual private-text clean-up.
@@ -62657,9 +62663,9 @@ function Format-TpmLaunchBoxGroupTitle {
 }
 
 # Which profile file each looked-after game should follow when its own profile file is gone (issue #423): game ID -> path of the profile file
-# that now has the same profile name (Get-TpmProfileIdentity). A game follows a file only when the profile name was saved with it, exactly one
-# profile file that no entry of this platform file points at has that name, and no other game of this platform file is looking for it.
-# Anything less sure follows nothing, and the game is listed as gone as before. NameOf keeps the names read, so a file is read once per plan.
+# that now has the same identity (Get-TpmProfileIdentity). A game follows a file only when its identity was saved with it, exactly one profile
+# file that no entry of this platform file points at has that identity, and no other game of this platform file is looking for it. Anything
+# less sure follows nothing, and the game is listed as gone as before. NameOf keeps the identities read, so a file is read once per plan.
 function Get-TpmRenamedProfileFiles {
     param([Parameter(Mandatory)]$Games, [Parameter(Mandatory)][System.Xml.XmlDocument]$Doc, [Parameter(Mandatory)][hashtable]$ProfileFiles, $Owned = $null, [hashtable]$NameOf = @{})
     $follow = @{}
@@ -62838,10 +62844,11 @@ function Format-TpmLaunchBoxSyncLine {
         else { [void]$lines.Add(('Gone from TeknoParrot: {0} [{1}]. Its TeknoParrot profile is missing.{2}' -f $item.Title, $item.Platform, $where)) }
     }
     foreach ($item in @($Plan.Moved)) {
-        if ($item.PSObject.Properties['OldFile'] -and $item.OldFile) { [void]$lines.Add(('Follow {0}: its profile file has a new name, {1} (it was {2}). TeknoParrot Manager matched it by the profile''s own name, so the entry, play count and playlists stay.' -f $item.Title, [System.IO.Path]::GetFileName($item.New), $item.OldFile)) }
+        if ($item.PSObject.Properties['OldFile'] -and $item.OldFile) { [void]$lines.Add(('Follow {0}: its profile file has a new name, {1} (it was {2}). It is the same game (same name, loader and game file inside the profile), so the entry, play count and playlists stay.' -f $item.Title, [System.IO.Path]::GetFileName($item.New), $item.OldFile)) }
         else { [void]$lines.Add(('Move {0}: the profile is now at {1}.' -f $item.Title, $item.New)) }
     }
     foreach ($item in @($Plan.Renamed)) { [void]$lines.Add(('Rename {0} to {1}.' -f $item.Old, $item.New)) }
+    if (@($Plan.Renamed).Count -gt 0) { [void]$lines.Add('LaunchBox finds pictures by game name. A picture saved under an old name is not renamed: add it again with the picture step (logos or box art).') }
     if ($Plan.Blocked) { [void]$lines.Add([string]$Plan.Blocked) }
     return $lines.ToArray()
 }
@@ -62896,9 +62903,9 @@ function Invoke-TpmLaunchBoxLibraryChange {
         }
         foreach ($line in $lines) { Write-Log ('LaunchBox {0}: {1}' -f $Kind.ToLowerInvariant(), $line) }
         if ($Kind -eq 'Sync' -and -not $PlanOnly) {
-            # What the change is about to write is remembered first, as additions only (a file name the game's profile now has, a title written),
-            # so a write that fails or is undone later never leaves the list of games TeknoParrot Manager looks after wrong.
-            $learned = @(@($plan.Moved | Where-Object { $_.PSObject.Properties['OldFile'] -and $_.OldFile } | ForEach-Object { [pscustomobject]@{ Id = $_.Id; NewProfileFile = [System.IO.Path]::GetFileName($_.New) } }) + @($plan.Renamed | ForEach-Object { [pscustomobject]@{ Id = $_.Id; WrittenTitle = $_.New } }))
+            # A file name the game's profile now has is remembered before the write, as an addition only, so a write that fails or is undone later
+            # never leaves the game outside the list of games TeknoParrot Manager looks after. A title is remembered only after LaunchBox has it.
+            $learned = @($plan.Moved | Where-Object { $_.PSObject.Properties['OldFile'] -and $_.OldFile } | ForEach-Object { [pscustomobject]@{ Id = $_.Id; NewProfileFile = [System.IO.Path]::GetFileName($_.New) } })
             if ($learned.Count -gt 0) { [void](Add-TpmLaunchBoxOwnedGames -LbRoot $root -BackupRoot $BackupRoot -Games $learned) }
         }
         $changedPlans = @($plan.Plans | Where-Object { $_.Changed })
@@ -62911,6 +62918,14 @@ function Invoke-TpmLaunchBoxLibraryChange {
         }
         $result = Invoke-TpmLaunchBoxFileTransaction -lbRoot $root -Plans $plan.Plans -BackupRoot $BackupRoot
         $result | Add-Member -NotePropertyName ChangePlan -NotePropertyValue $plan -Force
+        if ($Kind -eq 'Sync' -and [string]$result.Outcome -eq 'SAVED' -and @($plan.Renamed).Count -gt 0) {
+            # The new titles are LaunchBox's now. If the list cannot be saved the change stands and those titles are simply not followed later.
+            try { [void](Add-TpmLaunchBoxOwnedGames -LbRoot $root -BackupRoot $BackupRoot -Games @($plan.Renamed | ForEach-Object { [pscustomobject]@{ Id = $_.Id; WrittenTitle = $_.New } })) }
+            catch {
+                Write-Log ('LaunchBox: the titles just written could not be saved to the list of games TeknoParrot Manager looks after: {0}' -f $_.Exception.Message)
+                $result | Add-Member -NotePropertyName OwnedListNote -NotePropertyValue 'The new names are in LaunchBox, but TeknoParrot Manager could not save them to its list of games it looks after, so it will not update those names later.' -Force
+            }
+        }
         return $result
     } catch {
         $result = New-TpmLaunchBoxResult FAILED 'The LaunchBox change was refused before library writes.'
