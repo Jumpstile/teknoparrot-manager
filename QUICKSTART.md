@@ -176,7 +176,7 @@ It compares the list with your installed game profiles and prints plain counts. 
    **Later runs:** you will see `TeknoParrot Manager found your saved settings.` Then it asks:
 
    ```
-   Use these settings? (Y/N, D = show them):
+   Use these settings? Y = Yes, use them. N = No, enter your settings again. D = Show the details:
    ```
 
    Type one letter and press Enter:
@@ -486,7 +486,7 @@ ReShade works with both 32-bit and 64-bit games. Games that run through BudgieLo
 
 7. If you picked more than one game, answer the apply question.
 
-   You will see: `You selected 12 games. 9 can be changed now.` (the numbers will be yours) and `Apply ... to 9 games?` The choices are `[Y] Yes`, `[S] Select games one by one`, `[B] Back`, and `[D] Details`. Press Enter or type **Y** to apply to every game that can be changed. If some games will be left alone, you also see `Press D to see why.`
+   You will see: `You selected 12 games. 9 can be changed now.` (the numbers will be yours) and `Apply ... to 9 games?` The choices are `[Y] Yes, apply it`, `[S] Select games one by one`, `[B] Back`, and `[D] Details`. Press Enter or type **Y** to apply to every game that can be changed. If some games will be left alone, you also see `Press D to see why.`
 
 8. Read the result. See "The result screen" below.
 
@@ -754,7 +754,7 @@ Nothing is installed silently into every game.
 
 If a game folder is unsafe or the network cannot be reached, TeknoParrot Manager explains that no change was made. It then offers the automatic retry path.
 
-You first see your list: games with no BepInEx are new installs, games that already have it are updates, each with the reason it is on the list. Picking a game only puts it on the list, and the numbers do not change. The prompt is `[Y] Install/update  [E] Edit the list (remove games)  [B] Back  [N] Cancel`. Nothing is installed until you choose `Y`. There is no repair-reset choice. After a successful or no-change run, the screen waits for one Enter.
+You first see your list: games with no BepInEx are new installs, games that already have it are updates, each with the reason it is on the list. Picking a game only puts it on the list, and the numbers do not change. The prompt is `Install or update 3 games? Y = Yes, install or update them. E = Edit the list (remove games). B = Go back. N = No, cancel. Just pressing Enter means B` (the number is your game count). Nothing is installed until you choose `Y`. There is no repair-reset choice. After a successful or no-change run, the screen waits for one Enter.
 
 The failure screen offers `[D] Show details`, `[O] Open support/log guidance`, `[B] Back to main menu`, and `[R] Try BepInEx setup again`.
 
@@ -1159,7 +1159,7 @@ Prefer not to let the script touch LaunchBox directly? Choose `F` for the manual
 On first run the script asks:
 
 ```
-Use RetroBat folder naming? (Y/N, default N)
+Use RetroBat folder naming? Y = Yes, use the RetroBat style. N = No, use the standard style. Just pressing Enter means N
 ```
 
 Answer **Y** and game folders are extracted as `GameName.teknoparrot` instead of `GameName`.
@@ -1171,7 +1171,7 @@ The answer is saved with your other settings. You see the question again only if
 **To switch an existing library:**
 
 1. Start TeknoParrot Manager.
-   You will see: `Use these settings? (Y/N, D = show them)`.
+   You will see: `Use these settings? Y = Yes, use them. N = No, enter your settings again. D = Show the details`.
 2. Answer **N** to decline the saved settings.
    Next: the first-time questions appear again.
 3. Choose the intended mode.
@@ -1276,12 +1276,12 @@ Next: check `TeknoParrot-Manager.log` after each scheduled run. To extract or re
 After registration the script asks:
 
 ```
-Download the missing game pictures? (Y/N, D = use your own pictures)
+Download the missing game pictures? Y = Yes, do it. N = No, leave it as it is. D = Show how to use your own pictures instead
 ```
 
 Answer Y to fetch ProfileCode.png for every registered game not already in <TeknoParrotRoot> Icons. Press D to see how to use your own pictures instead.
 
-After the download, TeknoParrot Manager names the games that still have no picture and asks if you want to pick your own PNG for some of them (Y/N, D = Details). A game you skip stays without a picture.
+After the download, TeknoParrot Manager names the games that still have no picture and asks if you want to pick your own PNG for some of them (Y = Yes, N = No, D = Show the details). A game you skip stays without a picture.
 
 The pictures come from TeknoParrotUIThumbnails on GitHub. Missing games are skipped without error.
 
@@ -1457,7 +1457,7 @@ The dat resolves three registration scenarios that would otherwise require manua
 
 Games registered via dat are shown as `Registered (dat)`. The log also says whether the match was exact (`dat/exact`) or by similarity (`dat/fuzzy`).
 
-If you use the Eggman DAT ZIP, TeknoParrot Manager asks `Check for a newer Eggman dat release? (Y/N)` each time you start it by hand. Answer `N` to keep the ZIP you already have.
+If you use the Eggman DAT ZIP, TeknoParrot Manager asks `Check for a newer Eggman dat release? Y = Yes, do it. N = No, leave it as it is` each time you start it by hand. Answer `N` to keep the ZIP you already have.
 
 ### More detail
 
@@ -1521,7 +1521,7 @@ Each section below has a name and a plain meaning:
 
 - After registering, the script offers to repair any broken game paths automatically.
 
-- When you start TeknoParrot Manager with saved settings, you see the question `Use these settings? (Y/N, D = show them)`.
+- When you start TeknoParrot Manager with saved settings, you see the question `Use these settings? Y = Yes, use them. N = No, enter your settings again. D = Show the details`.
   Y prints `Using your saved settings.` and carries on.
   N asks the first-time questions again.
   D shows the saved settings list, then asks again.

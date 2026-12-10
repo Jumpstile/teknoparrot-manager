@@ -284,7 +284,7 @@ Type each answer, then press **Enter**.
 
    Next: if you see **TeknoParrot Manager found your saved settings.**, go to step 2. If not, go to step 5.
 
-2. Look at the saved-settings question: **Use these settings? (Y/N, D = show them)**.
+2. Look at the saved-settings question: **Use these settings? Y = Yes, use them. N = No, enter your settings again. D = Show the details**.
 
    You will see: the line **TeknoParrot Manager found your saved settings.** and then this question. The list of settings is not printed on its own.
 
@@ -346,7 +346,7 @@ Type each answer, then press **Enter**.
 
     Next: go to step 11.
 
-11. At **Use RetroBat folder naming? (Y/N, default N)**, press **Enter** for ordinary folder names.
+11. At **Use RetroBat folder naming? Y = Yes, use the RetroBat style. N = No, use the standard style. Just pressing Enter means N**, press **Enter** for ordinary folder names.
 
     Choose **Y** only if you use RetroBat or Batocera. Then `.teknoparrot` is added to new extracted folder names.
 
@@ -370,7 +370,7 @@ Type each answer, then press **Enter**.
 
     Next: your choices are saved. Go to section 6.
 
-Your choices are saved and written to the log file. TeknoParrot Manager does not print them again. To check them later, type **D** at **Use these settings? (Y/N, D = show them)** the next time you start.
+Your choices are saved and written to the log file. TeknoParrot Manager does not print them again. To check them later, type **D** at **Use these settings? Y = Yes, use them. N = No, enter your settings again. D = Show the details** the next time you start.
 
 A save warning means your choices will not be remembered.
 
@@ -381,7 +381,7 @@ Stuck? See [Nothing found](TROUBLESHOOTING.md#1-nothing-is-found) or [Network dr
 - The settings list that **D** shows includes, for example, TeknoParrot root, ZIP source folder, and Games install folder. A row appears only if that setting is saved.
 - Letters are not case sensitive, and extra spaces are ignored.
 - If TeknoParrot Manager has no saved settings yet, it shows the welcome screen and does not ask the saved-settings question.
-- On a first run, if you type a TeknoParrot folder that already holds saved settings, the same question **Use these settings? (Y/N, D = show them)** is asked after you choose the folder.
+- On a first run, if you type a TeknoParrot folder that already holds saved settings, the same question **Use these settings? Y = Yes, use them. N = No, enter your settings again. D = Show the details** is asked after you choose the folder.
 - With unattended mode, TeknoParrot Manager prints **TeknoParrot Manager found your saved settings.** and then **[Unattended] Using saved settings.** without a question.
 - If the saved file is empty or damaged, you see **WARNING: Saved configuration could not be read (file may be corrupt).** and the first-time questions follow.
 - A staging folder for Register only is the existing parent folder that contains each game's own folder. For AutoSync, it is where games will be extracted; it can be new.
@@ -643,7 +643,7 @@ Stuck? Start with [Troubleshooting](TROUBLESHOOTING.md), the game's official com
 - For laptops with two GPUs, the official legacy guide also recommends selecting the dedicated GPU for the game's process. That is a Windows or driver setting, not the same as TeknoParrot Manager's GPU fix.
 - See the [official guide](https://teknoparrot.com/wiki/getstarted.html) for game-specific guidance, including BudgieLoader for Lindbergh/Linux games.
 - ReShade, change the look at any time: choose **6) ReShade setup** again. Every change can be undone, for all games or for one game (see "undo" below).
-- ReShade, change the look for all games: choose **6) ReShade setup**, then **S**. Pick the new look, choose **[U]** to use it, then **[Y]** to confirm. Then choose **A) All** registered games and **[Y] Yes**.
+- ReShade, change the look for all games: choose **6) ReShade setup**, then **S**. Pick the new look, choose **[U]** to use it, then **[Y]** to confirm. Then choose **A) All** registered games and **[Y] Yes, apply it**.
 - ReShade, change the look for one game: follow the same steps, but choose **L) Browse and select specific games**. Type that game's number, then type **D** (here **D** means "done").
 - ReShade, undo: choose **6**, then **U) Undo ReShade changes**. The games are listed newest first. Pick one game's number and type **YES**, or choose **[A] Undo all** and type **ALL**. Any other answer cancels, and nothing is changed.
 - ReShade, bezels: a bezel is a picture that frames the game on a wide screen. The first screen of menu 6 has four choices: **S**, **R**, **U** and **B) Use my bezel folder (bezels you already have)**.

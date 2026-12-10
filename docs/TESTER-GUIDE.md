@@ -725,7 +725,7 @@ For newly added games in your library, do **Test 70**. For real RPCS3 firmware, 
 2. Run LaunchBox (menu 3) and add the game. You passed this part if TPM asked nothing about TeknoParrot's window. Close TPM.
 3. In LaunchBox, open Tools, Manage, Emulators, TeknoParrot. You passed if the command-line parameters read `--profile=%romfile%.xml --startMinimized`. Close LaunchBox.
 4. Start the game from LaunchBox. You passed if the game plays in front and TeknoParrot's "Game Running" window is only on the taskbar, not on top of the game. Close the game and LaunchBox.
-5. Now use a test copy of LaunchBox whose TeknoParrot emulator has only `--profile=%romfile%.xml`. Run LaunchBox (menu 3) and choose to add games. You passed if TPM asks "Keep TeknoParrot's window behind the game when you start it from LaunchBox?" with Yes as the default.
+5. Now use a test copy of LaunchBox whose TeknoParrot emulator has only `--profile=%romfile%.xml`. Run LaunchBox (menu 3) and choose to add games. You passed if TPM asks "Keep TeknoParrot's window behind the game when you start it from LaunchBox? Y = Yes, do it. N = No, leave it as it is. Just pressing Enter means Y" with Yes as the default.
 6. Press Enter (Yes). You passed if TPM says it made a backup, changed TeknoParrot's command line and read it back, and then asks if you want to undo it.
 7. Answer Y to undo. You passed if TPM says your old LaunchBox file is back, and LaunchBox's TeknoParrot command line reads `--profile=%romfile%.xml` again.
 8. Run LaunchBox (menu 3) again. You passed if TPM does not ask about TeknoParrot's window again.

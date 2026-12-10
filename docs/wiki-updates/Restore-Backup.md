@@ -97,7 +97,7 @@ Backups are in `<your TeknoParrot folder>\TeknoParrotManager\Backups\LaunchBoxBa
 2. Choose option 3. If no LaunchBox folder is saved, you are asked for it (the folder with `LaunchBox.exe`).
 3. Pick a backup. Press Enter (or `B`) to cancel.
 4. You see the files that will be put back and a warning that any LaunchBox changes made to them since the backup will be replaced.
-5. Answer `Restore these files into <folder> after a verified backup of their current state? (Y/N)`. The default is `N`. This restore does not ask for `YES`. A file that TeknoParrot Manager added earlier and you have not changed gets its own `Remove the file ...? (Y/N)` question, because removing it deletes it.
+5. Answer `Restore these files into <folder> after a verified backup of their current state? Y = Yes, do it. N = No, leave it as it is. Just pressing Enter means N`. The default is `N`. This restore does not ask for `YES`. A file that TeknoParrot Manager added earlier and you have not changed gets its own `Remove the file ...? Y = Yes, do it. N = No, leave it as it is. Just pressing Enter means N` question, because removing it deletes it.
 
 TeknoParrot Manager checks the backup, saves a copy of your current files, restores, and reads every file back. If the backup came from another LaunchBox folder, the same single question says so and asks whether to restore it into the target folder anyway.
 

@@ -100,7 +100,7 @@ A progress bar shows each game while it unzips. If a run stops in the middle (po
 
 ## RetroBat / Batocera folder names
 
-During first setup you are asked `Use RetroBat folder naming? (Y/N, default N)`. With `Y`, new game folders are named `GameName.teknoparrot`. Folders you already have are recognized (including `.parrot` and `.game` endings) and are not unzipped a second time.
+During first setup you are asked `Use RetroBat folder naming? Y = Yes, use the RetroBat style. N = No, use the standard style. Just pressing Enter means N`. With `Y`, new game folders are named `GameName.teknoparrot`. Folders you already have are recognized (including `.parrot` and `.game` endings) and are not unzipped a second time.
 
 <details><summary>Details</summary>
 

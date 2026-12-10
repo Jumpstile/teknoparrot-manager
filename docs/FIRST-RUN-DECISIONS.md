@@ -31,7 +31,7 @@ These are the decisions in the order you meet them on a first run. Steps 1 to 4 
 
 | Step | You decide | What it does | How to undo it |
 | ---- | ---------- | ------------ | -------------- |
-| 1 | Which TeknoParrot folder | TPM saves the folder with `TeknoParrotUi.exe` in it and reads from it. It never installs TeknoParrot. Typing `Q` quits and changes nothing. | Next time, answer N at `Use these settings? (Y/N, D = show them)` and pick the folder again. |
+| 1 | Which TeknoParrot folder | TPM saves the folder with `TeknoParrotUi.exe` in it and reads from it. It never installs TeknoParrot. Typing `Q` quits and changes nothing. | Next time, answer N at `Use these settings? Y = Yes, use them. N = No, enter your settings again. D = Show the details` and pick the folder again. |
 | 2 | Staging folder (called the games folder on screen) | AutoSync unpacks one folder per game here. Register only reads the games already in it. Nothing is created until a real run needs it. | Answer N at the same saved-settings question and pick another folder. Folders already unpacked stay where they are. TPM does not delete them for you. |
 | 3 | Folder names: ordinary or RetroBat style | Y makes new unpacked folders end in `.teknoparrot`. N (the default) keeps ordinary names. It changes only the names of folders TPM unpacks. | Follow the five steps under "RetroBat / Batocera" in the user guide. Old folders are never deleted automatically. |
 | 4 | The Eggman DAT: download, browse or skip | A names list that helps match renamed games. It contains no games and is saved in a TPM-owned folder. | Skipping is safe, and no game changes either way. |

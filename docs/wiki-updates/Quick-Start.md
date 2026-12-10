@@ -70,7 +70,7 @@ You can also double-click `TeknoParrot-Manager.bat`.
 2. TPM asks for the "TeknoParrot folder". You see `Looking for TeknoParrot on your drives...`. It searches every drive in your PC (not network drives) for `TeknoParrotUi.exe` and says which drives it searched. Each install it finds is a numbered row with the drive letter, the full path and the version. Type the number of the one you want, `R` to search again, `B` to type or browse for the folder, or `Q` to quit. Nothing is changed until you choose. If it finds none, you see `No TeknoParrot folder was found (a folder needs TeknoParrotUi.exe in it).`; type `B`, then type the path, type `B` to browse, or type `Q` to quit. TPM never offers a folder that has no `TeknoParrotUi.exe`. If you close the browse window or type a wrong folder, it asks again.
 3. Next it asks for the "Staging folder for game files" (where unpacked games go). It has the same choices: type a path, or type `B` to browse. Then it asks about folder naming and the DAT list. The default answers are fine if you are not sure.
 
-**Later runs.** You see `TeknoParrot Manager found your saved settings.` and `Use these settings? (Y/N, D = show them)`. Press `Y` to keep them, `D` to look first, or `N` to answer the first-time questions again. `N` deletes nothing.
+**Later runs.** You see `TeknoParrot Manager found your saved settings.` and `Use these settings? Y = Yes, use them. N = No, enter your settings again. D = Show the details`. Press `Y` to keep them, `D` to look first, or `N` to answer the first-time questions again. `N` deletes nothing.
 
 **4.** Pick from the main menu. Type a number and press Enter. The prompt is `Enter 1-18:`.
 

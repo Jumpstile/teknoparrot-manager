@@ -426,7 +426,7 @@ Fix:
 
    Next: check your saved settings if the path changed.
 
-4. If the saved path changed, type **D** at **Use these settings? (Y/N, D = show them)** to see the saved folders. Then type **N** and pick the folders again. Do not delete settings or backups.
+4. If the saved path changed, type **D** at **Use these settings? Y = Yes, use them. N = No, enter your settings again. D = Show the details** to see the saved folders. Then type **N** and pick the folders again. Do not delete settings or backups.
 
    You will see: your saved settings listed, then the question again. After **N**, you will see the folder questions.
 

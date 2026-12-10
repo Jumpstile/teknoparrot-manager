@@ -392,8 +392,8 @@
      Next: if you see "TeknoParrot Manager found your saved settings.", go to
      step 2. If not, go to step 5.
 
-  2. Look at the saved-settings question: "Use these settings? (Y/N, D = show
-     them)".
+  2. Look at the saved-settings question: "Use these settings? Y = Yes, use
+     them. N = No, enter your settings again. D = Show the details".
 
      You will see: the line "TeknoParrot Manager found your saved settings."
      and then this question. The list of settings is not printed on its own.
@@ -491,7 +491,8 @@
 
       Next: go to step 11.
 
-  11. At "Use RetroBat folder naming? (Y/N, default N)", press Enter for
+  11. At "Use RetroBat folder naming? Y = Yes, use the RetroBat style. N = No,
+      use the standard style. Just pressing Enter means N", press Enter for
       ordinary folder names.
 
       Choose Y only if you use RetroBat or Batocera. Then .teknoparrot is added
@@ -526,8 +527,9 @@
       Next: your choices are saved. Go to section 6.
 
   Your choices are saved and written to the log file. TeknoParrot Manager does
-  not print them again. To check them later, type D at "Use these settings?
-  (Y/N, D = show them)" the next time you start.
+  not print them again. To check them later, type D at "Use these settings? Y
+  = Yes, use them. N = No, enter your settings again. D = Show the details"
+  the next time you start.
 
   A save warning means your choices will not be remembered.
 
@@ -544,8 +546,9 @@
   - If TeknoParrot Manager has no saved settings yet, it shows the welcome
     screen and does not ask the saved-settings question.
   - On a first run, if you type a TeknoParrot folder that already holds saved
-    settings, the same question "Use these settings? (Y/N, D = show them)" is
-    asked after you choose the folder.
+    settings, the same question "Use these settings? Y = Yes, use them. N =
+    No, enter your settings again. D = Show the details" is asked after you
+    choose the folder.
   - With unattended mode, TeknoParrot Manager prints "TeknoParrot Manager found
     your saved settings." and then "[Unattended] Using saved settings." without
     a question.
@@ -915,7 +918,7 @@
     change can be undone, for all games or for one game (see "undo" below).
   - ReShade, change the look for all games: choose 6) ReShade setup, then S.
     Pick the new look and choose U to use it. Then choose A) All registered
-    games and [Y] Yes.
+    games and [Y] Yes, apply it.
   - ReShade, change the look for one game: follow the same steps, but choose L)
     Browse and select specific games. Type that game's number, then type D
     (here D means "done").
@@ -1783,8 +1786,9 @@
 
      Next: check your saved settings if the path changed.
 
-  4. If the saved path changed, type D at Use these settings? (Y/N, D = show
-     them) to see the saved folders. Then type N and pick the folders again.
+  4. If the saved path changed, type D at "Use these settings? Y = Yes, use
+     them. N = No, enter your settings again. D = Show the details" to see the
+     saved folders. Then type N and pick the folders again.
      Do not delete settings or backups.
 
      You will see: your saved settings listed, then the question again. After
@@ -2732,8 +2736,8 @@
     7. If you chose more than one game, you will see: "You selected N
        games." and "Apply <look> to M games?"
 
-       Next: press Enter for [Y] Yes. S picks games one by one. B cancels.
-       D shows why some games are left alone.
+       Next: press Enter for [Y] Yes, apply it. S picks games one by one. B
+       cancels. D shows why some games are left alone.
 
     8. If a game already uses TeknoParrot's own CRT look, you will see a
        question. Read TURNING OFF TEKNOPARROT'S OWN CRT LOOK below.
@@ -2974,7 +2978,7 @@
 
     3. At "Which games should get ReShade?" type A.
 
-    4. At "Apply <look> to M games?" press Enter for [Y] Yes.
+    4. At "Apply <look> to M games?" press Enter for [Y] Yes, apply it.
 
        If some games were last set up by TeknoParrot Manager with a
        different look, you will see "[A] Change these ..." and "[K] Keep
@@ -2990,10 +2994,11 @@
 
     4. Type the number of that game, then type D (done).
 
-       If that game has an earlier look, you may be asked "Reapply
-       <look> for this game? (Y/N, default N)" or "Use remembered <look>
-       for this game? (Y/N, default N)". Answer N to use the look you just
-       picked.
+       If that game has an earlier look, you may be asked "Reapply <look> for
+       this game? Y = Yes, do it. N = No, leave it as it is. Just pressing
+       Enter means N" or "Use remembered <look> for this game? Y = Yes, do it.
+       N = No, leave it as it is. Just pressing Enter means N". Answer N to
+       use the look you just picked.
 
   Undo your changes:
 
@@ -3453,9 +3458,10 @@
 
     2. Read your list, then choose Y to continue, E to take games off the
        list, B to go back, or N to cancel.
-       You will see: [Y] Install/update  [E] Edit the list  [B] Back
-       [N] Cancel. New installs and updates are listed apart, each with a
-       reason. There is no repair-reset choice.
+       You will see: "Install or update 3 games? Y = Yes, install or update
+       them. E = Edit the list (remove games). B = Go back. N = No, cancel.
+       Just pressing Enter means B". New installs and updates are listed
+       apart, each with a reason. There is no repair-reset choice.
        Next: choose Y to go on.
 
     3. Read the result for each game.
@@ -3497,7 +3503,8 @@
   RetroBat and Batocera name game folders in their own way. On first run,
   the script asks:
 
-      Use RetroBat folder naming? (Y/N, default N)
+      Use RetroBat folder naming? Y = Yes, use the RetroBat style. N = No, use
+      the standard style. Just pressing Enter means N
 
   If you answer Y, game folders are extracted as  GameName.teknoparrot
   instead of  GameName.
@@ -3507,7 +3514,8 @@
   To switch later:
 
     1. Start the script.
-       You will see: "Use these settings? (Y/N, D = show them)"
+       You will see: "Use these settings? Y = Yes, use them. N = No, enter
+       your settings again. D = Show the details"
        Next: type N.
 
     2. Choose the mode you want.
@@ -3627,7 +3635,8 @@
 
            TeknoParrot Manager can download small pictures for your games.
            It never downloads the games.
-           Download the missing game pictures? (Y/N, D = use your own pictures)
+           Download the missing game pictures? Y = Yes, do it. N = No, leave
+           it as it is. D = Show how to use your own pictures instead
 
        Next: type Y. (D shows how to use your own pictures instead.)
 
@@ -3885,9 +3894,10 @@
        Next: type YES (or UNVERIFIED). Any other answer cancels.
 
        You will see (choice 3): the question "Restore these files into
-       <folder> after a verified backup of their current state? (Y/N)"
-       (default N). For a backup from another LaunchBox folder, the same
-       single question says so and asks whether to restore it anyway.
+       <folder> after a verified backup of their current state? Y = Yes, do
+       it. N = No, leave it as it is. Just pressing Enter means N". For a
+       backup from another LaunchBox folder, the same single question says so
+       and asks whether to restore it anyway.
        Next: type Y to go on.
 
     6. If TeknoParrot (or LaunchBox or BigBox) is open, you will see
@@ -4297,10 +4307,11 @@
     Games it cannot match are listed with the choices Fix, Remove, Skip,
     Ignore and Details.
 
-  - On later runs the script remembers your settings. At "Use these
-    settings? (Y/N, D = show them)" press Y to reuse them, N to answer the
-    first-time questions again, or D to see the saved settings first. After
-    Y you will see "Using your saved settings."
+  - On later runs the script remembers your settings. At "Use these settings?
+    Y = Yes, use them. N = No, enter your settings again. D = Show the
+    details" press Y to reuse them, N to answer the first-time questions
+    again, or D to see the saved settings first. After Y you will see "Using
+    your saved settings."
 
   - Most times you are asked for a file or folder path, you can type B
     instead to open a native Windows browse dialog and pick it.
