@@ -75148,7 +75148,7 @@ foreach ($wizardAdviceLine in $wizardAdviceLines) { [void]$onboardingFollowUp.Ad
 # Offer to open TeknoParrot for them. Opening it only starts the program; TeknoParrot Manager writes nothing to TeknoParrot.
 $tpUiPath = Join-Path $tpRoot 'TeknoParrotUi.exe'
 if ($wizardAdviceLines.Count -gt 0 -and -not $Unattended -and -not $dryRunActive -and (Test-Path -LiteralPath $tpUiPath -PathType Leaf)) {
-    if ((Read-TpmYesNo -Prompt '  Open TeknoParrot now? (Y/N)' -Default 'N') -eq 'Y') {
+    if ((Read-TpmYesNo -Prompt '  Open TeknoParrot now?' -Default 'N' -AnswerKind Action) -eq 'Y') {
         try { Start-Process -FilePath $tpUiPath -WorkingDirectory $tpRoot } catch { Write-Host '  TeknoParrot could not be opened from here. Please open it yourself.' -ForegroundColor Yellow; Write-Log "Could not open TeknoParrotUi.exe: $($_.Exception.Message)" }
     }
 }
