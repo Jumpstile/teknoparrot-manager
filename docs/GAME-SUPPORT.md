@@ -6,7 +6,7 @@ This page counts the games TeknoParrot Manager supports. The sources of truth ar
 
 - TeknoParrot Collection DAT (2026-11-28): 1631 game entries.
 - TeknoParrot Supplementary DAT (2026-11-24): 91 game entries.
-- Installed TeknoParrot game profiles (GameProfiles folder): 2614 profile files.
+- Installed TeknoParrot game profiles (GameProfiles folder): 2617 profile files.
 
 The DAT counts use the dates listed above. The profile count comes from the pinned TeknoParrot catalog snapshot. The page does not yet break them down by emulator.
 
