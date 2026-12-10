@@ -115,6 +115,23 @@ Describe 'Profiles that share one launch ZIP' {
     }
 }
 
+Describe 'Mr. Jong: three profiles share one launch ZIP' {
+    BeforeAll { $script:mrjong = @{ mrjong_mrjong = 'mrjong.zip'; mrjong_crazyblk = 'mrjong.zip'; mrjong_blkbustr = 'mrjong.zip' } }
+
+    It 'claims none of the three without a list and lists all three as one choice' {
+        $run = Invoke-FxgRegister -Profiles $script:mrjong -Files @('mrjong.zip')
+        Get-FxgCodes $run | Should -BeNullOrEmpty
+        @($run.Result.Ambiguous).Count | Should -Be 1
+        $run.Result.Ambiguous[0].Codes | Should -Be 'mrjong_blkbustr, mrjong_crazyblk, mrjong_mrjong'
+    }
+
+    It 'registers only the game the list names and lists the other two as not registered' {
+        $run = Invoke-FxgRegister -Profiles $script:mrjong -Files @('mrjong.zip') -DatGames @(@{ Name = 'mrjong'; Profile = 'mrjong_mrjong'; Profile2 = '' })
+        Get-FxgCodes $run | Should -Be @('mrjong_mrjong')
+        @($run.Result.Ambiguous | ForEach-Object { $_.Codes } | Sort-Object) | Should -Be @('mrjong_blkbustr', 'mrjong_crazyblk')
+    }
+}
+
 Describe 'TeknoChi twin step without the Eggman list' {
     BeforeAll {
         $script:hotd = @{ HOTD3 = 'hod3xb.xbe'; TeknoChiTheHouseOfTheDeadIII = 'hod3xb.xbe' }
