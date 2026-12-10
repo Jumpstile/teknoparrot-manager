@@ -68033,7 +68033,7 @@ function Get-TpmRegistrationNextSteps {
     [void]$blocks.Add(@{ Heading = 'Your game ZIP files'; Lines = @(
         'If you used AutoSync, your original ZIP files were not changed or deleted. TeknoParrot Manager never deletes them.',
         'Keep them for now. Resetting a game folder, or unpacking a game again, needs the original ZIP.',
-        'Once your games work and you have your own backup, you can archive or delete the ZIP files yourself.'
+        'Keep them until a game works and you have your own backup. After that you can delete them yourself to save space.'
     ) })
     if ($ReShadeDone) {
         [void]$blocks.Add(@{ Heading = 'ReShade'; Lines = @(
@@ -70075,6 +70075,7 @@ if (-not $gamesInstallFolder) {
     Write-Host ""
     Write-Host "  Staging folder for game files" -ForegroundColor Cyan
     Write-TpmText -Text "AutoSync extracts your games into this folder, one folder per game. Your original ZIPs stay where they are." -Color DarkCyan -Indent 2 -MaxWidth 0
+    Write-TpmText -Text "TPM never deletes them. Keep them until the game works and you have your own backup; after that you can delete them yourself to save space." -Color DarkCyan -Indent 2
     Write-Host "  Register only looks in this folder for games you already extracted." -ForegroundColor DarkCyan
     Write-TpmText -Text "If the folder does not exist yet, AutoSync creates it when it first extracts a game." -Color DarkCyan -Indent 2
     Write-TpmText -Text "Register only does not create it: it registers games already in an existing folder." -Color DarkCyan -Indent 2
@@ -70104,7 +70105,7 @@ if (-not $configAccepted -and -not $Unattended) {
     if ($retroBat) {
         Write-Log "RetroBat mode enabled by user."
         Write-TpmText -Text "RetroBat mode only changes the folder names. TeknoParrot Manager does not move games into RetroBat's folders and does not change RetroBat." -Color DarkCyan -Indent 2
-        Write-TpmText -Text ("Your games folder is: {0}. If RetroBat does not show your games, use the games folder where RetroBat looks for TeknoParrot games (RetroBat's own guide says where)." -f $gamesInstallFolder) -Color DarkCyan -Indent 2
+        Write-TpmText -Text ("Your games folder is: {0}. RetroBat looks for TeknoParrot games in the roms\teknoparrot folder inside your RetroBat folder, in game folders that end in .teknoparrot. Namco 357/369 games use roms\namco3xx and end in .game instead." -f $gamesInstallFolder) -Color DarkCyan -Indent 2
     }
 }
 
