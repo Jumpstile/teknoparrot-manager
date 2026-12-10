@@ -6154,9 +6154,10 @@
                  removed. A game whose game file is found now is not
                  removed (the reason says so). There is no Undo key on
                  this screen; the backup folder is the way back.
-                 TeknoParrot Manager does not remember removed games,
-                 so if the game's files show up in your games folder
-                 later, the next scan registers it again.
+                 TeknoParrot Manager does not remember removed games.
+                 A later Register only or AutoSync may register one
+                 again, but only if its files are in your games folder
+                 and TeknoParrot Manager is sure which game they are.
 
     S (Skip)     Leaves the games out until you close TeknoParrot
                  Manager. "Nothing was changed." Nothing is saved. They

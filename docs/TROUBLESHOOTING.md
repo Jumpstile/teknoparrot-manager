@@ -754,7 +754,7 @@ Expected result: each game is fixed by you or by a safe repair, skipped, ignored
 ### More detail
 
 - There is no Undo key on the Remove screen. The safety backup folder is the way back. Keep the folder path it shows.
-- TeknoParrot Manager does not remember removed games. If the game's files are still in your games folder later, the next scan registers it again.
+- TeknoParrot Manager does not remember removed games. A later Register only or AutoSync may register one again, but only if its files are in your games folder and TeknoParrot Manager is sure which game they are.
 - If your version of the game is not on the drive, copy or extract that version first. Then run Library Health Check again.
 
 ## A game works in TeknoParrot but not from RetroBat

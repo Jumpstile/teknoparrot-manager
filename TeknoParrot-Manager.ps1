@@ -44782,7 +44782,7 @@ function Invoke-TpmUnresolvedGameOptions {
                 foreach ($code in @($removal.Removed)) { [void]$removed.Add([string]$code) }
                 $done = @($removal.Removed)
                 if (@($removal.Removed).Count -gt 0) { Write-TpmText -Text ('Removed from TeknoParrot: {0}. No game file was touched.' -f (Format-TpmGameCount -Count @($removal.Removed).Count)) -Color Green }
-                if (@($removal.Removed).Count -gt 0) { Write-TpmText -Text 'TeknoParrot Manager does not keep a list of removed games. If a removed game''s files show up in your games folder later, the next scan registers it again. Use Ignore instead to keep a game registered but left out of the steps.' -Color DarkGray }
+                if (@($removal.Removed).Count -gt 0) { Write-TpmText -Text 'TeknoParrot Manager does not keep a list of removed games. A later Register only or AutoSync may register one again. That only happens if its files are in your games folder and TeknoParrot Manager is sure which game they are. Use Ignore instead to keep a game registered but left out of the steps.' -Color DarkGray }
                 foreach ($problem in @($removal.Failed)) { Write-TpmText -Text ('{0} was not removed: {1}.' -f (Get-TpmGameTitle -Code ([string]$problem.Code)), $problem.Reason) -Color Yellow }
                 if ($null -ne $removal.Backup -and $removal.Backup.Path) { Write-TpmText -Text ('Safety backup (to undo): {0}' -f $removal.Backup.Path) -Color DarkGray }
             } else {
