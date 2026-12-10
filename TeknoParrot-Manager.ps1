@@ -44446,8 +44446,12 @@ function Get-TpmIgnoredGames {
     try {
         $text = [System.IO.File]::ReadAllText($path)
         $data = $text | ConvertFrom-Json -ErrorAction Stop
-        # -Strict (the writer): a file that has content but no Games entry (a bare list, {}) is not a list TPM made, so it is not replaced either.
-        if ($Strict -and $text.Trim().Length -gt 0 -and ($null -eq $data -or $null -eq $data.PSObject.Properties['Games'])) { throw 'the file has no Games entry, so it is not an Ignore list that TeknoParrot Manager made' }
+        # -Strict (the writer): a file that has content but is not the list TPM writes ({ "Games": [ "code", ... ] }: a bare list or string, {}, a Games entry that is not a list of text) is not a list TPM made, so it is not replaced either.
+        if ($Strict -and $text.Trim().Length -gt 0) {
+            $gamesEntry = if ($null -ne $data) { $data.PSObject.Properties['Games'] } else { $null }
+            $rightShape = $text.TrimStart().StartsWith('{') -and $null -ne $gamesEntry -and ($null -eq $gamesEntry.Value -or ($gamesEntry.Value -is [array] -and @($gamesEntry.Value | Where-Object { $_ -isnot [string] }).Count -eq 0))
+            if (-not $rightShape) { throw 'the file is not an Ignore list that TeknoParrot Manager made (it has no Games list of game codes)' }
+        }
         return @(@($data.Games) | ForEach-Object { [string]$_ } | Where-Object { $_ })
     }
     catch {
@@ -44458,7 +44462,7 @@ function Get-TpmIgnoredGames {
 }
 
 # Adds (or, with -Remove, takes out) game codes and saves the list. Throws when the list could not be saved, so no caller reports a
-# game as ignored when it was not. A list file that cannot be read, or that has content but no Games entry (not a list TPM made), is left as it is (never replaced by a new list): it throws too.
+# game as ignored when it was not. A list file that cannot be read, or that has content but is not the list TPM writes (no Games list of game codes), is left as it is (never replaced by a new list): it throws too.
 function Set-TpmIgnoredGames {
     [CmdletBinding()] param([string[]]$Codes = @(), [switch]$Remove)
     $path = Get-TpmIgnoredGamesPath
