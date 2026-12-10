@@ -17581,7 +17581,7 @@ Describe "ReShade trusted profile restore" {
     It "offers bulk choices for every multi-game selection including subsets" {
         $source = $script:ProductionSource
         $source | Should -Match '\$selectedGames\.Count -gt 1'
-        $source | Should -Match '\[Y\] Yes'' \} else \{ ''  \[Y\] Continue'''
+        $source | Should -Match '\[Y\] Yes, apply it'' \} else \{ ''  \[Y\] Continue'''
         $source | Should -Match '\[S\] Select games one by one'
         $source | Should -Match '\[D\] Details'
         $source | Should -Match '\[B\] Back'
