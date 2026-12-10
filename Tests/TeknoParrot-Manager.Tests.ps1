@@ -405,7 +405,7 @@ Describe "Issue #217 AutoSync first-run guidance" {
     It "explains the staging folder role before path selection" {
         $script:ProductionSource | Should -Match "Staging folder for game files"
         $script:ProductionSource | Should -Match "AutoSync extracts your games into this folder"
-        $script:ProductionSource | Should -Match "Your original ZIPs stay where they are"
+        $script:ProductionSource | Should -Match "Your ZIP files stay where they are. TPM never deletes them."
         $script:ProductionSource | Should -Match "Press Enter to use this location, or B to choose another"
     }
     It "cross-references the staging folder from the ZIP prompt" {
@@ -12231,7 +12231,7 @@ Describe "Path-concept non-conflation guard (Part 2 item 9)" {
     }
     It "the staging folder prompt still pairs the plain phrase with the technical term on first mention" {
         $script:ProductionSource | Should -Match ([regex]::Escape("Staging folder for game files"))
-        $script:ProductionSource | Should -Match ([regex]::Escape("AutoSync extracts your games into this folder, one folder per game. Your original ZIPs stay where they are."))
+        $script:ProductionSource | Should -Match ([regex]::Escape("AutoSync extracts your games into this folder, one folder per game."))
     }
 }
 

@@ -664,9 +664,9 @@ On a new setup, TeknoParrot Manager suggests a safe folder next to your TeknoPar
 2. Press **Enter** to use it, or **B** to browse for a different folder.
 3. Next: if the folder does not exist yet, TeknoParrot Manager creates it when a real AutoSync run begins. Preview/Dry Run does not create it.
 
-Your original ZIPs stay in their source folders. TeknoParrot Manager never deletes them.
+Your ZIP files stay where they are. TPM never deletes them. Keep them until the game works and you have your own backup; after that you can delete them yourself to save space.
 
-Keep them for now. Resetting a game folder, or unpacking a game again, needs the original ZIP. Keep them until the game works and you have your own backup; after that you can delete them yourself to save space. The last screen of a run lists this under Details.
+Resetting a game folder, or unpacking a game again, needs the original ZIP. The last screen of a run lists this under Details.
 
 Rules:
 

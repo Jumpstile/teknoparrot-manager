@@ -2176,13 +2176,12 @@
   THE STAGING FOLDER
 -------------------------------------------------------------------------------
 
-  AutoSync unpacks your games into a staging folder. Your original ZIP files
-  stay where they are, in their source folders.
+  AutoSync unpacks your games into a staging folder.
 
-  TeknoParrot Manager never deletes your ZIP files. Keep them for now:
-  resetting a game folder, or unpacking a game again, needs the original
-  ZIP. Keep them until the game works and you have your own backup; after
-  that you can delete them yourself to save space.
+  Your ZIP files stay where they are. TPM never deletes them. Keep them
+  until the game works and you have your own backup; after that you can
+  delete them yourself to save space. Resetting a game folder, or
+  unpacking a game again, needs the original ZIP.
 
   On first setup, TeknoParrot Manager picks a safe default for you. It
   builds it from the TeknoParrot location you set, for example

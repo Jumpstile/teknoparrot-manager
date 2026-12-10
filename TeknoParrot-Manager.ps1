@@ -68031,9 +68031,9 @@ function Get-TpmRegistrationNextSteps {
     $blocks = New-Object System.Collections.Generic.List[object]
     [void]$blocks.Add(@{ Heading = 'All the next steps'; Lines = $stepLines.ToArray() })
     [void]$blocks.Add(@{ Heading = 'Your game ZIP files'; Lines = @(
-        'If you used AutoSync, your original ZIP files were not changed or deleted. TeknoParrot Manager never deletes them.',
+        'Your ZIP files stay where they are. TeknoParrot Manager never deletes them. If you used AutoSync, they were not changed or deleted.',
         'Keep them for now. Resetting a game folder, or unpacking a game again, needs the original ZIP.',
-        'Keep them until a game works and you have your own backup. After that you can delete them yourself to save space.'
+        'Keep them until the game works and you have your own backup; after that you can delete them yourself to save space.'
     ) })
     if ($ReShadeDone) {
         [void]$blocks.Add(@{ Heading = 'ReShade'; Lines = @(
@@ -70074,8 +70074,8 @@ if (-not $gamesInstallFolder) {
     }
     Write-Host ""
     Write-Host "  Staging folder for game files" -ForegroundColor Cyan
-    Write-TpmText -Text "AutoSync extracts your games into this folder, one folder per game. Your original ZIPs stay where they are." -Color DarkCyan -Indent 2 -MaxWidth 0
-    Write-TpmText -Text "TPM never deletes them. Keep them until the game works and you have your own backup; after that you can delete them yourself to save space." -Color DarkCyan -Indent 2
+    Write-TpmText -Text "AutoSync extracts your games into this folder, one folder per game." -Color DarkCyan -Indent 2 -MaxWidth 0
+    Write-TpmText -Text "Your ZIP files stay where they are. TPM never deletes them. Keep them until the game works and you have your own backup; after that you can delete them yourself to save space." -Color DarkCyan -Indent 2
     Write-Host "  Register only looks in this folder for games you already extracted." -ForegroundColor DarkCyan
     Write-TpmText -Text "If the folder does not exist yet, AutoSync creates it when it first extracts a game." -Color DarkCyan -Indent 2
     Write-TpmText -Text "Register only does not create it: it registers games already in an existing folder." -Color DarkCyan -Indent 2
