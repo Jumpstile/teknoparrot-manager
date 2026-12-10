@@ -152,6 +152,25 @@ Describe 'TeknoChi twin registration' {
         Test-TpmKnownTwinPair -CodeA 'WMMT1J' -CodeB 'TeknoChiWanganMidnightMaximumTune' | Should -BeFalse
     }
 
+    It 'pairs each TeknoChi profile with the one older profile of the same game, and with no other profile that names the same game file' {
+        # The game files golf.xbe, outrun2.xbe, V307.xbe and V322.xbe are each named by several profiles. Only the same game (and, for Wangan
+        # Midnight, the same Export or Japan version) is a twin; the other combinations are different games, so registration must not fill one from the other.
+        $twins = @{
+            TeknoChiGolf2005 = 'SGC05'; TeknoChiGolfNextTours = 'SGC06'; TeknoChiOutRun2 = 'or2'; TeknoChiOutRun2SP = 'or2sp'
+            TeknoChiWanganMidnightMaximumTune = 'WMMT1'; TeknoChiWanganMidnightMaximumTuneJapan = 'WMMT1J'
+            TeknoChiWanganMidnightMaximumTune2 = 'WMMT2'; TeknoChiWanganMidnightMaximumTune2Japan = 'WMMT2j'
+        }
+        foreach ($key in $twins.Keys) { Test-TpmKnownTwinPair -CodeA $key -CodeB $twins[$key] | Should -BeTrue }
+        $notTwins = @(
+            @('TeknoChiGolf2005', 'SGC06'), @('TeknoChiGolfNextTours', 'SGC05'),
+            @('TeknoChiOutRun2', 'or2b'), @('TeknoChiOutRun2', 'or2sp'), @('TeknoChiOutRun2RevB', 'or2'), @('TeknoChiOutRun2RevB', 'or2b'),
+            @('TeknoChiOutRun2RevB', 'or2sp'), @('TeknoChiOutRun2SP', 'or2'), @('TeknoChiOutRun2SP', 'or2b'),
+            @('TeknoChiWanganMidnightMaximumTune', 'WMMT1J'), @('TeknoChiWanganMidnightMaximumTuneJapan', 'WMMT1'),
+            @('TeknoChiWanganMidnightMaximumTune2', 'WMMT2j'), @('TeknoChiWanganMidnightMaximumTune2Japan', 'WMMT2')
+        )
+        foreach ($pair in $notTwins) { Test-TpmKnownTwinPair -CodeA $pair[0] -CodeB $pair[1] | Should -BeFalse }
+    }
+
     It 'keeps a TeknoChi profile the player already set up, byte for byte' {
         $s = New-TwinScenario
         $exe = New-GameFile $s 'OutRun 2' 'outrun2.xbe'
