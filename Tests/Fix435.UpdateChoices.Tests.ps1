@@ -215,4 +215,18 @@ Describe 'Update choices' {
             Should -Invoke Read-TpmChoice -Times 1 -Exactly -ParameterFilter { $Prompt -ceq '  Type Y, N, V or D, then press Enter. Just pressing Enter means N.' -and $Default -ceq 'N' -and (($Choices -join ',') -ceq 'Y,N,V,D') }
         }
     }
+
+    Context 'The ReShade update question' {
+        It 'uses the same Yes and No words as the update screen, keeps Y as the default, and downloads nothing on N' {
+            # Mutation: change a label back to the old words, change the default, or let N go on to the download.
+            Mock Get-ReShadeLatestVersion { '9.9.9' }
+            Mock Get-ReShadeSetupDownloadUrl { 'https://reshade.me/x' }
+            Mock Read-TpmYesNo { 'N' }
+            $result = Invoke-ReShadeUpdateIfAvailable -SourceDll 'C:\x\ReShade64.dll' -InstalledVersion '1.0.0'
+            $result.Updated | Should -BeFalse
+            $result.SourceDll | Should -BeExactly 'C:\x\ReShade64.dll'
+            Should -Invoke Read-TpmYesNo -Times 1 -Exactly -ParameterFilter { $Prompt -ceq '  [Y] Yes, update now  [N] No, keep this version  Choice, default Y' -and $Default -ceq 'Y' }
+            Should -Invoke Get-ReShadeSetupDownloadUrl -Times 0 -Exactly
+        }
+    }
 }

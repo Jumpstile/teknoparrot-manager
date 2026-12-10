@@ -3887,7 +3887,7 @@
     ReShade setup checks reshade.me for a newer version. If there is one,
     you will see Available: and the version number, then:
 
-      [Y] Update now  [N] Keep current version  Choice, default Y
+      [Y] Yes, update now  [N] No, keep this version  Choice, default Y
 
     Next: press Enter (or type Y) to update, or type N to keep your
     current version. Y downloads and verifies the official installer,

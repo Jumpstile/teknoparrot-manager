@@ -19247,7 +19247,7 @@ function Invoke-ReShadeUpdateIfAvailable {
     Write-Host '  ReShade update available' -ForegroundColor Yellow
     Write-Host ("  Installed: {0}" -f $InstalledVersion)
     Write-Host ("  Available: {0}" -f $latest)
-    $choice = Read-TpmYesNo -Prompt '  [Y] Update now  [N] Keep current version  Choice, default Y' -Default 'Y'
+    $choice = Read-TpmYesNo -Prompt '  [Y] Yes, update now  [N] No, keep this version  Choice, default Y' -Default 'Y'
     if ($choice -ne 'Y') { Write-Log ("ReShade update declined: installed={0}; available={1}" -f $InstalledVersion, $latest); return [pscustomobject]@{ Updated = $false; SourceDll = $SourceDll } }
     $url = Get-ReShadeSetupDownloadUrl -Version $latest
     if (-not $url) { Write-Host '  ReShade update could not be started safely; keeping the installed version.' -ForegroundColor Yellow; return [pscustomobject]@{ Updated = $false; SourceDll = $SourceDll } }
