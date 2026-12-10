@@ -19405,8 +19405,40 @@ Describe 'TPM-owned layout and legacy migration' {
         $result.Outcome | Should -Be 'SUCCEEDED'
         Test-Path -LiteralPath (Join-Path $layout.SupportPackages 'my-notes.txt') -PathType Leaf | Should -BeTrue
         $report = [IO.File]::ReadAllText((Get-ChildItem -LiteralPath $layout.Reports -Filter 'TPM-migration-*.md' -File | Select-Object -First 1).FullName)
-        $report | Should -Match ([regex]::Escape('Everything inside the old SupportPackages folder is moved with it, even a file you added yourself.'))
-        $report | Should -Not -Match ([regex]::Escape('unrelated user files are not moved'))
+        $report | Should -Match ([regex]::Escape('Everything inside these old folders is moved with them, even files you added yourself: SupportPackages.'))
+        $report | Should -Not -Match ([regex]::Escape('with one exception'))
+    }
+    It 'names every whole folder that moves, in the offer, the Details list and the saved report, and says added files move too' {
+        # Who gets hurt: a player who keeps their own icons or presets in a listed folder was only told about SupportPackages, and the rest moved too.
+        $root = Join-Path $TestDrive 'migration-whole-folders'
+        $scriptRoot = Join-Path $root 'program'
+        $tpRoot = Join-Path $root 'TeknoParrot'
+        New-Item -ItemType Directory -Path $scriptRoot,$tpRoot -Force | Out-Null
+        $folderNames = @('SupportPackages','ReShade','ReShadePresets','dgVoodoo2Presets','ReShadePreviewCache','CustomThumbnails','FFBPlugin')
+        foreach ($folder in $folderNames) {
+            New-Item -ItemType Directory -Path (Join-Path $scriptRoot $folder) -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $scriptRoot "$folder\my-own-file.txt") -Value 'mine' -Encoding utf8
+        }
+        # The expected names come from the code's own list of old items, so a folder added there must be named in the words too.
+        $listed = @(Get-TpmLegacyOwnedItems -ScriptRoot $scriptRoot | Where-Object IsDirectory | ForEach-Object { [string]$_.Name })
+        $listed.Count | Should -Be $folderNames.Count
+        $expected = ($listed -join ', ')
+        $layout = Initialize-TpmOwnedLayout -Layout (Get-TpmOwnedLayout -TeknoParrotRoot $tpRoot)
+        $script:MigWordsOffer = New-Object System.Collections.Generic.List[string]
+        $script:MigWordsDetails = New-Object System.Collections.Generic.List[string]
+        Mock Write-TpmText { [void]$script:MigWordsOffer.Add([string]$Text) }
+        Mock Show-TpmDetailBlocks { foreach ($block in @($Blocks)) { foreach ($line in @($block.Lines)) { [void]$script:MigWordsDetails.Add([string]$line) } } }
+        Mock Read-TpmYesNo { if ($DetailsAction) { & $DetailsAction }; 'Y' }
+
+        $result = Invoke-TpmOwnedMigration -ScriptRoot $scriptRoot -Layout $layout
+
+        $result.Outcome | Should -Be 'SUCCEEDED'
+        $offerText = $script:MigWordsOffer -join ' '
+        $detailsText = $script:MigWordsDetails -join ' '
+        $report = [IO.File]::ReadAllText((Get-ChildItem -LiteralPath $layout.Reports -Filter 'TPM-migration-*.md' -File | Select-Object -First 1).FullName)
+        foreach ($text in @($offerText,$detailsText,$report)) {
+            $text | Should -Match ([regex]::Escape("even files you added yourself: $expected."))
+        }
     }
     It 'reports compact progress for verified owned-state backup and migration' {
         $root = Join-Path $TestDrive 'migration-progress'

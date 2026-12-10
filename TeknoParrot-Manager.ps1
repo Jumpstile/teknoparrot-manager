@@ -603,6 +603,22 @@ function Write-TpmOwnedMigrationReport {
     if($saved -cne $text){throw 'Owned-state migration report failed its read-back verification.'}
 }
 
+# Old folders that move with everything inside them, including files the player added. Built from the plan, which comes from
+# Get-TpmLegacyOwnedItems, so the words can never drift from what moves. SupportPackages and ReShade are planned entry by
+# entry, so they are named from their entries.
+function Get-TpmOwnedMigrationFolderNames {
+    param([object[]]$Destinations = @())
+    $names = New-Object System.Collections.Generic.List[string]
+    foreach ($entry in @($Destinations)) {
+        $name = [string]$entry.Item.Name
+        if ([string]$entry.Bucket -eq 'SupportPackages') { $name = 'SupportPackages' }
+        elseif ($name.StartsWith('ReShade\')) { $name = 'ReShade' }
+        elseif (-not $entry.Item.IsDirectory) { continue }
+        if (-not $names.Contains($name)) { [void]$names.Add($name) }
+    }
+    return @($names.ToArray())
+}
+
 # The migration question in plain words (default view). The list of moves is the Details view
 # (Get-TpmOwnedMigrationDetailBlocks) and the whole plan is always written to the log.
 function Write-TpmOwnedMigrationOffer {
@@ -612,7 +628,8 @@ function Write-TpmOwnedMigrationOffer {
     Write-Host ''
     Write-TpmText -Text 'TeknoParrot Manager can tidy its own files into one folder.' -Color Yellow
     Write-TpmText -Text 'Your games and TeknoParrot files are not touched.'
-    Write-TpmText -Text 'Files you put in the old SupportPackages folder will be moved too.' -BlankBefore
+    $folderNames = @(Get-TpmOwnedMigrationFolderNames -Destinations $Destinations)
+    if ($folderNames.Count -gt 0) { Write-TpmText -Text ('Everything inside these old folders moves too, even files you added yourself: {0}.' -f ($folderNames -join ', ')) -BlankBefore }
     Write-TpmText -Text 'If you say N, nothing changes. It will ask again next time.' -Color DarkCyan -BlankBefore
     Write-Host ''
 }
@@ -621,12 +638,14 @@ function Write-TpmOwnedMigrationOffer {
 function Get-TpmOwnedMigrationDetailBlocks {
     param([Parameter(Mandatory)]$Layout, [object[]]$Destinations = @(), [string]$ReportPath = '')
     $blocks = New-Object System.Collections.Generic.List[object]
-    [void]$blocks.Add(@{ Heading = 'Where the files go'; Lines = @(
-        ('Folder: {0}' -f $Layout.Root),
-        'Not moved: games, ROM ZIP sources, TeknoParrot installation files, LaunchBox data, and other frontend data. Everything inside the old SupportPackages folder is moved with it.',
-        'If you choose N: nothing is moved. TeknoParrot Manager starts normally and asks again next time.',
-        ('Report, saved only if you choose Y: {0}' -f $ReportPath)
-    ) })
+    $generalLines = New-Object System.Collections.Generic.List[string]
+    [void]$generalLines.Add(('Folder: {0}' -f $Layout.Root))
+    [void]$generalLines.Add('Not moved: games, ROM ZIP sources, TeknoParrot installation files, LaunchBox data, and other frontend data.')
+    $folderNames = @(Get-TpmOwnedMigrationFolderNames -Destinations $Destinations)
+    if ($folderNames.Count -gt 0) { [void]$generalLines.Add(('Everything inside these old folders moves with them, even files you added yourself: {0}.' -f ($folderNames -join ', '))) }
+    [void]$generalLines.Add('If you choose N: nothing is moved. TeknoParrot Manager starts normally and asks again next time.')
+    [void]$generalLines.Add(('Report, saved only if you choose Y: {0}' -f $ReportPath))
+    [void]$blocks.Add(@{ Heading = 'Where the files go'; Lines = $generalLines.ToArray() })
     foreach ($bucketName in @('State','Logs','Reports','Backups','SupportPackages','Assets','Cache')) {
         foreach ($entry in @($Destinations | Where-Object Bucket -eq $bucketName)) {
             [void]$blocks.Add(@{ Heading = [string]$entry.Item.Name; Lines = @(('Group: {0}' -f $bucketName), ('Goes to: {0}' -f $entry.Destination)) })
@@ -756,6 +775,7 @@ function Invoke-TpmOwnedMigration {
         return (New-TpmProfileTransactionResult -WorkflowKey 'OwnedStateMigration' -OperationKey 'RelocateOwnedState' -Outcome 'NO_OP' -ProductState 'UNCHANGED' -Summary 'No legacy manager-owned state needed migration.' -ReasonCode 'NO_LEGACY_STATE' -FinalChecks @('The legacy owned-state inventory had no entries to move.'))
     }
     $itemIds=@($destinations | ForEach-Object { [string]$_.Item.Name })
+    $folderNames = @(Get-TpmOwnedMigrationFolderNames -Destinations $destinations)
     $ambiguous = @()
     foreach ($entry in $destinations) {
         if (Test-Path -LiteralPath $entry.Destination -ErrorAction Stop) { $ambiguous += $entry }
@@ -768,8 +788,8 @@ function Invoke-TpmOwnedMigration {
         ('Source root: `{0}`' -f $ScriptRoot)
         ('Destination root: `{0}`' -f $Layout.Root)
         ''
-        'Only TeknoParrot Manager files and folders are moved, with one exception.'
-        'Everything inside the old SupportPackages folder is moved with it, even a file you added yourself.'
+        'Only TeknoParrot Manager files and folders are moved.'
+        if ($folderNames.Count -gt 0) { ('Everything inside these old folders is moved with them, even files you added yourself: {0}.' -f ($folderNames -join ', ')) }
         'Games, ROM ZIP source folders, TeknoParrot installation files, LaunchBox data and other frontend data are not moved.'
         ''
         '## Planned moves by category'

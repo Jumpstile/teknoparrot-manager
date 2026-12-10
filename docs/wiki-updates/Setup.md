@@ -55,7 +55,7 @@ Your UserProfiles are backed up inside TeknoParrot, in `UserProfiles\FullBackup\
 
 The AutoSync record `TeknoParrot-Manager.syncstate.json` is in your games (staging) folder. The overrides file `TeknoParrot-Manager.overrides.json` is next to the script.
 
-On start-up TPM can offer `Tidy up now?` to move older files from beside the script into the folders above. Answer `N` and none of your files move and your settings stay as they were. TPM may still move its own start-up log into its Logs folder without asking.
+On start-up TPM can offer `Tidy up now?` to move older files from beside the script into the folders above. Answer `N` and none of your files move and your settings stay as they were. If you answer Y, everything inside each old folder moves with it, even files you added yourself; the question names each folder. TPM may still move its own start-up log into its Logs folder without asking.
 
 ### Add-on files in Assets
 
