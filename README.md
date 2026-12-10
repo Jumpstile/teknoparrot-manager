@@ -2586,7 +2586,7 @@ The suffix is stripped before any profile comparison.
 
 **What does RetroBat mode change?** Only the names of the folders TeknoParrot Manager unpacks: `GameName.teknoparrot` instead of `GameName`. It does not change RetroBat, its settings or its game list.
 
-**Where should the games folder be?** TeknoParrot Manager puts games in the games folder you chose and does not move them again. It does not move games into RetroBat's folders. If RetroBat does not show your games, use the games folder where RetroBat looks for TeknoParrot games (RetroBat's own guide says where). To change it, answer N at `Use these settings? (Y/N, D = show them)` and choose the new games folder.
+**Where should the games folder be?** TeknoParrot Manager puts games in the games folder you chose and does not move them again. It does not move games into RetroBat's folders. If RetroBat does not show your games, use the games folder where RetroBat looks for TeknoParrot games (RetroBat's own guide says where). To change it, answer N at `Use these settings? Y = Yes, use them. N = No, enter your settings again. D = Show the details` and choose the new games folder.
 
 **Who does what:**
 
@@ -2910,7 +2910,7 @@ The menu shows `[F] Fix`, `[R] Remove`, `[S] Skip`, `[I] Ignore`, and `[D] Detai
 | Choice | What it does | What it does not change |
 | ------ | ------------ | ----------------------- |
 | **F (Fix)** | You pick the game file yourself. It shows "Saved by hand: N games." and "Could not save:" for any that failed. A "Safety backup:" line shows the backup folder when one was made. | Only the saved path of the games you fixed. |
-| **R (Remove)** | Says "This takes (the game names) out of TeknoParrot. Your game files are not deleted. A safety backup of your TeknoParrot profiles is made first." and asks `Remove them from TeknoParrot? (Y/N)`; plain Enter is N. On Y it deletes only the game's registration file (its `.xml` in `UserProfiles`) and shows "Safety backup (to undo):" with the backup folder. | No game file is touched. If the backup cannot be checked, nothing is removed. A game whose game file is found now is not removed (the reason says so). There is no Undo key on this screen; the backup folder is the way back. TeknoParrot Manager does not remember removed games, so if the game's files show up in your games folder later, the next scan registers it again. |
+| **R (Remove)** | Says "This takes (the game names) out of TeknoParrot. Your game files are not deleted. A safety backup of your TeknoParrot profiles is made first." and asks `Remove them from TeknoParrot? Y = Yes, do it. N = No, leave it as it is. Just pressing Enter means N`. On Y it deletes only the game's registration file (its `.xml` in `UserProfiles`) and shows "Safety backup (to undo):" with the backup folder. | No game file is touched. If the backup cannot be checked, nothing is removed. A game whose game file is found now is not removed (the reason says so). There is no Undo key on this screen; the backup folder is the way back. TeknoParrot Manager does not remember removed games, so if the game's files show up in your games folder later, the next scan registers it again. |
 | **S (Skip)** | Leaves the games out of this run. "Nothing was changed." | Nothing is saved. They come back the next time you run. |
 | **I (Ignore)** | Adds the games to your Ignore list. "Later steps leave them out until you turn them back on. Nothing else was changed." If the list cannot be saved, it says no game was ignored. | The games stay registered. Ignored games are not asked about again. |
 | **D (Details)** | Shows every game with its old saved path and the files that were considered, then returns to the list. | Nothing. |
@@ -3079,7 +3079,7 @@ TeknoParrot Manager never deletes retained recovery evidence to clear an error.
 Backups, database moves and saved recovery files also work on PCs with older-style folder permissions. If one of these steps fails, the log names the cause.
 
 **Startup migration of owned state:** at startup, TeknoParrot Manager can move manager-owned state it finds beside the script into `<TeknoParrotRoot>\TeknoParrotManager\`.
-It first asks `Tidy up now? (Y/N, D = show the list)` (default N; nothing is moved unless you answer Y). Unattended mode does not ask and does not move your folders; the only thing it may move is the start-up log file alone, into the `Logs` folder.
+It first asks `Tidy up now? Y = Yes, do it. N = No, leave it as it is. D = Show the details. Just pressing Enter means N` (nothing is moved unless you answer Y). Unattended mode does not ask and does not move your folders; the only thing it may move is the start-up log file alone, into the `Logs` folder.
 `PostgresRecoveryBackups\` is one of the moved items and goes to `Backups\PostgresRecoveryBackups\`.
 `LaunchBoxBackups\` and `PostgresBackups\` stay where they are.
 

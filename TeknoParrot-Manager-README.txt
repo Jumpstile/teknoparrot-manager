@@ -5322,7 +5322,8 @@
   games into RetroBat's folders. If RetroBat does not show your games, use
   the games folder where RetroBat looks for TeknoParrot games (RetroBat's
   own guide says where). To change it, answer N at "Use these settings?
-  (Y/N, D = show them)" and choose the new games folder.
+  Y = Yes, use them. N = No, enter your settings again. D = Show the
+  details" and choose the new games folder.
 
   Who does what:
     TeknoParrot Manager  Adds your games to TeknoParrot, sets up controls
@@ -6153,17 +6154,17 @@
                  when one was made. Only the saved path of the games you
                  fixed changes.
 
-    R (Remove)   Says "This takes (the game names) out of TeknoParrot.
-                 Your game files are not deleted. A safety backup of
-                 your TeknoParrot profiles is made first." and asks
-                 "Remove them from TeknoParrot? (Y/N)"; plain Enter is
-                 N. On Y it deletes only the game's registration file
-                 (its .xml in UserProfiles) and shows "Safety backup (to
-                 undo):" with the backup folder. No game file is
-                 touched. If the backup cannot be checked, nothing is
-                 removed. A game whose game file is found now is not
-                 removed (the reason says so). There is no Undo key on
-                 this screen; the backup folder is the way back.
+    R (Remove)   Says "This takes (the game names) out of TeknoParrot. Your
+                 game files are not deleted. A safety backup of your
+                 TeknoParrot profiles is made first." and asks "Remove them
+                 from TeknoParrot? Y = Yes, do it. N = No, leave it as it is.
+                 Just pressing Enter means N". On Y it deletes only the game's
+                 registration file (its .xml in UserProfiles) and shows
+                 "Safety backup (to undo):" with the backup folder. No game
+                 file is touched. If the backup cannot be checked, nothing is
+                 removed. A game whose game file is found now is not removed
+                 (the reason says so). There is no Undo key on this screen;
+                 the backup folder is the way back.
                  TeknoParrot Manager does not remember removed games,
                  so if the game's files show up in your games folder
                  later, the next scan registers it again.
