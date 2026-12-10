@@ -553,7 +553,7 @@ Describe 'Main menu with piped input: ? is an invalid choice, not a support pack
         $childLog = Join-Path $fixtureRoot 'TeknoParrot-Manager.log'
         $tail = $stdout.Substring([Math]::Max(0, $stdout.Length - 1500)) + $(if (Test-Path -LiteralPath $childLog) { "`n--- log ---`n" + ((Get-Content -LiteralPath $childLog -Tail 12) -join "`n") } else { '' })
         $process.ExitCode | Should -Be 0 -Because ('the Q after the ? must reach the main menu and quit. Output ended: ' + $tail)
-        Test-Path -LiteralPath $fixtureLocator | Should -BeTrue -Because 'the child wrote its locator into the fixture, not into the real per-user folder'
+        Test-Path -LiteralPath $fixtureLocator | Should -BeFalse -Because 'the answer N kept the settings in the script folder, so no settings file exists in the managed folder and no settings locator is saved'
         @(Get-ChildItem -LiteralPath $fixtureRoot -Recurse -Filter '*.zip' -File -ErrorAction SilentlyContinue).Count | Should -Be 0
         $stdout | Should -Match 'Invalid choice\. Enter 1-\d+\. Commands: H = Help, L = View Log, Q = Quit\.' -Because ('the notice must not offer ? where it does not work. Output ended: ' + $tail)
         $stdout | Should -Not -Match 'You are back where you were|Support package created|Input ended unexpectedly'
