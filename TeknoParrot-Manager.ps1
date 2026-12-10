@@ -1224,7 +1224,7 @@ function Test-TpmOwnedMigrationStartupAllowed {
 }
 $script:TpmSessionRunId = $null
 $script:LatestTpmWorkflowResult = $null
-$script:TpmSupportShortcutReady = $false   # true only while the interactive main menu loop runs: ? makes a support package at a question (#645)
+$script:TpmSupportShortcutReady = $false   # true from start-up (once TPM's own folders exist) while input is interactive: ? makes a support package at a question (#645)
 $script:TpmSupportShortcutBusy = $false    # true while a support package is being made, so ? cannot start a second one inside it
 $script:TpmSupportHintRow = -1              # console row where the last "Type ?" hint line was printed
 $script:TpmRegistrationLedger = $null       # active durable registration-ledger context (#352/#365)
@@ -6765,8 +6765,8 @@ function Read-HostSafe {
     }
 }
 
-# The shortcut is on only inside the interactive main menu loop, never while a support package is being made,
-# and only when TPM has its own folders to write the ZIP to.
+# The shortcut is on from start-up (once TPM's own folders exist, so there is a place to write the ZIP) through the interactive main menu loop,
+# never while a support package is being made.
 function Test-TpmSupportShortcutOn {
     # A caller that loads only some functions (a test, a fixture) never set the flag; unset means off, also under strict mode.
     if (-not (Get-Variable -Name TpmSupportShortcutReady -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) { return $false }
@@ -19503,11 +19503,11 @@ function Read-TpmReShadeTerminalInput {
         [scriptblock]$OnUpdate = $null,
         [scriptblock]$OnFallback = $null
     )
-    if (-not $PumpPreviewMessages -and -not $PollConsoleResize) { return Read-HostSafe $Prompt -NoSupportShortcut }
+    if (-not $PumpPreviewMessages -and -not $PollConsoleResize) { return Read-HostSafe $Prompt }
     try {
-        if (Test-TpmConsoleInputRedirected) { return Read-HostSafe $Prompt -NoSupportShortcut }
+        if (Test-TpmConsoleInputRedirected) { return Read-HostSafe $Prompt }
     } catch {
-        return Read-HostSafe $Prompt -NoSupportShortcut
+        return Read-HostSafe $Prompt
     }
     try {
         if (Get-Command -Name Suspend-TpmProgressLine -ErrorAction SilentlyContinue) { Suspend-TpmProgressLine }
@@ -19519,6 +19519,16 @@ function Read-TpmReShadeTerminalInput {
                 $keyInfo = Read-TpmConsoleKey
                 if ($keyInfo.Key -eq [ConsoleKey]::Enter) {
                     Write-TpmConsoleText "`n"
+                    # A typed ? makes a support package and asks this same question again, like every other question (#645).
+                    if ($buffer.ToString().Trim() -eq '?' -and (Test-TpmSupportShortcutOn)) {
+                        # As in Read-HostSafe, the progress line is live again while the package is made and paused again for this question.
+                        if (Get-Command -Name Resume-TpmProgressLine -ErrorAction SilentlyContinue) { Resume-TpmProgressLine }
+                        try { Invoke-TpmSupportShortcut }
+                        finally { if (Get-Command -Name Suspend-TpmProgressLine -ErrorAction SilentlyContinue) { Suspend-TpmProgressLine } }
+                        [void]$buffer.Clear()
+                        Write-TpmConsoleText ($Prompt + ': ')
+                        continue
+                    }
                     return $buffer.ToString()
                 }
                 if ($keyInfo.Key -eq [ConsoleKey]::Backspace) {
@@ -19535,7 +19545,7 @@ function Read-TpmReShadeTerminalInput {
             }
         } catch {
             Write-TpmConsoleText "`n"
-            return Read-HostSafe $Prompt -NoSupportShortcut
+            return Read-HostSafe $Prompt
         }
         if ($PumpPreviewMessages) { try { [Windows.Forms.Application]::DoEvents() } catch {} }
         if ($OnIdle) {
@@ -70513,6 +70523,10 @@ if (-not (Test-Path -LiteralPath $userProfilesDir)) {
 }
 
 Write-Log "Validated. tpRoot=$tpRoot install=$gamesInstallFolder"
+
+# TeknoParrot Manager's own folders and log are ready, so from here a ? typed at a start-up question makes a support package like at any other question (#645).
+# The questions before this point (saved settings, folders, the tidy-up offer) cannot: there is nowhere yet to write the ZIP. The main menu loop sets this again before every menu.
+$script:TpmSupportShortcutReady = Test-TpmInteractiveInput -Unattended:$Unattended
 
 # =============================================================================
 # SECTION 4 -- Save configuration

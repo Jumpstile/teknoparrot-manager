@@ -754,7 +754,8 @@ For newly added games in your library, do **Test 70**. For real RPCS3 firmware, 
 6. Choose B. You passed if TPM says "You are back where you were. Nothing was changed." and asks the Restore question from step 3 again. Go back to the main menu the normal way.
 7. Choose 1 (AutoSync) and continue to the first Yes/No question after TPM has looked at your ZIPs. Type ? and press Enter, wait for the package, then choose B. You passed if the same Yes/No question comes back and the progress bar (if one was showing) is still drawn correctly. Answer N, or go on as usual. You passed if AutoSync goes on exactly as it would have without the package.
 8. Open the newest ZIP in the SupportPackages folder. In MANIFEST.txt, you passed if a line starts "Started from: the ? shortcut, during AutoSync". In metadata\workflow-result.json, you passed if StartedFrom shows Place "Shortcut" and the AutoSync workflow.
-9. You failed if ? was taken as an answer, if TPM asked a question before making the package, if a second package started while the first was being made, if you came back to a different question or to the main menu, or if anything changed because of the package. If anything failed, open **Create a support package** (menu 17). Send the package and say which step failed and what the screen said.
+9. Choose 6 (ReShade setup) and go on to the look chooser, the list that ends with the question "Choice". Type ? and press Enter. You passed if TPM makes a support package and then asks "Choice" again.
+10. You failed if ? was taken as an answer (including as a ReShade look), if TPM asked a question before making the package, if a second package started while the first was being made, if you came back to a different question or to the main menu, or if anything changed because of the package. If anything failed, open **Create a support package** (menu 17). Send the package and say which step failed and what the screen said.
 
 ### Owner checks
 

@@ -112,7 +112,7 @@ Describe 'Type ? at a question: the same question comes back' {
     }
 
     It 'leaves ? as it is today when <Why>, and prints no hint' -ForEach @(
-        @{ Why = 'the main menu loop has not turned the shortcut on'; Ready = $false; HasLayout = $true }
+        @{ Why = 'start-up has not turned the shortcut on yet (TPM''s own folders do not exist)'; Ready = $false; HasLayout = $true }
         @{ Why = 'there is no TPM folder to write the ZIP to'; Ready = $true; HasLayout = $false }
     ) {
         # Who it protects: first-run questions and scheduled runs, which must behave exactly as before.
@@ -133,16 +133,34 @@ Describe 'Type ? at a question: the same question comes back' {
         Get-ScreenText | Should -Not -Match 'Something wrong'
     }
 
-    It 'does not offer the shortcut in the ReShade look picker' {
-        # Who it protects: a player in the picker with the live preview window, where a package would hide the preview.
-        $script:answers.Enqueue('?')
+    It 'offers the shortcut in the ReShade look picker: ? and Enter makes the package once and asks the same question again' {
+        # Who it protects: a player in the look picker who needs help. The picker used to take ? as a look name and say nothing.
+        $script:answers.Enqueue('?'); $script:answers.Enqueue('B')
+        Read-TpmReShadeTerminalInput -Prompt 'Pick a look' -PumpPreviewMessages $false | Should -Be 'B'
+        Should -Invoke Invoke-TpmSupportPackageNow -Times 1 -Exactly -ParameterFilter { $FromShortcut }
+        $script:asked.Count | Should -Be 2
+        $script:asked[1] | Should -Be $script:asked[0]
+    }
+
+    It 'does the same in the picker while it waits for typed keys (the live preview path), and returns a plain answer as typed' {
+        # Who it protects: the same player with the preview window open. Mutation: take the ? handling out of the key loop -> ? is returned as the answer.
+        Mock Test-TpmConsoleInputRedirected { $false }
+        $script:keys = New-Object System.Collections.Generic.Queue[object]
+        foreach ($key in @(
+            [pscustomobject]@{ Key = [ConsoleKey]::Oem2; KeyChar = [char]'?' }, [pscustomobject]@{ Key = [ConsoleKey]::Enter; KeyChar = [char]13 }
+            [pscustomobject]@{ Key = [ConsoleKey]::U; KeyChar = [char]'U' }, [pscustomobject]@{ Key = [ConsoleKey]::Enter; KeyChar = [char]13 })) { $script:keys.Enqueue($key) }
+        Mock Test-TpmConsoleKeyAvailable { $script:keys.Count -gt 0 }
+        Mock Read-TpmConsoleKey { $script:keys.Dequeue() }
+        Read-TpmReShadeTerminalInput -Prompt '  Choice' -PumpPreviewMessages $true | Should -Be 'U'
+        Should -Invoke Invoke-TpmSupportPackageNow -Times 1 -Exactly -ParameterFilter { $FromShortcut }
+        @($script:screen | Where-Object { $_ -eq '  Choice: ' }).Count | Should -Be 2
+        Get-ScreenText | Should -Match 'You are back where you were\. Nothing was changed\.'
+    }
+
+    It 'leaves ? alone in the picker where the shortcut is off' {
+        Initialize-ShortcutTest -Ready $false -Answers @('?')
         Read-TpmReShadeTerminalInput -Prompt 'Pick a look' -PumpPreviewMessages $false | Should -Be '?'
         Should -Invoke Invoke-TpmSupportPackageNow -Times 0 -Exactly
-        $function = $script:ProductionSource.Substring($script:ProductionSource.IndexOf('function Read-TpmReShadeTerminalInput'))
-        $function = $function.Substring(0, $function.IndexOf("`r`nfunction ", 10))
-        $calls = [regex]::Matches($function, 'Read-HostSafe \$Prompt[^\r\n]*')
-        $calls.Count | Should -Be 4
-        foreach ($call in $calls) { $call.Value | Should -Match '-NoSupportShortcut' }
     }
 }
 
@@ -488,11 +506,16 @@ Describe 'A failed log write never puts the raw error on the screen' {
     }
 }
 
-Describe 'The main loop turns the shortcut on, and only the loop does' {
-    It 'sets Ready from Test-TpmInteractiveInput -Unattended and forgets the hint row, before the first menu question' {
-        # The loop cannot be run in-process, so this reads it. Removing the Ready assignment would leave the shortcut off for every player; the child-process test below covers the off state.
+Describe 'The shortcut is turned on at start-up, once TPM''s own folders exist, and again by the main loop' {
+    BeforeAll {
+        # Neither the start-up code nor the loop can be run in-process, so these tests read them.
         $tokens = $null; $errors = $null
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot '..\TeknoParrot-Manager.ps1'), [ref]$tokens, [ref]$errors)
+        $script:ShortcutAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot '..\TeknoParrot-Manager.ps1'), [ref]$tokens, [ref]$errors)
+    }
+
+    It 'sets Ready from Test-TpmInteractiveInput -Unattended in the main loop and forgets the hint row, before the first menu question' {
+        # Removing the Ready assignment would leave the shortcut off for every player; the child-process test below covers the off state.
+        $ast = $script:ShortcutAst
         $menuAsk = @($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Read-MainMenuChoiceResponsive' -and $node.Extent.Text -match 'Enter 1-' }, $true))[0]
         $loop = $menuAsk
         while ($null -ne $loop -and $loop -isnot [System.Management.Automation.Language.WhileStatementAst]) { $loop = $loop.Parent }
@@ -504,6 +527,29 @@ Describe 'The main loop turns the shortcut on, and only the loop does' {
         $hintReset = @($loop.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -eq '$script:TpmSupportHintRow' }, $true))
         $hintReset.Count | Should -Be 1
         $hintReset[0].Extent.StartOffset | Should -BeLessThan $menuAsk.Extent.StartOffset
+    }
+
+    It 'also sets it once at start-up: after the owned folders are made and the tidy-up offer is over, before the first start-up question that follows' {
+        # Who it protects: a player stuck at a start-up question after TPM's folders exist (for example the TeknoParrot update notice): ? must work there.
+        # It must not work earlier: before the folders exist there is no place for the ZIP, and the tidy-up offer is asked while its files are still being moved.
+        $ast = $script:ShortcutAst
+        $assignments = @($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -eq '$script:TpmSupportShortcutReady' }, $true))
+        $assignments.Count | Should -Be 3 -Because 'the declaration at the top, start-up and the main loop'
+        $startup = @($assignments | Where-Object {
+            $node = $_.Parent
+            while ($null -ne $node -and $node -isnot [System.Management.Automation.Language.WhileStatementAst] -and $node -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { $node = $node.Parent }
+            $null -eq $node -and $_.Right.Extent.Text -eq 'Test-TpmInteractiveInput -Unattended:$Unattended'
+        })
+        $startup.Count | Should -Be 1
+        $folders = @($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -eq '$script:TpmOwnedLayout' -and $node.Right.Extent.Text -like 'Initialize-TpmOwnedLayout*' }, $true))
+        $folders.Count | Should -Be 1
+        $tidyUp = @($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Invoke-TpmOwnedMigration' }, $true))
+        $tidyUp.Count | Should -Be 1
+        $notice = @($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Show-TpmTeknoParrotUpdateNotice' }, $true))
+        $notice.Count | Should -Be 1
+        $startup[0].Extent.StartOffset | Should -BeGreaterThan $folders[0].Extent.StartOffset
+        $startup[0].Extent.StartOffset | Should -BeGreaterThan $tidyUp[0].Extent.StartOffset
+        $startup[0].Extent.StartOffset | Should -BeLessThan $notice[0].Extent.StartOffset
     }
 }
 

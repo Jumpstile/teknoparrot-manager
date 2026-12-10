@@ -66,8 +66,8 @@
   - An unreadable controller list is no longer saved as zero encoders.
 
   Support package
-  - Type ? at almost any question to make a support package right away and
-    come back to the same question.
+  - Type ? at almost any question (also at start-up and in the ReShade
+    chooser) to make a support package and come back to the same question.
   - It no longer holds your e-mail, PC name, user name or game folder names,
     not even in file names. From a game folder it copies only .cfg, .rc and
     .ini files, and its folder list names only your games folder and folders
