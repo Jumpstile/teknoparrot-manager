@@ -521,7 +521,7 @@ These tests try the new parts of RC9. Do them first if you are short on time.
 
 ### Test 65: Update at start (it asks Y, N or V)
 
-1. Do this only on a PC that runs a version that asks before it updates and then restarts by itself (RC9.7 or newer), while a newer release is on the release page. Skip this test if not.
+1. Do this only on a PC that runs a version that asks before it updates and then restarts by itself (RC9.7 or newer), while the release page lists a version newer than yours. TPM asks only when a newer version is out, so you will not see the question on the newest release. Skip this test if not.
 2. Start TPM. You passed if, before the "use saved settings?" question, it says that a new version is ready and asks `Your choice (Y/N/V/D)`. It failed if it showed `Updating TeknoParrot Manager to` before you typed Y.
 3. Type V and press Enter. You passed if what is new opens in your web browser and the same question comes back.
 4. Type Y and press Enter. You passed if it says `Updating TeknoParrot Manager to` and the new version, shows a progress bar, says `TeknoParrot Manager updated to` and the new version, and starts the new version in the same window. It failed if you had to start TPM again yourself.
