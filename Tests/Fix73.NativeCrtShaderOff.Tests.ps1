@@ -713,7 +713,7 @@ Describe 'FIX73 the setup flow with fixture games (Prot = protected, ReadyA and 
         $row.Count | Should -BeGreaterOrEqual 1
         $row[0].Color | Should -BeExactly 'Red'
         (Get-F73Normalized $run.Out) | Should -Match "- TeknoParrot's own CRT look was turned off for 1 game\."
-        (Get-F73Normalized $run.Out) | Should -Match 'Next: Open Restore backup from the main menu and pick the saved copy named '
+        (Get-F73Normalized $run.Out) | Should -Match 'Next: Open Restore backup from the main menu\. Pick the saved copy named "'
         @($run.Out | Where-Object { $_ -match 'could not confirm the files' }).Count | Should -Be 0
         $run.Result.Summary | Should -Match 'game profile may be damaged'
         Should -Invoke Write-Log -ParameterFilter { $msg -match 'ReadyA: the game profile may be damaged.*ReShadeNativeCrt_fixture' } -Times 1 -Exactly
@@ -834,6 +834,24 @@ Describe 'FIX73 the screens reflow at <Width> columns' -ForEach @(@{ Width = 40 
         $text | Should -Match 'Cleaned up: removed the leftover file'
         $text | Should -Match 'Leftover file: '
         @($defaultRows | Where-Object { $_ -cmatch 'GameOne|GameTwo|GameThree|GameFour|GameFive|FullBackup' }).Count | Should -Be 0
+    }
+
+    It 'tells the player to pick the saved copy by the name the Restore screen shows, in the hint and under Details, not by its folder name' {
+        # Who it protects: a player told to pick "ReShadeNativeCrt_2026-11-03_10-00-00_000_abcd1234" in a list that only shows "Before turning off the CRT look, ...".
+        # Mutation: put the folder name back into the hint -> the label is missing and the folder name is in the default rows.
+        $records = [System.Collections.Generic.List[object]]::new()
+        [void]$records.Add([pscustomobject]@{ Game = 'GameThree'; Field = 'Video / CRT Shader'; OldValue = 'Lottes'; NewValue = 'None'; Succeeded = $false; Outcome = 'NeedsRestore'; RolledBack = $false; NeedsRestore = $true; Reason = 'The change could not be verified and could not be undone.'; TempRemoved = @(); TempKept = @() })
+        $folder = 'ReShadeNativeCrt_2026-11-03_10-00-00_000_abcd1234'
+        $state = [pscustomobject]@{ Requested = $true; Items = @{ GameThree = $null }; NotOffered = @(); BackupTried = $true; BackupOk = $true; BackupPath = ('C:\TeknoParrot\UserProfiles\FullBackup\' + $folder); BackupReason = ''; Records = $records }
+        Write-TpmReShadeNativeCrtOutcome -State $state
+        $rows = @($script:f73Rows | ForEach-Object { ([string]$_.Text).TrimEnd() })
+        $label = (Get-TpmUserProfilesBackupInfo -Name $folder).Text
+        $label | Should -Match '^Before turning off the CRT look, '
+        $text = Get-F73Normalized $rows
+        $text | Should -Match ('Next: Open Restore backup from the main menu\. Pick the saved copy named "' + [regex]::Escape($label) + '"\.')
+        $text | Should -Match ('Name in Restore backup: ' + [regex]::Escape($label))
+        $script:f73PromptAt | Should -BeGreaterThan 0
+        @($rows[0..($script:f73PromptAt - 1)] | Where-Object { $_ -match [regex]::Escape($folder) }).Count | Should -Be 0
     }
 
     It 'says a game that got a different ReShade look kept its CRT look, not that it did not get ReShade' {

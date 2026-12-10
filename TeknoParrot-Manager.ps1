@@ -14519,6 +14519,8 @@ function Write-TpmReShadeNativeCrtOutcome {
     $otherLook = @(@(Get-TpmTransactionField -Object $State -Name 'OtherLook' -Default @()) | Sort-Object)
     $notReached = @($State.Items.Keys | Where-Object { $recordedGames -notcontains [string]$_ -and $otherLook -notcontains [string]$_ } | Sort-Object)
     $noOffChoice = @($State.NotOffered)
+    # The Restore backup screen lists a saved copy by a plain label ("Before turning off the CRT look, today 10:00"), not by its folder name.
+    $backupLabel = if ($State.BackupOk -and -not [string]::IsNullOrWhiteSpace([string]$State.BackupPath)) { (Get-TpmUserProfilesBackupInfo -Name ([System.IO.Path]::GetFileName(([string]$State.BackupPath).TrimEnd('\', '/')))).Text } else { '' }
     $notChangedParts = New-Object System.Collections.Generic.List[string]
     if ($left.Count -gt 0) { [void]$notChangedParts.Add(('{0} could not be changed. {1}' -f (Format-TpmGameCount -Count $left.Count), $(if ($left.Count -eq 1) { 'Its game profile is as it was.' } else { 'Their game profiles are as they were.' }))) }
     if ($notReached.Count -gt 0) { [void]$notChangedParts.Add(('{0} did not get ReShade, so its CRT look stays on.' -f (Format-TpmGameCount -Count $notReached.Count))) }
@@ -14532,7 +14534,7 @@ function Write-TpmReShadeNativeCrtOutcome {
         $status = 'Problem'
         $title = Get-TpmReShadeNativeCrtDamagedText -Count $damaged.Count
         if ($done.Count -gt 0) { $doneLines = @(("TeknoParrot's own CRT look was turned off for {0}." -f (Format-TpmGameCount -Count $done.Count))) }
-        $next = if ($State.BackupOk -and -not [string]::IsNullOrWhiteSpace([string]$State.BackupPath)) { 'Open Restore backup from the main menu and pick the saved copy named {0}.' -f [System.IO.Path]::GetFileName(([string]$State.BackupPath).TrimEnd('\', '/')) } else { 'Open Restore backup from the main menu and pick the newest saved copy.' }
+        $next = if ($backupLabel) { 'Open Restore backup from the main menu. Pick the saved copy named "{0}".' -f $backupLabel } else { 'Open Restore backup from the main menu and pick the newest saved copy.' }
     } elseif ($done.Count -gt 0) {
         $title = ("TeknoParrot's own CRT look was turned off for {0}." -f (Format-TpmGameCount -Count $done.Count))
         if ($alreadyOff.Count -gt 0) { $title += (' {0} already had it off.' -f (Format-TpmGameCount -Count $alreadyOff.Count)) }
@@ -14574,7 +14576,9 @@ function Write-TpmReShadeNativeCrtOutcome {
         [void]$blocks.Add(@{ Heading = [string]$gameName; Color = 'Yellow'; Lines = @('Result: not changed', ('What happened: ' + (Get-TpmReShadeNativeCrtOutcomeText -Outcome 'NoOffChoice'))) })
     }
     if ($State.BackupOk) {
-        [void]$blocks.Add(@{ Heading = 'Saved copy of your game profiles'; Color = 'DarkGray'; Lines = @(('Folder: ' + [string]$State.BackupPath)) })
+        $backupLines = @('Folder: ' + [string]$State.BackupPath)
+        if ($backupLabel) { $backupLines = @('Name in Restore backup: ' + $backupLabel) + $backupLines }
+        [void]$blocks.Add(@{ Heading = 'Saved copy of your game profiles'; Color = 'DarkGray'; Lines = $backupLines })
     } elseif ($State.BackupTried) {
         [void]$blocks.Add(@{ Heading = 'Saved copy of your game profiles'; Color = 'Yellow'; Lines = @('Folder: none was made, because it could not be verified') })
     }
