@@ -305,7 +305,7 @@ Describe 'FIX80 last screen: Next (audit item 2)' {
         $text = Get-F80BlockText -Blocks @($steps.DetailBlocks | Where-Object { $_.Heading -eq 'Your game ZIP files' })
         $text | Should -Match 'never deletes them'
         $text | Should -Match 'needs the original ZIP'
-        $text | Should -Match 'archive or delete the ZIP files yourself'
+        $text | Should -Match 'delete them yourself to save space'
         $steps.Next | Should -Not -Match 'ZIP'
     }
 

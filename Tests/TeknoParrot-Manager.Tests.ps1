@@ -422,9 +422,10 @@ Describe "Issue #217 AutoSync first-run guidance" {
         $script:ProductionSource | Should -Not -Match "Is this a RetroBat/Batocera installation\?"
         $script:ProductionSource | Should -Match ([regex]::Escape('if (-not $configAccepted -and -not $Unattended)'))
     }
-    It "tells a RetroBat user that only the folder names change and where the games folder is" {
+    It "tells a RetroBat user that only the folder names change and which RetroBat folder holds the games" {
         $script:ProductionSource | Should -Match ([regex]::Escape("RetroBat mode only changes the folder names. TeknoParrot Manager does not move games into RetroBat's folders and does not change RetroBat."))
-        $script:ProductionSource | Should -Match ([regex]::Escape("Your games folder is: {0}. If RetroBat does not show your games"))
+        $script:ProductionSource | Should -Match ([regex]::Escape("Your games folder is: {0}. RetroBat looks for TeknoParrot games in the roms\teknoparrot folder inside your RetroBat folder"))
+        $script:ProductionSource | Should -Match ([regex]::Escape("Namco 357/369 games use roms\namco3xx and end in .game instead."))
     }
 }
 Describe "Issue #217/#250 safe staging selection" {

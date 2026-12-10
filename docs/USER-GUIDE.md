@@ -1046,7 +1046,7 @@ On a new setup, TeknoParrot Manager suggests a safe folder next to your TeknoPar
 
 Your original ZIPs stay in their source folders. TeknoParrot Manager never deletes them.
 
-Keep them for now. Resetting a game folder, or unpacking a game again, needs the original ZIP. Once your games work and you have your own backup, you can archive or delete the ZIPs yourself. The last screen of a run lists this under Details.
+Keep them for now. Resetting a game folder, or unpacking a game again, needs the original ZIP. Keep them until the game works and you have your own backup; after that you can delete them yourself to save space. The last screen of a run lists this under Details.
 
 Rules:
 
@@ -2987,7 +2987,7 @@ The suffix is stripped before any profile comparison.
 
 **What does RetroBat mode change?** Only the names of the folders TeknoParrot Manager unpacks: `GameName.teknoparrot` instead of `GameName`. It does not change RetroBat, its settings or its game list.
 
-**Where should the games folder be?** TeknoParrot Manager puts games in the games folder you chose and does not move them again. It does not move games into RetroBat's folders. If RetroBat does not show your games, use the games folder where RetroBat looks for TeknoParrot games (RetroBat's own guide says where). To change it, answer N at `Use these settings? (Y/N, D = show them)` and choose the new games folder.
+**Where should the games folder be?** TeknoParrot Manager puts games in the games folder you chose and does not move them again. It does not move games into RetroBat's folders. RetroBat looks for TeknoParrot games in the `roms\teknoparrot` folder inside your RetroBat folder. Each game folder there must end in `.teknoparrot`, `.parrot` or `.game` (for example `MKDX.teknoparrot`), and its name must match the game's profile name (the TeknoParrot profile file name without `.xml`). Namco 357/369 games use a different RetroBat folder, `roms\namco3xx`, and the ending `.game`. For any other game RetroBat does not show, check the RetroBat wiki page for that game's system. RetroBat starts TeknoParrot with its own launch and its own gun and controller mapping; it does not copy TeknoParrot's mouse and keyboard settings. To change your games folder, answer N at `Use these settings? (Y/N, D = show them)` and choose the new games folder.
 
 **Who does what:**
 
