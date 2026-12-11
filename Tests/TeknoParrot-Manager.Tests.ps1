@@ -13777,11 +13777,8 @@ Describe "Config locator path stays per-user unless a test sets it" {
         Get-LocatorPathWithTestVariable -Value $redirected | Should -BeExactly $redirected
     }
 
-    It "ignores a relative or blank test variable and keeps the player's own per-user path (<Value>)" -ForEach @(
-        @{ Value = 'relative\ConfigLocator.json' }
-        @{ Value = '   ' }
-    ) {
-        Get-LocatorPathWithTestVariable -Value $Value | Should -BeExactly $script:PlayerLocatorPath
+    It "ignores a blank test variable and keeps the player's own per-user path" {
+        Get-LocatorPathWithTestVariable -Value '   ' | Should -BeExactly $script:PlayerLocatorPath
     }
 }
 

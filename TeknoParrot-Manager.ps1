@@ -464,9 +464,16 @@ function Initialize-TpmOwnedLayout {
 # protected PostgreSQL resume uses only the settings file its parent recorded
 # (Get-PostgresRecoveryResumeConfigPath).
 function Get-TpmConfigLocatorPath {
-    # Tests only. Keeps test runs away from the real per-user file.
+    # $TeknoParrotRoot is the folder about to be saved there; the reader passes none.
+    param([string]$TeknoParrotRoot = '')
+    # Tests only. Keeps test runs away from the real per-user file. A test variable that is set but is not a full path gives no file at all, never the player's own.
     $testLocatorPath = [System.Environment]::GetEnvironmentVariable('TPM_TEST_CONFIG_LOCATOR_PATH')
-    if (-not [string]::IsNullOrWhiteSpace($testLocatorPath) -and $testLocatorPath -match '^(?:[A-Za-z]:\\|\\\\)') { return $testLocatorPath }
+    if (-not [string]::IsNullOrWhiteSpace($testLocatorPath)) {
+        if ($testLocatorPath -match '^(?:[A-Za-z]:\\|\\\\)') { return $testLocatorPath }
+        return $null
+    }
+    # The player's own file names a lasting TeknoParrot folder, never one inside the temp folder (a test fixture or a throwaway copy): no path, so nothing is saved.
+    if (-not [string]::IsNullOrWhiteSpace($TeknoParrotRoot) -and (Test-PathInside -child $TeknoParrotRoot -parent ([System.IO.Path]::GetTempPath()))) { return $null }
     $localAppData = [System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::LocalApplicationData)
     if ([string]::IsNullOrWhiteSpace($localAppData)) { $localAppData = [System.Environment]::GetEnvironmentVariable('LOCALAPPDATA') }
     if ([string]::IsNullOrWhiteSpace($localAppData)) { return $null }
@@ -540,7 +547,7 @@ function Resolve-TpmStartupConfigPath {
 function Write-TpmConfigLocator {
     param([Parameter(Mandatory)][string]$TeknoParrotRoot, [string]$LocatorPath = '')
     try {
-        if ([string]::IsNullOrWhiteSpace($LocatorPath)) { $LocatorPath = Get-TpmConfigLocatorPath }
+        if ([string]::IsNullOrWhiteSpace($LocatorPath)) { $LocatorPath = Get-TpmConfigLocatorPath -TeknoParrotRoot $TeknoParrotRoot }
         if (-not $LocatorPath) { return $false }
         $locatorDir = [System.IO.Path]::GetDirectoryName($LocatorPath)
         Assert-TpmNoReparseWriteTarget -Path $locatorDir -Operation 'settings locator folder'

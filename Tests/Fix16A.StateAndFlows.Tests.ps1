@@ -819,6 +819,42 @@ Describe 'Saved-settings locator (Finding K)' {
         Test-Path -LiteralPath (Join-Path $script:f16Base 'L') | Should -BeFalse
         @($script:fix16Log | Where-Object { $_ -like '*settings locator could not be saved*' }).Count | Should -Be 1
     }
+
+    It 'the player''s own locator file is never written for a folder inside the temp folder or through an unusable test variable, and a normal folder still is' {
+        # Who it protects: the player's own ConfigLocator.json. A test run or throwaway copy that forgot TPM_TEST_CONFIG_LOCATOR_PATH, or set it in a form the product does not accept, must not replace the folder the player uses.
+        # The product asks Windows for the player's folder (GetFolderPath), which ignores LOCALAPPDATA, so this test runs the product's own Get-TpmConfigLocatorPath text with that one call
+        # changed to read LOCALAPPDATA: even a failing run writes under TestDrive and never into the real folder.
+        $needle = '[System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::LocalApplicationData)'
+        $definition = $script:fix16Ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq 'Get-TpmConfigLocatorPath' }, $true)
+        $definition.Extent.Text.Contains($needle) | Should -BeTrue -Because 'the product no longer asks Windows for the folder in the expected way; update this test'
+        . ([scriptblock]::Create($definition.Extent.Text.Replace($needle, '$env:LOCALAPPDATA')))
+        $player = Join-Path $script:f16Base 'player'
+        $playerFile = Join-Path $player 'TeknoParrotManager\State\ConfigLocator.json'
+        $savedLocalAppData = $env:LOCALAPPDATA
+        $savedOverride = $env:TPM_TEST_CONFIG_LOCATOR_PATH
+        try {
+            $env:LOCALAPPDATA = $player
+            $env:TPM_TEST_CONFIG_LOCATOR_PATH = $null
+            Get-TpmConfigLocatorPath | Should -BeExactly $playerFile -Because 'the stand-in must be in place before anything is written, or this test could reach the real file'
+
+            foreach ($unusable in @('C:/forward/slash/ConfigLocator.json', 'TestDrive:\x\ConfigLocator.json', 'relative\ConfigLocator.json')) {
+                $env:TPM_TEST_CONFIG_LOCATOR_PATH = $unusable
+                Get-TpmConfigLocatorPath | Should -BeNullOrEmpty -Because ('a test variable set to ' + $unusable + ' is not a full path: it gives no file, never the player''s own')
+            }
+            $env:TPM_TEST_CONFIG_LOCATOR_PATH = $null
+
+            $inTempFolder = Join-Path ([System.IO.Path]::GetTempPath()) ('tpm-locator-fixture-' + [guid]::NewGuid().ToString('N') + '\fake-tp-root')
+            Write-TpmConfigLocator -TeknoParrotRoot $inTempFolder | Should -BeFalse
+            Test-Path -LiteralPath $playerFile | Should -BeFalse -Because 'a throwaway folder must not become the folder the player is offered at the next start'
+
+            $normalFolder = 'C:\Games\TeknoParrot'
+            Write-TpmConfigLocator -TeknoParrotRoot $normalFolder | Should -BeTrue
+            ([System.IO.File]::ReadAllText($playerFile) | ConvertFrom-Json).TeknoParrotRoot | Should -BeExactly $normalFolder
+        } finally {
+            $env:LOCALAPPDATA = $savedLocalAppData
+            $env:TPM_TEST_CONFIG_LOCATOR_PATH = $savedOverride
+        }
+    }
 }
 
 Describe 'Startup settings selection (FIX21A R3)' {
