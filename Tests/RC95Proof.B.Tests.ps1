@@ -214,7 +214,7 @@ Describe 'RC95 lane B #495: all 21 TeknoChi profiles are checked in the TeknoChi
         [void][System.IO.Directory]::CreateDirectory((Join-Path $script:proofRoot 'TeknoChi'))
         $script:teknoCodes = 1..21 | ForEach-Object { 'ProofTeknoChi{0:D2}' -f $_ }
         foreach ($code in $script:teknoCodes) {
-            $xml = '<?xml version="1.0" encoding="utf-8"?><GameProfile><GameName>{0}</GameName><GamePath></GamePath><EmulatorType>TeknoChi</EmulatorType><EmulationProfile>TeknoChi</EmulationProfile><ExecutableName>game.zip</ExecutableName><DevOnly>true</DevOnly></GameProfile>' -f $code
+            $xml = '<?xml version="1.0" encoding="utf-8"?><GameProfile><GameNameInternal>{0}</GameNameInternal><GamePath></GamePath><EmulatorType>TeknoChi</EmulatorType><EmulationProfile>TeknoChi</EmulationProfile><ExecutableName>game.zip</ExecutableName><DevOnly>true</DevOnly></GameProfile>' -f $code
             [System.IO.File]::WriteAllText((Join-Path $script:proofProfiles ($code + '.xml')), $xml)
         }
     }

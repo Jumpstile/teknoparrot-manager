@@ -25,7 +25,7 @@ BeforeAll {
     function Write-M5Profile {
         param([string]$Dir, [string]$Code, [string]$Name, [string]$GamePath, [string]$GamePath2 = $null)
         $second = if ($null -ne $GamePath2) { '<GamePath2>' + $GamePath2 + '</GamePath2>' } else { '' }
-        $xml = '<GameProfile><GameName>' + $Name + '</GameName><GamePath>' + $GamePath + '</GamePath>' + $second + '<ExecutableName>coh3002t.zip</ExecutableName><ExecutableName2>*.chd</ExecutableName2><HasTwoExecutables>true</HasTwoExecutables></GameProfile>'
+        $xml = '<GameProfile><GameNameInternal>' + $Name + '</GameNameInternal><GamePath>' + $GamePath + '</GamePath>' + $second + '<ExecutableName>coh3002t.zip</ExecutableName><ExecutableName2>*.chd</ExecutableName2><HasTwoExecutables>true</HasTwoExecutables></GameProfile>'
         [void][System.IO.Directory]::CreateDirectory($Dir)
         [System.IO.File]::WriteAllText((Join-Path $Dir ($Code + '.xml')), $xml, (New-Object System.Text.UTF8Encoding($false)))
     }
