@@ -37,6 +37,9 @@
   - Library health has Fix, Remove, Skip and Ignore. The Ignore list is
     shown and changed one game at a time. Games you ignored or skipped
     stay out of every later step.
+  - Remove no longer promises that the next scan registers the game again.
+    Register only or AutoSync may do it, but only if its files are in your
+    games folder and TeknoParrot Manager is sure which game they are.
   - If the Ignore list file cannot be read or is not a TeknoParrot Manager
     list, TeknoParrot Manager leaves it as it is and says so.
   - Fix and Library health count only the profiles that were really saved.
@@ -52,6 +55,11 @@
     DirectInput games, accepts the F1 to F10 keys, asks which button a
     lettered control is, and saves nothing while TeknoParrotUI is open.
   - Learned keys no longer land on gear controls; the card button is now set.
+  - Learning arcade buttons: skipped controls lose their saved keys on Save
+    even if you learn nothing new (the old file is kept as a copy).
+  - A mouse with no Windows name is now called Mouse 1, Mouse 2 and so on,
+    not by its vendor and product numbers. The support package hides those
+    numbers in older names.
   - TeknoParrot Online-only games say so after Controls changes.
   - LEDBlinky lights follow the cabinet buttons and are refreshed, with an
     undo, when your buttons change. Open them from My controls with L.
@@ -66,31 +74,44 @@
   - An unreadable controller list is no longer saved as zero encoders.
 
   Support package
-  - Type ? at almost any question (also at start-up and in the ReShade
-    chooser) to make a support package and come back to the same question.
+  - Type ? at almost any question (also at start-up questions after
+    TeknoParrot Manager's folders exist, and in the ReShade look chooser) to
+    make a support package and come back to the same question.
   - It no longer holds your e-mail, PC name, user name or game folder names,
     not even in file names. From a game folder it copies only .cfg, .rc and
     .ini files, and its folder list names only your games folder and folders
     with games.
   - It lists the TeknoParrot version and whether TeknoParrot's catalog
     files (GameDiscovery and Metadata) exist, by name and size only.
+  - Controls apply results (changed, left alone, refused or failed, for each
+    game you approved) and Controls warnings now reach the package.
   - Log files are capped at 10 MB. Packages from large logs are much faster.
   - When a package cannot be made, its Details wait for you to press Enter.
 
   Updates, LaunchBox and screens
   - TeknoParrot Manager asks Y, N or V before it updates itself. V opens
     the release page. N means "not now" (start-up check only).
+  - The tidy-up question now names every old folder it moves and says that
+    files you added to those folders move with them.
+  - First-run screens now say where RetroBat looks for games and that your
+    ZIP files stay where they are (TeknoParrot Manager never deletes them).
+  - The "Open TeknoParrot now?" question now follows the setup steps. The
+    guides no longer say TeknoParrot Manager never opens TeknoParrot.
   - TeknoParrot starts minimized from LaunchBox. Existing ones are asked once.
-  - LaunchBox: TeknoParrot Manager changes only games it looks after (details,
-    versions, playlists, notes, pictures). S follows a renamed profile file and
-    offers to remove games gone from TeknoParrot (you say yes). TeknoChi
-    versions say TeknoChi. A game already grouped keeps its default.
+  - LaunchBox: TeknoParrot Manager changes only games it looks after
+    (details, versions, playlists, notes, pictures). S follows a renamed
+    profile file and updates a title it wrote when TeknoParrot renames the
+    game (titles you typed stay). S removes games gone from TeknoParrot only
+    if its preview listed them and you said yes. TeknoChi versions say
+    TeknoChi. A game already grouped keeps its default.
   - LaunchBox no longer puts a TeknoParrot package name (such as TeknoBankP)
     in Developer. Two Japan versions of one game get different names.
     Adding games skips the Ignore list. Needs setup also says when a
     TeknosArcade game's add-on folder is missing from your TeknoParrot folder.
   - The ReShade chooser fits the window and has the M key to step through
     pages. The crosshair preview window stays on the screen.
+  - After ReShade turns off TeknoParrot's CRT look, the hint for restoring
+    the saved copy shows the name Restore backup lists, not the folder name.
   - Restore backup lists the newest copy first and has plain names for six
     more saved copies. Bezel and force feedback texts are clearer.
   - Restoring a LaunchBox backup from another LaunchBox folder no longer
@@ -106,9 +127,12 @@
   ----------------------------------------------------------------
   - The Library health check now checks a new TeknoParrot game type that
     TeknoParrot Manager has no entry for yet. It looks for the TeknoParrot
-    folder named after the game's platform or after the game type, and says
-    "TeknoParrot needs an update" only when neither folder is there. The
-    old "game type TeknoParrot Manager does not know" line is gone.
+    folder named after the game's platform or after the game type, and
+    says "TeknoParrot needs an update" only when neither folder is there.
+    The old "game type TeknoParrot Manager does not know" line is gone.
+    Dr. Micro (new in TeknoParrot 1.0.0.2348) is recognized; if your
+    TeknoParrot has the game but not its emulator, the check says to
+    update TeknoParrot.
   - TeknoParrot Manager can now learn about new TeknoParrot game types
     (which TeknoParrot folder a type runs from) without a new version. It
     checks a small signed file at startup, shows nothing on screen, and keeps
@@ -120,9 +144,10 @@
     TeknoParrot Manager again by hand. The startup check stays quiet when
     you already have the newest version or GitHub cannot be reached, and
     it skips a copy opened from inside a ZIP. Check for Updates tells you
-    when its folder is read-only or another TeknoParrot Manager window is
-    already updating. The update from RC9.5 to this version still shows
-    the old screens and asks first.
+    when its folder is read-only, another TeknoParrot Manager window is
+    already updating, or the drive is too full ("Free up some space and
+    try again."). The update from RC9.5 to this version still shows the
+    old screens and asks first.
   - If an update cannot confirm which of its files are active, it stops
     and shows that update's own backup in the UpdateBackups folder and how
     to copy the old files back. After a later update has installed and
@@ -168,10 +193,12 @@
   - PostgreSQL: after an install or rebuild that worked in the
     administrator window, you now see the result and go back to the menu
     instead of TeknoParrot Manager closing. Health Check no longer sends a
-    game to Postgres setup when setup cannot make its database; it says
-    to put the game's pg_backup folder back. A game path with a character
+    game to Postgres setup when setup cannot make its database; it says to
+    put the game's pg_backup folder back. A game path with a character
     Windows does not allow no longer stops the database check, and rebuild
-    choices that could only be refused are no longer offered.
+    choices that could only be refused are no longer offered. Setup leaves
+    out a game that keeps its own settings and shares a database name with
+    another game, and says why, instead of stopping for every game.
   - Force feedback: if a plugin file changed after you saw the plan, the
     update stops and puts back the files it took out. FFB Blaster setup
     reports a partial result instead of success when some games could not
@@ -193,15 +220,14 @@
     Undo no longer puts files into a game's old folder after the game moved,
     and Cancel no longer says your picks were saved when saving failed.
   - Required patches: leaving the patch ZIP folder question empty skips
-    that patch (you are asked again next time) instead of failing. A
+    that patch (you are asked again next time) instead of failing. If a
+    patch's ZIP in your folder is an older or damaged copy, TeknoParrot
+    Manager tries the game's own ZIP next and says which ZIP it used. If
+    the patch files are already in your game folder, it only renames the
+    other DLL files instead of refusing, and Undo renames them back. A
     patch that only renames files says so and names them. The removal
     summary counts every game that kept a changed file, and the screen
     points to Library health check as menu 14.
-  - Required patches: when a patch's ZIP in your folder is an older or
-    damaged copy, TeknoParrot Manager tries the game's own ZIP next and
-    says which ZIP it used. When the patch files are already in your game
-    folder, it only renames the other DLL files instead of refusing, and
-    Undo renames them back.
   - Registration: a profile that TeknoParrot left blank can be chosen by
     hand and is filled in after a checked backup; a blank second profile is
     filled in like a first one instead of being counted as registered.
@@ -211,19 +237,13 @@
     player 1 control is no longer refused because player 2 uses that
     button. Stopping "press every control again" early keeps your other
     saved keys, overlapping number ranges (for example 1-5 and 3) no
-    longer switch a game back off, and an unknown game name is asked again.
+    longer switch a game back off, and an unknown game name is asked
+    again. If saving one arcade key by hand fails, the keys you saved
+    before stay as they were. The controller layout text no longer says
+    the emulator's own volume keys use the stick clicks.
   - A folder moved from an older location to another drive is now copied
     and checked before the old folder is removed. If that cannot be done,
     TeknoParrot Manager starts normally and leaves the old folder alone.
-  - PostgreSQL setup leaves out a game that keeps its own settings and
-    shares a database name with another game, and says why, instead of
-    stopping for every game.
-  - Dr. Micro (new in TeknoParrot 1.0.0.2348) is recognized. If your
-    TeknoParrot has the game but not its emulator, Library health check
-    now tells you to update TeknoParrot instead of saying it does not
-    know the game type.
-  - The controller layout text no longer says the emulator's own volume
-    keys use the stick clicks.
   - Restore backup and Reset and Restore explain in plain words when a
     saved game settings file fails its check, instead of showing a code.
   - Result screens name a backup folder only when it still exists, and
@@ -234,13 +254,9 @@
     and the ReShade, dgVoodoo2 and support package steps. The README now
     names the real PostgreSQL password choices, and the GPU fix retry
     hint names its menu entry (8).
-  - Changing one arcade key by hand: if saving fails, the keys you saved
-    before stay as they were.
   - Bezels: if you changed a bezel file after TeknoParrot Manager replaced
     yours, Undo leaves it alone, keeps that game in the Undo list and shows
     where your saved original is.
-  - Check for Updates now says "Free up some space and try again." when
-    the drive is too full.
   - Support package: a TeknoParrot or game log over 5 MB now keeps its
     newest part instead of being left out. A log that still cannot be
     included makes the package partial and is named. The first screen now
@@ -263,11 +279,11 @@
   - The support package now has more to help us find problems: the health
     of your game profiles, the TeknoParrot and TPM versions, TeknoParrot's own
     logs, the TeknoParrot program version, and any Windows crash error text.
-  - Guide settings (#351): after your games are added, TPM now also applies
-    the guide's profile settings for Akuma, Let's Go Jungle, Elevator Action
-    Invasion, Primeval Hunt and Sonic Dash Extreme (Hide Cursor and FPS limit),
-    besides the 3 games it already covered (8 settings in all). A setting is
-    changed only if it still holds the stock value, after a
+  - Guide settings: after your games are added, TPM now also applies the
+    guide's profile settings for Akuma, Let's Go Jungle, Elevator Action
+    Invasion, Primeval Hunt and Sonic Dash Extreme (Hide Cursor and FPS
+    limit), besides the 3 games it already covered (8 settings in all). A
+    setting is changed only if it still holds the stock value, after a
     verified backup; Restore Backup undoes it.
   - AutoSync: when Windows security (antivirus) blocks a file while a game
     is being unpacked, TPM now says so in plain words and gives the steps to
@@ -380,7 +396,6 @@
 
   - LaunchBox playlists now sit under TeknoParrot; same-name ones stay as is. The LaunchBox folder is remembered.
   - The country question: type L and a number (example: L1) to see its games.
-  - The ReShade result now says the Home key opens the ReShade effects menu. Guide wording fixed. ReShade picks its hook from the game's real imports; ReShade, dgVoodoo2, GPU Fix and bezel results now say only what happened.
   - Menu 4 is now named Controls. AutoSync, Register and menu 4 set up controls
     only with your controller layout; copying from example games is removed.
   - After the picture download, TeknoParrot Manager names the games still
@@ -412,24 +427,24 @@
     without a new TeknoParrot Manager release. The update is a small signed
     data file. It never changes your game or TeknoParrot files, and you can
     turn it off with the GameRulesUpdate setting in
-    TeknoParrot-Manager.config.json. You are told once.
+    TeknoParrot-Manager.config.json. You are told once, and only when the
+    update can really run; one that fails halfway keeps the rules you had.
   - A recovery file already gone, in a folder with square brackets in its
     name, is now correctly seen as missing on Windows PowerShell 5.1.
-  - The ReShade preview window now stays inside the screen, and the ReShade
-    list names all four groups again.
-  - ReShade setup: pressing B at the first one-by-one question goes back to
-    the previous menu instead of canceling. The install line counts only the
-    games really being changed. The profile question says nothing changes
-    until you choose games; the apply question says it changes game folders.
-  - ReShade setup: when a game already uses TeknoParrot's CRT look, the
-    notice says that look stays on, ReShade adds another effect, and names
-    the game. A game whose 32-bit or 64-bit type cannot be read is left
-    unchanged, with a plain note that it is not damaged.
-  - The ReShade guides now say 32-bit and 64-bit games both work, and list
-    ReShade32.dll next to ReShade64.dll.
-  - ReShade setup for many games now ends with a short summary and groups
-    skipped games by reason. It no longer warns about a failure when every
-    game that could be set up was set up. Press D for the game lists.
+  - ReShade setup: B at the first one-by-one question goes back instead of
+    canceling. Typing a look's number shows one short line, not the whole
+    list, and U goes on to choosing games. The questions say what changes
+    (nothing until you choose games; game folders when you apply), and the
+    install line counts only the games really being changed. Setup for many
+    games ends with a short summary that groups skipped games by reason (D
+    shows the lists) and no longer warns about a failure when every game
+    that could be set up was set up. When a game already uses TeknoParrot's
+    CRT look, the notice says that look stays on, ReShade adds another
+    effect, and names the game. A game whose 32-bit or 64-bit type cannot be
+    read is left unchanged, with a note that it is not damaged. ReShade
+    picks its hook from the game's real imports, and its result says the
+    Home key opens the effects menu. The preview window stays inside the
+    screen, and the ReShade list names all four groups again.
   - dgVoodoo2 setup: the scan line shows how many games were checked out of
     the total, and explains that kept DLL files are not checked or replaced
     and that dgVoodoo.conf comes from your dgVoodoo2 folder.
@@ -444,8 +459,7 @@
     validation report point to those steps and save them. There is also a
     new User Guide appendix and matching Troubleshooting and Postgres Setup
     wiki sections.
-  - TeknoParrot Manager no longer looks up a game list online. It reads the
-    profiles in your own TeknoParrot GameProfiles folder.
+  - TeknoParrot Manager no longer looks up a game list online.
   - The license file and a few notes now use American English.
   - Required game patches: the APM3 patches for several ALLS games (such as
     Otoshu DX, Dead or Alive 6 and Rolling Gunner) now also accept the
@@ -455,26 +469,23 @@
   - A settings file that cannot be read is now left as it is and not saved
     over. TeknoParrot Manager tells you how to fix it or rename it.
   - Undo for a bezel now puts your own saved bezel back even when the copy
-    TeknoParrot Manager made was already deleted. The one-time game rules
-    notice is shown only when the update can really run, and a game rules
-    update that fails halfway keeps the rules you had.
-  - The guides no longer tell you to delete a dgVoodoo.conf you may have
-    edited without copying it first. They also say that the PostgreSQL
-    "start any game" line appears only when every game is ready, and that
-    B does not cancel at the first ReShade menu.
-  - The guides now say a Preview still reads your files and writes the log,
-    that recovery copies are not private on FAT drives, and that LaunchBox
-    must be closed before a restore.
+    TeknoParrot Manager made was already deleted.
+  - The guides now say ReShade works with both 32-bit and 64-bit games
+    (ReShade32.dll is listed next to ReShade64.dll), B does not cancel at
+    the first ReShade menu, the PostgreSQL "start any game" line appears
+    only when every game is ready, a Preview still reads your files and
+    writes the log, recovery copies are not private on FAT drives, and
+    LaunchBox must be closed before a restore. They no longer tell you to
+    delete a dgVoodoo.conf you may have edited without copying it first.
   - Several screens now say only what is true: Undo for a rebuilt game, the
-    LaunchBox preview and results, the PostgreSQL results, the force
-    feedback and BepInEx results, and the library health check, which no
-    longer says everything is fine when a check could not run.
+    LaunchBox preview and results, the PostgreSQL, force feedback, BepInEx,
+    ReShade, dgVoodoo2, GPU Fix and bezel results, and the library health
+    check, which no longer says everything is fine when a check could not
+    run.
   - Graphics-card warnings now appear for AMD and Intel players. They were
     missing, and a red error line showed instead.
   - Learn my arcade buttons now keeps the keys you saved before and asks only
     for the controls that have none.
-  - ReShade setup: typing a look's number now shows a short line, not the
-    whole list, and U goes on to choosing games (no second question).
   - The saved game files offer now says "TeknoS11 arcade games" and lists all
     its boards equally (System 10, System 11, System 12, Sony ZN, Konami 573, Taito G-NET).
   - AutoSync no longer skips a game just because another edition of the
@@ -490,9 +501,8 @@
   ----------------------------------------------------------------
 
   - TeknoParrot Manager is made for beginners and is also useful if you
-    already know TeknoParrot: repeatable bulk steps, previews, backups
-    before changes, and a read-only validation report. Details stay one
-    step away (see docs\ADVANCED-USERS.md).
+    already know TeknoParrot; details stay one step away (see
+    docs\ADVANCED-USERS.md).
   - The guides now explain why a game can work from TeknoParrot but not
     from RetroBat, and who does what. They also give the right bezel undo
     path (6, B, U).
@@ -510,9 +520,6 @@
     databases and that the service is the open problem.
   - The Capcom CPS3 first-boot files step lists your CPS3 games and stops
     without changes while a CPS3 game is running.
-  - Before you confirm Copy Controls, each control type shows which example
-    games it is copied from, and games with no example are listed as still
-    needing controls.
   - BepInEx setup shows your list before installing: new installs and
     updates apart, each with a reason, and you can take games off. Library
     health check counts BepInEx games as installed, missing, not supported
@@ -603,10 +610,9 @@
     your controls yet, it names one game of each type to set up first in
     TeknoParrotUI and says that choosing a device does not set up a game.
     The registration screen ends with "Registration run finished", which
-    does not mean every game's controls are set up.
-  - The Propagate Controls screen no longer says "No game is registered
-    or extracted.", which read as if nothing was registered on your PC. It
-    now says that the screen never registers or unpacks games.
+    does not mean every game's controls are set up. The Propagate Controls
+    screen no longer says "No game is registered or extracted."; it says
+    that the screen never registers or unpacks games.
   - A read-only check of an outside controller list (for example RetroBat's
     teknoparrot.yml), run from the command line with -MappingEvidenceFile and
     -ValidationRoot. It prints plain counts, trusts nothing and changes no
@@ -655,21 +661,19 @@
     only repairs that profile after a saved copy. A failed unpack says why.
 
   Incredible Technologies games and PostgreSQL
-  - Golden Tee Live and PGA Tour, PowerPutt Live, Silver Strike Bowling
-    Live, Target Toss Pro and OCC Pinball: newer TeknoParrot profiles let
-    you choose where the game keeps its database. Internal is the new
-    default. It needs no database install; you start the game once so it
-    makes its own database. Existing PostgreSQL keeps an existing server
-    and its saved progress and works as before (PostgreSQL 8.3). For
-    Internal games TPM skips every PostgreSQL check, install offer
-    and "database missing" warning. It never switches a game from one
-    choice to the other and never touches saved progress without a backup.
   - Every Incredible Technologies game with a database is covered: all
     Golden Tee Live years (2006 to 2023, 2025, 2026), all Golden Tee PGA
     Tour games (2021 to 2023, 2025, 2026), Power Putt Live, Silver Strike
-    Bowling Live, Target Toss Pro and Orange County Choppers Pinball.
-    TPM finds them by what their profile says, so a new game of this
-    kind needs no new TPM version.
+    Bowling Live, Target Toss Pro and Orange County Choppers Pinball. TPM
+    finds them by what their profile says, so a new game of this kind
+    needs no new TPM version. Newer TeknoParrot profiles let you choose
+    where each of them keeps its database. Internal is the new default. It
+    needs no database install; you start the game once so it makes its own
+    database. Existing PostgreSQL keeps an existing server and its saved
+    progress and works as before (PostgreSQL 8.3). For Internal games TPM
+    skips every PostgreSQL check, install offer and "database missing"
+    warning. It never switches a game from one choice to the other and
+    never touches saved progress without a backup.
   - A game with TeknoParrot's "Automatically create Database" option and
     no starting database file is "Profile ready", not "left out":
     TeknoParrot makes the database the first time the game starts.
@@ -717,39 +721,36 @@
   - Pictures from a folder are matched by the game itself when LaunchBox's
     game list is there: another name of the same game is a sure match, and
     a picture of a different game with the same name is never used.
-  - New choice C fills in the players and controllers that Big Box shows
-    (#267): how many players each TeknoParrot game has and which
-    controller it needs (joystick, steering wheel, light gun, trackball
-    or paddle), from the game's TeknoParrot controls. Empty boxes only:
-    what you or LaunchBox already have is never changed. You see every
-    game first and approve once. A saved copy is made first, the files
-    are read back, and one question right after saving undoes it. Lights
-    are not changed.
+  - New choice C fills in the players and controllers that Big Box shows:
+    how many players each TeknoParrot game has and which controller it
+    needs (joystick, steering wheel, light gun, trackball or paddle), from
+    the game's TeknoParrot controls. Empty boxes only: what you or
+    LaunchBox already have is never changed. You see every game first and
+    approve once. A saved copy is made first, the files are read back, and
+    one question right after saving undoes it. Lights are not changed.
   - You see a preview first for all of these, and Restore undoes them.
     The platform TPM makes is called TeknoParrot and is scraped as
     Arcade, which is where LaunchBox keeps arcade games.
   - The LaunchBox offer screen is easier to read (one blank line was added).
 
   ReShade
-  - New choice B in ReShade setup: use your own bezel folder. A bezel is
-    a picture that frames the game, like a cabinet's edge. TPM
-    matches your .png pictures to your games and shows how sure each match
-    is. It copies nothing until you say yes, never uses an unsure match or
-    a different sequel number unless you pick it, keeps a bezel you placed
-    yourself unless you say to replace it, and saves a copy first. Undo
-    puts everything back. Nothing is downloaded.
-  - The bezel matcher was checked on a real folder of 177 bezel files and
-    fixed: it reads the real game name from the TeknoParrot profile, not
-    just its short code, matches short names like acedriv3 exactly (so
-    daytona.png no longer goes to Daytona 3), treats Soul Calibur II and
-    soulclb2 as the same number, and counts unused .jpg files (use .png).
+  - New choice B in ReShade setup: use your own bezel folder. A bezel is a
+    picture that frames the game, like a cabinet's edge. TPM matches your
+    .png pictures to your games and shows how sure each match is. It reads
+    the real game name from the TeknoParrot profile, not just its short
+    code, matches short names like acedriv3 exactly (so daytona.png no
+    longer goes to Daytona 3), treats Soul Calibur II and soulclb2 as the
+    same number, and counts unused .jpg files (use .png). It copies
+    nothing until you say yes, never uses an unsure match or a different
+    sequel number unless you pick it, keeps a bezel you placed yourself
+    unless you say to replace it, and saves a copy first. Undo puts
+    everything back. Nothing is downloaded.
   - Progress counts the games being changed ("Applying ReShade: 1 of 34"),
     not your whole library, and checking all your games is its own step.
 
   Updates and screens
   - The update check runs right after the program starts, before the "use
-    saved settings?" question. The "Update Available" screen lists Y =
-    Update now, N = Remind me later, V = View release notes.
+    saved settings?" question.
   - You are never asked to approve the same thing twice. Update takes one
     Y. Restore all, restoring an old backup that cannot be checked, the
     LaunchBox restore and add, the Library Health path search, ReShade
@@ -764,7 +765,6 @@
     13) repairs paths.
   - TeknoParrot Manager reads game profiles only from your own TeknoParrot
     GameProfiles folder.
-  - All screens and guides use American spelling.
   - The graphics card check is much faster and never goes silent.
   - The support package file name uses your PC's own clock.
   - "K = keep this layout, C = change one button" now has B to go back.
@@ -779,13 +779,18 @@
     games that have almost the same name, such as the Type X and
     NESiCAxLive versions of one game, or two versions of the same game.
     Each one now gets its own folder.
-  - The BepInEx result no longer says "failed" when every game you picked
-    worked.
+  - The result screens of patches, dgVoodoo2, BepInEx and the GPU fix say
+    how many games you selected and how many were changed, already set up,
+    skipped or failed, so the numbers add up, and name the backup folder
+    when one is kept. dgVoodoo2 names the result of each selected game,
+    with the reason for each skipped or failed game, and its scan line
+    says how many games were checked and skipped. The BepInEx result no
+    longer says "failed" when every game you picked worked. ReShade tells
+    you how many games it can change and that it leaves the others alone;
+    a game it cannot check is no longer called unsafe or damaged.
   - If a game is on a drive that is not connected, installing or undoing a
-    game patch gives one plain message about it.
-  - ReShade tells you how many games it can change and that it leaves the
-    others alone. A game it cannot check is no longer called unsafe or damaged.
-  - The dgVoodoo2 scan line says how many games were checked and skipped.
+    game patch gives one plain message about it, and a step that skipped
+    such games points to Library health check (menu 13) to repair them.
   - Lists of games show the full game name, never a file name, and not "and 1 more".
   - The game picker shows how many games you have picked so far.
   - AutoSync now writes a line to the log for every ZIP it skips and says
@@ -795,16 +800,8 @@
     up and games skipped by your own rules on separate lines.
   - The game picker has an A choice for all games. Typed numbers like
     1,3,6 and 1-8 still work.
-  - The result screens of patches, dgVoodoo2, BepInEx and the GPU fix say how
-    many games you selected and how many were changed, already set up, skipped
-    or failed, so the numbers add up. When a backup is kept, they also name
-    its folder.
-  - dgVoodoo2 names the result of every game you selected, with the
-    reason for each skipped or failed game.
   - The Action Required list is grouped by feature, with a short heading
     for each group.
-  - A step that skipped games on a drive that is not connected now points
-    to Library health check (menu 13) to repair them.
   - Library health check lists the games that need BepInEx and do not
     have it set up.
   - A game file that cannot be read is now told apart from a game whose
@@ -847,7 +844,6 @@
     a pipe, no longer stops TPM with "Illegal characters in path".
   - If a second problem is found on the PostgreSQL setup screen, it is
     shown and you return to the menu instead of TPM stopping.
-  - All screens and guides use American spelling.
 
   v1.0 RC8.3 (changes since RC8.2)
   ----------------------------------------------------------------
@@ -860,9 +856,8 @@
     can be changed. It shows "game 2 of 5" and has a Back choice.
   - The optional setup questions after you add games (dgVoodoo2 and the
     graphics card fix) can walk back one step, so a step you skipped by
-    accident can be done.
-  - The dgVoodoo2 result now names every game that already had all of its
-    files, so every game you picked is listed.
+    accident can be done. The dgVoodoo2 result names every game that
+    already had all of its files, so every game you picked is listed.
   - After registering new games, TPM now offers to add them to
     LaunchBox even when you pick New game only.
 
@@ -908,12 +903,11 @@
     It downloads the update and checks it with SHA-256, looks inside the ZIP
     first, backs up every file it replaces, installs it and checks it. If
     anything goes wrong, every file is put back. Your own files are never
-    deleted. Then you start TeknoParrot Manager again yourself.
+    deleted. Then you start TeknoParrot Manager again yourself. Older builds
+    cannot do this. Install RC8.1 or newer by hand once: download the ZIP
+    from the Releases page and extract it over your old folder.
   - If an update was cut off, the next start says so and tells you how to
     get the old files back from the UpdateBackups folder.
-  - Older builds cannot do this. Install RC8.1 or newer by hand once:
-    download the ZIP from the Releases page and extract it over your old
-    folder.
 
   Screens and messages
   - The first question asks for your TeknoParrot folder. Type it, press B to
