@@ -44151,6 +44151,39 @@ function Register-GamesLegacy {
     return [pscustomobject]@{ Registered = $registered; Already = $already; Ambiguous = $ambiguous; Unmatched = $unmatched; MutationRecords = $mutationRecords; Decisions = $decisions; EvidenceStopped = $evidenceStopped; UnattemptedFolders = $unattemptedFolders }
 }
 
+# Collects unique game folders that need manual registration, keeping the most useful executable per folder (fewest profile matches =
+# most specific hint). Multiple ambiguous files in the same folder collapse to one entry. Sibling lines for the same game file (several
+# games that share one file) are merged, so every game name stays in the picker; ProfileCount and Profiles list all of them.
+function Get-TpmManualRegistrationData {
+    param([AllowEmptyCollection()][object[]]$Ambiguous, [string]$InstallFolder)
+    $data = @{}   # folderName -> @{ ExeName; ProfileCount; Profiles }
+    $installBase = $InstallFolder.TrimEnd('\')
+    foreach ($amb in $Ambiguous) {
+        $rel        = if ($amb.Exe.Length -gt $installBase.Length) { $amb.Exe.Substring($installBase.Length).TrimStart('\') } else { $amb.Exe }
+        $folderName = $rel.Split('\')[0]
+        $count      = @($amb.Codes.Split(',')).Count
+        $existing   = if ($data.ContainsKey($folderName)) { $data[$folderName] } else { $null }
+        if ($null -ne $existing -and $existing.Reason -eq 'sibling' -and $amb.Reason -eq 'sibling' -and $existing.Exe -eq $amb.Exe) {
+            $existing.Profiles = '{0}, {1}' -f $existing.Profiles, $amb.Codes
+            $existing.ProfileCount += $count
+            continue
+        }
+        if ($null -eq $existing -or $count -lt $existing.ProfileCount) {
+            $data[$folderName] = @{
+                Exe          = $amb.Exe
+                ExeName      = [System.IO.Path]::GetFileName($amb.Exe)
+                ProfileCount = $count
+                Profiles     = $amb.Codes
+                BestGuess    = $amb.BestGuess
+                BestScore    = $amb.BestScore
+                Reason       = $amb.Reason
+                ClaimedBy    = $amb.ClaimedBy
+            }
+        }
+    }
+    return $data
+}
+
 function Invoke-ManualRegistrationChoices {
     param(
         [Parameter(Mandatory)][hashtable]$ManualRegData,
@@ -74539,28 +74572,7 @@ if ($result.Already.Count -gt 0) {
 # Collect unique game folders that need manual registration, keeping the most
 # useful executable per folder (fewest profile matches = most specific hint).
 # Multiple ambiguous files in the same folder collapse to one entry.
-$manualRegData = @{}   # folderName -> @{ ExeName; ProfileCount; Profiles }
-if ($result.Ambiguous.Count -gt 0) {
-    $installBase = $gamesInstallFolder.TrimEnd('\')
-    foreach ($amb in $result.Ambiguous) {
-        $rel        = if ($amb.Exe.Length -gt $installBase.Length) { $amb.Exe.Substring($installBase.Length).TrimStart('\') } else { $amb.Exe }
-        $folderName = $rel.Split('\')[0]
-        $exeName    = [System.IO.Path]::GetFileName($amb.Exe)
-        $count      = @($amb.Codes.Split(',')).Count
-        if (-not $manualRegData.ContainsKey($folderName) -or $count -lt $manualRegData[$folderName].ProfileCount) {
-            $manualRegData[$folderName] = @{
-                Exe          = $amb.Exe
-                ExeName      = $exeName
-                ProfileCount = $count
-                Profiles     = $amb.Codes
-                BestGuess    = $amb.BestGuess
-                BestScore    = $amb.BestScore
-                Reason       = $amb.Reason
-                ClaimedBy    = $amb.ClaimedBy
-            }
-        }
-    }
-}
+$manualRegData = Get-TpmManualRegistrationData -Ambiguous @($result.Ambiguous) -InstallFolder $gamesInstallFolder
 
 # Duplicate profile codes (Reason="duplicate": exactly one profile code,
 # contested by exactly one other folder) are resolvable in-script -- unlike

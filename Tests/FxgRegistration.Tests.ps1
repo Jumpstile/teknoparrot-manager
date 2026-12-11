@@ -167,4 +167,15 @@ Describe 'TeknoChi twin step without the Eggman list' {
         Test-Path -LiteralPath (Join-Path $run.Users 'TeknoChiOutRun2.xml') | Should -BeFalse
         ($script:fxgLog -join "`n") | Should -Match 'TeknoChiOutRun2 was left alone because its game file is named outrun2alt.xbe'
     }
+
+    It 'two games that share one game file both stay in the manual picker for that file' {
+        $ambiguous = @(
+            [pscustomobject]@{ Exe = 'D:\Games\MrJong\mrjong.exe'; Codes = 'mrjong_blkbustr'; Reason = 'sibling'; ClaimedBy = 'mrjong_blkbustr'; BestGuess = ''; BestScore = 0 },
+            [pscustomobject]@{ Exe = 'D:\Games\MrJong\mrjong.exe'; Codes = 'mrjong_crazyblk'; Reason = 'sibling'; ClaimedBy = 'mrjong_blkbustr'; BestGuess = ''; BestScore = 0 }
+        )
+        $data = Get-TpmManualRegistrationData -Ambiguous $ambiguous -InstallFolder 'D:\Games'
+        $data.Keys.Count | Should -Be 1
+        $data['MrJong'].ProfileCount | Should -Be 2
+        $data['MrJong'].Profiles | Should -Be 'mrjong_blkbustr, mrjong_crazyblk'
+    }
 }
