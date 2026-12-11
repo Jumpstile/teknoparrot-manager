@@ -304,7 +304,7 @@ Describe 'Game types in the Library health check (issues 387 and 389)' {
         [System.IO.File]::WriteAllText($gameFile, 'x')
         foreach ($code in $names.Keys) {
             # TeknoParrot marks these profiles development only; they ship in this release, so the health check must not call them "not available yet".
-            $xml = '<?xml version="1.0" encoding="utf-8"?><GameProfile><GameName>{0}</GameName><GamePath>{1}</GamePath><EmulatorType>TeknoChi</EmulatorType><EmulationProfile>TeknoChi</EmulationProfile><ExecutableName>game.zip</ExecutableName><DevOnly>true</DevOnly></GameProfile>' -f $names[$code], $gameFile
+            $xml = '<?xml version="1.0" encoding="utf-8"?><GameProfile><GameNameInternal>{0}</GameNameInternal><GamePath>{1}</GamePath><EmulatorType>TeknoChi</EmulatorType><EmulationProfile>TeknoChi</EmulationProfile><ExecutableName>game.zip</ExecutableName><DevOnly>true</DevOnly></GameProfile>' -f $names[$code], $gameFile
             [System.IO.File]::WriteAllText((Join-Path $fixture.Profiles ($code + '.xml')), $xml)
         }
         $report = Get-F387GReport -Fixture $fixture

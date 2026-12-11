@@ -49052,7 +49052,7 @@ function Get-TpmGameTypeReport {
             if (-not $doc.GameProfile) { continue }
             $profileNode = $doc.GameProfile
             $code = [string]$pf.BaseName
-            $nameNode = $profileNode.SelectSingleNode('GameName')
+            $nameNode = $profileNode.SelectSingleNode('GameNameInternal')
             $label = if ($nameNode -and -not [string]::IsNullOrWhiteSpace($nameNode.InnerText)) { $nameNode.InnerText.Trim() } else { $code }
             $typeNode = $profileNode.SelectSingleNode('EmulatorType')
             $type = if ($typeNode) { $typeNode.InnerText.Trim() } else { '' }
