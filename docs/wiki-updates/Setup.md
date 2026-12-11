@@ -19,7 +19,7 @@ TPM does not install TeknoParrot and does not provide game files, firmware, or B
 
 ## First-time questions
 
-On the first run TPM asks a few things. Your answers are saved, so later runs only ask `Use these settings? (Y/N, D = show them)`.
+On the first run TPM asks a few things. Your answers are saved, so later runs only ask `Use these settings? Y = Yes, use them. N = No, enter your settings again. D = Show the details`.
 
 | Question | What it means |
 |---|---|

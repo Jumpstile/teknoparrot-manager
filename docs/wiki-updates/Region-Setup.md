@@ -9,7 +9,7 @@ Some games can start in a country you pick, like USA or Europe. The country chan
 1. Choose **11** in the main menu.
 2. Pick a country from the list. The number in brackets is how many games offer it. Type **0** to go back and change nothing.
 3. Choose **A** for all the games that offer it, or **L** to browse and pick some.
-4. TeknoParrot Manager tells you how many games will change and asks `Change them now? (Y/N)`. The default is N.
+4. TeknoParrot Manager tells you how many games will change and asks `Change them now? Y = Yes, do it. N = No, leave it as it is. Just pressing Enter means N`. The default is N.
 5. Your game settings are backed up and checked first. Then the games are changed.
 
 Want to undo it? Choose **A** (back to automatic) in the country list. It shows only when some game is not on its automatic setting.

@@ -48,7 +48,7 @@ If a different file with the same name is already there, you are asked whether t
 Arcade games that use the TeknoS11 loader (System 10, System 11, System 12, Sony ZN, Konami 573, Taito G-NET and similar boards) need no startup file to start. But without saved files, one of these games sets itself up from scratch, which can take hours. If you have your own saved-files set (the `[NVRAM] TeknoS11 preinstalled game files for System 11` ZIP, which covers all these boards), TeknoParrot Manager can copy the saved files for your games.
 
 - You see `OPTIONAL: Saved game files for TeknoS11 arcade games` near the end of a normal run, only when a registered TeknoS11 arcade game has no saved files yet.
-- If the ZIP is in your collection folders, it says it found the set and asks `Copy the saved files for these games? (Y/N, default Y)`. If not, it asks `Do you have the saved-files set? (Y/N, default N)`. Answer `Y`, then choose `F` for a folder or `Z` for a ZIP, and pick it.
+- If the ZIP is in your collection folders, it says it found the set and asks `Copy the saved files for these games? Y = Yes, do it. N = No, leave it as it is. Just pressing Enter means Y`. If not, it asks `Do you have the saved-files set? Y = Yes. N = No. Just pressing Enter means N`. Answer `Y`, then choose `F` for a folder or `Z` for a ZIP, and pick it.
 - The files go to `TeknoS11\state\<game>\cabinet-1` in your TeknoParrot folder. It only adds files. A file that is already there is kept, never replaced.
 - If your set has no saved files for some of your games, it names them. Those games start without them.
 - It does not ask again when your set has nothing new for your games. It never downloads the set.

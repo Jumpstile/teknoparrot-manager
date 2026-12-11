@@ -883,8 +883,10 @@
     Mode 10 offers a user-approved install or update for selected games using
     the stable x64 or x86 package matching each validated executable.
 
-    The prompt is [Y] Install/update, [E] Edit the list, [B] Back,
-    [N] Cancel. Unsafe roots and failed validation make no changes.
+    The prompt is "Install or update 3 games? Y = Yes, install or update them.
+    E = Edit the list (remove games). B = Go back. N = No, cancel. Just
+    pressing Enter means B". Unsafe roots and failed validation make no
+    changes.
 
     Missing or unavailable saved paths offer a conditional H handoff to
     mode 14, Library Health Check. Ordinary deployment failures keep their
@@ -1225,7 +1227,8 @@
 
   Step 3.  Answer the question about your saved settings. You will see:
 
-               Use these settings? (Y/N, D = show them):
+               Use these settings? Y = Yes, use them. N = No, enter your
+               settings again. D = Show the details:
 
            Type one letter and press Enter:
 
@@ -1500,8 +1503,10 @@
        games you choose. It uses the stable package that matches each
        game's program (32-bit or 64-bit).
 
-       The prompt is [Y] Install/update, [E] Edit the list, [B] Back,
-       [N] Cancel. Unsafe folders and failed checks make no changes.
+       The prompt is "Install or update 3 games? Y = Yes, install or update
+       them. E = Edit the list (remove games). B = Go back. N = No, cancel.
+       Just pressing Enter means B". Unsafe folders and failed checks make no
+       changes.
 
        See BEPINEX SETUP.
 
@@ -2972,8 +2977,9 @@
        P2.
 
     5. Check the selected names in the console.
-       You will see: "P1: <name>    P2: <name>" and the question
-       "Apply these crosshairs? (Y/N, default Y)".
+       You will see: "P1: <name>    P2: <name>" and the question "Apply these
+       crosshairs? Y = Yes, do it. N = No, leave it as it is. Just pressing
+       Enter means Y".
        Next: Y copies the images. N stops. You will see "Crosshair setup
        canceled. No files were changed."
 
@@ -2982,8 +2988,8 @@
        You will see: a report of deployed, skipped, and errored games.
 
     7. Answer the question about the Windows mouse cursor.
-       You will see: "Also hide the Windows cursor for all lightgun games?
-       (Y/N)".
+       You will see: "Also hide the Windows cursor for all lightgun games? Y =
+       Yes, do it. N = No, leave it as it is".
 
        Next: Y hides the cursor in all lightgun games. A saved copy of the
        game settings is made automatically first. N leaves the cursor
@@ -3546,7 +3552,7 @@
              line says: Press D to see why. You will then see
              Apply (look) to (number) games? with these choices:
 
-               [Y] Yes
+               [Y] Yes, apply it
                [S] Select games one by one
                [B] Back
                [D] Details
@@ -3799,8 +3805,10 @@
              Next: type D when you are done. Here D means done.
 
     Step 4.  If a game has an earlier look, you may be asked:
-             Reapply (look) for this game? (Y/N, default N) or
-             Use remembered (look) for this game? (Y/N, default N).
+             "Reapply (look) for this game? Y = Yes, do it. N = No, leave it
+             as it is. Just pressing Enter means N" or "Use remembered (look)
+             for this game? Y = Yes, do it. N = No, leave it as it is. Just
+             pressing Enter means N".
              Next: type Y to use that earlier look, or press Enter to use
              the look you picked.
 
@@ -4480,8 +4488,9 @@
     installs, and games that already have it are listed as updates, each
     with the reason it is on the list. Picking a game only puts it on the
     list; the numbers do not change. Nothing is installed until you answer.
-    The prompt is [Y] Install/update, [E] Edit the list (remove games),
-    [B] Back, [N] Cancel. There is no repair-reset choice. After a
+    The prompt is "Install or update 3 games? Y = Yes, install or update them.
+    E = Edit the list (remove games). B = Go back. N = No, cancel. Just
+    pressing Enter means B". There is no repair-reset choice. After a
     successful or no-change run, the screen waits for one Enter.
 
     TeknoParrot Manager picks the stable 64-bit (x64) or 32-bit (x86)
@@ -5226,7 +5235,8 @@
       N = Standard style: GameName  (used by LaunchBox and most other
           frontends)
       Y = RetroBat/Batocera style: GameName.teknoparrot
-      Use RetroBat folder naming? (Y/N, default N):
+      Use RetroBat folder naming? Y = Yes, use the RetroBat style. N = No, use
+      the standard style. Just pressing Enter means N:
 
   Answer Y for RetroBat or Batocera. Your answer is saved.
 
@@ -5235,7 +5245,8 @@
   To change the setting later:
 
     1. Start TeknoParrot Manager.
-       You will see: "Use these settings? (Y/N, D = show them)"
+       You will see: "Use these settings? Y = Yes, use them. N = No, enter
+       your settings again. D = Show the details"
 
     2. Press N. Nothing is deleted by this.
        Next: you get the first-time questions again, including the folder
@@ -5293,9 +5304,9 @@
   and choose the intended mode. Preserve the current configuration before
   any advanced manual edit; do not delete it merely to change one setting.
 
-  The standard-mode prompt reads "Use RetroBat folder naming? (Y/N, default
-  N)". Y means game folders are named GameName.teknoparrot instead of
-  GameName.
+  The standard-mode prompt reads "Use RetroBat folder naming? Y = Yes, use the
+  RetroBat style. N = No, use the standard style. Just pressing Enter means
+  N". Y means game folders are named GameName.teknoparrot instead of GameName.
 
   ALREADY HAVE GAMES SET UP? WHO DOES WHAT
   ----------------------------------------
@@ -5323,7 +5334,8 @@
   game's system. RetroBat starts TeknoParrot with its own launch and its
   own gun and controller mapping; it does not copy TeknoParrot's mouse and
   keyboard settings. To change your games folder, answer N at "Use these
-  settings? (Y/N, D = show them)" and choose the new games folder.
+  settings? Y = Yes, use them. N = No, enter your settings again. D = Show
+  the details" and choose the new games folder.
 
   Who does what:
     TeknoParrot Manager  Adds your games to TeknoParrot, sets up controls
@@ -5389,7 +5401,8 @@
   You will see two lines first: "TeknoParrot Manager can download small
   pictures for your games. It never downloads the games." Then:
 
-      Download the missing game pictures? (Y/N, D = use your own pictures)
+      Download the missing game pictures? Y = Yes, do it. N = No, leave it as
+      it is. D = Show how to use your own pictures instead
 
   Answer Y to download. Answer N to skip. D explains the box-art icons and
   how to use your own pictures (the CustomThumbnails folder).
@@ -6075,9 +6088,10 @@
   ----------------------------------------
 
   With saved settings, an unattended start prints "TeknoParrot Manager found
-  your saved settings." and then "[Unattended] Using saved settings." It
-  does not ask the "Use these settings? (Y/N, D = show them)" question. It
-  also prints the "Configuration:" list of your saved settings.
+  your saved settings." and then "[Unattended] Using saved settings." It does
+  not ask the "Use these settings? Y = Yes, use them. N = No, enter your
+  settings again. D = Show the details" question. It also prints the
+  "Configuration:" list of your saved settings.
 
   Without saved settings it exits with: ERROR: Unattended mode requires
   saved settings.
@@ -6155,17 +6169,17 @@
                  when one was made. Only the saved path of the games you
                  fixed changes.
 
-    R (Remove)   Says "This takes (the game names) out of TeknoParrot.
-                 Your game files are not deleted. A safety backup of
-                 your TeknoParrot profiles is made first." and asks
-                 "Remove them from TeknoParrot? (Y/N)"; plain Enter is
-                 N. On Y it deletes only the game's registration file
-                 (its .xml in UserProfiles) and shows "Safety backup (to
-                 undo):" with the backup folder. No game file is
-                 touched. If the backup cannot be checked, nothing is
-                 removed. A game whose game file is found now is not
-                 removed (the reason says so). There is no Undo key on
-                 this screen; the backup folder is the way back.
+    R (Remove)   Says "This takes (the game names) out of TeknoParrot. Your
+                 game files are not deleted. A safety backup of your
+                 TeknoParrot profiles is made first." and asks "Remove them
+                 from TeknoParrot? Y = Yes, do it. N = No, leave it as it is.
+                 Just pressing Enter means N". On Y it deletes only the game's
+                 registration file (its .xml in UserProfiles) and shows
+                 "Safety backup (to undo):" with the backup folder. No game
+                 file is touched. If the backup cannot be checked, nothing is
+                 removed. A game whose game file is found now is not removed
+                 (the reason says so). There is no Undo key on this screen;
+                 the backup folder is the way back.
                  TeknoParrot Manager does not remember removed games.
                  A later Register only or AutoSync may register one
                  again, but only if its files are in your games folder
@@ -6420,7 +6434,8 @@
 -------------------------------------------------------------------------------
 
   Saved settings      At the start, the script asks:
-                      "Use these settings? (Y/N, D = show them)".
+                      "Use these settings? Y = Yes, use them. N = No, enter
+                      your settings again. D = Show the details".
                       Type D to see what is saved. Type N to enter the
                       folders again. Before an advanced reset, keep a
                       copy of the existing config file.

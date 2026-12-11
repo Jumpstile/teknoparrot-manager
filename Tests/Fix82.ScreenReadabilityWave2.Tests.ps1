@@ -837,7 +837,7 @@ Describe 'FIX82 Crosshair setup run: no folder rows while the files are copied, 
         Mock Show-TpmCrosshairPreviewWindow { [pscustomobject]@{ Available = $false; Cancelled = $false; P1Index = $null; P2Index = $null; TimedOut = $false; Reason = 'FIXTURE' } }
         Mock Resolve-Pcsx2Directory { $null }
         Mock Test-TpmGameMutationPath { [pscustomobject]@{ Valid = $true; GameDirectory = $games } }
-        Mock Read-HostSafe { if ($Prompt -match '(?i)Y/N') { if ($Prompt -match '(?i)hide the Windows cursor') { 'N' } else { 'Y' } } else { '0' } }
+        Mock Read-HostSafe { if ($Prompt -match '(?i)Y = Yes') { if ($Prompt -match '(?i)hide the Windows cursor') { 'N' } else { 'Y' } } else { '0' } }
 
         $result = Invoke-CrosshairSetup -UserProfilesDir $profiles -TpRoot $tpRoot
 
@@ -873,7 +873,7 @@ Describe 'FIX82 Crosshair setup run: no folder rows while the files are copied, 
         Mock Show-TpmCrosshairPreviewWindow { [pscustomobject]@{ Available = $false; Cancelled = $false; P1Index = $null; P2Index = $null; TimedOut = $false; Reason = 'FIXTURE' } }
         Mock Resolve-Pcsx2Directory { $null }
         Mock Test-TpmGameMutationPath { [pscustomobject]@{ Valid = $true; GameDirectory = $games } }
-        Mock Read-HostSafe { if ($Prompt -match '(?i)Y/N') { if ($Prompt -match '(?i)hide the Windows cursor') { 'N' } else { 'Y' } } else { '0' } }
+        Mock Read-HostSafe { if ($Prompt -match '(?i)Y = Yes') { if ($Prompt -match '(?i)hide the Windows cursor') { 'N' } else { 'Y' } } else { '0' } }
 
         $result = Invoke-CrosshairSetup -UserProfilesDir $profiles -TpRoot $tpRoot
 
@@ -900,7 +900,7 @@ Describe 'FIX82 Crosshair setup run: no folder rows while the files are copied, 
         Mock Show-TpmCrosshairPreviewWindow { [pscustomobject]@{ Available = $false; Cancelled = $false; P1Index = $null; P2Index = $null; TimedOut = $false; Reason = 'FIXTURE' } }
         Mock Resolve-Pcsx2Directory { $null }
         Mock Test-TpmGameMutationPath { [pscustomobject]@{ Valid = $true; GameDirectory = $games } }
-        Mock Read-HostSafe { if ($Prompt -match '(?i)Y/N') { if ($Prompt -match '(?i)hide the Windows cursor') { 'N' } else { 'Y' } } else { '0' } }
+        Mock Read-HostSafe { if ($Prompt -match '(?i)Y = Yes') { if ($Prompt -match '(?i)hide the Windows cursor') { 'N' } else { 'Y' } } else { '0' } }
 
         $result = Invoke-CrosshairSetup -UserProfilesDir $profiles -TpRoot $tpRoot
 

@@ -239,7 +239,7 @@ Describe 'FIX99 Crosshair never installs into the source collection' {
         Mock Test-PngFile { $true }
         Mock Show-TpmCrosshairPreviewWindow { [pscustomobject]@{ Available = $false; Cancelled = $false; P1Index = $null; P2Index = $null; TimedOut = $false; Reason = 'FIXTURE' } }
         Mock Resolve-Pcsx2Directory { $null }
-        Mock Read-HostSafe { if ($Prompt -match '(?i)Y/N') { if ($Prompt -match '(?i)hide the Windows cursor') { 'N' } else { 'Y' } } else { '0' } }
+        Mock Read-HostSafe { if ($Prompt -match '(?i)Y = Yes') { if ($Prompt -match '(?i)hide the Windows cursor') { 'N' } else { 'Y' } } else { '0' } }
     }
 
     It 'refuses a game inside <Where> source folder: no picture is written, the profile is untouched, the screen says why in plain words' -ForEach @(
@@ -251,7 +251,7 @@ Describe 'FIX99 Crosshair never installs into the source collection' {
         # Mutation: offer or run cursor hiding when every game was refused -> with the answer Y the profiles are changed after a refusal.
         # Mutation: print "No lightgun games were found" while games were refused -> the screen says there were no games when the source folder blocked them.
         # The user answers Y to every question, including "hide the Windows cursor".
-        Mock Read-HostSafe { if ($Prompt -match '(?i)Y/N') { 'Y' } else { '0' } }
+        Mock Read-HostSafe { if ($Prompt -match '(?i)Y = Yes') { 'Y' } else { '0' } }
         Mock Invoke-CursorHideSetup { throw 'Cursor hiding must not run when every game was refused.' }
         $statePath = Join-Path $TestDrive 'TeknoParrot-Manager-crosshairs.json'
         Remove-Item -LiteralPath $statePath -Force -ErrorAction SilentlyContinue

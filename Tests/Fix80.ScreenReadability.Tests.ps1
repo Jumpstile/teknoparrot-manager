@@ -339,9 +339,9 @@ Describe 'FIX80 last screen: Next (audit item 2)' {
 
 Describe 'FIX80 optional steps (audit item 3)' {
     It 'asks one short question for <Step> and nothing else by default' -TestCases @(
-        @{ Step = 'ReShade'; Prompt = 'Optional: ReShade visuals. Set up now? (Y/N, D = what is this, default N)'; Default = 'N' },
-        @{ Step = 'DgVoodoo2'; Prompt = 'Optional: dgVoodoo2 for old games. Set up now? (Y/N, D = what is this, default N)'; Default = 'N' },
-        @{ Step = 'GpuFix'; Prompt = 'Optional: graphics card fixes. Apply now? (Y/N, D = what is this)'; Default = '' }
+        @{ Step = 'ReShade'; Prompt = 'Optional: ReShade visuals. Set up now? Y = Yes, do it. N = No, leave it as it is. D = Show what this is. Just pressing Enter means N.'; Default = 'N' },
+        @{ Step = 'DgVoodoo2'; Prompt = 'Optional: dgVoodoo2 for old games. Set up now? Y = Yes, do it. N = No, leave it as it is. D = Show what this is. Just pressing Enter means N.'; Default = 'N' },
+        @{ Step = 'GpuFix'; Prompt = 'Optional: graphics card fixes. Apply now? Y = Yes, do it. N = No, leave it as it is. D = Show what this is.'; Default = '' }
     ) {
         param($Step, $Prompt, $Default)
         # Mutation: print the old explanation page first, or change the default (the graphics card question has none).
@@ -843,8 +843,8 @@ Describe 'FIX80 migration question (audit item 17)' {
         $result.ReasonCode | Should -BeExactly 'DECLINED'
         [System.IO.File]::ReadAllText($config) | Should -BeExactly '{}'
         $script:F80Prompts.Count | Should -Be 2
-        $script:F80Prompts[0] | Should -BeExactly 'Tidy up now? (Y/N, D = show the list)'
-        $script:F80Prompts[1] | Should -BeExactly 'Tidy up now? (Y/N, D = show the list)'
+        $script:F80Prompts[0] | Should -BeExactly 'Tidy up now? Y = Yes, do it. N = No, leave it as it is. D = Show the details. Just pressing Enter means N.'
+        $script:F80Prompts[1] | Should -BeExactly 'Tidy up now? Y = Yes, do it. N = No, leave it as it is. D = Show the details. Just pressing Enter means N.'
         $script:F80Defaults[0] | Should -BeExactly 'N'
         (Get-F80Flat) | Should -Match 'Goes to:'
         (Get-F80Flat) | Should -Match 'TeknoParrot-Manager\.config\.json'

@@ -587,7 +587,7 @@ Describe 'The LEDBlinky step says only what is true' {
         $script:AskedPrompt = $null
         Mock Read-TpmYesNo { $script:AskedPrompt = $Prompt; 'N' }
         Invoke-TpmLedBlinkyStep -Install $fx.Install -UserProfilesDir $fx.Profiles -Layout $fx.Layout
-        $script:AskedPrompt | Should -Be 'Undo the last change this tool made to LEDBlinky? (Y/N)'
+        $script:AskedPrompt | Should -Be 'Undo the last change this tool made to LEDBlinky?'
     }
 
     It 'the color screen opens when there are no new games, and does not stop with an error' {

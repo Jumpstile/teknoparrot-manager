@@ -19,7 +19,7 @@ TPM checks for these before you start a game and says which games will not start
 See [[Game Startup Files]]. For the optional CPS3 step, see [[CPS3 First-Boot Files]].
 
 **A game shows in TeknoParrotUI but will not launch.**
-Its path may point to the wrong `.exe`, or the game was not fully extracted. In TeknoParrotUI, point the game to the right `.exe`. Or run TPM and answer `Y` to `Check for and repair broken game paths now? (Y/N)`.
+Its path may point to the wrong `.exe`, or the game was not fully extracted. In TeknoParrotUI, point the game to the right `.exe`. Or run TPM and answer `Y` to `Check for and repair broken game paths now? Y = Yes, do it. N = No, leave it as it is`.
 
 **The game folder path is too long.**
 TPM finds and reads games in very long folder paths (over 259 characters). But installing add-ons into one stops with a message and changes nothing. Move the game to a shorter folder and try again. If a restore says the path is too long for Windows, move TeknoParrot to a folder with a shorter path.

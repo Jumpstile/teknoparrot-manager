@@ -93,7 +93,7 @@ Describe 'Start-up: a second install that already has saved settings is offered 
         # Mutation: put "$isTrueFirstRun -and" back in front of the offer -> B's settings are never offered and the wizard asks for a staging folder that replaces B's saved one.
         Mock Read-TpmYesNo { 'Y' }
         $r = Invoke-FxbOffer -ConfigPath $script:fxbConfigA -ChosenRoot $script:fxbRootB -FirstRun $false
-        Should -Invoke Read-TpmYesNo -Times 1 -Exactly -ParameterFilter { $Prompt -eq 'Use these settings? (Y/N, D = show them)' }
+        Should -Invoke Read-TpmYesNo -Times 1 -Exactly -ParameterFilter { $Prompt -eq 'Use these settings?' }
         $r.Accepted | Should -BeTrue
         $r.Games | Should -BeExactly 'D:\GamesB'
         $r.ConfigPath | Should -BeExactly $script:fxbConfigB
