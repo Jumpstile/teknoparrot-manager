@@ -820,7 +820,7 @@ Describe 'Saved-settings locator (Finding K)' {
         @($script:fix16Log | Where-Object { $_ -like '*settings locator could not be saved*' }).Count | Should -Be 1
     }
 
-    It 'the player''s own locator file is never written for a folder inside the temp folder or through an unusable test variable, and a normal folder still is' {
+    It 'the player''s own locator file is never written for a folder inside the temp folder, a folder that does not exist, or through an unusable test variable, and an existing normal folder still is' {
         # Who it protects: the player's own ConfigLocator.json. A test run or throwaway copy that forgot TPM_TEST_CONFIG_LOCATOR_PATH, or set it in a form the product does not accept, must not replace the folder the player uses.
         # The product asks Windows for the player's folder (GetFolderPath), which ignores LOCALAPPDATA, so this test runs the product's own Get-TpmConfigLocatorPath text with that one call
         # changed to read LOCALAPPDATA: even a failing run writes under TestDrive and never into the real folder.
@@ -847,7 +847,17 @@ Describe 'Saved-settings locator (Finding K)' {
             Write-TpmConfigLocator -TeknoParrotRoot $inTempFolder | Should -BeFalse
             Test-Path -LiteralPath $playerFile | Should -BeFalse -Because 'a throwaway folder must not become the folder the player is offered at the next start'
 
-            $normalFolder = 'C:\Games\TeknoParrot'
+            $existingInTemp = Join-Path ([System.IO.Path]::GetTempPath()) ('tpm-locator-existing-' + [guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $existingInTemp -Force | Out-Null
+            Write-TpmConfigLocator -TeknoParrotRoot $existingInTemp | Should -BeFalse
+            Remove-Item -LiteralPath $existingInTemp -Recurse -Force
+            Test-Path -LiteralPath $playerFile | Should -BeFalse -Because 'an existing throwaway folder inside the temp folder must not become the folder the player is offered at the next start'
+
+            $missingFolder = Join-Path ([System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::Windows)) ('tpm-no-such-folder-' + [guid]::NewGuid().ToString('N'))
+            Write-TpmConfigLocator -TeknoParrotRoot $missingFolder | Should -BeFalse
+            Test-Path -LiteralPath $playerFile | Should -BeFalse -Because 'a folder that does not exist must not become the folder the player is offered at the next start'
+
+            $normalFolder = [System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::Windows)
             Write-TpmConfigLocator -TeknoParrotRoot $normalFolder | Should -BeTrue
             ([System.IO.File]::ReadAllText($playerFile) | ConvertFrom-Json).TeknoParrotRoot | Should -BeExactly $normalFolder
         } finally {

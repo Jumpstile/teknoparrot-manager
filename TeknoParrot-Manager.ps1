@@ -472,8 +472,8 @@ function Get-TpmConfigLocatorPath {
         if ($testLocatorPath -match '^(?:[A-Za-z]:\\|\\\\)') { return $testLocatorPath }
         return $null
     }
-    # The player's own file names a lasting TeknoParrot folder, never one inside the temp folder (a test fixture or a throwaway copy): no path, so nothing is saved.
-    if (-not [string]::IsNullOrWhiteSpace($TeknoParrotRoot) -and (Test-PathInside -child $TeknoParrotRoot -parent ([System.IO.Path]::GetTempPath()))) { return $null }
+    # The player's own file names a lasting TeknoParrot folder, never one inside the temp folder (a test fixture or a throwaway copy), and never a folder that is not there: no path, so nothing is saved.
+    if (-not [string]::IsNullOrWhiteSpace($TeknoParrotRoot) -and ((Test-PathInside -child $TeknoParrotRoot -parent ([System.IO.Path]::GetTempPath())) -or -not (Test-Path -LiteralPath $TeknoParrotRoot -PathType Container))) { return $null }
     $localAppData = [System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::LocalApplicationData)
     if ([string]::IsNullOrWhiteSpace($localAppData)) { $localAppData = [System.Environment]::GetEnvironmentVariable('LOCALAPPDATA') }
     if ([string]::IsNullOrWhiteSpace($localAppData)) { return $null }
