@@ -54582,7 +54582,7 @@ function Invoke-TpmButtonLearning {
     $notSet = @($controls | Where-Object { -not $keys.Contains([string]$_.Control) } | ForEach-Object { [string]$_.Label })
     if ($notSet.Count -gt 0) { Write-TpmText -Text ('Not set: ' + (@($notSet | Select-Object -First 8) -join ', ') + $(if ($notSet.Count -gt 8) { ' and {0} more' -f ($notSet.Count - 8) } else { '' }) + '.') -Color DarkGray }
     if ($skippedSaved.Count -gt 0) { Write-TpmText -Text ('Saving also removes the keys you saved before for the {0} you skipped.' -f (Format-TpmCountNoun -Count $skippedSaved.Count -Singular 'control')) -Color Yellow }
-    if ((Read-TpmYesNo -Prompt '  Save this? (Keys you saved before for these controls are replaced. A copy of the old file is kept.) (Y/N)' -Default 'Y') -ne 'Y') {
+    if ((Read-TpmYesNo -Prompt '  Save this? (Keys you saved before for these controls are replaced. A copy of the old file is kept.)' -Default 'Y' -AnswerKind Action) -ne 'Y') {
         Write-TpmText -Text 'Not saved. Your old keys are unchanged. No game was changed.' -Color DarkGray
         return
     }
