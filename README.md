@@ -2286,7 +2286,7 @@ When asked for the LaunchBox folder, type the path or type `B` to browse. Pick t
 
 1. Close LaunchBox and BigBox. If asked for the LaunchBox folder, pick it before choosing the platform.
 2. Choose the platform for this action (see below). The choice is not saved. If LaunchBox's own game list is on your PC, you are also asked `Use official game names so LaunchBox finds info and artwork? 1 new games, 2 new and games already added, N no` (default 1). For a game where TeknoParrot Manager is not sure, you see the possible games as `[1] Name (ID ...)`. Pick one, or press Enter to skip that game.
-3. Press Enter for the preview or `S` to skip it. Check the counts, then answer `Make these changes after a verified backup? (Y/N, D = details)` (default N). This is the only approval. If nothing would change, TeknoParrot Manager says so and stops.
+3. Press Enter for the preview or `S` to skip it. Check the counts, then answer `Make these changes after a verified backup? Y = Yes, do it. N = No, leave it as it is. D = Show the details. Just pressing Enter means N` (default N). This is the only approval. If nothing would change, TeknoParrot Manager says so and stops.
 4. If LaunchBox or BigBox is still open, TeknoParrot Manager tells you and waits. Close it, then
    press Enter to check again, or type `N` to cancel with nothing written. It
    never force-closes either app.
@@ -2349,7 +2349,7 @@ Optional: add logos or box art to LaunchBox from a folder you pick.
 
 ### Lighting for your cabinet (LEDBlinky)
 
-If you use LEDBlinky, TPM can add lighting info for your games. This step comes after the LaunchBox step in a full run (for example, AutoSync with **Check all games**). It is not shown after **New game only**, in Preview mode or in Unattended mode. You see `Optional: lighting for your cabinet.`
+If you use LEDBlinky, TPM can add lighting info for your games. This step comes after the LaunchBox step in a full run (for example, AutoSync with **All games**). It is not shown after **New games only**, in Preview mode or in Unattended mode. You see `Optional: lighting for your cabinet.`
 
 TPM looks for LEDBlinky on your drives and in Program Files. If it cannot find it, it asks `Do you use LEDBlinky? Show me where it is.` Choose `F` to show the LEDBlinky folder, or `S` to skip. It remembers the folder. When it finds LEDBlinky, you see:
 

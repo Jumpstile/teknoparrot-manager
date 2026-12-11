@@ -2832,8 +2832,9 @@
        TeknoParrot game setup file.
 
     5. Read the plan of changes.
-       You will see: what would change, then "Write exactly these changes
-       after a verified backup? (Y/N, D = about the risks)". This is the
+       You will see: what would change, then "Make these changes
+       after a verified backup? Y = Yes, do it. N = No, leave it as it is.
+       D = Show the details. Just pressing Enter means N". This is the
        only approval.
        Next: Y writes the changes. N stops. You will see "LaunchBox write
        canceled; nothing was changed."
@@ -2861,7 +2862,7 @@
   last import added.
 
   Lighting for your cabinet (LEDBlinky, optional). If you use
-  LEDBlinky, a full run (not "New game only") ends with "Optional:
+  LEDBlinky, a full run (not "New games only") ends with "Optional:
   lighting for your cabinet." TPM looks for LEDBlinky on
   your drives and in Program Files, or asks where it is and remembers
   the folder. You see:

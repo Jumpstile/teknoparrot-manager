@@ -683,10 +683,10 @@
      You will see: backup, extraction, and registration results. A failed
      backup stops extraction.
 
-     Next: answer any "New game only" question.
+     Next: answer the "What should I do next?" question.
 
-  10. If asked "New game only / Check all games / Back", press Enter for N, new
-      game only.
+  10. If asked "What should I do next?" with N (New games only), A (All games)
+      or B (Back), press Enter for N, new games only.
 
       You will see: the registration result and a return to the menu, without
       whole-library maintenance.
@@ -793,7 +793,7 @@
     Preview skips these backups.
   - A matching game means TeknoParrot Manager found a ready-made setup file in
     GameProfiles for it.
-  - "Whole-library maintenance" means the Check all games choice. It is not
+  - "Whole-library maintenance" means the All games choice. It is not
     needed for one new game.
   - A child game that uses a parent ZIP is never registered only because
     its parent ZIP is present. An arcade game that uses the TeknoS11 loader (System 10, System 11, System 12, Sony ZN, Konami 573, Taito G-NET and similar boards) that names two
@@ -1091,8 +1091,9 @@
 
      Next: read the plan carefully.
 
-  8. Answer Y to "Write exactly these changes after a verified backup? (Y/N,
-     D = about the risks)", only if the plan is correct.
+  8. Answer Y to "Make these changes after a verified backup? Y = Yes, do it.
+     N = No, leave it as it is. D = Show the details. Just pressing Enter
+     means N", only if the plan is correct.
 
      You will see: the actual integration result and backup details, or a
      failure or partial result to fix.
@@ -3780,8 +3781,9 @@
        1 new games, 2 new and games already added, N no" (default 1).
 
     4. Read the plan.
-       You will see: the games to add, then "Write exactly these changes
-       after a verified backup? (Y/N, D = about the risks)" (default N).
+       You will see: the games to add, then "Make these changes
+       after a verified backup? Y = Yes, do it. N = No, leave it as it is.
+       D = Show the details. Just pressing Enter means N" (default N).
        This is the only approval.
        Next: type Y to write them.
 
@@ -3807,7 +3809,7 @@
   only if you say yes. Nothing is downloaded.
 
   Lighting for your cabinet (LEDBlinky, optional). If you use
-  LEDBlinky, a full run (not "New game only") ends with "Optional:
+  LEDBlinky, a full run (not "New games only") ends with "Optional:
   lighting for your cabinet." TPM looks for LEDBlinky on
   your drives and in Program Files, or asks where it is and remembers
   the folder. A game gets only the controls it uses that your cabinet

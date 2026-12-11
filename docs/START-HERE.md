@@ -491,9 +491,9 @@ Pick the route that matches your game. Use route A if the game is already extrac
 
    You will see: backup, extraction, and registration results. A failed backup stops extraction.
 
-   Next: answer any "New game only" question.
+   Next: answer the "What should I do next?" question.
 
-10. If asked **New game only / Check all games / Back**, press **Enter** for **N**, new game only.
+10. If asked **What should I do next?** with **N** (New games only), **A** (All games) or **B** (Back), press **Enter** for **N**, new games only.
 
     You will see: the registration result, then the optional LaunchBox menu, then a return to the menu, without whole-library maintenance.
 
@@ -505,7 +505,7 @@ Keep the original game files and ZIPs. Never delete leftover marker files just t
 
 ### Finish either route
 
-Some of these questions are not asked on every route. After **New game only**, steps 2, 3, 4 and 6 are skipped. If a question does not appear, go on to the next step.
+Some of these questions are not asked on every route. After **New games only**, steps 2, 3, 4 and 6 are skipped. If a question does not appear, go on to the next step.
 
 1. If TeknoParrot Manager offers a choice for an uncertain game match, select only a candidate you can identify. Otherwise leave it unresolved.
 
@@ -567,7 +567,7 @@ Stuck? See [Game not matched](TROUBLESHOOTING.md#2-a-game-is-not-matched).
 - Before its first real write, Register makes a safety backup of your game settings (UserProfiles). AutoSync backs up before extraction on a real run. Preview skips these backups.
 - When a game folder already exists, the AutoSync game list does not show that game, even if its ZIP changed, so your saves and settings stay. To replace one game from its ZIP, open Restore backup and choose 5 (Rebuild one game from its ZIP); the old folder is kept. Health Check repair can also replace a folder from a changed ZIP. When it does, extra or different files in it (saves, settings, ReShade files) are first copied to `Backups\AutoSyncReplaced`. If they cannot be saved, or no Backups folder is set up, that game is not updated and nothing is changed for it.
 - A matching game means TeknoParrot Manager found a ready-made setup file in `GameProfiles` for it.
-- "Whole-library maintenance" means the **Check all games** choice. It is not needed for one new game.
+- "Whole-library maintenance" means the **All games** choice. It is not needed for one new game.
 
 ## 7. Make one game work well, then copy what is safe
 

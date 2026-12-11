@@ -30,7 +30,7 @@ For **A**, **G**, **V**, **S**, **L**, and **C**, press Enter for the preview or
 
 1. Close LaunchBox and BigBox. TeknoParrot Manager never closes them for you.
 2. Type the path to the folder with `LaunchBox.exe`, or type **B** to browse. If a folder is saved, Enter uses it and **X** goes back. Without a saved folder, Enter goes back. Pick Arcade, TeknoParrot, both, or a custom platform name.
-3. Press Enter for the preview or **S** to skip it. Answer `Make these changes after a verified backup? (Y/N, D = details)` after checking the counts.
+3. Press Enter for the preview or **S** to skip it. Answer `Make these changes after a verified backup? Y = Yes, do it. N = No, leave it as it is. D = Show the details. Just pressing Enter means N` after checking the counts.
 
 Only missing games are added. Your own entries are kept. A game you add gets its real game name (for example "Too Spicy", not "2Spicy"), and its release year and developer when LaunchBox's own game list or the Eggman list knows them. Firmware updaters, drive checkers and test boards are never added.
 
@@ -86,7 +86,7 @@ After I, pick the folder, then the picture type (`1 Clear logos, 2 Box front`) a
 
 ## Lighting for your cabinet (LEDBlinky)
 
-If you use LEDBlinky, a full run (not "New game only") ends with `Optional: lighting for your cabinet.` TPM looks for LEDBlinky on your drives and in Program Files, or asks where it is and remembers the folder.
+If you use LEDBlinky, a full run (not "New games only") ends with `Optional: lighting for your cabinet.` TPM looks for LEDBlinky on your drives and in Program Files, or asks where it is and remembers the folder.
 
 | Key | What it does |
 |---|---|

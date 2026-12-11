@@ -264,7 +264,7 @@ These tests try the fixes made in RC8.2.
 ### Test 31: Undo the control setup
 
 1. Do this right after Test 30, when you typed Y.
-2. If the program asks "Undo this and put your game settings back as they were? (Y/N)", type Y and press Enter. Otherwise choose 15 (Restore backup) in the main menu and pick the backup it made.
+2. If the program asks "Undo this and put your game settings back as they were? Y = Yes, do it. N = No, leave it as it is. Just pressing Enter means N", type Y and press Enter. Otherwise choose 15 (Restore backup) in the main menu and pick the backup it made.
 3. Open TeknoParrot and look at the games that were changed.
 4. You passed if they are back the way they were before. If you type N (or just press Enter) nothing is undone. You can also undo later with menu 15 (Restore backup).
 
@@ -294,10 +294,10 @@ These tests try the fixes made in RC8.2.
 
 1. Plug in a gamepad (wired or wireless) BEFORE you start the program. Then start it. The program does not ask which controls you have when it starts.
 2. At the main menu, type 4 and press Enter (Controls). Type 4 (My controls), then type 1 ("Tell TeknoParrot Manager which controls I have").
-3. Look for the line "Found: a gamepad that Windows sees as a standard (XInput) controller." If you ran this test before, the program first shows "You answered these before:" and asks "Keep these answers? (Y = yes, N = answer again)". Type N so it asks again.
+3. Look for the line "Found: a gamepad that Windows sees as a standard (XInput) controller." If you ran this test before, the program first shows "You answered these before:" and asks "Keep these answers? Y = Yes, keep them. N = No, answer again. Just pressing Enter means Y". Type N so it asks again.
 4. You should get ONE question: "Use this controller for all games?" Type Y. It changes no game file (it only saves your answer in its own settings folder). You only get this question when the program is sure it sees your gamepad and you have not told it you own another kind of controller (an arcade stick, for example). If you get the full list of questions instead, tell us.
 5. A second screen, "Tell TeknoParrot Manager what each device is", opens next. Type B and press Enter to finish it. Type B again at "My controls", then press Enter to go back to the main menu.
-6. Now close the program, unplug the controller, and start it again. Go to 4, then 4, then 1 as in step 2. The program shows "You answered these before:" and asks "Keep these answers? (Y = yes, N = answer again)". Type N, then answer the control questions. Finish with B on the "what each device is" screen, as in step 5.
+6. Now close the program, unplug the controller, and start it again. Go to 4, then 4, then 1 as in step 2. The program shows "You answered these before:" and asks "Keep these answers? Y = Yes, keep them. N = No, answer again. Just pressing Enter means Y". Type N, then answer the control questions. Finish with B on the "what each device is" screen, as in step 5.
 7. You passed if step 4 asked one question, and step 6 asked the full list of questions like before. Tell us what controller you have.
 8. Stuck buttons, the standard arcade keys, key suggestions, light colors and "TPM noticed I changed my arcade encoder" need a real arcade encoder. They are in `docs/RC9-OWNER-TEST-PLAN.md`, Part 3 (steps 112 to 128).
 
@@ -380,7 +380,7 @@ These tests try the new parts of RC8.4. Do them first if you are short on time.
 ### Test 45: LEDBlinky lighting
 
 1. Use this only if you use LEDBlinky. Skip this test if you do not.
-2. Run AutoSync (menu 1). When it asks "What should I do next?", choose [A] Check all games. (The lighting step is not shown after [N] New game only.) Go through the LaunchBox step. When it ends, you see "Optional: lighting for your cabinet."
+2. Run AutoSync (menu 1). When it asks "What should I do next?", choose [A] All games. [A] also repairs your whole library, then sets up controls for all of it. [N] New games only sets up controls just for the games you added, then stops. [B] Back goes to the menu. (The lighting step is not shown after [N] New games only.) Go through the LaunchBox step. When it ends, you see "Optional: lighting for your cabinet."
 3. If it finds LEDBlinky on its own, you see "LEDBlinky was found on this PC." If not, it asks "Do you use LEDBlinky? Show me where it is." Choose [F] to show the folder, or [S] to skip.
 4. Choose [P] Preview first. You passed if it shows what it would add and changes nothing.
 5. Choose [A] Add lighting info to LEDBlinky. You passed if a saved copy of the LEDBlinky file is made first and the result names it.
