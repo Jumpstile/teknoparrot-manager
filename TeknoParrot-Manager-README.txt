@@ -2582,8 +2582,8 @@
       lightgun, or keyboard. If a controller is connected, it looks for it
       first. When it finds a gamepad, it asks one question ("Use this
       controller for all games?") instead of seven. A match that is only a
-      guess from a device name is shown as "may be connected" and never
-      answers for you. Your answers are saved in TPM's own settings folder
+      guess from a device name never answers for you; it is asked like any
+      other question. Your answers are saved in TPM's own settings folder
       (State\Controls), so you are not asked the same thing twice. Next time
       it shows your answers and asks one question ("Keep these answers?").
       It asks again if a controller turns up that you said you do not have.

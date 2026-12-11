@@ -1254,7 +1254,7 @@ If anything goes wrong, restore from the backup made at the start of the run.
 
 In **My controls**, choice 1 (**Tell TeknoParrot Manager which controls I have**) asks which controls you have: gamepad, arcade stick, trackball, spinner, wheel, lightgun, keyboard. You answer Y or N for each.
 
-TPM uses your answers in your control guides and your cabinet summary. It changes no game file. If a controller is connected, it looks for it first. When it finds a gamepad that Windows sees as a standard (XInput) controller, it asks one question (`Use this controller for all games?`) instead of seven. A match that is only a guess from a device name is shown as "may be connected" and never answers for you.
+TPM uses your answers in your control guides and your cabinet summary. It changes no game file. If a controller is connected, it looks for it first. When it finds a gamepad that Windows sees as a standard (XInput) controller, it asks one question (`Use this controller for all games?`) instead of seven. A match that is only a guess from a device name never answers for you; it is asked like any other question.
 
 Your answers are saved in TeknoParrot Manager's own settings folder (`State\Controls`), so you are not asked the same thing twice. Next time it shows your answers and asks one question: `Keep these answers?` It asks again if a controller turns up that you said you do not have. A saved file that cannot be read is set aside, never overwritten, and the last good copy is kept next to the new one as a `.bak` file.
 
