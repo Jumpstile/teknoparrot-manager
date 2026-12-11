@@ -27,6 +27,9 @@ Describe "No AI/tool attribution in tracked files" {
             Pop-Location
         }
 
+        # An empty file list (no git index) would pass the scan below without checking anything.
+        ($trackedFiles | Measure-Object).Count | Should -BeGreaterThan 0
+
         # Files that legitimately quote a banned pattern as documented text --
         # a forbidden-example list, or the pattern definition an automated
         # tool matches against -- not an actual attribution footer. Excluding
