@@ -52949,10 +52949,9 @@ function Invoke-DeviceSurvey {
         $default = ''
         $note = ''
         if ($match.Count -and $match[0].Confidence -eq 'High') { $default = 'Y'; $note = ' One is connected.' }
-        elseif ($match.Count) { $note = ' May be connected.' }
         if ($default -eq '' -and $null -ne $saved) {
             $default = $(if ($saved) { 'Y' } else { 'N' })
-            $note += $(if ($saved) { ' You said yes last time.' } else { ' You said no last time.' })
+            if ($saved) { $note += ' You said yes last time.' }
         }
         return ((Read-TpmYesNo -Prompt "   $q$note" -Default $default -AnswerKind Fact) -eq "Y")
     }
@@ -53076,7 +53075,7 @@ function Save-TpmControlStateFile {
 #   Class    : the saved name (cabinet file) and the evidence class.
 #   Core     : $true = one of the seven Device Survey questions; $false = chosen by hand on "Tell TPM what each device is".
 #   NameHint : words that Windows already puts in a device name (case does not matter). '' = Windows gives no reliable sign.
-#              A name match is only ever a Low confidence hint ("may be connected"). TPM never guesses past it.
+#              A name match is only ever a Low confidence hint. TPM never guesses past it.
 #   Needs    : words in a game's own control names that mean the game needs this kind. '' = never shown for a game.
 # No vendor or product numbers are listed: none could be checked here, so none are guessed.
 function Get-TpmDeviceKinds {
