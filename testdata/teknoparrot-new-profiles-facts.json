@@ -15702,6 +15702,60 @@
                          "EmulatorType":  "TeknoZR107",
                          "ExecutableName":  "windheat.zip",
                          "GameProfileRevision":  "5"
+                     },
+                     {
+                         "Code":  "spyhunter_crater",
+                         "EmulatorType":  "TeknosArcade",
+                         "ExecutableName":  "crater.zip",
+                         "GameProfileRevision":  "3"
+                     },
+                     {
+                         "Code":  "spyhunter_demoderm",
+                         "EmulatorType":  "TeknosArcade",
+                         "ExecutableName":  "demoderb.zip",
+                         "GameProfileRevision":  "3"
+                     },
+                     {
+                         "Code":  "spyhunter_maxrpm",
+                         "EmulatorType":  "TeknosArcade",
+                         "ExecutableName":  "maxrpm.zip",
+                         "GameProfileRevision":  "3"
+                     },
+                     {
+                         "Code":  "spyhunter_powerdrv",
+                         "EmulatorType":  "TeknosArcade",
+                         "ExecutableName":  "powerdrv.zip",
+                         "GameProfileRevision":  "3"
+                     },
+                     {
+                         "Code":  "spyhunter_rampage",
+                         "EmulatorType":  "TeknosArcade",
+                         "ExecutableName":  "rampage.zip",
+                         "GameProfileRevision":  "3"
+                     },
+                     {
+                         "Code":  "spyhunter_sarge",
+                         "EmulatorType":  "TeknosArcade",
+                         "ExecutableName":  "sarge.zip",
+                         "GameProfileRevision":  "3"
+                     },
+                     {
+                         "Code":  "spyhunter_spyhunt",
+                         "EmulatorType":  "TeknosArcade",
+                         "ExecutableName":  "spyhunt.zip",
+                         "GameProfileRevision":  "3"
+                     },
+                     {
+                         "Code":  "spyhunter_stargrds",
+                         "EmulatorType":  "TeknosArcade",
+                         "ExecutableName":  "stargrds.zip",
+                         "GameProfileRevision":  "3"
+                     },
+                     {
+                         "Code":  "spyhunter_turbotag",
+                         "EmulatorType":  "TeknosArcade",
+                         "ExecutableName":  "turbotag.zip",
+                         "GameProfileRevision":  "3"
                      }
-                 ]
+    ]
 }
