@@ -1,7 +1,7 @@
 #Requires -Module Pester
 
 # Specialty controllers: Wii remote, guitar, drums, dance pad, PlayStation and Nintendo pads, flight stick and more.
-# What a user sees or loses: a device Windows names is shown as "may be connected" (never pre-answered), a device with an
+# What a user sees or loses: a device Windows names is never pre-answered (a Low match gets no note), a device with an
 # unknown name is not guessed, the player can say by hand what any device is and that choice survives a new look at the
 # devices and a reload, it can be cleared, a guitar, drum or dance game shows its device kind and a game without one does not,
 # and the plain Wii-remote-in-a-guitar-shell advice is on the screen. Screens fit 79 columns.
