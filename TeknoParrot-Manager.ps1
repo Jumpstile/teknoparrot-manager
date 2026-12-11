@@ -3923,7 +3923,7 @@ function Get-TpmSupportProfileSnapshotText {
             $name = if ($nameNode) { [string]$nameNode.InnerText } else { '' }
             $type = if ($typeNode) { [string]$typeNode.InnerText } else { '' }
             $value = if ($valueNode) { [string]$valueNode.InnerText } else { '' }
-            $sensitiveName = ($category + ' ' + $name) -match '(?i)pass(word)?|secret|token|credential|api.?key|connection.?string'
+            $sensitiveName = ($category + ' ' + $name) -match '(?i)pass(word)?|secret|token|credential|api.?key|connection.?string|\bonline[\s_-]*id\b'
             $safeValue = if ($sensitiveName) { '<redacted-field>' } else { (Redact-TpmSupportText -Text $value).Text }
             $lines.Add(('  Category={0}; Field={1}; Type={2}; Value={3}' -f
                 (Redact-TpmSupportText -Text $category).Text,
@@ -5211,7 +5211,7 @@ function Save-TpmSupportRedactedXml {
     foreach ($field in @($Document.SelectNodes('//FieldInformation'))) {
         $category = $field.SelectSingleNode('CategoryName'); $fieldName = $field.SelectSingleNode('FieldName'); $fieldValue = $field.SelectSingleNode('FieldValue')
         $label = ('{0} {1}' -f $(if ($category) { $category.InnerText } else { '' }), $(if ($fieldName) { $fieldName.InnerText } else { '' }))
-        if ($fieldValue -and $fieldValue.InnerText -and $label -match '(?i)pass(word)?|secret|token|credential|api.?key|connection.?string') { $fieldValue.InnerText = '<redacted>'; $count++ }
+        if ($fieldValue -and $fieldValue.InnerText -and $label -match '(?i)pass(word)?|secret|token|credential|api.?key|connection.?string|\bonline[\s_-]*id\b') { $fieldValue.InnerText = '<redacted>'; $count++ }
     }
     $settings = New-Object System.Xml.XmlWriterSettings
     $settings.Indent = $true
@@ -14137,6 +14137,12 @@ function Get-TpmReShadeNativeShaderWarnings {
         if ([string]::IsNullOrWhiteSpace($name) -or [string]::IsNullOrWhiteSpace($value)) { continue }
         if ($name -notmatch '(?i)(?:\bCRT\b|SSAA|shader|scanline|post[\s-]*process|anti[\s-]*alias)') { continue }
         if ($value -match '^(?i:0|false|off|none|disabled|no)$') { continue }
+        # TeknoParrot 1.0.0.2367 TeknoChi profiles list "Default" for CRT Shader and say in the field's own Hint "Default is None". Only that
+        # stated meaning counts as off; a Default with no such Hint (another loader) is still treated as on.
+        if ($value -ieq 'Default') {
+            $hintNode = $field.SelectSingleNode('Hint')
+            if ($hintNode -and ([string]$hintNode.InnerText) -match '(?i)\bdefault\s+is\s+(?:none|off|disabled)\b') { continue }
+        }
         $isCrtShader = (([string]$field.FieldName).Trim() -match '^(?i:CRT\s*Shader)$')
         $offValue = if ($isCrtShader) { Get-TpmReShadeNativeOffValue -FieldNode $field -CurrentValue $value } else { $null }
         [void]$detected.Add([pscustomobject]@{ Field = $name; Value = $value; IsCrtShader = $isCrtShader; OffValue = $offValue })

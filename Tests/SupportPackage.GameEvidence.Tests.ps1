@@ -127,3 +127,24 @@ Describe 'Support package: evidence for a game that needs attention' {
         $facts.WrongFolderRule | Should -Be 'shared-folder'
     }
 }
+
+Describe 'Support package: a TeknoChi profile keeps the Online ID out of the profile copy' {
+    It 'blanks the Online ID and Online Secret fields in both profile copies and keeps ordinary fields' {
+        # Who it protects: a player of a networked TeknoChi game (Mahjong, Quest of D, Golf) whose profile holds the Online ID as a Network field, not as an OnlineID element.
+        # Mutation: redact only an OnlineID element -> the Online ID field value appears in the snapshot and in the XML copy.
+        $doc = New-Object System.Xml.XmlDocument
+        $doc.LoadXml('<GameProfile><GameName>MJ3</GameName><ConfigValues>' +
+            '<FieldInformation><CategoryName>Network</CategoryName><FieldName>OnlineID</FieldName><FieldType>Text</FieldType><FieldValue>FIELD-ONLINE-ID-5678</FieldValue></FieldInformation>' +
+            '<FieldInformation><CategoryName>Network</CategoryName><FieldName>OnlineSecret</FieldName><FieldType>Text</FieldType><FieldValue>FIELD-ONLINE-SECRET-9012</FieldValue></FieldInformation>' +
+            '<FieldInformation><CategoryName>Video</CategoryName><FieldName>CRT Shader</FieldName><FieldType>Dropdown</FieldType><FieldValue>Default</FieldValue></FieldInformation>' +
+            '</ConfigValues></GameProfile>')
+        $snapshot = Get-TpmSupportProfileSnapshotText -Document $doc -GameCode 'TeknoChiMJ3' -ProfileName 'TeknoChiMJ3.xml'
+        $copyPath = Join-Path $TestDrive 'teknochi-copy.xml.txt'
+        [void](Save-TpmSupportRedactedXml -Document $doc.CloneNode($true) -Path $copyPath)
+        $copy = [System.IO.File]::ReadAllText($copyPath)
+        foreach ($text in @($snapshot, $copy)) { $text | Should -Not -Match 'FIELD-ONLINE-ID-5678|FIELD-ONLINE-SECRET-9012' }
+        $snapshot | Should -Match 'Field=OnlineID; Type=Text; Value=<redacted-field>'
+        $snapshot | Should -Match 'Field=CRT Shader; Type=Dropdown; Value=Default'
+        $copy | Should -Match '<FieldValue>Default</FieldValue>'
+    }
+}
