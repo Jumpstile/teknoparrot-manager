@@ -52323,7 +52323,7 @@ function Read-TpmDerivedGameAnswer {
 # The screen for "set up games with my layout": one game, all games with one approval, or game by game.
 # Returns a result with the number of games set up and the number that failed when the player applied the layout.
 function Invoke-TpmBaselineScreen {
- param([Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string]$GameProfilesDir, [Parameter(Mandatory)][string]$StateDir, [string[]]$OnlyCodes = $null)
+    param([Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string]$GameProfilesDir, [Parameter(Mandatory)][string]$StateDir, [string[]]$OnlyCodes = $null)
     Write-Host ''
     Write-TpmText -Text 'Set up games with my controller layout' -Color Cyan
     $baseline = Read-TpmBaseline -StateDir $StateDir
@@ -52414,7 +52414,7 @@ function Invoke-TpmBaselineScreen {
         return
     }
 
- $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Controller layout game list' -EnumerationErrorAction SilentlyContinue -EligibleOnly | Where-Object { $null -eq $OnlyCodes -or $OnlyCodes -ccontains $_.BaseName } | Sort-Object BaseName)
+    $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Controller layout game list' -EnumerationErrorAction SilentlyContinue -EligibleOnly | Where-Object { $null -eq $OnlyCodes -or $OnlyCodes -contains $_.BaseName } | Sort-Object BaseName)
     if ($files.Count -eq 0) { Write-TpmText -Text 'No registered games were found.' -Color Yellow; return }
     $paths = @($files | ForEach-Object { $_.FullName })
     $batchArgs = @{ UserProfilesDir = $UserProfilesDir; ProfilePaths = $paths; GameProfilesDir = $GameProfilesDir; Layout = $layout }
@@ -52503,7 +52503,7 @@ function Invoke-TpmAutoSyncLayoutStep {
         Write-Log 'AutoSync controls: learned arcade layout selected; no game was changed.'
         return $result
     }
-    $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Controller layout game list' -EnumerationErrorAction SilentlyContinue -EligibleOnly | Where-Object { $null -eq $OnlyCodes -or $OnlyCodes -ccontains $_.BaseName } | Sort-Object BaseName)
+    $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Controller layout game list' -EnumerationErrorAction SilentlyContinue -EligibleOnly | Where-Object { $null -eq $OnlyCodes -or $OnlyCodes -contains $_.BaseName } | Sort-Object BaseName)
     if ($files.Count -eq 0) { Write-TpmText -Text 'No registered games were found.' -Color Yellow; return $result }
     $presetTitle = (Get-TpmBaselinePresets)[$baseline.Preset].Title
     Write-TpmText -Text ('Your layout: {0}.' -f $presetTitle) -Color DarkCyan
