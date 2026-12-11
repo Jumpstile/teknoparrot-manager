@@ -850,14 +850,17 @@ Describe 'Saved-settings locator (Finding K)' {
             $existingInTemp = Join-Path ([System.IO.Path]::GetTempPath()) ('tpm-locator-existing-' + [guid]::NewGuid().ToString('N'))
             New-Item -ItemType Directory -Path $existingInTemp -Force | Out-Null
             Write-TpmConfigLocator -TeknoParrotRoot $existingInTemp | Should -BeFalse
+            Get-TpmConfigLocatorPath -TeknoParrotRoot $existingInTemp | Should -BeNullOrEmpty -Because 'the path rule gives no path for an existing folder inside the temp folder, even with the test variable unset'
             Remove-Item -LiteralPath $existingInTemp -Recurse -Force
             Test-Path -LiteralPath $playerFile | Should -BeFalse -Because 'an existing throwaway folder inside the temp folder must not become the folder the player is offered at the next start'
 
             $missingFolder = Join-Path ([System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::Windows)) ('tpm-no-such-folder-' + [guid]::NewGuid().ToString('N'))
             Write-TpmConfigLocator -TeknoParrotRoot $missingFolder | Should -BeFalse
             Test-Path -LiteralPath $playerFile | Should -BeFalse -Because 'a folder that does not exist must not become the folder the player is offered at the next start'
+            Get-TpmConfigLocatorPath -TeknoParrotRoot $missingFolder | Should -BeNullOrEmpty -Because 'the path rule gives no path for a folder that does not exist'
 
             $normalFolder = [System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::Windows)
+            Get-TpmConfigLocatorPath -TeknoParrotRoot $normalFolder | Should -BeExactly $playerFile -Because 'the path rule names the player''s own file for an existing folder outside the temp folder'
             # Under Pester the locator is written only through the test variable, so the normal-folder case names the player's file there.
             $env:TPM_TEST_CONFIG_LOCATOR_PATH = $playerFile
             Write-TpmConfigLocator -TeknoParrotRoot $normalFolder | Should -BeTrue
