@@ -858,8 +858,31 @@ Describe 'Saved-settings locator (Finding K)' {
             Test-Path -LiteralPath $playerFile | Should -BeFalse -Because 'a folder that does not exist must not become the folder the player is offered at the next start'
 
             $normalFolder = [System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::Windows)
+            # Under Pester the locator is written only through the test variable, so the normal-folder case names the player's file there.
+            $env:TPM_TEST_CONFIG_LOCATOR_PATH = $playerFile
             Write-TpmConfigLocator -TeknoParrotRoot $normalFolder | Should -BeTrue
             ([System.IO.File]::ReadAllText($playerFile) | ConvertFrom-Json).TeknoParrotRoot | Should -BeExactly $normalFolder
+        } finally {
+            $env:LOCALAPPDATA = $savedLocalAppData
+            $env:TPM_TEST_CONFIG_LOCATOR_PATH = $savedOverride
+        }
+    }
+
+    It 'a folder outside the temp folder writes no locator under Pester when the test variable is unset' {
+        # Who it protects: the player's own ConfigLocator.json. A test fixture or throwaway copy outside the temp folder (for example a worktree under a REPOS folder) must not replace it when TPM_TEST_CONFIG_LOCATOR_PATH is forgotten.
+        $fixture = $PSScriptRoot
+        [System.IO.Path]::GetFullPath($fixture).StartsWith([System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath()), [System.StringComparison]::OrdinalIgnoreCase) | Should -BeFalse -Because 'the fixture must be outside the temp folder for this test to mean anything'
+        $needle = '[System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::LocalApplicationData)'
+        $definition = $script:fix16Ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq 'Get-TpmConfigLocatorPath' }, $true)
+        . ([scriptblock]::Create($definition.Extent.Text.Replace($needle, '$env:LOCALAPPDATA')))
+        $playerFile = Join-Path (Join-Path $TestDrive 'player') 'TeknoParrotManager\State\ConfigLocator.json'
+        $savedLocalAppData = $env:LOCALAPPDATA
+        $savedOverride = $env:TPM_TEST_CONFIG_LOCATOR_PATH
+        try {
+            $env:LOCALAPPDATA = Join-Path $TestDrive 'player'
+            $env:TPM_TEST_CONFIG_LOCATOR_PATH = $null
+            Write-TpmConfigLocator -TeknoParrotRoot $fixture | Should -BeFalse
+            Test-Path -LiteralPath $playerFile | Should -BeFalse -Because 'a fixture outside temp must not become the folder the player is offered at the next start'
         } finally {
             $env:LOCALAPPDATA = $savedLocalAppData
             $env:TPM_TEST_CONFIG_LOCATOR_PATH = $savedOverride

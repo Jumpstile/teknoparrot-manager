@@ -547,7 +547,10 @@ function Resolve-TpmStartupConfigPath {
 function Write-TpmConfigLocator {
     param([Parameter(Mandatory)][string]$TeknoParrotRoot, [string]$LocatorPath = '')
     try {
-        if ([string]::IsNullOrWhiteSpace($LocatorPath)) { $LocatorPath = Get-TpmConfigLocatorPath -TeknoParrotRoot $TeknoParrotRoot }
+        $explicitLocator = -not [string]::IsNullOrWhiteSpace($LocatorPath)
+        if (-not $explicitLocator) { $LocatorPath = Get-TpmConfigLocatorPath -TeknoParrotRoot $TeknoParrotRoot }
+        # A test host (Pester loaded) without TPM_TEST_CONFIG_LOCATOR_PATH must not rewrite the player's real locator. A player session never loads Pester.
+        if (-not $explicitLocator -and (Get-Module -Name Pester) -and [string]::IsNullOrWhiteSpace([System.Environment]::GetEnvironmentVariable('TPM_TEST_CONFIG_LOCATOR_PATH'))) { return $false }
         if (-not $LocatorPath) { return $false }
         $locatorDir = [System.IO.Path]::GetDirectoryName($LocatorPath)
         Assert-TpmNoReparseWriteTarget -Path $locatorDir -Operation 'settings locator folder'
