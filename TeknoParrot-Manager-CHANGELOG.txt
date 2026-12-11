@@ -110,8 +110,9 @@
     TeknosArcade game's add-on folder is missing from your TeknoParrot folder.
   - The ReShade chooser fits the window and has the M key to step through
     pages. The crosshair preview window stays on the screen.
-  - After ReShade turns off TeknoParrot's CRT look, the hint for restoring
-    the saved copy shows the name Restore backup lists, not the folder name.
+  - If turning off TeknoParrot's CRT look may have damaged a profile, the
+    hint names the saved copy as Restore backup lists it, not by its folder
+    name. Details still show the folder.
   - Restore backup lists the newest copy first and has plain names for six
     more saved copies. Bezel and force feedback texts are clearer.
   - Restoring a LaunchBox backup from another LaunchBox folder no longer
