@@ -1,0 +1,28 @@
+{
+  "RecordSchemaVersion": "1.0.0",
+  "CurrentSnapshotId": "TPM-GAME-SUPPORT-RELEASE-1.0.0.2369-ASSET-AAF4C9AA",
+  "ObservedAssetHistory": [
+    {
+      "Version": "1.0.0.2367",
+      "Tag": "INSTALLED-FOLDER",
+      "AssetName": "TeknoParrotUi.exe",
+      "AssetSize": 13355688,
+      "AssetSha256": "ead262a70e7c600a113609c05754f0e597941d111902e1204f8c600eaf059bc2",
+      "AssetUpdatedAt": "12/10/2026 20:40:49"
+    },
+    {
+      "Version": "1.0.0.2369",
+      "Tag": "INSTALLED-FOLDER",
+      "ReleaseId": 0,
+      "AssetName": "TeknoParrotUi.exe",
+      "AssetUrl": "",
+      "AssetSize": 13356200,
+      "AssetSha256": "aaf4c9aaeaeb27a2b09f3c7de62a40f24757fd1d46cc56ab2384116562704cc5",
+      "AssetUpdatedAt": "2026-12-11T18:45:24Z",
+      "PublishedAt": "",
+      "TargetCommitish": ""
+    }
+  ],
+  "Conclusion": "The identity of this snapshot is the installed TeknoParrotUi.exe. A different install needs a new reviewed snapshot.",
+  "Policy": "Validation uses the immutable TPM-controlled snapshot. A changed install must not silently refresh the snapshot."
+}
