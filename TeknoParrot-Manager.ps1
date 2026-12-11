@@ -3327,6 +3327,8 @@ public static class TpmSupportNativeMethods {
     private static extern Boolean GetFileInformationByHandle(SafeFileHandle file, out PatchFileInformation information);
     [DllImport("kernel32.dll", EntryPoint = "SetFileInformationByHandle", SetLastError = true)]
     private static extern Boolean SetPatchFileInformation(SafeFileHandle file, Int32 informationClass, IntPtr information, UInt32 size);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    public static extern UInt32 GetLongPathNameW(string shortPath, StringBuilder longPath, UInt32 bufferLength);
     public static void PatchCopyMetadata(SafeFileHandle destination, SafeFileHandle source) {
         PatchFileInformation info;
         if (!GetFileInformationByHandle(source, out info)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
@@ -7937,6 +7939,28 @@ function Measure-PathWriteThroughput {
     }
 }
 
+# A path can name a folder by its Windows 8.3 short name (for example TP2DED~1). It is the same folder as the long name, but it compares
+# as different text. Get-TpmLongPathText gives the long form of the part of the path that exists. Test-PathInside calls it only for
+# a path that contains a ~, so ordinary paths never reach Windows here.
+function Get-TpmLongPathText {
+    param([string]$Path)
+    $head = $Path
+    $tail = ''
+    while (-not [string]::IsNullOrEmpty($head) -and -not [System.IO.Directory]::Exists($head) -and -not [System.IO.File]::Exists($head)) {
+        $leaf = [System.IO.Path]::GetFileName($head)
+        $tail = $(if ($tail -eq '') { $leaf } else { $leaf + '\' + $tail })
+        $head = [System.IO.Path]::GetDirectoryName($head)
+    }
+    if ([string]::IsNullOrEmpty($head)) { return $Path }
+    $null = Get-TpmSupportNativeType
+    $buffer = New-Object System.Text.StringBuilder 32767
+    $length = [TpmSupportNativeMethods]::GetLongPathNameW($head, $buffer, [uint32]$buffer.Capacity)
+    if ($length -eq 0 -or $length -ge $buffer.Capacity) { return $Path }
+    $long = $buffer.ToString().TrimEnd([char[]]'\')
+    if ($tail -eq '') { return $long }
+    return $long + '\' + $tail
+}
+
 # True if $child is the same folder as, or inside, $parent. Both paths are
 # resolved via GetFullPath (which collapses .. components) before comparison,
 # so a crafted path like "staging\..\Windows" cannot bypass the prefix check.
@@ -7946,6 +7970,8 @@ function Test-PathInside {
     try {
         $c = [System.IO.Path]::GetFullPath($child).TrimEnd([char[]]"\/")
         $p = [System.IO.Path]::GetFullPath($parent).TrimEnd([char[]]"\/")
+        if ($c.IndexOf('~') -ge 0) { $c = Get-TpmLongPathText $c }
+        if ($p.IndexOf('~') -ge 0) { $p = Get-TpmLongPathText $p }
     } catch { return $false }
     if ($c -eq $p) { return $true }
     return $c.ToLowerInvariant().StartsWith(($p + '\').ToLowerInvariant())

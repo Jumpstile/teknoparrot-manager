@@ -22,7 +22,7 @@ BeforeAll {
 
     $wanted = @(
         'Test-TpmAutoSyncStateFile', 'Save-TpmInvalidAutoSyncStateCopy', 'Invoke-AutoSync', 'Write-TpmSkippedArchiveNotice',
-        'Test-TpmNoReparsePath', 'Assert-TpmNoReparseWriteTarget', 'Test-PathInside',
+        'Test-TpmNoReparsePath', 'Assert-TpmNoReparseWriteTarget', 'Test-PathInside', 'Get-TpmLongPathText', 'Get-TpmSupportNativeType',
         'Get-TpmTransactionOutcomeNames', 'Get-TpmTransactionProductStateNames', 'Get-TpmTransactionField',
         'Get-TpmTransactionItemKey', 'Get-TpmTransactionItemKeys', 'Test-TpmTransactionUserSafeSummary',
         'Assert-TpmTransactionItemSets', 'Assert-TpmTransactionResult', 'New-TpmTransactionResult',
@@ -863,6 +863,26 @@ Describe 'Saved-settings locator (Finding K)' {
         } finally {
             $env:LOCALAPPDATA = $savedLocalAppData
             $env:TPM_TEST_CONFIG_LOCATOR_PATH = $savedOverride
+        }
+    }
+
+    It 'Test-PathInside sees a folder reached by its 8.3 short name as the same folder' {
+        # Who it protects: the player's own ConfigLocator.json. Windows can report a folder by its short name (for example TP2DED~1). Compared as plain text that is another path, so a copy reached that way could slip past the temp guard.
+        $folder = Join-Path $TestDrive 'A folder with a long name'
+        New-Item -ItemType Directory -Path $folder -Force | Out-Null
+        $short = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($folder).ShortPath
+        if ($short -eq $folder) { Set-ItResult -Skipped -Because 'this volume gives no 8.3 short name, so there is no short-name path to test'; return }
+        Test-PathInside -child (Join-Path $short 'child') -parent $folder | Should -BeTrue
+        Test-PathInside -child (Join-Path $short 'child') -parent (Join-Path $TestDrive 'another folder') | Should -BeFalse
+
+        $tempFolder = Join-Path ([System.IO.Path]::GetTempPath()) ('tpm r1 short name ' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $tempFolder -Force | Out-Null
+        try {
+            $tempShort = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($tempFolder).ShortPath
+            if ($tempShort -eq $tempFolder) { Set-ItResult -Skipped -Because 'the temp folder gives no 8.3 short name here, so there is no short-name temp path to test'; return }
+            Test-PathInside -child $tempShort -parent ([System.IO.Path]::GetTempPath()) | Should -BeTrue
+        } finally {
+            Remove-Item -LiteralPath $tempFolder -Recurse -Force
         }
     }
 }
