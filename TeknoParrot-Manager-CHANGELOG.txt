@@ -81,6 +81,7 @@
     not even in file names. From a game folder it copies only .cfg, .rc and
     .ini files, and its folder list names only your games folder and folders
     with games.
+  - It hides the Online ID value in its copies of a TeknoChi profile.
   - It lists the TeknoParrot version and whether TeknoParrot's catalog
     files (GameDiscovery and Metadata) exist, by name and size only.
   - Controls apply results (changed, left alone, refused or failed, for each
@@ -113,6 +114,8 @@
   - If turning off TeknoParrot's CRT look may have damaged a profile, the
     hint names the saved copy as Restore backup lists it, not by its folder
     name. Details still show the folder.
+  - The ReShade scan no longer warns about a TeknoChi CRT Shader that is set
+    to Default (off).
   - Restore backup lists the newest copy first and has plain names for six
     more saved copies. Bezel and force feedback texts are clearer.
   - Restoring a LaunchBox backup from another LaunchBox folder no longer
