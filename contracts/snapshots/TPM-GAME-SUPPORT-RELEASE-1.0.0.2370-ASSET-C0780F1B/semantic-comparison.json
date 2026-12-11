@@ -1,0 +1,30 @@
+{
+  "RecordSchemaVersion": "1.0.0",
+  "SnapshotId": "TPM-GAME-SUPPORT-RELEASE-1.0.0.2370-ASSET-C0780F1B",
+  "AssetSha256": "c0780f1bd4eda05c04ca98428c3c8bb812024782c0f457a51468a7db87aa72f0",
+  "ProofCommit": "installed-semantic-sha256:6812d132f42abc3797ee86442e127e7973c7ab5421ebd8b6e7954f98e88ab9f3",
+  "ComparisonMethod": "None: an installed folder has no second source.",
+  "Roots": {
+    "GameProfiles": {
+      "AssetCount": 2626,
+      "ProofCount": 0,
+      "Compared": 0,
+      "Mismatches": 0
+    },
+    "GameSetup": {
+      "AssetCount": 390,
+      "ProofCount": 0,
+      "Compared": 0,
+      "Mismatches": 0
+    },
+    "Metadata": {
+      "AssetCount": 2624,
+      "ProofCount": 0,
+      "Compared": 0,
+      "Mismatches": 0
+    }
+  },
+  "TotalCompared": 0,
+  "TotalMismatches": 0,
+  "Result": "NOT_APPLICABLE"
+}
