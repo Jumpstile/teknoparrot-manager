@@ -185,12 +185,12 @@ Describe 'Invoke-DeviceSurvey with detection' {
         @($script:asked | Where-Object { $_.Prompt -notmatch 'Gamepad|Use this controller' -and $_.Default -ne '' }).Count | Should -Be 0
     }
 
-    It 'only says "may be connected" for a Low or Medium match and never pre-answers it' {
+    It 'only says "May be connected." for a Low or Medium match and never pre-answers it' {
         Mock Get-TpmControllerEvidence { New-FakeEvidence -Observations @([pscustomobject]@{ DeviceClass = 'LightGun'; Confidence = 'Low'; Basis = 'NameHint'; Count = 1 }) }
         Invoke-DeviceSurvey -StateRoot $script:state
         $gun = @($script:asked | Where-Object Prompt -match 'Lightgun')[0]
         $gun.Default | Should -Be ''
-        $gun.Prompt | Should -Match 'may be connected'
+        $gun.Prompt | Should -BeExactly '   Lightgun? May be connected.'
     }
 
     It 'asks exactly as before when detection found nothing or failed' {

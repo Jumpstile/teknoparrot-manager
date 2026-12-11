@@ -52919,11 +52919,11 @@ function Invoke-DeviceSurvey {
         $saved = Get-TpmCabinetDeviceAnswer -State $cabinet -Class $class
         $default = ''
         $note = ''
-        if ($match.Count -and $match[0].Confidence -eq 'High') { $default = 'Y'; $note = ' - one is connected' }
-        elseif ($match.Count) { $note = ' - may be connected' }
+        if ($match.Count -and $match[0].Confidence -eq 'High') { $default = 'Y'; $note = ' One is connected.' }
+        elseif ($match.Count) { $note = ' May be connected.' }
         if ($default -eq '' -and $null -ne $saved) {
             $default = $(if ($saved) { 'Y' } else { 'N' })
-            $note += $(if ($saved) { ' - you said yes last time' } else { ' - you said no last time' })
+            $note += $(if ($saved) { ' You said yes last time.' } else { ' You said no last time.' })
         }
         return ((Read-TpmYesNo -Prompt "   $q$note" -Default $default -AnswerKind Fact) -eq "Y")
     }
