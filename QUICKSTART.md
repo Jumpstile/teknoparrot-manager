@@ -201,7 +201,7 @@ It compares the list with your installed game profiles and prints plain counts. 
 
 5. After registration, open `TeknoParrotUi.exe` yourself to see the games.
 
-   TeknoParrot Manager opens it only if you answer Y to `Open TeknoParrot now? (Y/N)`, which it asks only while TeknoParrot's own first-time setup is not finished.
+   TeknoParrot Manager opens it only if you answer Y to `Open TeknoParrot now? Y = Yes, do it. N = No, leave it as it is. Just pressing Enter means N`, which it asks only while TeknoParrot's own first-time setup is not finished.
 
 ### More detail
 

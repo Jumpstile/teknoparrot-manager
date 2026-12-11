@@ -1193,7 +1193,8 @@
 
   TeknoParrot Manager never updates TeknoParrot and never checks whether its
   game setup files are fresh. It opens TeknoParrot only if you answer Y to
-  "Open TeknoParrot now? (Y/N)", which it asks only while TeknoParrot's own
+  "Open TeknoParrot now? Y = Yes, do it. N = No, leave it as it is. Just
+  pressing Enter means N", which it asks only while TeknoParrot's own
   first-time setup is not finished.
 
   Verified install and first-run steps:
@@ -5387,8 +5388,9 @@
   TeknoParrot Manager does not finish it for you. Open TeknoParrotUI once
   yourself before you register. If its setup is still not finished when a
   run ends, TeknoParrot Manager shows the steps first and only then asks
-  "Open TeknoParrot now? (Y/N)" (Enter means No). Y only starts
-  TeknoParrot; TeknoParrot Manager does not change anything in it.
+  "Open TeknoParrot now? Y = Yes, do it. N = No, leave it as it is. Just
+  pressing Enter means N". Y only starts TeknoParrot; TeknoParrot Manager
+  does not change anything in it.
 
 
 -------------------------------------------------------------------------------

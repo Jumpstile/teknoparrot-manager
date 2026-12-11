@@ -116,7 +116,7 @@ Describe 'Issue 260: the open-TeknoParrot question comes after the first-time se
         # Who it protects: a new player who must read why TeknoParrot should be opened before being asked to open it.
         Invoke-ActionScreenFixture
         $steps = $script:Shown.IndexOf('1. Open this file: ' + $script:FixtureExe)
-        $question = $script:Shown.IndexOf('QUESTION: Open TeknoParrot now? (Y/N)')
+        $question = $script:Shown.IndexOf('QUESTION: Open TeknoParrot now?')
         $steps | Should -BeGreaterOrEqual 0
         $question | Should -BeGreaterThan $steps
         Should -Invoke Start-Process -Times 0 -Exactly

@@ -192,7 +192,7 @@ Each step below says what you will see. Do the steps in order.
 
     You will see: your game in its list.
 
-    TeknoParrot Manager opens the UI only if you answer Y to `Open TeknoParrot now? (Y/N)`, which it asks only while TeknoParrot's own first-time setup is not finished. It also does not check whether the game setup files ([profiles](START-HERE.md#profile)) are current.
+    TeknoParrot Manager opens the UI only if you answer Y to `Open TeknoParrot now? Y = Yes, do it. N = No, leave it as it is. Just pressing Enter means N`, which it asks only while TeknoParrot's own first-time setup is not finished. It also does not check whether the game setup files ([profiles](START-HERE.md#profile)) are current.
 
 27. Set and save that game's controls in TeknoParrotUI before using its launch action.
 
@@ -475,7 +475,7 @@ This script automates the copy-and-fill step.
 
 TeknoParrot picks the games up the next time it starts.
 
-**Profile updates:** TeknoParrotUI keeps the `GameProfiles` folder current. TeknoParrot Manager downloads no profiles. It opens TeknoParrotUI only if you answer Y to `Open TeknoParrot now? (Y/N)`, which it asks only while TeknoParrot's own first-time setup is not finished.
+**Profile updates:** TeknoParrotUI keeps the `GameProfiles` folder current. TeknoParrot Manager downloads no profiles. It opens TeknoParrotUI only if you answer Y to `Open TeknoParrot now? Y = Yes, do it. N = No, leave it as it is. Just pressing Enter means N`, which it asks only while TeknoParrot's own first-time setup is not finished.
 
 Games it cannot match are listed in the ACTION REQUIRED report.
 
@@ -3011,7 +3011,7 @@ The suffix is stripped before any profile comparison.
 - **ZIP source folder (AutoSync only):** where your game ZIPs are. TeknoParrot Manager only reads from it.
 - **Staging folder for game files:** AutoSync unpacks games here. For Register only, it is the parent folder of games you already unpacked. It must not overlap either program or any ZIP source folder.
 - **Eggman DAT (optional):** a list of game names that helps match folders to games. It is not a game download.
-- **TeknoParrotUI's own first-time window:** it belongs to TeknoParrot. TeknoParrot Manager does not finish it for you. Open TeknoParrotUI once yourself before you register. If its setup is still not finished when a run ends, TeknoParrot Manager shows the steps first and only then asks `Open TeknoParrot now? (Y/N)` (Enter means No). Y only starts TeknoParrot; TeknoParrot Manager does not change anything in it.
+- **TeknoParrotUI's own first-time window:** it belongs to TeknoParrot. TeknoParrot Manager does not finish it for you. Open TeknoParrotUI once yourself before you register. If its setup is still not finished when a run ends, TeknoParrot Manager shows the steps first and only then asks `Open TeknoParrot now? Y = Yes, do it. N = No, leave it as it is. Just pressing Enter means N`. Y only starts TeknoParrot; TeknoParrot Manager does not change anything in it.
 
 ---
 

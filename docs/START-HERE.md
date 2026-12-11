@@ -217,7 +217,7 @@ Close TeknoParrotUI before TeknoParrot Manager changes UserProfiles.
 
    Next: go to section 4.
 
-Keeping TeknoParrot up to date is your job, not TeknoParrot Manager's. TeknoParrot Manager does not update TeknoParrot and does not check whether the setup files in `GameProfiles` are current. It opens TeknoParrotUI only if you answer Y to `Open TeknoParrot now? (Y/N)`, which it asks only while TeknoParrot's own first-time setup is not finished.
+Keeping TeknoParrot up to date is your job, not TeknoParrot Manager's. TeknoParrot Manager does not update TeknoParrot and does not check whether the setup files in `GameProfiles` are current. It opens TeknoParrotUI only if you answer Y to `Open TeknoParrot now? Y = Yes, do it. N = No, leave it as it is. Just pressing Enter means N`, which it asks only while TeknoParrot's own first-time setup is not finished.
 
 Stuck? See [Missing or old profiles](TROUBLESHOOTING.md#3-teknoparrot-profiles-are-missing-or-old).
 
