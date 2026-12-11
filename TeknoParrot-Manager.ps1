@@ -51259,7 +51259,7 @@ function Read-TpmQuakeChoices {
         Write-Host ''
         Write-TpmText -Text 'Quake turns with the trackball, and the joystick steps sideways, like the arcade. Without a trackball, the joystick turns.' -Color DarkCyan
         $default = if ($null -eq $trackball) { '' } elseif ($trackball) { 'Y' } else { 'N' }
-        $trackball = ((Read-TpmYesNo -Prompt '  Does your cabinet have a trackball? (Y/N)' -Default $default) -eq 'Y')
+        $trackball = ((Read-TpmYesNo -Prompt '  Does your cabinet have a trackball?' -Default $default -AnswerKind Fact) -eq 'Y')
         Set-TpmCabinetDevice -State $Cabinet -Class 'PointerOrTrackball' -Has $trackball -Source 'Asked'
         $changed = $true
     }
@@ -52002,7 +52002,7 @@ function Invoke-TpmBaselineChooseScreen {
 function Invoke-TpmBaselineUndoPrompt {
     param([Parameter(Mandatory)][string]$UserProfilesDir, $Backup)
     $undoFolder = if ($null -ne $Backup) { [string]$Backup.Path } else { '' }
-    if (-not $undoFolder -or (Read-TpmYesNo -Prompt '  Undo this and put your game settings back as they were? (Y/N)' -Default 'N') -ne 'Y') { return $false }
+    if (-not $undoFolder -or (Read-TpmYesNo -Prompt '  Undo this and put your game settings back as they were?' -Default 'N' -AnswerKind Action) -ne 'Y') { return $false }
     $undo = Invoke-TpmProgressGroup -Title 'Undo controller change' -Action { Invoke-RestoreBackup -userProfilesDir $UserProfilesDir -SelectedBackupPath $undoFolder -AlreadyConfirmed }
     Write-Log ('Baseline: undo requested; restore reported {0}' -f [string]$undo.Outcome)
     Write-TpmText -Text ([string]$undo.Summary) -Color $(if ($undo.Outcome -eq 'SUCCEEDED') { 'Green' } else { 'Yellow' })
@@ -52179,7 +52179,7 @@ function Show-TpmLearnedGamePreview {
         Write-TpmText -Text 'Your cabinet keys are confirmed. They will not be asked again.' -Color Green
     }
     elseif ($shared.Changed) {
-        if ((Read-TpmYesNo -Prompt '  Save your cabinet keys in TeknoParrot Manager? (Y/N)' -Default 'N') -ne 'Y') { Write-TpmText -Text 'Your keys were not saved. No game was changed.' -Color DarkGray; return }
+        if ((Read-TpmYesNo -Prompt '  Save your cabinet keys in TeknoParrot Manager?' -Default 'N' -AnswerKind Action) -ne 'Y') { Write-TpmText -Text 'Your keys were not saved. No game was changed.' -Color DarkGray; return }
         try {
             Set-TpmCabinetKeys -State $cabinet -Keys $shared.Keys
             $cabinet.SharedKeysConfirmed = $true
@@ -52234,7 +52234,7 @@ function Show-TpmLearnedGamePreview {
         if ((Read-TpmChoice -Prompt '  D = details, B = back' -Choices @('D', 'B') -Default 'B') -eq 'D') { Show-TpmDetailBlocks -Blocks $blocks }
         return $keptResult
     }
-    if ((Read-TpmYesNo -Prompt '  Save these game changes? (Y/N, D = details)' -Default 'N' -DetailsAction { Show-TpmDetailBlocks -Blocks $blocks }) -ne 'Y') {
+    if ((Read-TpmYesNo -Prompt '  Save these game changes?' -Default 'N' -AnswerKind Action -DetailsAction { Show-TpmDetailBlocks -Blocks $blocks }) -ne 'Y') {
         Write-TpmText -Text 'No game settings changed.' -Color DarkGray
         return $keptResult
     }
@@ -52366,7 +52366,7 @@ function Invoke-TpmBaselineScreen {
         Write-TpmText -Text ('Ready to set up {0} buttons.' -f $r.Added) -Color DarkCyan
         foreach ($line in (Get-TpmBaselinePlanLines -Plan $r.Plan)) { Write-TpmText -Text $line -Indent 4 }
         Write-TpmText -Text 'A saved copy of your game settings is made first.' -Color DarkCyan
-        if ((Read-TpmYesNo -Prompt '  Set this up now? (Y/N)' -Default 'N') -ne 'Y') { Write-TpmText -Text 'Skipped. Nothing changed.' -Color DarkGray; return }
+        if ((Read-TpmYesNo -Prompt '  Set this up now?' -Default 'N' -AnswerKind Action) -ne 'Y') { Write-TpmText -Text 'Skipped. Nothing changed.' -Color DarkGray; return }
         $done = Invoke-TpmBaselineBatch @batchArgs -DryRun $false -Signatures @{ $found[$index].FullName = $r.Signature } -BackupState $backupState
         $d = $done.Results[0]
         Write-Log ('Baseline: {0}: status={1} add={2} api={3} verified={4} backup={5}' -f $title, $d.Status, $d.Added, $d.ApiChanged, $d.Verified, $(if ($done.Backup) { $done.Backup.Path }))
@@ -52409,7 +52409,7 @@ function Invoke-TpmBaselineScreen {
     $detailBlocks = @(Get-TpmBaselineBatchDetailBlocks -Batch $preview)
     if ($mode -eq '2') {
         Write-TpmText -Text 'A saved copy of your game settings is made first.' -Color DarkCyan
-        $go = Read-TpmYesNo -Prompt ('  Set up {0} now? (Y/N, D = details)' -f (Format-TpmGameCount -Count $preview.Changed)) -Default 'N' -DetailsAction { Show-TpmDetailBlocks -Blocks $detailBlocks }
+        $go = Read-TpmYesNo -Prompt ('  Set up {0} now?' -f (Format-TpmGameCount -Count $preview.Changed)) -Default 'N' -AnswerKind Action -DetailsAction { Show-TpmDetailBlocks -Blocks $detailBlocks }
         if ($go -ne 'Y') { Write-TpmText -Text 'Skipped. Nothing changed.' -Color DarkGray; return }
         $done = Invoke-TpmProgressGroup -Title 'Controller layout' -Action { Invoke-TpmBaselineBatch @batchArgs -DryRun $false -Signatures $signatures -BackupState $backupState }
     } else {
@@ -52423,7 +52423,7 @@ function Invoke-TpmBaselineScreen {
             Write-Host ''
             Write-TpmText -Text $r.Title -Color Cyan
             foreach ($line in (Get-TpmBaselinePlanLines -Plan $r.Plan)) { Write-TpmText -Text $line -Indent 4 }
-            $answer = Read-TpmChoice -Prompt '  Set this game up? Y = yes, N = skip, S = stop' -Choices @('Y', 'N', 'S') -Default 'N'
+            $answer = Read-TpmChoice -Prompt ('  Set this game up? ' + (Get-TpmAnswerHelp -Words ([ordered]@{ Y = 'Yes, set it up.'; N = 'No, skip this game.'; S = 'Stop here.' }) -Default 'N')) -Choices @('Y', 'N', 'S') -Default 'N'
             if ($answer -eq 'S') { break }
             if ($answer -eq 'Y') { [void]$approved.Add($r.Path) }
         }
@@ -52725,7 +52725,7 @@ function Set-TpmManualKey {
         foreach ($property in @($cabinet.Keys.PSObject.Properties)) {
             if ($property.Name -cne $Control -and [string]$property.Value.Key -eq $key) { $result.Status = 'Refused'; $result.Reason = ('That key ({0}) is already used for {1}. Nothing was changed.' -f $key, $property.Name); return $result }
         }
-        if ($ConfirmSave -and (Read-TpmYesNo -Prompt ('  Save {0} for {1}? (Y/N)' -f $key, $Label) -Default 'N') -ne 'Y') { $result.Status = 'Cancelled'; return $result }
+        if ($ConfirmSave -and (Read-TpmYesNo -Prompt ('  Save {0} for {1}?' -f $key, $Label) -Default 'N' -AnswerKind Action) -ne 'Y') { $result.Status = 'Cancelled'; return $result }
     }
     # What the saved-keys file holds before this change. A failure puts back exactly this, and only when this change replaced the file.
     $keysPath = (Get-TpmControlStatePath -StateRoot $StateRoot).Cabinet
@@ -52844,10 +52844,10 @@ function Invoke-TpmChangeControlScreen {
                 if ($code -ge 0 -and $api -ne 'XInput' -and $api -ne 'MergedInput') {
                     Write-TpmText -Text 'This game is not in gamepad mode right now. A pad button will only work if we switch it to gamepad mode, and an arcade encoder or keyboard may then stop working in this game.' -Color Yellow
                     Write-TpmText -Text ('Details: the game is set to {0}. Gamepad mode is XInput, the standard mode most pads use.' -f $(if ($api) { $api } else { 'another input type' })) -Color DarkGray
-                    if ((Read-TpmYesNo -Prompt '  Switch this game to gamepad mode? (Y/N)' -Default 'N') -ne 'Y') { Write-TpmText -Text 'Nothing changed.' -Color DarkGray; continue }
+                    if ((Read-TpmYesNo -Prompt '  Switch this game to gamepad mode?' -Default 'N' -AnswerKind Action) -ne 'Y') { Write-TpmText -Text 'Nothing changed.' -Color DarkGray; continue }
                     $switch = $true
                 }
-                if ((Read-TpmYesNo -Prompt ('  {0} for {1}? A saved copy of your game settings is made first. (Y/N)' -f $(if ($code -ge 0) { 'Set the pad button' } else { 'Clear the pad button' }), $name) -Default 'N') -ne 'Y') { Write-TpmText -Text 'Nothing changed.' -Color DarkGray; continue }
+                if ((Read-TpmYesNo -Prompt ('  {0} for {1}? A saved copy of your game settings is made first.' -f $(if ($code -ge 0) { 'Set the pad button' } else { 'Clear the pad button' }), $name) -Default 'N' -AnswerKind Action) -ne 'Y') { Write-TpmText -Text 'Nothing changed.' -Color DarkGray; continue }
                 $r = Set-TpmManualPadBinding -UserProfilesDir $UserProfilesDir -ProfilePath $path -Mapping $mapping -Code $code -SwitchApi $switch -StateRoot $StateRoot
             }
             Write-Log ('Controls: {0}: {1}: by hand: status={2} backup={3}' -f $game.Code, $mapping, $r.Status, $(if ($r.Backup) { [string]$r.Backup.Path } else { '' }))
@@ -52886,13 +52886,13 @@ function Invoke-DeviceSurvey {
         $saved = Get-TpmCabinetDeviceAnswer -State $cabinet -Class $class
         $default = ''
         $note = ''
-        if ($match.Count -and $match[0].Confidence -eq 'High') { $default = 'Y'; $note = ' - one is connected, press Enter for Y' }
+        if ($match.Count -and $match[0].Confidence -eq 'High') { $default = 'Y'; $note = ' - one is connected' }
         elseif ($match.Count) { $note = ' - may be connected' }
         if ($default -eq '' -and $null -ne $saved) {
             $default = $(if ($saved) { 'Y' } else { 'N' })
             $note += $(if ($saved) { ' - you said yes last time' } else { ' - you said no last time' })
         }
-        return ((Read-TpmYesNo -Prompt "   $q$note (Y/N)" -Default $default) -eq "Y")
+        return ((Read-TpmYesNo -Prompt "   $q$note" -Default $default -AnswerKind Fact) -eq "Y")
     }
 
     Write-Host ""
@@ -52918,7 +52918,7 @@ function Invoke-DeviceSurvey {
             foreach ($item in $questions) {
                 Write-TpmText -Text ('   {0}  {1}' -f $item.Question, $(if (Get-TpmCabinetDeviceAnswer -State $cabinet -Class $item.Class) { 'Yes' } else { 'No' })) -Color DarkGray
             }
-            if ((Read-TpmYesNo -Prompt '   Keep these answers? (Y = yes, N = answer again)' -Default 'Y') -eq 'Y') {
+            if ((Read-TpmYesNo -Prompt '   Keep these answers?' -Default 'Y' -AnswerWords @{ Y = 'Yes, keep them.'; N = 'No, answer again.' }) -eq 'Y') {
                 foreach ($item in $questions) { $answers[$item.Class] = [bool](Get-TpmCabinetDeviceAnswer -State $cabinet -Class $item.Class) }
                 $kept = $true
                 $toSave = @()
@@ -52933,7 +52933,7 @@ function Invoke-DeviceSurvey {
     $otherOwned = @($questions | Where-Object { $_.Class -ne 'XboxStylePad' -and (Get-TpmCabinetDeviceAnswer -State $cabinet -Class $_.Class) -eq $true })
     if (-not $kept -and $sure -contains 'XboxStylePad' -and $otherOwned.Count -eq 0) {
         Write-Host " Found: a gamepad that Windows sees as a standard (XInput) controller." -ForegroundColor Green
-        $quick = ((Read-TpmYesNo -Prompt "   Use this controller for all games? (Y = yes, N = answer the questions)" -Default 'Y') -eq 'Y')
+        $quick = ((Read-TpmYesNo -Prompt "   Use this controller for all games?" -Default 'Y' -AnswerWords @{ Y = 'Yes, use it.'; N = 'No, answer the questions.' }) -eq 'Y')
         if ($quick) { $answers['XboxStylePad'] = $true }
     }
     if (-not $kept -and -not $quick) {
@@ -53262,7 +53262,7 @@ function Get-TpmCabinetControlList {
     # The card button is the player's own choice: asked in plain words, skippable, never guessed, and a key already used by another control is refused.
     [void]$list.Add([pscustomobject]@{ Control = 'Card'; Label = 'the card button'; Optional = $true
         Intro = 'Some games use a card, like Pokken Tournament. TeknoParrot Manager can put the card on one of your buttons.'
-        Ask = 'Do you want a card button? (Y = yes, N = I don''t use cards)'
+        Ask = 'Do you want a card button? If you do not use cards, answer No.'
         PressText = 'Press the button you want for the card'; Hint = 'It must be a button no other control uses.' })
     return @($list.ToArray())
 }
@@ -53453,7 +53453,7 @@ function Read-TpmTrackballDevice {
         Write-TpmText -Text ('Your TeknoParrot game settings already use this trackball: {0}.' -f $same[0].Name) -Color DarkCyan
     }
     if ($devices.Count -eq 1) {
-        if ((Read-TpmYesNo -Prompt ('  Is this your trackball: {0}? (Y/N)' -f $devices[0].Name) -Default 'N') -eq 'Y') { return $devices[0] }
+        if ((Read-TpmYesNo -Prompt ('  Is this your trackball: {0}?' -f $devices[0].Name) -Default 'N' -AnswerKind Fact) -eq 'Y') { return $devices[0] }
         return $null
     }
     $index = Read-TpmNumberedListChoice -Rows @($devices | ForEach-Object { $_.Name }) -Prompt '  Which one is your trackball? (number, or B if none of them)' -Heading 'TeknoParrot Manager found these mice and trackballs:'
@@ -53490,7 +53490,7 @@ function Invoke-TpmLearnTrackballAxes {
             Write-TpmText -Text ('Roll the trackball {0} a few times.' -f $ask) -Color Cyan
             $move = & $ReadMove
             if ($null -eq $move -or $move -is [string]) {
-                if ((Read-TpmYesNo -Prompt '  The trackball did not move. Stop learning here? (Y/N)' -Default 'N') -eq 'Y') { $stopped = $true; break }
+                if ((Read-TpmYesNo -Prompt '  The trackball did not move. Stop learning here?' -Default 'N' -AnswerKind Action) -eq 'Y') { $stopped = $true; break }
                 continue
             }
             $along = $(if ($axis -eq 'X') { [int]$move.Dx } else { [int]$move.Dy })
@@ -53628,12 +53628,12 @@ function Invoke-TpmTrackballGameStep {
     $replace = $false
     if ($bound.Count -gt 0) {
         Write-TpmText -Text ('These games already have a trackball set. TeknoParrot Manager keeps them unless you say so: ' + (& $join @($bound | ForEach-Object { $_.Title }))) -Color DarkCyan -BlankBefore
-        if ((Read-TpmYesNo -Prompt '  Replace the trackball in those games too? (Y/N)' -Default 'N') -eq 'Y') { $replace = $true; $targets = @($targets + $bound) }
+        if ((Read-TpmYesNo -Prompt '  Replace the trackball in those games too?' -Default 'N' -AnswerKind Action) -eq 'Y') { $replace = $true; $targets = @($targets + $bound) }
     }
     if ($targets.Count -eq 0) { Write-TpmText -Text 'TeknoParrot Manager changed none of these games.' -Color DarkGray; return }
     Write-TpmText -Text ('These games will get your trackball ({0}): {1}' -f $Device.Name, (& $join @($targets | ForEach-Object { $_.Title }))) -Color Cyan -BlankBefore
     Write-TpmText -Text 'Only the trackball control in each game file changes. A saved copy of your game settings is made first. This has not been verified with a real trackball.' -Color DarkCyan
-    if ((Read-TpmYesNo -Prompt '  Put your trackball in these games? (Y/N)' -Default 'N') -ne 'Y') { Write-TpmText -Text 'TeknoParrot Manager changed none of these games.' -Color DarkGray; return }
+    if ((Read-TpmYesNo -Prompt '  Put your trackball in these games?' -Default 'N' -AnswerKind Action) -ne 'Y') { Write-TpmText -Text 'TeknoParrot Manager changed none of these games.' -Color DarkGray; return }
     $state = @{ Backup = $null }
     $changed = 0; $failed = New-Object System.Collections.Generic.List[string]
     foreach ($target in $targets) {
@@ -53656,14 +53656,14 @@ function Invoke-TpmTrackballLearning {
     Write-TpmText -Text 'Learn my trackball' -Color Cyan
     $savedX = Get-TpmCabinetTrackball -State $cabinet -Axis 'X'; $savedY = Get-TpmCabinetTrackball -State $cabinet -Axis 'Y'
     if ($null -ne $savedX -or $null -ne $savedY) { Write-TpmText -Text 'TeknoParrot Manager already has a saved trackball. Learning again updates the directions you choose. A copy of the old file is kept.' -Color DarkCyan }
-    if ((Read-TpmYesNo -Prompt '  Does your cabinet have a trackball? Learn it now? (Y/N)' -Default 'N') -ne 'Y') { return }
+    if ((Read-TpmYesNo -Prompt '  Does your cabinet have a trackball? Learn it now?' -Default 'N' -AnswerKind Action) -ne 'Y') { return }
     Write-TpmText -Text 'A trackball shows up to Windows as a mouse. TeknoParrot Manager watches how the pointer moves, then asks which device it is. This has not been verified with a real trackball.' -Color DarkCyan
     if ($UserProfilesDir) { Write-TpmText -Text 'TeknoParrot Manager can put the trackball in games that use it. You see the games first and say Y.' -Color DarkCyan }
     $result = Invoke-TpmLearnTrackballAxes -ReadMove { Read-TpmMouseMove } -Axes $Axes
     if ($result.Learned.Count -eq 0) { Write-TpmText -Text 'No trackball movement was learned, so nothing was saved.' -Color Yellow; return }
     $picked = Read-TpmTrackballDevice -PreferredPaths $(if ($UserProfilesDir) { @(Get-TpmGameTrackballPaths -UserProfilesDir $UserProfilesDir) } else { @() })
     if ($null -eq $picked) { Write-TpmText -Text 'TeknoParrot Manager could not tell which device is your trackball, so no game file will be changed.' -Color Yellow }
-    if ((Read-TpmYesNo -Prompt '  Save this trackball? (Y/N)' -Default 'Y') -ne 'Y') { Write-TpmText -Text 'Not saved.' -Color DarkGray; return }
+    if ((Read-TpmYesNo -Prompt '  Save this trackball?' -Default 'Y' -AnswerKind Action) -ne 'Y') { Write-TpmText -Text 'Not saved.' -Color DarkGray; return }
     try {
         foreach ($axis in $result.Learned) { Set-TpmCabinetTrackball -State $cabinet -Axis $axis -DeviceName $(if ($null -ne $picked) { [string]$picked.Name } else { '' }) }
         Save-TpmCabinetState -State $cabinet -StateRoot $StateRoot
@@ -54221,8 +54221,8 @@ function Invoke-TpmLearnKeys {
         $optional = ($null -ne $control.PSObject.Properties['Optional'] -and [bool]$control.Optional)
         if ($optional) {
             if ($null -ne $control.PSObject.Properties['Intro']) { Write-TpmText -Text ('({0} of {1}) {2}' -f $number, $Controls.Count, $control.Intro) -Color DarkCyan }
-            $question = if ($null -ne $control.PSObject.Properties['Intro']) { '  ' + $control.Ask } elseif ($null -ne $control.PSObject.Properties['Ask']) { '  ({0} of {1}) {2}' -f $number, $Controls.Count, $control.Ask } else { '  ({0} of {1}) Does your cabinet have {2}? (Y/N)' -f $number, $Controls.Count, $control.Label }
-            if ((Read-TpmYesNo -Prompt $question -Default 'N') -ne 'Y') { [void]$skipped.Add([string]$control.Label); continue }
+            $question = if ($null -ne $control.PSObject.Properties['Intro']) { '  ' + $control.Ask } elseif ($null -ne $control.PSObject.Properties['Ask']) { '  ({0} of {1}) {2}' -f $number, $Controls.Count, $control.Ask } else { '  ({0} of {1}) Does your cabinet have {2}?' -f $number, $Controls.Count, $control.Label }
+            if ((Read-TpmYesNo -Prompt $question -Default 'N' -AnswerKind Fact) -ne 'Y') { [void]$skipped.Add([string]$control.Label); continue }
         }
         $pressText = if ($null -ne $control.PSObject.Properties['PressText']) { [string]$control.PressText } else { 'Press ' + $control.Label }
         $hint = if ($null -ne $control.PSObject.Properties['Hint']) { [string]$control.Hint } elseif ($optional) { 'Your cabinet has this button. Press it now.' } else { 'Esc = skip this one' }
@@ -54474,7 +54474,7 @@ function Invoke-TpmButtonLearning {
     $onTheirOwn = @(Get-TpmKeysPressedOnTheirOwn)
     if ($onTheirOwn.Count -gt 0) {
         Write-TpmText -Text ('Keys are arriving with nobody pressing a button: ' + ($onTheirOwn -join ', ') + '. A button may be stuck down, or two wires may touch.') -Color Yellow
-        if ((Read-TpmYesNo -Prompt '  Continue anyway? The keys below may be learned wrong. (Y/N)' -Default 'N') -ne 'Y') { Write-TpmText -Text 'Stopped. Nothing was saved.' -Color DarkGray; return }
+        if ((Read-TpmYesNo -Prompt '  Continue anyway? The keys below may be learned wrong.' -Default 'N' -AnswerKind Action) -ne 'Y') { Write-TpmText -Text 'Stopped. Nothing was saved.' -Color DarkGray; return }
     }
 
     # Keys saved last time are kept (the default), so only the controls with no saved key are asked. Answering N presses every control again.
@@ -54487,7 +54487,7 @@ function Invoke-TpmButtonLearning {
     }
     if ($savedKeys.Count -gt 0) {
         Write-TpmText -Text ('TeknoParrot Manager already has the key for {0} of these {1} controls from last time.' -f $savedKeys.Count, $controls.Count) -Color DarkCyan -BlankBefore
-        if ((Read-TpmYesNo -Prompt '  Keep those and only ask for the others? (Y = yes, N = press every control again)' -Default 'Y') -eq 'Y') {
+        if ((Read-TpmYesNo -Prompt '  Keep those and only ask for the others?' -Default 'Y' -AnswerWords @{ Y = 'Yes, keep them.'; N = 'No, press every control again.' }) -eq 'Y') {
             foreach ($id in $savedKeys.Keys) { $keys[$id] = @{ Key = $savedKeys[$id]; Source = 'Saved' }; $keptIds[$id] = $true }
         }
     }
@@ -54514,7 +54514,7 @@ function Invoke-TpmButtonLearning {
             foreach ($id in $offer.Keys) { $row++; Write-TpmText -Text ('{0,2}  {1}  {2}  from {3}' -f $row, ([string]$labels[$id]).PadRight(26), ([string]$offer[$id].Key).PadRight(12), $offer[$id].From) -Color DarkGray -Indent 2 }
             foreach ($note in @($fromFiles.Notes)) { Write-TpmText -Text $note -Color Yellow }
             if ($notSure.Count -gt 0) { Write-TpmText -Text ('TeknoParrot Manager is not sure about: {0}. You will press those.' -f ($notSure -join ', ')) -Color Yellow }
-            $answer = Read-TpmChoice -Prompt '  Use these keys? (Y = all, N = none, C = change one so I press it, D = details)' -Choices @('Y', 'N', 'C', 'D') -Default 'Y'
+            $answer = Read-TpmChoice -Prompt ('  Use these keys? ' + (Get-TpmAnswerHelp -Words ([ordered]@{ Y = 'Yes, use all of them.'; N = 'No, use none of them.'; C = 'Change one so I press it.'; D = 'Show the details.' }) -Default 'Y')) -Choices @('Y', 'N', 'C', 'D') -Default 'Y'
             if ($answer -eq 'D') { & $showDetails; continue }
             if ($answer -eq 'C') {
                 $number = [int](Read-TpmChoice -Prompt '  Which row number?' -Choices @(1..$offer.Count | ForEach-Object { [string]$_ }))
@@ -54540,7 +54540,7 @@ function Invoke-TpmButtonLearning {
     if ($standardOffer.Count -gt 0) {
         Write-TpmText -Text ('Many arcade encoders ship with the standard arcade keys that MAME and Ultimarc I-PAC boards use. If yours was never changed, TeknoParrot Manager can use them for {0} controls. It checks with a button press first.' -f $standardOffer.Count) -Color DarkCyan -BlankBefore
         $showStandard = { foreach ($id in $standardOffer.Keys) { Write-TpmText -Text ('{0} = {1}' -f $labels[$id], $standardOffer[$id]) -Color DarkGray -Indent 4 } }
-        if ((Read-TpmYesNo -Prompt '  Try the standard keys? (Y/N, D = show the keys)' -Default 'N' -DetailsAction $showStandard) -eq 'Y') {
+        if ((Read-TpmYesNo -Prompt '  Try the standard keys?' -Default 'N' -AnswerKind Action -DetailsAction $showStandard) -eq 'Y') {
             # The two check buttons are pressed against the whole standard layout, even when their own keys are already saved, so the check always asks.
             $check = Test-TpmStandardKeysSpotCheck -Proposed $standard -Controls $controls -ReadKey { Read-TpmLearnKey }
             if ($check.Passed) {
@@ -55351,7 +55351,7 @@ function Get-TpmControlsAllGames {
 function Invoke-TpmGuideOffer {
     param([Parameter(Mandatory)]$Guide, [Parameter(Mandatory)][string]$FileName)
     Write-TpmGuideOnScreen -Guide $Guide
-    if ((Read-TpmYesNo -Prompt '  Save this as a page you can print, with pictures? (Y/N)' -Default 'N') -ne 'Y') { return }
+    if ((Read-TpmYesNo -Prompt '  Save this as a page you can print, with pictures?' -Default 'N' -AnswerKind Action) -ne 'Y') { return }
     try {
         $path = Save-TpmControlGuideFile -Guide $Guide -FileName $FileName
         Write-Log ('Controls: saved the guide {0}.' -f $path)
@@ -55360,7 +55360,7 @@ function Invoke-TpmGuideOffer {
         $details = @('File: ' + (Split-Path -Leaf $path), 'The page needs no internet and runs no program. Every picture is part of the page itself.', 'To print it, open the page in your browser and press Ctrl+P.')
         if ($Guide.PSObject.Properties['OrderFrom'] -and $Guide.OrderFrom) { $details += ('Button order comes from: ' + $Guide.OrderFrom) }
         Show-TpmDetailBlocks -Blocks @([pscustomobject]@{ Heading = 'Details'; Lines = $details })
-        if ((Read-TpmYesNo -Prompt '  Open it now? (Y/N)' -Default 'Y') -eq 'Y') {
+        if ((Read-TpmYesNo -Prompt '  Open it now?' -Default 'Y' -AnswerKind Action) -eq 'Y') {
             try { Start-Process -FilePath $path -ErrorAction Stop | Out-Null } catch { Write-TpmText -Text 'Windows could not open it. Open that file yourself to print it.' -Color Yellow }
         }
     } catch {
@@ -55490,7 +55490,7 @@ function Invoke-TpmDeviceKindScreen {
         Write-TpmText -Text 'N = I do not have this' -Indent 4
         Write-TpmText -Text 'C = Clear my choice (TeknoParrot Manager goes back to not knowing)' -Indent 4
         Write-TpmText -Text 'B = Back' -Indent 4
-        $what = Read-TpmChoice -Prompt '  Choose Y, N, C or B' -Choices @('Y', 'N', 'C', 'B') -Default 'B'
+        $what = Read-TpmChoice -Prompt (Get-TpmAnswerHelp -Letters 'Y', 'N', 'C', 'B' -Default 'B') -Choices @('Y', 'N', 'C', 'B') -Default 'B'
         if ($what -eq 'B') { continue }
         try {
             if ($what -eq 'C') { Remove-TpmCabinetDevice -State $cabinet -Class ([string]$chosen.Class) }
@@ -55561,7 +55561,7 @@ function Invoke-TpmControlsScreen {
             '4' { Invoke-TpmGameCheckScreen -UserProfilesDir $UserProfilesDir -StateRoot $StateRoot }
             '5' {
                 $guide = Get-TpmCabinetGuide -Cabinet $cabinet
-                if ((Read-TpmYesNo -Prompt '  Add a picture sheet for every game, one game per page? (Y/N)' -Default 'Y') -eq 'Y') {
+                if ((Read-TpmYesNo -Prompt '  Add a picture sheet for every game, one game per page?' -Default 'Y' -AnswerKind Action) -eq 'Y') {
                     $all = Get-TpmControlsAllGames -UserProfilesDir $UserProfilesDir
                     if ($all.Skipped -gt 0) { Write-TpmText -Text ('{0} game files could not be read, so they are left out.' -f $all.Skipped) -Color Yellow }
                     $guide = Get-TpmCabinetGamesGuide -Cabinet $cabinet -Games $all.Games -Baseline (Get-TpmGuideBaseline) -LedRoot ([string](Get-Variable -Name ledBlinkyRoot -Scope Script -ValueOnly -ErrorAction SilentlyContinue))
@@ -55572,7 +55572,7 @@ function Invoke-TpmControlsScreen {
                 $before = 0
                 if ($backup.Status -eq 'Ok' -and $null -ne $backup.Data.PSObject.Properties['Keys'] -and $null -ne $backup.Data.Keys) { $before = @($backup.Data.Keys.PSObject.Properties).Count }
                 Write-TpmText -Text ('Before your last save TeknoParrot Manager knew the key for {0} controls. Now it knows {1}.' -f $before, @($cabinet.Keys.PSObject.Properties).Count) -Color DarkCyan
-                if ((Read-TpmYesNo -Prompt '  Put the older answers back? Your current answers are kept as a copy, so this can be undone too. (Y/N)' -Default 'N') -eq 'Y') {
+                if ((Read-TpmYesNo -Prompt '  Put the older answers back? Your current answers are kept as a copy, so this can be undone too.' -Default 'N' -AnswerKind Action) -eq 'Y') {
                     try {
                         if (Restore-TpmCabinetBackup -StateRoot $StateRoot) { Write-Log 'Controls: the player put back the answers saved before the last save.'; Write-TpmText -Text 'Done. TeknoParrot Manager has its older answers again.' -Color Green }
                         else { Write-TpmText -Text 'The older answers could not be read, so nothing changed.' -Color Yellow }
@@ -63142,7 +63142,7 @@ function Confirm-TpmLaunchBoxChange {
     }
     Write-TpmLaunchBoxWriteNotice
     Write-TpmText -Text $summary -Color Cyan
-    if ((Read-TpmYesNo -Prompt 'Make these changes after a verified backup? (Y/N, D = details)' -Default 'N' -DetailsAction {
+    if ((Read-TpmYesNo -Prompt 'Make these changes after a verified backup?' -Default 'N' -AnswerKind Action -DetailsAction {
         if ($previewChoice -eq 'S') { & $addDetailLines }
         $blocks = (Get-TpmLaunchBoxDetailBlocks -Result $Result) + (Get-TpmLaunchBoxWriteNoticeBlocks)
         Show-TpmDetailBlocks -Blocks $blocks
@@ -63176,7 +63176,7 @@ function Invoke-TpmLaunchBoxChangeStep {
     if ($withRemovals -and $plan.PSObject.Properties['ChangePlan'] -and @($plan.ChangePlan.Gone).Count -gt 0) {
         $goneLines = @(Format-TpmLaunchBoxSyncLine -Plan $plan.ChangePlan | Where-Object { $_ -like 'Remove *' })
         Write-TpmText -Text 'Games to remove from LaunchBox (their game is gone from TeknoParrot)' -Color Yellow -BlankBefore
-        $answer = Read-TpmYesNo -Prompt ('Remove these {0} from LaunchBox? Their pictures stay. Restore can bring them back. (Y/N, D = details)' -f (Format-TpmGameCount -Count @($plan.ChangePlan.Gone).Count)) -Default 'N' -DetailsAction { Show-TpmDetailBlocks -Blocks @(@{ Heading = 'Games to remove from LaunchBox'; Lines = $goneLines }) }
+        $answer = Read-TpmYesNo -Prompt ('Remove these {0} from LaunchBox? Their pictures stay. Restore can bring them back.' -f (Format-TpmGameCount -Count @($plan.ChangePlan.Gone).Count)) -Default 'N' -AnswerKind Action -DetailsAction { Show-TpmDetailBlocks -Blocks @(@{ Heading = 'Games to remove from LaunchBox'; Lines = $goneLines }) }
         if ($answer -ne 'Y') {
             $withRemovals = $false
             $plan = Invoke-TpmLaunchBoxLibraryChange -Kind $Kind -UserProfilesDir $UserProfilesDir -LbRoot $root -PlatformNames $platforms -TpRoot $TpRoot -DatIndex $DatIndex -PlanOnly
@@ -63223,7 +63223,7 @@ function Invoke-TpmLaunchBoxAdoptStep {
         if ($unlisted.Count -eq 0 -or $unlisted.Count -le [int]$owned.AdoptAskedCount) { return }
         Write-TpmText -Text ('{0} in LaunchBox use TeknoParrot but were not added by TeknoParrot Manager, or were added by an older version.' -f (Format-TpmGameCount -Count $unlisted.Count)) -Color Yellow -BlankBefore
         Write-TpmText -Text 'Games it does not look after are left exactly as they are: it does not fill in their year or developer and does not group their versions.' -Color DarkCyan
-        $answer = Read-TpmYesNo -Prompt 'Let TeknoParrot Manager look after them too? (Y/N, D = list)' -Default 'Y' -DetailsAction {
+        $answer = Read-TpmYesNo -Prompt 'Let TeknoParrot Manager look after them too?' -Default 'Y' -AnswerKind Action -DetailsAction {
             $lines = @(@('TeknoParrot Manager keeps this list outside LaunchBox, in: ' + $owned.Path) + @($unlisted | ForEach-Object { '{0} [{1}]' -f $_.Title, $_.Platform }))
             Show-TpmDetailBlocks -Blocks @(@{ Heading = 'Games TeknoParrot Manager would look after'; Lines = $lines })
         }

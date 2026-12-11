@@ -281,7 +281,7 @@ Describe 'Learning the card button' {
         $result.Keys.Contains('Card') | Should -BeFalse
         $result.Skipped | Should -Contain 'the card button'
         ($script:asked -join ' ') | Should -Match 'Do you want a card button'
-        ($script:asked -join ' ') | Should -Match 'I don''t use cards'
+        ($script:asked -join ' ') | Should -Match 'If you do not use cards, answer No'
     }
 
     It 'saves the card key the player presses and never reuses another control''s key' {
