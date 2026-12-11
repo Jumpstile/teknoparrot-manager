@@ -744,3 +744,32 @@ Describe '#421: Restore brings back a playlist that was removed' {
         }
     }
 }
+
+Describe 'E2: a game whose startup-file emulator folder is missing is reported as not checked' {
+    BeforeAll {
+        $productionPath = (Resolve-Path (Join-Path $PSScriptRoot '..\TeknoParrot-Manager.ps1')).Path
+        $tokens = $null; $parseErrors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($productionPath, [ref]$tokens, [ref]$parseErrors)
+        $assignment = @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -eq '$EmulatorBiosRequirements' })
+        if ($assignment.Count -ne 1) { throw 'E2 test expected exactly one production assignment of $EmulatorBiosRequirements.' }
+        $script:EmulatorBiosRequirements = & ([scriptblock]::Create($assignment[0].Right.Extent.Text))
+        $progressModuleDirectory = Join-Path $TestDrive 'scripts'
+        [void][System.IO.Directory]::CreateDirectory($progressModuleDirectory)
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\scripts\TpmProgress.psm1') -Destination (Join-Path $progressModuleDirectory 'TpmProgress.psm1') -Force
+    }
+
+    It 'a cxbxr game with no cxbxr folder is listed as not checked, not left out' {
+        $root = Join-Path $TestDrive 'e2-root'
+        $tp = Join-Path $root 'TP'
+        $gameDir = Join-Path $root 'Games\chi'
+        $profiles = Join-Path $root 'Profiles'
+        foreach ($dir in @($tp, $gameDir, $profiles)) { [void][System.IO.Directory]::CreateDirectory($dir) }
+        $gameFile = Join-Path $gameDir 'game.exe'
+        [System.IO.File]::WriteAllText($gameFile, 'x')
+        $profilePath = Join-Path $profiles 'chi-test.xml'
+        [System.IO.File]::WriteAllText($profilePath, ('<GameProfile><GamePath>{0}</GamePath><EmulatorType>cxbxr</EmulatorType></GameProfile>' -f $gameFile))
+        $notChecked = New-Object System.Collections.Generic.List[string]
+        [void](Get-TpmSetupProblems -ProfileFiles @(Get-Item -LiteralPath $profilePath) -TpRoot $tp -NotChecked $notChecked)
+        $notChecked | Should -Contain 'chi-test'
+    }
+}

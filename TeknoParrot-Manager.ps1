@@ -61763,6 +61763,9 @@ function Get-TpmSetupProblems {
     # The saved guide copy tells which ZIPs must stay beside a game ZIP. No saved copy, or one that cannot be read, means no such check (as in Library Health).
     try { $partnerZips = (Get-TpmGuideSetupIndex -GuideRows (Read-TpmSavedGuideRows)).PartnerZips } catch { $partnerZips = @{}; Write-Log ('LaunchBox setup check: the saved guide copy could not be used: {0}' -f $_.Exception.Message) }
     $prerequisiteTable = Get-TpmPrerequisiteTable
+    # Emulator type of each profile by code, and the emulator types whose folder could not be found (their startup files were not checked).
+    $typeByCode = @{}
+    $uncheckedTypes = New-Object System.Collections.Generic.List[string]
     foreach ($file in $ProfileFiles) {
         try {
             $doc = Read-Xml $file.FullName
@@ -61785,6 +61788,7 @@ function Get-TpmSetupProblems {
             }
             # A TeknosArcade game also needs its add-on package folder in the TeknoParrot folder (the same check Library health makes). A game with no usable package name is not checked, and says so.
             $loaderType = (Get-XmlChildText $doc.GameProfile 'EmulatorType').Trim()
+            $typeByCode[$file.BaseName.ToLowerInvariant()] = $loaderType
             if ($TpRoot -and $prerequisiteTable.ContainsKey($loaderType) -and $prerequisiteTable[$loaderType].Contains('PackageFolders')) {
                 try { $packageState = Get-TpmArcadePackageState -ProfileNode $doc.GameProfile -Code $file.BaseName -EmulatorType $loaderType -Requirement $prerequisiteTable[$loaderType] -TeknoParrotRoot $TpRoot }
                 catch { $packageState = [pscustomobject]@{ Package = ''; State = 'NotChecked' }; Write-Log ('LaunchBox setup check: the add-on package of {0} could not be checked: {1}' -f $file.Name, $_.Exception.Message) }
@@ -61798,9 +61802,10 @@ function Get-TpmSetupProblems {
     }
     if ($TpRoot -and @($ProfileFiles).Count -gt 0) {
         try {
-            foreach ($entry in @(Get-TpmMissingPrerequisites -Profiles $ProfileFiles -TeknoParrotRoot $TpRoot)) {
+            foreach ($entry in @(Get-TpmMissingPrerequisites -Profiles $ProfileFiles -TeknoParrotRoot $TpRoot -NotChecked $uncheckedTypes)) {
                 foreach ($code in @($entry.AffectedGames)) { & $add ([string]$code) ('Needs {0}: {1} is missing. Library health check (menu 14) shows where it goes.' -f $entry.Label, (@($entry.MissingFiles) -join ', ')) }
             }
+            if ($null -ne $NotChecked) { foreach ($code in @($typeByCode.Keys)) { if ($uncheckedTypes -contains $typeByCode[$code]) { [void]$NotChecked.Add($code) } } }
         } catch {
             Write-Log ('LaunchBox setup check: the startup files could not be checked: {0}' -f $_.Exception.Message)
             if ($null -ne $NotChecked) { foreach ($file in $ProfileFiles) { [void]$NotChecked.Add($file.BaseName.ToLowerInvariant()) } }
