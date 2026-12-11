@@ -52323,7 +52323,7 @@ function Read-TpmDerivedGameAnswer {
 # The screen for "set up games with my layout": one game, all games with one approval, or game by game.
 # Returns a result with the number of games set up and the number that failed when the player applied the layout.
 function Invoke-TpmBaselineScreen {
-    param([Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string]$GameProfilesDir, [Parameter(Mandatory)][string]$StateDir)
+ param([Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string]$GameProfilesDir, [Parameter(Mandatory)][string]$StateDir, [string[]]$OnlyCodes = $null)
     Write-Host ''
     Write-TpmText -Text 'Set up games with my controller layout' -Color Cyan
     $baseline = Read-TpmBaseline -StateDir $StateDir
@@ -52414,7 +52414,7 @@ function Invoke-TpmBaselineScreen {
         return
     }
 
-    $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Controller layout game list' -EnumerationErrorAction SilentlyContinue -EligibleOnly | Sort-Object BaseName)
+ $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Controller layout game list' -EnumerationErrorAction SilentlyContinue -EligibleOnly | Where-Object { $null -eq $OnlyCodes -or $OnlyCodes -ccontains $_.BaseName } | Sort-Object BaseName)
     if ($files.Count -eq 0) { Write-TpmText -Text 'No registered games were found.' -Color Yellow; return }
     $paths = @($files | ForEach-Object { $_.FullName })
     $batchArgs = @{ UserProfilesDir = $UserProfilesDir; ProfilePaths = $paths; GameProfilesDir = $GameProfilesDir; Layout = $layout }
@@ -52481,10 +52481,10 @@ function Invoke-TpmBaselineScreen {
 # Interactive: the same screen as the menu. Unattended: the saved layout is applied to every registered game, no question asked.
 # Preview: shows what would change and writes nothing. Returns { GamesChanged; GamesWouldChange; GamesFailed }.
 function Invoke-TpmAutoSyncLayoutStep {
-    param([Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string]$GameProfilesDir, [Parameter(Mandatory)][string]$StateDir, [bool]$DryRun = $false, [bool]$Unattended = $false)
+    param([Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string]$GameProfilesDir, [Parameter(Mandatory)][string]$StateDir, [bool]$DryRun = $false, [bool]$Unattended = $false, [string[]]$OnlyCodes = $null)
     $result = [pscustomobject]@{ GamesChanged = 0; GamesWouldChange = 0; GamesFailed = 0 }
     if (-not $DryRun -and -not $Unattended) {
-        $screen = @(Invoke-TpmBaselineScreen -UserProfilesDir $UserProfilesDir -GameProfilesDir $GameProfilesDir -StateDir $StateDir | Where-Object { $_ -is [pscustomobject] -and $null -ne $_.PSObject.Properties['TpmBaselineResult'] }) | Select-Object -Last 1
+        $screen = @(Invoke-TpmBaselineScreen -UserProfilesDir $UserProfilesDir -GameProfilesDir $GameProfilesDir -StateDir $StateDir -OnlyCodes $OnlyCodes | Where-Object { $_ -is [pscustomobject] -and $null -ne $_.PSObject.Properties['TpmBaselineResult'] }) | Select-Object -Last 1
         if ($null -ne $screen) {
             $result.GamesChanged = [int]$screen.GamesChanged
             $result.GamesFailed = [int]$screen.GamesFailed
@@ -52503,7 +52503,7 @@ function Invoke-TpmAutoSyncLayoutStep {
         Write-Log 'AutoSync controls: learned arcade layout selected; no game was changed.'
         return $result
     }
-    $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Controller layout game list' -EnumerationErrorAction SilentlyContinue -EligibleOnly | Sort-Object BaseName)
+    $files = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'Controller layout game list' -EnumerationErrorAction SilentlyContinue -EligibleOnly | Where-Object { $null -eq $OnlyCodes -or $OnlyCodes -ccontains $_.BaseName } | Sort-Object BaseName)
     if ($files.Count -eq 0) { Write-TpmText -Text 'No registered games were found.' -Color Yellow; return $result }
     $presetTitle = (Get-TpmBaselinePresets)[$baseline.Preset].Title
     Write-TpmText -Text ('Your layout: {0}.' -f $presetTitle) -Color DarkCyan
@@ -74784,15 +74784,17 @@ if ($registrationFolders.Count -gt 0 -and -not $dryRunActive) {
         Write-Host ("{0} That only means the files were unpacked, not that the game is ready in TeknoParrot. At least one game still needs your attention. Check the registration result above." -f $extractedText) -ForegroundColor Yellow
     }
     Write-Host "  What should I do next?" -ForegroundColor Cyan
-    Write-Host "  [N] New game only (default) -- stop here, skip the rest of your games" -ForegroundColor Cyan
-    Write-Host "  [A] Check all games -- also repair your whole library, then set up controls" -ForegroundColor Cyan
+    Write-Host "  [N] New games only (default) -- set up controls for the games just added, then stop" -ForegroundColor Cyan
+    Write-Host "  [A] All games -- also repair your whole library, then set up controls for all of it" -ForegroundColor Cyan
     Write-Host "  [B] Back" -ForegroundColor Cyan
     $maintenanceChoice = Read-TpmChoice -Prompt "  Choice (N/A/B)" -Choices @('N', 'A', 'B') -Default 'N'
     if ($maintenanceChoice -eq 'N') {
         Write-Log "AutoSync: one-game maintenance scope = New game only."
-        Write-Host "  Only the games extracted in this run were checked." -ForegroundColor Green
-        Write-Host "  The whole-library checks were skipped." -ForegroundColor Green
+        Write-Host "  Controls were checked only for the games just added." -ForegroundColor Green
+        Write-Host "  Your other games were not changed." -ForegroundColor Green
         Write-Host ('  Registration result: ' + $result.Summary) -ForegroundColor $(if ($result.Outcome -in @('SUCCEEDED','NO_OP')) { 'DarkGray' } else { 'Yellow' })
+        $newGameCodes = @($result.Registered | ForEach-Object { [string]$_.Code } | Select-Object -Unique)
+        if ($newGameCodes.Count -gt 0) { [void](Invoke-TpmAutoSyncLayoutStep -UserProfilesDir $userProfilesDir -GameProfilesDir $gameProfilesDir -StateDir ([string]$script:TpmOwnedLayout.State) -DryRun $false -Unattended ([bool]$Unattended) -OnlyCodes $newGameCodes) }
         Invoke-TpmLaunchBoxStep
         if (-not $Unattended) { [void](Read-HostSafe "  Press Enter to return to the menu") }
         continue
