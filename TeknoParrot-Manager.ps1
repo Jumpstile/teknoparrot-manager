@@ -48722,6 +48722,7 @@ function Get-TpmPrerequisiteReportLines {
         if ($differs.Count -gt 0) { [void]$lines.Add(('Found in your collection, but a different file of yours is already in place: {0}' -f ($differs -join ', '))) }
         if ($inPlace.Count -gt 0) { [void]$lines.Add(('Already in place: {0}' -f ($inPlace -join ', '))) }
         foreach ($item in @($items | Where-Object { $_.Source -eq 'None' })) {
+            if ($item.WrongExisting) { [void]$lines.Add(('Different file already in place: {0}' -f $item.Name)); continue }
             if ($Warning.Requirement.Contains('InstallVia')) {
                 [void]$lines.Add(('Missing: {0} (not found in those folders; it comes from your own collection and the emulator installs it)' -f $item.Name))
             } else {
@@ -49818,7 +49819,7 @@ function Get-TpmGameSupportLines {
         [void]$lines.Add(('{0}: {1} / {2} / {3} / {4}' -f $row.Emulator, $row.Registered, $row.FilesFound, $row.StepsShown, $row.NeedsYou))
     }
     [void]$lines.Add(('Needs you: {0}' -f (Format-TpmNameList -Names @($Summary.NeedsYouNames) -Max 1000 -WhenEmpty 'none')))
-    [void]$lines.Add('A game needs you when its game file is missing, a second ZIP (such as a BIOS ZIP) that its profile or the guide says must be beside it is not there, its second game file is not chosen, or it still needs PostgreSQL settings.')
+    [void]$lines.Add('A game needs you when its game file is missing, a second ZIP (such as a BIOS ZIP) that its profile or the guide says must be beside it is not there, some of its game set files (extra files it needs in its folder) are missing, its second game file is not chosen, or it still needs PostgreSQL settings.')
     if (-not [bool]$Summary.GuideAvailable) {
         [void]$lines.Add('Setup steps were not counted: there is no saved copy of the Game Notes page yet. Run AutoSync or Register once with an internet connection to save one.')
     }
@@ -50944,7 +50945,7 @@ function Add-TpmXInputBinding {
     else { [void]$ButtonNode.InsertAfter($xi, $ButtonNode.SelectSingleNode('ButtonName')) }
 }
 
-# Apply the XML scalar types used by TeknoParrot to the binding block we write, including bindings carried forward.
+# Check that the XInput binding block has the XML scalar types TeknoParrot expects. It only checks; it does not change any value.
 function Assert-TpmXInputProfile {
     param([Parameter(Mandatory)][Xml.XmlDocument]$Doc)
     if ($Doc.DocumentElement.Name -cne 'GameProfile' -or $Doc.DocumentElement.NamespaceURI) { throw 'This is not a TeknoParrot game settings file.' }
@@ -51928,7 +51929,7 @@ function Find-TpmBaselineProfiles {
 function Get-TpmBaselineChooserNotes {
     param([bool]$XboxPadFound = $false)
     $notes = New-Object System.Collections.Generic.List[string]
-    [void]$notes.Add('PlayStation and Nintendo controllers work here only when something shows them to Windows as an XInput controller. XInput is the standard mode most pads use, including PlayStation and Nintendo pads through Windows.')
+    [void]$notes.Add('PlayStation and Nintendo controllers work here only through a tool that shows them to Windows as an XInput controller, such as Steam Input or DS4Windows. They are not XInput controllers on their own.')
     if ($XboxPadFound) { [void]$notes.Add('An arcade stick can use choice 4 (6 buttons) or choice 6 (8 buttons) only while it is switched to its XInput mode.') }
     [void]$notes.Add('Choice 6 adds Button 7 on L3 and Button 8 on R3 (the left and right stick clicks). A game that has no Button 7 or 8 is left alone for them.')
     [void]$notes.Add('If your arcade encoder is in keyboard or DirectInput mode, choose 5. TeknoParrot Manager does not change the mode.')
