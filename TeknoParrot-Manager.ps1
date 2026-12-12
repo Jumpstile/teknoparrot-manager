@@ -942,7 +942,8 @@ function Invoke-TpmOwnedMigration {
         }
         if ($destinations.Count -gt 0) { Write-TpmCompactExtractionProgress -Phase Repairing -Label 'Owned-state migration' -Current $migrationProgressCurrent -Total $destinations.Count -StartedAt $progressStarted -Complete }
         $lines += ''; $lines += 'Migration applied successfully.'
-        Write-TpmOwnedMigrationReport -Path $reportPath -Lines $lines
+        try { Write-TpmOwnedMigrationReport -Path $reportPath -Lines $lines }
+        catch { try { Write-Log "Owned-state migration report could not be written: $_" } catch {} }
         $backup=[pscustomobject]@{ Required=$true; Attempted=$true; Created=$true; Verified=$true; RootPath=$backupRoot; Items=$backupEntries.ToArray(); FailureStage=$null; Reason=$null; ResiduePaths=@() }
         return (New-TpmProfileTransactionResult -WorkflowKey 'OwnedStateMigration' -OperationKey 'RelocateOwnedState' -Outcome 'SUCCEEDED' -ProductState 'INTENDED' -Summary 'Managed state migration completed and was verified.' -Items $itemIds -ChangedItems $itemIds -CompletedItems $itemIds -MutationStarted $true -MutationCompleted $true -Backup $backup -ReasonCode 'MIGRATED' -FinalChecks @('Every planned destination matched its verified source manifest after move.'))
     } catch {
@@ -4159,8 +4160,9 @@ function Get-TpmSupportBoundedFiles {
     while ($queue.Count -gt 0 -and $seen -lt $MaximumEntries) {
         $item = $queue.Dequeue()
         $entries = @()
-        try { $entries = @(Get-ChildItem -LiteralPath $item.Path -Force -ErrorAction Stop) } catch { continue }
+        try { $entries = @(Get-ChildItem -LiteralPath $item.Path -Force -ErrorAction Stop) } catch { if ($null -ne $Incomplete) { $Incomplete.Value = $true }; continue }
         foreach ($entry in $entries) {
+            if ($seen -ge $MaximumEntries) { if ($null -ne $Incomplete) { $Incomplete.Value = $true }; break }
             $seen++
             if (($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -eq 0) {
                 if ($entry.PSIsContainer) {
@@ -4170,7 +4172,6 @@ function Get-TpmSupportBoundedFiles {
                     [void]$files.Add($entry)
                 }
             } elseif ($null -ne $Incomplete) { $Incomplete.Value = $true }
-            if ($seen -ge $MaximumEntries) { break }
         }
     }
     if ($null -ne $Incomplete -and $queue.Count -gt 0) { $Incomplete.Value = $true }
@@ -14306,7 +14307,7 @@ function Get-TpmReShadeNativeDetailBlocks {
             if (-not [string]::IsNullOrWhiteSpace([string]$item.Detail)) { [void]$lines.Add('Reason: ' + [string]$item.Detail) }
         }
         if ($Plan.CrtProfile -and $null -ne $item.Crt) {
-            $turnOff = if (-not $item.WillChange) { 'not changed (ReShade is not installed for this game)' }
+            $turnOff = if (-not $item.WillChange) { 'not changed (ReShade is not set up for this game in this run)' }
                 elseif ([string]::IsNullOrEmpty([string]$item.Crt.OffValue)) { 'cannot be turned off here (the game profile has no off value for it)' }
                 else { 'option T sets {0} to {1}' -f $item.Crt.Field, $item.Crt.OffValue }
             [void]$lines.Add('Turn off: ' + $turnOff)
@@ -14646,7 +14647,8 @@ function Write-TpmReShadeNativeCrtOutcome {
         $undoReady = @(Get-TpmTransactionField -Object $State -Name 'UndoReady' -Default @())
         $next = if (@($done | Where-Object { $undoReady -notcontains [string]$_.Game }).Count -eq 0) { 'You can undo this in ReShade > Undo ReShade changes.' } else { 'To undo it, use Restore backup.' }
     } elseif ($alreadyOff.Count -gt 0) {
-        $title = ("TeknoParrot's own CRT look was already off for {0}. Nothing needed to change." -f (Format-TpmGameCount -Count $alreadyOff.Count))
+        $title = ("TeknoParrot's own CRT look was already off for {0}." -f (Format-TpmGameCount -Count $alreadyOff.Count))
+        if ($notChangedParts.Count -eq 0) { $title += ' Nothing needed to change.' }
     } else {
         $title = "TeknoParrot's own CRT look was not changed."
         if ($notChangedParts.Count -eq 0) { [void]$notChangedParts.Add('ReShade was not installed on any game that uses it.') }
@@ -14861,12 +14863,12 @@ function Get-TpmReShadeProfileEffectHashes {
 }
 
 function Add-TpmReShadeProfileHistory {
-    param([Parameter(Mandatory)][string]$GameId,[Parameter(Mandatory)]$ProfileDefinition,[string]$VariantId='Default',[string]$StateRoot='', [int]$MaximumEntries=5)
+    param([Parameter(Mandatory)][string]$GameId,[Parameter(Mandatory)]$ProfileDefinition,[string]$VariantId='Default',[string]$StateRoot='',[string]$CustomPresetPath='', [int]$MaximumEntries=5)
     $variant=Resolve-TpmReShadeIntensityVariant -ProfileDefinition $ProfileDefinition -VariantId $VariantId;$state=Read-TpmReShadeState -StateRoot $StateRoot
     if(-not $state.History){$state|Add-Member History ([pscustomobject]@{}) -Force}
     $old=@();$props=@($state.History.PSObject.Properties|Where-Object { $_.Name -eq $GameId });if($props.Count -gt 0){$old=@($props[0].Value)}
     $hashes=@(Get-TpmReShadeProfileEffectHashes -ProfileDefinition $ProfileDefinition)
-    $entry=[pscustomobject]@{ProfileId=$ProfileDefinition.ProfileId;VariantId=$variant.VariantId;DefinitionVersion=[string]$ProfileDefinition.SchemaVersion;EffectIds=@($ProfileDefinition.Effects);EffectSha256=@($hashes);Applied=$true;RecordedAt=(Get-Date).ToUniversalTime().ToString('o')}
+    $entry=[pscustomobject]@{ProfileId=$ProfileDefinition.ProfileId;VariantId=$variant.VariantId;DefinitionVersion=[string]$ProfileDefinition.SchemaVersion;EffectIds=@($ProfileDefinition.Effects);EffectSha256=@($hashes);Applied=$true;CustomPresetPath=$CustomPresetPath;RecordedAt=(Get-Date).ToUniversalTime().ToString('o')}
     $state.History|Add-Member -MemberType NoteProperty -Name $GameId -Value (@($entry)+$old|Select-Object -First $MaximumEntries) -Force;Write-TpmReShadeState -State $state -StateRoot $StateRoot
 }
 
@@ -14946,8 +14948,15 @@ function Restore-TpmReShadeProfile {
         try { $variant = Resolve-TpmReShadeIntensityVariant -ProfileDefinition $restoreProfile -VariantId $HistoryEntry.VariantId } catch { return [pscustomobject]@{ Succeeded = $false; Reason = 'UNSUPPORTED_VARIANT' } }
         try { $currentHashes = @(Get-TpmReShadeProfileEffectHashes -ProfileDefinition $restoreProfile) } catch { return [pscustomobject]@{ Succeeded = $false; Reason = 'STALE_EFFECT_DEFINITION' } }
         if ((@($currentHashes) -join ',') -ne (@($HistoryEntry.EffectSha256) -join ',')) { return [pscustomobject]@{ Succeeded = $false; Reason = 'STALE_EFFECT_DEFINITION' } }
+        # The user's own preset file the game was applied with ('' for an old entry or a canonical apply). Per-game file still wins, as in apply.
+        # A missing file is refused here; otherwise the reapply would silently write the canonical look.
+        $customPresetPath = if ($HistoryEntry.PSObject.Properties['CustomPresetPath']) { [string]$HistoryEntry.CustomPresetPath } else { '' }
+        $perGameFound = [bool]$PerGamePresetPath -and (Test-Path -LiteralPath $PerGamePresetPath -PathType Leaf)
+        if ($customPresetPath -and -not $perGameFound -and -not (Test-Path -LiteralPath $customPresetPath -PathType Leaf)) {
+            return [pscustomobject]@{ Succeeded = $false; State = 'PRESET_MISSING'; Reason = 'CUSTOM_PRESET_MISSING' }
+        }
         $ownershipPath = if ([System.IO.Path]::GetExtension($OwnershipRoot) -ieq '.json') { $OwnershipRoot } else { Join-Path $OwnershipRoot 'profile.json' }
-        $deployment = Install-TpmReShadeProfileDeployment -ProfileDefinition $restoreProfile -VariantId $variant.VariantId -GamePath $GamePath -Doc $Doc -SourceDll $SourceDll -SourceVersion $SourceVersion -CacheRoot $CacheRoot -OwnershipPath $ownershipPath -CanonicalPreset -PerGamePresetPath $PerGamePresetPath -FaultStage $FaultStage -UndoReceipt $UndoReceipt -ProtectedRoots $ProtectedRoots
+        $deployment = Install-TpmReShadeProfileDeployment -ProfileDefinition $restoreProfile -VariantId $variant.VariantId -GamePath $GamePath -Doc $Doc -SourceDll $SourceDll -SourceVersion $SourceVersion -CacheRoot $CacheRoot -OwnershipPath $ownershipPath -PresetPath $customPresetPath -CanonicalPreset -PerGamePresetPath $PerGamePresetPath -FaultStage $FaultStage -UndoReceipt $UndoReceipt -ProtectedRoots $ProtectedRoots
         if (-not $deployment.Succeeded) {
             $rollbackVerified = if ($deployment.PSObject.Properties['RollbackVerified']) { $deployment.RollbackVerified } else { $null }
             return [pscustomobject]@{ Succeeded = $false; State = $deployment.State; Reason = $deployment.Reason; Error = $deployment.Error; RollbackVerified = $rollbackVerified; UndoReceipt = $deployment.UndoReceipt }
@@ -14956,7 +14965,7 @@ function Restore-TpmReShadeProfile {
             return [pscustomobject]@{ Succeeded = $false; State = 'VERIFICATION_FAILED'; Reason = 'DEPLOYMENT_VERIFICATION_FAILED'; DeploymentSucceeded = $true; UndoReceipt = $deployment.UndoReceipt }
         }
         if ($GameId) {
-            try { Add-TpmReShadeProfileHistory -GameId $GameId -ProfileDefinition $restoreProfile -VariantId $variant.VariantId -StateRoot $StateRoot | Out-Null }
+            try { Add-TpmReShadeProfileHistory -GameId $GameId -ProfileDefinition $restoreProfile -VariantId $variant.VariantId -StateRoot $StateRoot -CustomPresetPath $customPresetPath | Out-Null }
             catch { return [pscustomobject]@{ Succeeded = $false; State = 'HISTORY_NOT_COMMITTED'; Reason = 'HISTORY_WRITE_FAILED'; Error = $_.Exception.Message; DeploymentSucceeded = $true; UndoReceipt = $deployment.UndoReceipt } }
         }
         return [pscustomobject]@{ Succeeded = $true; State = 'RESTORED'; ProfileId = $restoreProfile.ProfileId; VariantId = $variant.VariantId; TargetDir = $deployment.TargetDir; DllName = $deployment.DllName; RuntimeVersion = $deployment.RuntimeVersion; RuntimeSHA256 = $deployment.RuntimeSHA256; PresetSource = $deployment.PresetSource; PresetApplied = $deployment.PresetApplied; Manifest = $deployment.Manifest; HistoryRecorded = [bool]$GameId; UndoReceipt = $deployment.UndoReceipt }
@@ -21081,6 +21090,7 @@ function Get-TpmReShadeBulkFacts {
         Installed = $installed
         Failed = $failed
         NativeRestore = $nativeRestore
+        Unverified = $unverified
         Skipped = $skippedTotal
         Eligible = [Math]::Max(0, $selected - $skippedTotal)
         Groups = $groups
@@ -21152,7 +21162,9 @@ function Format-TpmReShadeBulkSummaryRows {
     [void]$rows.Add(('Failed: {0}' -f (Format-TpmGameCount -Count ($facts.Failed + $facts.NativeRestore))))
     [void]$rows.Add(('Skipped before setup: {0}' -f (Format-TpmGameCount -Count $facts.Skipped)))
     if ($facts.AnyFailed) {
-        [void]$rows.Add('A game that did not finish is not counted as set up. The log says why for each one. Run ReShade setup again for those games after you check the log.')
+        [void]$rows.Add('A game that did not finish is not counted as set up. The log says why for each one.')
+        if (($facts.Failed - $facts.Unverified) -gt 0 -or $facts.NativeRestore -gt 0) { [void]$rows.Add(('Run ReShade setup again for {0} after you check the log.' -f $(if ($facts.Unverified -gt 0) { 'the other games that did not finish' } else { 'those games' }))) }
+        if ($facts.Unverified -gt 0) { [void]$rows.Add('Do not try again for the games that could not be confirmed. Make a support package and ask for help.') }
         if ($facts.NativeRestore -gt 0) { [void]$rows.Add((Get-TpmReShadeNativeCrtDamagedText -Count $facts.NativeRestore)) }
     }
     if ($facts.Groups.Count -gt 0) {
@@ -21397,6 +21409,7 @@ function Invoke-ReShadeSetupLegacy {
     )
     $generatedPresetPath = $null
     $presetPath = $null
+    $customPresetPath = ''
     # FIX96: the configured source collection folders (main and supplementary). A game inside one of them is never changed.
     $sourceCollectionRoots = @($ZipSource, $ZipSourceSupplementary)
 
@@ -21480,7 +21493,7 @@ function Invoke-ReShadeSetupLegacy {
     if ($chooserResult.PSObject.Properties['CustomPreset'] -and [bool]$chooserResult.CustomPreset) {
         $pInp = Read-PathWithBrowse "  Path to your ReShade preset (.ini) file" -Mode File -FileFilter "ReShade preset (*.ini)|*.ini|All files (*.*)|*.*"
         $customPath = Resolve-ReShadeCustomPresetPath -InputPath $pInp
-        if ($customPath) { $presetPath = $customPath; Write-Host "  Custom preset selected." -ForegroundColor DarkGray }
+        if ($customPath) { $presetPath = $customPath; $customPresetPath = $customPath; Write-Host "  Custom preset selected." -ForegroundColor DarkGray }
         else { Write-TpmText -Text "That preset could not be used (it must be an existing .ini file). The selected ReShade profile will be used instead." -Color Yellow -Indent 2 -MaxWidth 0 }
     }
 
@@ -22001,7 +22014,9 @@ function Invoke-ReShadeSetupLegacy {
             if ($hadExistingProfile) { $updated++ } else { $installed++ }
             # A switch from another TeknoParrot Manager look to the chosen one, in bulk or game by game.
             if ([string]$undoRequest.Operation -ceq 'Switch' -and [string]$profileForGame.ProfileId -ceq [string]$selectedProfile.ProfileId) { $changedProfile++ }
-            try { Add-TpmReShadeProfileHistory -GameId $pf.BaseName -ProfileDefinition $profileForGame -StateRoot '' | Out-Null } catch { Write-Log "ReShade: history record failed for $($pf.BaseName) -- $_" }
+            # Only a user-chosen preset file is recorded; a generated temp preset is deleted after apply and must never be replayed.
+            $historyPresetPath = if ([string]$profileDeployment.PresetSource -eq 'global') { $customPresetPath } else { '' }
+            try { Add-TpmReShadeProfileHistory -GameId $pf.BaseName -ProfileDefinition $profileForGame -StateRoot '' -CustomPresetPath $historyPresetPath | Out-Null } catch { Write-Log "ReShade: history record failed for $($pf.BaseName) -- $_" }
             $nativeRecord = $null
             if (-not $nativeCrtPlanned -and $nativeCrtState.Requested -and $nativeCrtState.Items.ContainsKey([string]$pf.BaseName)) { [void]$nativeCrtState.OtherLook.Add([string]$pf.BaseName) }
             if ($nativeCrtPlanned) {
@@ -23777,7 +23792,7 @@ function Get-PostgresFailureDiagnosis {
     param([string]$GameLabel, [string]$DbName, [string]$Detail, [int]$ExitCode = 1, [string]$ProfileKey = '')
     $text = [string]$Detail
 $category = 'UnknownQueryFailure'; $next = 'Review the PostgreSQL log details, then retry after correcting the reported condition.'
-if ($text -match '(?i)(illegal|unknown|unrecognized)\s+option\s+(-{1,2}\s*w|-w)|option.*-{1,2}\s*w') { $category = 'CommandCompatibility'; $next = 'The installed PostgreSQL 8.3 tools reject TeknoParrot Manager''s password-suppression flag. Retry with the corrected PostgreSQL command compatibility path.' }
+if ($text -match '(?i)(illegal|unknown|unrecognized)\s+option\s+(-{1,2}\s*w|-w)|option.*-{1,2}\s*w') { $category = 'CommandCompatibility'; $next = 'The installed PostgreSQL 8.3 tools reject TeknoParrot Manager''s password-suppression flag. Make a support package and ask for help.' }
 # FIX36B S8: only the server's own rejection (English text or SQLSTATE
 # 28P01) is a password failure, whatever else the text mentions. Other login
 # errors that mention a password (Ident, "no password supplied", localized text)
@@ -25552,7 +25567,8 @@ function Restore-PostgresServiceState {
         $running = ([string]$service.Status -ne 'Stopped')
         if ([bool]$WasRunning -and -not $running) {
             $startGateState = Get-PostgresTrustRuleMarkerState -ReadOnly
-            if ([string]$startGateState.State -ne 'None') {
+            $startGateMarkerPresent = (-not [string]::IsNullOrEmpty([string]$startGateState.MarkerPath)) -and (Test-Path -LiteralPath $startGateState.MarkerPath -PathType Leaf)
+            if ([string]$startGateState.State -ne 'None' -and ([string]$startGateState.State -ne 'Error' -or $startGateMarkerPresent)) {
                 $script:PostgresTrustRuleMarkerState = $startGateState
                 $script:PostgresServiceStartRefusedByMarker = $true
                 $script:PostgresRecoveryFailureStage = 'RecoveryServiceStart'
@@ -43877,6 +43893,7 @@ function Register-GamesLegacy {
                 if ($datExeLeaf) { Write-Host ("  {0}: not complete. The game list needs '{1}' in the folder '{2}', and that file is not there. Nothing was registered for it." -f (Get-TpmGameTitle $datCode), $datExeLeaf, $origName) -ForegroundColor Yellow }
                 Add-TpmRegistrationMappingFailure -Folder $origName -Code $datCode -Match 'dat-pass2' -Reason 'EXECUTABLE_MISSING' -TemplatePath $templatePath -DryRun $DryRun
                 [void]$mutationRecords.Failures.Add([pscustomobject]@{ Code=$datCode; WriteAttempted=$false; Reason='EXECUTABLE_MISSING' })
+                [void]$seenCodes.Remove($datCode); [void]$codeClaimedBy.Remove($datCode)
                 continue
             }
             if (-not $exeFromDat -and @(Get-TpmMissingGameSetFiles -GamePath $exeToUse -ExecutableName ([string](Get-PrimaryExecutableName $templatePath))).Count -gt 0) {
@@ -46444,7 +46461,7 @@ function Write-TpmLibraryHealthBrokenMenu {
     Write-TpmText -Text '[I] Choose for each game: fix, remove, skip or ignore' -Color White -HangingIndent 4
     Write-TpmText -Text 'Search checks only known game folders and never changes a valid path.' -Color DarkGray
     Write-Host ''
-    Write-TpmLibraryHealthIgnoredChoice -Result $Result
+    if ([bool]$Result.DiscoveryComplete) { Write-TpmLibraryHealthIgnoredChoice -Result $Result }
     Write-TpmText -Text '[D] Details' -Color White
     Write-TpmText -Text '[B] Back to main menu' -Color White
 }
@@ -46518,7 +46535,7 @@ function Write-TpmLibraryHealthActionMenu {
         Write-TpmText -Text ('[10] BepInEx{0}' -f $bepInExText) -Color White -HangingIndent 4
     }
     Write-Host ''
-    Write-TpmLibraryHealthIgnoredChoice -Result $Result
+    if ([bool]$Result.DiscoveryComplete) { Write-TpmLibraryHealthIgnoredChoice -Result $Result }
     Write-TpmText -Text '[D] Details' -Color White
     Write-TpmText -Text '[B] Back to main menu' -Color White
 }
@@ -46544,7 +46561,7 @@ function Show-LibraryHealthNextActions {
     do {
         if ($hasBroken) { Write-TpmLibraryHealthBrokenMenu -Result $Result } else { Write-TpmLibraryHealthActionMenu -Result $Result }
         $choice = if ($hasBroken) {
-            $brokenChoices = @('R', 'M', 'S', 'I') + @(if ($ignoredCount -gt 0) { 'G' }) + @('D', 'B')
+            $brokenChoices = @('R', 'M', 'S', 'I') + @(if ($Result.DiscoveryComplete -and $ignoredCount -gt 0) { 'G' }) + @('D', 'B')
             Read-TpmChoice -Prompt ('  Choose {0}, or B' -f ((@($brokenChoices | Where-Object { $_ -ne 'B' })) -join ', ')) -Choices $brokenChoices -Default 'B'
         } else {
             Read-TpmChoice -Prompt '  Choose an action' -Choices $allowedChoices -Default 'B'
@@ -57963,7 +57980,7 @@ function Get-TpmPlainReasonTable {
         'VERSION_SWITCHED' = 'The game now uses the other version and was checked. Your old folder was kept.'
         'ROLLED_BACK' = 'The rebuild could not finish, so your game was put back as it was.'
         'UNDONE' = 'The rebuild was undone and your old folder is back.'
-        'UNDO_UNVERIFIED' = 'The undo stopped and TeknoParrot Manager could not confirm your game folder was put back. Your files are safe.'
+        'UNDO_UNVERIFIED' = 'The undo stopped and TeknoParrot Manager could not confirm your game folder was put back. Check the game folder before you start the game.'
         'KEPT_FOLDER_DELETED' = 'The kept old folder was deleted.'
         'DELETE_INCOMPLETE' = 'Some of the kept old folder could not be deleted.'
         'NOTHING_KEPT' = 'There are no kept old folders.'
@@ -62140,7 +62157,7 @@ function Format-TpmLaunchBoxEnrichLine {
             'SetupCleared' { [void]$lines.Add(('{0}: is ready now, so its Needs setup note {1} removed' -f $change.Title, $(if ($Written) { 'was' } else { 'will be' }))) }
             'PlaylistNew' { [void]$lines.Add(('Playlist {0}: {1} made with {2}' -f $change.Name, $(if ($Written) { 'was' } else { 'will be' }), (Format-TpmGameCount -Count ([int]$change.Count)))) }
             'PlaylistUpdated' { [void]$lines.Add(('Playlist {0}: {1} updated to {2}{3}' -f $change.Name, $(if ($Written) { 'was' } else { 'will be' }), (Format-TpmGameCount -Count ([int]$change.Count)), $(if ([int]$change.Kept -gt 0) { '; your {0} added by hand stay' -f [int]$change.Kept } else { '' }))) }
-            'PlaylistRemoved' { [void]$lines.Add(('Playlist TeknoParrot {0}: {1} removed. {2}' -f $change.Name, $(if ($Written) { 'was' } else { 'will be' }), $(if ([int]$change.Count -gt 0) { 'Only {0} left; it stays in LaunchBox.' -f (Format-TpmGameCount -Count ([int]$change.Count)) } else { 'None of its games are left.' }))) }
+            'PlaylistRemoved' { [void]$lines.Add(('Playlist TeknoParrot {0}: {1} removed. {2}' -f $change.Name, $(if ($Written) { 'was' } else { 'will be' }), $(if ([int]$change.Count -gt 0) { 'Its games stay in LaunchBox.' } else { 'No games were listed for it.' }))) }
             'NoteTakenOut' { [void]$lines.Add(('{0}: its Needs setup note {1} taken out, because {2}' -f $change.Title, $(if ($Written) { 'was' } else { 'will be' }), $(if ($change.Ignored) { 'this game is on your Ignore list' } else { 'TeknoParrot Manager does not look after this game' }))) }
             'PlaylistSkipped' { [void]$lines.Add(('Playlist TeknoParrot {0}: left alone, because it is not one TeknoParrot Manager made' -f $change.Name)) }
             'PlaylistOldName' { [void]$lines.Add(('Playlist {0}: already exists under that name, so it was left as it is and no new one was made' -f $change.Name)) }
@@ -63055,8 +63072,12 @@ function Format-TpmLaunchBoxSyncTitle {
     param([Parameter(Mandatory)]$Plan, [switch]$Preview, [switch]$Summary)
     $moved = @($Plan.Moved).Count; $renamed = @($Plan.Renamed).Count; $removed = @($Plan.Gone | Where-Object { $_.Removing }).Count
     if ($Summary) {
-        if ($removed -gt 0) { return ('Fix the location for {0}, rename {1} and remove {2} from LaunchBox.' -f (Format-TpmGameCount -Count $moved), (Format-TpmGameCount -Count $renamed), (Format-TpmGameCount -Count $removed)) }
-        return ('Fix the location for {0} and rename {1}. No entries will be removed.' -f (Format-TpmGameCount -Count $moved), (Format-TpmGameCount -Count $renamed))
+        $steps = New-Object System.Collections.Generic.List[string]
+        if ($moved -gt 0) { [void]$steps.Add(('fix the location for {0}' -f (Format-TpmGameCount -Count $moved))) }
+        if ($renamed -gt 0) { [void]$steps.Add(('rename {0}' -f (Format-TpmGameCount -Count $renamed))) }
+        if ($removed -gt 0) { [void]$steps.Add(('remove {0} from LaunchBox' -f (Format-TpmGameCount -Count $removed))) }
+        $text = if ($steps.Count -eq 0) { 'nothing to change in LaunchBox' } elseif ($steps.Count -eq 1) { $steps[0] } else { (($steps.GetRange(0, $steps.Count - 1)) -join ', ') + ' and ' + $steps[$steps.Count - 1] }
+        return ('{0}.{1}' -f ($text.Substring(0, 1).ToUpper() + $text.Substring(1)), $(if ($removed -gt 0) { '' } else { ' No entries will be removed.' }))
     }
     if (($moved + $renamed + $removed) -eq 0) {
         if ($Plan.Blocked) { return 'Nothing to change in the platform files that were checked.' }
@@ -68096,6 +68117,8 @@ function New-TpmActionRequiredReportText {
         foreach ($folder in ($unmatched | Sort-Object)) { [void]$builder.AppendLine("  $folder") }
     }
     if (@($pathTooLong).Count -gt 0) {
+        [void]$builder.AppendLine(""); [void]$builder.AppendLine("GAMES WITH LONG FOLDER PATHS")
+        [void]$builder.AppendLine("----------------------------------------------------------")
         [void]$builder.AppendLine("These games may fail to launch because their folder paths are too long.")
         [void]$builder.AppendLine("TeknoParrot Manager cannot safely rename folders and update profiles automatically here.")
         [void]$builder.AppendLine("Manual safe repair: back up each UserProfile XML, close TeknoParrotUI,")
@@ -70076,7 +70099,7 @@ function Format-TpmValidationReportText {
         foreach ($line in @($recovery.Steps)) { [void]$lines.Add('  ' + $line) }
         [void]$lines.Add('  ' + [string]$recovery.Warning)
     }
-    [void]$lines.Add('This report does not try any fix. To see what a full run would change, run TeknoParrot Manager in preview (Dry run) mode.')
+    [void]$lines.Add('This report does not try any fix. To see what a full run would change, start AutoSync or Register and choose [P] Preview (default) at the first prompt. Preview makes no game or profile changes.')
     [void]$lines.Add($(if (@($Report.FilesWritten).Count -gt 0) { 'Files written by this report: ' + (@($Report.FilesWritten) -join ', ') } else { 'Files written by this report: none' }))
     return @($lines)
 }
@@ -70689,11 +70712,7 @@ if (-not $eggmanDatZip -and -not $datFilePath -and -not $Unattended -and -not $i
                     if ($upToDate.Status -eq 'Unknown') {
                         Write-TpmText -Text "Could not determine your current dat file's size -- offering the download anyway." -Color Yellow -Indent 2
                     }
-                    $doUpdate = if ($updateDestination.Status -eq 'FallbackSelected') {
-                        'Y'
-                    } else {
-                        Read-TpmYesNo -Prompt "  Download and switch to the latest release?" -AnswerKind Action
-                    }
+                    $doUpdate = Read-TpmYesNo -Prompt "  Download and switch to the latest release?" -AnswerKind Action
                     if ($doUpdate -eq 'Y') {
                         $preferredUpdatePath = Join-Path ([System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath($eggmanDatZip))) ([System.IO.Path]::GetFileName($rel.FileName))
                         if ($updateDestination.Status -eq 'FallbackSelected') {
@@ -71996,7 +72015,9 @@ function Get-MainMenuHelpLines {
         ('  {0} AutoSync: extract your game ZIPs, then register the games.' -f $number['AutoSync'])
         ('  {0} Register only: register games already in your games folder.' -f $number['RegisterOnly'])
         ('  {0} LaunchBox integration: add your games to LaunchBox any time.' -f $number['LaunchBoxSetup'])
-        ('  {0}-{1} Controls, game extras, PostgreSQL setup and repair, and required game patches.' -f $number['Controls'], $number['RequiredPatch'])
+        ('  {0}-{1} Controls, game extras, BepInEx setup, Region setup,' -f
+            $number['Controls'], $number['RequiredPatch'])
+        '      PostgreSQL setup and repair, and required game patches.'
         ''
         '  Check and fix:'
         ('  {0} Library health check: see your library status without changing it.' -f $number['HealthCheck'])

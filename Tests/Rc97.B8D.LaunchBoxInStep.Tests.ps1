@@ -233,7 +233,7 @@ Describe '#421: playlists keep what the user put there and only hold games Tekno
         $doc.Save($fx.Platform)
         $preview = Invoke-B8dEnrich -Fixture $fx -PlanOnly
         $lines = @(Format-TpmLaunchBoxEnrichLine -Plan $preview.EnrichPlan) -join "`n"
-        $lines | Should -Match 'Playlist TeknoParrot Namco Super System 23: will be removed. Only 1 game left; it stays in LaunchBox'
+        $lines | Should -Match 'Playlist TeknoParrot Namco Super System 23: will be removed. Its games stay in LaunchBox\.'
         $lines | Should -Not -Match 'Light gun games: will be removed'
         $w = Invoke-B8dEnrich -Fixture $fx
         $w.Outcome | Should -BeExactly 'SAVED'
@@ -431,6 +431,14 @@ Describe '#423: keep LaunchBox in step, and offer to remove games whose TeknoPar
         (Get-B8dGameIds -Fixture $fx) -join ',' | Should -BeExactly 'g1,g2,g4'
         (Format-TpmLaunchBoxSyncTitle -Plan $r.ChangePlan) | Should -Match '1 removed'
         (@(Format-TpmLaunchBoxSyncLine -Plan $r.ChangePlan) -join "`n") | Should -Match 'Gone from TeknoParrot: Late \[TeknoParrot\]'
+    }
+
+    It 'a summary with no removals does not invent zero-count steps' {
+        # Mutation: keep "fix the location for 0 games, rename 0 games" -> the summary reads as untrue.
+        $plan = [pscustomobject]@{ Moved = @(1, 2); Renamed = @(); Gone = @(); Kept = @(); Blocked = $null }
+        Format-TpmLaunchBoxSyncTitle -Plan $plan -Summary | Should -BeExactly 'Fix the location for 2 games. No entries will be removed.'
+        $removal = [pscustomobject]@{ Moved = @(); Renamed = @(); Gone = @([pscustomobject]@{ Removing = $true }); Kept = @(); Blocked = $null }
+        Format-TpmLaunchBoxSyncTitle -Plan $removal -Summary | Should -BeExactly 'Remove 1 game from LaunchBox.'
     }
 
     Context 'the screen' {

@@ -88,6 +88,20 @@ Describe 'Ignore list, Library health and the per-game choices (issue 507)' {
         Should -Invoke Read-TpmChoice -ParameterFilter { $Choices -contains 'G' -and $Choices -contains 'I' -and $Prompt -eq '  Choose R, M, S, I, G, D, or B' } -Times 1 -Exactly
     }
 
+    It 'does not show the G key or its line when the game check was not complete' {
+        # Mutation: print the [G] line whenever games are ignored -> the menu shows a key it then refuses ("Invalid choice").
+        New-F507Game -Code 'Hidden' -GamePath (Join-Path $script:f507Games 'Hidden\missing.exe')
+        New-F507Game -Code 'Ready' -GamePath (New-F507GameFile 'Ready\game.exe')
+        Set-TpmIgnoredGames -Codes @('Hidden')
+        $result = Invoke-LibraryHealthCheck -UserProfilesDir $script:f507Profiles -TpRoot $script:f507Root
+        $result.DiscoveryComplete = $false
+        $script:f507Said.Clear()
+        Mock Read-TpmChoice { 'B' }
+        (Show-LibraryHealthNextActions -Result $result) | Should -BeExactly 'B'
+        $script:f507Said | Should -Not -Contain '[G] Games you ignored (1)'
+        Should -Invoke Read-TpmChoice -ParameterFilter { $Choices -notcontains 'G' } -Times 1 -Exactly
+    }
+
     It 'without an Ignore list the health menus keep their old keys and show no G line' {
         New-F507Game -Code 'Lost' -GamePath (Join-Path $script:f507Games 'Lost\missing.exe')
         $result = Invoke-LibraryHealthCheck -UserProfilesDir $script:f507Profiles -TpRoot $script:f507Root

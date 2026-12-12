@@ -293,6 +293,19 @@ Describe 'The folder choice screen (issue 637)' {
         $cut | Should -BeFalse
     }
 
+    It 'says it could not compare every file when the entry limit leaves files out' {
+        # Mutation: stop at the entry limit without setting Incomplete -> "Same" although files were never read.
+        $a = Join-Path $TestDrive ('capA-' + [guid]::NewGuid().ToString('N'))
+        [void][IO.Directory]::CreateDirectory($a)
+        foreach ($n in 1..5) { [IO.File]::WriteAllText((Join-Path $a ('f{0}.txt' -f $n)), 'f') }
+        $cut = $false
+        [void](Get-TpmSupportBoundedFiles -Root $a -MaxDepth 0 -MaximumEntries 3 -Incomplete ([ref]$cut))
+        $cut | Should -BeTrue
+        $cut = $false
+        [void](Get-TpmSupportBoundedFiles -Root $a -MaxDepth 0 -MaximumEntries 5 -Incomplete ([ref]$cut))
+        $cut | Should -BeFalse
+    }
+
     It 'Enter picks folder 1 only when the folders look the same; with a difference a number must be typed' {
         $a = Join-Path $TestDrive ('defA-' + [guid]::NewGuid().ToString('N'))
         $b = Join-Path $TestDrive ('defB-' + [guid]::NewGuid().ToString('N'))
