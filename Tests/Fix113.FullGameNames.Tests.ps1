@@ -25,7 +25,7 @@ BeforeAll {
     New-Item -ItemType Directory -Path (Join-Path $script:F113Root 'Metadata') -Force | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $script:F113Root 'GameProfiles') -Force | Out-Null
     [System.IO.File]::WriteAllText((Join-Path $script:F113Root 'Metadata\tekno3do_md23do.json'), '{ "game_name": "Tekken 2" }')
-    [System.IO.File]::WriteAllText((Join-Path $script:F113Root 'GameProfiles\profileonly.xml'), '<GameProfile><GameName>Profile Only Game</GameName></GameProfile>')
+    [System.IO.File]::WriteAllText((Join-Path $script:F113Root 'GameProfiles\profileonly.xml'), '<GameProfile><GameNameInternal>Profile Only Game</GameNameInternal></GameProfile>')
     $script:tpRoot = $script:F113Root
     $script:TpmGameTitleCache = $null
 }
@@ -36,14 +36,14 @@ Describe 'full game title helper' {
         Get-TpmGameTitle -Code 'tekno3do_md23do' | Should -Be 'Tekken 2'
     }
 
-    It 'uses the profile GameName when there is no metadata file' {
+    It 'uses the profile GameNameInternal when there is no metadata file' {
         # Mutation: drop the GameProfiles fallback.
         Get-TpmGameTitle -Code 'profileonly' | Should -Be 'Profile Only Game'
     }
 
     It 'shows the full profile name of a TeknoChi game even though its profile says development only' {
         # Mutation: skip a profile whose DevOnly is true, so the game shows by its short code.
-        [System.IO.File]::WriteAllText((Join-Path $script:F113Root 'GameProfiles\TeknoChiTestGame.xml'), '<GameProfile><GameName>Chihiro Test Game</GameName><EmulatorType>TeknoChi</EmulatorType><DevOnly>true</DevOnly></GameProfile>')
+        [System.IO.File]::WriteAllText((Join-Path $script:F113Root 'GameProfiles\TeknoChiTestGame.xml'), '<GameProfile><GameNameInternal>Chihiro Test Game</GameNameInternal><EmulatorType>TeknoChi</EmulatorType><DevOnly>true</DevOnly></GameProfile>')
         $script:TpmGameTitleCache = $null
         Get-TpmGameTitle -Code 'TeknoChiTestGame' | Should -Be 'Chihiro Test Game'
         Format-TpmNameList -Names @('TeknoChiTestGame') | Should -Be 'Chihiro Test Game'
@@ -132,7 +132,7 @@ Describe 'profile names text for a screen line' {
         # Mutation: join the file base names (the old shared-database message did this).
         $dir = Join-Path $TestDrive 'users113'
         New-Item -ItemType Directory -Path $dir -Force | Out-Null
-        [System.IO.File]::WriteAllText((Join-Path $dir 'profileonly.xml'), '<GameProfile><GameName>Profile Only Game</GameName></GameProfile>')
+        [System.IO.File]::WriteAllText((Join-Path $dir 'profileonly.xml'), '<GameProfile><GameNameInternal>Profile Only Game</GameNameInternal></GameProfile>')
         [System.IO.File]::WriteAllText((Join-Path $dir 'nameless_code.xml'), '<GameProfile></GameProfile>')
         $files = @(Get-ChildItem -LiteralPath $dir -Filter '*.xml' | Sort-Object Name)
         Get-TpmProfileNamesText -ProfileFiles $files | Should -Be 'nameless_code, Profile Only Game'

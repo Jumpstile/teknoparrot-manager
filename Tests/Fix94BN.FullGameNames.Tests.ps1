@@ -23,7 +23,7 @@ BeforeAll {
     $profileXml = '<GameProfile><GameName>stv_batmanfr</GameName></GameProfile>'
     Set-Content -LiteralPath (Join-Path $script:tpRoot 'GameProfiles\stv_batmanfr.xml') -Value $profileXml -Encoding ascii
     Set-Content -LiteralPath (Join-Path $script:userDir 'stv_batmanfr.xml') -Value $profileXml -Encoding ascii
-    Set-Content -LiteralPath (Join-Path $script:userDir 'nometa_game.xml') -Value '<GameProfile><GameName>Plain Name</GameName></GameProfile>' -Encoding ascii
+    Set-Content -LiteralPath (Join-Path $script:userDir 'nometa_game.xml') -Value '<GameProfile><GameNameInternal>Plain Name</GameNameInternal></GameProfile>' -Encoding ascii
 }
 
 Describe 'Full game names' {
