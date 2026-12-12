@@ -72020,6 +72020,8 @@ function Get-MainMenuHelpLines {
         ('  {0} AutoSync: extract your game ZIPs, then register the games.' -f $number['AutoSync'])
         ('  {0} Register only: register games already in your games folder.' -f $number['RegisterOnly'])
         ('  {0} LaunchBox integration: add your games to LaunchBox any time.' -f $number['LaunchBoxSetup'])
+        ''
+        '  More setup:'
         ('  {0}-{1} Controls, game extras, BepInEx setup, Region setup,' -f
             $number['Controls'], $number['RequiredPatch'])
         '      PostgreSQL setup and repair, and required game patches.'
