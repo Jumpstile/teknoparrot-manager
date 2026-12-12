@@ -77,7 +77,7 @@ Describe 'Issues 420 and 422: the games TeknoParrot Manager looks after' {
     It 'a game TeknoParrot Manager adds is saved with the profile''s own identity and the title it wrote' {
         # Mutation: save only the file name -> a later rename of the profile file leaves the entry with nothing to find its game by.
         $fx = New-OwnFixture
-        [System.IO.File]::WriteAllText((Join-Path $fx.Profiles 'Alpha.xml'), ('<GameProfile><GameName>AlphaGameName</GameName><EmulatorType>Lindbergh</EmulatorType><ExecutableName>alpha.elf</ExecutableName><GamePath>{0}</GamePath></GameProfile>' -f (Join-Path $fx.Home 'Alpha.exe')))
+        [System.IO.File]::WriteAllText((Join-Path $fx.Profiles 'Alpha.xml'), ('<GameProfile><GameNameInternal>AlphaGameName</GameNameInternal><EmulatorType>Lindbergh</EmulatorType><ExecutableName>alpha.elf</ExecutableName><GamePath>{0}</GamePath></GameProfile>' -f (Join-Path $fx.Home 'Alpha.exe')))
         (Invoke-OwnAdd $fx).Outcome | Should -BeExactly 'SAVED'
         $owned = Read-TpmLaunchBoxOwned -LbRoot $fx.Root -BackupRoot $fx.Backups
         $id = [string]$owned.Games[0].Id
@@ -85,6 +85,14 @@ Describe 'Issues 420 and 422: the games TeknoParrot Manager looks after' {
         @(Get-TpmLaunchBoxOwnedFact -Owned $owned -Id $id -Name 'ProfileCode')[0] | Should -Match 'AlphaGameName.*Lindbergh.*alpha\.elf'
         $node = ([xml][System.IO.File]::ReadAllText($fx.Platform)).SelectSingleNode("/LaunchBox/Game[ID='$id']")
         @(Get-TpmLaunchBoxOwnedFact -Owned $owned -Id $id -Name 'Titles') | Should -Be @([string]$node.Title)
+    }
+
+    It 'a real profile whose title is in GameNameInternal, with no GameName, still has an identity' {
+        # Mutation: read only GameName -> real profiles (title kept in GameNameInternal) get no identity, so a renamed profile file is not followed.
+        $fx = New-OwnFixture
+        $file = Join-Path $fx.Profiles 'Spy.xml'
+        [System.IO.File]::WriteAllText($file, '<GameProfile><GameNameInternal>Spy Hunter</GameNameInternal><EmulatorType>TeknosArcade</EmulatorType><GamePath>C:\Games\SpyHunter</GamePath><ExecutableName>spyhunt.zip</ExecutableName></GameProfile>')
+        Get-TpmProfileIdentity -ProfilePath $file | Should -BeExactly 'Spy Hunter|TeknosArcade|spyhunt.zip'
     }
 
     It 'a game the user points at another profile is no longer looked after, and without a list nothing is' {

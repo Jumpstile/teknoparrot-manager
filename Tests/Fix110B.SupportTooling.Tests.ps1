@@ -180,7 +180,7 @@ Describe 'FIX110B S-19 support corpus path and layout checks' {
         # Mutation: refuse every output folder, or never create it (the early check must not break the normal path).
         $source = Join-Path $TestDrive 'valid-source\GameProfiles'
         [void][IO.Directory]::CreateDirectory($source)
-        [IO.File]::WriteAllText((Join-Path $source 'Boundary.xml'), '<GameProfile><GameName>Boundary</GameName><GamePath></GamePath><EmulatorType>TeknoParrot</EmulatorType></GameProfile>')
+        [IO.File]::WriteAllText((Join-Path $source 'Boundary.xml'), '<GameProfile><GameNameInternal>Boundary</GameNameInternal><GamePath></GamePath><EmulatorType>TeknoParrot</EmulatorType></GameProfile>')
         $output = Join-Path $TestDrive 'valid-output'
         { Invoke-TpmSupportPostureCorpus -InstalledGameProfilesPath $source -OutputRoot $output -SnapshotId 'BOUNDARY-TEST' -CapturedAtUtc '2026-01-01T00:00:00Z' | Out-Null } | Should -Not -Throw
         Test-Path -LiteralPath $output -PathType Container | Should -BeTrue

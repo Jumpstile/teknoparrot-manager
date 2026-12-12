@@ -316,20 +316,20 @@ Describe 'Issue 423: keep LaunchBox in step with the library' {
 # itself is updated when TeknoParrot names the game differently. What a user sees or loses: the preview shows an update (not a removal and an
 # add), the entry keeps its play count and stays looked after, a title the owner typed and an entry TeknoParrot Manager does not look after are
 # never touched, anything uncertain follows nothing, a write that fails or is undone strands nothing, and a list saved by an older build still works.
-# What this CANNOT prove: that TeknoParrot's real profiles keep the same GameName, loader and game file when a file is renamed (the fixture assumes it).
+# What this CANNOT prove: that TeknoParrot's real profiles keep the same GameNameInternal, loader and game file when a file is renamed (the fixture assumes it).
 Describe 'Issue 423: LaunchBox follows a renamed profile file and a retitled game' {
     BeforeAll {
         # Fantasy is saved with the profile's own identity (the game name, loader and game file named inside its profile), the way TeknoParrot
         # Manager saves a game it adds.
         function New-FantasyProfileXml {
-            param([string]$GameFile = 'fantasy.elf', [string]$Loader = 'Lindbergh')
-            return ('<GameProfile><GameName>FantasySoccerGame</GameName><EmulatorType>{0}</EmulatorType><ExecutableName>{1}</ExecutableName><GamePath>C:\x\game.exe</GamePath></GameProfile>' -f $Loader, $GameFile)
+            param([string]$GameFile = 'fantasy.elf', [string]$Loader = 'Lindbergh', [string]$GameName = 'FantasySoccerGame')
+            return ('<GameProfile><GameNameInternal>{2}</GameNameInternal><EmulatorType>{0}</EmulatorType><ExecutableName>{1}</ExecutableName><GamePath>C:\x\game.exe</GamePath></GameProfile>' -f $Loader, $GameFile, $GameName)
         }
         function New-FollowFixture {
-            param([string[]]$NotOwned = @(), [switch]$NoName)
+            param([string[]]$NotOwned = @(), [switch]$NoName, [string]$GameName = 'FantasySoccerGame')
             $fx = New-VerFixture -NotOwned $NotOwned
             $profilePath = Join-Path $fx.Profiles 'Fantasy.xml'
-            [System.IO.File]::WriteAllText($profilePath, (New-FantasyProfileXml))
+            [System.IO.File]::WriteAllText($profilePath, (New-FantasyProfileXml -GameName $GameName))
             if (-not $NoName) { [void](Add-TpmLaunchBoxOwnedGames -LbRoot $fx.Root -BackupRoot $fx.Backups -Games @([pscustomobject]@{ Id = 'g3'; ProfileCode = (Get-TpmProfileIdentity -ProfilePath $profilePath) })) }
             return $fx
         }
@@ -405,7 +405,8 @@ Describe 'Issue 423: LaunchBox follows a renamed profile file and a retitled gam
 
     It 'a title TeknoParrot Manager wrote is not swapped for the profile code when TeknoParrot has no name for the game' {
         # Mutation: always follow the newest name -> a TeknoParrot folder without its metadata turns "Fantasy Soccer" into "Fantasy".
-        $fx = New-FollowFixture
+        # The profile's only name is its code, so the guard alone keeps "Fantasy Soccer" from being swapped for it.
+        $fx = New-FollowFixture -GameName 'Fantasy'
         $xml = [System.IO.File]::ReadAllText($fx.Platform).Replace('<Title>Fantasy</Title>', '<Title>Fantasy Soccer</Title>')
         [System.IO.File]::WriteAllText($fx.Platform, $xml)
         [void](Add-TpmLaunchBoxOwnedGames -LbRoot $fx.Root -BackupRoot $fx.Backups -Games @([pscustomobject]@{ Id = 'g3'; WrittenTitle = 'Fantasy Soccer' }))
@@ -514,7 +515,7 @@ Describe 'Issue 423: LaunchBox follows a renamed profile file and a retitled gam
         # The step that opens the LaunchBox menu fills in the identity of the one profile that names its game, loader and game file, and nothing else changes.
         Mock Get-TpmSavedLaunchBoxFolder { $fx.Root }
         Mock Get-TpmLaunchBoxBackupRoot { $fx.Backups }
-        [System.IO.File]::WriteAllText((Join-Path $fx.Profiles 'TooSpicyU.xml'), '<GameProfile><GameName>TooSpicyU</GameName><EmulatorType>Lindbergh</EmulatorType><GamePath>C:\x\game.exe</GamePath></GameProfile>')
+        [System.IO.File]::WriteAllText((Join-Path $fx.Profiles 'TooSpicyU.xml'), '<GameProfile><GameNameInternal>TooSpicyU</GameNameInternal><EmulatorType>Lindbergh</EmulatorType><GamePath>C:\x\game.exe</GamePath></GameProfile>')
         Update-TpmLaunchBoxOwnedIdentities -UserProfilesDir $fx.Profiles
         $after = Read-TpmLaunchBoxOwned -LbRoot $fx.Root -BackupRoot $fx.Backups
         @($after.Games).Count | Should -Be 3

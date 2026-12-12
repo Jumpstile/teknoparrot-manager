@@ -24,6 +24,8 @@ BeforeAll {
     }
     $script:ActiveTpmWorkflowStatus = $null
     $script:TpmWorkflowRendering = $false
+    # The real repair lock is machine-wide; a private name keeps another TeknoParrot process on this PC from failing these tests with POSTGRES_BUSY.
+    $script:PostgresRecoveryLockName = 'Local\TpmFix69Test-' + [guid]::NewGuid().ToString('N')
 
     $productionPath = (Resolve-Path (Join-Path $PSScriptRoot '..\TeknoParrot-Manager.ps1')).Path
     $source = [System.IO.File]::ReadAllText($productionPath)

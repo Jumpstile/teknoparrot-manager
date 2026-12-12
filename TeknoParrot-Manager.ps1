@@ -3911,7 +3911,7 @@ function Get-TpmSupportProfileSnapshotText {
     $lines.Add('') | Out-Null
     $lines.Add('Registration and path fields:') | Out-Null
     foreach ($field in @(
-        'GameName','GamePath','GamePath2','ExecutableName','ExecutableName2',
+        'GameNameInternal','GameName','GamePath','GamePath2','ExecutableName','ExecutableName2',
         'EmulationProfile','EmulatorType','GameProfileRevision','GameVersion',
         'Is64Bit','HasTwoExecutables','LaunchSecondExecutableFirst','RequiresBepInEx'
     )) {
@@ -61699,14 +61699,16 @@ function Test-TpmLaunchBoxOwnedGame {
     return (@(Get-TpmLaunchBoxOwnedFact -Owned $Owned -Id $id -Name 'OtherProfileFiles') -contains $fileName)
 }
 
-# The profile's own identity (issue #423), read from inside the profile file: its GameName, its loader (EmulatorType) and the game file it starts
+# The profile's own identity (issue #423), read from inside the profile file: its title (GameNameInternal, or GameName in older files), its loader (EmulatorType) and the game file it starts
 # (ExecutableName), joined with "|". It is neither the file name nor the title a player sees, and it stays the same when the profile file is
 # renamed. Empty, meaning no identity, when the file is not a readable game profile or any of the three is blank: nothing less is trusted.
 function Get-TpmProfileIdentity {
     param([string]$ProfilePath)
     try {
         $gameProfile = (Read-Xml $ProfilePath).GameProfile
-        $parts = @(foreach ($field in 'GameName', 'EmulatorType', 'ExecutableName') { (Get-XmlChildText $gameProfile $field).Trim() })
+        $title = (Get-XmlChildText $gameProfile 'GameNameInternal').Trim()
+        if (-not $title) { $title = (Get-XmlChildText $gameProfile 'GameName').Trim() }
+        $parts = @($title, (Get-XmlChildText $gameProfile 'EmulatorType').Trim(), (Get-XmlChildText $gameProfile 'ExecutableName').Trim())
         if (@($parts | Where-Object { -not $_ }).Count -gt 0) { return '' }
         return ($parts -join '|')
     } catch { return '' }
