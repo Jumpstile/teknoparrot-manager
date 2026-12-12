@@ -51810,7 +51810,8 @@ function Invoke-TpmBaselineApply {
                 $label = (Get-TpmUserProfilesBackupInfo -Name $backupName).Text
                 "The game settings file is missing. In Restore backup, look for $label. Restoring it replaces all game settings."
             }
-            else { 'TeknoParrot Manager could not safely save this game. Close TeknoParrotUI and try again.' }
+            else { $message }
+        try { Write-Log ('Controller save stopped: ' + $_.Exception.ToString()) -NoEcho } catch { }
     }
     & $settle
     return $result

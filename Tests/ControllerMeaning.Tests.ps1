@@ -135,6 +135,15 @@ Describe 'Learned keys by meaning' {
         )
     }
 
+    It 'a learned save that fails for another reason shows that reason, not the TeknoParrotUI advice' {
+        # Mutation: the old "Close TeknoParrotUI" text for every failure hides the real reason.
+        Mock New-TpmVerifiedUserProfilesBackup { [pscustomobject]@{ Verified = $false; Path = '' } }
+        $path = New-MeaningGame -Dir $script:Dir -GameDir $script:Game -Name 'PokkenLike' -Controls $script:Pokken
+        $result = Invoke-MeaningApply -Path $path -Keys (& $script:LearnedKeys) -Save
+        $result.Status | Should -Be 'Failed'
+        $result.Reason | Should -Be 'The safety backup could not be verified.'
+    }
+
     It 'Pokken: start, the four directions and the card button are filled; lettered buttons are left alone with a reason; set controls stay byte for byte' {
         $path = New-MeaningGame -Dir $script:Dir -GameDir $script:Game -Name 'PokkenLike' -Controls $script:Pokken
         $before = Read-Xml $path
