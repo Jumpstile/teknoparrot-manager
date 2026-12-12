@@ -149,7 +149,7 @@ Describe 'Rebuild one game from its ZIP (FIX412)' {
     It 'names the ZIP the game needs when only another ZIP is in the ZIP folder' {
         $fx = New-F412Fixture
         Remove-Item -LiteralPath $fx.Zip -Force
-        New-F412Zip -Path (Join-Path $fx.Zips 'demoderm.zip') -Entries ([ordered]@{ 'game.bin' = 'x' })
+        New-F412Zip -Path (Join-Path $fx.Zips 'Other Game.zip') -Entries ([ordered]@{ 'game.bin' = 'x' })
         $profile = Join-Path $fx.Root 'DemoProfile.xml'
         [IO.File]::WriteAllText($profile, '<GameProfile><GameNameInternal>Demolition Derby</GameNameInternal><ExecutableName>demoderb.zip</ExecutableName></GameProfile>')
         $game = [pscustomobject]@{ Code = 'PAPA'; Name = 'Papa Game'; Folder = $fx.Target; GamePath = (Join-Path $fx.Target 'game.exe'); ProfilePath = $profile }
