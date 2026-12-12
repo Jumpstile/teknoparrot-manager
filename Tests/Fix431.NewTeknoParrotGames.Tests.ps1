@@ -50,7 +50,7 @@ BeforeAll {
         $profileSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
         foreach ($profile in $script:fix431Facts.Profiles) {
             # The newer profile shape: HideCursor and an Outputs dropdown that is only visible for one setting, and a higher revision number.
-            $xml = '<?xml version="1.0" encoding="utf-8"?><GameProfile><GameName>{0}</GameName><GamePath></GamePath><EmulatorType>{1}</EmulatorType><ExecutableName>{2}</ExecutableName><GameProfileRevision>{3}</GameProfileRevision>' -f $profile.Code, $profile.EmulatorType, $profile.ExecutableName, $profile.GameProfileRevision
+            $xml = '<?xml version="1.0" encoding="utf-8"?><GameProfile><GameNameInternal>{0}</GameNameInternal><GamePath></GamePath><EmulatorType>{1}</EmulatorType><ExecutableName>{2}</ExecutableName><GameProfileRevision>{3}</GameProfileRevision>' -f $profile.Code, $profile.EmulatorType, $profile.ExecutableName, $profile.GameProfileRevision
             $xml += '<ConfigValues>'
             $xml += '<FieldInformation><CategoryName>General</CategoryName><FieldName>HideCursor</FieldName><FieldType>Bool</FieldType><FieldValue>0</FieldValue></FieldInformation>'
             $xml += '<FieldInformation><CategoryName>General</CategoryName><FieldName>Outputs</FieldName><FieldType>Dropdown</FieldType><FieldValue>None</FieldValue><FieldOptions><string>None</string><string>Network</string></FieldOptions><VisibleWhen>HideCursor=1</VisibleWhen></FieldInformation>'

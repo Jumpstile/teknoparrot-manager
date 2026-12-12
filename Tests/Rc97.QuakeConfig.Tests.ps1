@@ -61,8 +61,8 @@ BeforeAll {
     function New-Rc97TpoFixture {
         param([string]$IsLoggedInXml = '<IsLoggedIn>false</IsLoggedIn>', [switch]$NoParrotData)
         $tp = Join-Path $TestDrive ('tpo-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
-        Write-Rc97Text (Join-Path $tp 'GameProfiles\Quake.xml') '<GameProfile><GameName>Quake Arcade</GameName><IsTpoExclusive>true</IsTpoExclusive></GameProfile>'
-        Write-Rc97Text (Join-Path $tp 'GameProfiles\Sega.xml') '<GameProfile><GameName>Sega Game</GameName><IsTpoExclusive>false</IsTpoExclusive></GameProfile>'
+        Write-Rc97Text (Join-Path $tp 'GameProfiles\Quake.xml') '<GameProfile><GameNameInternal>Quake Arcade</GameNameInternal><IsTpoExclusive>true</IsTpoExclusive></GameProfile>'
+        Write-Rc97Text (Join-Path $tp 'GameProfiles\Sega.xml') '<GameProfile><GameNameInternal>Sega Game</GameNameInternal><IsTpoExclusive>false</IsTpoExclusive></GameProfile>'
         if (-not $NoParrotData) {
             Write-Rc97Text (Join-Path $tp 'ParrotData.xml') ('<ParrotData>' + $IsLoggedInXml + '<TpoOnlineId>RC97-ONLINE-ID-777</TpoOnlineId><TpoOnlineSecret>RC97-ONLINE-SECRET-888</TpoOnlineSecret></ParrotData>')
         }
@@ -94,7 +94,7 @@ BeforeAll {
         foreach ($folder in @((Join-Path $game 'ID1'), (Join-Path $tp 'UserProfiles'), (Join-Path $tp 'GameProfiles'), $state)) { [void][System.IO.Directory]::CreateDirectory($folder) }
         [System.IO.File]::WriteAllBytes((Join-Path $game 'glquake_decrypted.exe'), [byte[]](1, 2, 3))
         if (-not $NoConfig) { [System.IO.File]::WriteAllBytes((Join-Path $game 'ID1\config.cfg'), $(if ($null -ne $ConfigBytes) { $ConfigBytes } else { $script:Rc97Latin1.GetBytes($ConfigText) })) }
-        Write-Rc97Text (Join-Path $tp 'GameProfiles\Quake.xml') '<GameProfile><GameName>Quake Arcade</GameName><ExecutableName>glquake_decrypted.exe</ExecutableName><EmulationProfile>FastIo</EmulationProfile><GameProfileRevision>5</GameProfileRevision><IsTpoExclusive>true</IsTpoExclusive></GameProfile>'
+        Write-Rc97Text (Join-Path $tp 'GameProfiles\Quake.xml') '<GameProfile><GameNameInternal>Quake Arcade</GameNameInternal><ExecutableName>glquake_decrypted.exe</ExecutableName><EmulationProfile>FastIo</EmulationProfile><GameProfileRevision>5</GameProfileRevision><IsTpoExclusive>true</IsTpoExclusive></GameProfile>'
         Write-Rc97Text (Join-Path $tp 'UserProfiles\Quake.xml') ('<GameProfile><GamePath>' + (Join-Path $game 'glquake_decrypted.exe') + '</GamePath><ExecutableName>glquake_decrypted.exe</ExecutableName></GameProfile>')
         return [pscustomobject]@{ Root = $root; Game = $game; Config = (Join-Path $game 'ID1\config.cfg'); Users = (Join-Path $tp 'UserProfiles'); Templates = (Join-Path $tp 'GameProfiles'); Profile = (Join-Path $tp 'UserProfiles\Quake.xml'); State = $state; StateParent = (Join-Path $root 'State'); Tp = $tp }
     }

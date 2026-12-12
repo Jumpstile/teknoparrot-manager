@@ -107,11 +107,11 @@ BeforeAll {
         $root = Join-Path $TestDrive ('f83b-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
         $profiles = Join-Path $root 'UserProfiles'
         [void][System.IO.Directory]::CreateDirectory($profiles)
-        [System.IO.File]::WriteAllText((Join-Path $profiles 'CURRENT.xml'), '<GameProfile><GameName>Current</GameName></GameProfile>')
+        [System.IO.File]::WriteAllText((Join-Path $profiles 'CURRENT.xml'), '<GameProfile><GameNameInternal>Current</GameNameInternal></GameProfile>')
         foreach ($name in $Names) {
             $folder = Join-Path (Join-Path $profiles 'FullBackup') $name
             [void][System.IO.Directory]::CreateDirectory($folder)
-            [System.IO.File]::WriteAllText((Join-Path $folder 'G.xml'), '<GameProfile><GameName>Backed up</GameName></GameProfile>')
+            [System.IO.File]::WriteAllText((Join-Path $folder 'G.xml'), '<GameProfile><GameNameInternal>Backed up</GameNameInternal></GameProfile>')
         }
         return $profiles
     }
@@ -135,7 +135,7 @@ BeforeAll {
         [void][System.IO.Directory]::CreateDirectory($backup)
         foreach ($code in $Codes) {
             $gameName = if ($Names.ContainsKey($code)) { [string]$Names[$code] } else { ('Game {0}' -f $code) }
-            $xml = ('<GameProfile><GameName>{0}</GameName></GameProfile>' -f $gameName)
+            $xml = ('<GameProfile><GameNameInternal>{0}</GameNameInternal></GameProfile>' -f $gameName)
             [System.IO.File]::WriteAllText((Join-Path $profiles ($code + '.xml')), $xml)
             [System.IO.File]::WriteAllText((Join-Path $backup ($code + '.xml')), $xml)
         }

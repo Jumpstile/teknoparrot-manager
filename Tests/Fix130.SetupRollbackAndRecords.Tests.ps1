@@ -78,7 +78,7 @@ BeforeAll {
             New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
             foreach ($backupName in $BackupNames) { [System.IO.File]::WriteAllText((Join-Path $backupDir $backupName), 'bundled', (New-Object System.Text.UTF8Encoding $false)) }
         }
-        $xml = '<GameProfile><GameName>' + $Name + '</GameName><GamePath>' + $exe + '</GamePath><ConfigValues>'
+        $xml = '<GameProfile><GameNameInternal>' + $Name + '</GameNameInternal><GamePath>' + $exe + '</GamePath><ConfigValues>'
         foreach ($field in @(@('Path', ''), @('Address', ''), @('Port', ''), @('DbName', $DbName), @('User', ''), @('Pass', ''))) {
             $xml += '<FieldInformation><CategoryName>Postgres</CategoryName><FieldName>' + $field[0] + '</FieldName><FieldValue>' + $field[1] + '</FieldValue></FieldInformation>'
         }

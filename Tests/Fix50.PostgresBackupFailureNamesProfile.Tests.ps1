@@ -50,7 +50,7 @@ BeforeAll {
             [string]$GameName = ''
         )
         $title = if ($GameName) { $GameName } else { $Name }
-        $xml = '<GameProfile><GameName>' + $title + '</GameName><ConfigValues>'
+        $xml = '<GameProfile><GameNameInternal>' + $title + '</GameNameInternal><ConfigValues>'
         foreach ($field in @(@('Path', ''), @('Address', '127.0.0.1'), @('Port', '5432'), @('DbName', $DbName), @('User', 'postgres'), @('Pass', 'profile-secret-Pass-7731'))) {
             $xml += '<FieldInformation><CategoryName>Postgres</CategoryName><FieldName>' + $field[0] + '</FieldName><FieldValue>' + [System.Security.SecurityElement]::Escape($field[1]) + '</FieldValue></FieldInformation>'
         }

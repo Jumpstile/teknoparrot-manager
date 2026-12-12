@@ -100,7 +100,7 @@ BeforeAll {
     # A user profile with TeknoParrot's own CRT setting (Lottes), saved with a BOM and CRLF like TeknoParrotUI does.
     function New-F68CrtProfileBytes {
         $lines = @(
-            '<?xml version="1.0" encoding="utf-8"?>', '<GameProfile>', '  <GameName>Fixture CRT</GameName>', '  <ConfigValues>',
+            '<?xml version="1.0" encoding="utf-8"?>', '<GameProfile>', '  <GameNameInternal>Fixture CRT</GameNameInternal>', '  <ConfigValues>',
             '    <FieldInformation>', '      <CategoryName>Video</CategoryName>', '      <FieldName>CRT Shader</FieldName>',
             '      <FieldValue>Lottes</FieldValue>', '      <FieldOptions><string>None</string><string>Lottes</string></FieldOptions>',
             '    </FieldInformation>', '  </ConfigValues>', '</GameProfile>'
@@ -401,7 +401,7 @@ Describe 'FIX68 ReShade removal makes a receipt too' {
         [void][IO.Directory]::CreateDirectory($script:f68Profiles)
         $gameExe = Join-Path $script:f68Root 'game.exe'; [IO.File]::WriteAllText($gameExe, 'game')
         $script:f68Hook = Join-Path $script:f68Root 'dxgi.dll'; [IO.File]::WriteAllText($script:f68Hook, 'owned')
-        [IO.File]::WriteAllText((Join-Path $script:f68Profiles 'Flow.xml'), '<GameProfile><GameName>Flow Game</GameName><GamePath>' + $gameExe + '</GamePath><EmulatorType>Default</EmulatorType></GameProfile>')
+        [IO.File]::WriteAllText((Join-Path $script:f68Profiles 'Flow.xml'), '<GameProfile><GameNameInternal>Flow Game</GameNameInternal><GamePath>' + $gameExe + '</GamePath><EmulatorType>Default</EmulatorType></GameProfile>')
         $hash = (Get-FileHash -LiteralPath $script:f68Hook -Algorithm SHA256).Hash
         $script:f68Ownership = Get-TpmReShadeProfileOwnershipPath -GameId Flow -StateRoot $script:f68RemovalState
         Save-TpmReShadeOwnershipManifest -Manifest ([pscustomobject]@{ SchemaVersion = 1; EffectId = 'ReShadeProfile.CleanSharp'; PinnedRevision = 'TPM-PROFILE'; Files = @([pscustomobject]@{ RelativeSource = 'dxgi.dll'; DestinationPath = $script:f68Hook; ExpectedSHA256 = $hash; ActualSHA256 = $hash; TPMManaged = $true; Kind = 'ReShadeDll' }) }) -Path $script:f68Ownership
@@ -688,7 +688,7 @@ Describe 'FIX68 the setup flow (menu 5) with fixture games' {
         foreach ($name in $script:f68Names) {
             $dir = Join-Path $script:f68Root ('Games\' + $name)
             [void][IO.Directory]::CreateDirectory($dir)
-            [IO.File]::WriteAllText((Join-Path $script:f68Profiles ($name + '.xml')), ('<GameProfile><GameName>Fixture {0}</GameName><GamePath>{1}</GamePath></GameProfile>' -f $name, (Join-Path $dir ($name + '.exe'))))
+            [IO.File]::WriteAllText((Join-Path $script:f68Profiles ($name + '.xml')), ('<GameProfile><GameNameInternal>Fixture {0}</GameNameInternal><GamePath>{1}</GamePath></GameProfile>' -f $name, (Join-Path $dir ($name + '.exe'))))
         }
         $script:f68SourceDll = Join-Path $script:f68Root 'ReShade64.dll'
         [IO.File]::WriteAllBytes($script:f68SourceDll, [byte[]](0x4d, 0x5a))

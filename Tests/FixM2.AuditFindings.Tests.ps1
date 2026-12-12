@@ -38,7 +38,7 @@ BeforeAll {
         foreach ($folder in @($profiles, $dir)) { [void][System.IO.Directory]::CreateDirectory($folder) }
         $exe = Join-Path $dir 'game.exe'
         [System.IO.File]::WriteAllText($exe, 'MZ-test-game')
-        [System.IO.File]::WriteAllText((Join-Path $profiles 'OutsideGame.xml'), ('<GameProfile><GameName>Game</GameName><GamePath>{0}</GamePath></GameProfile>' -f [System.Security.SecurityElement]::Escape($exe)), (New-Object System.Text.UTF8Encoding $false))
+        [System.IO.File]::WriteAllText((Join-Path $profiles 'OutsideGame.xml'), ('<GameProfile><GameNameInternal>Game</GameNameInternal><GamePath>{0}</GamePath></GameProfile>' -f [System.Security.SecurityElement]::Escape($exe)), (New-Object System.Text.UTF8Encoding $false))
         return [pscustomobject]@{ Root = $root; Profiles = $profiles; Cache = (Join-Path $root 'BepCache'); Games = $games; Dir = $dir }
     }
     # The same mocks as the FIX107 update test: a verified update of one game from 5.4.22 to 5.4.23.
@@ -292,8 +292,8 @@ Describe 'FIXM2 finding 18: Crosshair setup while PCSX2 is still open' {
         $elf = Join-Path $tp 'ElfLdr2'
         $pcsx2 = Join-Path $tp 'Pcsx2x6'
         foreach ($d in @($elf, $pcsx2)) { [void][System.IO.Directory]::CreateDirectory($d) }
-        Set-Content -LiteralPath (Join-Path $profiles 'ElfGun.xml') -Value '<GameProfile><GameName>Elf Gun</GameName><GunGame>true</GunGame><EmulatorType>ElfLdr2</EmulatorType></GameProfile>'
-        Set-Content -LiteralPath (Join-Path $profiles 'PsGun.xml') -Value '<GameProfile><GameName>Ps Gun</GameName><GunGame>true</GunGame><EmulatorType>Pcsx2x6</EmulatorType></GameProfile>'
+        Set-Content -LiteralPath (Join-Path $profiles 'ElfGun.xml') -Value '<GameProfile><GameNameInternal>Elf Gun</GameNameInternal><GunGame>true</GunGame><EmulatorType>ElfLdr2</EmulatorType></GameProfile>'
+        Set-Content -LiteralPath (Join-Path $profiles 'PsGun.xml') -Value '<GameProfile><GameNameInternal>Ps Gun</GameNameInternal><GunGame>true</GunGame><EmulatorType>Pcsx2x6</EmulatorType></GameProfile>'
         $crosshairs = Join-Path (Split-Path -Parent $script:m2FunctionFile) 'Crosshairs'
         [void][System.IO.Directory]::CreateDirectory($crosshairs)
         Set-Content -LiteralPath (Join-Path $crosshairs '000.png') -Value 'png'
@@ -327,9 +327,9 @@ Describe 'FIXM2 finding 18: Crosshair setup while PCSX2 is still open' {
         $profiles = New-M2Root 'cross-once-profiles'
         $pcsx2 = Join-Path $tp 'Pcsx2x6'
         [void][System.IO.Directory]::CreateDirectory($pcsx2)
-        Set-Content -LiteralPath (Join-Path $profiles 'PsGunOne.xml') -Value '<GameProfile><GameName>Ps Gun One</GameName><GunGame>true</GunGame><EmulatorType>Pcsx2x6</EmulatorType></GameProfile>'
-        Set-Content -LiteralPath (Join-Path $profiles 'PsGunTwo.xml') -Value '<GameProfile><GameName>Ps Gun Two</GameName><GunGame>true</GunGame><EmulatorType>Pcsx2x6</EmulatorType></GameProfile>'
-        Set-Content -LiteralPath (Join-Path $profiles 'NoPath.xml') -Value '<GameProfile><GameName>No Path Gun</GameName><GunGame>true</GunGame><GamePath /></GameProfile>'
+        Set-Content -LiteralPath (Join-Path $profiles 'PsGunOne.xml') -Value '<GameProfile><GameNameInternal>Ps Gun One</GameNameInternal><GunGame>true</GunGame><EmulatorType>Pcsx2x6</EmulatorType></GameProfile>'
+        Set-Content -LiteralPath (Join-Path $profiles 'PsGunTwo.xml') -Value '<GameProfile><GameNameInternal>Ps Gun Two</GameNameInternal><GunGame>true</GunGame><EmulatorType>Pcsx2x6</EmulatorType></GameProfile>'
+        Set-Content -LiteralPath (Join-Path $profiles 'NoPath.xml') -Value '<GameProfile><GameNameInternal>No Path Gun</GameNameInternal><GunGame>true</GunGame><GamePath /></GameProfile>'
         $crosshairs = Join-Path (Split-Path -Parent $script:m2FunctionFile) 'Crosshairs'
         [void][System.IO.Directory]::CreateDirectory($crosshairs)
         Set-Content -LiteralPath (Join-Path $crosshairs '000.png') -Value 'png'
@@ -364,7 +364,7 @@ Describe 'FIXM2 finding 18: Crosshair setup while PCSX2 is still open' {
         # Mutation: fall back to the TeknoParrot root again -> P1.png and P2.png land where the loader never reads them and are reported as deployed.
         $tp = New-M2Root 'cross-noelf-tp'
         $profiles = New-M2Root 'cross-noelf-profiles'
-        Set-Content -LiteralPath (Join-Path $profiles 'ElfGun.xml') -Value '<GameProfile><GameName>Elf Gun</GameName><GunGame>true</GunGame><EmulatorType>ElfLdr2</EmulatorType></GameProfile>'
+        Set-Content -LiteralPath (Join-Path $profiles 'ElfGun.xml') -Value '<GameProfile><GameNameInternal>Elf Gun</GameNameInternal><GunGame>true</GunGame><EmulatorType>ElfLdr2</EmulatorType></GameProfile>'
         $crosshairs = Join-Path (Split-Path -Parent $script:m2FunctionFile) 'Crosshairs'
         [void][System.IO.Directory]::CreateDirectory($crosshairs)
         Set-Content -LiteralPath (Join-Path $crosshairs '000.png') -Value 'png'
@@ -391,7 +391,7 @@ Describe 'FIXM2 finding 18: Crosshair setup while PCSX2 is still open' {
         $lookalike = Join-Path $tp 'MyShelfBackup'
         [void][System.IO.Directory]::CreateDirectory($lookalike)
         $profiles = New-M2Root 'cross-lookalike-profiles'
-        Set-Content -LiteralPath (Join-Path $profiles 'ElfGun.xml') -Value '<GameProfile><GameName>Elf Gun</GameName><GunGame>true</GunGame><EmulatorType>ElfLdr2</EmulatorType></GameProfile>'
+        Set-Content -LiteralPath (Join-Path $profiles 'ElfGun.xml') -Value '<GameProfile><GameNameInternal>Elf Gun</GameNameInternal><GunGame>true</GunGame><EmulatorType>ElfLdr2</EmulatorType></GameProfile>'
         $crosshairs = Join-Path (Split-Path -Parent $script:m2FunctionFile) 'Crosshairs'
         [void][System.IO.Directory]::CreateDirectory($crosshairs)
         Set-Content -LiteralPath (Join-Path $crosshairs '000.png') -Value 'png'

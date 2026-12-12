@@ -36,7 +36,7 @@ BeforeAll {
         $exe = Join-Path $root 'Game\game.exe'
         New-Item -ItemType File -Path $exe -Force | Out-Null
         $fields = ($(foreach ($f in @(@('Path', ''), @('Address', ''), @('Port', ''), @('DbName', 'GameDBSSB'), @('User', ''), @('Pass', ''))) { '<FieldInformation><CategoryName>Postgres</CategoryName><FieldName>' + $f[0] + '</FieldName><FieldValue>' + $f[1] + '</FieldValue></FieldInformation>' }) -join '')
-        $xml = '<GameProfile><GameName>SSB Game</GameName><GamePath>' + $exe + '</GamePath><ConfigValues>' + $fields + '</ConfigValues></GameProfile>'
+        $xml = '<GameProfile><GameNameInternal>SSB Game</GameNameInternal><GamePath>' + $exe + '</GamePath><ConfigValues>' + $fields + '</ConfigValues></GameProfile>'
         [System.IO.File]::WriteAllText((Join-Path $fx.Profiles 'SsbGame.xml'), $xml, (New-Object System.Text.UTF8Encoding $false))
         return $fx
     }

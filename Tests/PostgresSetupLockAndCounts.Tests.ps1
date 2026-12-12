@@ -53,7 +53,7 @@ BeforeAll {
         New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
         [System.IO.File]::WriteAllText((Join-Path $backupDir '0001.backup'), 'synthetic bundled backup', (New-Object System.Text.UTF8Encoding $false))
         $values = if ($Connected) { @(($Fixture.Bin.TrimEnd('\') + '\'), '127.0.0.1', '5432', 'postgres', 'fixture-password') } else { @('', '', '', '', '') }
-        $xml = '<GameProfile><GameName>' + $Name + '</GameName><GamePath>' + $exe + '</GamePath><ConfigValues>'
+        $xml = '<GameProfile><GameNameInternal>' + $Name + '</GameNameInternal><GamePath>' + $exe + '</GamePath><ConfigValues>'
         $fields = @(@('Path', $values[0]), @('Address', $values[1]), @('Port', $values[2]), @('DbName', $DbName), @('User', $values[3]), @('Pass', $values[4]))
         foreach ($field in $fields) { $xml += '<FieldInformation><CategoryName>Postgres</CategoryName><FieldName>' + $field[0] + '</FieldName><FieldValue>' + $field[1] + '</FieldValue></FieldInformation>' }
         $file = Join-Path $Fixture.Profiles ($Name + '.xml')

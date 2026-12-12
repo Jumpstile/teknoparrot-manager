@@ -35,7 +35,7 @@ BeforeAll {
         }
         $btn = if ($RawButton) { '<JoystickButtons><ButtonName>Test</ButtonName><RawInputButton><DeviceName>pad</DeviceName></RawInputButton></JoystickButtons>' } else { '<JoystickButtons><ButtonName>Test</ButtonName></JoystickButtons>' }
         $x = New-Object System.Xml.XmlDocument
-        $x.LoadXml("<GameProfile><GameName>Game $GamePath</GameName><GamePath>$GamePath</GamePath><ConfigValues>$api$pg</ConfigValues><JoystickButtons>$btn</JoystickButtons>$Extra</GameProfile>")
+        $x.LoadXml("<GameProfile><GameNameInternal>Game $GamePath</GameNameInternal><GamePath>$GamePath</GamePath><ConfigValues>$api$pg</ConfigValues><JoystickButtons>$btn</JoystickButtons>$Extra</GameProfile>")
         return $x
     }
 
