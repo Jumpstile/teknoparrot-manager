@@ -19712,7 +19712,7 @@ function Sync-TpmReShadeGallerySelection {
     }
 }
 
-# The game name a player reads for a profile file: the full title (Get-TpmGameTitle), else the profile's own GameName, else Fallback.
+# The game name a player reads for a profile file: the full title (Get-TpmGameTitle), else the profile's own GameNameInternal, else Fallback.
 # -Raw skips the full-title lookup (Get-TpmGameTitle itself uses it, so the two never call each other).
 function Get-TpmGameDisplayLabel {
     param([Parameter(Mandatory)][string]$ProfilePath, [Parameter(Mandatory)][string]$Fallback, [switch]$Raw)
@@ -35814,11 +35814,7 @@ function Invoke-FFBPluginSetup {
         Write-Host ""
         Write-Host ("  {0} game(s) are covered by both available force-feedback options:" -f $overlaps.Count) -ForegroundColor Cyan
         foreach ($ov in $overlaps) {
-            $overlapName = $ov.Profile.BaseName
-            try {
-                $overlapDoc = Read-Xml $ov.Profile.FullName
-                if ($overlapDoc.GameProfile.GameName) { $overlapName = ([string]$overlapDoc.GameProfile.GameName).Trim() }
-            } catch {}
+            $overlapName = Get-TpmGameDisplayLabel -ProfilePath $ov.Profile.FullName -Fallback $ov.Profile.BaseName
             Write-Host ("    - {0}" -f $overlapName) -ForegroundColor DarkGray
         }
         Write-Host "  [Y] Keep native FFB Blaster (recommended)" -ForegroundColor White
@@ -35884,11 +35880,7 @@ function Invoke-FFBPluginSetup {
         $planningCurrent++
         Write-TpmCompactExtractionProgress -Phase Checking -Label 'FFB plugin deployment planning' -Current $planningCurrent -Total $candidates.Count -StartedAt $planningStarted
         $pf = $c.Profile
-        $gameLabel = Get-TpmGameTitle -Code $pf.BaseName
-        try {
-            $labelDoc = Read-Xml $pf.FullName
-            if ($labelDoc.GameProfile.GameName) { $gameLabel = ([string]$labelDoc.GameProfile.GameName).Trim() }
-        } catch {}
+        $gameLabel = Get-TpmGameDisplayLabel -ProfilePath $pf.FullName -Fallback $pf.BaseName
         $nativeLost = [bool]($switchWanted -and $nativeEnabledSet.Contains($pf.BaseName))
         try {
             if ($nativeEnabledSet.Contains($pf.BaseName) -and $useNativeForOverlaps) {
@@ -45910,7 +45902,7 @@ function Invoke-LibraryHealthCheck {
     }
     Write-Log ("HealthCheck: inventory={0} total={1} valid={2} broken={3} empty={4} gpuFixNeeded={5} ffbBlasterNeeded={6} dgVoodoo2Needed={7} reShadeCount={8} bepInExCount={9}" -f `
         $postgresInventoryStatus, $profiles.Count, $valid.Count, $broken.Count, $empty.Count, $gpuFixNeeded.Count, $ffbBlasterNeeded.Count, $dgVoodoo2Needed.Count, $reShadeCount, $bepInExCount)
-    # Game support view (issues #351 and #389): read-only, offline (saved guide copy only); a failure leaves it out, never the check.
+    # Game support view (issues #351 and #389): read-only, offline (saved guide copy, else install Metadata); a failure leaves it out, never the check.
     $gameSupport = $null
     if (-not $discoveryFailed -and $profiles.Count -gt 0) {
         try { $gameSupport = Get-TpmGameSupportSummary -ProfileFiles $profiles -ValidCodes @($valid.ToArray()) -PostgresNeededCodes @($postgresNeeded.ToArray()) -GuideRows (Read-TpmSavedGuideRows) -TeknoParrotRoot $TpRoot }
@@ -57412,7 +57404,7 @@ function Split-TpmRunTogetherGameName {
 }
 
 # The full game title for a profile code ("tekno3do_md23do" -> "Tekken 2") for every screen, prompt, report and list. Source order:
-# TeknoParrot's Metadata\<code>.json name, then the GameName in GameProfiles\<code>.xml. A code with no title (or a text that is not a
+# TeknoParrot's Metadata\<code>.json name, then the GameNameInternal in GameProfiles\<code>.xml. A code with no title (or a text that is not a
 # profile code at all) comes back unchanged, never blank. TpRoot defaults to the TeknoParrot folder of this run.
 function Get-TpmGameTitle {
     [CmdletBinding()] [OutputType([string])] param([string]$Code, [string]$TpRoot = '')
@@ -61831,7 +61823,7 @@ function Get-TpmSetupProblems {
         if (-not $problems.ContainsKey($key)) { $problems[$key] = New-Object System.Collections.Generic.List[string] }
         [void]$problems[$key].Add($Line)
     }
-    # The saved guide copy tells which ZIPs must stay beside a game ZIP. No saved copy, or one that cannot be read, means no such check (as in Library Health).
+    # The saved guide copy, else the install Metadata file, tells which ZIPs must stay beside a game ZIP. A file that cannot be read means no such check.
     try { $partnerZips = (Get-TpmGuideSetupIndex -GuideRows (Read-TpmSavedGuideRows) -TeknoParrotRoot $TpRoot -Codes @($ProfileFiles | ForEach-Object { $_.BaseName })).PartnerZips } catch { $partnerZips = @{}; Write-Log ('LaunchBox setup check: the saved guide copy could not be used: {0}' -f $_.Exception.Message) }
     $prerequisiteTable = Get-TpmPrerequisiteTable
     # Emulator type of each profile by code, and the emulator types whose folder could not be found (their startup files were not checked).
