@@ -19723,7 +19723,7 @@ function Get-TpmGameDisplayLabel {
     }
     try {
         $doc = Read-Xml $ProfilePath
-        $name = if ($doc.GameProfile -and $doc.GameProfile.GameName) { ([string]$doc.GameProfile.GameName).Trim() } else { '' }
+        $name = if ($doc.GameProfile -and $doc.GameProfile.GameNameInternal) { ([string]$doc.GameProfile.GameNameInternal).Trim() } else { '' }
         if (-not [string]::IsNullOrWhiteSpace($name)) { return $name }
     } catch {}
     return $Fallback
@@ -27018,7 +27018,7 @@ function Invoke-CrosshairSetup {
         try {
             $doc = Read-Xml $pf.FullName
             if ($null -eq $doc.GameProfile) { continue }
-            $gameNameNode = $doc.GameProfile.SelectSingleNode('GameName')
+            $gameNameNode = $doc.GameProfile.SelectSingleNode('GameNameInternal')
             $gameLabel = if ($gameNameNode -and -not [string]::IsNullOrWhiteSpace($gameNameNode.InnerText)) { $gameNameNode.InnerText.Trim() } else { Get-TpmGameTitle -Code $pf.BaseName -TpRoot $TpRoot }
             $gunNode = $doc.GameProfile.SelectSingleNode("GunGame")
             if (-not $gunNode -or $gunNode.InnerText -ne "true") { continue }
@@ -37508,7 +37508,7 @@ function Get-BepInExGameLabel {
     if (-not [string]::IsNullOrWhiteSpace($title) -and $title -cne $Fallback) { return $title }
     try {
         $doc = Read-Xml $ProfilePath
-        $name = if ($doc.GameProfile -and $doc.GameProfile.GameName) { ([string]$doc.GameProfile.GameName).Trim() } else { '' }
+        $name = if ($doc.GameProfile -and $doc.GameProfile.GameNameInternal) { ([string]$doc.GameProfile.GameNameInternal).Trim() } else { '' }
         if (-not [string]::IsNullOrWhiteSpace($name)) { return $name }
     } catch {}
     return $Fallback
