@@ -37052,7 +37052,7 @@ function Get-EggmanGameData {
                         -UseBasicParsing -TimeoutSec 20 -Headers @{ 'User-Agent' = "TeknoParrot-Manager/$ScriptVersion" }
             $m = [regex]::Match($resp.Content, '(?s)<script type="application/json" id="game-data">(.*?)</script>')
             if (-not $m.Success) { return (Get-TpmEggmanGameDataFallback -CachePath $cachePath -Reason 'the page no longer has the game list') }
-            $games = @($m.Groups[1].Value | ConvertFrom-Json)
+            $games = @(@($m.Groups[1].Value | ConvertFrom-Json) | ForEach-Object { $_ })
             Save-TpmEggmanGameDataCache -CachePath $cachePath -Json $m.Groups[1].Value
             return $games
         } catch {
@@ -48387,6 +48387,7 @@ function Invoke-TpmPrerequisiteInstallViaEmulator {
         $lastCount = -1
         $stable = 0
         $count = 0
+        $finished = $false
         while ((Get-Date) -lt $deadline) {
             Start-Sleep -Milliseconds 1500
             $count = Get-TpmFolderFileCount -Path $flash
@@ -48394,15 +48395,15 @@ function Invoke-TpmPrerequisiteInstallViaEmulator {
             $exited = $process.HasExited
             if ($markerThere -and $count -ge $minFiles) {
                 if ($count -eq $lastCount) { $stable++ } else { $stable = 0 }
-                if ($stable -ge 2 -or $exited) { break }
-            } elseif ($exited) { break }
+                if ($stable -ge 2 -or $exited) { $finished = $true; break }
+            } elseif ($exited) { $finished = $true; break }
             $lastCount = $count
         }
         $timedOut = -not $process.HasExited
         if ($timedOut) { try { Stop-Process -Id $process.Id -Force -ErrorAction Stop } catch { } }
         else { try { Write-Log ("Prerequisites: {0} closed with code {1} (a crash on close is known and does not matter)" -f $processName, $process.ExitCode) } catch { } }
         $count = Get-TpmFolderFileCount -Path $flash
-        if ((Test-Path -LiteralPath $marker -PathType Leaf) -and $count -ge $minFiles) {
+        if ($finished -and (Test-Path -LiteralPath $marker -PathType Leaf) -and $count -ge $minFiles) {
             [void]$installed.Add($item.Name)
             [void]$reasons.Add(('{0}: unpacked {1} files in {2} s' -f $item.Name, $count, [math]::Round(((Get-Date) - $started).TotalSeconds, 1)))
             $receiptProblem = Save-TpmFirmwareInstallReceipt -TpRoot $tpFull -EmulatorDir $emulatorDir -FlashFolder $flash -StartedUtc $startedUtc
@@ -48415,7 +48416,7 @@ function Invoke-TpmPrerequisiteInstallViaEmulator {
             try { Remove-Item -LiteralPath $flash -Recurse -Force -ErrorAction Stop; [void]$reasons.Add('The half-finished firmware folder that this run created was removed.') }
             catch { [void]$reasons.Add(('The half-finished firmware folder could not be removed: {0}' -f $_.Exception.Message)) }
         }
-        return (& $finish 'FAILED_AFTER_MUTATION' 'FIRMWARE_INSTALL_INCOMPLETE' 'The firmware did not finish installing.')
+        return (& $finish 'FAILED_AFTER_MUTATION' 'FIRMWARE_INSTALL_INCOMPLETE' $(if ($timedOut) { 'The firmware did not finish in time. Try again.' } else { 'The firmware did not finish installing.' }))
     } catch {
         [void]$failed.Add([string]$item.Name)
         [void]$reasons.Add(('install stopped -- {0}' -f $_.Exception.Message))
@@ -48741,6 +48742,7 @@ function Get-TpmPrerequisiteReportLines {
         if ($differs.Count -gt 0) { [void]$lines.Add(('Found in your collection, but a different file of yours is already in place: {0}' -f ($differs -join ', '))) }
         if ($inPlace.Count -gt 0) { [void]$lines.Add(('Already in place: {0}' -f ($inPlace -join ', '))) }
         foreach ($item in @($items | Where-Object { $_.Source -eq 'None' })) {
+            if ($item.WrongExisting) { [void]$lines.Add(('Different file already in place: {0}' -f $item.Name)); continue }
             if ($Warning.Requirement.Contains('InstallVia')) {
                 [void]$lines.Add(('Missing: {0} (not found in those folders; it comes from your own collection and the emulator installs it)' -f $item.Name))
             } else {
@@ -49837,7 +49839,7 @@ function Get-TpmGameSupportLines {
         [void]$lines.Add(('{0}: {1} / {2} / {3} / {4}' -f $row.Emulator, $row.Registered, $row.FilesFound, $row.StepsShown, $row.NeedsYou))
     }
     [void]$lines.Add(('Needs you: {0}' -f (Format-TpmNameList -Names @($Summary.NeedsYouNames) -Max 1000 -WhenEmpty 'none')))
-    [void]$lines.Add('A game needs you when its game file is missing, a second ZIP (such as a BIOS ZIP) that its profile or the guide says must be beside it is not there, its second game file is not chosen, or it still needs PostgreSQL settings.')
+    [void]$lines.Add('A game needs you when its game file is missing, a second ZIP (such as a BIOS ZIP) that its profile or the guide says must be beside it is not there, some of its game set files (extra files it needs in its folder) are missing, its second game file is not chosen, or it still needs PostgreSQL settings.')
     if (-not [bool]$Summary.GuideAvailable) {
         [void]$lines.Add('Setup steps were not counted: there is no saved copy of the Game Notes page yet. Run AutoSync or Register once with an internet connection to save one.')
     }
@@ -50963,7 +50965,7 @@ function Add-TpmXInputBinding {
     else { [void]$ButtonNode.InsertAfter($xi, $ButtonNode.SelectSingleNode('ButtonName')) }
 }
 
-# Apply the XML scalar types used by TeknoParrot to the binding block we write, including bindings carried forward.
+# Check that the XInput binding block has the XML scalar types TeknoParrot expects. It only checks; it does not change any value.
 function Assert-TpmXInputProfile {
     param([Parameter(Mandatory)][Xml.XmlDocument]$Doc)
     if ($Doc.DocumentElement.Name -cne 'GameProfile' -or $Doc.DocumentElement.NamespaceURI) { throw 'This is not a TeknoParrot game settings file.' }
@@ -51829,7 +51831,8 @@ function Invoke-TpmBaselineApply {
                 $label = (Get-TpmUserProfilesBackupInfo -Name $backupName).Text
                 "The game settings file is missing. In Restore backup, look for $label. Restoring it replaces all game settings."
             }
-            else { 'TeknoParrot Manager could not safely save this game. Close TeknoParrotUI and try again.' }
+            else { $message }
+        try { Write-Log ('Controller save stopped: ' + $_.Exception.ToString()) -NoEcho } catch { }
     }
     & $settle
     return $result
@@ -51946,7 +51949,7 @@ function Find-TpmBaselineProfiles {
 function Get-TpmBaselineChooserNotes {
     param([bool]$XboxPadFound = $false)
     $notes = New-Object System.Collections.Generic.List[string]
-    [void]$notes.Add('PlayStation and Nintendo controllers work here only when something shows them to Windows as an XInput controller. XInput is the standard mode most pads use, including PlayStation and Nintendo pads through Windows.')
+    [void]$notes.Add('PlayStation and Nintendo controllers work here only through a tool that shows them to Windows as an XInput controller, such as Steam Input or DS4Windows. They are not XInput controllers on their own.')
     if ($XboxPadFound) { [void]$notes.Add('An arcade stick can use choice 4 (6 buttons) or choice 6 (8 buttons) only while it is switched to its XInput mode.') }
     [void]$notes.Add('Choice 6 adds Button 7 on L3 and Button 8 on R3 (the left and right stick clicks). A game that has no Button 7 or 8 is left alone for them.')
     [void]$notes.Add('If your arcade encoder is in keyboard or DirectInput mode, choose 5. TeknoParrot Manager does not change the mode.')

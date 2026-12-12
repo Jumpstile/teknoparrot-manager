@@ -853,6 +853,22 @@ Describe 'Startup files: one folder question, one Y, and a plain report per pack
         Should -Invoke Read-PathWithBrowse -Times 1 -Exactly
     }
 
+    It 'says a different file is already in place, not missing, when a wrong file sits at the destination' {
+        # Mutation: show the old "Missing ... not found" text for the wrong file, or drop the line -> this fails.
+        $fixture = New-F387Root
+        $collection = New-F387Collection -LeaveOut @('pc20_g24lc64.bin', 'fpr21042_m29w160et.bin')
+        $chihiro = Join-Path $fixture.Root 'cxbxr\TeknoParrot\EmuMediaBoard\Chihiro'
+        New-Item -ItemType Directory -Path $chihiro -Force | Out-Null
+        [System.IO.File]::WriteAllBytes((Join-Path $chihiro 'pc20_g24lc64.bin'), [byte[]](1, 2, 3))
+        $warnings = @(Get-F132Warning -Fixture $fixture)
+        Mock Read-PathWithBrowse { '' }
+        Mock Read-TpmChoice { 'N' }
+        [void](Invoke-TpmPrerequisiteReview -Warnings $warnings -TpRoot $fixture.Root -SearchFolders @($collection.Folder) -SupplementaryDatPath $collection.Dat -Interactive)
+        $screenText = $script:screen -join "`n"
+        $screenText | Should -Match 'Different file already in place: pc20_g24lc64\.bin'
+        $screenText | Should -Not -Match 'Missing: pc20_g24lc64\.bin'
+    }
+
     It 'names the exact missing Chihiro files, where they belong and the folders searched, and offers no install; a skip changes and saves nothing' {
         # Mutation: leave the names, the destination or the searched folders out of the screen, or save a skipped answer -> this fails.
         $fixture = New-F387Root
