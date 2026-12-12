@@ -59163,7 +59163,8 @@ function Invoke-TpmRebuildGame {
             if ($plan.BypassChanged) { $switched += ' TeknoParrot Manager turned off the game''s own file check so it starts cleanly. Option 2 puts that back too.' }
             return (New-TpmResetRestoreResult -Outcome 'SUCCEEDED' -ReasonCode 'VERSION_SWITCHED' -Summary $switched -ChangedItems @([string]$Game.Folder, $profilePath))
         }
-        return (New-TpmResetRestoreResult -Outcome 'SUCCEEDED' -ReasonCode 'REBUILT' -Summary ('Done. {0} was rebuilt from its ZIP and checked. Your old folder was not deleted. It is kept here: {1}{2}' -f $Game.Name, $keptAt, $undoNote) -ChangedItems @([string]$Game.Folder))
+        $datText = if ([string](Get-TpmTransactionField -Object $details -Name 'DatCheck' -Default '')) { 'was rebuilt from its ZIP and checked' } else { 'was rebuilt from its ZIP; its files were not checked against a DAT list (none is loaded, or it does not list this game)' }
+        return (New-TpmResetRestoreResult -Outcome 'SUCCEEDED' -ReasonCode 'REBUILT' -Summary ('Done. {0} {1}. Your old folder was not deleted. It is kept here: {2}{3}' -f $Game.Name, $datText, $keptAt, $undoNote) -ChangedItems @([string]$Game.Folder))
     }
     if ($effective -eq 'ROLLED_BACK_VERIFIED') {
         return (New-TpmResetRestoreResult -Outcome 'ROLLED_BACK_VERIFIED' -ReasonCode 'ROLLED_BACK' -Summary 'The rebuild did not finish. Your old folder was put back exactly as it was.')

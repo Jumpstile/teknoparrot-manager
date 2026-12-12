@@ -209,7 +209,19 @@ Describe 'Rebuild one game from its ZIP (FIX412)' {
         $result = Invoke-TpmRebuildOneGame -Game (New-F412Game -Fixture $fx) -InstallFolder $fx.Games -ZipSources @($fx.Zips) -SyncStatePath $fx.SyncState
 
         $result.Outcome | Should -Be 'SUCCEEDED'
+        $result.Summary | Should -Match 'and checked'
         [IO.File]::ReadAllText((Join-Path $fx.Target 'game.exe')) | Should -BeExactly 'new exe'
+    }
+
+    It 'does not claim a DAT check when no DAT list was used' {
+        $fx = New-F412Fixture
+        Mock Get-TpmDatFilesForGame { $null }
+
+        $result = Invoke-TpmRebuildOneGame -Game (New-F412Game -Fixture $fx) -InstallFolder $fx.Games -ZipSources @($fx.Zips) -SyncStatePath $fx.SyncState
+
+        $result.Outcome | Should -Be 'SUCCEEDED'
+        $result.Summary | Should -Match 'not checked against a DAT list'
+        $result.Summary | Should -Not -Match 'and checked'
     }
 
     It 'refuses before asking when there is not enough free space, and changes nothing' {
