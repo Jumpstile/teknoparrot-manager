@@ -433,6 +433,14 @@ Describe '#423: keep LaunchBox in step, and offer to remove games whose TeknoPar
         (@(Format-TpmLaunchBoxSyncLine -Plan $r.ChangePlan) -join "`n") | Should -Match 'Gone from TeknoParrot: Late \[TeknoParrot\]'
     }
 
+    It 'a summary with no removals does not invent zero-count steps' {
+        # Mutation: keep "fix the location for 0 games, rename 0 games" -> the summary reads as untrue.
+        $plan = [pscustomobject]@{ Moved = @(1, 2); Renamed = @(); Gone = @(); Kept = @(); Blocked = $null }
+        Format-TpmLaunchBoxSyncTitle -Plan $plan -Summary | Should -BeExactly 'Fix the location for 2 games. No entries will be removed.'
+        $removal = [pscustomobject]@{ Moved = @(); Renamed = @(); Gone = @([pscustomobject]@{ Removing = $true }); Kept = @(); Blocked = $null }
+        Format-TpmLaunchBoxSyncTitle -Plan $removal -Summary | Should -BeExactly 'Remove 1 game from LaunchBox.'
+    }
+
     Context 'the screen' {
         BeforeEach {
             Mock Write-TpmText {}
