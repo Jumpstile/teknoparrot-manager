@@ -301,6 +301,28 @@ Describe 'FIX41 P05 ReShade state in the owned layout and its startup migration'
         Assert-Fix41ReShadeRemoved -Summary $summary -Game $game -OwnershipPath $ownershipPath
     }
 
+    It 'C4: the migration still succeeds when its report file cannot be written' {
+        # Mutation: let the report write throw out of Invoke-TpmOwnedMigration -> a verified migration is reported as failed and rolled back.
+        $fx = New-Fix41ReShadeFixture
+        $game = New-Fix41ReShadeGame -Fixture $fx
+        $legacyOwnershipPath = Get-TpmReShadeProfileOwnershipPath -GameId $game.GameId -StateRoot $fx.LegacyState
+        Save-TpmReShadeOwnershipManifest -Manifest $game.Manifest -Path $legacyOwnershipPath
+        Write-Fix41Bytes -Path (Join-Path $fx.LegacyState 'profiles.json') -Bytes ([Text.Encoding]::UTF8.GetBytes('{"Profiles":{},"Favorites":[],"History":{}}'))
+        $deploymentRelative = 'Deployments\' + [IO.Path]::GetFileName($legacyOwnershipPath)
+        $deploymentBase64 = Get-Fix41Base64 -Path $legacyOwnershipPath
+        $script:TpmOwnedLayout = $fx.Layout
+
+        Mock Read-TpmYesNo { 'Y' }
+        Mock Write-TpmOwnedMigrationReport { throw 'report disk full' }
+        $result = Invoke-TpmOwnedMigration -ScriptRoot $fx.ScriptRoot -Layout $fx.Layout
+
+        Should -Invoke Write-TpmOwnedMigrationReport -Times 1 -Exactly
+        $result.Outcome | Should -Be 'SUCCEEDED' -Because (Get-Fix41MigrationDiagnostic $result)
+        $result.ReasonCode | Should -Be 'MIGRATED'
+        Test-Path -LiteralPath $fx.LegacyState | Should -BeFalse
+        Get-Fix41Base64 -Path (Join-Path $fx.ManagedState $deploymentRelative) | Should -BeExactly $deploymentBase64
+    }
+
     It 'C2: still backs up and moves ReShade state when the install folder is deep (longest backup file path <Target> characters; the old long folder name would pass 260)' -ForEach @(@{ Target = 245 }, @{ Target = 252 }) {
         # Mutation: restore 'LegacyMigration_<32 hex>' as the backup folder name in Invoke-TpmOwnedMigration -> the backup copy fails
         # on this deep install folder and the migration stops (BACKUP_FAILED / FAILED_BEFORE_MUTATION), nothing is moved.
