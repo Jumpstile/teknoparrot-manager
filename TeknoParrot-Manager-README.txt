@@ -6024,8 +6024,8 @@
   -ValidationJsonPath is optional and is the only file it writes. It
   changes nothing: not TeknoParrot, your game profiles, your saved
   settings or the log. It starts no game and tries no fix. To see what a
-  full run would change, start AutoSync or Register only from the main
-  menu and choose [P] Preview (default).
+  full run would change, start AutoSync or Register and choose
+  [P] Preview (default) at the first prompt.
 
   Exit codes: 0 all good, 3 something needs you, 4 the check failed (for
   example no TeknoParrot folder), 1 the report could not be made.

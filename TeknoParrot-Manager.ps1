@@ -21156,7 +21156,7 @@ function Format-TpmReShadeBulkSummaryRows {
     [void]$rows.Add(('Skipped before setup: {0}' -f (Format-TpmGameCount -Count $facts.Skipped)))
     if ($facts.AnyFailed) {
         [void]$rows.Add('A game that did not finish is not counted as set up. The log says why for each one.')
-        if (($facts.Failed - $facts.Unverified) -gt 0 -or $facts.NativeRestore -gt 0) { [void]$rows.Add('Run ReShade setup again for those games after you check the log.') }
+        if (($facts.Failed - $facts.Unverified) -gt 0 -or $facts.NativeRestore -gt 0) { [void]$rows.Add(('Run ReShade setup again for {0} after you check the log.' -f $(if ($facts.Unverified -gt 0) { 'the other games that did not finish' } else { 'those games' }))) }
         if ($facts.Unverified -gt 0) { [void]$rows.Add('Do not try again for the games that could not be confirmed. Make a support package and ask for help.') }
         if ($facts.NativeRestore -gt 0) { [void]$rows.Add((Get-TpmReShadeNativeCrtDamagedText -Count $facts.NativeRestore)) }
     }
@@ -46451,7 +46451,7 @@ function Write-TpmLibraryHealthBrokenMenu {
     Write-TpmText -Text '[I] Choose for each game: fix, remove, skip or ignore' -Color White -HangingIndent 4
     Write-TpmText -Text 'Search checks only known game folders and never changes a valid path.' -Color DarkGray
     Write-Host ''
-    Write-TpmLibraryHealthIgnoredChoice -Result $Result
+    if ([bool]$Result.DiscoveryComplete) { Write-TpmLibraryHealthIgnoredChoice -Result $Result }
     Write-TpmText -Text '[D] Details' -Color White
     Write-TpmText -Text '[B] Back to main menu' -Color White
 }
@@ -46551,7 +46551,7 @@ function Show-LibraryHealthNextActions {
     do {
         if ($hasBroken) { Write-TpmLibraryHealthBrokenMenu -Result $Result } else { Write-TpmLibraryHealthActionMenu -Result $Result }
         $choice = if ($hasBroken) {
-            $brokenChoices = @('R', 'M', 'S', 'I') + @(if ($ignoredCount -gt 0) { 'G' }) + @('D', 'B')
+            $brokenChoices = @('R', 'M', 'S', 'I') + @(if ($Result.DiscoveryComplete -and $ignoredCount -gt 0) { 'G' }) + @('D', 'B')
             Read-TpmChoice -Prompt ('  Choose {0}, or B' -f ((@($brokenChoices | Where-Object { $_ -ne 'B' })) -join ', ')) -Choices $brokenChoices -Default 'B'
         } else {
             Read-TpmChoice -Prompt '  Choose an action' -Choices $allowedChoices -Default 'B'
@@ -62147,7 +62147,7 @@ function Format-TpmLaunchBoxEnrichLine {
             'SetupCleared' { [void]$lines.Add(('{0}: is ready now, so its Needs setup note {1} removed' -f $change.Title, $(if ($Written) { 'was' } else { 'will be' }))) }
             'PlaylistNew' { [void]$lines.Add(('Playlist {0}: {1} made with {2}' -f $change.Name, $(if ($Written) { 'was' } else { 'will be' }), (Format-TpmGameCount -Count ([int]$change.Count)))) }
             'PlaylistUpdated' { [void]$lines.Add(('Playlist {0}: {1} updated to {2}{3}' -f $change.Name, $(if ($Written) { 'was' } else { 'will be' }), (Format-TpmGameCount -Count ([int]$change.Count)), $(if ([int]$change.Kept -gt 0) { '; your {0} added by hand stay' -f [int]$change.Kept } else { '' }))) }
-            'PlaylistRemoved' { [void]$lines.Add(('Playlist TeknoParrot {0}: {1} removed. {2}' -f $change.Name, $(if ($Written) { 'was' } else { 'will be' }), $(if ([int]$change.Count -gt 0) { 'Only {0} left; it stays in LaunchBox.' -f (Format-TpmGameCount -Count ([int]$change.Count)) } else { 'None of its games are left.' }))) }
+            'PlaylistRemoved' { [void]$lines.Add(('Playlist TeknoParrot {0}: {1} removed. {2}' -f $change.Name, $(if ($Written) { 'was' } else { 'will be' }), $(if ([int]$change.Count -gt 0) { 'Its games stay in LaunchBox.' } else { 'No games were listed for it.' }))) }
             'NoteTakenOut' { [void]$lines.Add(('{0}: its Needs setup note {1} taken out, because {2}' -f $change.Title, $(if ($Written) { 'was' } else { 'will be' }), $(if ($change.Ignored) { 'this game is on your Ignore list' } else { 'TeknoParrot Manager does not look after this game' }))) }
             'PlaylistSkipped' { [void]$lines.Add(('Playlist TeknoParrot {0}: left alone, because it is not one TeknoParrot Manager made' -f $change.Name)) }
             'PlaylistOldName' { [void]$lines.Add(('Playlist {0}: already exists under that name, so it was left as it is and no new one was made' -f $change.Name)) }
@@ -70089,7 +70089,7 @@ function Format-TpmValidationReportText {
         foreach ($line in @($recovery.Steps)) { [void]$lines.Add('  ' + $line) }
         [void]$lines.Add('  ' + [string]$recovery.Warning)
     }
-    [void]$lines.Add('This report does not try any fix. To see what a full run would change, start AutoSync or Register only from the main menu and choose [P] Preview (default). Preview makes no game or profile changes.')
+    [void]$lines.Add('This report does not try any fix. To see what a full run would change, start AutoSync or Register and choose [P] Preview (default) at the first prompt. Preview makes no game or profile changes.')
     [void]$lines.Add($(if (@($Report.FilesWritten).Count -gt 0) { 'Files written by this report: ' + (@($Report.FilesWritten) -join ', ') } else { 'Files written by this report: none' }))
     return @($lines)
 }

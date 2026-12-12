@@ -233,7 +233,7 @@ Describe '#421: playlists keep what the user put there and only hold games Tekno
         $doc.Save($fx.Platform)
         $preview = Invoke-B8dEnrich -Fixture $fx -PlanOnly
         $lines = @(Format-TpmLaunchBoxEnrichLine -Plan $preview.EnrichPlan) -join "`n"
-        $lines | Should -Match 'Playlist TeknoParrot Namco Super System 23: will be removed. Only 1 game left; it stays in LaunchBox'
+        $lines | Should -Match 'Playlist TeknoParrot Namco Super System 23: will be removed. Its games stay in LaunchBox\.'
         $lines | Should -Not -Match 'Light gun games: will be removed'
         $w = Invoke-B8dEnrich -Fixture $fx
         $w.Outcome | Should -BeExactly 'SAVED'
