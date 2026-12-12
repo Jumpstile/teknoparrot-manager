@@ -34500,8 +34500,8 @@ function Invoke-PostgresGameSetupLocked {
                 DatabaseReceipts = @($dbRollback.DatabaseReceipts + @($absenceReceipt))
             }
         }
-        # createdb said the database already exists: another window made it and this run made nothing, so the safety note must not stay (a later run would drop that database).
-        if ($CreationResult -and [string]$CreationResult.FailureStage -ceq 'DatabaseCreation' -and -not $CreationResult.DatabaseMayExist -and [string]$CreationResult.Error -match 'already exists') { [void](& $journalClear @($dbName)) }
+        # createdb failed and this run did not make the database (no proof of ownership), so the safety note must not stay: a later run would drop a database it did not create.
+        if ($creationAttemptedWithoutOwnership) { [void](& $journalClear @($dbName)) }
         # A database that is verified absent again is no longer a database of this run: its journal entry goes (FIX130 S11).
         [void](& $journalClear @(@($dbRollback.RestoredItems) | ForEach-Object { [string]$_ }))
         # FIX130 (S6): one id form in every list: 'database:<name>'.
