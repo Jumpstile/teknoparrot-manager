@@ -777,7 +777,7 @@ Describe 'FIX73 the setup flow with fixture games (Prot = protected, ReadyA and 
         $text | Should -Match 'ReShade: will be installed or updated for this game'
         $text | Should -Match 'Turn off: option T sets Video / CRT Shader to None'
         $text | Should -Match 'ReShade: stays unchanged \(it already has ReShade files that TeknoParrot Manager did not create\)'
-        $text | Should -Match 'Turn off: not changed \(ReShade is not installed for this game\)'
+        $text | Should -Match 'Turn off: not changed \(ReShade is not set up for this game in this run\)'
         $text | Should -Match 'Undo: use Restore backup; removing ReShade later does not turn it back on'
         $text | Should -Match 'A ReShade CRT or shader look can add to them\.'
         @($run.Prompts | Where-Object { $_ -match 'Choice, default K' }).Count | Should -Be 2
