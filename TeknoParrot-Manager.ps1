@@ -67020,7 +67020,7 @@ function Invoke-PostgresRestoreTransaction {
                 [void]$failedItems.Remove($receipt.ItemId)
                 [void]$rollbackFailedItems.Add($receipt.ItemId)
                 [void]$unknownItems.Add($receipt.ItemId)
-                [void]$rollbackErrors.Add(("{0}: createdb did not establish rollback ownership; the observed database was not dropped." -f $receipt.Database))
+                [void]$rollbackErrors.Add(("{0}: TeknoParrot Manager was not sure it made this database, so it was left in place. Ask for help before you try again." -f $receipt.Database))
             }
             if ($rollbackReceipts.Count -gt 0) {
                 $rollbackAttempted = $true
