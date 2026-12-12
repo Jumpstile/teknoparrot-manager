@@ -98,7 +98,7 @@ BeforeAll {
             $exe = Join-Path $dir 'game.exe'
             [System.IO.File]::WriteAllText($exe, 'MZ-test-game')
             $profile = Join-Path $library.Profiles ([string]$game.Code + '.xml')
-            [System.IO.File]::WriteAllText($profile, ('<GameProfile><GameName>Game {0}</GameName><GunGame>true</GunGame><EmulatorType>Other</EmulatorType><GamePath>{1}</GamePath></GameProfile>' -f $game.Code, $exe), (New-Object System.Text.UTF8Encoding $false))
+            [System.IO.File]::WriteAllText($profile, ('<GameProfile><GameNameInternal>Game {0}</GameNameInternal><GunGame>true</GunGame><EmulatorType>Other</EmulatorType><GamePath>{1}</GamePath></GameProfile>' -f $game.Code, $exe), (New-Object System.Text.UTF8Encoding $false))
             $library.Exes[[string]$game.Code] = $exe
             $library.Dirs[[string]$game.Code] = $dir
             $library.ProfileFiles[[string]$game.Code] = $profile

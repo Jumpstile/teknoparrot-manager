@@ -96,7 +96,7 @@ BeforeAll {
         [void]$fields.Add(@('User', $(if ($Complete) { 'postgres' } else { '' })))
         [void]$fields.Add(@('Pass', $Pass))
         if ($AutoCreate -ne '') { [void]$fields.Add(@('Automatically create Database', $AutoCreate)) }
-        $xml = '<GameProfile><GameName>' + $GameName + '</GameName><GamePath>' + $exe + '</GamePath><ConfigValues>'
+        $xml = '<GameProfile><GameNameInternal>' + $GameName + '</GameNameInternal><GamePath>' + $exe + '</GamePath><ConfigValues>'
         if ($Storage -ne '') { $xml += '<FieldInformation><CategoryName>Database</CategoryName><FieldName>Storage</FieldName><FieldValue>' + $Storage + '</FieldValue></FieldInformation>' }
         foreach ($field in $fields) {
             $xml += '<FieldInformation><CategoryName>Postgres</CategoryName><FieldName>' + $field[0] + '</FieldName><FieldValue>' + $field[1] + '</FieldValue></FieldInformation>'

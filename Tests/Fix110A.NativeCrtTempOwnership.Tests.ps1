@@ -30,7 +30,7 @@ BeforeAll {
         $lines = @(
             '<?xml version="1.0" encoding="utf-8"?>',
             '<GameProfile>',
-            '  <GameName>Fixture</GameName>',
+            '  <GameNameInternal>Fixture</GameNameInternal>',
             '  <ConfigValues>',
             '    <FieldInformation>',
             '      <CategoryName>Video</CategoryName>',

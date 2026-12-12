@@ -526,11 +526,11 @@ Describe 'FIX112 SF10: the XML save' {
         $path = Join-Path $folder 'Game.xml'
         Set-F112Text -Path $path -Text '<old/>'
         $doc = New-Object System.Xml.XmlDocument
-        $doc.LoadXml('<GameProfile><GameName>Fixture</GameName></GameProfile>')
+        $doc.LoadXml('<GameProfile><GameNameInternal>Fixture</GameNameInternal></GameProfile>')
         Save-Xml -doc $doc -path $path
         $bytes = [System.IO.File]::ReadAllBytes($path)
         ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) | Should -BeFalse
-        ([xml][System.IO.File]::ReadAllText($path)).GameProfile.GameName | Should -BeExactly 'Fixture'
+        ([xml][System.IO.File]::ReadAllText($path)).GameProfile.GameNameInternal | Should -BeExactly 'Fixture'
         @(Get-ChildItem -LiteralPath $folder -Force | Where-Object { $_.Name -like '*.tmp' }).Count | Should -Be 0
         $second = Join-Path $folder 'New.xml'
         Save-Xml -doc $doc -path $second

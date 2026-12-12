@@ -519,7 +519,7 @@ Describe 'FIX36B PostgreSQL password safety' {
             $script:Fix36BProfiles = Join-Path $TestDrive ('n2-profiles-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
             $script:Fix36BBin = Join-Path $script:Fix36BProfiles 'bin'
             [void][System.IO.Directory]::CreateDirectory($script:Fix36BBin)
-            $xml = '<GameProfile><GameName>Fix36B</GameName><ConfigValues><FieldInformation><CategoryName>Postgres</CategoryName><FieldName>DbName</FieldName><FieldValue>GameDB01</FieldValue></FieldInformation></ConfigValues></GameProfile>'
+            $xml = '<GameProfile><GameNameInternal>Fix36B</GameNameInternal><ConfigValues><FieldInformation><CategoryName>Postgres</CategoryName><FieldName>DbName</FieldName><FieldValue>GameDB01</FieldValue></FieldInformation></ConfigValues></GameProfile>'
             [System.IO.File]::WriteAllText((Join-Path $script:Fix36BProfiles 'Fix36B.xml'), $xml)
             $script:PostgresBinDir = $script:Fix36BBin
             Mock Get-TpmRegisteredProfileFilesWithDiscoveryProgress { @(Get-Item -LiteralPath (Join-Path $script:Fix36BProfiles 'Fix36B.xml')) }

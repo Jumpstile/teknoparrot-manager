@@ -39,7 +39,7 @@ BeforeAll {
     function Write-B3fProfile {
         param([string]$Dir, [string]$Code, [string]$Name, [string]$GamePath, [string]$GamePath2 = $null, [bool]$Two = $true)
         $second = if ($null -ne $GamePath2) { '<GamePath2>' + $GamePath2 + '</GamePath2>' } else { '' }
-        $xml = '<GameProfile><GameName>' + $Name + '</GameName><GamePath>' + $GamePath + '</GamePath>' + $second + '<ExecutableName>coh3002t.zip</ExecutableName><ExecutableName2>*.chd</ExecutableName2><HasTwoExecutables>' + ([string]$Two).ToLowerInvariant() + '</HasTwoExecutables></GameProfile>'
+        $xml = '<GameProfile><GameNameInternal>' + $Name + '</GameNameInternal><GamePath>' + $GamePath + '</GamePath>' + $second + '<ExecutableName>coh3002t.zip</ExecutableName><ExecutableName2>*.chd</ExecutableName2><HasTwoExecutables>' + ([string]$Two).ToLowerInvariant() + '</HasTwoExecutables></GameProfile>'
         [void][System.IO.Directory]::CreateDirectory($Dir)
         [System.IO.File]::WriteAllText((Join-Path $Dir ($Code + '.xml')), $xml, (New-Object System.Text.UTF8Encoding($false)))
     }

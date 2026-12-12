@@ -51,7 +51,7 @@ BeforeAll {
         [System.IO.File]::WriteAllBytes('\\?\' + $exe, [byte[]](77, 90, 1, 2, 3))
         $profiles = Join-Path $root 'UserProfiles'
         [void][System.IO.Directory]::CreateDirectory($profiles)
-        [System.IO.File]::WriteAllText((Join-Path $profiles 'DEEPGAME.xml'), ('<GameProfile><GameName>Deep Game</GameName><GamePath>{0}</GamePath></GameProfile>' -f [System.Security.SecurityElement]::Escape($exe)), (New-Object System.Text.UTF8Encoding $false))
+        [System.IO.File]::WriteAllText((Join-Path $profiles 'DEEPGAME.xml'), ('<GameProfile><GameNameInternal>Deep Game</GameNameInternal><GamePath>{0}</GamePath></GameProfile>' -f [System.Security.SecurityElement]::Escape($exe)), (New-Object System.Text.UTF8Encoding $false))
         return [pscustomobject]@{ Root = $root; Games = $games; Profiles = $profiles; Cache = (Join-Path $root 'BepCache'); Dir = $dir; Exe = $exe }
     }
     # One file that is already in the game's BepInEx folder, built with the \\?\ prefix. Its path inside the game folder is $RelativeLength characters long. Returns that path.

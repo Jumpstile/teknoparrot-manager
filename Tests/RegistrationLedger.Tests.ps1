@@ -103,7 +103,7 @@ BeforeAll {
             $folder = [IO.Path]::GetDirectoryName($path)
             if ($folder -and $folder.StartsWith($Fixture.Games, [System.StringComparison]::OrdinalIgnoreCase)) { New-Item -ItemType Directory -Path $folder -Force | Out-Null }
         }
-        $xml = if ($GamePath -eq '<none>') { '<GameProfile><GameName>' + $Code + '</GameName></GameProfile>' } else { '<GameProfile><GamePath>' + $path + '</GamePath></GameProfile>' }
+        $xml = if ($GamePath -eq '<none>') { '<GameProfile><GameNameInternal>' + $Code + '</GameNameInternal></GameProfile>' } else { '<GameProfile><GamePath>' + $path + '</GamePath></GameProfile>' }
         [IO.File]::WriteAllText((Join-Path $Fixture.Profiles ($Code + '.xml')), $xml, (New-Object System.Text.UTF8Encoding($false)))
     }
 

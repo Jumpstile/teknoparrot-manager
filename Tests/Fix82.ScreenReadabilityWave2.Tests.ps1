@@ -151,7 +151,7 @@ BeforeAll {
         $profiles = Join-Path $Root 'UserProfiles'
         $tp = Join-Path $Root 'TeknoParrot'
         New-Item -ItemType Directory -Path $profiles, (Join-Path $tp 'GameProfiles') -Force | Out-Null
-        $xml = "<GameProfile><GameName>$Code</GameName><EmulationProfile>Daytona3</EmulationProfile><GunGame>true</GunGame><ConfigValues><FieldInformation><CategoryName>FFB Blaster</CategoryName><FieldName>Enable</FieldName><FieldType>Bool</FieldType><FieldValue>$Value</FieldValue></FieldInformation><FieldInformation><FieldName>HideCursor</FieldName><FieldType>Bool</FieldType><FieldValue>$Value</FieldValue></FieldInformation></ConfigValues></GameProfile>"
+        $xml = "<GameProfile><GameNameInternal>$Code</GameNameInternal><EmulationProfile>Daytona3</EmulationProfile><GunGame>true</GunGame><ConfigValues><FieldInformation><CategoryName>FFB Blaster</CategoryName><FieldName>Enable</FieldName><FieldType>Bool</FieldType><FieldValue>$Value</FieldValue></FieldInformation><FieldInformation><FieldName>HideCursor</FieldName><FieldType>Bool</FieldType><FieldValue>$Value</FieldValue></FieldInformation></ConfigValues></GameProfile>"
         Set-Content -LiteralPath (Join-Path $profiles ($Code + '.xml')) -Value $xml -Encoding utf8
         return [pscustomobject]@{ Profiles = $profiles; Tp = $tp; File = (Join-Path $profiles ($Code + '.xml')) }
     }
@@ -832,7 +832,7 @@ Describe 'FIX82 Crosshair setup run: no folder rows while the files are copied, 
         [System.IO.File]::WriteAllBytes((Join-Path $crosshairs '001.png'), [byte[]](1, 2, 3))
         $gamePath = Join-Path $games 'FixtureGame.exe'
         [System.IO.File]::WriteAllText($gamePath, '', (New-Object System.Text.UTF8Encoding $false))
-        [System.IO.File]::WriteAllText((Join-Path $profiles 'FixtureGame.xml'), ('<GameProfile><GameName>Fixture Game</GameName><GunGame>true</GunGame><EmulatorType>Other</EmulatorType><GamePath>{0}</GamePath></GameProfile>' -f $gamePath), (New-Object System.Text.UTF8Encoding $false))
+        [System.IO.File]::WriteAllText((Join-Path $profiles 'FixtureGame.xml'), ('<GameProfile><GameNameInternal>Fixture Game</GameNameInternal><GunGame>true</GunGame><EmulatorType>Other</EmulatorType><GamePath>{0}</GamePath></GameProfile>' -f $gamePath), (New-Object System.Text.UTF8Encoding $false))
         Mock Test-PngFile { $true }
         Mock Show-TpmCrosshairPreviewWindow { [pscustomobject]@{ Available = $false; Cancelled = $false; P1Index = $null; P2Index = $null; TimedOut = $false; Reason = 'FIXTURE' } }
         Mock Resolve-Pcsx2Directory { $null }
@@ -867,8 +867,8 @@ Describe 'FIX82 Crosshair setup run: no folder rows while the files are copied, 
         $gamePath = Join-Path $games 'FixtureGame.exe'
         [System.IO.File]::WriteAllText($gamePath, '', (New-Object System.Text.UTF8Encoding $false))
         $enc = New-Object System.Text.UTF8Encoding $false
-        [System.IO.File]::WriteAllText((Join-Path $profiles 'FixtureGame.xml'), ('<GameProfile><GameName>Fixture Game</GameName><GunGame>true</GunGame><EmulatorType>Other</EmulatorType><GamePath>{0}</GamePath></GameProfile>' -f $gamePath), $enc)
-        [System.IO.File]::WriteAllText((Join-Path $profiles 'NoPathGame.xml'), '<GameProfile><GameName>No Path Game</GameName><GunGame>true</GunGame><EmulatorType>Other</EmulatorType><GamePath></GamePath></GameProfile>', $enc)
+        [System.IO.File]::WriteAllText((Join-Path $profiles 'FixtureGame.xml'), ('<GameProfile><GameNameInternal>Fixture Game</GameNameInternal><GunGame>true</GunGame><EmulatorType>Other</EmulatorType><GamePath>{0}</GamePath></GameProfile>' -f $gamePath), $enc)
+        [System.IO.File]::WriteAllText((Join-Path $profiles 'NoPathGame.xml'), '<GameProfile><GameNameInternal>No Path Game</GameNameInternal><GunGame>true</GunGame><EmulatorType>Other</EmulatorType><GamePath></GamePath></GameProfile>', $enc)
         Mock Test-PngFile { $true }
         Mock Show-TpmCrosshairPreviewWindow { [pscustomobject]@{ Available = $false; Cancelled = $false; P1Index = $null; P2Index = $null; TimedOut = $false; Reason = 'FIXTURE' } }
         Mock Resolve-Pcsx2Directory { $null }

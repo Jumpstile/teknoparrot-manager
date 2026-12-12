@@ -69,7 +69,7 @@ BeforeAll {
         $exe = New-F96Game -Dir $GameDir
         $profile = Join-Path $profiles 'SYNTH.xml'
         $document = New-Object System.Xml.XmlDocument
-        $document.LoadXml('<GameProfile><GameName>Synthetic Game</GameName><GamePath /><EmulatorType>BudgieLoader</EmulatorType></GameProfile>')
+        $document.LoadXml('<GameProfile><GameNameInternal>Synthetic Game</GameNameInternal><GamePath /><EmulatorType>BudgieLoader</EmulatorType></GameProfile>')
         $document.GameProfile.GamePath = [string]$exe
         $document.Save($profile)
         $hook = Join-Path $GameDir 'opengl32.dll'
@@ -326,7 +326,7 @@ Describe 'FIX96 B2: the setup flow skips games inside a source folder and says s
         $script:f96Names = @($script:f96GameDirs.Keys)
         foreach ($name in $script:f96Names) {
             $exe = New-F96Game -Dir $script:f96GameDirs[$name] -Name ($name + '.exe')
-            [System.IO.File]::WriteAllText((Join-Path $script:f96Profiles ($name + '.xml')), ('<GameProfile><GameName>Fixture {0}</GameName><GamePath>{1}</GamePath></GameProfile>' -f $name, $exe))
+            [System.IO.File]::WriteAllText((Join-Path $script:f96Profiles ($name + '.xml')), ('<GameProfile><GameNameInternal>Fixture {0}</GameNameInternal><GamePath>{1}</GamePath></GameProfile>' -f $name, $exe))
         }
         $script:f96SourceDll = Join-Path $script:f96Root 'ReShade64.dll'
         [System.IO.File]::WriteAllBytes($script:f96SourceDll, [byte[]](0x4d, 0x5a))
@@ -674,7 +674,7 @@ Describe 'FIX96 removal: the driver tells the beginner and does not claim succes
         $game = New-F96Game -Dir (Join-Path $source 'Game')
         $hook = Join-Path $source 'Game\dxgi.dll'
         [System.IO.File]::WriteAllText($hook, 'owned')
-        [System.IO.File]::WriteAllText((Join-Path $profiles 'Flow.xml'), ('<GameProfile><GameName>Flow Game</GameName><GamePath>' + $game + '</GamePath><EmulatorType>Default</EmulatorType></GameProfile>'))
+        [System.IO.File]::WriteAllText((Join-Path $profiles 'Flow.xml'), ('<GameProfile><GameNameInternal>Flow Game</GameNameInternal><GamePath>' + $game + '</GamePath><EmulatorType>Default</EmulatorType></GameProfile>'))
         $hash = (Get-FileHash -LiteralPath $hook -Algorithm SHA256).Hash
         Save-TpmReShadeOwnershipManifest -Manifest ([pscustomobject]@{ SchemaVersion = 1; EffectId = 'ReShadeProfile.CleanSharp'; PinnedRevision = 'TPM-PROFILE'; Files = @([pscustomobject]@{ RelativeSource = 'dxgi.dll'; DestinationPath = $hook; ExpectedSHA256 = $hash; ActualSHA256 = $hash; TPMManaged = $true; Kind = 'ReShadeDll' }) }) -Path (Get-TpmReShadeProfileOwnershipPath -GameId Flow -StateRoot $state)
         $summary = Invoke-TpmReShadeRemoval -UserProfilesDir $profiles -StateRoot $state -BackupRoot (Join-Path $profiles 'FullBackup') -ProtectedRoots @($source)

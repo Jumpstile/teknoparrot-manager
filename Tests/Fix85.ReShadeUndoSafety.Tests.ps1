@@ -379,7 +379,7 @@ Describe 'FIX85 the setup flow finishes the undo receipt of every game it change
         foreach ($name in $script:f85Names) {
             $dir = Join-Path $script:f85Root ('Games\' + $name)
             [void][IO.Directory]::CreateDirectory($dir)
-            [IO.File]::WriteAllText((Join-Path $script:f85Profiles ($name + '.xml')), ('<GameProfile><GameName>Fixture {0}</GameName><GamePath>{1}</GamePath></GameProfile>' -f $name, [System.Security.SecurityElement]::Escape((Join-Path $dir ($name + '.exe')))))
+            [IO.File]::WriteAllText((Join-Path $script:f85Profiles ($name + '.xml')), ('<GameProfile><GameNameInternal>Fixture {0}</GameNameInternal><GamePath>{1}</GamePath></GameProfile>' -f $name, [System.Security.SecurityElement]::Escape((Join-Path $dir ($name + '.exe')))))
         }
         $script:f85SourceDll = Join-Path $script:f85Root 'ReShade64.dll'
         [IO.File]::WriteAllBytes($script:f85SourceDll, [byte[]](0x4d, 0x5a))
@@ -458,7 +458,7 @@ Describe 'FIX85 the setup flow finishes the undo receipt of every game it change
         $script:f85Names = @('GameA', 'GameB')
         $dirB = Join-Path $script:f85Root 'Games\GameB'
         [void][IO.Directory]::CreateDirectory($dirB)
-        [IO.File]::WriteAllText((Join-Path $script:f85Profiles 'GameB.xml'), ('<GameProfile><GameName>Fixture GameB</GameName><GamePath>{0}</GamePath></GameProfile>' -f [System.Security.SecurityElement]::Escape((Join-Path $dirB 'GameB.exe'))))
+        [IO.File]::WriteAllText((Join-Path $script:f85Profiles 'GameB.xml'), ('<GameProfile><GameNameInternal>Fixture GameB</GameNameInternal><GamePath>{0}</GamePath></GameProfile>' -f [System.Security.SecurityElement]::Escape((Join-Path $dirB 'GameB.exe'))))
         Mock Get-TpmReShadeApplyPreflight {
             $records = @([pscustomobject]@{ Game = 'Fixture GameA'; Id = 'GameA'; Status = 'Ready'; Detail = '' }, [pscustomobject]@{ Game = 'Fixture GameB'; Id = 'GameB'; Status = 'MissingPath'; Detail = '' })
             [pscustomobject]@{ Total = 2; Ready = 1; Protected = 0; MissingPath = 1; Unsafe = 0; Failed = 0; Records = $records }

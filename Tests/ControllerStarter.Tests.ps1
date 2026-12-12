@@ -754,7 +754,7 @@ Describe 'Controller layout apply' {
     It 'keeps a newer profile when a change during the safety backup makes it fail' {
         [void](New-CtlTemplate -Dir $script:Game -Name 'GameA')
         $script:CtlChangedDuringBackup = New-CtlProfile -Dir $script:Dir -Name 'GameA'
-        $newer = '<GameProfile><GameName>Newer settings</GameName></GameProfile>'
+        $newer = '<GameProfile><GameNameInternal>Newer settings</GameNameInternal></GameProfile>'
         Mock New-TpmVerifiedUserProfilesBackup {
             [IO.File]::WriteAllText($script:CtlChangedDuringBackup, $newer)
             [pscustomobject]@{ Verified = $false }

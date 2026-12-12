@@ -41,7 +41,7 @@ BeforeAll {
         $lines = @(
             '<?xml version="1.0" encoding="utf-8"?>',
             '<GameProfile>',
-            ('  <GameName>Fixture {0}</GameName>' -f $Name),
+            ('  <GameNameInternal>Fixture {0}</GameNameInternal>' -f $Name),
             ('  <GamePath>{0}</GamePath>' -f $GamePath),
             '  <ConfigValues>',
             '    <FieldInformation>',

@@ -31,7 +31,7 @@ Describe 'Own pictures after the picture download' {
         $script:pics = Join-Path $script:root 'MyPics'
         foreach ($d in @($script:profiles, $script:icons, $script:pics)) { [void][System.IO.Directory]::CreateDirectory($d) }
         foreach ($code in @('Alpha', 'Bravo', 'Charlie')) {
-            [System.IO.File]::WriteAllText((Join-Path $script:profiles ($code + '.xml')), ('<GameProfile><GameName>{0} Game</GameName></GameProfile>' -f $code))
+            [System.IO.File]::WriteAllText((Join-Path $script:profiles ($code + '.xml')), ('<GameProfile><GameNameInternal>{0} Game</GameNameInternal></GameProfile>' -f $code))
         }
         $script:asked = 0
         function Read-TpmYesNo { param($Prompt, $Default, $WorkflowContext, $DetailsAction) $script:asked++; return $script:answer }
