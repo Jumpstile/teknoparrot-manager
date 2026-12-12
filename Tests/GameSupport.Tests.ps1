@@ -80,6 +80,22 @@ Describe 'Library Health game support' {
         @($summary.NeedsYouNames) | Should -Not -Contain 'Game HasBios'
     }
 
+    It 'flags a split-set ZIP the install Metadata file names when there is no saved guide copy' {
+        $dir = Join-Path $TestDrive 'up3'
+        $tp = Join-Path $TestDrive 'tp3'
+        $games = Join-Path $TestDrive 'spy'
+        New-Item -ItemType Directory -Path $dir, (Join-Path $tp 'Metadata'), $games | Out-Null
+        Set-Content -LiteralPath (Join-Path $tp 'Metadata\spyhunter_spyhunt.json') -Value '{"game_name":"Spy Hunter","platform":"TeknoSpyHunter","general_issues":"Select spyhunt.zip and choose the Game Revision in Game Settings. For a split set, keep spyhuntp.zip beside spyhunt.zip."}'
+        $game = Join-Path $games 'spyhunt.zip'; Set-Content -LiteralPath $game -Value 'x'
+        $profile = Join-Path $dir 'spyhunter_spyhunt.xml'
+        Set-Content -LiteralPath $profile -Value "<GameProfile><GameNameInternal>Spy Hunter</GameNameInternal><EmulatorType>TeknosArcade</EmulatorType><GamePath>$game</GamePath><ExecutableName>spyhunt.zip</ExecutableName></GameProfile>"
+        $summary = Get-TpmGameSupportSummary -ProfileFiles @(Get-ChildItem -LiteralPath $dir -Filter '*.xml') -ValidCodes @('spyhunter_spyhunt') -TeknoParrotRoot $tp
+        @($summary.NeedsYouNames) | Should -Contain 'Spy Hunter'
+        Set-Content -LiteralPath (Join-Path $games 'spyhuntp.zip') -Value 'x'
+        $summary = Get-TpmGameSupportSummary -ProfileFiles @(Get-ChildItem -LiteralPath $dir -Filter '*.xml') -ValidCodes @('spyhunter_spyhunt') -TeknoParrotRoot $tp
+        @($summary.NeedsYouNames) | Should -Not -Contain 'Spy Hunter'
+    }
+
     It 'says the steps were not counted when there is no saved guide copy' {
         $summary = [pscustomobject]@{ GuideAvailable = $false; Rows = @(); NeedsYouNames = @() }
         (@(Get-TpmGameSupportLines -Summary $summary) -join ' ') | Should -Match 'no saved copy'

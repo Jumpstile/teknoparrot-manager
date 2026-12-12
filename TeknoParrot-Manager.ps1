@@ -45913,7 +45913,7 @@ function Invoke-LibraryHealthCheck {
     # Game support view (issues #351 and #389): read-only, offline (saved guide copy only); a failure leaves it out, never the check.
     $gameSupport = $null
     if (-not $discoveryFailed -and $profiles.Count -gt 0) {
-        try { $gameSupport = Get-TpmGameSupportSummary -ProfileFiles $profiles -ValidCodes @($valid.ToArray()) -PostgresNeededCodes @($postgresNeeded.ToArray()) -GuideRows (Read-TpmSavedGuideRows) }
+        try { $gameSupport = Get-TpmGameSupportSummary -ProfileFiles $profiles -ValidCodes @($valid.ToArray()) -PostgresNeededCodes @($postgresNeeded.ToArray()) -GuideRows (Read-TpmSavedGuideRows) -TeknoParrotRoot $TpRoot }
         catch { Write-Log "HealthCheck: the game support view could not be made -- $_" }
     }
     $result = [pscustomobject]@{
@@ -49717,11 +49717,13 @@ function Read-TpmSavedGuideRows {
 }
 
 # What the saved guide copy says about each game: Steps (profile code -> true when the game has setup steps) and PartnerZips (profile code ->
-# the ZIPs, such as a BIOS ZIP, that must stay beside the game ZIP). GuideRows is the saved copy, or $null. Reads nothing itself.
+# the ZIPs, such as a BIOS ZIP, that must stay beside the game ZIP). GuideRows is the saved copy, or $null. A registered game (Codes) that the
+# saved copy has no row for takes its ZIPs from the guide sentence in its own Metadata\<code>.json under TeknoParrotRoot (read only).
 function Get-TpmGuideSetupIndex {
-    param([object[]]$GuideRows = $null)
+    param([object[]]$GuideRows = $null, [string]$TeknoParrotRoot = '', [string[]]$Codes = @())
     $steps = @{}
     $partnerZips = @{}
+    $covered = @{}
     foreach ($game in @($GuideRows)) {
         if ($null -eq $game) { continue }
         $entries = New-Object System.Collections.Generic.List[object]
@@ -49732,12 +49734,20 @@ function Get-TpmGuideSetupIndex {
         foreach ($entry in $entries) {
             $code = Get-TpmGuideText -Row $entry.Row -Name 'profile_name'
             if (-not $code) { continue }
+            $covered[$code] = $true
             $source = if ($entry.Parent) { $entry.Parent } else { $entry.Row }
             $partners = @(Get-TpmGuidePartnerZips -Text (Get-TpmGuideText -Row $source -Name 'general_issues'))
             if ($partners.Count -gt 0) { $partnerZips[$code] = $partners }
             if ((Get-TpmGuideText -Row $entry.Row -Name 'notes') -or (Get-TpmGuideText -Row $source -Name 'general_issues') -or
                 (Get-TpmGuideGpuLines -Source $source).Count -gt 0 -or (Get-TpmGuideText -Row $entry.Row -Name 'setup_exe2') -or
                 (Get-TpmGuideText -Row $entry.Row -Name 'test_exe')) { $steps[$code] = $true }
+        }
+    }
+    if ($TeknoParrotRoot) {
+        foreach ($code in @($Codes)) {
+            if (-not $code -or $covered.ContainsKey($code)) { continue }
+            $partners = @(Get-TpmGuidePartnerZips -Text (Get-TpmTeknoParrotMetadataFacts -TpRoot $TeknoParrotRoot -ProfileCode $code).GeneralIssues)
+            if ($partners.Count -gt 0) { $partnerZips[$code] = $partners }
         }
     }
     return [pscustomobject]@{ Steps = $steps; PartnerZips = $partnerZips }
@@ -49779,8 +49789,8 @@ function Get-TpmGameReadinessReasons {
 # game file, how many have setup steps in the Game Notes file, and how many need the player (game file missing, a second game
 # file that is not chosen, or PostgreSQL settings missing). Read-only. GuideRows is the saved guide copy, or $null.
 function Get-TpmGameSupportSummary {
-    param([object[]]$ProfileFiles = @(), [string[]]$ValidCodes = @(), [string[]]$PostgresNeededCodes = @(), [object[]]$GuideRows = $null)
-    $index = Get-TpmGuideSetupIndex -GuideRows $GuideRows
+    param([object[]]$ProfileFiles = @(), [string[]]$ValidCodes = @(), [string[]]$PostgresNeededCodes = @(), [object[]]$GuideRows = $null, [string]$TeknoParrotRoot = '')
+    $index = Get-TpmGuideSetupIndex -GuideRows $GuideRows -TeknoParrotRoot $TeknoParrotRoot -Codes @($ProfileFiles | ForEach-Object { $_.BaseName })
     $steps = $index.Steps
     $partnerZips = $index.PartnerZips
     $emulators = @{}
@@ -61822,7 +61832,7 @@ function Get-TpmSetupProblems {
         [void]$problems[$key].Add($Line)
     }
     # The saved guide copy tells which ZIPs must stay beside a game ZIP. No saved copy, or one that cannot be read, means no such check (as in Library Health).
-    try { $partnerZips = (Get-TpmGuideSetupIndex -GuideRows (Read-TpmSavedGuideRows)).PartnerZips } catch { $partnerZips = @{}; Write-Log ('LaunchBox setup check: the saved guide copy could not be used: {0}' -f $_.Exception.Message) }
+    try { $partnerZips = (Get-TpmGuideSetupIndex -GuideRows (Read-TpmSavedGuideRows) -TeknoParrotRoot $TpRoot -Codes @($ProfileFiles | ForEach-Object { $_.BaseName })).PartnerZips } catch { $partnerZips = @{}; Write-Log ('LaunchBox setup check: the saved guide copy could not be used: {0}' -f $_.Exception.Message) }
     $prerequisiteTable = Get-TpmPrerequisiteTable
     # Emulator type of each profile by code, and the emulator types whose folder could not be found (their startup files were not checked).
     $typeByCode = @{}
