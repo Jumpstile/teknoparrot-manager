@@ -443,6 +443,10 @@ Describe "NAS Git safe-directory certification boundary (issue #154)" {
         [void][System.IO.Directory]::CreateDirectory($fakeHome)
         [System.IO.File]::WriteAllText((Join-Path $fakeHome '.gitconfig'), "[user]`n`tname = LEAKED-GLOBAL-CONFIG`n")
         $emptyConfig = New-TPMEmptyGitConfigFile -Path (Join-Path $TestDrive ('git-empty-' + [guid]::NewGuid().ToString('N') + '.config'))
+        # A fresh repo with no local user.name: the worktree's shared repo config can carry a local identity that GIT_CONFIG_GLOBAL does not isolate.
+        $isolatedRepo = Join-Path $TestDrive ('git-isolated-repo-' + [guid]::NewGuid().ToString('N'))
+        [void][System.IO.Directory]::CreateDirectory($isolatedRepo)
+        & git init --quiet $isolatedRepo
         $environment = New-TPMPesterChildEnvironment -RepositoryPath $TestDrive -EmptyGlobalConfigPath $emptyConfig
         $names = @('HOME', 'USERPROFILE', 'XDG_CONFIG_HOME') + @($environment.Keys)
         $saved = @{}
@@ -457,7 +461,7 @@ Describe "NAS Git safe-directory certification boundary (issue #154)" {
             foreach ($name in @($environment.Keys)) { & $setEnv $name $null }
             $control = @(& git config --global --get user.name 2>&1)
             foreach ($name in @($environment.Keys)) { & $setEnv $name $environment[$name] }
-            $isolated = @(& git config --get user.name 2>&1)
+            $isolated = @(& git -C $isolatedRepo config --get user.name 2>&1)
             $isolatedExit = $LASTEXITCODE
             $safeDirectory = @(& git config --get-all safe.directory 2>&1)
         } finally {
