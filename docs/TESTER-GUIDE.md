@@ -380,7 +380,7 @@ These tests try the new parts of RC8.4. Do them first if you are short on time.
 ### Test 45: LEDBlinky lighting
 
 1. Use this only if you use LEDBlinky. Skip this test if you do not.
-2. Run AutoSync (menu 1). When it asks "What should I do next?", choose [A] All games. [A] also repairs your whole library, then sets up controls for all of it. [N] New games only sets up controls just for the games you added, then stops. [B] Back goes to the menu. (The lighting step is not shown after [N] New games only.) Go through the LaunchBox step. When it ends, you see "Optional: lighting for your cabinet."
+2. Run AutoSync (menu 1). When it asks "What should I do next?", choose [A] All games. [A] also repairs your library, then sets up controls for all of it. [N] New games only sets up controls for the new games, then stops. [B] Back goes to the menu. (The lighting step is not shown after [N] New games only.) Go through the LaunchBox step. When it ends, you see "Optional: lighting for your cabinet."
 3. If it finds LEDBlinky on its own, you see "LEDBlinky was found on this PC." If not, it asks "Do you use LEDBlinky? Show me where it is." Choose [F] to show the folder, or [S] to skip.
 4. Choose [P] Preview first. You passed if it shows what it would add and changes nothing.
 5. Choose [A] Add lighting info to LEDBlinky. You passed if a saved copy of the LEDBlinky file is made first and the result names it.

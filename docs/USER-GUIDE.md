@@ -1111,7 +1111,7 @@ TeknoParrot Manager is checked against every game profile in TeknoParrot 1.0.0.2
 
 When AutoSync or Register only is done, the screen ends with `Registration run finished.` That means the run is over. It does not mean the controls of every game are set up.
 
-After that, AutoSync asks `What should I do next?` with three choices. **N** (New games only, the default) sets up controls for the games just added, then stops. **A** (All games) also repairs your whole library, then sets up controls for all of it. **B** (Back) returns to the menu.
+After that, AutoSync asks `What should I do next?` with three choices. **N** (New games only, the default) sets up controls for the new games, then stops. **A** (All games) also repairs your library, then sets up controls for all of it. **B** (Back) returns to the menu.
 
 ---
 
