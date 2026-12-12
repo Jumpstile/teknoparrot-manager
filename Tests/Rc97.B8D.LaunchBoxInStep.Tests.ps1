@@ -601,7 +601,7 @@ Describe '#425: Needs setup uses the same reasons as Library Health, and a check
             if (-not $NoFile) { [System.IO.File]::WriteAllText($exe, 'x') }
             $two = if ($TwoExe) { '<HasTwoExecutables>true</HasTwoExecutables><GamePath2></GamePath2>' } else { '' }
             $pg = if ($NeedsPostgres) { '<ConfigValues><FieldInformation><CategoryName>Postgres</CategoryName><FieldName>DbName</FieldName><FieldValue></FieldValue></FieldInformation></ConfigValues>' } else { '' }
-            [System.IO.File]::WriteAllText((Join-Path $Fx.Profiles ($Code + '.xml')), ('<GameProfile><GameName>Game {0}</GameName><EmulatorType>TeknoParrot</EmulatorType>{1}<GamePath>{2}</GamePath>{3}</GameProfile>' -f $Code, $two, $exe, $pg))
+            [System.IO.File]::WriteAllText((Join-Path $Fx.Profiles ($Code + '.xml')), ('<GameProfile><GameNameInternal>Game {0}</GameNameInternal><EmulatorType>TeknoParrot</EmulatorType>{1}<GamePath>{2}</GamePath>{3}</GameProfile>' -f $Code, $two, $exe, $pg))
         }
     }
     BeforeEach {
