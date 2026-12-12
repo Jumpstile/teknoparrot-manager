@@ -7468,7 +7468,7 @@ Describe "RC8 PostgreSQL and support UX" {
             @{ File = 'TargetTossProLawndarts'; Game = 'Target Toss Pro Lawn Darts' }
         )
         foreach ($entry in $entries) {
-            $xml = '<GameProfile><GameName>{0}</GameName><ConfigValues><FieldInformation><CategoryName>Postgres</CategoryName><FieldName>DbName</FieldName><FieldValue>{1}</FieldValue></FieldInformation></ConfigValues></GameProfile>' -f $entry.Game, $entry.File
+            $xml = '<GameProfile><GameNameInternal>{0}</GameNameInternal><ConfigValues><FieldInformation><CategoryName>Postgres</CategoryName><FieldName>DbName</FieldName><FieldValue>{1}</FieldValue></FieldInformation></ConfigValues></GameProfile>' -f $entry.Game, $entry.File
             Set-Content -LiteralPath (Join-Path $profiles ($entry.File + '.xml')) -Value $xml
         }
         Mock Test-PostgresInstalled { $true }
@@ -8374,8 +8374,8 @@ Describe "BepInEx authorized-root and transaction guards" {
         [IO.File]::WriteAllBytes($unsupportedExe,$pe)
         $unknownEscaped = [System.Security.SecurityElement]::Escape($unknownExe)
         $unsupportedEscaped = [System.Security.SecurityElement]::Escape($unsupportedExe)
-        Set-Content -LiteralPath (Join-Path $profiles 'UNREADABLE.xml') -Value ("<GameProfile><GameName>Unreadable Game</GameName><GamePath>$unknownEscaped</GamePath></GameProfile>")
-        Set-Content -LiteralPath (Join-Path $profiles 'UNSUPPORTED.xml') -Value ("<GameProfile><GameName>Unsupported Game</GameName><GamePath>$unsupportedEscaped</GamePath></GameProfile>")
+        Set-Content -LiteralPath (Join-Path $profiles 'UNREADABLE.xml') -Value ("<GameProfile><GameNameInternal>Unreadable Game</GameNameInternal><GamePath>$unknownEscaped</GamePath></GameProfile>")
+        Set-Content -LiteralPath (Join-Path $profiles 'UNSUPPORTED.xml') -Value ("<GameProfile><GameNameInternal>Unsupported Game</GameNameInternal><GamePath>$unsupportedEscaped</GamePath></GameProfile>")
         Mock Get-BepInExLatestRelease { throw 'release discovery must not run without a supported architecture' }
         Mock Read-HostSafe { throw 'the setup prompt must not run for unclassified architecture' }
 
@@ -8424,7 +8424,7 @@ Describe "BepInEx authorized-root and transaction guards" {
         foreach ($path in @($x64Exe,$x86Exe,$unknownExe,$unsupportedExe,$outsideExe)) { Set-Content -LiteralPath $path -Value 'fixture' }
         foreach($entry in @(@('X64GAME','X64 Game',$x64Exe),@('X86GAME','X86 Game',$x86Exe),@('UNKNOWN','Unreadable Game',$unknownExe),@('UNSUPPORTED','Unsupported Game',$unsupportedExe),@('OUTSIDE','Outside Game',$outsideExe))) {
             $escaped=[System.Security.SecurityElement]::Escape([string]$entry[2])
-            Set-Content -LiteralPath (Join-Path $profiles ($entry[0]+'.xml')) -Value ("<GameProfile><GameName>{0}</GameName><GamePath>{1}</GamePath></GameProfile>" -f $entry[1],$escaped)
+            Set-Content -LiteralPath (Join-Path $profiles ($entry[0]+'.xml')) -Value ("<GameProfile><GameNameInternal>{0}</GameNameInternal><GamePath>{1}</GamePath></GameProfile>" -f $entry[1],$escaped)
         }
         Mock Get-BepInExPeArchitectureEvidence {
             param([string]$Path)
@@ -18752,7 +18752,7 @@ Describe "PostgreSQL Slice 8B owner-transcript behavior" {
         New-Item -ItemType Directory -Path $profiles -Force | Out-Null
         $namedPath = Join-Path $profiles 'GoldenTeeLive2019.xml'
         $missingPath = Join-Path $profiles 'PowerPuttLive2012.xml'
-        Set-Content -LiteralPath $namedPath -Value '<GameProfile><GameName>Golden Tee Live 2019</GameName><ConfigValues /></GameProfile>'
+        Set-Content -LiteralPath $namedPath -Value '<GameProfile><GameNameInternal>Golden Tee Live 2019</GameNameInternal><ConfigValues /></GameProfile>'
         Set-Content -LiteralPath $missingPath -Value '<GameProfile><ConfigValues /></GameProfile>'
 
         $named = Get-PostgresProfileDisplayMetadata -ProfilePath $namedPath
@@ -22015,7 +22015,7 @@ Describe 'PostgreSQL live-smoke recovery regressions' {
             $userProfile = Join-Path $userProfiles 'PowerPuttLive2012.xml'
             $canonicalProfile = Join-Path $gameProfiles 'PowerPuttLive2012.xml'
             Set-Content -LiteralPath $userProfile -Value '<GameProfile><ConfigValues /></GameProfile>'
-            Set-Content -LiteralPath $canonicalProfile -Value '<GameProfile><GameName>PowerPutt Live 2012</GameName><ConfigValues /></GameProfile>'
+            Set-Content -LiteralPath $canonicalProfile -Value '<GameProfile><GameNameInternal>PowerPutt Live 2012</GameNameInternal><ConfigValues /></GameProfile>'
             $script:tpRoot = $root
 
             $metadata = Get-PostgresProfileDisplayMetadata -ProfilePath $userProfile
