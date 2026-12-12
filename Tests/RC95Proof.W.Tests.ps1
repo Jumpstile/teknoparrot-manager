@@ -140,18 +140,35 @@ Describe 'RC95PRW #387: RPCS3 firmware check' {
         ($result.Reasons -join ' ') | Should -Match 'half-finished firmware folder that this run created was removed'
     }
 
-    It 'a run the program had to stop is not a success, even with the file count and marker; the new dev_flash is removed' {
-        # Mutation: drop the timed-out test from the success check -> a killed run reports SUCCEEDED and keeps a half-written firmware folder.
+    It 'a run that hit the time limit is not a success, even with the file count and marker; the new dev_flash is removed' {
+        # Mutation: drop the finished check from the success test -> a run stopped by the time limit reports SUCCEEDED and keeps a half-written firmware folder.
         $script:prwNeverExits = $true
         Mock Stop-Process { }
-        $fixture = New-PrwRoot -EmulatorType 'RPCS3' -Folder 'RPCS3' -Program 'rpcs3.exe'
-        $found = Get-PrwPlan -Fixture $fixture -Collection (New-PrwCollection)
-        $result = Invoke-TpmPrerequisiteInstall -Plan $found.Plan -TpRoot $fixture.Root
+        $via = $script:EmulatorBiosRequirements['RPCS3']['InstallVia']
+        $savedMinutes = $via['MaxMinutes']
+        $via['MaxMinutes'] = 0
+        try {
+            $fixture = New-PrwRoot -EmulatorType 'RPCS3' -Folder 'RPCS3' -Program 'rpcs3.exe'
+            $found = Get-PrwPlan -Fixture $fixture -Collection (New-PrwCollection)
+            $result = Invoke-TpmPrerequisiteInstall -Plan $found.Plan -TpRoot $fixture.Root
+        } finally { $via['MaxMinutes'] = $savedMinutes }
         $result.Outcome | Should -Be 'FAILED_AFTER_MUTATION'
         $result.Complete | Should -BeFalse
         $result.ReasonCode | Should -Be 'FIRMWARE_INSTALL_INCOMPLETE'
         ($result.Reasons -join ' ') | Should -Match 'did not finish in time'
         (Test-Path -LiteralPath $fixture.Flash) | Should -BeFalse
+    }
+
+    It 'a finished run stays a success when the emulator keeps running; the emulator is stopped' {
+        $script:prwNeverExits = $true
+        Mock Stop-Process { }
+        $fixture = New-PrwRoot -EmulatorType 'RPCS3' -Folder 'RPCS3' -Program 'rpcs3.exe'
+        $found = Get-PrwPlan -Fixture $fixture -Collection (New-PrwCollection)
+        $result = Invoke-TpmPrerequisiteInstall -Plan $found.Plan -TpRoot $fixture.Root
+        $result.Outcome | Should -Be 'SUCCEEDED'
+        $result.ReasonCode | Should -Be 'FIRMWARE_INSTALLED'
+        Should -Invoke Stop-Process -Times 1 -Exactly
+        (Test-Path -LiteralPath $fixture.Flash) | Should -BeTrue
     }
 
     It 'fails without the marker file, whatever the file count' {

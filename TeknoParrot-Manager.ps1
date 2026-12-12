@@ -48368,6 +48368,7 @@ function Invoke-TpmPrerequisiteInstallViaEmulator {
         $lastCount = -1
         $stable = 0
         $count = 0
+        $finished = $false
         while ((Get-Date) -lt $deadline) {
             Start-Sleep -Milliseconds 1500
             $count = Get-TpmFolderFileCount -Path $flash
@@ -48375,15 +48376,15 @@ function Invoke-TpmPrerequisiteInstallViaEmulator {
             $exited = $process.HasExited
             if ($markerThere -and $count -ge $minFiles) {
                 if ($count -eq $lastCount) { $stable++ } else { $stable = 0 }
-                if ($stable -ge 2 -or $exited) { break }
-            } elseif ($exited) { break }
+                if ($stable -ge 2 -or $exited) { $finished = $true; break }
+            } elseif ($exited) { $finished = $true; break }
             $lastCount = $count
         }
         $timedOut = -not $process.HasExited
         if ($timedOut) { try { Stop-Process -Id $process.Id -Force -ErrorAction Stop } catch { } }
         else { try { Write-Log ("Prerequisites: {0} closed with code {1} (a crash on close is known and does not matter)" -f $processName, $process.ExitCode) } catch { } }
         $count = Get-TpmFolderFileCount -Path $flash
-        if (-not $timedOut -and (Test-Path -LiteralPath $marker -PathType Leaf) -and $count -ge $minFiles) {
+        if ($finished -and (Test-Path -LiteralPath $marker -PathType Leaf) -and $count -ge $minFiles) {
             [void]$installed.Add($item.Name)
             [void]$reasons.Add(('{0}: unpacked {1} files in {2} s' -f $item.Name, $count, [math]::Round(((Get-Date) - $started).TotalSeconds, 1)))
             $receiptProblem = Save-TpmFirmwareInstallReceipt -TpRoot $tpFull -EmulatorDir $emulatorDir -FlashFolder $flash -StartedUtc $startedUtc
