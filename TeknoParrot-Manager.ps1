@@ -24327,6 +24327,8 @@ function Get-PostgresDatabaseState {
             $encodingProbe = Get-TpmTransactionField -Object $encodingResult -Name 'Interpretation' -Default $null
             if ($null -ne $encodingProbe -and $null -ne $encodingProbe.Encoding) { $encoding = [string]$encodingProbe.Encoding }
         }
+        # An existing database whose encoding cannot be read is not verified: no drop or restore goes ahead on a guessed encoding.
+        if ($null -eq $encoding) { return [pscustomobject]@{ Exists = $true; Verified = $false; Encoding = $null } }
     }
     return [pscustomobject]@{ Exists = $exists; Verified = $true; Encoding = $encoding }
 }
@@ -34516,8 +34518,8 @@ function Invoke-PostgresGameSetupLocked {
                 DatabaseReceipts = @($dbRollback.DatabaseReceipts + @($absenceReceipt))
             }
         }
-        # createdb said the database already exists: another window made it and this run made nothing, so the safety note must not stay (a later run would drop that database).
-        if ($CreationResult -and [string]$CreationResult.FailureStage -ceq 'DatabaseCreation' -and -not $CreationResult.DatabaseMayExist -and [string]$CreationResult.Error -match 'already exists') { [void](& $journalClear @($dbName)) }
+        # createdb failed and this run did not make the database (no proof of ownership), so the safety note must not stay: a later run would drop a database it did not create.
+        if ($creationAttemptedWithoutOwnership) { [void](& $journalClear @($dbName)) }
         # A database that is verified absent again is no longer a database of this run: its journal entry goes (FIX130 S11).
         [void](& $journalClear @(@($dbRollback.RestoredItems) | ForEach-Object { [string]$_ }))
         # FIX130 (S6): one id form in every list: 'database:<name>'.
@@ -66668,6 +66670,10 @@ function Restore-Postgres83DatabaseFromReceipt {
     $rollbackCommands = New-Object System.Collections.Generic.List[object]
     $Receipt.RollbackAttempted = $true
     try {
+        # Refuse before any drop: an old receipt has no encoding to rebuild with.
+        if ($Receipt.PreStateExists -and [string]::IsNullOrWhiteSpace([string](Get-TpmTransactionField -Object $Receipt -Name 'RollbackEncoding' -Default ''))) {
+            throw 'The original encoding of this PostgreSQL database was not recorded, so it cannot be rebuilt safely. The rollback changed nothing.'
+        }
         if ($Receipt.PreStateExists) {
             $dumpState = Get-TpmFileState -Path $Receipt.RollbackDumpPath
             if (-not $dumpState.Readable -or -not $dumpState.Exists -or $dumpState.IsDirectory -or $dumpState.Sha256 -ine $Receipt.RollbackDumpSha256) {
@@ -66680,10 +66686,6 @@ function Restore-Postgres83DatabaseFromReceipt {
         }
         if ($Receipt.PreStateExists) {
             $rollbackEncoding = [string](Get-TpmTransactionField -Object $Receipt -Name 'RollbackEncoding' -Default '')
-            if ([string]::IsNullOrWhiteSpace($rollbackEncoding)) {
-                $rollbackEncoding = [string]$Receipt.Encoding
-                Write-Log ('Postgres restore rollback: the original encoding of {0} was not recorded, so it is recreated with the encoding the restore uses.' -f $Receipt.Database)
-            }
             [void](Invoke-Postgres83RestoreCommandChecked -ToolName 'createdb.exe' -Arguments @('-U','postgres','-h','127.0.0.1','-p','5432','-E',$rollbackEncoding,'-T','template0',$Receipt.Database) -SuperPasswordPlain $SuperPasswordPlain -CommandLog $rollbackCommands -DatabaseName $Receipt.Database)
             $afterCreate = Get-PostgresDatabaseState -DbName $Receipt.Database -SuperPasswordPlain $SuperPasswordPlain
             if (-not $afterCreate.Verified -or -not $afterCreate.Exists) {
@@ -67039,7 +67041,7 @@ function Invoke-PostgresRestoreTransaction {
                 [void]$failedItems.Remove($receipt.ItemId)
                 [void]$rollbackFailedItems.Add($receipt.ItemId)
                 [void]$unknownItems.Add($receipt.ItemId)
-                [void]$rollbackErrors.Add(("{0}: createdb did not establish rollback ownership; the observed database was not dropped." -f $receipt.Database))
+                [void]$rollbackErrors.Add(("{0}: TeknoParrot Manager was not sure it made this database, so it was left in place. Ask for help before you try again." -f $receipt.Database))
             }
             if ($rollbackReceipts.Count -gt 0) {
                 $rollbackAttempted = $true

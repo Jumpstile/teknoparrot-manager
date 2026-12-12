@@ -307,7 +307,7 @@ Describe 'FIX129 S2: existence is read from standard output, line by line' {
         # Mutation: the old whole-text check reads the database as absent -> the drop is skipped and the rollback is called verified.
         $argsFile = Join-Path $script:F129Work 'dropdb-args.txt'
         Remove-Item -LiteralPath $argsFile -Force -ErrorAction SilentlyContinue
-        Set-F129Tool -Name psql -StdOut "1`r`n" -StdErr 'WARNING:  stray line'
+        Set-F129Tool -Name psql -StdOut "1`r`n" -EncStdOut "UTF8`r`n" -StdErr 'WARNING:  stray line'
         Set-F129Tool -Name dropdb -ArgsFile $argsFile
         $log = New-Object System.Collections.Generic.List[object]
         $receipt = Invoke-Postgres83DropDatabaseVerified -DbName 'GameDB19' -SuperPasswordPlain 'pw' -CommandLog $log -AllowExistingDrop $true
@@ -319,7 +319,7 @@ Describe 'FIX129 S2: existence is read from standard output, line by line' {
         # Mutation: default AllowExistingDrop back to $true -> a future caller that forgets the switch can drop a user database.
         $argsFile = Join-Path $script:F129Work 'dropdb-args-default.txt'
         Remove-Item -LiteralPath $argsFile -Force -ErrorAction SilentlyContinue
-        Set-F129Tool -Name psql -StdOut "1`r`n"
+        Set-F129Tool -Name psql -StdOut "1`r`n" -EncStdOut "UTF8`r`n"
         Set-F129Tool -Name dropdb -ArgsFile $argsFile
         $log = New-Object System.Collections.Generic.List[object]
         $receipt = Invoke-Postgres83DropDatabaseVerified -DbName 'GameDB19' -SuperPasswordPlain 'pw' -CommandLog $log
