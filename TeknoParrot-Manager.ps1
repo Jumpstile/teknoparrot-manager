@@ -37034,7 +37034,7 @@ function Get-EggmanGameData {
                         -UseBasicParsing -TimeoutSec 20 -Headers @{ 'User-Agent' = "TeknoParrot-Manager/$ScriptVersion" }
             $m = [regex]::Match($resp.Content, '(?s)<script type="application/json" id="game-data">(.*?)</script>')
             if (-not $m.Success) { return (Get-TpmEggmanGameDataFallback -CachePath $cachePath -Reason 'the page no longer has the game list') }
-            $games = @($m.Groups[1].Value | ConvertFrom-Json)
+            $games = @(@($m.Groups[1].Value | ConvertFrom-Json) | ForEach-Object { $_ })
             Save-TpmEggmanGameDataCache -CachePath $cachePath -Json $m.Groups[1].Value
             return $games
         } catch {
