@@ -2992,6 +2992,8 @@ Describe 'a pre-Pester collection failure genuinely aborts the real harness chil
             Copy-Item -Path (Join-Path $sourceRepo 'scripts\*') -Destination $scripts -Force
             Copy-Item -Path (Join-Path $sourceRepo 'tools\*') -Destination $tools -Force
             Copy-Item -LiteralPath (Join-Path $sourceRepo 'PSScriptAnalyzerSettings.psd1') -Destination $repo
+            # Same line-ending rules as the real repository, so git does not print an LF/CRLF warning when it stages the LF-only recipe file.
+            Copy-Item -LiteralPath (Join-Path $sourceRepo '.gitattributes') -Destination $repo
 
             @'
 param([switch]$Unattended)
@@ -3144,6 +3146,8 @@ Describe 'late collection failures cannot enter production composition' {
             Copy-Item -Path (Join-Path $sourceRepo 'scripts\*') -Destination $scripts -Force
             Copy-Item -Path (Join-Path $sourceRepo 'tools\*') -Destination $tools -Force
             Copy-Item -LiteralPath (Join-Path $sourceRepo 'PSScriptAnalyzerSettings.psd1') -Destination $repo
+            # Same line-ending rules as the real repository, so git does not print an LF/CRLF warning when it stages the LF-only recipe file.
+            Copy-Item -LiteralPath (Join-Path $sourceRepo '.gitattributes') -Destination $repo
 
             @'
 param([switch]$Unattended)
@@ -3311,6 +3315,8 @@ Describe 'Run-TPM-Tests.ps1 real HarnessRoot bootstrap (Item 2, ADR155-0309 foll
             Copy-Item -Path (Join-Path $sourceRepo 'scripts\*') -Destination $scripts -Force
             Copy-Item -Path (Join-Path $sourceRepo 'tools\*') -Destination $tools -Force
             Copy-Item -LiteralPath (Join-Path $sourceRepo 'PSScriptAnalyzerSettings.psd1') -Destination $repo
+            # Same line-ending rules as the real repository, so git does not print an LF/CRLF warning when it stages the LF-only recipe file.
+            Copy-Item -LiteralPath (Join-Path $sourceRepo '.gitattributes') -Destination $repo
             'placeholder'|Set-Content -LiteralPath (Join-Path $tests 'Placeholder.Tests.ps1') -Encoding ascii
             @'
 param([switch]$Unattended)
