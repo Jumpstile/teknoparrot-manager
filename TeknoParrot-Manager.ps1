@@ -59330,8 +59330,10 @@ function Invoke-TpmRebuildOneGame {
     if ($zips.Count -eq 0) {
         Write-Log ('Rebuild: no ZIP found for {0} ({1}) in: {2}' -f $Game.Name, $Game.Code, (@($ZipSources | Where-Object { $_ }) -join '; '))
         $profilePath = [string](Get-TpmTransactionField -Object $Game -Name 'ProfilePath' -Default '')
-        $needed = if ($profilePath) { @((Get-TpmGameFileSet -ExecutableName ([string](Get-PrimaryExecutableName $profilePath))).Choices) } else { @() }
-        $zipLabel = if ($needed.Count -gt 0) { ' ({0})' -f ($needed -join ' or ') } else { '' }
+        $set = if ($profilePath) { Get-TpmGameFileSet -ExecutableName ([string](Get-PrimaryExecutableName $profilePath)) } else { $null }
+        # Name only ZIPs: every ZIP of a set, the one ZIP of a single-ZIP profile, none for an exe profile.
+        $needed = if ($null -eq $set) { @() } elseif ($set.IsSet) { @($set.Choices) + @($set.Partners) } elseif (@($set.Choices).Count -eq 1 -and ([string]$set.Choices[0]) -match '\.zip$') { @($set.Choices) } else { @() }
+        $zipLabel = if ($needed.Count -gt 0) { ' ({0})' -f ($needed -join ' and ') } else { '' }
         return (& $nothingChanged 'ZIP_NOT_FOUND' ('TeknoParrot Manager could not find the ZIP for {0}{1}. Nothing was changed. Put that ZIP in the ZIP folder you use for AutoSync, then try again.' -f $Game.Name, $zipLabel))
     }
     $zip = $zips[0]

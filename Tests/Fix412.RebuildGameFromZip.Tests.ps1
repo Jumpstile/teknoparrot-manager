@@ -160,6 +160,34 @@ Describe 'Rebuild one game from its ZIP (FIX412)' {
         $result.Summary | Should -Match 'could not find the ZIP for Papa Game \(demoderb\.zip\)'
     }
 
+    It 'names every ZIP a set profile needs when none is in the ZIP folder' {
+        $fx = New-F412Fixture
+        Remove-Item -LiteralPath $fx.Zip -Force
+        New-F412Zip -Path (Join-Path $fx.Zips 'Other Game.zip') -Entries ([ordered]@{ 'other.exe' = 'x' })
+        $profile = Join-Path $fx.Root 'SetProfile.xml'
+        [IO.File]::WriteAllText($profile, '<GameProfile><GameNameInternal>Demolition Derby</GameNameInternal><ExecutableName>child.zip;parent.zip</ExecutableName></GameProfile>')
+        $game = [pscustomobject]@{ Code = 'PAPA'; Name = 'Papa Game'; Folder = $fx.Target; GamePath = (Join-Path $fx.Target 'game.exe'); ProfilePath = $profile }
+
+        $result = Invoke-TpmRebuildOneGame -Game $game -InstallFolder $fx.Games -ZipSources @($fx.Zips) -SyncStatePath $fx.SyncState
+
+        $result.ReasonCode | Should -Be 'ZIP_NOT_FOUND'
+        $result.Summary | Should -Match 'could not find the ZIP for Papa Game \(child\.zip and parent\.zip\)'
+    }
+
+    It 'names no ZIP when the profile needs an exe file, not a ZIP' {
+        $fx = New-F412Fixture
+        Remove-Item -LiteralPath $fx.Zip -Force
+        New-F412Zip -Path (Join-Path $fx.Zips 'Other Game.zip') -Entries ([ordered]@{ 'other.exe' = 'x' })
+        $profile = Join-Path $fx.Root 'ExeProfile.xml'
+        [IO.File]::WriteAllText($profile, '<GameProfile><GameNameInternal>Demolition Derby</GameNameInternal><ExecutableName>game.bin</ExecutableName></GameProfile>')
+        $game = [pscustomobject]@{ Code = 'PAPA'; Name = 'Papa Game'; Folder = $fx.Target; GamePath = (Join-Path $fx.Target 'game.exe'); ProfilePath = $profile }
+
+        $result = Invoke-TpmRebuildOneGame -Game $game -InstallFolder $fx.Games -ZipSources @($fx.Zips) -SyncStatePath $fx.SyncState
+
+        $result.ReasonCode | Should -Be 'ZIP_NOT_FOUND'
+        $result.Summary | Should -Match 'could not find the ZIP for Papa Game\. Nothing was changed'
+    }
+
     It 'refuses a ZIP whose files do not match the DAT checksum and changes nothing' {
         $fx = New-F412Fixture
         Mock Get-TpmDatFilesForGame { , @([pscustomobject]@{ Name = 'game.exe'; Size = '7'; Sha1 = ('A' * 40) }) }
