@@ -21425,7 +21425,9 @@ Describe 'S1-DB-RESTORE PostgreSQL 8.3 transaction' -Tag 'S1-DB-RESTORE' {
                 }
                 $exists = $false
                 if ($state.Exists.ContainsKey($DbName)) { $exists = [bool]$state.Exists[$DbName] }
-                [pscustomobject]@{ Exists = $exists; Verified = $true }
+                # Same shape as the real Get-PostgresDatabaseState: a verified existing database always carries its encoding.
+                # LATIN1 (not the UTF8 default) so a test can see that a rollback rebuilds with the recorded encoding.
+                [pscustomobject]@{ Exists = $exists; Verified = $true; Encoding = $(if ($exists) { 'LATIN1' } else { $null }) }
             }
         }
         function New-S1DbSetupFixture {
@@ -21572,6 +21574,10 @@ Describe 'S1-DB-RESTORE PostgreSQL 8.3 transaction' -Tag 'S1-DB-RESTORE' {
         $script:S1DbFakeState.DropCounts['GameDB01'] | Should -Be 2
         $script:S1DbFakeState.RejectedDropCalls.Count | Should -Be 0
         $script:S1DbFakeState.Exists['GameDB01'] | Should -BeTrue
+        # Both the restore and the rollback rebuild GameDB01 with the encoding read before the drop, never a guess.
+        $createEncodings = @($script:S1DbFakeState.Calls | Where-Object { $_.Tool -eq 'createdb.exe' -and $_.Database -eq 'GameDB01' } | ForEach-Object { Get-S1DbFakeArgument -Arguments $_.Arguments -Name '-E' })
+        $createEncodings.Count | Should -Be 2
+        $createEncodings | Should -Be @('LATIN1','LATIN1')
         { Assert-TpmTransactionResult -Result $result } | Should -Not -Throw
     }
 
@@ -22814,6 +22820,9 @@ Describe "TPM-RESHADE-TWENTY-EFFECTS-001 real-HDR gate" {
         $script:menuText = New-Object System.Collections.Generic.List[string]
         Mock Write-Host { if ($null -ne $Object) { [void]$script:menuText.Add([string]$Object) } }
         Mock Write-Log {}
+        # This test reads every heading and number from the printed chooser, so it needs the full list. In a normal-size window the
+        # chooser pages the list on purpose; a zero-size console (as in the neighboring chooser tests) always shows the full list.
+        Mock Get-TpmConsoleMetrics { [pscustomobject]@{ Width = 0; Left = 0; Top = 0; Height = 0; BufferWidth = 0; BufferHeight = 0 } }
         foreach ($case in @(
             @{ Gate = [pscustomobject]@{ State = 'HIDDEN'; Visible = $false; Enabled = $false; Reason = 'unknown' }; Heading = $false; Unavailable = $false }
             @{ Gate = [pscustomobject]@{ State = 'VISIBLE_UNAVAILABLE'; Visible = $true; Enabled = $false; Reason = 'Windows HDR is turned off' }; Heading = $true; Unavailable = $true }
@@ -23742,6 +23751,9 @@ Describe "TPM-RESHADE-TWENTY-EFFECTS-001 grouped preview selector and readable l
         $script:fourGroupText = New-Object System.Collections.Generic.List[string]
         Mock Write-Host { if ($null -ne $Object) { [void]$script:fourGroupText.Add([string]$Object) } }
         Mock Write-Log {}
+        # This test reads every number from the printed chooser, so it needs the full list. In a normal-size window the chooser
+        # pages the list on purpose; a zero-size console (as in the neighboring chooser tests) always shows the full list.
+        Mock Get-TpmConsoleMetrics { [pscustomobject]@{ Width = 0; Left = 0; Top = 0; Height = 0; BufferWidth = 0; BufferHeight = 0 } }
         Mock Get-TpmReShadeHdrGate { [pscustomobject]@{ State = 'ENABLED'; Visible = $true; Enabled = $true; Reason = '' } }
         $script:chooserInputs = [System.Collections.Generic.Queue[string]]::new()
         Mock Read-TpmReShadeTerminalInput { $script:chooserInputs.Dequeue() }

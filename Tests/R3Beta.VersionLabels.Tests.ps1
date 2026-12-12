@@ -47,6 +47,16 @@ Describe 'Beta labels in the version functions (R3-BETA)' {
 }
 
 Describe 'Beta labels in the release package (R3-BETA)' {
+    AfterAll {
+        # The package check loads TPMCertification.Contracts from the synthetic package source inside TestDrive. Unload every module
+        # loaded from TestDrive, so a later test file in the same process (TPMCertification.Contracts.Tests) sees only the real copy.
+        $testDriveRoot = [System.IO.Path]::GetFullPath($TestDrive).TrimEnd('\') + '\'
+        $testDriveModules = @(Get-Module -All | Where-Object {
+            $_.Path -and [System.IO.Path]::GetFullPath($_.Path).StartsWith($testDriveRoot, [System.StringComparison]::OrdinalIgnoreCase)
+        })
+        if ($testDriveModules.Count -gt 0) { $testDriveModules | Remove-Module -Force -ErrorAction Stop }
+    }
+
     It 'puts the Tester Guide PDF in the package for Beta and RC labels and not for a stable build' {
         foreach ($case in @(@{ Label = 'Beta1'; Count = 1 }, @{ Label = 'RC9.7'; Count = 1 }, @{ Label = ''; Count = 0 })) {
             $folder = Join-Path $TestDrive ('label-' + [guid]::NewGuid().ToString('N'))
