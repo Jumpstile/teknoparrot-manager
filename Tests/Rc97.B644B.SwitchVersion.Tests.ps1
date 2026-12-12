@@ -70,7 +70,7 @@ BeforeAll {
         if ($Bypass -ne '') { $field = '    <FieldInformation>' + $nl + '      <CategoryName>Hacks</CategoryName>' + $nl + '      <FieldName>BypassFilesystemIntegrityTest</FieldName>' + $nl + '      <FieldType>Bool</FieldType>' + $nl + ('      <FieldValue>{0}</FieldValue>' -f $Bypass) + $nl + '    </FieldInformation>' + $nl }
         return ('<?xml version="1.0" encoding="utf-8"?>' + $nl +
             '<GameProfile xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">' + $nl +
-            '  <GameNameInternal>Minecraft Dungeons Arcade</GameNameInternal>' + $nl +
+            '  <GameName>Minecraft Dungeons Arcade</GameName>' + $nl +
             '  <GamePath>' + $GamePath.Replace('&', '&amp;') + '</GamePath>' + $nl +
             '  <GamePath2 />' + $nl +
             '  <ExecutableName>gamedump.exec2|gamedump.exec</ExecutableName>' + $nl +

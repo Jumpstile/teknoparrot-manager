@@ -66,7 +66,7 @@ BeforeAll {
         Set-Sf25Text -Path $source -Text 'MZ-tpm-reshade-runtime'
         Set-Sf25Text -Path $hook -Text $HookText
         Set-Sf25Text -Path $ini -Text ("; TPM-managed approved ReShade profile: Original`r`n[OVERLAY]`r`nTutorialProgress=4`r`n")
-        Set-Sf25Text -Path (Join-Path $profiles ($Id + '.xml')) -Text ('<GameProfile><GameNameInternal>Fixture {0}</GameNameInternal><GamePath>{1}</GamePath><EmulatorType>Default</EmulatorType></GameProfile>' -f $Id, $exe)
+        Set-Sf25Text -Path (Join-Path $profiles ($Id + '.xml')) -Text ('<GameProfile><GameName>Fixture {0}</GameName><GamePath>{1}</GamePath><EmulatorType>Default</EmulatorType></GameProfile>' -f $Id, $exe)
         $hookHash = Get-Sf25Hash -Path $hook
         $iniHash = Get-Sf25Hash -Path $ini
         $manifest = [pscustomobject]@{ SchemaVersion = 1; EffectId = 'ReShadeProfile.Original'; PinnedRevision = 'TPM-PROFILE'; RuntimeVersion = ''; RuntimeSHA256 = $hookHash; Files = @(
@@ -141,7 +141,7 @@ Describe 'F. dgVoodoo2: a run that could not check any game changed nothing, and
 
     # The two ways the real setup returns NO_ELIGIBLE_GAMES: no game file is saved for any game, or every saved game file is missing.
     It 'does not say game files may already have changed after a run that could not check any game: <Case>' -ForEach @(
-        @{ Case = 'no game file is saved'; ProfileXml = '<GameProfile><GameNameInternal>No game file saved</GameNameInternal></GameProfile>' }
+        @{ Case = 'no game file is saved'; ProfileXml = '<GameProfile><GameName>No game file saved</GameName></GameProfile>' }
         @{ Case = 'the saved game file is missing'; ProfileXml = $null }
     ) {
         # Mutation: choose "Some game files may already have changed." for every dgVoodoo2 run that did not succeed -> the registration summary alarms about files nobody wrote.
@@ -164,7 +164,7 @@ Describe 'F. dgVoodoo2: a run that could not check any game changed nothing, and
     }
 
     It 'tells menu 6 that nothing was changed, with no rollback doubt, after a run that could not check any game: <Case>' -ForEach @(
-        @{ Case = 'no game file is saved'; ProfileXml = '<GameProfile><GameNameInternal>No game file saved</GameNameInternal></GameProfile>' }
+        @{ Case = 'no game file is saved'; ProfileXml = '<GameProfile><GameName>No game file saved</GameName></GameProfile>' }
         @{ Case = 'the saved game file is missing'; ProfileXml = $null }
     ) {
         # Mutation: keep the "do not assume failed operations were rolled back" data-safety sentence for NO_ELIGIBLE_GAMES -> the failure footer doubts a rollback that never had anything to undo.

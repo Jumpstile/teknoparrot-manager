@@ -172,7 +172,7 @@ Describe 'AutoSync with a profile that has no game file yet (#413)' {
         $name = 'Orbit Game (1.0)[TP]'
         [void](New-Fix41GameZip -Fixture $fx -Name $name)
         $dat = @{ (Get-NormalizedGameKey $name) = [pscustomobject]@{ ProfileCode = 'ORBIT'; OriginalName = $name; Executable = 'game.exe' } }
-        [IO.File]::WriteAllText((Join-Path $fx.Profiles 'ORBIT.xml'), '<GameProfile><GameNameInternal>Orbit</GameNameInternal></GameProfile>', (New-Object Text.UTF8Encoding($false)))
+        [IO.File]::WriteAllText((Join-Path $fx.Profiles 'ORBIT.xml'), '<GameProfile><GameName>Orbit</GameName></GameProfile>', (New-Object Text.UTF8Encoding($false)))
 
         $result = Invoke-Fix41AutoSync -Fixture $fx -DatIndex $dat
 
