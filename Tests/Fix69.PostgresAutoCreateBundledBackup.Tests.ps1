@@ -151,6 +151,7 @@ BeforeAll {
                 if ($state.Empty.Contains($database)) { return (New-F69CommandResult -ToolName $ToolName -Arguments $Arguments -ExitCode 0 -Output '0') }
                 return (New-F69CommandResult -ToolName $ToolName -Arguments $Arguments -ExitCode 0 -Output '24')
             }
+            if ($query -match 'pg_encoding_to_char') { return (New-F69CommandResult -ToolName $ToolName -Arguments $Arguments -ExitCode 0 -Output 'UTF8') }
             $wanted = ''
             if ($query -match "lower\('([^']+)'\)\s*$") { $wanted = $Matches[1] }
             $names = @($state.Exists.Keys | Where-Object { $state.Exists[$_] -and [string]::Equals($_, $wanted, [System.StringComparison]::OrdinalIgnoreCase) })

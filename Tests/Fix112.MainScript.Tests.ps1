@@ -338,16 +338,19 @@ Describe 'FIX112 SF2 and SF3: a failed dropdb, and the rollback encoding' {
         $script:F112CreateArgs[[array]::IndexOf($script:F112CreateArgs, '-E') + 1] | Should -BeExactly 'LATIN1'
     }
 
-    It 'falls back to the restore encoding only when no original encoding was recorded' {
-        # Mutation: fail the rollback when the encoding was not recorded -> receipts from before this change can no longer be rolled back.
+    It 'refuses to rebuild a database whose original encoding was not recorded, and drops nothing' {
+        # Who gets hurt: the user's database is dropped and rebuilt in an encoding nobody chose, and its text breaks. An old receipt stops here, before any drop.
+        # Mutation: fall back to the restore encoding when none was recorded (the old lines) -> the drop runs and the database comes back as SQL_ASCII.
         Mock Invoke-Postgres83DropDatabaseVerified { [pscustomobject]@{ Verified = $true } }
         $receipt = New-F112Receipt -Database 'GameDB19' -ItemId 'item-1'
         $receipt.RollbackDumpPath = 'C:\fixture\current.backup'
         $receipt.RollbackDumpSha256 = 'AA'
         $receipt.Encoding = 'SQL_ASCII'
         $rolled = Restore-Postgres83DatabaseFromReceipt -Receipt $receipt -SuperPasswordPlain 'pw'
-        $rolled.RollbackVerified | Should -BeTrue
-        $script:F112CreateArgs[[array]::IndexOf($script:F112CreateArgs, '-E') + 1] | Should -BeExactly 'SQL_ASCII'
+        $rolled.RollbackVerified | Should -BeFalse
+        $rolled.RollbackError | Should -Match 'was not recorded'
+        Should -Invoke Invoke-Postgres83DropDatabaseVerified -Times 0 -Exactly
+        Should -Invoke Invoke-Postgres83RestoreCommandChecked -ParameterFilter { $ToolName -eq 'createdb.exe' } -Times 0 -Exactly
     }
 
 }
@@ -374,6 +377,15 @@ Describe 'FIX112 SF3: the encoding of an existing database is read, never guesse
         $state.Encoding | Should -BeExactly 'LATIN1'
         $script:F112EncodingAnswer = 'not an encoding; DROP'
         (Get-PostgresDatabaseState -DbName 'GameDB19' -SuperPasswordPlain 'pw').Encoding | Should -BeNullOrEmpty
+    }
+
+    It 'does not verify an existing database whose encoding cannot be read' {
+        # Who gets hurt: a restore or rollback would drop and rebuild a database whose original encoding is unknown; it comes back in an encoding nobody chose.
+        # Mutation: keep Verified true when the answer is not an encoding name (the old return) -> the caller treats the state as known and rebuilds it.
+        $script:F112EncodingAnswer = 'not an encoding; DROP'
+        $state = Get-PostgresDatabaseState -DbName 'GameDB19' -SuperPasswordPlain 'pw'
+        $state.Exists | Should -BeTrue
+        $state.Verified | Should -BeFalse
     }
 }
 

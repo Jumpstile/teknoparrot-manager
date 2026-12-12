@@ -66649,6 +66649,10 @@ function Restore-Postgres83DatabaseFromReceipt {
     $rollbackCommands = New-Object System.Collections.Generic.List[object]
     $Receipt.RollbackAttempted = $true
     try {
+        # Refuse before any drop: an old receipt has no encoding to rebuild with.
+        if ($Receipt.PreStateExists -and [string]::IsNullOrWhiteSpace([string](Get-TpmTransactionField -Object $Receipt -Name 'RollbackEncoding' -Default ''))) {
+            throw 'The original encoding of this PostgreSQL database was not recorded, so it cannot be rebuilt safely. The rollback changed nothing.'
+        }
         if ($Receipt.PreStateExists) {
             $dumpState = Get-TpmFileState -Path $Receipt.RollbackDumpPath
             if (-not $dumpState.Readable -or -not $dumpState.Exists -or $dumpState.IsDirectory -or $dumpState.Sha256 -ine $Receipt.RollbackDumpSha256) {

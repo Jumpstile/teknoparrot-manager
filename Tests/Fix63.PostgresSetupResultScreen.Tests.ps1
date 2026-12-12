@@ -133,6 +133,7 @@ BeforeAll {
         if ($ToolName -eq 'psql.exe' -and $Arguments -contains '-tAc') {
             $query = [string]$Arguments[$Arguments.Count - 1]
             if ($query -match 'count\(\*\)') { return (New-F63CommandResult -ToolName $ToolName -Arguments $Arguments -ExitCode 0 -Output '24') }
+            if ($query -match 'pg_encoding_to_char') { return (New-F63CommandResult -ToolName $ToolName -Arguments $Arguments -ExitCode 0 -Output 'UTF8') }
             $wanted = ''
             if ($query -match "lower\('([^']+)'\)\s*$") { $wanted = $Matches[1] }
             $names = @($state.Exists.Keys | Where-Object { $state.Exists[$_] -and [string]::Equals($_, $wanted, [System.StringComparison]::OrdinalIgnoreCase) })
