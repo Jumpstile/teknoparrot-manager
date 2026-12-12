@@ -96,6 +96,22 @@ Describe 'Library Health game support' {
         @($summary.NeedsYouNames) | Should -Not -Contain 'Spy Hunter'
     }
 
+    It 'warns about the Rampage partner ZIP (rampage2.zip) until it sits beside rampage.zip' {
+        $dir = Join-Path $TestDrive 'up4'
+        $tp = Join-Path $TestDrive 'tp4'
+        $games = Join-Path $TestDrive 'rampage'
+        New-Item -ItemType Directory -Path $dir, (Join-Path $tp 'Metadata'), $games | Out-Null
+        Set-Content -LiteralPath (Join-Path $tp 'Metadata\spyhunter_rampage.json') -Value '{"game_name":"Rampage","platform":"TeknoSpyHunter","general_issues":"Select rampage.zip. For a split set, keep rampage2.zip beside rampage.zip."}'
+        $game = Join-Path $games 'rampage.zip'; Set-Content -LiteralPath $game -Value 'x'
+        $profile = Join-Path $dir 'spyhunter_rampage.xml'
+        Set-Content -LiteralPath $profile -Value "<GameProfile><GameNameInternal>Rampage</GameNameInternal><EmulatorType>TeknosArcade</EmulatorType><GamePath>$game</GamePath><ExecutableName>rampage.zip</ExecutableName></GameProfile>"
+        $summary = Get-TpmGameSupportSummary -ProfileFiles @(Get-ChildItem -LiteralPath $dir -Filter '*.xml') -ValidCodes @('spyhunter_rampage') -TeknoParrotRoot $tp
+        @($summary.NeedsYouNames) | Should -Contain 'Rampage'
+        Set-Content -LiteralPath (Join-Path $games 'rampage2.zip') -Value 'x'
+        $summary = Get-TpmGameSupportSummary -ProfileFiles @(Get-ChildItem -LiteralPath $dir -Filter '*.xml') -ValidCodes @('spyhunter_rampage') -TeknoParrotRoot $tp
+        @($summary.NeedsYouNames) | Should -Not -Contain 'Rampage'
+    }
+
     It 'says the steps were not counted when there is no saved guide copy' {
         $summary = [pscustomobject]@{ GuideAvailable = $false; Rows = @(); NeedsYouNames = @() }
         (@(Get-TpmGameSupportLines -Summary $summary) -join ' ') | Should -Match 'no saved copy'
