@@ -19,7 +19,7 @@ BeforeAll {
     function New-GsProfile {
         param([string]$Dir, [string]$Code, [string]$Emulator = 'TeknoParrot', [string]$GamePath = '', [switch]$TwoExe, [string]$GamePath2 = '')
         $two = if ($TwoExe) { '<HasTwoExecutables>true</HasTwoExecutables>' } else { '' }
-        Set-Content -LiteralPath (Join-Path $Dir "$Code.xml") -Value "<GameProfile><GameName>Game $Code</GameName><EmulatorType>$Emulator</EmulatorType>$two<GamePath>$GamePath</GamePath><GamePath2>$GamePath2</GamePath2></GameProfile>"
+        Set-Content -LiteralPath (Join-Path $Dir "$Code.xml") -Value "<GameProfile><GameNameInternal>Game $Code</GameNameInternal><EmulatorType>$Emulator</EmulatorType>$two<GamePath>$GamePath</GamePath><GamePath2>$GamePath2</GamePath2></GameProfile>"
     }
 }
 
