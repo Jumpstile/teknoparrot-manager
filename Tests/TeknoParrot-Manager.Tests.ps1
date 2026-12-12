@@ -22820,6 +22820,9 @@ Describe "TPM-RESHADE-TWENTY-EFFECTS-001 real-HDR gate" {
         $script:menuText = New-Object System.Collections.Generic.List[string]
         Mock Write-Host { if ($null -ne $Object) { [void]$script:menuText.Add([string]$Object) } }
         Mock Write-Log {}
+        # This test reads every heading and number from the printed chooser, so it needs the full list. In a normal-size window the
+        # chooser pages the list on purpose; a zero-size console (as in the neighboring chooser tests) always shows the full list.
+        Mock Get-TpmConsoleMetrics { [pscustomobject]@{ Width = 0; Left = 0; Top = 0; Height = 0; BufferWidth = 0; BufferHeight = 0 } }
         foreach ($case in @(
             @{ Gate = [pscustomobject]@{ State = 'HIDDEN'; Visible = $false; Enabled = $false; Reason = 'unknown' }; Heading = $false; Unavailable = $false }
             @{ Gate = [pscustomobject]@{ State = 'VISIBLE_UNAVAILABLE'; Visible = $true; Enabled = $false; Reason = 'Windows HDR is turned off' }; Heading = $true; Unavailable = $true }
@@ -23748,6 +23751,9 @@ Describe "TPM-RESHADE-TWENTY-EFFECTS-001 grouped preview selector and readable l
         $script:fourGroupText = New-Object System.Collections.Generic.List[string]
         Mock Write-Host { if ($null -ne $Object) { [void]$script:fourGroupText.Add([string]$Object) } }
         Mock Write-Log {}
+        # This test reads every number from the printed chooser, so it needs the full list. In a normal-size window the chooser
+        # pages the list on purpose; a zero-size console (as in the neighboring chooser tests) always shows the full list.
+        Mock Get-TpmConsoleMetrics { [pscustomobject]@{ Width = 0; Left = 0; Top = 0; Height = 0; BufferWidth = 0; BufferHeight = 0 } }
         Mock Get-TpmReShadeHdrGate { [pscustomobject]@{ State = 'ENABLED'; Visible = $true; Enabled = $true; Reason = '' } }
         $script:chooserInputs = [System.Collections.Generic.Queue[string]]::new()
         Mock Read-TpmReShadeTerminalInput { $script:chooserInputs.Dequeue() }
