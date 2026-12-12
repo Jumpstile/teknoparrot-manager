@@ -48383,7 +48383,7 @@ function Invoke-TpmPrerequisiteInstallViaEmulator {
         if ($timedOut) { try { Stop-Process -Id $process.Id -Force -ErrorAction Stop } catch { } }
         else { try { Write-Log ("Prerequisites: {0} closed with code {1} (a crash on close is known and does not matter)" -f $processName, $process.ExitCode) } catch { } }
         $count = Get-TpmFolderFileCount -Path $flash
-        if ((Test-Path -LiteralPath $marker -PathType Leaf) -and $count -ge $minFiles) {
+        if (-not $timedOut -and (Test-Path -LiteralPath $marker -PathType Leaf) -and $count -ge $minFiles) {
             [void]$installed.Add($item.Name)
             [void]$reasons.Add(('{0}: unpacked {1} files in {2} s' -f $item.Name, $count, [math]::Round(((Get-Date) - $started).TotalSeconds, 1)))
             $receiptProblem = Save-TpmFirmwareInstallReceipt -TpRoot $tpFull -EmulatorDir $emulatorDir -FlashFolder $flash -StartedUtc $startedUtc
@@ -48396,7 +48396,7 @@ function Invoke-TpmPrerequisiteInstallViaEmulator {
             try { Remove-Item -LiteralPath $flash -Recurse -Force -ErrorAction Stop; [void]$reasons.Add('The half-finished firmware folder that this run created was removed.') }
             catch { [void]$reasons.Add(('The half-finished firmware folder could not be removed: {0}' -f $_.Exception.Message)) }
         }
-        return (& $finish 'FAILED_AFTER_MUTATION' 'FIRMWARE_INSTALL_INCOMPLETE' 'The firmware did not finish installing.')
+        return (& $finish 'FAILED_AFTER_MUTATION' 'FIRMWARE_INSTALL_INCOMPLETE' $(if ($timedOut) { 'The firmware did not finish in time. Try again.' } else { 'The firmware did not finish installing.' }))
     } catch {
         [void]$failed.Add([string]$item.Name)
         [void]$reasons.Add(('install stopped -- {0}' -f $_.Exception.Message))
