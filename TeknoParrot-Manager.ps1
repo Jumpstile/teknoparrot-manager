@@ -19738,7 +19738,7 @@ function Get-TpmProfileNamesText {
 function Get-PostgresProfileDisplayMetadata {
     param([Parameter(Mandatory)][string]$ProfilePath)
     $profileKey = [System.IO.Path]::GetFileNameWithoutExtension($ProfilePath)
-    # The profile's own GameName comes first, then the DAT name. The full title built from the profile code is only the last resort,
+    # The profile's own GameNameInternal comes first, then the DAT name. The full title built from the profile code is only the last resort,
     # because it is a guess from the file name, not a name written by TeknoParrot or the DAT.
     $displayName = Get-TpmGameDisplayLabel -ProfilePath $ProfilePath -Fallback ' ' -Raw
     if ([string]::IsNullOrWhiteSpace($displayName) -and -not [string]::IsNullOrWhiteSpace([string]$script:tpRoot)) {
