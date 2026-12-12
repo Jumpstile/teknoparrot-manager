@@ -24312,6 +24312,8 @@ function Get-PostgresDatabaseState {
             $encodingProbe = Get-TpmTransactionField -Object $encodingResult -Name 'Interpretation' -Default $null
             if ($null -ne $encodingProbe -and $null -ne $encodingProbe.Encoding) { $encoding = [string]$encodingProbe.Encoding }
         }
+        # An existing database whose encoding cannot be read is not verified: no drop or restore goes ahead on a guessed encoding.
+        if ($null -eq $encoding) { return [pscustomobject]@{ Exists = $true; Verified = $false; Encoding = $null } }
     }
     return [pscustomobject]@{ Exists = $exists; Verified = $true; Encoding = $encoding }
 }
@@ -66659,10 +66661,6 @@ function Restore-Postgres83DatabaseFromReceipt {
         }
         if ($Receipt.PreStateExists) {
             $rollbackEncoding = [string](Get-TpmTransactionField -Object $Receipt -Name 'RollbackEncoding' -Default '')
-            if ([string]::IsNullOrWhiteSpace($rollbackEncoding)) {
-                $rollbackEncoding = [string]$Receipt.Encoding
-                Write-Log ('Postgres restore rollback: the original encoding of {0} was not recorded, so it is recreated with the encoding the restore uses.' -f $Receipt.Database)
-            }
             [void](Invoke-Postgres83RestoreCommandChecked -ToolName 'createdb.exe' -Arguments @('-U','postgres','-h','127.0.0.1','-p','5432','-E',$rollbackEncoding,'-T','template0',$Receipt.Database) -SuperPasswordPlain $SuperPasswordPlain -CommandLog $rollbackCommands -DatabaseName $Receipt.Database)
             $afterCreate = Get-PostgresDatabaseState -DbName $Receipt.Database -SuperPasswordPlain $SuperPasswordPlain
             if (-not $afterCreate.Verified -or -not $afterCreate.Exists) {
