@@ -12117,7 +12117,7 @@ Describe "Main menu source-level drift check" {
         foreach ($mode in $expected.Keys) {
             $help | Should -Match ('(?m)(?:^|\s){0} {1}' -f $byMode[$mode], [regex]::Escape($expected[$mode])) -Because "Help must quote option $($byMode[$mode]) for $mode"
         }
-        $help | Should -Match ('(?m)^\s+{0}-{1} .*PostgreSQL setup and repair' -f $byMode['Controls'], $byMode['RequiredPatch'])
+        $help | Should -Match ('(?m)^\s+{0}-{1} .*BepInEx setup, Region setup,\s*\r?\n\s+PostgreSQL setup and repair' -f $byMode['Controls'], $byMode['RequiredPatch'])
         # PostgreSQL setup sits inside that range, so its number is covered by it.
         $byMode['PostgresSetup'] | Should -BeGreaterOrEqual $byMode['Controls']
         $byMode['PostgresSetup'] | Should -BeLessOrEqual $byMode['RequiredPatch']
