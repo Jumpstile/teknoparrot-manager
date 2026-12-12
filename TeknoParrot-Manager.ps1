@@ -59329,7 +59329,10 @@ function Invoke-TpmRebuildOneGame {
     $zips = if ($null -ne $ZipFile) { @($ZipFile) } else { @(Find-TpmRebuildZips -GameFolder ([string]$Game.Folder) -InstallFolder $InstallFolder -ZipSources $ZipSources -DatIndex $DatIndex -UserProfilesDir $UserProfilesDir) }
     if ($zips.Count -eq 0) {
         Write-Log ('Rebuild: no ZIP found for {0} ({1}) in: {2}' -f $Game.Name, $Game.Code, (@($ZipSources | Where-Object { $_ }) -join '; '))
-        return (& $nothingChanged 'ZIP_NOT_FOUND' ('TeknoParrot Manager could not find the ZIP for {0}. Nothing was changed. Put the game''s ZIP in the ZIP folder you use for AutoSync, then try again.' -f $Game.Name))
+        $profilePath = [string](Get-TpmTransactionField -Object $Game -Name 'ProfilePath' -Default '')
+        $needed = if ($profilePath) { @((Get-TpmGameFileSet -ExecutableName ([string](Get-PrimaryExecutableName $profilePath))).Choices) } else { @() }
+        $zipLabel = if ($needed.Count -gt 0) { ' ({0})' -f ($needed -join ' or ') } else { '' }
+        return (& $nothingChanged 'ZIP_NOT_FOUND' ('TeknoParrot Manager could not find the ZIP for {0}{1}. Nothing was changed. Put that ZIP in the ZIP folder you use for AutoSync, then try again.' -f $Game.Name, $zipLabel))
     }
     $zip = $zips[0]
     if ($zips.Count -gt 1 -and $Batch) { return (& $nothingChanged 'MORE_THAN_ONE_ZIP' ('More than one ZIP fits {0}. Nothing was changed. Use "Rebuild one game" to choose the ZIP.' -f $Game.Name)) }

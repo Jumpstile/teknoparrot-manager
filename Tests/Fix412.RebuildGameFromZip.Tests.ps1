@@ -146,6 +146,20 @@ Describe 'Rebuild one game from its ZIP (FIX412)' {
         Should -Invoke Read-TpmResetRestoreAnswer -Times 0 -Exactly
     }
 
+    It 'names the ZIP the game needs when only another ZIP is in the ZIP folder' {
+        $fx = New-F412Fixture
+        Remove-Item -LiteralPath $fx.Zip -Force
+        New-F412Zip -Path (Join-Path $fx.Zips 'demoderm.zip') -Entries ([ordered]@{ 'game.bin' = 'x' })
+        $profile = Join-Path $fx.Root 'DemoProfile.xml'
+        [IO.File]::WriteAllText($profile, '<GameProfile><GameNameInternal>Demolition Derby</GameNameInternal><ExecutableName>demoderb.zip</ExecutableName></GameProfile>')
+        $game = [pscustomobject]@{ Code = 'PAPA'; Name = 'Papa Game'; Folder = $fx.Target; GamePath = (Join-Path $fx.Target 'game.exe'); ProfilePath = $profile }
+
+        $result = Invoke-TpmRebuildOneGame -Game $game -InstallFolder $fx.Games -ZipSources @($fx.Zips) -SyncStatePath $fx.SyncState
+
+        $result.ReasonCode | Should -Be 'ZIP_NOT_FOUND'
+        $result.Summary | Should -Match 'could not find the ZIP for Papa Game \(demoderb\.zip\)'
+    }
+
     It 'refuses a ZIP whose files do not match the DAT checksum and changes nothing' {
         $fx = New-F412Fixture
         Mock Get-TpmDatFilesForGame { , @([pscustomobject]@{ Name = 'game.exe'; Size = '7'; Sha1 = ('A' * 40) }) }
