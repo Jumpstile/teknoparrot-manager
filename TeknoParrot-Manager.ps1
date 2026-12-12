@@ -14863,12 +14863,12 @@ function Get-TpmReShadeProfileEffectHashes {
 }
 
 function Add-TpmReShadeProfileHistory {
-    param([Parameter(Mandatory)][string]$GameId,[Parameter(Mandatory)]$ProfileDefinition,[string]$VariantId='Default',[string]$StateRoot='', [int]$MaximumEntries=5)
+    param([Parameter(Mandatory)][string]$GameId,[Parameter(Mandatory)]$ProfileDefinition,[string]$VariantId='Default',[string]$StateRoot='',[string]$CustomPresetPath='', [int]$MaximumEntries=5)
     $variant=Resolve-TpmReShadeIntensityVariant -ProfileDefinition $ProfileDefinition -VariantId $VariantId;$state=Read-TpmReShadeState -StateRoot $StateRoot
     if(-not $state.History){$state|Add-Member History ([pscustomobject]@{}) -Force}
     $old=@();$props=@($state.History.PSObject.Properties|Where-Object { $_.Name -eq $GameId });if($props.Count -gt 0){$old=@($props[0].Value)}
     $hashes=@(Get-TpmReShadeProfileEffectHashes -ProfileDefinition $ProfileDefinition)
-    $entry=[pscustomobject]@{ProfileId=$ProfileDefinition.ProfileId;VariantId=$variant.VariantId;DefinitionVersion=[string]$ProfileDefinition.SchemaVersion;EffectIds=@($ProfileDefinition.Effects);EffectSha256=@($hashes);Applied=$true;RecordedAt=(Get-Date).ToUniversalTime().ToString('o')}
+    $entry=[pscustomobject]@{ProfileId=$ProfileDefinition.ProfileId;VariantId=$variant.VariantId;DefinitionVersion=[string]$ProfileDefinition.SchemaVersion;EffectIds=@($ProfileDefinition.Effects);EffectSha256=@($hashes);Applied=$true;CustomPresetPath=$CustomPresetPath;RecordedAt=(Get-Date).ToUniversalTime().ToString('o')}
     $state.History|Add-Member -MemberType NoteProperty -Name $GameId -Value (@($entry)+$old|Select-Object -First $MaximumEntries) -Force;Write-TpmReShadeState -State $state -StateRoot $StateRoot
 }
 
@@ -14948,8 +14948,15 @@ function Restore-TpmReShadeProfile {
         try { $variant = Resolve-TpmReShadeIntensityVariant -ProfileDefinition $restoreProfile -VariantId $HistoryEntry.VariantId } catch { return [pscustomobject]@{ Succeeded = $false; Reason = 'UNSUPPORTED_VARIANT' } }
         try { $currentHashes = @(Get-TpmReShadeProfileEffectHashes -ProfileDefinition $restoreProfile) } catch { return [pscustomobject]@{ Succeeded = $false; Reason = 'STALE_EFFECT_DEFINITION' } }
         if ((@($currentHashes) -join ',') -ne (@($HistoryEntry.EffectSha256) -join ',')) { return [pscustomobject]@{ Succeeded = $false; Reason = 'STALE_EFFECT_DEFINITION' } }
+        # The user's own preset file the game was applied with ('' for an old entry or a canonical apply). Per-game file still wins, as in apply.
+        # A missing file is refused here; otherwise the reapply would silently write the canonical look.
+        $customPresetPath = if ($HistoryEntry.PSObject.Properties['CustomPresetPath']) { [string]$HistoryEntry.CustomPresetPath } else { '' }
+        $perGameFound = [bool]$PerGamePresetPath -and (Test-Path -LiteralPath $PerGamePresetPath -PathType Leaf)
+        if ($customPresetPath -and -not $perGameFound -and -not (Test-Path -LiteralPath $customPresetPath -PathType Leaf)) {
+            return [pscustomobject]@{ Succeeded = $false; State = 'PRESET_MISSING'; Reason = 'CUSTOM_PRESET_MISSING' }
+        }
         $ownershipPath = if ([System.IO.Path]::GetExtension($OwnershipRoot) -ieq '.json') { $OwnershipRoot } else { Join-Path $OwnershipRoot 'profile.json' }
-        $deployment = Install-TpmReShadeProfileDeployment -ProfileDefinition $restoreProfile -VariantId $variant.VariantId -GamePath $GamePath -Doc $Doc -SourceDll $SourceDll -SourceVersion $SourceVersion -CacheRoot $CacheRoot -OwnershipPath $ownershipPath -CanonicalPreset -PerGamePresetPath $PerGamePresetPath -FaultStage $FaultStage -UndoReceipt $UndoReceipt -ProtectedRoots $ProtectedRoots
+        $deployment = Install-TpmReShadeProfileDeployment -ProfileDefinition $restoreProfile -VariantId $variant.VariantId -GamePath $GamePath -Doc $Doc -SourceDll $SourceDll -SourceVersion $SourceVersion -CacheRoot $CacheRoot -OwnershipPath $ownershipPath -PresetPath $customPresetPath -CanonicalPreset -PerGamePresetPath $PerGamePresetPath -FaultStage $FaultStage -UndoReceipt $UndoReceipt -ProtectedRoots $ProtectedRoots
         if (-not $deployment.Succeeded) {
             $rollbackVerified = if ($deployment.PSObject.Properties['RollbackVerified']) { $deployment.RollbackVerified } else { $null }
             return [pscustomobject]@{ Succeeded = $false; State = $deployment.State; Reason = $deployment.Reason; Error = $deployment.Error; RollbackVerified = $rollbackVerified; UndoReceipt = $deployment.UndoReceipt }
@@ -14958,7 +14965,7 @@ function Restore-TpmReShadeProfile {
             return [pscustomobject]@{ Succeeded = $false; State = 'VERIFICATION_FAILED'; Reason = 'DEPLOYMENT_VERIFICATION_FAILED'; DeploymentSucceeded = $true; UndoReceipt = $deployment.UndoReceipt }
         }
         if ($GameId) {
-            try { Add-TpmReShadeProfileHistory -GameId $GameId -ProfileDefinition $restoreProfile -VariantId $variant.VariantId -StateRoot $StateRoot | Out-Null }
+            try { Add-TpmReShadeProfileHistory -GameId $GameId -ProfileDefinition $restoreProfile -VariantId $variant.VariantId -StateRoot $StateRoot -CustomPresetPath $customPresetPath | Out-Null }
             catch { return [pscustomobject]@{ Succeeded = $false; State = 'HISTORY_NOT_COMMITTED'; Reason = 'HISTORY_WRITE_FAILED'; Error = $_.Exception.Message; DeploymentSucceeded = $true; UndoReceipt = $deployment.UndoReceipt } }
         }
         return [pscustomobject]@{ Succeeded = $true; State = 'RESTORED'; ProfileId = $restoreProfile.ProfileId; VariantId = $variant.VariantId; TargetDir = $deployment.TargetDir; DllName = $deployment.DllName; RuntimeVersion = $deployment.RuntimeVersion; RuntimeSHA256 = $deployment.RuntimeSHA256; PresetSource = $deployment.PresetSource; PresetApplied = $deployment.PresetApplied; Manifest = $deployment.Manifest; HistoryRecorded = [bool]$GameId; UndoReceipt = $deployment.UndoReceipt }
@@ -21402,6 +21409,7 @@ function Invoke-ReShadeSetupLegacy {
     )
     $generatedPresetPath = $null
     $presetPath = $null
+    $customPresetPath = ''
     # FIX96: the configured source collection folders (main and supplementary). A game inside one of them is never changed.
     $sourceCollectionRoots = @($ZipSource, $ZipSourceSupplementary)
 
@@ -21485,7 +21493,7 @@ function Invoke-ReShadeSetupLegacy {
     if ($chooserResult.PSObject.Properties['CustomPreset'] -and [bool]$chooserResult.CustomPreset) {
         $pInp = Read-PathWithBrowse "  Path to your ReShade preset (.ini) file" -Mode File -FileFilter "ReShade preset (*.ini)|*.ini|All files (*.*)|*.*"
         $customPath = Resolve-ReShadeCustomPresetPath -InputPath $pInp
-        if ($customPath) { $presetPath = $customPath; Write-Host "  Custom preset selected." -ForegroundColor DarkGray }
+        if ($customPath) { $presetPath = $customPath; $customPresetPath = $customPath; Write-Host "  Custom preset selected." -ForegroundColor DarkGray }
         else { Write-TpmText -Text "That preset could not be used (it must be an existing .ini file). The selected ReShade profile will be used instead." -Color Yellow -Indent 2 -MaxWidth 0 }
     }
 
@@ -22006,7 +22014,9 @@ function Invoke-ReShadeSetupLegacy {
             if ($hadExistingProfile) { $updated++ } else { $installed++ }
             # A switch from another TeknoParrot Manager look to the chosen one, in bulk or game by game.
             if ([string]$undoRequest.Operation -ceq 'Switch' -and [string]$profileForGame.ProfileId -ceq [string]$selectedProfile.ProfileId) { $changedProfile++ }
-            try { Add-TpmReShadeProfileHistory -GameId $pf.BaseName -ProfileDefinition $profileForGame -StateRoot '' | Out-Null } catch { Write-Log "ReShade: history record failed for $($pf.BaseName) -- $_" }
+            # Only a user-chosen preset file is recorded; a generated temp preset is deleted after apply and must never be replayed.
+            $historyPresetPath = if ([string]$profileDeployment.PresetSource -eq 'global') { $customPresetPath } else { '' }
+            try { Add-TpmReShadeProfileHistory -GameId $pf.BaseName -ProfileDefinition $profileForGame -StateRoot '' -CustomPresetPath $historyPresetPath | Out-Null } catch { Write-Log "ReShade: history record failed for $($pf.BaseName) -- $_" }
             $nativeRecord = $null
             if (-not $nativeCrtPlanned -and $nativeCrtState.Requested -and $nativeCrtState.Items.ContainsKey([string]$pf.BaseName)) { [void]$nativeCrtState.OtherLook.Add([string]$pf.BaseName) }
             if ($nativeCrtPlanned) {
