@@ -10,7 +10,7 @@ TeknoParrot Manager is made for beginners and is also useful if you already know
 
 Canonical links: [GitHub repository](https://github.com/Jumpstile/teknoparrot-manager) | [Releases](https://github.com/Jumpstile/teknoparrot-manager/releases) | [Issue tracker](https://github.com/Jumpstile/teknoparrot-manager/issues)
 
-This guide is for v1.0 RC9.6.
+This guide is for v1.0 RC9.7.
 
 
 ## Start here: your first game in about 10 minutes
@@ -21,7 +21,7 @@ Allow about 10 minutes once your downloads are ready.
 
 Installing TeknoParrot, updates, large games, and special controllers take longer.
 
-This guide is for v1.0 RC9.6. All releases: [TeknoParrot Manager releases](https://github.com/Jumpstile/teknoparrot-manager/releases).
+This guide is for v1.0 RC9.7. All releases: [TeknoParrot Manager releases](https://github.com/Jumpstile/teknoparrot-manager/releases).
 
 You need:
 
@@ -3962,5 +3962,5 @@ TeknoParrot Manager name and branding are reserved.
 
 ---
 
-> This guide is for v1.0 RC9.6. Test one game after each run. AutoSync backs up UserProfiles before extraction; preview mode skips the backup.
+> This guide is for v1.0 RC9.7. Test one game after each run. AutoSync backs up UserProfiles before extraction; preview mode skips the backup.
 

@@ -1,4 +1,4 @@
-# TeknoParrot Manager  |  v1.0 RC9.6
+# TeknoParrot Manager  |  v1.0 RC9.7
 # Author: Jumpstile
 # =============================================================================
 #
@@ -91,7 +91,7 @@ $script:TpmIndependentProgressTasks = @{}
 # header comment block at the top of the file. Check it every version bump.)
 $ScriptVersion = "1.0"
 # Holds an RC or Beta label (for example RC9.7 or Beta1), or "" for a stable release.
-$ReleaseCandidateLabel = "RC9.6"
+$ReleaseCandidateLabel = "RC9.7"
 $DisplayVersion = "v$ScriptVersion $ReleaseCandidateLabel"
 
 function Get-ManagerDisplayVersion {
@@ -71574,7 +71574,7 @@ function Limit-MainMenuBodyRowsToBudget {
     return @($BodyRows[$start..($BodyRows.Count - 1)])
 }
 
-# Single-line banner ("TeknoParrot Manager v1.0 RC9.6") with no frame and no
+# Single-line banner ("TeknoParrot Manager v1.0 RC9.7") with no frame and no
 # blank separator, for viewports too short for the normal framed banner (5-6
 # rows) to leave any room for menu content -- see
 # Get-MainMenuEmergencyCompactRows.

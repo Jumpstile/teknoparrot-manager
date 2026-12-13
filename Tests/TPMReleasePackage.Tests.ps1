@@ -550,7 +550,7 @@ Describe 'Strict user release package contents' {
             try { $identity = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
         } finally { $archive.Dispose() }
         $identity.SourceCommit | Should -BeExactly $script:packageTestCommit
-        $identity.PackageId | Should -BeExactly ('tpm-v1.0-RC9.6-' + $script:packageTestCommit.Substring(0, 12))
+        $identity.PackageId | Should -BeExactly ('tpm-v1.0-RC9.7-' + $script:packageTestCommit.Substring(0, 12))
         $identity.ScriptSha256 | Should -BeExactly (Get-FileHash -LiteralPath (Join-Path $script:fixtureSource 'TeknoParrot-Manager.ps1') -Algorithm SHA256).Hash
     }
 

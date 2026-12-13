@@ -64,13 +64,15 @@ Describe "Quality engineering system metadata" {
 
 Describe "Release Integrity source identity" -Tag 'ReleaseConsistency' {
     # The running source identity and the last published release are tracked
-    # separately. RC9.6 is the current build. RC9.5 is the latest published release for the guides and README until RC9.6 is published; RC9.4 is the previous published release; RC9.3 and RC9.2 came before it.
+    # separately. RC9.7 is the current build. RC9.5 is the latest published release for the guides and README until RC9.6 is published; RC9.4 is the previous published release; RC9.3 and RC9.2 came before it.
     # RC8.4 and older are earlier published releases. RC8 was a tester-only build and was never published.
     BeforeAll {
         $script:RepoRoot = Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")
-        $script:CurrentSourceVersion = 'v1.0 RC9.6'
-        $script:CurrentSourceRcLabel = 'RC9.6'
-        $script:CurrentSourceTag = 'v1.0-RC9.6'
+        $script:CurrentSourceVersion = 'v1.0 RC9.7'
+        $script:CurrentSourceRcLabel = 'RC9.7'
+        $script:CurrentSourceTag = 'v1.0-RC9.7'
+        $script:LatestWikiRcLabel = 'RC9.6'
+        $script:LatestWikiTag = 'v1.0-RC9.6'
         $script:LastPublishedVersion = 'v1.0 RC9.5'
         $script:LastPublishedRcLabel = 'RC9.5'
         $script:LastPublishedTag     = 'v1.0-RC9.5'
@@ -79,7 +81,7 @@ Describe "Release Integrity source identity" -Tag 'ReleaseConsistency' {
         $script:PreviousPublishedVersionPattern = 'v1\.0[- ]RC9\.4(?!\d)'
     }
 
-    It "keeps the production script header, runtime label, banner, and console preview on the RC9.6 candidate identity" {
+    It "keeps the production script header, runtime label, banner, and console preview on the RC9.7 candidate identity" {
         $scriptPath = Join-Path $script:RepoRoot 'TeknoParrot-Manager.ps1'
         $content = Get-Content -LiteralPath $scriptPath -Raw
 
@@ -92,7 +94,7 @@ Describe "Release Integrity source identity" -Tag 'ReleaseConsistency' {
         $preview = Get-Content -LiteralPath $previewPath -Raw
         $preview | Should -Match ([regex]::Escape($script:CurrentSourceVersion))
     }
-    It "keeps the README front page on RC9.6 with one short version line and its latest published release link, and drops the long version-status paragraph" {
+    It "keeps the README front page on RC9.7 with one short version line and its latest published release link, and drops the long version-status paragraph" {
         $readme = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'README.md') -Raw
         $topReadme = ($readme -split "`r?`n" | Select-Object -First 40) -join "`n"
 
@@ -109,7 +111,7 @@ Describe "Release Integrity source identity" -Tag 'ReleaseConsistency' {
         $topReadme | Should -Not -Match '\[Download v1\.0 RC5\]'
         $topReadme | Should -Not -Match 'v1\.0 RC1|v1\.0-RC1|v1\.0\.RC1'
     }
-    It "keeps the changelog and release-package defaults aligned with the RC9.6 source identity" {
+    It "keeps the changelog and release-package defaults aligned with the RC9.7 source identity" {
         $changelog = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'TeknoParrot-Manager-CHANGELOG.txt') -Raw
         $releasePackage = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Tests\Test-ReleasePackage.ps1') -Raw
 
@@ -118,15 +120,15 @@ Describe "Release Integrity source identity" -Tag 'ReleaseConsistency' {
 
         $releasePackage | Should -Match ([regex]::Escape($script:CurrentSourceVersion))
     }
-    It "keeps the wiki changelog staging doc aligned with RC9.6 as the guide version and latest published release, and RC9.5 as the previous one" {
+    It "keeps the wiki changelog staging doc aligned with RC9.7 as the guide version and RC9.6 as the latest published release, and RC9.5 as the previous one" {
         # wiki-updates\Changelog.md tracks the live GitHub wiki content.
         $wikiChangelog = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'docs\wiki-updates\Changelog.md') -Raw
         $wikiChangelog | Should -Not -Match 'Unreleased'
         $wikiChangelog | Should -Match ([regex]::Escape($script:CurrentSourceVersion))
         $wikiChangelog | Should -Match ('(?i)This guide set is for ' + [regex]::Escape($script:CurrentSourceVersion))
         $wikiChangelog | Should -Match ([regex]::Escape($script:LastPublishedVersion))
-        $wikiChangelog | Should -Match ('releases/tag/' + [regex]::Escape($script:CurrentSourceTag))
-        $wikiChangelog | Should -Match ('(?i)' + [regex]::Escape($script:CurrentSourceRcLabel) + ' is the latest published')
+        $wikiChangelog | Should -Match ('releases/tag/' + [regex]::Escape($script:LatestWikiTag))
+        $wikiChangelog | Should -Match ('(?i)' + [regex]::Escape($script:LatestWikiRcLabel) + ' is the latest published')
         $wikiChangelog | Should -Not -Match '(?i)RC8[^.\n]{0,40}\b(?:is|was)\s+(?:now\s+)?(?:published|released)\b|RC8\s+(?:is|was)\s+(?:the\s+)?(?:latest|current)\s+published\b|releases/(?:tag|download)/v1\.0-RC8(?![.\d])'
         $wikiChangelog | Should -Match ('(?i)(?:previous|historical) published release.{0,80}v1\.0[- ]RC9\.5(?!\d)')
     }
@@ -265,7 +267,7 @@ Describe "Active release-facing documentation" -Tag 'ReleaseConsistency' {
         foreach ($relativePath in @('README.md', 'QUICKSTART.md', 'docs\USER-GUIDE.md', 'docs\TESTER-GUIDE.md', 'TeknoParrot-Manager-README.txt', 'TeknoParrot-Manager-QuickStart.txt', 'docs\wiki-updates\Home.md', 'docs\wiki-updates\Quick-Start.md')) {
             $content = Get-Content -LiteralPath (Join-Path $script:RepoRoot $relativePath) -Raw
             $head = ([regex]::Split($content, '\r\n|\n') | Select-Object -First 30) -join ([string][char]10)
-            $head | Should -Match '(?i)(?:guide|page) (?:is for|tests) (?:v1\.0 )?RC9\.6'
+            $head | Should -Match '(?i)(?:guide|page) (?:is for|tests) (?:v1\.0 )?RC9\.7'
             $head | Should -Not -Match '(?i)previous published release|older published releases|was a tester build|has not been published yet'
         }
     }
@@ -274,8 +276,8 @@ Describe "Active release-facing documentation" -Tag 'ReleaseConsistency' {
 Describe "Release-document consistency contract" -Tag 'ReleaseConsistency' {
     BeforeAll {
         $script:ReleaseDocumentContract = [pscustomobject]@{
-            CurrentVersionLabel = 'v1.0 RC9.6'
-            CurrentVersionPattern = 'v1\.0[- ]RC9\.6'
+            CurrentVersionLabel = 'v1.0 RC9.7'
+            CurrentVersionPattern = 'v1\.0[- ]RC9\.7'
             Rc8PublishedClaimPattern = '(?i)latest(?:(?!RC\d)[\s\S]){0,60}(?:published|download)(?:(?!RC\d)[\s\S]){0,80}v1\.0[- ]RC8(?![.\d])|RC8[^.\n]{0,40}\b(?:is|was)\s+(?:now\s+)?(?:published|released)\b|RC8\s+(?:is|was)\s+(?:the\s+)?(?:latest|current)\s+published\b|releases/(?:tag|download)/v1\.0-RC8(?![.\d])'
             OlderLatestClaimPattern = '(?i)latest(?:(?!RC\d)[\s\S]){0,60}(?:published|download)(?:(?!RC\d)[\s\S]){0,80}v1\.0[- ]RC(?:8\.[34]|9\.[1-4](?!\d)|9(?!\.?\d))|RC(?:8\.[34]|9\.[1-4](?!\d)|9(?!\.?\d))\s+is\s+the\s+latest\s+published'
             UnpublishedClaimPattern = '(?i)RC9\.[45][^.\n]{0,60}\bnot\s+(?:been\s+)?published|RC9\.[45]\s+is\s+the\s+next\s+release|next\s+release\s+after\s+RC9\.[34](?!\d)'
@@ -377,9 +379,9 @@ Describe "Release-document consistency contract" -Tag 'ReleaseConsistency' {
             return $findings.ToArray()
         }
 
-        # RC9.5 is the latest published release (the guides name RC9.6 as the version they are for); RC9.4 is the previous published release.
+        # RC9.5 is the latest published release (the guides name RC9.7 as the version they are for); RC9.4 is the previous published release.
         # RC8 was a tester-only build and was never published.
-        $script:ReleaseIdentityGoodText = 'This guide is for v1.0 RC9.6. Release page: https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.5. All releases: https://github.com/Jumpstile/teknoparrot-manager/releases.'
+        $script:ReleaseIdentityGoodText = 'This guide is for v1.0 RC9.7. Release page: https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.5. All releases: https://github.com/Jumpstile/teknoparrot-manager/releases.'
 
         $script:ReleaseIdentityDocuments = @(
             [pscustomobject]@{ Path = 'README.md'; Scope = 'ActiveIdentity'; Text = $script:ReleaseIdentityGoodText }
@@ -471,7 +473,7 @@ Describe "Release-document consistency contract" -Tag 'ReleaseConsistency' {
     }
 
     It "fails a fixture whose guide line names an older release" {
-        $oldGuide = $script:ReleaseIdentityGoodText.Replace('This guide is for v1.0 RC9.6.', 'This guide is for v1.0 RC9.2.')
+        $oldGuide = $script:ReleaseIdentityGoodText.Replace('This guide is for v1.0 RC9.7.', 'This guide is for v1.0 RC9.2.')
         $oldGuide | Should -Not -Be $script:ReleaseIdentityGoodText
 
         $findings = @(& $script:ReleaseDocumentConsistencyFinder -Documents @([pscustomobject]@{ Path = 'README.md'; Scope = 'ActiveIdentity'; Text = $oldGuide }) -Contract $script:ReleaseDocumentContract)
@@ -479,7 +481,7 @@ Describe "Release-document consistency contract" -Tag 'ReleaseConsistency' {
     }
 
     It "fails a fixture whose guide line names the previous release instead of the current guide version" {
-        $publishedGuide = $script:ReleaseIdentityGoodText.Replace('This guide is for v1.0 RC9.6.', 'This guide is for v1.0 RC9.5.')
+        $publishedGuide = $script:ReleaseIdentityGoodText.Replace('This guide is for v1.0 RC9.7.', 'This guide is for v1.0 RC9.5.')
         $publishedGuide | Should -Not -Be $script:ReleaseIdentityGoodText
 
         $findings = @(& $script:ReleaseDocumentConsistencyFinder -Documents @([pscustomobject]@{ Path = 'README.md'; Scope = 'ActiveIdentity'; Text = $publishedGuide }) -Contract $script:ReleaseDocumentContract)
