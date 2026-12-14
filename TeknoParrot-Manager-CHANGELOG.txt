@@ -130,8 +130,6 @@
   - Shining Force Cross Elysion, Cross Exlesia, Cross Raid, The House of the
     Dead EX and Tatsunoko vs. Capcom: the required patches now accept the
     ZIP names used by the current game list.
-  - BlazBlue Chronophantasma: TPM no longer warns about the correct
-    iDmacDrv32.dll from the 2.03 game files.
   - Long lines on screen now wrap at word boundaries in a narrow window.
   - Digits you type at the main menu stay when you resize the window.
   - Restore backup saves a restore point before it puts files back.

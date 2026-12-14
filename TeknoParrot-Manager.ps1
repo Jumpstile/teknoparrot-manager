@@ -47795,7 +47795,7 @@ function Resolve-RegisteredGameFolder {
 # "fixing" it in the wrong direction breaks the game.
 $FileVersionPins = @{
     'BBCF'                    = @{ FileName = 'iDmacDrv32.dll'; RequiredCrc = 'F1FF8CC9' }
-    'BBCP'                    = @{ FileName = 'iDmacDrv32.dll'; RequiredCrc = 'BCB0E7FE' }
+    'BBCP'                    = @{ FileName = 'iDmacDrv32.dll'; RequiredCrc = 'F1FF8CC9' }
     'BlazBlueContinuumShift'  = @{ FileName = 'iDmacDrv32.dll'; RequiredCrc = 'BCB0E7FE' }
     'BlazBlueContinuumShift2' = @{ FileName = 'iDmacDrv32.dll'; RequiredCrc = 'BCB0E7FE' }
     'BlazBlueCrossTagBattle'  = @{ FileName = 'iDmacDrv32.dll'; RequiredCrc = 'BCB0E7FE' }
