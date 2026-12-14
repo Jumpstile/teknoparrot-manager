@@ -49,9 +49,9 @@ Describe 'Companion ZIPs from the game list' {
         foreach ($code in 'spyhunter_spyhunt', 'spyhunter_turbotag') { $games += New-CzGame -Code $code -Exe ($code.Split('_')[1] + '.zip') -Extra $both }
         foreach ($code in 'spyhunter_maxrpm', 'spyhunter_powerdrv', 'spyhunter_rampage', 'spyhunter_sarge', 'spyhunter_stargrds') { $games += New-CzGame -Code $code -Exe ($code.Split('_')[1] + '.zip') }
         $map = Read-CzCompanions $games
-        $map.Count | Should -Be 22
-        @($map.Keys | Where-Object { @($map[$_]).Count -gt 0 }).Count | Should -Be 17
-        @($map.Keys | Where-Object { @($map[$_]).Count -eq 1 -and $map[$_][0] -eq 'midssio.zip' }).Count | Should -Be 15
+        @($map.Keys | Where-Object { $_ -notlike 'zip:*' }).Count | Should -Be 22   # the 'zip:' keys are the same games found by their game ZIP name
+        @($map.Keys | Where-Object { $_ -notlike 'zip:*' -and @($map[$_]).Count -gt 0 }).Count | Should -Be 17
+        @($map.Keys | Where-Object { $_ -notlike 'zip:*' -and @($map[$_]).Count -eq 1 -and $map[$_][0] -eq 'midssio.zip' }).Count | Should -Be 15
         ((@($map['spyhunter_spyhunt']) | Sort-Object) -join ',') | Should -Be 'midcsd.zip,midssio.zip'
         ((@($map['spyhunter_turbotag']) | Sort-Object) -join ',') | Should -Be 'midcsd.zip,midssio.zip'
         foreach ($code in 'spyhunter_maxrpm', 'spyhunter_powerdrv', 'spyhunter_rampage', 'spyhunter_sarge', 'spyhunter_stargrds') { @($map[$code]).Count | Should -Be 0 }
@@ -78,6 +78,33 @@ Describe 'Companion ZIPs from the game list' {
         @($map['twoA']) | Should -Be @('midssio.zip')
         @($map['twoB']) | Should -Be @('midssio.zip')
         @($map['versions']) | Should -Be @('midssio.zip')
+    }
+
+    It 'finds Demolition Derby (mcr_demoderb) by its game ZIP, which the list names only under spyhunter_demoderm, and warns until midssio.zip is there' {
+        # Mutation: look up the profile code only -> mcr_demoderb is never flagged. A game ZIP shared with a game that has no companion gives none.
+        $script:TpmDatCompanionZips = Read-CzCompanions @(
+            (New-CzGame -Code 'spyhunter_demoderm' -Exe 'demoderb.zip' -Extra @(, @('midssio.zip', 150)))
+            (New-CzGame -Code 'plain_one' -Exe 'shared.zip')
+            (New-CzGame -Code 'plain_two' -Exe 'shared.zip' -Extra @(, @('midssio.zip', 150)))
+        )
+        $tp = Join-Path $TestDrive 'tp-derby'
+        $profiles = Join-Path $tp 'GameProfiles'
+        $users = Join-Path $TestDrive 'up-derby'
+        $games = Join-Path $TestDrive 'derby-games'
+        New-Item -ItemType Directory -Path $profiles, $users, $games | Out-Null
+        foreach ($code in 'mcr_demoderb', 'other_shared') {
+            $zip = if ($code -eq 'mcr_demoderb') { 'demoderb.zip' } else { 'shared.zip' }
+            Set-Content -LiteralPath (Join-Path $profiles ($code + '.xml')) -Value "<GameProfile><EmulatorType>TeknosArcade</EmulatorType><ExecutableName>$zip</ExecutableName></GameProfile>"
+        }
+        (Get-TpmCompanionZips -Code 'mcr_demoderb' -TeknoParrotRoot $tp) | Should -Be @('midssio.zip')
+        @(Get-TpmCompanionZips -Code 'other_shared' -TeknoParrotRoot $tp).Count | Should -Be 0
+        @(Get-TpmCompanionZips -Code 'mcr_demoderb').Count | Should -Be 0   # without TeknoParrot's profile folder only the code can be looked up
+        $game = Join-Path $games 'demoderb.zip'; Set-Content -LiteralPath $game -Value 'x'
+        Set-Content -LiteralPath (Join-Path $users 'mcr_demoderb.xml') -Value "<GameProfile><GameNameInternal>Demolition Derby</GameNameInternal><EmulatorType>TeknosArcade</EmulatorType><GamePath>$game</GamePath><ExecutableName>demoderb.zip</ExecutableName></GameProfile>"
+        $files = @(Get-ChildItem -LiteralPath $users -Filter '*.xml')
+        @((Get-TpmGameSupportSummary -ProfileFiles $files -ValidCodes @('mcr_demoderb') -TeknoParrotRoot $tp).NeedsYouNames) | Should -Contain 'Demolition Derby'
+        Set-Content -LiteralPath (Join-Path $games 'midssio.zip') -Value 'x'
+        @((Get-TpmGameSupportSummary -ProfileFiles $files -ValidCodes @('mcr_demoderb') -TeknoParrotRoot $tp).NeedsYouNames) | Should -Not -Contain 'Demolition Derby'
     }
 
     It 'warns about a missing companion ZIP from the game list and says nothing when no game list is loaded' {

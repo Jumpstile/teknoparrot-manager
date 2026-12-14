@@ -411,13 +411,14 @@ Describe 'Per-game messages (#351)' {
         (@($script:b5bRules.Games | Where-Object Profile -ceq 'GRID')[0]).Reason | Should -Match 'cabinet number'
     }
 
-    It 'gives EFMM a plain row that says it runs on its own outside TeknoParrot' {
+    It 'gives EFMM a plain guide-derived decision that says it runs on its own outside TeknoParrot' {
         $row = @($script:b5bDecisions.Profiles | Where-Object Profile -ceq 'EFMM')
         $row.Count | Should -Be 1
         $row[0].Loader | Should -BeExactly 'Standalone'
         $row[0].Disposition | Should -BeExactly 'not-supported'
         $row[0].Reason | Should -Match 'runs on its own, outside TeknoParrot'
-        @($script:b5bRules.Games | Where-Object Profile -ceq 'EFMM').Count | Should -Be 1
+        # The row is guide-derived (no hand reason), so the signed rules file does not carry it: TPM reads the Standalone loader from the saved guide copy at run time.
+        $row[0].PSObject.Properties['Hand'] | Should -BeNullOrEmpty
     }
 }
 
