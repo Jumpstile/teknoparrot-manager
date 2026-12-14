@@ -17286,7 +17286,7 @@ function Get-TpmReShadeProtectedGroupText {
         'RESHADE_NOT_OWNED' { return ('{0} already {1} a ReShade that TeknoParrot Manager did not install.' -f $games, $have) }
         'RESHADE_EARLIER_VERSION' { return ('{0} {1} ReShade files from an earlier version of TeknoParrot Manager.' -f $games, $have) }
         'RESHADE_PREINSTALLED' { return ('{0} came with ReShade files of {1} own.' -f $games, $their) }
-        'RESHADE_FILE_NOT_OWNED' { return ('{0} {1} a file in {2} folder that TeknoParrot Manager did not install.' -f $games, $have, $their) }
+        'RESHADE_FILE_NOT_OWNED' { return ('{0} {1} a ReShade file in {2} folder that is not the one TeknoParrot Manager put there.' -f $games, $have, $their) }
         default { return ('TeknoParrot Manager could not tell who installed the ReShade files in {0}.' -f $games) }
     }
 }
@@ -19130,6 +19130,20 @@ function Install-TpmReShadeProfileDeployment {
                 $presetContent = ''
             }
         }
+        # TPM's own ReShade.ini changed since TPM wrote it (ReShade saves the player's settings in it).
+        # Keep those settings and replace only the look. The old file still goes into the undo receipt.
+        if ($presetSource -ne 'tutorial' -and $prior -and -not $AllowUserOwnedOverwrite) {
+            $lookIniPath = Join-Path $targetInfo.TargetDir 'ReShade.ini'
+            $priorLookIni = @($prior.Files | Where-Object { [string]$_.RelativeSource -ieq 'ReShade.ini' -and [string]$_.TPMManaged -eq 'True' -and [string]$_.DestinationPath -ieq $lookIniPath })[0]
+            if ($priorLookIni) {
+                $lookIniLive = Get-TpmFileState -Path $lookIniPath
+                if ($lookIniLive.Readable -and $lookIniLive.Sha256 -and $lookIniLive.Sha256 -ine [string]$priorLookIni.ExpectedSHA256) {
+                    $tutorialPresetPath = $lookIniPath
+                    $tutorialPresetText = [IO.File]::ReadAllText($lookIniPath)
+                    $presetContent = Join-TpmReShadeLookWithPlayerSettings -LookContent $presetContent -PlayerContent $tutorialPresetText
+                }
+            }
+        }
         $presetContent = Update-TpmReShadeTutorialProgressText -Content $presetContent
         $presetName = 'ReShade.ini'
         $presetStage = Join-Path $staging $presetName
@@ -19189,7 +19203,7 @@ function Install-TpmReShadeProfileDeployment {
                         $hasRecord = $true
                         $live = Get-TpmFileState -Path ([string]$entry.DestinationPath)
                         $owned = $live.Readable -and $live.Sha256 -and ($live.Sha256 -ieq [string]$oldEntry.ExpectedSHA256)
-                        # The tutorial update carries the player's text forward. Accept it only from the INI we just read.
+                        # The player's settings are carried forward (tutorial step or a new look). Accept only the INI text we just read.
                         if (-not $owned -and $tutorialPresetPath -and $entry.Kind -eq 'ReShadePreset' -and
                             $tutorialPresetPath -ieq [string]$entry.DestinationPath -and
                             [IO.File]::ReadAllText($tutorialPresetPath) -ceq $tutorialPresetText) { $owned = $true }
@@ -20922,6 +20936,25 @@ function Get-TpmReShadeSearchPathDeclaration {
     return [pscustomobject]@{ EffectSearchPaths = '.\Shaders,.\Shaders\SweetFX,.\Shaders\TPM'; TextureSearchPaths = '.\Textures,.\Textures\SweetFX' }
 }
 
+function Join-TpmReShadeLookWithPlayerSettings {
+    # Look lines first (PresetName, Techniques, effect sections), then the player's own ReShade
+    # settings sections. Drops the player's old look: top-level lines and [*.fx] sections.
+    param([AllowEmptyString()][string]$LookContent, [AllowEmptyString()][string]$PlayerContent)
+    $lookLines = @(if ([string]::IsNullOrEmpty($LookContent)) { @() } else { [regex]::Split($LookContent.TrimEnd("`r", "`n"), "`r`n|`n|`r") })
+    $lookSections = @{}
+    foreach ($line in $lookLines) { if ($line -match '^\s*\[([^\]]+)\]\s*$') { $lookSections[$Matches[1].Trim().ToLowerInvariant()] = $true } }
+    $kept = New-Object System.Collections.Generic.List[string]
+    $keep = $false
+    foreach ($line in @(if ([string]::IsNullOrEmpty($PlayerContent)) { @() } else { [regex]::Split($PlayerContent, "`r`n|`n|`r") })) {
+        if ($line -match '^\s*\[([^\]]+)\]\s*$') {
+            $name = $Matches[1].Trim()
+            $keep = -not ($name -match '\.fx$' -or $lookSections.ContainsKey($name.ToLowerInvariant()))
+        }
+        if ($keep) { [void]$kept.Add($line) }
+    }
+    return ((@($lookLines) + @($kept.ToArray())) -join "`r`n").TrimEnd("`r", "`n") + "`r`n"
+}
+
 function Update-TpmReShadeTutorialProgressText {
     param([AllowEmptyString()][string]$Content)
     $lines = @(if ([string]::IsNullOrEmpty($Content)) { @() } else { [regex]::Split($Content, "`r`n|`n|`r") })
@@ -22096,7 +22129,7 @@ function Invoke-ReShadeSetupLegacy {
             }
             if (-not $profileDeployment.Succeeded) {
                 if ([string]$profileDeployment.Reason -eq 'UNDO_RECEIPT_FAILED') { Register-TpmReShadeUndoReceiptFailure -Game ([string]$pf.BaseName) -GameName $gameLabel -ErrorCount ([ref]$errors) -FailedGameIds $failedGameIds -DetailNotes $detailNotes; continue }
-                if ($profileDeployment.Reason -eq 'USER_OWNED_CONTENT_PRESERVED') { $protected++; [void]$skippedGameIds.Add($pf.BaseName); [void]$protectedDetails.Add(('{0}: protected existing ReShade files' -f (Get-TpmGameTitle $pf.BaseName))); [void]$protectedRecords.Add([pscustomobject]@{ Game = [string]$pf.BaseName; Label = [string]$gameLabel; Code = (Get-TpmReShadeProtectedReasonCode -FileCollision); Detail = [string]$profileDeployment.Error }); Write-Log "ReShade: protected existing user-owned files for $($pf.BaseName)"; continue }
+                if ($profileDeployment.Reason -eq 'USER_OWNED_CONTENT_PRESERVED') { $protected++; [void]$skippedGameIds.Add($pf.BaseName); [void]$protectedDetails.Add(('{0}: a ReShade file in the game folder is not the one TeknoParrot Manager put there' -f (Get-TpmGameTitle $pf.BaseName))); [void]$protectedRecords.Add([pscustomobject]@{ Game = [string]$pf.BaseName; Label = [string]$gameLabel; Code = (Get-TpmReShadeProtectedReasonCode -FileCollision); Detail = [string]$profileDeployment.Error }); Write-Log "ReShade: protected existing user-owned files for $($pf.BaseName)"; continue }
                 if ($profileDeployment.Reason -eq 'TUTORIAL_PROGRESS_FAILED') { $errors++; [void]$failedGameIds.Add($pf.BaseName); Write-Host ("    {0}: ReShade first-run tutorial mitigation was not fixed -- {1}" -f (Get-TpmGameTitle $pf.BaseName), $profileDeployment.Error) -ForegroundColor Yellow; Write-Log ("ReShade: TutorialProgress mitigation failed for {0} -- {1}" -f $pf.BaseName, $profileDeployment.Error); continue }
                 if ([string]$profileDeployment.State -eq 'ACTION_REQUIRED') {
                     [void]$unverifiedGameIds.Add($pf.BaseName)
@@ -22172,7 +22205,7 @@ function Invoke-ReShadeSetupLegacy {
                     $dropReason = 'You chose to keep the look this game already had.'
                 } elseif ($protectedDetails.Count -gt $iterProtectedStart) {
                     $dropKind = 'Protected'
-                    $dropReason = 'ReShade files that TeknoParrot Manager did not install were found in the game folder, so nothing was changed.'
+                    $dropReason = 'A ReShade file in the game folder is not the one TeknoParrot Manager put there, so nothing was changed.'
                 } elseif ($detailNotes.Count -gt $iterNoteStart) {
                     $dropReason = ([string]$detailNotes[$detailNotes.Count - 1] -replace '^(UNSAFE|SKIP) ', '' -replace '^[^:]*:\s*', '' -replace '\s+--\s+(skipped|unchanged|left unchanged)$', '')
                 } else {
@@ -27835,9 +27868,10 @@ function Get-TpmProgressCloseState {
         # user's choice; it did not fail, so its progress row must not end as FAILED.
         if ($Result.PSObject.Properties['ReasonCode'] -and [string]$Result.ReasonCode -eq 'SOME_GAMES_NOT_CHANGED') { return 'Final' }
         # An inspection that could not read everything needs attention; it did not fail to save.
-        $attentionReasons = @('BACKUP_RETAINED_NO_PROFILE_CHANGE', 'HEALTH_COVERAGE_INCOMPLETE', 'REGISTRATION_NEEDS_CHOICES', 'REGISTRATION_UNMATCHED_ONLY')
+        $attentionReasons = @('BACKUP_RETAINED_NO_PROFILE_CHANGE', 'HEALTH_COVERAGE_INCOMPLETE', 'REGISTRATION_NEEDS_CHOICES', 'REGISTRATION_UNMATCHED_ONLY', 'FFB_PROFILE_REVIEW_REQUIRED')
         $closeReason = if ($Result.PSObject.Properties['ReasonCode']) { [string]$Result.ReasonCode } else { '' }
         if ($outcome -eq 'ACTION_REQUIRED' -and $closeReason -in ($attentionReasons + 'REPAIR_NEEDS_YOUR_HELP')) { return 'Incomplete' }
+        if ($outcome -eq 'PARTIAL_APPLIED' -and $closeReason -eq 'PROFILE_UPDATES_PARTIAL_REVIEW') { return 'Incomplete' }
         if ($outcome -eq 'Cancelled') { return 'Cancelled' }
         return 'Error'
     }
@@ -33446,7 +33480,7 @@ function Reset-PostgresDatabaseFromBackup {
     if (-not (Test-SafePostgresDbName $DbName)) { return (& $early 'DATABASE_NAME_UNSAFE' 'The rebuild did not start because a database name was not valid. Nothing was changed.' $true) }
     if (-not (Test-Path -LiteralPath $BackupFile -PathType Leaf)) { return (& $early 'REBUILD_BACKUP_MISSING' 'The rebuild did not start because the game''s starting database file is missing. Nothing was changed.' $true) }
     try {
-        $backupInput = [pscustomobject]@{ BackupFile = [System.IO.Path]::GetFullPath($BackupFile); Database = $DbName }
+        $backupInput = [pscustomobject]@{ BackupFile = [System.IO.Path]::GetFullPath($BackupFile); Database = $DbName; Encoding = $Encoding }
         $selectedRoot = [System.IO.Path]::GetDirectoryName($backupInput.BackupFile)
         $evidenceRoot = Join-Path ([System.IO.Path]::GetFullPath([string]$RecoveryBackup.Path)) 'DatabaseReinitialize'
         $transaction = Invoke-PostgresRestoreTransaction -BackupFiles @($backupInput) -SelectedBackupRoot $selectedRoot -EvidenceRoot $evidenceRoot -SuperPasswordPlain $SuperPasswordPlain -AcceptConstraintOnlyRestoreWarnings
@@ -37049,13 +37083,11 @@ function Invoke-FFBBlasterSetup {
         $state = if ($unknown -gt 0) { 'UNKNOWN' } else { 'UNCHANGED' }
         $summary = if ($unknown -gt 0) { 'Some FFB Blaster profiles need review before setup can continue.' } elseif ($supportedCodes.Count -eq 0) { 'No FFB Blaster profiles need this setting.' } else { 'All eligible FFB Blaster profiles are already current.' }
         if ($unknown -gt 0) {
-            $unknownList = (@($unknownNames | Select-Object -First 10 | ForEach-Object { Get-TpmGameTitle -Code ([string]$_) }) -join ', ')
-            if ($unknownNames.Count -gt 10) { $unknownList += ', ...' }
-            Write-Host ("  Unknown  : {0} profile(s) need manual review and were left unchanged: {1}" -f $unknown, $unknownList) -ForegroundColor Yellow
+            Write-Log ("FFBBlaster: {0} profile(s) could not be checked and were left unchanged: {1}" -f $unknown, ($unknownNames -join ', ')) -NoEcho
         }
         else { Write-Host "  No FFB Blaster profile changes are needed. Nothing was changed." -ForegroundColor DarkGray }
         Write-Log ("FFBBlaster setup: {0}. Supported={1} Unsupported={2} Unknown={3}" -f $outcome,$supportedCodes.Count,$unsupported,$unknown)
-        return (New-TpmProfileTransactionResult -WorkflowKey 'FFBSetup' -OperationKey 'FFBBlaster' -Outcome $outcome -ProductState $state -Summary $summary -Items $supportedCodes.ToArray() -ReasonCode $(if($unknown -gt 0){'FFB_PROFILE_REVIEW_REQUIRED'}else{'NO_ELIGIBLE_CHANGES'}) -FinalPassed ($unknown -eq 0) -FinalChecks @('All candidate profiles were scanned before mutation.'))
+        return (New-TpmProfileTransactionResult -WorkflowKey 'FFBSetup' -OperationKey 'FFBBlaster' -Outcome $outcome -ProductState $state -Summary $summary -Items $supportedCodes.ToArray() -UnattemptedItems $unknownNames.ToArray() -ReasonCode $(if($unknown -gt 0){'FFB_PROFILE_REVIEW_REQUIRED'}else{'NO_ELIGIBLE_CHANGES'}) -FinalPassed ($unknown -eq 0) -FinalChecks @('All candidate profiles were scanned before mutation.'))
     }
 
     $backup = New-TpmVerifiedUserProfilesBackup -UserProfilesDir $UserProfilesDir -Label 'FFBBlaster'
@@ -37109,7 +37141,7 @@ function Invoke-FFBBlasterSetup {
                 Write-Log ("FFBBlaster: updated {0}" -f $plan.ProfileId)
             } catch {
                 [void]$saveErrors.Add($plan.ProfileId)
-                Write-Host ("    FAILED {0}: profile was not verified" -f $plan.ProfileId) -ForegroundColor Red
+                Write-Host ("    Could not turn on FFB Blaster for {0}." -f (Get-TpmGameTitle -Code ([string]$plan.ProfileId))) -ForegroundColor Red
                 Write-Log "FFBBlaster: FAILED $($plan.ProfileId) -- $_"
             }
         }
@@ -37147,9 +37179,7 @@ function Invoke-FFBBlasterSetup {
         $outcome='SUCCEEDED'; $state='INTENDED'; $summary='FFB Blaster profiles were updated and verified.'; $passed=$true; $reason='PROFILE_UPDATES_VERIFIED'
     }
     Write-Log ("FFBBlaster: updated {0} profile(s); {1} could not be updated." -f $completed.Count, $failed.Count)
-    if ($failed.Count -gt 0) { Write-Host ("  {0} updated, but {1} could not be updated. The log lists them." -f (Format-TpmGameCount -Count $completed.Count), (Format-TpmGameCount -Count $failed.Count)) -ForegroundColor Red }
     if ($unknown -gt 0 -and $plans.Count -gt 0) {
-        Write-Host ("  {0} could not be checked and were left as they were. The log names them." -f (Format-TpmGameCount -Count $unknown)) -ForegroundColor Yellow
         Write-Log ("FFBBlaster: {0} profile(s) could not be checked and were left unchanged: {1}" -f $unknown, ($unknownNames -join ', '))
     }
     return (New-TpmProfileTransactionResult -WorkflowKey 'FFBSetup' -OperationKey 'FFBBlaster' -Outcome $outcome -ProductState $state -Summary $summary -Items $supportedCodes.ToArray() -ChangedItems $allIds -CompletedItems $completed.ToArray() -FailedItems $failed.ToArray() -UnattemptedItems $unknownNames.ToArray() -UnknownItems $unknownFinal.ToArray() -MutationStarted $true -Backup $backup -FinalPassed $passed -ReasonCode $reason -FinalChecks @('Every intended profile was read back after its write.'))
@@ -37166,16 +37196,37 @@ function Write-TpmFfbIntro {
     Write-TpmText -Text '2) The FFB plugin is a free add-on for other games. It needs no membership.' -Color Cyan -HangingIndent 3
 }
 
+function Get-TpmFfbNotTurnedOnLines {
+    # Plain sentences for games FFB Blaster setup left alone. Full game titles, never profile codes.
+    param([string[]]$Review = @(), [string[]]$NotOn = @())
+    $lines = New-Object System.Collections.Generic.List[string]
+    $Review = @($Review | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    $NotOn = @($NotOn | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    if ($Review.Count -eq 1) { [void]$lines.Add(('FFB Blaster was not turned on for {0}, because TeknoParrot Manager could not check its FFB Blaster setting. It was left as it was.' -f (Format-TpmNameList -Names $Review))) }
+    elseif ($Review.Count -gt 1) { [void]$lines.Add(('FFB Blaster was not turned on for {0}, because TeknoParrot Manager could not check their FFB Blaster setting. They were left as they were: {1}.' -f (Format-TpmGameCount -Count $Review.Count), (Format-TpmNameList -Names $Review))) }
+    if ($NotOn.Count -eq 1) { [void]$lines.Add(('FFB Blaster could not be turned on for {0}. Your safety copy has its old settings.' -f (Format-TpmNameList -Names $NotOn))) }
+    elseif ($NotOn.Count -gt 1) { [void]$lines.Add(('FFB Blaster could not be turned on for {0}: {1}. Your safety copy has their old settings.' -f (Format-TpmGameCount -Count $NotOn.Count), (Format-TpmNameList -Names $NotOn))) }
+    return $lines.ToArray()   # callers always wrap the call in @(...)
+}
+
 function Get-TpmFfbNativeResultView {
     param([Parameter(Mandatory)]$Result, [string[]]$Without = @())
-    $done = @(Get-TpmTransactionField -Object (Get-TpmTransactionField -Object $Result -Name 'Mutation') -Name 'CompletedItems' -Default @() | Where-Object { $_ -and $Without -inotcontains [string]$_ })
+    $mutation = Get-TpmTransactionField -Object $Result -Name 'Mutation'
+    $done = @(Get-TpmTransactionField -Object $mutation -Name 'CompletedItems' -Default @() | Where-Object { $_ -and $Without -inotcontains [string]$_ })
+    $review = @(Get-TpmTransactionField -Object $mutation -Name 'UnattemptedItems' -Default @() | Where-Object { $_ })
+    $notOn = @(@(Get-TpmTransactionField -Object $mutation -Name 'FailedItems' -Default @()) + @(Get-TpmTransactionField -Object $mutation -Name 'UnknownItems' -Default @()) | Where-Object { $_ })
+    $needs = @(Get-TpmFfbNotTurnedOnLines -Review $review -NotOn $notOn)
     $folder = [string](Get-TpmTransactionField -Object (Get-TpmTransactionField -Object $Result -Name 'Backup') -Name 'RootPath' -Default '')
     $title = 'FFB Blaster setup is finished.'
     if ($done.Count -gt 0) { $title = ('FFB Blaster is now on for {0}.' -f (Format-TpmGameCount -Count $done.Count)) }
+    elseif ($needs.Count -gt 0) { $title = 'FFB Blaster was not turned on for any game.' }
     $blocks = New-Object System.Collections.Generic.List[object]
     if ($done.Count -gt 0) { [void]$blocks.Add(@{ Heading = ('Games where FFB Blaster was turned on ({0})' -f $done.Count); Lines = @(Format-TpmNameList -Names @($done) -Limit 1000) }) }
+    if ($review.Count -gt 0) { [void]$blocks.Add(@{ Heading = ('Games left as they were ({0})' -f $review.Count); Lines = @(Format-TpmNameList -Names @($review) -Limit 1000) }) }
+    if ($notOn.Count -gt 0) { [void]$blocks.Add(@{ Heading = ('Games where FFB Blaster could not be turned on ({0})' -f $notOn.Count); Lines = @(Format-TpmNameList -Names @($notOn) -Limit 1000) }) }
     if (-not [string]::IsNullOrWhiteSpace($folder)) { [void]$blocks.Add(@{ Heading = 'Safety copy of your game settings'; Lines = @('Folder: ' + $folder) }) }
-    return @{ Title = $title; Status = 'Ok'; Next = 'You can add the free FFB plugin for more games.'; DetailBlocks = $blocks.ToArray() }
+    $status = if ($needs.Count -gt 0) { 'Attention' } else { 'Ok' }
+    return @{ Title = $title; Status = $status; Needs = $needs; Next = 'You can add the free FFB plugin for more games.'; DetailBlocks = $blocks.ToArray() }
 }
 
 function Show-TpmFfbNativeResult {
@@ -37191,18 +37242,24 @@ function Get-TpmFfbSetupEndingView {
     $done = New-Object System.Collections.Generic.List[string]
     $blocks = New-Object System.Collections.Generic.List[object]
     $anySet = $false
+    $needs = @()
     # A game the plugin step switched over from FFB Blaster to the plugin is not "on" any more.
     $switchedOff = @(Get-TpmTransactionField -Object $Plugin -Name 'NativeSwitched' -Default @())
     if ($null -ne $NativeResult -and $null -ne $NativeResult.PSObject.Properties['Outcome']) {
+        $nativeView = Get-TpmFfbNativeResultView -Result $NativeResult -Without $switchedOff
+        $needs = @($nativeView.Needs)
         $nativeGames = @(Get-TpmTransactionField -Object (Get-TpmTransactionField -Object $NativeResult -Name 'Mutation') -Name 'CompletedItems' -Default @() | Where-Object { $_ -and $switchedOff -inotcontains [string]$_ })
-        if ([string]$NativeResult.Outcome -eq 'SUCCEEDED' -and $nativeGames.Count -gt 0) {
+        if ([string]$NativeResult.Outcome -in @('SUCCEEDED', 'PARTIAL_APPLIED') -and $nativeGames.Count -gt 0) {
             $anySet = $true
             [void]$done.Add(('FFB Blaster is on for {0}.' -f (Format-TpmGameCount -Count $nativeGames.Count)))
-            foreach ($block in @((Get-TpmFfbNativeResultView -Result $NativeResult -Without $switchedOff).DetailBlocks)) { [void]$blocks.Add($block) }
+            foreach ($block in @($nativeView.DetailBlocks)) { [void]$blocks.Add($block) }
         } elseif ([string](Get-TpmTransactionField -Object $NativeResult -Name 'ReasonCode' -Default '') -eq 'NO_MEMBERSHIP') {
             [void]$done.Add('FFB Blaster was skipped because you do not have the paid membership.')
         } elseif ($switchedOff.Count -gt 0) {
             [void]$done.Add(('FFB Blaster was switched off for {0}. You chose the free plugin instead.' -f (Format-TpmGameCount -Count $switchedOff.Count)))
+        } elseif ($needs.Count -gt 0) {
+            [void]$done.Add('FFB Blaster was not turned on for any game.')
+            foreach ($block in @($nativeView.DetailBlocks)) { [void]$blocks.Add($block) }
         } else {
             [void]$done.Add('FFB Blaster: no game needed a change.')
         }
@@ -37232,7 +37289,7 @@ function Get-TpmFfbSetupEndingView {
         [void]$done.Add(('The old free FFB plugin files were removed from {0}. FFB Blaster stays on.' -f (Format-TpmGameCount -Count $nativeCleaned)))
     }
     $next = if ($anySet) { 'Start a game and check that your wheel or stick pushes back. Run Force feedback again after you add more games.' } else { 'Run Force feedback again after you add more games or change your setup.' }
-    return @{ Title = 'Force feedback setup is finished.'; Status = 'Ok'; Done = $done.ToArray(); Next = $next; DetailBlocks = $blocks.ToArray() }
+    return @{ Title = 'Force feedback setup is finished.'; Status = $(if ($needs.Count -gt 0) { 'Attention' } else { 'Ok' }); Done = $done.ToArray(); Needs = $needs; Next = $next; DetailBlocks = $blocks.ToArray() }
 }
 
 function Show-TpmFfbSetupEnding {
@@ -41636,7 +41693,7 @@ function Invoke-TpmGameRulesStartup {
             Write-Host ("  Game rules updated to version {0}." -f $outcome.Version) -ForegroundColor Green
         } elseif ($outcome.Outcome -eq 'Failed') {
             Write-TpmText -Text 'The game rules could not be updated this time. TeknoParrot Manager is using the rules it already has.' -Color Yellow -Indent 2 -MaxWidth 0
-            Write-Host ("  Details: {0}" -f $outcome.Details) -ForegroundColor DarkGray
+            Write-Log ("GameRules: not updated at startup -- {0}" -f $outcome.Details) -NoEcho
         }
         return $outcome
     } catch {
@@ -58255,7 +58312,7 @@ function Get-TpmPlainReasonTable {
         'RESHADE_NOT_OWNED' = 'This game already has a ReShade that TeknoParrot Manager did not install.'
         'RESHADE_EARLIER_VERSION' = 'This game has ReShade files from an earlier version of TeknoParrot Manager.'
         'RESHADE_PREINSTALLED' = 'This game came with ReShade files of its own.'
-        'RESHADE_FILE_NOT_OWNED' = 'A file in this game folder was not installed by TeknoParrot Manager.'
+        'RESHADE_FILE_NOT_OWNED' = 'A ReShade file in this game folder is not the one TeknoParrot Manager put there.'
         'RESHADE_OWNER_UNKNOWN' = 'TeknoParrot Manager could not tell who installed the ReShade files in this game.'
         'UNDO_DONE' = 'Its ReShade is back the way it was before.'
         'UNDO_ALREADY_DONE' = 'It was already back the way it was before.'
@@ -66806,7 +66863,7 @@ function Get-PostgresRestoreBackupPlan {
                 BackupFile = $fullPath
                 BackupLength = [int64]$state.Length
                 BackupSha256 = [string]$state.Sha256
-                Encoding = Get-PostgresRestoreEncoding -DbName $dbName
+                Encoding = $(if ($raw -isnot [string] -and $raw.PSObject.Properties['Encoding'] -and [string]$raw.Encoding -in @('UTF8', 'SQL_ASCII')) { [string]$raw.Encoding } else { Get-PostgresRestoreEncoding -DbName $dbName -BackupFile $fullPath })
             })
         }
         $ordered = @($items | Sort-Object @{ Expression = { $_.Database.ToUpperInvariant() } }, @{ Expression = { $_.BackupFile.ToUpperInvariant() } })
@@ -72509,28 +72566,38 @@ function Invoke-TpmFfbSetupMode {
     Write-TpmFfbIntro
     $status = New-TpmWorkflowStatusContext -WorkflowKey 'FFBSetup' -Title 'Force feedback setup' -EventSink $EventSink -Steps @(
         @{ Id = 'inspect'; Label = 'Check available force-feedback options' }
-        @{ Id = 'native'; Label = 'Apply the approved native option' }
+        @{ Id = 'native'; Label = 'Set up FFB Blaster' }
         @{ Id = 'plugin'; Label = 'Download and apply the optional plugin' }
         @{ Id = 'verify'; Label = 'Verify force-feedback results' }
     )
     [void](Start-TpmWorkflowStatus -Context $status)
     [void](Start-TpmWorkflowStep -Context $status -StepId 'inspect' -Activity 'Checking force-feedback options')
-    [void](Complete-TpmWorkflowStep -Context $status -Summary 'Force-feedback options checked' -NextStep 'Apply the approved native option')
-    [void](Start-TpmWorkflowStep -Context $status -StepId 'native' -Activity 'Applying the native option')
+    [void](Complete-TpmWorkflowStep -Context $status -Summary 'Force-feedback options checked' -NextStep 'Set up FFB Blaster')
+    [void](Start-TpmWorkflowStep -Context $status -StepId 'native' -Activity 'Setting up FFB Blaster')
     [void](Clear-TpmWorkflowFooter -Context $status)
-    $nativeResult = Invoke-TpmProgressGroup -Title 'Force feedback native setup' -Action { Invoke-FFBBlasterSetup -UserProfilesDir $UserProfilesDir -TpRoot $TpRoot }
+    $nativeResult = Invoke-TpmProgressGroup -Title 'FFB Blaster setup' -Action { Invoke-FFBBlasterSetup -UserProfilesDir $UserProfilesDir -TpRoot $TpRoot }
     $nativeHasContract = ($null -ne $nativeResult -and $null -ne $nativeResult.PSObject.Properties['EnabledCodes'])
-    $nativeCodes = if ($nativeHasContract) { @($nativeResult.EnabledCodes) } elseif ($null -eq $nativeResult) { @() } else { @($nativeResult) }
-    if ($nativeHasContract -and -not [bool]$nativeResult.Succeeded) {
+    $nativeOutcome = [string](Get-TpmTransactionField -Object $nativeResult -Name 'Outcome' -Default '')
+    $nativeReason = [string](Get-TpmTransactionField -Object $nativeResult -Name 'ReasonCode' -Default '')
+    $nativeMutation = Get-TpmTransactionField -Object $nativeResult -Name 'Mutation'
+    # Finished with notes: some games could not be checked or changed, but every game file is in a known state.
+    $nativeWithNotes = $nativeHasContract -and (
+        ($nativeOutcome -eq 'PARTIAL_APPLIED' -and $nativeReason -in @('PROFILE_UPDATES_PARTIAL_REVIEW', 'PROFILE_SAVE_PARTIAL')) -or
+        ($nativeOutcome -eq 'ACTION_REQUIRED' -and $nativeReason -eq 'FFB_PROFILE_REVIEW_REQUIRED' -and -not [bool](Get-TpmTransactionField -Object $nativeMutation -Name 'Started' -Default $false)))
+    $nativeNotOn = @(@(Get-TpmTransactionField -Object $nativeMutation -Name 'FailedItems' -Default @()) + @(Get-TpmTransactionField -Object $nativeMutation -Name 'UnknownItems' -Default @()) | ForEach-Object { [string]$_ })
+    $nativeCodes = if ($nativeHasContract) { @($nativeResult.EnabledCodes | Where-Object { $nativeNotOn -inotcontains [string]$_ }) } elseif ($null -eq $nativeResult) { @() } else { @($nativeResult) }
+    if ($nativeHasContract -and -not [bool]$nativeResult.Succeeded -and -not $nativeWithNotes) {
         $nativeBackupInfo = Get-TpmTransactionField -Object $nativeResult -Name 'Backup'
-        $nativeFailureMessage = if ([bool](Get-TpmTransactionField -Object $nativeBackupInfo -Name 'Attempted' -Default $false) -and -not [bool](Get-TpmTransactionField -Object $nativeBackupInfo -Name 'Verified' -Default $false)) {
-            'The native force-feedback setup was blocked because its profile backup failed.'
-        } elseif ([string]$nativeResult.Reason -ceq 'FFB_PROFILE_REVIEW_REQUIRED') {
-            'The native force-feedback setup stopped because some game profiles could not be read. Nothing was changed.'
+        $nativeFailureMessage = if ($nativeReason -eq 'PROFILE_BACKUP_FAILED' -or ([bool](Get-TpmTransactionField -Object $nativeBackupInfo -Name 'Attempted' -Default $false) -and -not [bool](Get-TpmTransactionField -Object $nativeBackupInfo -Name 'Verified' -Default $false))) {
+            'FFB Blaster was not set up, because TeknoParrot Manager could not make a safety copy of your game settings first. Nothing was changed.'
+        } elseif ($nativeReason -in @('PROFILE_CHANGED_BEFORE_WRITE', 'PROFILE_PLAN_CHANGED')) {
+            'FFB Blaster was not set up, because a game settings file changed while TeknoParrot Manager was working. Nothing was changed. Run Force feedback again.'
+        } elseif ($nativeReason -eq 'PROFILE_FINAL_STATE_UNKNOWN') {
+            'FFB Blaster setup did not finish. TeknoParrot Manager could not check some game settings after the change. Your safety copy was kept.'
         } else {
-            'The native force-feedback setup did not complete successfully.'
+            'FFB Blaster setup did not finish. Nothing more was changed. The log has the details.'
         }
-        [void](Set-TpmWorkflowFailure -Context $status -FailureId 'ffb-native-failed' -Message $nativeFailureMessage -DataSafety 'TeknoParrot Manager did not claim a complete native force-feedback setup or proceed to the optional plugin.' -RecoveryActions @(@{ Id = 'Acknowledge'; Label = 'Return to menu' }))
+        [void](Set-TpmWorkflowFailure -Context $status -FailureId 'ffb-native-failed' -Message $nativeFailureMessage -DataSafety 'TeknoParrot Manager stopped before the free FFB plugin step.' -RecoveryActions @(@{ Id = 'Acknowledge'; Label = 'Return to menu' }))
         [void](Read-HostSafe 'Press Enter to acknowledge the force-feedback result')
         [void](Acknowledge-TpmWorkflowFailure -Context $status -FailureId 'ffb-native-failed')
         [void](Stop-TpmWorkflowStatus -Context $status -Reason 'Force-feedback setup stopped')
@@ -72550,9 +72617,9 @@ function Invoke-TpmFfbSetupMode {
     if ($nativeNoOp) {
         [void](Complete-TpmWorkflowStep -Context $status -Outcome Skipped -Summary ([string]$nativeResult.Summary) -NextStep 'Choose whether to add the optional plugin')
     } else {
-        [void](Complete-TpmWorkflowStep -Context $status -Summary 'Native force feedback step finished' -NextStep 'Choose whether to add the optional plugin')
+        [void](Complete-TpmWorkflowStep -Context $status -Summary 'FFB Blaster step finished' -NextStep 'Choose whether to add the optional plugin')
     }
-    if ($nativeHasContract -and [string]$nativeResult.Outcome -eq 'SUCCEEDED') { Show-TpmFfbNativeResult -Result $nativeResult -Unattended:$Unattended }
+    if ($nativeHasContract -and ($nativeOutcome -eq 'SUCCEEDED' -or $nativeWithNotes)) { Show-TpmFfbNativeResult -Result $nativeResult -Unattended:$Unattended }
     [void](Set-TpmWorkflowWaiting -Context $status -Message 'TeknoParrot Manager can add the optional third-party force-feedback plugin.' -UserAction 'Answer Y or N')
     Write-TpmText -Text '[Y] Set up the free FFB plugin (the newest version; each game gets its own settings file)' -Color White -Indent 2
     Write-Host '  [N] Skip the optional plugin' -ForegroundColor White
@@ -74305,9 +74372,9 @@ $mode = $null
                     $bepRollbackIssue = $bepResult -and $bepResult.PathReasonCounts -and $bepResult.PathReasonCounts.ContainsKey('ROLLBACK_FAILED')
                     $bepChoices = if ($bepRollbackIssue) { @('D', 'O', 'B') } else { @('R', 'D', 'O', 'B') }
                     if ($bepPathIssue) { $bepChoices += 'H' }
-                    if ($bepResult -and ($bepResult.Outcome -eq 'SUCCEEDED' -or ($bepResult.Outcome -eq 'CLEANUP_RESIDUE' -and [string]$bepResult.UnderlyingOutcome -eq 'SUCCEEDED'))) {
+                    if ($bepResult -and ($bepResult.Outcome -in @('SUCCEEDED', 'NO_OP') -or ($bepResult.Outcome -eq 'CLEANUP_RESIDUE' -and [string]$bepResult.UnderlyingOutcome -eq 'SUCCEEDED'))) {
                         $bepRecovered = $true
-                        Write-Host "  BepInEx setup completed and was verified. Returning to the menu." -ForegroundColor Green
+                        Write-Host $(if ($bepResult.Outcome -eq 'NO_OP') { '  No game needed a BepInEx change. Returning to the menu.' } else { '  BepInEx setup completed and was verified. Returning to the menu.' }) -ForegroundColor Green
                         $bepChoice = 'B'
                     }
                     if (-not $bepRecovered) { Show-TpmBepInExFailureSummary -Result $bepResult }
@@ -74327,7 +74394,7 @@ $mode = $null
             if ($bepRecovered) {
                 [void](Acknowledge-TpmWorkflowFailure -Context $bepStatus -FailureId 'bepinex-failed')
                 [void](Start-TpmWorkflowStep -Context $bepStatus -StepId 'apply' -Activity 'Applying the BepInEx change')
-                [void](Complete-TpmWorkflowStep -Context $bepStatus -Outcome Fixed -Summary 'BepInEx change applied' -NextStep 'Verify the result')
+                [void](Complete-TpmWorkflowStep -Context $bepStatus -Outcome $(if ($bepResult.Outcome -eq 'NO_OP') { 'Skipped' } else { 'Fixed' }) -Summary $(if ($bepResult.Outcome -eq 'NO_OP') { 'No BepInEx change was needed' } else { 'BepInEx change applied' }) -NextStep 'Verify the result')
                 [void](Start-TpmWorkflowStep -Context $bepStatus -StepId 'verify' -Activity 'Verifying the result')
                 [void](Complete-TpmWorkflowStep -Context $bepStatus -Summary 'BepInEx setup finished and was verified')
                 [void](Complete-TpmWorkflowStatus -Context $bepStatus -Summary 'BepInEx setup finished')

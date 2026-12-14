@@ -23,7 +23,7 @@ BeforeAll {
     [System.IO.File]::WriteAllText($file, $functionText, (New-Object System.Text.UTF8Encoding $false))
     . $file
     Mock Get-TpmResetRestoreLineWidth { 240 }   # Write-TpmText wraps at the window width; these screens are checked unwrapped, as before
-    function Write-Log { param([string]$msg) }   # stand-in so the product logger can be mocked; the real one is not loaded
+    function Write-Log { param([string]$msg, [switch]$NoEcho) }   # stand-in so the product logger can be mocked; the real one is not loaded
 
     $script:TpmGameRulesMaxBytes = 1048576
     $script:TpmGameRulesMaxSignatureBytes = 4096
@@ -143,12 +143,15 @@ Describe 'Game rules update' {
         }
         $script:GrScreen = New-Object System.Collections.Generic.List[string]
         Mock Write-Host { [void]$script:GrScreen.Add([string]$Object) }
+        $script:logLines = New-Object System.Collections.Generic.List[string]
+        Mock Write-Log { [void]$script:logLines.Add([string]$msg) }
         $result = Invoke-TpmGameRulesStartup -Root $script:GrRoot -PublicKeyXml $script:GrPublicXml -BaseUrl $script:GrBase -BundledVersion 1
 
         $result.Outcome | Should -Be 'Failed'
         $result.Details | Should -Be $Details
         $script:GrScreen | Should -Contain '  The game rules could not be updated this time. TeknoParrot Manager is using the rules it already has.'
-        $script:GrScreen | Should -Contain "  Details: $Details"
+        @($script:GrScreen | Where-Object { $_ -match 'Details:' }) | Should -BeNullOrEmpty
+        ($script:logLines -join "`n") | Should -Match ([regex]::Escape($Details))
     }
 
     It 'rejects a signature made by another key and keeps the rules in use' {

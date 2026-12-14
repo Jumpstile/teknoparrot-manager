@@ -676,7 +676,8 @@ Describe 'FFB Blaster setup with profiles that need review' {
         [IO.File]::WriteAllText((Join-Path $up 'GoodGame.xml'), $good, $enc)
         [IO.File]::WriteAllText((Join-Path $up 'OddGame.xml'), $odd, $enc)
         $oddHash = (Get-FileHash -LiteralPath (Join-Path $up 'OddGame.xml') -Algorithm SHA256).Hash
-        Mock Write-Host {}
+        $script:ffbScreen = New-Object 'System.Collections.Generic.List[string]'
+        Mock Write-Host { [void]$script:ffbScreen.Add([string]($Object -join ' ')) }
         Mock Write-Log {}
         Mock Read-TpmYesNo { 'Y' }
         Mock Get-FFBBlasterFieldNames { @('FFB Blaster') }
@@ -691,5 +692,106 @@ Describe 'FFB Blaster setup with profiles that need review' {
         (Read-Xml (Join-Path $up 'GoodGame.xml')).SelectSingleNode('//FieldInformation[CategoryName="FFB Blaster"]/FieldValue').InnerText | Should -Be '1'
         (Get-FileHash -LiteralPath (Join-Path $up 'OddGame.xml') -Algorithm SHA256).Hash | Should -Be $oddHash
         { Assert-TpmTransactionResult -Result $result } | Should -Not -Throw
+        # The result screen lists the game that was left alone in plain words, and no raw "Unknown :" or "FAILED " line was printed.
+        $view = Get-TpmFfbNativeResultView -Result $result
+        $view.Status | Should -BeExactly 'Attention'
+        $view.Title | Should -BeExactly 'FFB Blaster is now on for 1 game.'
+        @($view.Needs).Count | Should -Be 1
+        @($view.Needs)[0] | Should -Match 'was not turned on for .*could not check its FFB Blaster setting\. It was left as it was\.'
+        @($view.DetailBlocks | ForEach-Object { $_.Heading }) | Should -Contain 'Games left as they were (1)'
+        @($script:ffbScreen | Where-Object { $_ -match '^\s*Unknown\s*:' -or $_ -match 'FAILED ' }) | Should -BeNullOrEmpty
+    }
+
+    It 'asks for review when the only game cannot be checked, and the ending says nothing was turned on' {
+        $root = Join-Path $TestDrive 'blaster-only-odd'
+        $up = Join-Path $root 'UserProfiles'; $tp = Join-Path $root 'TeknoParrot'
+        New-Item -ItemType Directory -Path $up, (Join-Path $tp 'GameProfiles') -Force | Out-Null
+        $odd = '<GameProfile><EmulationProfile>Daytona3</EmulationProfile><ConfigValues><FieldInformation><CategoryName>FFB Blaster</CategoryName><FieldName>Enable</FieldName><FieldType>Text</FieldType><FieldValue>0</FieldValue></FieldInformation></ConfigValues></GameProfile>'
+        [IO.File]::WriteAllText((Join-Path $up 'OddGame.xml'), $odd, (New-Object System.Text.UTF8Encoding $false))
+        Mock Write-Host {}
+        Mock Write-Log {}
+        Mock Read-TpmYesNo { 'Y' }
+        Mock Get-FFBBlasterFieldNames { @('FFB Blaster') }
+
+        $result = Invoke-FFBBlasterSetup -UserProfilesDir $up -TpRoot $tp
+
+        $result.Outcome | Should -BeExactly 'ACTION_REQUIRED'
+        $result.ReasonCode | Should -BeExactly 'FFB_PROFILE_REVIEW_REQUIRED'
+        @($result.Mutation.UnattemptedItems) | Should -Be @('OddGame')
+        $ending = Get-TpmFfbSetupEndingView -NativeResult $result -PluginChosen $false
+        @($ending.Done) | Should -Contain 'FFB Blaster was not turned on for any game.'
+        @($ending.Done) | Should -Not -Contain 'FFB Blaster: no game needed a change.'
+        $ending.Status | Should -BeExactly 'Attention'
+    }
+
+    It 'the ending for a partial run says FFB Blaster is on for the game that worked and lists the one left alone' {
+        $partial = New-TpmProfileTransactionResult -WorkflowKey 'FFBSetup' -OperationKey 'FFBBlaster' -Outcome 'PARTIAL_APPLIED' -ProductState 'PARTIAL_KNOWN' -Summary 's' -Items @('GoodGame') -ChangedItems @('GoodGame') -CompletedItems @('GoodGame') -UnattemptedItems @('OddGame') -MutationStarted $true -ReasonCode 'PROFILE_UPDATES_PARTIAL_REVIEW'
+        $ending = Get-TpmFfbSetupEndingView -NativeResult $partial -PluginChosen $false
+        @($ending.Done) | Should -Contain 'FFB Blaster is on for 1 game.'
+        @($ending.Needs).Count | Should -Be 1
+    }
+}
+
+Describe 'Invoke-TpmFfbSetupMode with games left alone' {
+    BeforeEach {
+        $script:ffbSteps = @()
+        Mock Write-TpmFfbIntro {}
+        Mock New-TpmWorkflowStatusContext { $script:ffbSteps = @($Steps); [pscustomobject]@{} }
+        Mock Start-TpmWorkflowStatus {}
+        Mock Start-TpmWorkflowStep {}
+        Mock Complete-TpmWorkflowStep {}
+        Mock Clear-TpmWorkflowFooter {}
+        Mock Set-TpmWorkflowWaiting {}
+        Mock Resume-TpmWorkflowStatus {}
+        Mock Complete-TpmWorkflowStatus {}
+        Mock Close-TpmWorkflowStatus {}
+        Mock Set-TpmWorkflowFailure {}
+        Mock Read-HostSafe {}
+        Mock Acknowledge-TpmWorkflowFailure {}
+        Mock Stop-TpmWorkflowStatus {}
+        Mock Invoke-TpmProgressGroup { & $Action }
+        Mock Show-TpmFfbNativeResult {}
+        Mock Write-TpmText {}
+        Mock Write-Host {}
+        Mock Write-Log {}
+        Mock Get-TpmAnswerHelp { '[Y/N]' }
+        Mock Read-TpmYesNo { 'N' }
+        $script:Unattended = $false
+    }
+
+    It 'goes on to the plugin question when some games were left as they were: <Name>' -ForEach @(
+        @{ Name = 'some games turned on'; Outcome = 'PARTIAL_APPLIED'; Reason = 'PROFILE_UPDATES_PARTIAL_REVIEW'; State = 'PARTIAL_KNOWN'; Final = $true; Started = $true; Done = @('GoodGame') }
+        @{ Name = 'no game could be checked'; Outcome = 'ACTION_REQUIRED'; Reason = 'FFB_PROFILE_REVIEW_REQUIRED'; State = 'UNKNOWN'; Final = $false; Started = $false; Done = @() }
+    ) {
+        $script:ffbCase = $_
+        Mock Invoke-FFBBlasterSetup { New-TpmProfileTransactionResult -WorkflowKey 'FFBSetup' -OperationKey 'FFBBlaster' -Outcome $script:ffbCase.Outcome -ProductState $script:ffbCase.State -Summary 's' -Items @('GoodGame') -ChangedItems $script:ffbCase.Done -CompletedItems $script:ffbCase.Done -UnattemptedItems @('OddGame') -MutationStarted $script:ffbCase.Started -FinalPassed $script:ffbCase.Final -ReasonCode $script:ffbCase.Reason }
+
+        $result = Invoke-TpmFfbSetupMode -UserProfilesDir (Join-Path $TestDrive 'up') -TpRoot (Join-Path $TestDrive 'tp') -ScriptRoot $TestDrive
+
+        $result.Completed | Should -BeTrue
+        Should -Invoke Read-TpmYesNo -Times 1 -Exactly
+        Should -Invoke Set-TpmWorkflowFailure -Times 0 -Exactly
+        Should -Invoke Show-TpmFfbNativeResult -Times 1 -Exactly
+        @($script:ffbSteps | Where-Object { [string]$_.Label -match 'native' }) | Should -BeNullOrEmpty
+    }
+
+    It 'still stops when a game settings file changed while TeknoParrot Manager was working' {
+        Mock Invoke-FFBBlasterSetup { New-TpmProfileTransactionResult -WorkflowKey 'FFBSetup' -OperationKey 'FFBBlaster' -Outcome 'ACTION_REQUIRED' -ProductState 'UNKNOWN' -Summary 's' -Items @('GoodGame') -MutationStarted $false -FinalPassed $false -ReasonCode 'PROFILE_CHANGED_BEFORE_WRITE' }
+
+        $result = Invoke-TpmFfbSetupMode -UserProfilesDir (Join-Path $TestDrive 'up') -TpRoot (Join-Path $TestDrive 'tp') -ScriptRoot $TestDrive
+
+        $result.Completed | Should -BeFalse
+        Should -Invoke Read-TpmYesNo -Times 0 -Exactly
+        Should -Invoke Set-TpmWorkflowFailure -Times 1 -Exactly -ParameterFilter { $Message -ceq 'FFB Blaster was not set up, because a game settings file changed while TeknoParrot Manager was working. Nothing was changed. Run Force feedback again.' }
+    }
+}
+
+Describe 'Progress bar end state for an FFB Blaster run with games left alone' {
+    It 'ends as Incomplete when games were left as they were, and as Error when a save really failed: <Outcome> <Reason>' -ForEach @(
+        @{ Outcome = 'ACTION_REQUIRED'; Reason = 'FFB_PROFILE_REVIEW_REQUIRED'; Expected = 'Incomplete' }
+        @{ Outcome = 'PARTIAL_APPLIED'; Reason = 'PROFILE_UPDATES_PARTIAL_REVIEW'; Expected = 'Incomplete' }
+        @{ Outcome = 'PARTIAL_APPLIED'; Reason = 'PROFILE_SAVE_PARTIAL'; Expected = 'Error' }
+    ) {
+        Get-TpmProgressCloseState -Result ([pscustomobject]@{ Outcome = $Outcome; ReasonCode = $Reason }) | Should -BeExactly $Expected
     }
 }

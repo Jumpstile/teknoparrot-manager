@@ -27,15 +27,16 @@ BeforeAll {
 
     # A game whose only starting file has no extension and sits in a dated pg_backup folder, plus its profile.
     function New-RbFixture {
+        param([string]$Database = 'GameDBSSB')
         $root = Join-Path $TestDrive ('rb-' + [guid]::NewGuid().ToString('N'))
         $fx = [pscustomobject]@{ Root = $root; Bin = (Join-Path $root 'bin'); Evidence = (Join-Path $root 'evidence'); Profiles = (Join-Path $root 'UserProfiles'); Dated = (Join-Path $root 'Game\pg_backup\2026-11-01'); BackupFile = '' }
         New-Item -ItemType Directory -Path $fx.Bin, $fx.Evidence, $fx.Profiles, $fx.Dated -Force | Out-Null
         foreach ($tool in @(Get-Postgres83RestoreToolNames)) { New-Item -ItemType File -Path (Join-Path $fx.Bin $tool) -Force | Out-Null }
-        $fx.BackupFile = Join-Path $fx.Dated '1840-postgresql_database-GameDBSSB-backup'
+        $fx.BackupFile = Join-Path $fx.Dated ('1840-postgresql_database-' + $Database + '-backup')
         [System.IO.File]::WriteAllText($fx.BackupFile, 'bundled')
         $exe = Join-Path $root 'Game\game.exe'
         New-Item -ItemType File -Path $exe -Force | Out-Null
-        $fields = ($(foreach ($f in @(@('Path', ''), @('Address', ''), @('Port', ''), @('DbName', 'GameDBSSB'), @('User', ''), @('Pass', ''))) { '<FieldInformation><CategoryName>Postgres</CategoryName><FieldName>' + $f[0] + '</FieldName><FieldValue>' + $f[1] + '</FieldValue></FieldInformation>' }) -join '')
+        $fields = ($(foreach ($f in @(@('Path', ''), @('Address', ''), @('Port', ''), @('DbName', $Database), @('User', ''), @('Pass', ''))) { '<FieldInformation><CategoryName>Postgres</CategoryName><FieldName>' + $f[0] + '</FieldName><FieldValue>' + $f[1] + '</FieldValue></FieldInformation>' }) -join '')
         $xml = '<GameProfile><GameNameInternal>SSB Game</GameNameInternal><GamePath>' + $exe + '</GamePath><ConfigValues>' + $fields + '</ConfigValues></GameProfile>'
         [System.IO.File]::WriteAllText((Join-Path $fx.Profiles 'SsbGame.xml'), $xml, (New-Object System.Text.UTF8Encoding $false))
         return $fx
@@ -231,5 +232,40 @@ Describe 'Plain-words probe sentences and the saved-password check' {
         # Who gets hurt: a user whose TeknoParrot folder is on a FAT or exFAT drive; start-up would stop on an owner-only check that drive can never pass.
         # Mutation: remove 'exFAT' from the list in Test-TpmVolumeHasNoFilePermissions -> the exFAT row fails; add 'NTFS' -> the NTFS row fails.
         Test-TpmVolumeHasNoFilePermissions -Path 'C:\fixture\TeknoParrot' -VolumeFormat $Format | Should -Be $Expected
+    }
+}
+
+Describe 'A rebuild keeps the encoding it worked out for the database it creates' {
+    It 'creates a missing GameDB06 as <Expected> when its starting file is <Data>' -TestCases @(
+        @{ Data = 'not UTF-8'; Utf8 = $false; Expected = 'SQL_ASCII' }
+        @{ Data = 'UTF-8'; Utf8 = $true; Expected = 'UTF8' }
+    ) {
+        param($Data, $Utf8, $Expected)
+        # Who gets hurt: a user whose game ships a non-UTF-8 GameDB06 starting file; the rebuild created the new database as UTF8 and the restore failed.
+        # Mutation: drop the Encoding field from the item built in Reset-PostgresDatabaseFromBackup, or the file-aware lookup in Get-PostgresRestoreBackupPlan -> the SQL_ASCII row fails.
+        $script:RbUtf8 = $Utf8
+        $fx = New-RbFixture -Database 'GameDB06'
+        Install-RbMocks -Fixture $fx
+        Mock Test-PostgresBackupDataIsUtf8 { $script:RbUtf8 }
+        $result = Invoke-RbPlan -Fixture $fx
+        $create = @($script:RbCalls | Where-Object { $_.Tool -eq 'createdb.exe' -and $_.Arguments -notcontains '--version' -and $_.Database -eq 'GameDB06' })
+        $create.Count | Should -Be 1 -Because ($result | ConvertTo-Json -Depth 3)
+        $args06 = @($create[0].Arguments)
+        $args06[[array]::IndexOf($args06, '-E') + 1] | Should -BeExactly $Expected
+    }
+
+    It 'uses an encoding the caller named, and works it out from the file when the named one is not valid' {
+        # Who gets hurt: a user whose restore names the encoding it needs; a plan that ignored it would create the database differently.
+        # Mutation: ignore the Encoding field of the input in Get-PostgresRestoreBackupPlan -> the first assert fails; accept any text -> the invalid case does not fall back.
+        $fx = New-RbFixture -Database 'GameDB06'
+        Mock Test-PostgresBackupDataIsUtf8 { $true }
+        $named = Get-PostgresRestoreBackupPlan -BackupFiles @([pscustomobject]@{ BackupFile = $fx.BackupFile; Database = 'GameDB06'; Encoding = 'SQL_ASCII' }) -SelectedBackupRoot $fx.Dated
+        $named.Valid | Should -BeTrue
+        $named.Items[0].Encoding | Should -BeExactly 'SQL_ASCII'
+        Should -Invoke Test-PostgresBackupDataIsUtf8 -Times 0 -Exactly
+        $invalid = Get-PostgresRestoreBackupPlan -BackupFiles @([pscustomobject]@{ BackupFile = $fx.BackupFile; Database = 'GameDB06'; Encoding = 'LATIN9' }) -SelectedBackupRoot $fx.Dated
+        $invalid.Valid | Should -BeTrue
+        $invalid.Items[0].Encoding | Should -BeExactly 'UTF8'
+        Should -Invoke Test-PostgresBackupDataIsUtf8 -Times 1 -Exactly
     }
 }

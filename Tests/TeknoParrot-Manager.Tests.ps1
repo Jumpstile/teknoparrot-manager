@@ -18582,6 +18582,11 @@ Describe "BepInEx runtime hold UX contracts" {
         $source | Should -Match '\$bepChoice -eq ''H'''
         $source | Should -Match "pendingApplyMode = 'HealthCheck'"
     }
+    It "treats a BepInEx retry that finds nothing to change as done, not as a failure" {
+        $source = $script:ProductionSource
+        $source | Should -Match ([regex]::Escape('$bepResult.Outcome -in @(''SUCCEEDED'', ''NO_OP'')'))
+        $source | Should -Match ([regex]::Escape('  No game needed a BepInEx change. Returning to the menu.'))
+    }
     It "dispatches BepInEx result choices instead of only displaying them" {
         $source = $script:ProductionSource
         $source | Should -Match '\$bepChoice = Read-TpmChoice'
