@@ -212,7 +212,7 @@ function Read-HostSafe {
 function Read-Host { param([string]$Prompt) Add-Fix36Event 'RAW_READ_HOST'; return '' }
 function Read-ConfirmedPostgresPassword { param([string]$WhatFor, [switch]$RejectDoubleQuote) return [string]$env:TPM_FIX36_TYPED }
 function ConvertTo-PostgresEncryptedPassword { param([string]$PlainText) return ('enc:' + $PlainText) }
-function ConvertTo-SecureString { param([string]$String) return [pscustomobject]@{ Value = $String } }
+function ConvertTo-SecureString { param([string]$String) return ([pscustomobject]@{ Value = $String } | Add-Member -MemberType ScriptMethod -Name Dispose -Value { } -PassThru) }
 function ConvertFrom-SecureStringPlain { param([object]$Secure) return ([string]$Secure.Value -replace '^enc:', '') }
 function Get-PostgresPasswordProbe {
     param([string]$SuperPasswordPlain)

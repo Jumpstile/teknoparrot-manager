@@ -24501,6 +24501,7 @@ function Save-PostgresVerifiedCredential {
         return [pscustomobject]@{ Saved = $false; Reason = 'ReadBackFailed' }
     } finally {
         $readBackPlain = $null
+        if ($secure) { $secure.Dispose() }
         $secure = $null
     }
 }
@@ -31353,7 +31354,6 @@ function New-PostgresRecoveryState {
         throw 'TeknoParrot Manager could not prepare the protected PostgreSQL recovery handoff.'
     } finally {
         $PasswordPlain = $null
-        [GC]::Collect()
     }
 }
 
@@ -32204,7 +32204,7 @@ function ConvertFrom-SecureStringPlain {
 function ConvertTo-PostgresEncryptedPassword {
     param([string]$PlainText)
     $secure = ConvertTo-SecureString -String $PlainText -AsPlainText -Force
-    return ($secure | ConvertFrom-SecureString)
+    try { return ($secure | ConvertFrom-SecureString) } finally { if ($secure) { $secure.Dispose() } }
 }
 
 # Accepts two SecureString entries and returns plaintext only to the immediate
@@ -32352,6 +32352,7 @@ function Resolve-PostgresSetupPassword {
                 $savedState = 'Unreadable'
                 Write-Log 'Postgres setup: the saved PostgreSQL password could not be decrypted for this Windows user; nothing was changed.'
             } finally {
+                if ($secure) { $secure.Dispose() }
                 $secure = $null
             }
         }
@@ -67580,7 +67581,7 @@ function Invoke-RestorePostgresBackup {
         if ((Test-PostgresInstalled) -and $postgresSuperPasswordEncrypted) {
             try {
                 $secure = ConvertTo-SecureString -String $postgresSuperPasswordEncrypted
-                $savedPwPlain = ConvertFrom-SecureStringPlain $secure
+                try { $savedPwPlain = ConvertFrom-SecureStringPlain $secure } finally { if ($secure) { $secure.Dispose() } }
                 if (Test-PostgresPassword -SuperPasswordPlain $savedPwPlain) { $superPwPlain = $savedPwPlain }
             } catch {
                 Write-Log 'Postgres restore: saved password could not be used; prompting for a password.'
@@ -67590,10 +67591,11 @@ function Invoke-RestorePostgresBackup {
             try {
                 if (Get-Command -Name Suspend-TpmProgressLine -ErrorAction SilentlyContinue) { Suspend-TpmProgressLine }
                 $superPwSecure = Read-Host '  Enter your PostgreSQL database password' -AsSecureString
+                $typedPwPlain = ConvertFrom-SecureStringPlain $superPwSecure
             } finally {
+                if ($superPwSecure) { $superPwSecure.Dispose() }
                 if (Get-Command -Name Resume-TpmProgressLine -ErrorAction SilentlyContinue) { Resume-TpmProgressLine }
             }
-            $typedPwPlain = ConvertFrom-SecureStringPlain $superPwSecure
             $superPwPlain = $typedPwPlain
         }
         if ($null -eq $superPwPlain) { $superPwPlain = '' }
@@ -67656,7 +67658,6 @@ function Invoke-RestorePostgresBackup {
         $typedPwPlain = $null
         $secure = $null
         $superPwSecure = $null
-        [GC]::Collect()
     }
 }
 
@@ -73321,7 +73322,6 @@ $mode = $null
             $savedPwPlain = $null
             $typedPwPlain = $null
             $superPwPlain = $null
-            [GC]::Collect()
         }
         if ($postgresServiceRestoreFailed) {
             Write-TpmText -Text 'PostgreSQL setup did not finish, because TeknoParrot Manager could not put PostgreSQL back to running or stopped the way it was.' -Color Red -Indent 2 -MaxWidth 0
