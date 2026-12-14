@@ -147,7 +147,8 @@ Describe 'Issue 426: official names and IDs from the local game list' {
         $state = Get-TpmGamesDbForLaunchBox -LaunchBoxRoot $emptyRoot
         $state.State | Should -Be 'Missing'
         $summary = Get-TpmLaunchBoxTitleSummary -Result ([pscustomobject]@{ GamesDbState = 'Missing'; GamesDbError = $state.Error; TitleChanges = @(); TitleReview = @(); Reason = 'PREVIEW'; Outcome = 'NO_CHANGES' })
-        $summary.NotChanged | Should -Match 'no Games Database ID was added'
+        $summary.NotChanged | Should -Match 'no Games Database ID would be added'
+        $summary.NotChanged | Should -Not -Match 'was added'
     }
 
     It 'an unreadable game list does not stop anything: games keep their names and the reason is in Details' {

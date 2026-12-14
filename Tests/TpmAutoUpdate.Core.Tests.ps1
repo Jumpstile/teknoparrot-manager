@@ -879,7 +879,10 @@ $ReleaseCandidateLabel = "RC8"
             Mock Get-LatestRelease { New-TpmTestRelease -TagName 'v1.0-RC8' -AssetNames @('TeknoParrot.Manager.v1.0.RC8.zip') }
             Mock Save-TpmReleaseAsset $saveAssetMock
 
-            { & $orchestratorPath -Apply -Confirm:$false -ScriptPath $scriptPath -Owner 'Jumpstile' -Repository 'teknoparrot-manager' 6>&1 | Out-Null } | Should -Throw '*ScriptVersion*'
+            $global:LASTEXITCODE = 0
+            $updaterOut = (@(& $orchestratorPath -Apply -Confirm:$false -ScriptPath $scriptPath -Owner 'Jumpstile' -Repository 'teknoparrot-manager' 6>&1 | ForEach-Object { [string]$_ })) -join "`n"
+            $global:LASTEXITCODE | Should -Be 1
+            $updaterOut | Should -BeLike '*ScriptVersion*'
             Should -Invoke Get-LatestRelease -Times 1
             Should -Invoke Save-TpmReleaseAsset -Times 1
 
@@ -905,7 +908,10 @@ $ReleaseCandidateLabel = "RC8"
             Mock Get-LatestRelease { New-TpmTestRelease -TagName 'v1.0-RC8' -AssetNames @('TeknoParrot.Manager.v1.0.RC8.zip') }
             Mock Save-TpmReleaseAsset $saveAssetMock
 
-            { & $orchestratorPath -Apply -Confirm:$false -ScriptPath $scriptPath -Owner 'Jumpstile' -Repository 'teknoparrot-manager' 6>&1 | Out-Null } | Should -Throw '*does not match release tag*'
+            $global:LASTEXITCODE = 0
+            $updaterOut = (@(& $orchestratorPath -Apply -Confirm:$false -ScriptPath $scriptPath -Owner 'Jumpstile' -Repository 'teknoparrot-manager' 6>&1 | ForEach-Object { [string]$_ })) -join "`n"
+            $global:LASTEXITCODE | Should -Be 1
+            $updaterOut | Should -BeLike '*does not match release tag*'
             Should -Invoke Get-LatestRelease -Times 1
             Should -Invoke Save-TpmReleaseAsset -Times 1
             (Get-Content -LiteralPath $scriptPath -Raw) | Should -Be $originalContent
@@ -930,7 +936,9 @@ $ReleaseCandidateLabel = "RC8"
             Mock Get-LatestRelease { New-TpmTestRelease -TagName 'v1.0-RC8' -AssetNames @('TeknoParrot.Manager.v1.0.RC8.zip') }
             Mock Save-TpmReleaseAsset $saveAssetMock
 
-            { & $orchestratorPath -Apply -Confirm:$false -ScriptPath $scriptPath -Owner 'Jumpstile' -Repository 'teknoparrot-manager' 6>&1 | Out-Null } | Should -Throw
+            $global:LASTEXITCODE = 0
+            @(& $orchestratorPath -Apply -Confirm:$false -ScriptPath $scriptPath -Owner 'Jumpstile' -Repository 'teknoparrot-manager' 6>&1) | Out-Null
+            $global:LASTEXITCODE | Should -Be 1
             Should -Invoke Get-LatestRelease -Times 1
             Should -Invoke Save-TpmReleaseAsset -Times 1
             (Get-Content -LiteralPath $scriptPath -Raw) | Should -Be $originalContent
@@ -960,7 +968,9 @@ $ReleaseCandidateLabel = "RC8"
             Mock Save-TpmReleaseAsset $saveAssetMock
             Mock Move-Item { throw 'Replacement must not run for an invalid candidate identity.' }
 
-            { & $orchestratorPath -Apply -Confirm:$false -ScriptPath $scriptPath -Owner 'Jumpstile' -Repository 'teknoparrot-manager' 6>&1 | Out-Null } | Should -Throw
+            $global:LASTEXITCODE = 0
+            @(& $orchestratorPath -Apply -Confirm:$false -ScriptPath $scriptPath -Owner 'Jumpstile' -Repository 'teknoparrot-manager' 6>&1) | Out-Null
+            $global:LASTEXITCODE | Should -Be 1
             Should -Invoke Get-LatestRelease -Times 1
             Should -Invoke Save-TpmReleaseAsset -Times 1
             Should -Invoke Move-Item -Times 0 -Exactly

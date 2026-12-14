@@ -178,6 +178,7 @@ Describe 'Step 2: controls report and learned-key preview' {
             Mock Read-TpmYesNo { if ($DetailsAction) { & $DetailsAction }; 'N' } -ParameterFilter { $Prompt -like '*game changes*' }
             Show-TpmLearnedGamePreview -UserProfilesDir $script:Dir -GameProfilesDir $script:Game -StateDir $script:Root | Out-Null
             $script:Said | Should -Contain '1 game would change. 1 game is left alone (D = Details).'
+            @($script:Said | Where-Object { [string]$_ -match 'would change' }).Count | Should -Be 1
             $changes = @($script:Blocks | Where-Object { $_.Heading -match 'GameChanges' })[0]
             $changes.Lines | Should -Contain '2 controls get your keys. 1 already set is kept.'
             $settled = @($script:Blocks | Where-Object { $_.Heading -match 'GameSettled' })[0]

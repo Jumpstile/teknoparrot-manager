@@ -8565,8 +8565,9 @@ Describe "BepInEx authorized-root and transaction guards" {
 
         ($script:bepGuidanceMessages -join [Environment]::NewLine) | Should -Match 'could not safely update BepInEx'
         ($script:bepGuidanceMessages -join [Environment]::NewLine) | Should -Match 'move or correct it'
-        ($script:bepGuidanceMessages -join [Environment]::NewLine) | Should -Match 'did not download or change anything'
-        ($script:bepGuidanceMessages -join [Environment]::NewLine) | Should -Match 'Fix the path, then run BepInEx setup again'
+        ($script:bepGuidanceMessages -join [Environment]::NewLine) | Should -Match 'TPM will skip these games and change nothing in them'
+        ($script:bepGuidanceMessages -join [Environment]::NewLine) | Should -Not -Match 'did not download or change anything|Choose Back'
+        ($script:bepGuidanceMessages -join [Environment]::NewLine) | Should -Match 'Fix the game folder path, then run BepInEx setup again for these games'
         ($script:bepGuidanceMessages -join [Environment]::NewLine) | Should -Not -Match '(?i)reparse|junction|symlink'
     }
 
@@ -8576,9 +8577,9 @@ Describe "BepInEx authorized-root and transaction guards" {
         Write-BepInExUnsafeRootGuidance -GameCode @('stv_a','stv_b','stv_c','stv_d','stv_e') -GameLabel @('Alpha Game','Beta Game','Gamma Game','Delta Game','Epsilon Game')
         $text = $script:bepGroupMessages -join [Environment]::NewLine
         $text | Should -Match '5 games: Alpha Game, Beta Game, Gamma Game and 2 more'
-        $text | Should -Match 'Details'
+        $text | Should -Match 'Games skipped: Alpha Game, Beta Game, Gamma Game, Delta Game and Epsilon Game'
+        $text | Should -Not -Match 'Choose Details'
         $text | Should -Not -Match 'stv_'
-        $text | Should -Not -Match 'Delta Game'
         @($script:bepGroupMessages | Where-Object { $_ -match 'could not safely update BepInEx' }).Count | Should -Be 1
     }
 

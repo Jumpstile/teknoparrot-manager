@@ -133,7 +133,12 @@ BeforeAll {
         $errorOutput = $null
         $stdout = $null
         try {
-            $stdout = & $script:OrchestratorPath -Apply -Confirm:$false -WhatIf:$WhatIf -ScriptPath $ScriptPath -Owner 'Jumpstile' -Repository 'teknoparrot-manager' *>&1
+            $global:LASTEXITCODE = 0
+            $stdout = @(& $script:OrchestratorPath -Apply -Confirm:$false -WhatIf:$WhatIf -ScriptPath $ScriptPath -Owner 'Jumpstile' -Repository 'teknoparrot-manager' *>&1)
+            # The updater now ends with exit code 1 and plain text; its output carries the message the old terminating error held.
+            if ($global:LASTEXITCODE -eq 1) {
+                $errorOutput = [System.Management.Automation.ErrorRecord]::new([Exception]::new((@($stdout | ForEach-Object { [string]$_ }) -join "`n")), 'UpdaterExit', 'NotSpecified', $null)
+            }
         } catch {
             $errorOutput = $_
         }

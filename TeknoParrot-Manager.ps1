@@ -1216,21 +1216,21 @@ function Get-TpmOwnedMigrationDestinationReviewLines {
     }
     $lines = New-Object System.Collections.Generic.List[string]
     if ($reasonCode -eq 'DESTINATION_OCCUPIED') {
-        [void]$lines.Add('  A managed destination already exists, so TeknoParrot Manager did not overwrite it. Preserve and review:')
+        [void]$lines.Add('  A file is already where TPM wanted to move this one. Keep both:')
     } else {
-        [void]$lines.Add('  A managed destination could not be checked safely, so TeknoParrot Manager did not write to it. Preserve and review:')
+        [void]$lines.Add('  TPM could not safely check where it wanted to move this file, so it did not write there. Keep both:')
     }
     foreach ($entry in $entries) {
         $destinationPath = [string](Get-TpmTransactionField -Object $entry -Name 'Destination' -Default '')
         $sourcePath = [string](Get-TpmTransactionField -Object $entry -Name 'Source' -Default '')
         if ([string]::IsNullOrWhiteSpace($destinationPath)) { $destinationPath = '[path unavailable]' }
-        [void]$lines.Add(('    Managed path      : {0}' -f $destinationPath))
-        if (-not [string]::IsNullOrWhiteSpace($sourcePath)) { [void]$lines.Add(('    Script-folder copy: {0}' -f $sourcePath)) }
+        [void]$lines.Add(('    TPM folder copy      : {0}' -f $destinationPath))
+        if (-not [string]::IsNullOrWhiteSpace($sourcePath)) { [void]$lines.Add(('    Older copy next to TPM: {0}' -f $sourcePath)) }
     }
     $reportPath = [string](Get-TpmTransactionField -Object $details -Name 'ReportPath' -Default '')
     if (-not [string]::IsNullOrWhiteSpace($reportPath)) { [void]$lines.Add(('  Migration report: {0}' -f $reportPath)) }
     if ($reasonCode -eq 'DESTINATION_OCCUPIED') {
-        [void]$lines.Add('  To continue: compare each pair, keep the copy you want at the managed path, move the other copy out of the')
+        [void]$lines.Add('  To continue: compare each pair, keep the copy you want in the TPM folder, move the other copy out of the')
         [void]$lines.Add('  TeknoParrot Manager program folder (keep it until you are sure), then start TeknoParrot Manager again.')
     } else {
         [void]$lines.Add('  To continue: make sure the managed folder exists, is writable, and is not a link or junction, then start TeknoParrot Manager again.')
@@ -23122,6 +23122,20 @@ function Get-TpmDgVoodoo2ResultView {
     }
 }
 
+# The dgVoodoo2 result screen for a result that does not name the picked games: the same Write-TpmOutcome screen as the one above, with the
+# reason and the transaction state in the details (and the log), never on the screen.
+function Write-TpmDgVoodoo2PartialResult {
+    param([AllowNull()]$Result, [Parameter(Mandatory)][string]$Summary, [Parameter(Mandatory)]$Guidance)
+    $technical = New-Object System.Collections.Generic.List[string]
+    if ($Result) { [void]$technical.Add(('Reason: {0}' -f $Result.Reason)) }
+    if ($Result -and $Result.TransactionResult) { [void]$technical.Add(('Transaction: {0}; state: {1}. {2}' -f $Result.TransactionResult.Outcome, $Result.TransactionResult.ProductState, $Result.TransactionResult.Summary)) }
+    $needs = @(@($Guidance.DeviceMessage, $Guidance.MissingPathMessage) | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+    $blocks = @()
+    if ($Result) { $blocks = @((Get-TpmDgVoodoo2ResultView -Result $Result).DetailBlocks) }
+    if ($technical.Count -gt 0) { $blocks = @(@{ Heading = 'Technical details'; Lines = $technical.ToArray() }) + $blocks }
+    Write-TpmOutcome -Title $Summary -Status 'Attention' -Needs $needs -DetailBlocks $blocks
+}
+
 # Every fact the old result screen showed, as short blocks: one note block, one block per installed game, one per skipped game.
 function Get-TpmDgVoodoo2DetailBlocks {
     param([Parameter(Mandatory)]$Result)
@@ -37840,10 +37854,10 @@ function Write-BepInExUnsafeRootGuidance {
         Write-Host ("  TeknoParrot Manager could not safely update BepInEx for {0} games: {1}{2}." -f $labels.Count, $shown, $more) -ForegroundColor Red
         Write-Host '  Their game folders are not normal folders inside your chosen Games folder.' -ForegroundColor Yellow
         Write-TpmText -Text "Check these games' paths in TeknoParrot, then move or correct them inside the chosen Games folder." -Color Yellow -Indent 2 -MaxWidth 0
-        if ($labels.Count -gt 3) { Write-Host '  Choose Details to see every game on this list.' -ForegroundColor Yellow }
+        if ($labels.Count -gt 3) { Write-TpmText -Text ('Games skipped: {0}' -f (Format-TpmNameList -Names $labels)) -Color Yellow -Indent 2 -MaxWidth 0 }
     }
-    Write-Host '  TeknoParrot Manager did not download or change anything.' -ForegroundColor Yellow
-    Write-TpmText -Text 'Fix the path, then run BepInEx setup again. Choose Back to leave this setup unchanged.' -Color Yellow -Indent 2
+    Write-Host '  TPM will skip these games and change nothing in them.' -ForegroundColor Yellow
+    Write-TpmText -Text 'Fix the game folder path, then run BepInEx setup again for these games.' -Color Yellow -Indent 2
     foreach ($code in $GameCode) { Write-Log "BepInEx update check: blocked on unsafe game root for $code. Technical reason: $Reason. Action required: verify the game is inside the approved non-reparse root." }
 }
 
@@ -39170,7 +39184,7 @@ function Invoke-BepInExUpdateCheckLegacy {
     Write-TpmSourceFolderRefusal -Count $sourceFolderRefused
     Write-Log ('BepInEx ' + (Format-TpmBepInExPreflightText -Eligible $candidates.Count -MissingDevice $missingDevice -MissingPath $missingPath -Protected $protected -Other ([Math]::Max(0, $skippedItems.Count - $missingDevice - $missingPath - $protected))))
     if ($candidates.Count -eq 0) {
-        Write-Host '  No eligible BepInEx game folders remain. Nothing was changed.' -ForegroundColor Yellow
+        Write-Host $(if ($unsafeCodes.Count -gt 0) { '  No other games need BepInEx setup. Nothing was changed.' } else { '  No eligible BepInEx game folders remain. Nothing was changed.' }) -ForegroundColor Yellow
         return [pscustomobject]@{ Succeeded = ($missingDevice -eq 0 -and $missingPath -eq 0 -and $protected -eq 0 -and $skippedItems.Count -eq 0 -and -not $safetyBlocked); Updated = 0; Errors = 0; MissingDevice = $missingDevice; MissingPath = $missingPath; Protected = $protected; Skipped=$skippedItems.Count; UnsupportedArchitecture=0; UnknownArchitecture=0; Reason = 'NO_ELIGIBLE_GAMES'; PathReasonCounts = $pathReasonCounts; FailureRecords = @($failureRecords.ToArray()); SelectedItems = @($selectedItems.ToArray()); ChangedItems = @(); CompletedItems=@(); FailedItems = @($failedItems.ToArray()); SkippedItems = @($skippedItems.ToArray()); UnattemptedItems=@(); BatchStopped = $false }
     }
 
@@ -43193,6 +43207,7 @@ function Read-TpmProfileSettingFixes {
 function Set-TpmProfileSettingFixes {
     param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Items, [string]$BackupError = '')
     $changed = New-Object System.Collections.Generic.List[string]
+    $technical = New-Object System.Collections.Generic.List[string]
     $failed = New-Object System.Collections.Generic.List[string]
     foreach ($item in $Items) {
         if ($BackupError) { [void]$failed.Add(('{0}: {1}' -f $item.Label, $BackupError)); continue }
@@ -43211,13 +43226,18 @@ function Set-TpmProfileSettingFixes {
             Save-Xml $doc $item.Path
             $savedNode = (Read-Xml $item.Path).SelectSingleNode($xpath + '/FieldValue')
             if ($null -eq $savedNode -or ([string]$savedNode.InnerText).Trim() -cne [string]$item.To) { throw 'The saved value did not read back.' }
-            [void]$changed.Add(('{0}: the setting "{1}" was changed from {2} to {3}.' -f $item.Label, $item.Field, $item.From, $item.To))
+            # One plain line per game (two fields of one game share it); the technical sentence goes to the log and the details.
+            $plainLine = ('{0}: TPM fixed a TeknoParrot setting this game needs.' -f $item.Label)
+            if (-not $changed.Contains($plainLine)) { [void]$changed.Add($plainLine) }
+            $technicalLine = ('{0}: the setting "{1}" was changed from {2} to {3}.' -f $item.Label, $item.Field, $item.From, $item.To)
+            [void]$technical.Add($technicalLine)
+            Write-Log -NoEcho ('Profile setting fix: {0}' -f $technicalLine)
         } catch {
             $failure = Resolve-TpmRegistrationSaveFailure -WriteAttempted $attempted -PreState $pre -Message $_.Exception.Message
             [void]$failed.Add(('{0}: {1}' -f $item.Label, $failure.Reason))
         }
     }
-    return [pscustomobject]@{ Changed = $changed.ToArray(); Failed = $failed.ToArray() }
+    return [pscustomobject]@{ Changed = $changed.ToArray(); Technical = $technical.ToArray(); Failed = $failed.ToArray() }
 }
 
 # After registration: every registered game in the list whose profile still holds the stock value gets the guide's value, after a verified
@@ -43234,7 +43254,7 @@ function Invoke-TpmProfileSettingFixes {
             $node = if ($null -ne $fi) { $fi.SelectSingleNode('FieldValue') } else { $null }
             if ($null -eq $node) { continue }
             if (([string]$node.InnerText).Trim() -cne [string]$entry.From) { Write-Log ('Profile setting fix: {0} {1} holds "{2}" and was left as it is.' -f $entry.ProfileId, $entry.Field, $node.InnerText); continue }
-            [void]$plan.Add([pscustomobject]@{ Path = $path; Label = [string]$entry.GameName; Category = [string]$entry.Category; Field = [string]$entry.Field; From = [string]$entry.From; To = [string]$entry.To })
+            [void]$plan.Add([pscustomobject]@{ Path = $path; Label = $(if (([string](Get-TpmGameTitle -Code ([string]$entry.ProfileId))) -cne [string]$entry.ProfileId) { [string](Get-TpmGameTitle -Code ([string]$entry.ProfileId)) } else { [string]$entry.GameName }); Category = [string]$entry.Category; Field = [string]$entry.Field; From = [string]$entry.From; To = [string]$entry.To })
         } catch { Write-Log ('Profile setting fix: {0} could not be checked -- {1}' -f $entry.ProfileId, $_.Exception.Message) }
     }
     if ($plan.Count -eq 0) { return }
@@ -43246,6 +43266,7 @@ function Invoke-TpmProfileSettingFixes {
     $written = Set-TpmProfileSettingFixes -Items $plan.ToArray() -BackupError $backupError
     $blocks = New-Object System.Collections.Generic.List[object]
     if ($written.Failed.Count -gt 0) { [void]$blocks.Add(@{ Heading = 'Could not be changed'; Lines = $written.Failed }) }
+    if ($written.Technical.Count -gt 0) { [void]$blocks.Add(@{ Heading = 'Settings that were changed'; Lines = $written.Technical }) }
     $title = if ($written.Changed.Count -gt 0) { 'Guide setting applied for {0}.' -f (Format-TpmGameCount -Count $written.Changed.Count) } else { 'The guide setting was not applied for any game.' }
     $needs = if ($written.Failed.Count -gt 0) { @('{0} could not be changed. See Details.' -f (Format-TpmGameCount -Count $written.Failed.Count)) } else { @() }
     $status = if ($written.Failed.Count -eq 0) { 'Ok' } elseif ($written.Changed.Count -eq 0) { 'Problem' } else { 'Attention' }
@@ -52638,8 +52659,6 @@ function Show-TpmLearnedGamePreview {
     if ($cardGames.Count -gt 0) {
         Write-TpmText -Text ('Card button not set. {0} with a card control. To set it, choose Learn my arcade buttons and answer the card question.' -f (Format-TpmGameCount -Count $cardGames.Count)) -Color DarkCyan
     }
-    $wouldChange = $signatures.Count
-    Write-TpmText -Text ('{0} would change. {1} {2} left alone (D = Details).' -f (Format-TpmGameCount -Count $wouldChange), (Format-TpmGameCount -Count ($preview.Results.Count - $wouldChange)), $(if (($preview.Results.Count - $wouldChange) -eq 1) { 'is' } else { 'are' })) -Color DarkCyan
     if (-not $signatures.Count) {
         if ((Read-TpmChoice -Prompt '  D = details, B = back' -Choices @('D', 'B') -Default 'B') -eq 'D') { Show-TpmDetailBlocks -Blocks $blocks }
         return $keptResult
@@ -64239,9 +64258,9 @@ function Get-TpmLaunchBoxTitleSummary {
     }
     if (@($summary.Done).Count -gt 0 -and -not $preview -and [string]$Result.Outcome -eq 'SAVED') { $summary.Done += 'To undo, use Restore backup in the main menu.' }
     switch ([string]$Result.GamesDbState) {
-        'Missing' { $summary.NotChanged = 'The LaunchBox game list was not found, so no Games Database ID was added.' }
-        'Failed' { $summary.NotChanged = 'The LaunchBox game list could not be read, so no Games Database ID was added. Press D to see why.' }
-        default { if ($review -gt 0) { $summary.NotChanged = ('{0} got no Games Database ID: no sure match. Press D to see the closest names.' -f (Format-TpmGameCount -Count $review)) } }
+        'Missing' { $summary.NotChanged = $(if ($preview) { 'The LaunchBox game list was not found, so no Games Database ID would be added.' } else { 'The LaunchBox game list was not found, so no Games Database ID was added.' }) }
+        'Failed' { $summary.NotChanged = $(if ($preview) { 'The LaunchBox game list could not be read, so no Games Database ID would be added. Press D to see why.' } else { 'The LaunchBox game list could not be read, so no Games Database ID was added. Press D to see why.' }) }
+        default { if ($review -gt 0) { $summary.NotChanged = ('{0} {1} no Games Database ID: no sure match. Press D to see the closest names.' -f (Format-TpmGameCount -Count $review), $(if ($preview) { 'would get' } else { 'got' })) } }
     }
     return $summary
 }
@@ -71211,7 +71230,7 @@ try {
     $migration = New-TpmProfileTransactionResult -WorkflowKey 'OwnedMigration' -OperationKey 'Migrate' -Outcome 'ACTION_REQUIRED' -ProductState 'UNKNOWN' -Summary 'Owned-state migration threw before completing.' -Items @() -FailedItems @() -MutationStarted $true -FinalPassed $false -ReasonCode 'MIGRATION_THREW' -FinalChecks @(('Migration error: {0}' -f $_.Exception.Message))
 }
 if (-not (Test-TpmOwnedMigrationStartupAllowed -MigrationResult $migration)) {
-    Write-TpmText -Text 'Startup stopped because owned-state migration needs review before normal workflows can continue.' -Color Red -Indent 2
+    Write-TpmText -Text 'TPM stopped at startup. It found files from an older TPM version that it cannot move safely on its own.' -Color Red -Indent 2
     Write-Log ('ERROR: Startup stopped because owned-state migration needs review -- {0}: {1}' -f [string](Get-TpmTransactionField -Object $migration -Name 'ReasonCode' -Default 'unknown'), [string](Get-TpmTransactionField -Object $migration -Name 'Summary' -Default 'no summary was recorded'))
     $migrationPreState = Get-TpmTransactionField -Object $migration -Name 'PreState' -Default $null
     $migrationBackup = Get-TpmTransactionField -Object $migration -Name 'Backup' -Default $null
@@ -71224,11 +71243,11 @@ if (-not (Test-TpmOwnedMigrationStartupAllowed -MigrationResult $migration)) {
     ) + @(Get-TpmTransactionField -Object $migrationCleanup -Name 'ResiduePaths' -Default @())
     $migrationEvidencePaths = @($migrationEvidencePaths | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } | Select-Object -Unique)
     if ($migrationEvidencePaths.Count -gt 0) {
-        Write-Host '  Preserve these evidence/residue paths for manual recovery:' -ForegroundColor Yellow
+        Write-Host '  Keep these files and folders. They are needed to sort this out by hand:' -ForegroundColor Yellow
         foreach ($evidencePath in $migrationEvidencePaths) { Write-Host ('    {0}' -f $evidencePath) -ForegroundColor DarkGray }
     }
     foreach ($reviewLine in @(Get-TpmOwnedMigrationDestinationReviewLines -MigrationResult $migration)) { Write-Host $reviewLine -ForegroundColor Yellow }
-    Write-Host '  Do not delete or overwrite migration evidence or residue before review.' -ForegroundColor Yellow
+    Write-Host '  Do not delete or replace these files until this is sorted out.' -ForegroundColor Yellow
     exit 1
 }
 if ($migration.Outcome -eq 'FAILED_BEFORE_MUTATION') {
@@ -74136,17 +74155,7 @@ $mode = $null
                 $dgFailureView = Get-TpmDgVoodoo2ResultView -Result $dgResult
                 Write-TpmOutcome @dgFailureView
             } else {
-                Write-Host ("  {0}" -f $dgSummary) -ForegroundColor Yellow
-                if ($dgResult) { Write-Host ("  Reason: {0}" -f $dgResult.Reason) -ForegroundColor Yellow }
-                if ($dgResult -and $dgResult.TransactionResult) {
-                    Write-Host ("  Transaction: {0}; state: {1}. {2}" -f $dgResult.TransactionResult.Outcome, $dgResult.TransactionResult.ProductState, $dgResult.TransactionResult.Summary) -ForegroundColor Yellow
-                }
-                if ($dgGuidance.DeviceMessage) {
-                    Write-Host ("  {0}" -f $dgGuidance.DeviceMessage) -ForegroundColor Yellow
-                }
-                if ($dgGuidance.MissingPathMessage) {
-                    Write-Host ("  {0}" -f $dgGuidance.MissingPathMessage) -ForegroundColor Yellow
-                }
+                Write-TpmDgVoodoo2PartialResult -Result $dgResult -Summary $dgSummary -Guidance $dgGuidance
             }
             if ($dgGuidance.OfferHealthCheck) {
                 Write-Host "  [H] Open 14) Library Health Check for missing paths" -ForegroundColor White
