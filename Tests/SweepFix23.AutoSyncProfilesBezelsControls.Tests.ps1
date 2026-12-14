@@ -234,7 +234,7 @@ Describe 'Picking a profile by hand (B13)' {
         $saved.GameProfile.GamePath | Should -Be $script:exe
         $saved.GameProfile.MySetting | Should -BeExactly 'keep me'
         $manual.Count | Should -Be 0
-        ($script:said -join ' ') | Should -Not -Match 'already exists'
+        ($script:said -join ' ') | Should -Not -Match 'already has its own TeknoParrot settings file'
     }
 
     It 'still leaves a profile that already has a game file alone, byte for byte' {
@@ -248,7 +248,7 @@ Describe 'Picking a profile by hand (B13)' {
         $after = Invoke-ManualRegistrationChoices -ManualRegData $manual -UserProfilesDir (Join-Path $script:root 'UserProfiles') -GameProfilesDir (Join-Path $script:root 'GameProfiles') -InstallFolder (Join-Path $script:root 'Games') -Result $result
         $after.Outcome | Should -BeExactly 'ACTION_REQUIRED'
         Get-S23Bytes $userProfile | Should -Be $before
-        ($script:said -join ' ') | Should -Match 'already exists'
+        ($script:said -join ' ') | Should -Match 'already has its own TeknoParrot settings file'
         $manual.Count | Should -Be 1
     }
 }

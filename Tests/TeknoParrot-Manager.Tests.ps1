@@ -14112,12 +14112,11 @@ Describe "Issue #300 shared workflow status state machine" {
     }
 
     It "says the real reason native FFB setup stopped: <Case>" -ForEach @(
-        @{ Case = 'a profile cannot be read, no backup tried'; BackupFails = $false; Expect = 'could not be read'; Reject = 'backup failed' }
-        @{ Case = 'the backup itself failed'; BackupFails = $true; Expect = 'profile backup failed'; Reject = 'could not be read' }
+        @{ Case = 'the backup itself failed'; BackupFails = $true; Expect = 'could not make a safety copy of your game settings'; Reject = 'could not be read' }
     ) {
         # Mutation: pick "profile backup failed" from BackupSucceeded alone -> a run that never tried a backup sends the user hunting a backup problem.
-        # Mutation: leave out -FinalPassed on the review result -> the run throws instead of showing the screen.
-        $userProfiles = Join-Path $TestDrive ('ffb-native-stop-' + $(if ($BackupFails) { 'backup' } else { 'review' }))
+        # An unreadable game settings file no longer stops the run (FFB finishes with notes, see FfbPluginRelease.Tests.ps1), so only the backup failure stops here.
+        $userProfiles = Join-Path $TestDrive 'ffb-native-stop-backup'
         New-Item -ItemType Directory -Path $userProfiles -Force | Out-Null
         if ($BackupFails) {
             Set-Content -LiteralPath (Join-Path $userProfiles 'Existing.xml') -Value '<GameProfile><EmulationProfile>Daytona3</EmulationProfile><ConfigValues><FieldInformation><CategoryName>FFB Blaster</CategoryName><FieldName>Enable</FieldName><FieldType>Bool</FieldType><FieldValue>0</FieldValue></FieldInformation></ConfigValues></GameProfile>'

@@ -152,13 +152,13 @@ Describe 'Optional ReShade and dgVoodoo2 steps in the registration run' {
         foreach ($outcome in 'FAILED_BEFORE_MUTATION', 'ACTION_REQUIRED', 'ROLLED_BACK_VERIFIED') {
             $o = Get-TpmOptionalStepOutcome -Step ReShade -Result (New-DsReShadeResult -Outcome $outcome -ReasonCode 'SOMETHING_FAILED')
             $o.Done | Should -BeFalse -Because $outcome
-            $o.FollowUp | Should -Match '^ReShade: did not finish'
+            $o.FollowUp | Should -Match '^ReShade did not finish'
             if ($outcome -eq 'FAILED_BEFORE_MUTATION') { $o.FollowUp | Should -Match 'Nothing was changed\.' -Because 'the ReShade result screen already says nothing changed' }
             else { $o.FollowUp | Should -Match 'Some game files may already have changed\.' -Because $outcome }
         }
         $none = Get-TpmOptionalStepOutcome -Step ReShade -Result $null
         $none.Done | Should -BeFalse
-        $none.FollowUp | Should -Match '^ReShade: did not finish'
+        $none.FollowUp | Should -Match '^ReShade did not finish'
     }
     It 'a routine "some games were left alone", a cancel and a no-change result are not failures' {
         # Mutation: flag every result that is not SUCCEEDED -> a normal skip raises a false ACTION REQUIRED item.
@@ -174,8 +174,8 @@ Describe 'Optional ReShade and dgVoodoo2 steps in the registration run' {
         $ok.FollowUp | Should -BeNullOrEmpty
         $partial = Get-TpmOptionalStepOutcome -Step DgVoodoo2 -Result ([pscustomobject]@{ Succeeded = $false; Cancelled = $false; Deployed = 1 })
         $partial.Done | Should -BeFalse -Because 'a half-finished run must not count as done'
-        $partial.FollowUp | Should -Match '^dgVoodoo2: did not finish'
-        (Get-TpmOptionalStepOutcome -Step DgVoodoo2 -Result $null).FollowUp | Should -Match '^dgVoodoo2: did not finish'
+        $partial.FollowUp | Should -Match '^dgVoodoo2 did not finish'
+        (Get-TpmOptionalStepOutcome -Step DgVoodoo2 -Result $null).FollowUp | Should -Match '^dgVoodoo2 did not finish'
         (Get-TpmOptionalStepOutcome -Step DgVoodoo2 -Result ([pscustomobject]@{ Succeeded = $false; Cancelled = $true; Deployed = 0 })).FollowUp | Should -BeNullOrEmpty
         (Get-TpmOptionalStepOutcome -Step DgVoodoo2 -Result ([pscustomobject]@{ Succeeded = $true; Cancelled = $false; Deployed = 0 })).FollowUp | Should -BeNullOrEmpty
     }
