@@ -15,11 +15,21 @@ BeforeAll {
 }
 
 Describe 'The not-matched list names games that run on their own' {
-    It 'tells the player a not-matched folder may be a game that runs outside TeknoParrot, and to start it from its own folder, with no saved guide copy' {
-        # Mutation: take the sentence out -> the player is only told to update TeknoParrot, which cannot help a game that is not in TeknoParrot at all.
+    BeforeEach { Mock Get-TpmEggmanGameDataCachePath { Join-Path $TestDrive 'no-such-guide.json' } }
+
+    It 'puts a folder with the guide''s (Standalone) tag in the run-on-their-own group, not in the update-TeknoParrot group, with no saved guide copy' {
+        # Mutation: classify only from the saved guide -> EFMM lands under "update TeknoParrot", which cannot help a game that is not in TeknoParrot.
         $text = New-TpmActionRequiredReportText -Result ([pscustomobject]@{ Unmatched = @('Escape from Monster Manor (Standalone)(0.82)') })
+        $text | Should -Match 'GAMES THAT RUN ON THEIR OWN, OUTSIDE TEKNOPARROT'
+        $text | Should -Match 'Start each one from its own folder'
+        $text | Should -Match 'Escape from Monster Manor \(Standalone\)\(0\.82\)'
+        $text | Should -Not -Match 'GAME FOLDERS NOT MATCHED TO A TEKNOPARROT PROFILE'
+    }
+
+    It 'keeps an untagged folder in the usual not-matched group, with the generic hint that it may run on its own' {
+        $text = New-TpmActionRequiredReportText -Result ([pscustomobject]@{ Unmatched = @('Some Game (2001)', 'Escape from Monster Manor (Standalone)(0.82)') })
         $text | Should -Match 'GAME FOLDERS NOT MATCHED TO A TEKNOPARROT PROFILE'
         $text | Should -Match 'games that run on their own outside TeknoParrot \(start those from their own folder\)'
-        $text | Should -Match 'Escape from Monster Manor \(Standalone\)\(0\.82\)'
+        $text | Should -Match '(?s)GAMES THAT RUN ON THEIR OWN.*Escape from Monster Manor.*GAME FOLDERS NOT MATCHED.*Some Game \(2001\)'
     }
 }

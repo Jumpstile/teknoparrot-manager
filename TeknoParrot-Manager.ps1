@@ -37151,6 +37151,14 @@ function Get-TpmEggmanGameDataFallback {
     return $games
 }
 
+# A not-matched folder that runs on its own outside TeknoParrot: the saved guide names its archive, or (no saved copy) the archive name carries the guide's
+# own "(Standalone)" tag, as in "Escape from Monster Manor (Standalone)(0.82)". An untagged name is never guessed.
+function Test-TpmStandaloneFolderName {
+    param([string]$Name, [object[]]$StandaloneGames = @())
+    if ($Name -match '\(Standalone\)') { return $true }
+    return (@($StandaloneGames | Where-Object { [string]$_.archive_name -ieq $Name }).Count -gt 0)
+}
+
 # The games the guide says run on their own, outside TeknoParrot (loader "Standalone"). Read only from the Game Notes copy TPM already saved,
 # so nothing is downloaded; with no saved copy it returns nothing and the registration screens keep their usual wording.
 function Get-TpmGuideStandaloneGames {
@@ -68297,6 +68305,15 @@ function New-TpmActionRequiredReportText {
         [void]$builder.AppendLine("----------------------------------------------------------")
         foreach ($failedCode in ($registrationFailedCodes | Sort-Object)) { [void]$builder.AppendLine("  $failedCode") }
     }
+    $reportStandalone = @(Get-TpmGuideStandaloneGames)
+    $standaloneUnmatched = @($unmatched | Where-Object { Test-TpmStandaloneFolderName -Name ([string]$_) -StandaloneGames $reportStandalone })
+    $unmatched = @($unmatched | Where-Object { $standaloneUnmatched -cnotcontains $_ })
+    if ($standaloneUnmatched.Count -gt 0) {
+        [void]$builder.AppendLine(""); [void]$builder.AppendLine("GAMES THAT RUN ON THEIR OWN, OUTSIDE TEKNOPARROT (not registered)")
+        [void]$builder.AppendLine("TeknoParrot Manager does not register these games. Start each one from its own folder.")
+        [void]$builder.AppendLine("----------------------------------------------------------")
+        foreach ($folder in ($standaloneUnmatched | Sort-Object)) { [void]$builder.AppendLine("  $folder") }
+    }
     if (@($unmatched).Count -gt 0) {
         [void]$builder.AppendLine(""); [void]$builder.AppendLine("GAME FOLDERS NOT MATCHED TO A TEKNOPARROT PROFILE (not registered)")
         [void]$builder.AppendLine("Make sure TeknoParrot is up to date and TeknoParrotUI has been opened once (TeknoParrot Manager does not update or open it), then run Register only again.")
@@ -75893,7 +75910,7 @@ if ($hasAnyAction) {
 
     # -- 5. Game folders not recognized by TeknoParrot ------------------------
     $standaloneGames = @(Get-TpmGuideStandaloneGames)
-    $standaloneFolders = @($result.Unmatched | Where-Object { $unmatchedName = [string]$_; @($standaloneGames | Where-Object { [string]$_.archive_name -ieq $unmatchedName }).Count -gt 0 })
+    $standaloneFolders = @($result.Unmatched | Where-Object { Test-TpmStandaloneFolderName -Name ([string]$_) -StandaloneGames $standaloneGames })
     $otherUnmatched = @($result.Unmatched | Where-Object { $standaloneFolders -cnotcontains $_ })
     if ($standaloneFolders.Count -gt 0) {
         Write-TpmText -Text 'These games run on their own, outside TeknoParrot, so TeknoParrot Manager does not register them. Start each one from its own folder:' -Color Yellow -BlankBefore
