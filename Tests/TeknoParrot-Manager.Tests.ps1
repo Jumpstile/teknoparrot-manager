@@ -8042,10 +8042,10 @@ function Exit-PostgresRecoveryResume {
             Mock Get-PostgresRecoveryStateDirectory { Join-Path $TestDrive 'RecoveryState' }
             Mock Set-PostgresRecoveryStateAcl {}
             Mock Write-Log {}
-            # The record lives 5 minutes from issuance. Both New- and Read-PostgresRecoveryState end with a full
-            # [GC]::Collect(); in the long whole-folder run (a 20+ GB, mostly paged-out process) each one took about
-            # 107 s, so a record could expire between issue and read. Freeze the plain "Get-Date" clock for each test so
-            # issue and read see the same instant. The lifetime check itself is still proved by the expired-envelope test.
+            # The record lives 5 minutes from issuance. New-PostgresRecoveryState ends with a full [GC]::Collect() (it zeroes
+            # the SecureString copy of the password); in the long whole-folder run (a 20+ GB, mostly paged-out process) one such
+            # collection took about 107 s, so a record could expire between issue and read. Freeze the plain "Get-Date" clock
+            # for each test so issue and read see the same instant. The lifetime check itself is still proved by the expired-envelope test.
             $script:stateFrozenNow = Get-Date
             Mock Get-Date { $script:stateFrozenNow } -ParameterFilter { $PSBoundParameters.Count -eq 0 }
         }

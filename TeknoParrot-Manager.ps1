@@ -31618,7 +31618,6 @@ function Read-PostgresRecoveryState {
         throw ('TeknoParrot Manager could not safely resume the PostgreSQL setup. Reason [{0}]: {1} Details: {2}' -f $reasonCode, $reasonText, $validationReason)
     } finally {
         $passwordPlain = $null
-        [GC]::Collect()
     }
 }
 
@@ -31996,7 +31995,6 @@ function Start-PostgresRecoveryAsAdministrator {
         return $false
     } finally {
         $PasswordPlain = $null
-        [GC]::Collect()
     }
 
     while ($true) {
@@ -32653,7 +32651,6 @@ function Invoke-PostgresMsiPackage {
             try { [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($installer) } catch {}
         }
         $installer = $null
-        [GC]::Collect()
     }
 }
 
@@ -32797,7 +32794,6 @@ function Install-Postgres83 {
         $msiPropertyString = $null
         $msiPropertyValues = $null
         $svcPwPlain = $null
-        [GC]::Collect()
 
         if (-not $installVerified) {
             Write-Log 'Postgres install: FAILED -- Windows Installer did not produce a verified PostgreSQL service. Parts of PostgreSQL may now be on this PC.'
@@ -32820,7 +32816,6 @@ function Install-Postgres83 {
     } finally {
         $svcPwPlain = $null
         $superPwPlain = $null
-        [GC]::Collect()
         Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
