@@ -426,6 +426,7 @@ BeforeAll {
 
     $script:VcDotted = 'Shining Force - Cross Elysion (2.06.00 Ver. C)(2012-12-29)(JPN)[Sega RingEdge][TP].zip'
     $script:VcPlain = 'Shining Force - Cross Elysion (2.06.00 Ver C)(2012-12-29)(JPN)[Sega RingEdge][TP].zip'
+    $script:VcTight = 'Shining Force - Cross Elysion (2.06.00 Ver.C)(2012-12-29)(JPN)[Sega RingEdge][TP].zip'
 
     function Get-VcBytesHash {
         param([Parameter(Mandatory)][byte[]]$Bytes, [ValidateSet('SHA1','SHA256')][string]$Algorithm = 'SHA256')
@@ -481,11 +482,11 @@ BeforeAll {
         }
         AfterEach { $script:TpmOwnedLayout = $null }
 
-        It 'lists both ZIP names for both shader recipes and keeps the member hashes the real ZIP members were checked against' {
+        It 'lists all three ZIP spellings (Ver C, Ver. C, Ver.C) for both shader recipes and keeps the member hashes the real ZIP members were checked against' {
             foreach ($id in @('shining-force-cross-elysion-shader-amd', 'shining-force-cross-elysion-shader-nvidia')) {
                 $recipe = Copy-VcRecipe $id
                 $choices = @(Get-TpmRequiredPatchSourceChoices -Entry $recipe)
-                ($choices | ForEach-Object { $_.SourceSet }) | Should -Be @($script:VcPlain, $script:VcDotted)
+                ($choices | ForEach-Object { $_.SourceSet }) | Should -Be @($script:VcPlain, $script:VcDotted, $script:VcTight)
                 @($choices | ForEach-Object { $_.SourceEntry } | Select-Object -Unique).Count | Should -Be 1
             }
             (Copy-VcRecipe 'shining-force-cross-elysion-shader-amd').SourceSha256 | Should -BeExactly $script:VcVerifiedAmdSha256

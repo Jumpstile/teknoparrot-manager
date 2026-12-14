@@ -63,7 +63,7 @@ Describe 'The support level from the guide' {
         $script:TpmGameRulesOverlay = [pscustomobject]@{ Version = 7; Games = @{ Signed = [pscustomobject]@{ Disposition = 'guided'; Reason = 'Reviewed by a person.' } }; Gpu = @{} }
         Set-LvGuide @(New-LvRow 'Signed' @{ status = 'Broken' }; New-LvRow 'Unsigned' @{ status = 'Broken' })
         $text = Get-LvNotes 'Signed', 'Unsigned'
-        $text | Should -Match 'Game rules \(version 7\): Has setup steps\. Reviewed by a person\.'
+        $text | Should -Match 'Game rules \(version 7\): Reviewed by a person\.'
         @([regex]::Matches($text, 'Support level from the guide data')).Count | Should -Be 1
         $text.IndexOf('Support level from the guide data') | Should -BeGreaterThan $text.IndexOf('Game: Unsigned')
     }
