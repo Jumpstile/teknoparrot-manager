@@ -47492,13 +47492,14 @@ $EmulatorBiosRequirements = @{
         EmulatorFolders  = @('TeknoS11')
         Preinstall       = @{ SourceZipPattern = '^\[NVRAM\] TeknoS11 preinstalled game files'; StateDir = 'TeknoS11\state'; CabinetDir = 'cabinet-1' }
     }
-    # The other game types: no startup file is known for them. The row says which emulator folder they run from, so a missing
-    # folder is reported, and a type that is not in this table at all is checked by the folder its metadata platform names, or one named like the type (Get-TpmDefaultTypeRequirement). A type with no EmulatorFolders is
+    # The other game types: no startup file is known for them. A type with no row here (TeknoCPS, TeknoNaomi, TeknoParrot and the other types
+    # whose folder is named like the type) is checked by the folder its metadata platform names, or one named like the type, and a missing folder reads
+    # "update TeknoParrot" (Get-TpmDefaultTypeRequirement). A row below is only for a type that differs: its folder is another name,
+    # it is not checked, or it names more than the folder. A type with no EmulatorFolders is
     # one whose folder is not known (new, no evidence yet): it is known but not checked. The emulator folder is looked for on
     # disk (tpcache.json is not used: it has no entry for 17 types and says "not installed" for all). Dolphin runs from
     # CrediarDolphin and TeknoMacaw runs from the TeknoParrot folder itself. A row with no EmulatorFolders is not checked.
     'Dolphin'      = @{ EmulatorFolders = @('CrediarDolphin') }
-    'ElfLdr2'      = @{ EmulatorFolders = @('ElfLdr2') }
     'Lindbergh'    = @{ }    # deprecated: its games moved to ElfLdr2, so no folder is expected for it
     'SegaTools'    = @{ }    # no install folder of its own has been seen; not checked until there is evidence
     # TeknoChi (21 SEGA Chihiro profiles, marked development only up to TeknoParrot 1.0.0.2355 and released in 1.0.0.2356). TeknoParrot 1.0.0.2355 ships the TeknoChi
@@ -47506,48 +47507,7 @@ $EmulatorBiosRequirements = @{
     # TeknoChi reads the Chihiro files is not known, so by owner rule they are the cxbxr row's files, checked and copied in the cxbxr folder
     # (StartupFilesOf; see Get-TpmPrerequisiteTable).
     'TeknoChi'     = @{ EmulatorFolders = @('TeknoChi'); NewEmulator = $true; StartupFilesOf = 'cxbxr' }
-    'Tekno3DO'     = @{ EmulatorFolders = @('Tekno3DO') }
-    'TeknoAGX'     = @{ EmulatorFolders = @('TeknoAGX') }
-    'TeknoAir'     = @{ EmulatorFolders = @('TeknoAir') }
-    'TeknoCobra'   = @{ EmulatorFolders = @('TeknoCobra') }
-    'TeknoCoJag'   = @{ EmulatorFolders = @('TeknoCoJag') }
-    'TeknoCPS'     = @{ EmulatorFolders = @('TeknoCPS') }
-    'TeknoDOS'     = @{ EmulatorFolders = @('TeknoDOS') }    # folder confirmed in TeknoParrot 1.0.0.2349
-    'TeknoEagle'   = @{ EmulatorFolders = @('TeknoEagle') }
-    'TeknoFL'      = @{ EmulatorFolders = @('TeknoFL') }
-    'TeknoG3D'     = @{ EmulatorFolders = @('TeknoG3D') }
-    'TeknoG4'      = @{ EmulatorFolders = @('TeknoG4') }
-    'TeknoGClub'   = @{ EmulatorFolders = @('TeknoGClub') }
-    'TeknoGRE'     = @{ EmulatorFolders = @('TeknoGRE') }
-    'TeknoHDrive'  = @{ EmulatorFolders = @('TeknoHDrive') }
-    'TeknoHNG64'   = @{ EmulatorFolders = @('TeknoHNG64') }
-    'TeknoHornet'  = @{ EmulatorFolders = @('TeknoHornet') }
-    'TeknoM2'      = @{ EmulatorFolders = @('TeknoM2') }
     'TeknoMacaw'   = @{ EmulatorFolders = @('TeknoParrot') }
-    'TeknoMagic'   = @{ EmulatorFolders = @('TeknoMagic') }
-    'TeknoModel1'  = @{ EmulatorFolders = @('TeknoModel1') }
-    'TeknoModel2'  = @{ EmulatorFolders = @('TeknoModel2') }
-    'TeknoModel3'  = @{ EmulatorFolders = @('TeknoModel3') }
-    'TeknoMVS'     = @{ EmulatorFolders = @('TeknoMVS') }
-    'TeknoNaomi'   = @{ EmulatorFolders = @('TeknoNaomi') }
-    'TeknoParrot'  = @{ EmulatorFolders = @('TeknoParrot') }
-    'TeknoPNet'    = @{ EmulatorFolders = @('TeknoPNet') }
-    'TeknoPsikyo'  = @{ EmulatorFolders = @('TeknoPsikyo') }
-    'TeknoRender0' = @{ EmulatorFolders = @('TeknoRender0') }    # folder confirmed in TeknoParrot 1.0.0.2349
-    'TeknoS21'     = @{ EmulatorFolders = @('TeknoS21') }
-    'TeknoS22'     = @{ EmulatorFolders = @('TeknoS22') }
-    'TeknoS23'     = @{ EmulatorFolders = @('TeknoS23') }
-    'TeknoSS32'    = @{ EmulatorFolders = @('TeknoSS32') }
-    'TeknoSTV'     = @{ EmulatorFolders = @('TeknoSTV') }
-    'TeknoTJC'     = @{ EmulatorFolders = @('TeknoTJC') }
-    'TeknoTPJC'    = @{ EmulatorFolders = @('TeknoTPJC') }
-    'TeknoTZ'      = @{ EmulatorFolders = @('TeknoTZ') }
-    'TeknoTZero'   = @{ EmulatorFolders = @('TeknoTZero') }
-    'TeknoVegas'   = @{ EmulatorFolders = @('TeknoVegas') }
-    'TeknoViper'   = @{ EmulatorFolders = @('TeknoViper') }
-    'TeknoVP'      = @{ EmulatorFolders = @('TeknoVP') }
-    'TeknoVUnit'   = @{ EmulatorFolders = @('TeknoVUnit') }
-    'TeknoZeus'    = @{ EmulatorFolders = @('TeknoZeus') }
     # NewEmulator: a newer TeknoParrot module with its own folder. Game profiles for it but no folder means the player's TeknoParrot is out of date.
     'TeknoZR107'   = @{ EmulatorFolders = @('TeknoZR107'); NewEmulator = $true }
     'TeknoDrMicro' = @{ EmulatorFolders = @('TeknoDrMicro'); NewEmulator = $true }

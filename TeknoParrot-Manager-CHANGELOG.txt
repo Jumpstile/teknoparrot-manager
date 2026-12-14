@@ -27,9 +27,8 @@
     Dungeons Arcade), TeknoParrot Manager says so in plain words. Rebuild
     can switch the game between the two versions, with a backup and an undo.
   - A game in a merged ZIP no longer shows under "Needs you" in Library health.
-  - AutoSync asks which folder to use when a game has two, lists the
-    folders inside a ZIP folder with no game ZIPs, names the games it hides
-    and shows plain counts.
+  - AutoSync asks which folder to use when a game has two, lists the folders
+    inside a ZIP folder with no game ZIPs, and names the games it hides.
   - Register only says which games folder or game file was not found.
   - Picking a second TeknoParrot folder offers its own saved settings first.
   - Kollon's disc image is found, and Library health lists games with none.
@@ -50,6 +49,8 @@
     copy it into your games folder and use Register only.
   - Extra ZIPs a game needs beside its game ZIP (midssio.zip) are now read
     from your game list (DAT). With no game list loaded, TPM skips that check.
+  - When an emulator folder that ships with TeknoParrot is missing, TPM now
+    says to update TeknoParrot.
 
   Controls
   - Controller learning reads your own key files first, with no question,
@@ -80,9 +81,8 @@
     TeknoParrot Manager's folders exist, and in the ReShade look chooser) to
     make a support package and come back to the same question.
   - It no longer holds your e-mail, PC name, user name or game folder names,
-    not even in file names. From a game folder it copies only .cfg, .rc and
-    .ini files, and its folder list names only your games folder and folders
-    with games.
+    not in file names either. From a game folder it copies only .cfg, .rc and
+    .ini files; its folder list names only your games folder and game folders.
   - It hides the Online ID value in its copies of a TeknoChi profile.
   - It lists the TeknoParrot version and whether TeknoParrot's catalog
     files (GameDiscovery and Metadata) exist, by name and size only.
@@ -107,18 +107,16 @@
     game (titles you typed stay). S removes games gone from TeknoParrot only
     if its preview listed them and you said yes. TeknoChi versions say
     TeknoChi. A game already grouped keeps its default.
-  - LaunchBox no longer puts a TeknoParrot package name (such as TeknoBankP)
-    or an arcade hardware maker in Developer (empty until LaunchBox knows
-    the developer). Two Japan versions of one game get different names.
-    Adding games skips the Ignore list. Needs setup also says when a
-    TeknosArcade game's add-on folder is missing from your TeknoParrot folder.
+  - LaunchBox no longer puts a TeknoParrot package name (such as TeknoBankP) or
+    an arcade hardware maker in Developer. Two Japan versions of one game get
+    different names. Adding games skips the Ignore list. Needs setup also says
+    when a TeknosArcade game's add-on folder is missing.
   - The ReShade chooser fits the window and has the M key to step through
     pages. The crosshair preview window stays on the screen.
   - If turning off TeknoParrot's CRT look may have damaged a profile, the
     hint names the saved copy as Restore backup lists it, not by its folder
     name. Details still show the folder.
-  - The ReShade scan no longer warns about a TeknoChi CRT Shader that is set
-    to Default (off).
+  - The ReShade scan no longer warns about a TeknoChi CRT Shader at Default.
   - Restore backup lists the newest copy first and has plain names for six
     more saved copies. Bezel and force feedback texts are clearer.
   - Restoring a LaunchBox backup from another LaunchBox folder no longer
