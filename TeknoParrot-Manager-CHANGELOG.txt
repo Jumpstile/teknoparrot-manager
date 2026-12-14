@@ -28,7 +28,7 @@
     can switch the game between the two versions, with a backup and an undo.
   - A game in a merged ZIP no longer shows under "Needs you" in Library health.
   - AutoSync asks which folder to use when a game has two, lists the folders
-    inside a ZIP folder with no game ZIPs, and names the games it hides.
+    inside a ZIP folder with no game ZIPs, names hidden games, shows counts.
   - Register only says which games folder or game file was not found.
   - Picking a second TeknoParrot folder offers its own saved settings first.
   - Kollon's disc image is found, and Library health lists games with none.
@@ -108,16 +108,16 @@
     game (titles you typed stay). S removes games gone from TeknoParrot only
     if its preview listed them and you said yes. TeknoChi versions say
     TeknoChi. A game already grouped keeps its default.
-  - LaunchBox no longer puts a TeknoParrot package name (such as TeknoBankP) or
-    an arcade hardware maker in Developer. Two Japan versions of one game get
-    different names. Adding games skips the Ignore list. Needs setup also says
-    when a TeknosArcade game's add-on folder is missing.
+  - LaunchBox no longer puts a TeknoParrot package name (TeknoBankP) or a
+    hardware maker in Developer. Two Japan versions of one game get different
+    names. Adding games skips the Ignore list. Needs setup also says when a
+    TeknosArcade game's add-on folder is missing from your TeknoParrot folder.
   - The ReShade chooser fits the window and has the M key to step through
     pages. The crosshair preview window stays on the screen.
   - If turning off TeknoParrot's CRT look may have damaged a profile, the
     hint names the saved copy as Restore backup lists it, not by its folder
     name. Details still show the folder.
-  - The ReShade scan no longer warns about a TeknoChi CRT Shader at Default.
+  - ReShade scan no longer warns about a TeknoChi CRT Shader at Default (off).
   - Restore backup lists the newest copy first and has plain names for six
     more saved copies. Bezel and force feedback texts are clearer.
   - Restoring a LaunchBox backup from another LaunchBox folder no longer

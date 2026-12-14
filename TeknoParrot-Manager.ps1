@@ -47029,7 +47029,9 @@ function Get-TpmTeknoChiTwinTable {
     param([string]$GameProfilesDir)
     $table = [ordered]@{}
     if ([string]::IsNullOrWhiteSpace($GameProfilesDir) -or -not (Test-Path -LiteralPath $GameProfilesDir -PathType Container)) { return $table }
-    $stamp = (Get-Item -LiteralPath $GameProfilesDir).LastWriteTimeUtc.Ticks
+    $metadataFile = Join-Path (Split-Path -Parent $GameProfilesDir) 'Metadata.catalog.json'
+    $stamp = (Get-Item -LiteralPath $GameProfilesDir).LastWriteTimeUtc.Ticks   # the folder and the Metadata file both decide the pairs
+    if (Test-Path -LiteralPath $metadataFile -PathType Leaf) { $stamp = [string]$stamp + '/' + (Get-Item -LiteralPath $metadataFile).LastWriteTimeUtc.Ticks }
     $cache = Get-Variable -Name TpmTeknoChiTwinCache -Scope Script -ValueOnly -ErrorAction SilentlyContinue
     if ($null -ne $cache -and $cache.Dir -eq $GameProfilesDir -and $cache.Stamp -eq $stamp) { return $cache.Table }
     $tpRoot = Split-Path -Parent $GameProfilesDir
