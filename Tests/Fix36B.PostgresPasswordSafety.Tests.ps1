@@ -568,4 +568,64 @@ Describe 'FIX36B PostgreSQL password safety' {
             Should -Invoke Invoke-PostgresRestoreTransaction -Times 0 -Exactly
         }
     }
+
+    Context 'N3 the restore uses its password SecureStrings and disposes them as soon as it has read them' {
+        BeforeEach {
+            $script:Fix36BMade = New-Object System.Collections.Generic.List[object]
+            $script:Fix36BUsed = $null
+            $script:Fix36BAliveAtRestore = -1
+            $script:postgresSuperPasswordEncrypted = 'enc:Fix36B-Saved-Pw'
+            $script:Fix36BRestoreRoot = Join-Path $TestDrive ('n3-restore-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+            $folder = Join-Path $script:Fix36BRestoreRoot '2026-11-01_10-00-00_000_fixture'
+            [void][System.IO.Directory]::CreateDirectory($folder)
+            [System.IO.File]::WriteAllText((Join-Path $folder 'GameDB01.backup'), 'backup')
+            Mock Test-PostgresManualRecoveryRequired { $false }
+            Mock Test-PostgresInstalled { $true }
+            Mock Write-TpmCompactExtractionProgress {}
+            Mock Read-TpmChoice { '1' }
+            Mock Read-HostSafe { 'YES' }
+            Mock Test-PostgresPassword { $SuperPasswordPlain -ceq 'Fix36B-Saved-Pw' }
+            Mock ConvertTo-SecureString { $saved = New-Fix36BSecureString ([string]$String -replace '^enc:', ''); [void]$script:Fix36BMade.Add($saved); $saved }
+            Mock Read-Host { $typed = New-Fix36BSecureString 'Fix36B-Typed-Pw'; [void]$script:Fix36BMade.Add($typed); $typed }
+            Mock Invoke-PostgresRestoreTransaction {
+                $script:Fix36BUsed = $SuperPasswordPlain
+                $script:Fix36BAliveAtRestore = @($script:Fix36BMade | Where-Object { try { [void]$_.IsReadOnly(); $true } catch { $false } }).Count
+                [pscustomobject]@{ Outcome = 'NO_OP'; ReasonCode = 'FIX36B_FIXTURE'; TechnicalDetails = [pscustomobject]@{ EvidenceRoot = $null }; DatabaseReceipts = @() }
+            }
+        }
+
+        # Mutation: dispose the saved password's SecureString before the password is read from it (the restore then uses the typed one), or only when the function ends (it is still alive when the restore starts).
+        It 'N3: the saved password is used for the restore and its SecureString is already disposed when the restore starts' {
+            $result = Invoke-RestorePostgresBackup -BackupRoot $script:Fix36BRestoreRoot
+
+            $result.Outcome | Should -BeExactly 'NO_OP'
+            $script:Fix36BUsed | Should -BeExactly 'Fix36B-Saved-Pw'
+            $script:Fix36BMade.Count | Should -Be 1
+            $script:Fix36BAliveAtRestore | Should -Be 0
+        }
+
+        # Mutation: dispose only the saved password's SecureString, or only the typed one, or both only when the function ends.
+        It 'N3: a typed password is used when PostgreSQL rejects the saved one, and both SecureStrings are already disposed when the restore starts' {
+            $script:postgresSuperPasswordEncrypted = 'enc:Fix36B-Other-Pw'
+
+            $result = Invoke-RestorePostgresBackup -BackupRoot $script:Fix36BRestoreRoot
+
+            $result.Outcome | Should -BeExactly 'NO_OP'
+            $script:Fix36BUsed | Should -BeExactly 'Fix36B-Typed-Pw'
+            $script:Fix36BMade.Count | Should -Be 2
+            $script:Fix36BAliveAtRestore | Should -Be 0
+        }
+
+        # Mutation: dispose only on the success path, so an error while the password is read leaves the SecureStrings alive.
+        It 'N3: when a password cannot be read the error reaches the caller, both SecureStrings are disposed and no restore starts' {
+            $script:postgresSuperPasswordEncrypted = 'enc:Fix36B-Other-Pw'
+            Mock ConvertFrom-SecureStringPlain { throw 'fixture conversion failure' }
+
+            { Invoke-RestorePostgresBackup -BackupRoot $script:Fix36BRestoreRoot } | Should -Throw -ExpectedMessage '*fixture conversion failure*'
+
+            $script:Fix36BMade.Count | Should -Be 2
+            foreach ($made in $script:Fix36BMade) { { $made.IsReadOnly() } | Should -Throw -Because 'the SecureString must be disposed when the password cannot be read' }
+            Should -Invoke Invoke-PostgresRestoreTransaction -Times 0 -Exactly
+        }
+    }
 }
