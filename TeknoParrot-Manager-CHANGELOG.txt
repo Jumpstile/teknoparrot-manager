@@ -106,7 +106,8 @@
     if its preview listed them and you said yes. TeknoChi versions say
     TeknoChi. A game already grouped keeps its default.
   - LaunchBox no longer puts a TeknoParrot package name (such as TeknoBankP)
-    in Developer. Two Japan versions of one game get different names.
+    or an arcade hardware maker in Developer (empty until LaunchBox knows
+    the developer). Two Japan versions of one game get different names.
     Adding games skips the Ignore list. Needs setup also says when a
     TeknosArcade game's add-on folder is missing from your TeknoParrot folder.
   - The ReShade chooser fits the window and has the M key to step through
