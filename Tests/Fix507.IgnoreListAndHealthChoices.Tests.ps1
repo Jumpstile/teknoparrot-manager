@@ -19,7 +19,7 @@ BeforeAll {
     . (Join-Path $PSScriptRoot 'TpmExtractedScriptState.ps1')
     $script:ActiveTpmWorkflowStatus = $null
     $script:TpmWorkflowRendering = $false
-    function Write-Log { param([string]$msg) }
+    function Write-Log { param([string]$msg, [switch]$NoEcho) }
 
     $script:f507Old = @('Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'P', 'O', 'N', 'M' | Where-Object { -not (Test-Path -LiteralPath ($_ + ':\')) }) | Select-Object -First 1
     if (-not $script:f507Old) { throw 'FIX507 needs one unused drive letter.' }
@@ -266,11 +266,16 @@ Describe 'Ignore list, Library health and the per-game choices (issue 507)' {
         $script:f507Choices.Enqueue('S')
         Mock Read-TpmChoice { $script:f507Choices.Dequeue() }
         Mock Read-HostSafe { 'A' }
+        $script:f507Logged = New-Object System.Collections.Generic.List[string]
+        Mock Write-Log { [void]$script:f507Logged.Add([string]$msg) }
 
         $options = Invoke-TpmUnresolvedGameOptions -Reports @($row) -UserProfilesDir $script:f507Profiles -GamesInstallFolder $script:f507Games -Interactive
 
         @($options.Ignored).Count | Should -Be 0
-        @($script:f507Said | Where-Object { $_ -like 'The Ignore list could not be saved, so no game was ignored:*could not be read, so it was left as it is*' }).Count | Should -Be 1
+        # The screen says it in plain words; the reason is in the log only.
+        @($script:f507Said | Where-Object { $_ -eq 'The ignore list could not be saved, so no game was ignored.' }).Count | Should -Be 1
+        @($script:f507Said | Where-Object { $_ -like '*could not be read, so it was left as it is*' }).Count | Should -Be 0
+        @($script:f507Logged | Where-Object { $_ -like '*the list was not saved*could not be read, so it was left as it is*' }).Count | Should -Be 1
         [System.IO.File]::ReadAllBytes($listPath) | Should -Be $damaged
     }
 

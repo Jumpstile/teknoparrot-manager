@@ -15900,13 +15900,13 @@ Describe "ReShade removal safety and workflow" {
     It "wires the ReShade mode action to the end-to-end removal path" {
         $source = $script:ProductionSource
         $source | Should -Match 'Invoke-TpmReShadeRemoval -UserProfilesDir \$userProfilesDir'
-        $source | Should -Match 'Type REMOVE to back up and remove verified TeknoParrot Manager-owned files'
+        $source | Should -Match 'Type REMOVE to back up and remove the ReShade files TPM added\. Anything else cancels\.'
         $source | Should -Match 'Remove-TpmReShadeOwnedDeployment'
-        $source | Should -Match 'REMOVE \{0\}: \{1\} \[\{2\}\]'
-        $source | Should -Match 'Removed effects from'
-        $source | Should -Match 'Protected bundled/preinstalled'
-        $source | Should -Match 'Protected ambiguous/needs review'
-        $source | Should -Match 'Skipped missing path'
+        $source | Should -Match 'Remove from \{0\}: \{1\}'
+        $source | Should -Match 'ReShade removed from'
+        $source | Should -Match 'Kept, came with the game'
+        $source | Should -Match 'Kept, TPM cannot prove it added them'
+        $source | Should -Match 'Game folders no longer there'
         $source | Should -Match 'ReShade removal preview REMOVE'
         $source | Should -Match 'ReShade removal preview KEEP protected'
         $source | Should -Match 'ReShade removal preview KEEP changed'
@@ -18449,7 +18449,7 @@ Describe "Library Health Check guided repair UX contracts" {
         $source | Should -Match 'GamePath before:'
         $source | Should -Match 'GamePath after'
         $source | Should -Match 'Already extracted \(no ZIP work; GamePath repair is separate\)'
-        $source | Should -Match 'Existing profile files: \{0\}\. Their saved mappings are not exact selected-game verification'
+        $source | Should -Match 'Existing settings files: \{0\}\. TPM did not use them to confirm the games you picked\.'
         $repairResultIndex = $source.IndexOf('Repair result: {0} repaired', [StringComparison]::Ordinal)
         $thumbnailPromptIndex = $source.IndexOf('Download the missing game pictures?', [StringComparison]::Ordinal)
         $repairResultIndex | Should -BeGreaterOrEqual 0

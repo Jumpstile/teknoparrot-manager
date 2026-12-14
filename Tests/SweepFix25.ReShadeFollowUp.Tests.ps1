@@ -152,7 +152,8 @@ Describe 'F. dgVoodoo2: a run that could not check any game changed nothing, and
         $result.Reason | Should -BeExactly 'NO_ELIGIBLE_GAMES'
         $outcome = Get-TpmOptionalStepOutcome -Step DgVoodoo2 -Result $result
         $outcome.Done | Should -BeFalse
-        $outcome.FollowUp | Should -Match '^dgVoodoo2: did not finish as a verified success\. Nothing was changed\. Run dgVoodoo2 setup from the menu'
+        $outcome.FollowUp | Should -Match '^dgVoodoo2 did not finish\. Nothing was changed\. Open dgVoodoo2 setup from the menu'
+        $outcome.FollowUp | Should -Not -Match 'verified success'
         $outcome.FollowUp | Should -Not -Match 'may already have changed'
     }
 

@@ -89,7 +89,7 @@ BeforeAll {
     # Logging, compact progress and the registration evidence ledger are outside
     # this backup-gate test: keep them inert (no ledger configured, never stopped).
     function Write-Log {
-        param([string]$msg)
+        param([string]$msg, [switch]$NoEcho)
         [void]$script:fix21aLog.Add($msg)
     }
     function Write-TpmCompactExtractionProgress {
@@ -208,9 +208,8 @@ BeforeAll {
         }
         $profilePath = Join-Path $userProfiles ($code + '.xml')
         $failureChannel = 'Host'
-        $failurePrefix = '  FAILED to register {0} : ' -f $code
+        $failurePrefix = ''
         $failureReason = 'REGISTRATION_NOT_VERIFIED'
-        if ($Site -eq 'SubFolderMap') { $failurePrefix = '  FAILED to register {0} (subFolderMap) : ' -f $code }
         if ($kind -eq 'Backfill') {
             $failureChannel = 'Log'
             $failurePrefix = "Backfill-SecondaryExecutablePath: could not check/update '{0}' -- " -f $profilePath
@@ -268,9 +267,16 @@ BeforeAll {
         $expectedAlready = ''
         if ($Scenario.Kind -eq 'Backfill') { $expectedAlready = $Scenario.Code }
         (@($Result.Already) -join ',') | Should -BeExactly $expectedAlready
-        $pattern = [System.Management.Automation.WildcardPattern]::Escape($Scenario.FailurePrefix) + $MessageLike
-        $channel = if ($Scenario.FailureChannel -eq 'Host') { @($script:fix21aHost) } else { @($script:fix21aLog) }
-        @($channel | Where-Object { $_ -like $pattern }).Count | Should -Be 1
+        if ($Scenario.FailureChannel -eq 'Host') {
+            # The screen says in plain words that the game was not added and never shows the reason; the reason is in the log.
+            $screenLine = '  {0} could not be added to TeknoParrot. The log has the technical reason.' -f (Get-TpmGameTitle $Scenario.Code)
+            @($script:fix21aHost | Where-Object { $_ -eq $screenLine }).Count | Should -Be 1
+            @($script:fix21aHost | Where-Object { $_ -like ('*' + $MessageLike + '*') }).Count | Should -Be 0
+            @($script:fix21aLog | Where-Object { $_ -like ('*FAILED ' + $Scenario.Code + '*-- ' + $MessageLike) }).Count | Should -Be 1
+        } else {
+            $pattern = [System.Management.Automation.WildcardPattern]::Escape($Scenario.FailurePrefix) + $MessageLike
+            @($script:fix21aLog | Where-Object { $_ -like $pattern }).Count | Should -Be 1
+        }
         @(Get-ChildItem -LiteralPath $Scenario.UserProfiles -Filter '*.xml' -File).Count | Should -Be $Scenario.PreExistingProfileCount
     }
 }
