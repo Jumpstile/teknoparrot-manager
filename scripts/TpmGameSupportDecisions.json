@@ -109,6 +109,10 @@
       "Profiles": 2,
       "not-supported": 2
     },
+    "Standalone": {
+      "Profiles": 1,
+      "not-supported": 1
+    },
     "TeknoChi": {
       "Profiles": 21,
       "tpm-checks-files": 21
@@ -139,9 +143,9 @@
       "Profiles": 325,
       "guided": 126,
       "needs-own-archive": 32,
-      "not-supported": 3,
+      "not-supported": 2,
       "register-only": 80,
-      "tpm-applies-patch": 57,
+      "tpm-applies-patch": 58,
       "tpm-warns": 27
     },
     "Unspecified": {

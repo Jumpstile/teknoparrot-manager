@@ -454,9 +454,11 @@
      the folder path, type B to browse for it, or type Q to quit. Nothing
      is changed if you quit.
 
-     You will see: the prompt "Type the path of your TeknoParrot folder, the
-     one with TeknoParrotUi.exe in it, or Q to quit (or type B to browse)",
-     then the games-folder question.
+     You will see: "TeknoParrot folder" and "The folder where TeknoParrot is
+     installed. It has TeknoParrotUi.exe in it.", then "Your choices:" with
+     "Type the folder path", "Type B to browse for the folder" and "Type Q
+     to quit". The question is "TeknoParrot folder (or type B to browse)".
+     After that comes the games-folder question.
 
      If you close the browse window without choosing, the question comes
      back. If the folder is wrong, you see "That folder does not exist.
@@ -466,8 +468,8 @@
 
      Next: go to step 8.
 
-  8. At "Games folder (also called the staging folder)", choose the folder that
-     holds your games.
+  8. At "Staging folder for game files" (your games folder), choose the folder
+     that holds your games.
 
      AutoSync extracts games into it, one folder per game, and leaves your
      original ZIPs where they are. Register only looks there for games you
@@ -859,7 +861,8 @@
      games have all their controls and changes nothing. Choice 4 is for
      your own controls (learn your buttons, print a control guide, tell
      TeknoParrot Manager a game worked). Choice 5 changes one control of one
-     game by hand. Press Enter to take choice 3, the check.
+     game by hand. Type B, type Q or just press Enter to go back. Nothing
+     changes.
 
      Next: choose 2 if you have not picked a controller layout yet, then
      choose 1.
@@ -1396,8 +1399,9 @@
     supported game.
   - Preserve the affected UserProfile and its settings outside UserProfiles
     before correcting the profile or path.
-  - TeknoParrot Manager does not update TeknoParrot, check profile freshness,
-    or open TeknoParrotUI for you.
+  - TeknoParrot Manager does not update TeknoParrot or check profile
+    freshness. It offers to open TeknoParrotUI only when TeknoParrot's
+    first-time setup is not finished.
 
   3. TEKNOPARROT PROFILES ARE MISSING OR OLD
   ------------------------------------------
@@ -1457,7 +1461,9 @@
   ----------------------------------------------------
 
   - TeknoParrot Manager no longer runs a separate check for stale or missing
-    profile notices. It no longer offers to open TeknoParrotUI.
+    profile notices. It offers to open TeknoParrotUI only when TeknoParrot's
+    first-time setup is not finished ("Open TeknoParrot now?", Enter means
+    No).
   - Verified on 2026-10-31: the official installer delivers TeknoParrotUI
     including GameProfiles.
   - How TeknoParrotUI updates itself later was not verified. Re-running the
@@ -2142,15 +2148,15 @@
      Application
 
      16) Check for Updates -- look for a newer release on GitHub. If there
-                             is one, TeknoParrot Manager asks Y, N or V.
-                             Only Y installs it (RC8.1 and later). It
+                             is one, TeknoParrot Manager asks Y, N, V
+                             or D. Only Y installs it (RC8.1 and later). It
                              checks the download, looks inside the ZIP,
                              backs up every file it replaces and installs
                              it. Then the new version starts in the same
                              window. N = No, not now. V = View what's
-                             new. Builds before RC8.1 (RC8, RC7): install
-                             the newest release by hand once from the
-                             Releases page.
+                             new. D = Details. Builds before RC8.1 (RC8,
+                             RC7): install the newest release by hand once
+                             from the Releases page.
 
       17) Create Support Package
                           -- collect safe logs/reports into one ZIP to
@@ -2392,7 +2398,7 @@
 
        TeknoParrot Manager accepts only that exact file name.
 
-    3. Choose 17) Create Support Package in TeknoParrot Manager.
+    3. Choose 17, then 1) Create Support Package in TeknoParrot Manager.
 
        You will see: the output begins with "What failed" and "What TPM
        did not change".
@@ -3514,7 +3520,8 @@
   If you answer Y, game folders are extracted as  GameName.teknoparrot
   instead of  GameName.
 
-  The answer is saved and never asked again.
+  The answer is saved. It is asked again only if you answer N at
+  "Use these settings?" on a later start.
 
   To switch later:
 
@@ -3731,9 +3738,11 @@
        games get their real game name (for example "Too Spicy", not
        "2Spicy"). Firmware updaters, drive checkers and test boards are
        never added.
-    G  Fills in game details and makes playlists, after a backup. It
-       fills in the release year and developer where LaunchBox has
-       nothing yet, and makes playlists for each arcade hardware family,
+    G  Fills in game details and makes playlists, after a backup. It first
+       links games already in LaunchBox to their official name and ID (the
+       same step as L), then adds the details. It fills in the release
+       year and developer where LaunchBox has nothing yet, and makes
+       playlists for each arcade hardware family,
        plus "Light gun games" and "Driving games". A game that cannot
        start yet gets a "Needs setup" note and goes into a "Needs setup"
        playlist. Both go away when it is fixed. Your own playlists,
@@ -4146,8 +4155,10 @@
 
                             What to do: make sure TeknoParrot is up to
                             date and TeknoParrotUI has been opened once
-                            (TeknoParrot Manager does not update or open
-                            it). Then run Register only again.
+                            (TeknoParrot Manager does not update it, and
+                            offers to open it only when TeknoParrot's
+                            first-time setup is not finished). Then run
+                            Register only again.
 
                             If they still do not match, they may be
                             unsupported games or utilities/launchers.

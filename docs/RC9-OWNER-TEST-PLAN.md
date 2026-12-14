@@ -1,6 +1,6 @@
-# RC9.2 owner test plan
+# RC9.7 owner test plan
 
-This is the one list of everything the owner checks by hand before RC9.2 goes out. Automatic tests use fake files and cannot press a real button, open a real game or talk to a real database, so these steps are the proof for those parts. Run the whole list once, at the end, on the test PC. Do not use a TeknoParrot folder or a PC you care about. Write down what you saw for each step; a screenshot helps.
+This is the one list of everything the owner checks by hand before RC9.7 goes out. Automatic tests use fake files and cannot press a real button, open a real game or talk to a real database, so these steps are the proof for those parts. Run the whole list once, at the end, on the test PC. Do not use a TeknoParrot folder or a PC you care about. Write down what you saw for each step; a screenshot helps.
 
 Every step has a tag in square brackets:
 
@@ -32,7 +32,7 @@ Do the parts in order. Stop at the first failure of a part and write down the st
 12. **[no hardware needed]** Have at least one Linux-style game registered (one that runs through BudgieLoader). Run ReShade setup and select all games. Pass: the result says how many Linux-style games were skipped and why, the word "unsafe" is not used, and the folders of those games are unchanged. Open Details: the same reason is shown there. (#407)
 13. **[no hardware needed]** Run AutoSync on one new game. Pass: the screen says the files were only unpacked, tells you to check the registration result above, and explains N (New games only), A (All games) and B (Back) in plain words. Ask someone who has never used the program to read it and say what N and A do. Write down any word they do not understand. (#408)
 14. **[no hardware needed]** Run AutoSync or Register only. Pass: the last banner of the run says "Registration run finished", not "Done". (#342)
-15. **[no hardware needed]** Open Controls (menu 4). Pass: the line under the title says "This screen never registers or unpacks games." and the four choices are listed. Choose 3 and then press Enter at the end: no game is registered or unpacked.
+15. **[no hardware needed]** Open Controls (menu 4). Pass: the line under the title says "This screen never registers or unpacks games." and the five choices and B (back) are listed. Choose 3 and then press Enter at the end: no game is registered or unpacked.
 
 ## Every game registers, and the Eggman guide steps
 
@@ -121,7 +121,7 @@ Unit tests use fake files and cannot press a real button, so these checks are th
 You need: one controller (wired, or wireless and switched on). Do this with an Xbox-style controller first. Repeat steps 66 and 67 with a PlayStation controller, a Nintendo controller and an arcade stick if you own them. A PlayStation or Nintendo controller must be shown to Windows as an Xbox controller (by a controller mapping program you already use), and an arcade stick must be in its Xbox mode.
 
 64. **[real controller]** Plug in the controller (or switch it on). Start TeknoParrot Manager, pick Controls, choose 4 (my controls), then 1. You should see "Found: a gamepad that Windows sees as a standard (XInput) controller." Keep answering N until it ends with "TeknoParrot Manager uses your answers in your control guides and your cabinet summary." (it changes no game file). Then switch the controller off and do it again: the "Found" line should be gone.
-65. **[real controller]** Back at the menu, pick Controls and choose 2 ("choose or change my controller layout"). You should see four layouts: Xbox, PlayStation, Nintendo, arcade stick. With the controller on, the line starting "TeknoParrot Manager found a standard (XInput) gamepad" shows and choice 1 is pre-selected, but you can pick any layout.
+65. **[real controller]** Back at the menu, pick Controls and choose 2 ("choose or change my controller layout"). You should see the layouts that the screen lists: "Xbox controller", "PlayStation controller", "Nintendo controller", "Arcade stick that shows up as an Xbox controller", "My learned arcade controls (keep keyboard or DirectInput mode)" and "Arcade stick, 8 buttons, that shows up as an Xbox controller". With the controller on, the line starting "TeknoParrot Manager found a standard (XInput) gamepad" shows and choice 1 is pre-selected, but you can pick any layout.
 66. **[real controller]** Pick a layout. You should see the table "Coin -> Back, Start -> Start, Up/Down/Left/Right, Button 1 to Button 6". PlayStation shows Cross, Circle, Triangle, Square, L1, R1, Share, Options. Nintendo shows B, A, X, Y, L, R, Minus, Plus. Test and Service should say "left empty on purpose".
 67. **[real controller]** Choose C and change one button (for example Button 6 to LB). Try to give a pad button that is already used to another control: you should be told which control uses it, and nothing changes. Choose K. You should see "Layout saved." Leave the menu, start TPM again, and open choice 2: your layout and change should still be there. The file is `ControllerBaseline.json` in TPM's own State folder. Edit it so two controls use the same pad button, then open choice 1: TPM should ask you to choose again instead of using the damaged file.
 

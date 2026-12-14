@@ -182,7 +182,7 @@ Many result screens say `Press D for details`. Press `D` for the full technical 
   APPLICATION
   -----------
   16) Check for Updates -- Check the latest GitHub release. If a newer
-                        one exists, TeknoParrot Manager asks Y, N or V.
+                        one exists, TeknoParrot Manager asks Y, N, V or D.
                         Only Y installs it: it backs up its own files
                         first, then restarts itself when done.
   17) Create Support Package -- Gather safe TeknoParrot Manager, TeknoParrot, and game diagnostics

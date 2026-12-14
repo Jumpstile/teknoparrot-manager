@@ -1,8 +1,8 @@
 # TPM Certification Suite
 
 The TPM Certification Suite is the canonical quality and release-validation framework for TeknoParrot Manager.
-Current release state: v1.0 RC9.5 is the latest published release;
-v1.0 RC9.4 is the previous published release; v1.0 RC9.3, RC9.2, RC9.1, RC9, RC8.4, RC8.3, RC8.2,
+Current release state: v1.0 RC9.6 is the latest published release; this tree is v1.0 RC9.7;
+v1.0 RC9.5 is the previous published release; v1.0 RC9.4, RC9.3, RC9.2, RC9.1, RC9, RC8.4, RC8.3, RC8.2,
 RC8.1, RC7 and RC6 are earlier published releases;
 final Version 1.0 has not been published yet.
 
@@ -72,7 +72,7 @@ in the gate's pass/fail decision).
 
 ### Phase 1.5 -- expanded decision paths, AutoSync idempotency, preview safety
 
-- The startup update check asks Y, N or V and installs a newer release only
+- The startup update check asks Y, N, V or D and installs a newer release only
   after a typed Y, shows nothing when offline or already current, and decides
   restart or stop from the install's product state
   (`SweepFix55.AutomaticUpdate.Tests.ps1`).

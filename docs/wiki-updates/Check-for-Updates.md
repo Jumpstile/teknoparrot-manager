@@ -1,6 +1,6 @@
 # Check for Updates (menu 16)
 
-Check for Updates looks for a newer TeknoParrot Manager on GitHub. If a newer version exists, TPM asks Y, N or V first: Y = Yes, update now. N = No, not now (Enter means N). V = View what's new. It opens in your web browser. Only a typed Y installs the update. Then the new version starts in the same window.
+Check for Updates looks for a newer TeknoParrot Manager on GitHub. If a newer version exists, TPM asks Y, N, V or D first: Y = Yes, update now. N = No, not now (Enter means N). V = View what's new. It opens in your web browser. D = Details. Only a typed Y installs the update. Then the new version starts in the same window.
 
 ---
 
@@ -61,7 +61,7 @@ After that, menu 16 does the updating.
 
 ## Check at start
 
-TeknoParrot Manager also checks once when it starts, before it asks about your saved settings. If you are current, or GitHub cannot be reached, you see nothing. If a newer version exists, TPM asks the same Y, N or V question as menu 16. N is remembered for that version, so TPM asks again only when a newer one comes out. Only a typed Y installs the update and starts the new version in the same window. It is skipped on the run right after an update and when TeknoParrot Manager was opened from inside a ZIP.
+TeknoParrot Manager also checks once when it starts, before it asks about your saved settings. If you are current, or GitHub cannot be reached, you see nothing. If a newer version exists, TPM asks the same Y, N, V or D question as menu 16. N is remembered for that version, so TPM asks again only when a newer one comes out. Only a typed Y installs the update and starts the new version in the same window. It is skipped on the run right after an update and when TeknoParrot Manager was opened from inside a ZIP.
 
 To turn the start check off, set `CheckForUpdatesOnStartup` to `false` in `TeknoParrot-Manager.config.json`. The file is in `<your TeknoParrot folder>\TeknoParrotManager\State\`. The start check never runs in an unattended run.
 

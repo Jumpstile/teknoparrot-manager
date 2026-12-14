@@ -125,7 +125,7 @@ Expected result: a checked registration, or a clear unresolved item. The optiona
 
 - Other possible causes: several games share the same executable name, the wrong game build was selected, or the folder is a utility rather than a supported game.
 - Preserve the affected UserProfile and its settings outside UserProfiles before correcting the profile or path.
-- TeknoParrot Manager does not update TeknoParrot, check profile freshness, or open TeknoParrotUI for you.
+- TeknoParrot Manager does not update TeknoParrot or check profile freshness. It offers to open TeknoParrotUI only when TeknoParrot's first-time setup is not finished.
 
 ## 3. TeknoParrot profiles are missing or old
 
@@ -169,7 +169,7 @@ Expected result: the ready-made game setup files are available for matching. Tek
 
 ### More detail
 
-- TeknoParrot Manager no longer runs a separate check for stale or missing profile notices. It no longer offers to open TeknoParrotUI.
+- TeknoParrot Manager no longer runs a separate check for stale or missing profile notices. It offers to open TeknoParrotUI only when TeknoParrot's first-time setup is not finished ("Open TeknoParrot now?", Enter means No).
 - Verified on 2026-10-31: the official installer delivers TeknoParrotUI including `GameProfiles`.
 - How TeknoParrotUI updates itself later was not verified. Re-running the installer over an existing folder was not verified either.
 

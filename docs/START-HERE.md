@@ -320,13 +320,25 @@ Type each answer, then press **Enter**.
 
 7. If none of the rows is correct, or you see **No TeknoParrot folder was found (a folder needs TeknoParrotUi.exe in it).**, type **B**. Then type the folder path, type **B** to browse for it, or type **Q** to quit. Nothing is changed if you quit.
 
-   You will see: the prompt **Type the path of your TeknoParrot folder, the one with TeknoParrotUi.exe in it, or Q to quit (or type B to browse)**, then the games-folder question.
+   You will see:
+
+   ```
+     TeknoParrot folder
+     The folder where TeknoParrot is installed. It has TeknoParrotUi.exe in it.
+     Your choices:
+       - Type the folder path
+       - Type B to browse for the folder
+       - Type Q to quit
+     TeknoParrot folder (or type B to browse)
+   ```
+
+   Then you see the games-folder question.
 
    If you close the browse window without choosing, the question comes back. If the folder does not exist, you see **That folder does not exist. Check the spelling, or type B to browse.** If it has no `TeknoParrotUi.exe`, you see **TeknoParrotUi.exe is not in that folder. Pick the folder that has TeknoParrotUi.exe in it.** Choose again.
 
    Next: go to step 8.
 
-8. At **Games folder (also called the staging folder)**, choose the folder that holds your games.
+8. At **Staging folder for game files** (your games folder), choose the folder that holds your games.
 
    AutoSync extracts games into it, one folder per game, and leaves your original ZIPs where they are. It never deletes them. Keep them until your games work and you have your own backup; resetting a game folder, or unpacking a game again, needs the original ZIP. Register only looks there for games you already extracted.
 

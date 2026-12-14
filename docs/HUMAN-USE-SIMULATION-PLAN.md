@@ -76,7 +76,7 @@ Human-use simulation should catch issues like:
 ### Update check
 
 - Already-current state is calm and clear.
-- Update-available state asks Y, N or V in plain words; only a typed Y updates, then TPM restarts by itself.
+- Update-available state asks Y, N, V or D in plain words; only a typed Y updates, then TPM restarts by itself.
 - A failed update says plainly that the current version is unchanged.
 - Read-only failure explains exact recovery steps.
 

@@ -1,6 +1,6 @@
 # TeknoParrot Manager RC9.7 - Tester Guide
 
-Updated Nov 28, 2026
+Updated Dec 14, 2026
 
 All releases: [TeknoParrot Manager releases](https://github.com/Jumpstile/teknoparrot-manager/releases).
 
@@ -137,7 +137,7 @@ Tests 9 to 28 try the rest of the program. Do the ones that fit your games and y
 ### Test 14: GPU fix
 
 1. At the main menu, type 8 and press Enter (GPU fix setup).
-2. Pick the choice that matches your graphics card (AMD, NVIDIA, or Intel). Say yes.
+2. TeknoParrot Manager shows the card it found ("Detected : ..."). If it cannot tell, it asks "Which graphics card do you have? Type AMD, NVIDIA or Intel (Enter to cancel)": type yours. There is no yes/no question.
 3. Start one game that was changed.
 4. You passed if the game starts and looks right.
 
@@ -177,7 +177,7 @@ Tests 9 to 28 try the rest of the program. Do the ones that fit your games and y
 
 1. At the main menu, type 16 and press Enter (Check for Updates).
 2. Wait for the answer.
-3. You passed if it tells you in plain words that you have the newest version, or that a newer one is ready and asks Y, N or V. Nothing installs unless you type Y (Enter means N). If you type Y, it shows a progress bar and then starts the new version by itself in the same window. There may be no newer version yet. That is fine. (Test 29 tries a real update.)
+3. You passed if it tells you in plain words that you have the newest version, or that a newer one is ready and asks Y, N, V or D. Nothing installs unless you type Y (Enter means N). If you type Y, it shows a progress bar and then starts the new version by itself in the same window. There may be no newer version yet. That is fine. (Test 29 tries a real update.)
 
 ### Test 20: Run AutoSync a second time
 
@@ -188,7 +188,7 @@ Tests 9 to 28 try the rest of the program. Do the ones that fit your games and y
 
 ### Test 21: Move up from an older version (RC7 or RC8)
 
-1. Do this only if you used RC7 or RC8 before. Do not delete the old folder. (If you use RC8.1, RC8.2, RC8.3, RC8.4, RC9, RC9.1, RC9.2, RC9.3, RC9.4 or RC9.5, do Test 29 instead.)
+1. Do this only if you used RC7 or RC8 before. Do not delete the old folder. (If you use RC8.1, RC8.2, RC8.3, RC8.4, RC9, RC9.1, RC9.2, RC9.3, RC9.4, RC9.5 or RC9.6, do Test 29 instead.)
 2. Extract the RC9.7 zip into a NEW empty folder.
 3. Start TeknoParrot Manager from the new folder. Answer the first questions the same way you did before.
 4. At the main menu, type 14 and press Enter (Library health check).
@@ -247,9 +247,9 @@ These tests try the fixes made in RC8.2.
 
 ### Test 29: Update from RC8.1, RC8.2, RC8.3, RC8.4 or RC9 (menu 16)
 
-1. Do this only if you use RC8.1, RC8.2, RC8.3, RC8.4, RC9, RC9.1, RC9.2, RC9.3, RC9.4 or RC9.5. Do not delete anything first.
+1. Do this only if you use RC8.1, RC8.2, RC8.3, RC8.4, RC9, RC9.1, RC9.2, RC9.3, RC9.4, RC9.5 or RC9.6. Do not delete anything first.
 2. In your old version, at the main menu, type 16 and press Enter (Check for Updates).
-3. Your old version tells you a newer version is ready. It must ASK before it installs. Say yes.
+3. Your old version tells you a newer version is ready. RC8.1 to RC9.5 ask before they install: say yes. RC9.6 installs without asking. From RC9.7 it asks first: Y = Yes, update now; N = No, not now; V = View what's new; D = Details. Just pressing Enter means N. Type Y.
 4. Wait until it says it is done. Your old version asks you to close the program and start it again yourself. (RC9.6 and newer start the new version in the same window instead.)
 5. You passed if the title at the top now says v1.0 RC9.7, and your games and settings are all still there. Write down any message that did not make sense.
 
@@ -521,7 +521,7 @@ These tests try the new parts of RC9. Do them first if you are short on time.
 4. Read the list. It should say what it found, what is already in place, what is missing (by file name) and the folders it searched. Press Y once.
 5. You passed if one Y installed everything it found, and the result names what was installed, already matching, missing or invalid. It failed if it asked you to approve each game or each file one by one.
 
-### Test 65: Update at start (it asks Y, N or V)
+### Test 65: Update at start (it asks Y, N, V or D)
 
 1. Do this only on a PC that runs a version that asks before it updates and then restarts by itself (RC9.7 or newer), while the release page lists a version newer than yours. TPM asks only when a newer version is out, so you will not see the question on the newest release. Skip this test if not.
 2. Start TPM. You passed if, before the "use saved settings?" question, it says that a new version is ready and asks `Type Y, N, V or D, then press Enter. Just pressing Enter means N.` D shows details. It failed if it showed `Updating TeknoParrot Manager to` before you typed Y.
@@ -559,7 +559,7 @@ These tests try the new parts of RC9. Do them first if you are short on time.
 
 1. Use a Lindbergh game that runs through ElfLdr2 (for example House of the Dead 4 or Aliens Armageddon). Skip this test if you have none.
 2. At the main menu, type 6 and press Enter (ReShade setup). Pick that game.
-3. You passed if the screen says this game runs through BudgieLoader (a Linux-style game) and that TeknoParrot Manager does not set up ReShade for these games yet, and nothing is installed in the game folder.
+3. You passed if the summary says "1 Linux-style game skipped. ReShade cannot be set up for it." (with more than one game it says "2 Linux-style games skipped. ReShade cannot be set up for them.") and the details show "<game>: a Linux-style game file, which ReShade cannot be set up for -- skipped", and nothing is installed in the game folder.
 4. It failed if the screen says the game is "unsafe", says it could not tell whether the game is 32-bit or 64-bit, or if ReShade files appear in the game folder.
 
 ### Test 70: Newly added games get registered
@@ -755,9 +755,9 @@ For newly added games in your library, do **Test 70**. For real RPCS3 firmware, 
 5. You passed if the package is made with the same result screen as menu 17, and the next choice offers "[B] Go back to where you were".
 6. Choose B. You passed if TPM says "You are back where you were. Nothing was changed." and asks the Restore question from step 3 again. Go back to the main menu the normal way.
 7. Choose 1 (AutoSync) and continue to the first Yes/No question after TPM has looked at your ZIPs. Type ? and press Enter, wait for the package, then choose B. You passed if the same Yes/No question comes back and the progress bar (if one was showing) is still drawn correctly. Answer N, or go on as usual. You passed if AutoSync goes on exactly as it would have without the package.
-8. Open the newest ZIP in the SupportPackages folder. In MANIFEST.txt, you passed if a line starts "Started from: the ? shortcut, during AutoSync". In metadata\workflow-result.json, you passed if StartedFrom shows Place "Shortcut" and the AutoSync workflow.
+8. Open the newest ZIP in the SupportPackages folder. In MANIFEST.txt, you passed if a line starts "Started from: the `?` shortcut, during AutoSync". In metadata\workflow-result.json, you passed if StartedFrom shows Place "Shortcut" and the AutoSync workflow.
 9. Choose 6 (ReShade setup) and go on to the look chooser, the list that ends with the question "Choice". Type ? and press Enter. You passed if TPM makes a support package and then asks "Choice" again.
-10. You failed if ? was taken as an answer (including as a ReShade look), if TPM asked a question before making the package, if a second package started while the first was being made, if you came back to a different question or to the main menu, or if anything changed because of the package. If anything failed, open **Create a support package** (menu 17). Send the package and say which step failed and what the screen said.
+10. You failed if `?` was taken as an answer (including as a ReShade look), if TPM asked a question before making the package, if a second package started while the first was being made, if you came back to a different question or to the main menu, or if anything changed because of the package. If anything failed, open **Create a support package** (menu 17). Send the package and say which step failed and what the screen said.
 
 ### Owner checks
 

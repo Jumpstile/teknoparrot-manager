@@ -383,7 +383,7 @@ ReShade, BepInEx and download details:
 
 Required game patches details:
 
-- It installs 141 evidence-pinned recipes across 88 exact ProfileId/build/executable identities (70 game profiles). Most use files from your own local ZIPs; four change one setting in a game settings file instead, and six change a few exact bytes inside the game program (the 4 GB memory flag for After Dark and four Mario Kart Arcade GP DX builds, and the Dragon Dance fix).
+- It installs 143 evidence-pinned recipes across 88 exact ProfileId/build/executable identities (71 game profiles). Most use files from your own local ZIPs; four change one setting in a game settings file instead, and six change a few exact bytes inside the game program (the 4 GB memory flag for After Dark and four Mario Kart Arcade GP DX builds, and the Dragon Dance fix).
 
 - One hundred eight operations create only absent files. One hundred fifty-two require an exact known before-state.
 
@@ -699,7 +699,7 @@ Modes 1 and 2 offer a preview/dry-run option first (a practice run that does not
 | 14 | **Library health check** | Reports registered/broken/unregistered games plus GPU fix / FFB Blaster / dgVoodoo2 coverage, ReShade and BepInEx counts, and the games that need BepInEx but do not have it. It also names games TeknoParrot has not released yet, emulators missing from the TeknoParrot folder, and games where you must pick the game file by hand. It changes nothing. Any repair it suggests is a separate choice that you confirm first |
 | 15 | **Restore backup** | Put back a saved copy of TeknoParrot's saved game settings folder (UserProfiles), Postgres, or LaunchBox, or use Reset and Restore. Lists show the newest first. Invalid numbers ask again |
 | **Application**                                               |                                |                                                                                                                                                                                                               |
-| 16 | **Check for Updates** | You can start it yourself, and TeknoParrot Manager also checks once when it starts (you can turn that off). It checks the latest GitHub release. If a newer one exists, TPM asks Y, N or V (Enter means N). Only a typed Y saves a backup, installs it and starts the new version. A release made of several files is installed whole, with the same backup first |
+| 16 | **Check for Updates** | You can start it yourself, and TeknoParrot Manager also checks once when it starts (you can turn that off). It checks the latest GitHub release. If a newer one exists, TPM asks Y, N, V or D (Enter means N). Only a typed Y saves a backup, installs it and starts the new version. A release made of several files is installed whole, with the same backup first |
 | 17 | **Create Support Package** | Gathers safe information about TeknoParrot Manager, TeknoParrot, and your games into one ZIP to send when asking for help |
 | 18 | **Exit** | Quit the script |
 
@@ -2561,7 +2561,7 @@ Next: choose `[R]` after you fix the cause. Choose `[I]` only if you accept that
 
 ## Check for Updates
 
-Menu 16 checks GitHub for the latest TeknoParrot Manager release and compares it with the version you are running. If a newer one exists, TPM asks Y, N or V first: Y = Yes, update now. N = No, not now (Enter means N). V = View what's new. It opens in your web browser. Only a typed Y installs the update.
+Menu 16 checks GitHub for the latest TeknoParrot Manager release and compares it with the version you are running. If a newer one exists, TPM asks Y, N, V or D first: Y = Yes, update now. N = No, not now (Enter means N). V = View what's new. It opens in your web browser. D = Details. Only a typed Y installs the update.
 
 Before anything is installed, the download is checked against the SHA-256 value GitHub lists for it, and the ZIP is opened and inspected first. If a check fails, nothing is installed.
 
@@ -2599,7 +2599,7 @@ The separate tool `tools\Invoke-TpmAutoUpdate.ps1 -Apply` still refuses a releas
 
 The script also quietly checks for updates once, right when it launches, before it asks whether to use your saved settings. If you are current, or GitHub cannot be reached, nothing is shown.
 
-If a newer version exists, TPM asks the same Y, N or V question as menu 16. N is remembered for that release, so TPM asks again only when a newer one exists. Only a typed Y installs the update and starts the new version in the same window. After Y you see `Updating TeknoParrot Manager to` and the new version, a progress bar, and then `TeknoParrot Manager updated to` and the new version. If the update does not work, you see `TeknoParrot Manager could not update this time. Your current version is unchanged.` and TPM starts as usual. If TPM's folder is read-only, or another TPM window is already updating, TPM skips the update without a message and starts as usual. It also skips the update when TPM was opened from inside a ZIP, because that is only a temporary copy.
+If a newer version exists, TPM asks the same Y, N, V or D question as menu 16. N is remembered for that release, so TPM asks again only when a newer one exists. Only a typed Y installs the update and starts the new version in the same window. After Y you see `Updating TeknoParrot Manager to` and the new version, a progress bar, and then `TeknoParrot Manager updated to` and the new version. If the update does not work, you see `TeknoParrot Manager could not update this time. Your current version is unchanged.` and TPM starts as usual. If TPM's folder is read-only, or another TPM window is already updating, TPM skips the update without a message and starts as usual. It also skips the update when TPM was opened from inside a ZIP, because that is only a temporary copy.
 
 To skip the check at launch, set `CheckForUpdatesOnStartup` to `false` in `TeknoParrot-Manager.config.json`. The default is `true`.
 
@@ -2728,7 +2728,7 @@ Optional: add logos or box art to LaunchBox from a folder you pick.
   Choice, default S
 ```
 
-- `I` asks for the folder with your pictures. Then it asks `Picture type: 1 Clear logos, 2 Box front, B back` and which platform. It shows a preview with the sure matches, the close matches to check, and the games with no picture. When LaunchBox's own game list is on your PC, pictures are matched by the game itself: another name of the same game is a sure match, and a picture of a different game with the same name is never used. A close match is used only if you say yes. Pictures LaunchBox already has stay as they are unless you choose to replace them. The old ones are saved so Undo can bring them back. You say yes once more before any picture is copied. Nothing is downloaded: pictures are only copied from the folder you pick.
+- `I` asks for the folder with your pictures. Then it asks `Picture type: 1 Clear logos, 2 Box front, B back`. It picks the platforms itself. It shows a preview with the sure matches, the close matches to check, and the games with no picture. When LaunchBox's own game list is on your PC, pictures are matched by the game itself: another name of the same game is a sure match, and a picture of a different game with the same name is never used. A close match is used only if you say yes. Pictures LaunchBox already has stay as they are unless you choose to replace them. The old ones are saved so Undo can bring them back. You say yes once more before any picture is copied. Nothing is downloaded: pictures are only copied from the folder you pick.
 - `U` removes the pictures that the last import added.
 - `S` skips this step.
 
@@ -2965,7 +2965,7 @@ Use RetroBat folder naming? Y = Yes, use the RetroBat style. N = No, use the sta
 ```
 
 If you answer Y, game folders are named `GameName.teknoparrot` instead of `GameName`.
-Your answer is saved and never asked again.
+Your answer is saved. It is asked again only if you answer N at `Use these settings?` on a later start.
 
 **Switching an existing library to RetroBat naming:**
 
@@ -3133,7 +3133,7 @@ Each section below appears only when it applies to your games.
 | Section                          | Meaning |
 | -------------------------------- | ------- |
 | **TeknoParrot first-time setup** | Shown once per run when TeknoParrot's own setup is not finished, or when TeknoParrot Manager cannot tell. It starts with `TeknoParrot has its own first-time setup, and it is not finished yet.` (or `TeknoParrot has its own first-time setup, and TeknoParrot Manager cannot tell if it is finished.`), then `Before you start a game, open TeknoParrot and finish it:` and four steps: `1. Open this file:` followed by the path to `TeknoParrotUi.exe`; `2. Choose your DAT file (the list of games) when it asks.`; `3. Let it scan for your games.`; `4. Set up your controls when it asks.` Nothing is shown when TeknoParrot says its setup is complete. |
-| **GAME FOLDERS NOT MATCHED TO A TEKNOPARROT PROFILE** | Folders whose program files (`.exe`) matched no game setup file in the TeknoParrot GameProfiles folder, so they were not registered. First make sure TeknoParrot is up to date and TeknoParrotUI has been opened once. TeknoParrot Manager does not update or open it. Then run Register only again. If they still do not match, they may be unsupported games or utilities/launchers. |
+| **GAME FOLDERS NOT MATCHED TO A TEKNOPARROT PROFILE** | Folders whose program files (`.exe`) matched no game setup file in the TeknoParrot GameProfiles folder, so they were not registered. First make sure TeknoParrot is up to date and TeknoParrotUI has been opened once. TeknoParrot Manager does not update it, and offers to open it only when TeknoParrot's first-time setup is not finished. Then run Register only again. If they still do not match, they may be unsupported games or utilities/launchers. |
 | **REGISTER THESE GAMES IN TEKNOPARROTUI** | Games that share one program file with other games, and are below the auto-register threshold. TeknoParrot Manager shows you the checked list of choices to pick from. Unresolved cases stay in the action summary. |
 | **FIX THESE GAME PATHS IN TEKNOPARROTUI** | Games with a broken path that could not be repaired automatically (shared exe, multiple candidates). Open TeknoParrotUI and point each one to the correct folder. |
 | **EXTRACT THESE GAMES FIRST, THEN RE-RUN REPAIR** | TPM did not find these game files in the folder it searched. Check that folder. Copy or extract the games if needed, then run repair again. |

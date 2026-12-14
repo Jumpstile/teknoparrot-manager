@@ -1,12 +1,12 @@
-# Release 1.0 checklist (RC9.5)
+# Release 1.0 checklist (RC9.7)
 
-This list says, for each Version 1.0 item, how it is proven. RC9.5 is published only when every row is either **Proven** (an automated test that fails if the behavior is removed, and CI is green on the latest push) or **Human check** (a step in the Tester Guide that a person must run on a real PC).
+This list says, for each Version 1.0 item, how it is proven. RC9.7 is published only when every row is either **Proven** (an automated test that fails if the behavior is removed, and CI is green on the latest push) or **Human check** (a step in the Tester Guide that a person must run on a real PC).
 
 Status words:
 
 - **Proven when CI is green**: the automated test is in `Tests/` and passes on the dev PC. It counts as proven only after CI passes on the final push.
 - **Human check**: needs a real game, real hardware or a real install. The Tester Guide has the steps.
-- **Open**: not finished. RC9.5 must not be published while any row is Open.
+- **Open**: not finished. RC9.7 must not be published while any row is Open.
 
 | Item | Issue | How it is proven | Status |
 |---|---|---|---|
@@ -26,6 +26,7 @@ Status words:
 ## Still to finish before publishing
 
 - Rebuild the pinned catalog snapshot (last release step).
+- Rebuild game-data\TpmGameRules.json with scripts\New-TpmGameDataFile.ps1 -Version <a number higher than the version players already have> and sign it, after the last change to scripts\TpmGameSupportDecisions.json. Check that NitroTrucks and the 23 Bally Midway and Spy Hunter profiles are in it.
 - Issues #506 (search of every drive and chooser) and #272 (suffixes `.teknoparrot`, `.parrot`, `.game`) have automated tests and documentation in the tree (`Tests/Fix506_509.TpmSearchAndReShadeCounts.Tests.ps1`, `Tests/TeknoParrot-Manager.Tests.ps1`).
 - The 1.0 changelog header keeps the advanced-user sentence and its link to `docs\ADVANCED-USERS.md`.
 - CI must be green on the final push, and the zip must be built from the merged main branch.

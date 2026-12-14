@@ -9,6 +9,27 @@ The previous published release was v1.0 RC9.5: https://github.com/Jumpstile/tekn
 
 ---
 
+## v1.0 RC9.7 (changes since RC9.6)
+
+- Check for Updates (menu 16) and the check at startup ask again before
+  TeknoParrot Manager updates itself: Y = Yes, update now; N = No, not now;
+  V = View what's new (opens in your web browser); D = Details. Just
+  pressing Enter means N.
+- 24 more games are supported (TeknoParrot 1.0.0.2375 or newer): 14 Bally
+  Midway classics, 9 Spy Hunter versions and Nitro Trucks. Library health
+  and the LaunchBox "Needs setup" note name a missing midssio.zip or
+  midcsd.zip.
+- LaunchBox: previews end with "Games and LaunchBox were not changed." A
+  folder you type is saved only after you say yes. G (add details) first
+  links games already in LaunchBox to their official name and ID; titles
+  you typed stay. Picture import finds a game by its ID even without a user
+  profile.
+- TeknoParrot Manager can offer to open TeknoParrot when TeknoParrot's own
+  first-time setup is not finished.
+- Library health has Fix, Remove, Skip and Ignore. Type ? at almost any
+  question to make a support package and come back to the same question.
+- Many smaller fixes: see TeknoParrot-Manager-CHANGELOG.txt.
+
 ## v1.0 RC9.6 (changes since RC9.5)
 
 - Updates now install by themselves and TeknoParrot Manager restarts

@@ -270,7 +270,7 @@
 
   - Check for Updates (menu option 16). Looks on GitHub for a newer release.
     It checks the download and looks inside the ZIP first. If a newer one
-    exists, TPM asks Y, N or V. Only a typed Y installs it and starts the
+    exists, TPM asks Y, N, V or D. Only a typed Y installs it and starts the
     new version.
 
   - Safe by design. It backs up first, never deletes your games, and logs
@@ -800,8 +800,8 @@
     TPFIX.ini, or choose the first-launch TeknoParrot.dll path.
     Compatibility and gameplay remain separate checks.
 
-  - Required game patches. Option 13 contains 141 exact-build recipes
-    across 88 exact ProfileId/build/executable identities (70 game
+  - Required game patches. Option 13 contains 143 exact-build recipes
+    across 88 exact ProfileId/build/executable identities (71 game
     profiles).
 
     The list started with 58 earlier recipes and has grown since. Later
@@ -1042,7 +1042,7 @@
     up.
 
   - Check for Updates. Manually checks the latest GitHub release against
-    the version you're running. If a newer one exists, it asks Y, N or V.
+    the version you're running. If a newer one exists, it asks Y, N, V or D.
     Only a typed Y installs it and starts the new version.
 
     An update may temporarily clear only the target read-only
@@ -1325,9 +1325,11 @@
 
   If it finds nothing, you see "No TeknoParrot folder was found (a folder
   needs TeknoParrotUi.exe in it)." and the same choices. Type B and you
-  are asked: "Type the path of your TeknoParrot folder, the one with
-  TeknoParrotUi.exe in it, or Q to quit (or type B to browse)". Next:
-  type the folder path, type B to browse for it, or type Q to quit.
+  see "TeknoParrot folder" and "The folder where TeknoParrot is installed.
+  It has TeknoParrotUi.exe in it.", then "Your choices:" with "Type the
+  folder path", "Type B to browse for the folder" and "Type Q to quit".
+  The question is "TeknoParrot folder (or type B to browse)". Next: type
+  the folder path, type B to browse for it, or type Q to quit.
 
   If you close the browse window without choosing a folder, you see "No
   folder was chosen. Type the path again, or type B to browse again." and
@@ -1767,8 +1769,8 @@
     The technical details behind D are: patch names, exact reason, result
     codes, and the folder with your undo copy. They are also in the log.
 
-  Option 13 has 141 exact-build recipes across 88 exact
-  ProfileId/build/executable identities (70 game profiles).
+  Option 13 has 143 exact-build recipes across 88 exact
+  ProfileId/build/executable identities (71 game profiles).
 
   The list started with 58 earlier recipes and has grown since. Later
   additions include absent-only Main restores: MaiMai GreeN
@@ -1881,6 +1883,11 @@
              configured source. It goes back to AutoSync.
 
          [S] Search another game folder.
+
+         [I] Choose for each game: fix, remove, skip or ignore.
+
+         [G] Games you ignored (N). Shown only when you have ignored
+             games.
 
          [D] Details (every game, its old saved path and what was
              checked).
@@ -2746,8 +2753,10 @@
         Games are looked up as Arcade.
 
     G   Fills in game details and makes playlists, after a backup. It
-        fills in the release year and developer where LaunchBox has
-        nothing yet. It makes playlists for each arcade hardware family,
+        first links games already in LaunchBox to their official name
+        and ID (the same step as L), then adds the details. It fills in
+        the release year and developer where LaunchBox has nothing yet.
+        It makes playlists for each arcade hardware family,
         plus "Light gun games" and "Driving games". LaunchBox shows them
         under TeknoParrot. A playlist you already have with the same
         name, even one an older version made, is left as it is and no
@@ -2808,15 +2817,16 @@
     1. Close LaunchBox and BigBox, and keep them closed.
        The script never closes them for you.
 
-    2. Type A and press Enter.
-       You will see: "Close LaunchBox and BigBox first. TeknoParrot Manager
-       will not close them for you." and "Only missing games are added. Your
-       own entries are kept." You already chose A, so there is no extra
+    2. Type A and press Enter. You already chose A, so there is no extra
        "now?" question.
-       Next: the script asks for the platform.
+       Next: the script asks for your LaunchBox folder. You see
+       "LaunchBox folder: <saved folder>. Press Enter to use it, type a new
+       path, or type X to go back". With no saved folder you see "LaunchBox
+       install folder (type a path or press Enter to go back)".
 
-    3. If you are asked for it, type your LaunchBox install folder.
-       Next: the script asks how the games should appear.
+    3. The first time only, you see: "Keep TeknoParrot's window behind the
+       game when you start it from LaunchBox?"
+       Next: the script asks where the games should appear.
 
     4. Choose where your TeknoParrot games should appear.
        You will see: "Platform: 1 Arcade, 2 TeknoParrot, 3 Both, 4 Custom,
@@ -2831,11 +2841,17 @@
        "Both" creates two separate game entries that point at the same
        TeknoParrot game setup file.
 
-    5. Read the plan of changes.
+    5. If LaunchBox's own game list is on your PC, you are asked whether to
+       use official game names so LaunchBox finds info and artwork. Answer
+       1 (new games), 2 (new games and games already added) or N (no).
+
+    6. Read the plan of changes.
        You will see: what would change, then "Make these changes
        after a verified backup? Y = Yes, do it. N = No, leave it as it is.
        D = Show the details. Just pressing Enter means N". This is the
        only approval.
+       Before it writes you see: "Close LaunchBox and BigBox first.
+       TeknoParrot Manager will not close them for you."
        Next: Y writes the changes. N stops. You will see "LaunchBox write
        canceled; nothing was changed."
 
@@ -2852,7 +2868,7 @@
       [S] Skip this step.
 
   I asks for your folder, then "Picture type: 1 Clear logos, 2 Box
-  front, B back", then the platform. You see a preview: sure matches,
+  front, B back". It picks the platforms itself. You see a preview: sure matches,
   close matches to check, and games with no picture. When LaunchBox's own
   game list is on your PC, each picture is matched by the game itself:
   another name of the same game is a sure match, and a picture of a
@@ -5024,9 +5040,9 @@
     Mode 16 checks GitHub for the newest TeknoParrot Manager release. It
     compares it with the version you are running.
 
-    If a newer version exists, TPM asks Y, N or V. Y = Yes, update now.
+    If a newer version exists, TPM asks Y, N, V or D. Y = Yes, update now.
     N = No, not now (Enter means N). V = View what's new: it opens in your
-    web browser. Only a typed Y installs the update and starts the new
+    web browser. D = Details. Only a typed Y installs the update and starts the new
     version for you. A quiet check at startup asks the same question. See
     "Automatic check at startup" below.
 
@@ -5160,7 +5176,7 @@
 
     If you are up to date, or GitHub cannot be reached, nothing is shown.
 
-    If a newer version exists, TPM asks the same Y, N or V question as mode
+    If a newer version exists, TPM asks the same Y, N, V or D question as mode
     16. N is remembered for that release, so TPM asks again only when a
     newer one exists. Only a typed Y installs the update and starts the new
     version in the same window. After Y you see "Updating TeknoParrot
@@ -5380,8 +5396,8 @@
   Manager never installs TeknoParrot.
   ZIP source folder (AutoSync only): where your game ZIPs are. TeknoParrot
   Manager only reads from it.
-  Games folder (also called the staging folder): AutoSync unpacks games
-  here. For Register only, it is the parent folder of games you already
+  Staging folder for game files (your games folder): AutoSync unpacks
+  games here. For Register only, it is the parent folder of games you already
   unpacked. It must not overlap either program or any ZIP source folder.
   Eggman DAT (optional): a list of game names that helps match folders to
   games. It is not a game download.
@@ -5551,7 +5567,8 @@
   1. Update TeknoParrot to the newest version.
 
   2. Open TeknoParrotUI once, then close it.
-     (TeknoParrot Manager does not update or open it for you.)
+     (TeknoParrot Manager does not update it. It offers to open it only
+     when TeknoParrot's first-time setup is not finished.)
 
   3. Run Register only again.
      You will see: the folder is gone from the list if it now matches.
