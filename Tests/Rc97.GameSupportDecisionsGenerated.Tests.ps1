@@ -33,12 +33,9 @@ $EmulatorBiosRequirements = @{ 'cxbxr' = @{ Files = @(@{ Name = 'a.bin' }) } }
             Header = [ordered]@{ Purpose = 'p'; Source = [ordered]@{ GuidePage = 'g'; RecipeCatalog = 'r'; GraphicsWarningTable = 't'; StartupFileTable = 's' }; Dispositions = [ordered]@{ guided = 'g' }; Rules = @('r'); GraphicsActions = [ordered]@{ warning = 'w' } }
             Scope = [ordered]@{ ExcludedLoaders = @('TeknoNaomi'); RegisterOnlyLoaders = @('TeknosArcade') }
             Templates = [ordered]@{
-                NotSupported = [ordered]@{ 'ignored-entry' = 'ignored'; standalone = 'standalone'; unsupported = 'unsupported'; broken = 'broken' }
                 AppliesPatch = 'patch ({Count} {Recipes})'
                 ChecksFiles = [ordered]@{ cxbxr = 'files' }
-                OwnArchive = [ordered]@{ One = 'one archive'; Many = '{Count} archives' }
                 Warns = [ordered]@{ 'gpu-warning' = 'gpu'; 'path-limit' = 'path'; 'file-version' = 'version' }
-                RegisterOnly = 'register only'
                 Graphics = [ordered]@{ 'not-applicable' = 'na'; 'upstream-automatic' = 'auto'; 'generic-fix-field' = 'field'; 'guided-third-party' = 'third'; guided = 'guided'; 'warning-no' = 'no'; 'warning-issue' = 'issue' }
             }
             Reasons = $Reasons; ExtraRows = @(); GpuFixFieldSeen = @(); GraphicsRows = @(); NotGpuConditions = @()
@@ -85,12 +82,13 @@ Describe 'The generator on a small fixture' {
         $by['MeasuredLater'].Disposition | Should -BeExactly 'register-only'
         $by['ChihiroGame'].Disposition | Should -BeExactly 'not-supported'
         @($by['ChihiroGame'].Also) | Should -Be @('tpm-checks-files', 'needs-own-archive')
-        $by['ChihiroGame'].Reason | Should -BeExactly 'broken'
+        $by['ChihiroGame'].Reason | Should -Be 'The guide lists this game as broken. TPM can register it but cannot make it work.'
         $by['HandGpuGame'].Disposition | Should -BeExactly 'tpm-warns'
         $by['ShortPathGame'].Loader | Should -BeExactly 'Unspecified'
         $by['ShortPathGame'].Reason | Should -BeExactly 'path'
-        $by['OldIgnored'].Reason | Should -BeExactly 'ignored'
-        $by['Plain'].Reason | Should -BeExactly 'register only'
+        $by['OldIgnored'].Reason | Should -Be 'The guide says this entry is no longer used (old third-party loader).'
+        $by['Plain'].Reason | Should -Be 'TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide.'
+        $by['Plain'].PSObject.Properties['Hand'] | Should -BeNullOrEmpty
         $graphics = @($result.Graphics | ForEach-Object { '{0}|{1}|{2}' -f $_.Profile, $_.Vendor, $_.Action })
         $graphics | Should -Be @('HandGpuGame|Intel|guided', 'OldIgnored|Intel|not-applicable', 'PatchedGame|AMD|warning')
         $result.Summary.TeknoParrot.Profiles | Should -Be 4
@@ -100,7 +98,9 @@ Describe 'The generator on a small fixture' {
         $facts = New-DgFacts -Rows @([pscustomobject]@{ profile_name = 'GuidedGame'; game_name = 'Guided'; tp_loader = 'TeknoParrot'; status = 'Working'; notes = 'x' })
         { Invoke-DgGenerator -Facts $facts -Overrides (New-DgOverrides) } | Should -Throw '*GuidedGame*'
         $good = New-DgOverrides -Reasons @([pscustomobject]@{ Disposition = 'guided'; Reason = 'hand reason'; Profiles = @('GuidedGame') })
-        (Invoke-DgGenerator -Facts $facts -Overrides $good).Profiles[0].Reason | Should -BeExactly 'hand reason'
+        $handRow = (Invoke-DgGenerator -Facts $facts -Overrides $good).Profiles[0]
+        $handRow.Reason | Should -BeExactly 'hand reason'
+        $handRow.Hand | Should -BeTrue
         $wrong = New-DgOverrides -Reasons @([pscustomobject]@{ Disposition = 'register-only'; Reason = 'hand reason'; Profiles = @('GuidedGame') })
         { Invoke-DgGenerator -Facts $facts -Overrides $wrong } | Should -Throw '*hand reason for GuidedGame*'
         $orphan = New-DgOverrides -Reasons @([pscustomobject]@{ Disposition = 'guided'; Reason = 'hand reason'; Profiles = @('GuidedGame', 'NoSuchGame') })

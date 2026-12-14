@@ -3,7 +3,9 @@ Builds the game-rules data file (TpmGameRulesV1) for one release from scripts\Tp
 Owner tool. Run it, then sign the result with scripts\Sign-TpmGameData.ps1. It reads one file and writes one file; nothing else.
 
 What goes in (data only; see docs\GAME-RULES-UPDATE.md):
-  Games       one row per game whose decision is guided / needs-own-archive / not-supported / register-only (a short plain reason).
+  Games       one row per game whose decision is guided / needs-own-archive / not-supported / register-only AND is a human decision (Hand: a hand reason
+              in the overrides file). The other games get their support level from the saved guide at run time (Get-TpmGuideSupportLevel), so the
+              signed file carries only the reviewed exceptions.
               Decisions that TPM backs with code (tpm-applies-patch, tpm-checks-files, tpm-warns) are NOT included: data cannot add code.
   GpuWarnings the games the decisions file marks as not working on a graphics card maker (Status NO, Action warning).
 Rows that do not pass the same plain-text rules TPM enforces are skipped and listed, never silently changed.
@@ -35,7 +37,7 @@ $seenGame = New-Object 'System.Collections.Generic.HashSet[string]'
 $seenGpu = New-Object 'System.Collections.Generic.HashSet[string]'
 
 foreach ($row in @($decisions.Profiles)) {
-    if ([string]$row.Disposition -cnotin $dataDispositions) { continue }
+    if ([string]$row.Disposition -cnotin $dataDispositions -or -not ($row.PSObject.Properties['Hand'] -and [bool]$row.Hand)) { continue }
     $name = [string]$row.Profile
     $reason = [string]$row.Reason
     if (-not [regex]::IsMatch($name, $profilePattern) -or -not [regex]::IsMatch($reason, '^[\x20-\x7E]{1,300}$') -or -not $seenGame.Add($name.ToLowerInvariant())) {

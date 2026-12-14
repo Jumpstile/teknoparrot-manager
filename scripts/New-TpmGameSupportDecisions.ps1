@@ -33,6 +33,13 @@ $mineProductScriptPath = $ProductScriptPath
 . (Join-Path $toolFolder 'New-TpmGameCoverage.ps1')
 $RecipesPath = $mineRecipesPath
 $ProductScriptPath = $mineProductScriptPath
+# The rules, the signals and the sentences of the four support levels are TPM's own functions (Game Notes uses them at run time); this tool loads them from the
+# program itself so the rule lives in one place. -ProductScriptPath only says where the check tables are read from.
+$programAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $repoFolder 'TeknoParrot-Manager.ps1'), [ref]$null, [ref]$null)
+$levelFunctionNames = @('Get-TpmGuideText', 'Get-TpmSupportLevelLabel', 'Get-TpmDecisionDispositions', 'Get-TpmDecisionSignals', 'Get-TpmGuideSupportLevel')
+$levelFunctions = @($programAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $levelFunctionNames -contains $n.Name }, $true))
+if ($levelFunctions.Count -ne $levelFunctionNames.Count) { throw 'TeknoParrot-Manager.ps1 no longer has the support level functions this tool reuses.' }
+. ([scriptblock]::Create((@($levelFunctions | ForEach-Object { $_.Extent.Text }) -join "`n`n")))
 if (-not $FactsPath) { $FactsPath = Join-Path $repoFolder 'testdata\guide-support-facts.json' }
 if (-not $OverridesPath) { $OverridesPath = Join-Path $toolFolder 'TpmGameSupportOverrides.json' }
 if (-not $RecipesPath) { $RecipesPath = Join-Path $toolFolder 'TpmRequiredPatchRecipes.json' }
@@ -144,53 +151,11 @@ function New-TpmSupportFacts {
     }
 }
 
-# The Rules block of the decisions file, in code: Disposition is the first of these that applies; Also lists the others, in the same order.
-function Get-TpmDecisionDispositions {
-    param([string[]]$Signals)
-    $tags = New-Object System.Collections.Generic.List[string]
-    if (@($Signals | Where-Object { $_ -in @('unsupported', 'ignored-entry', 'broken') }).Count -gt 0) { $tags.Add('not-supported') }
-    if ($Signals -contains 'recipe') { $tags.Add('tpm-applies-patch') }
-    if ($Signals -contains 'emulator-files') { $tags.Add('tpm-checks-files') }
-    if (@($Signals | Where-Object { $_ -in @('supp_archives', 'additional_archives') }).Count -gt 0) { $tags.Add('needs-own-archive') }
-    if (@($Signals | Where-Object { $_ -in @('gpu-warning', 'path-limit', 'file-version') }).Count -gt 0) { $tags.Add('tpm-warns') }
-    if (@($Signals | Where-Object { $_ -in @('notes', 'general_issues', 'setup_exe2', 'test_exe', 'linked_profile', 'gpu-text') }).Count -gt 0) { $tags.Add('guided') }
-    return $tags.ToArray()
-}
-
-function Get-TpmDecisionSignals {
-    param($Fact, $Tables, [hashtable]$RecipeCounts, [string[]]$ExtraSignals = @())
-    $code = [string]$Fact.profile_name
-    $found = New-Object System.Collections.Generic.HashSet[string]
-    if ($Fact.PSObject.Properties['is_unsupported'] -and [bool]$Fact.is_unsupported) { [void]$found.Add('unsupported') }
-    if ((Get-TpmFactText -Row $Fact -Name 'tags') -split ',\s*' -contains 'Ignore') { [void]$found.Add('ignored-entry') }
-    if ((Get-TpmFactText -Row $Fact -Name 'status') -ieq 'Broken') { [void]$found.Add('broken') }
-    if ($RecipeCounts.ContainsKey($code)) { [void]$found.Add('recipe') }
-    if (@($Tables.FirmwareEmulators | Where-Object { $_ -ieq [string]$Fact.tp_loader }).Count -gt 0) { [void]$found.Add('emulator-files') }
-    if ((Get-TpmFactText -Row $Fact -Name 'supp_archives') -or (Get-TpmFactText -Row $Fact -Name 'supp_count')) { [void]$found.Add('supp_archives') }
-    if (Get-TpmFactText -Row $Fact -Name 'additional_archives') { [void]$found.Add('additional_archives') }
-    $tableCodes = @(foreach ($vendor in @($Tables.GpuIncompatible.Keys)) { @($Tables.GpuIncompatible[$vendor]) })
-    if ($tableCodes -contains $code -or (Get-TpmFactText -Row $Fact -Name 'amd_status') -ceq 'NO' -or (Get-TpmFactText -Row $Fact -Name 'intel_status') -ceq 'NO') { [void]$found.Add('gpu-warning') }
-    if ($Tables.PathLimits -contains $code) { [void]$found.Add('path-limit') }
-    if ($Tables.VersionPins -contains $code) { [void]$found.Add('file-version') }
-    foreach ($name in 'notes', 'general_issues', 'setup_exe2', 'test_exe', 'linked_profile') { if (Get-TpmFactText -Row $Fact -Name $name) { [void]$found.Add($name) } }
-    if ((Get-TpmFactText -Row $Fact -Name 'amd_issues') -or (Get-TpmFactText -Row $Fact -Name 'intel_issues') -or (Get-TpmFactText -Row $Fact -Name 'nvidia_issues')) { [void]$found.Add('gpu-text') }
-    $status = Get-TpmFactText -Row $Fact -Name 'status'
-    if ($status -ieq 'Partial') { [void]$found.Add('status-partial') }
-    if ($status -ieq 'Untested') { [void]$found.Add('status-untested') }
-    foreach ($extra in $ExtraSignals) { [void]$found.Add($extra) }
-    $order = 'unsupported', 'ignored-entry', 'broken', 'recipe', 'emulator-files', 'supp_archives', 'additional_archives', 'gpu-warning', 'path-limit', 'file-version', 'notes', 'general_issues', 'setup_exe2', 'test_exe', 'linked_profile', 'gpu-text', 'status-partial', 'status-untested'
-    return @($order | Where-Object { $found.Contains($_) })
-}
-
-function Get-TpmDecisionReason {
-    param($Row, $Fact, $Templates, [hashtable]$RecipeCounts)
+# The Reason of a decision the guide cannot give: what TPM itself does (a patch, startup files, a warning).
+function Get-TpmActionReason {
+    param($Row, $Templates, [hashtable]$RecipeCounts)
     $signals = @($Row.Signals)
     switch ([string]$Row.Disposition) {
-        'not-supported' {
-            if ($signals -contains 'ignored-entry') { return [string]$Templates.NotSupported.'ignored-entry' }
-            if ($signals -contains 'unsupported') { return $(if ([string]$Row.Loader -ceq 'Standalone') { [string]$Templates.NotSupported.standalone } else { [string]$Templates.NotSupported.unsupported }) }
-            return [string]$Templates.NotSupported.broken
-        }
         'tpm-applies-patch' {
             $count = [int]$RecipeCounts[[string]$Row.Profile]
             return ([string]$Templates.AppliesPatch).Replace('{Count}', [string]$count).Replace('{Recipes}', $(if ($count -eq 1) { 'recipe' } else { 'recipes' }))
@@ -200,19 +165,9 @@ function Get-TpmDecisionReason {
             if ($loader.Count -ne 1) { throw ('No startup-file sentence for the loader {0} (game {1}).' -f $Row.Loader, $Row.Profile) }
             return [string]$loader[0].Value
         }
-        'needs-own-archive' {
-            $count = 0
-            [void][int]::TryParse((Get-TpmFactText -Row $Fact -Name 'supp_count'), [ref]$count)
-            if ($count -le 0) { $count = @((Get-TpmFactText -Row $Fact -Name 'additional_archives') -split ';\s*' | Where-Object { $_ }).Count }
-            if ($count -le 0) { $count = 1 }
-            return $(if ($count -eq 1) { [string]$Templates.OwnArchive.One } else { ([string]$Templates.OwnArchive.Many).Replace('{Count}', [string]$count) })
-        }
-        'tpm-warns' {
-            foreach ($signal in 'gpu-warning', 'path-limit', 'file-version') { if ($signals -contains $signal) { return [string]$Templates.Warns.$signal } }
-        }
-        'register-only' { return [string]$Templates.RegisterOnly }
+        'tpm-warns' { foreach ($signal in 'gpu-warning', 'path-limit', 'file-version') { if ($signals -contains $signal) { return [string]$Templates.Warns.$signal } } }
     }
-    return ''
+    throw ('No sentence for {0} ({1}).' -f $Row.Profile, $Row.Disposition)
 }
 
 # One Graphics row for one vendor of one game, or $null when the guide says nothing about that card maker for the game.
@@ -233,6 +188,19 @@ function Get-TpmGraphicsRow {
     elseif ($status -ceq 'WITH_FIX') { $row['Action'] = 'guided'; $row['Reason'] = $(if ($text -match 'DXVK') { [string]$graphics.'guided-third-party' } else { [string]$graphics.guided }) }
     else { $row['Action'] = 'warning'; $row['Reason'] = $(if ($status -ceq 'NO') { [string]$graphics.'warning-no' } else { [string]$graphics.'warning-issue' }) }
     return $row
+}
+
+# TPM's own table signals for one guide game: a reviewed patch, startup files for its loader, a graphics card override, a path limit, a pinned file.
+function Get-TpmTableSignals {
+    param($Fact, $Tables, [hashtable]$RecipeCounts)
+    $code = [string]$Fact.profile_name
+    $found = New-Object System.Collections.Generic.List[string]
+    if ($RecipeCounts.ContainsKey($code)) { $found.Add('recipe') }
+    if (@($Tables.FirmwareEmulators | Where-Object { $_ -ieq [string]$Fact.tp_loader }).Count -gt 0) { $found.Add('emulator-files') }
+    if (@(foreach ($vendor in @($Tables.GpuIncompatible.Keys)) { @($Tables.GpuIncompatible[$vendor]) }) -contains $code) { $found.Add('gpu-warning') }
+    if ($Tables.PathLimits -contains $code) { $found.Add('path-limit') }
+    if ($Tables.VersionPins -contains $code) { $found.Add('file-version') }
+    return $found.ToArray()
 }
 
 function New-TpmSupportDecisions {
@@ -260,8 +228,8 @@ function New-TpmSupportDecisions {
         $fact = $source.Fact
         $loader = [string]$fact.tp_loader
         if (-not $loader) { $loader = 'Unspecified' }
-        $extraSignals = if ($null -ne $source.Extra) { @($source.Extra.Signals) } else { @() }
-        $signals = @(Get-TpmDecisionSignals -Fact $fact -Tables $Tables -RecipeCounts $recipeCounts -ExtraSignals $extraSignals)
+        $tableSignals = @(Get-TpmTableSignals -Fact $fact -Tables $Tables -RecipeCounts $recipeCounts) + @(if ($null -ne $source.Extra) { $source.Extra.Signals })
+        $signals = @(Get-TpmDecisionSignals -GuideRow $fact -TableSignals $tableSignals)
         $tags = @(Get-TpmDecisionDispositions -Signals $signals)
         $row = [ordered]@{
             Profile = [string]$fact.profile_name; Game = [string]$fact.game_name; Loader = $loader
@@ -274,10 +242,14 @@ function New-TpmSupportDecisions {
             $group = $handReasons[$name]
             if ([string]$group.Disposition -cne [string]$row.Disposition) { throw ("The hand reason for {0} is for a {1} game, but the rules now say {2}. Change scripts\TpmGameSupportOverrides.json." -f $name, $group.Disposition, $row.Disposition) }
             $row['Reason'] = [string]$group.Reason
+            $row['Hand'] = $true
             [void]$usedHand.Add($name)
         } else {
-            $row['Reason'] = Get-TpmDecisionReason -Row ([pscustomobject]$row) -Fact $fact -Templates $Overrides.Templates -RecipeCounts $recipeCounts
-            if ($row.Disposition -ceq 'guided') { [void]$guidedWithoutReason.Add($name) }
+            # The sentence of the four levels the guide can give is TPM's own (Get-TpmGuideSupportLevel, the one Game Notes shows); a guided game has none, it needs a hand reason.
+            $level = Get-TpmGuideSupportLevel -GuideRow $fact -TableSignals $tableSignals
+            if ($null -eq $level) { $row['Reason'] = Get-TpmActionReason -Row ([pscustomobject]$row) -Templates $Overrides.Templates -RecipeCounts $recipeCounts }
+            elseif ($row.Disposition -ceq 'guided') { [void]$guidedWithoutReason.Add($name); $row['Reason'] = '' }
+            else { $row['Reason'] = [string]$level.Reason }
         }
         [void]$profileRows.Add([pscustomobject]$row)
         foreach ($vendor in 'AMD', 'Intel', 'NVIDIA') {

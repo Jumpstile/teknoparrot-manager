@@ -1,5 +1,5 @@
 {
-  "Purpose": "Human decisions for scripts\\New-TpmGameSupportDecisions.ps1, which writes scripts\\TpmGameSupportDecisions.json from the guide facts (testdata\\guide-support-facts.json), the patch recipes and TPM's own check tables. Everything here is a decision or a sentence that no file states; change it here, never in the generated file.",
+  "Purpose": "Human decisions for scripts\\New-TpmGameSupportDecisions.ps1, which writes scripts\\TpmGameSupportDecisions.json from the guide facts (testdata\\guide-support-facts.json), the patch recipes and TPM's own check tables. Everything here is a decision or a sentence that no file states (the sentences of the four levels the guide can give live in the program, Get-TpmGuideSupportLevel); change it here, never in the generated file.",
   "Header": {
     "Purpose": "One decision per guide game for the loaders that run a program (not a ROM set): what TPM does for the game, and why. Read by the coverage tool. TPM itself does not read this file.",
     "Source": {
@@ -82,12 +82,6 @@
     "Versions": "The guide has nested versions only under the excluded loaders, so no row here has a parent."
   },
   "Templates": {
-    "NotSupported": {
-      "ignored-entry": "The guide says this entry is no longer used (old third-party loader).",
-      "standalone": "This game runs on its own, outside TeknoParrot. Start it from its own folder; Game Notes shows how.",
-      "unsupported": "TeknoParrot has no official profile for this game (the guide marks it unsupported). TPM cannot set it up as a TeknoParrot game.",
-      "broken": "The guide lists this game as broken. TPM can register it but cannot make it work."
-    },
     "AppliesPatch": "A reviewed patch is in the required patch catalog ({Count} {Recipes}); TPM applies it only on an exact match, with a backup and a receipt.",
     "ChecksFiles": {
       "pcsx2x6": "TPM checks the PCSX2x6 firmware startup files and copies them only from the player's own archive.",
@@ -96,16 +90,11 @@
       "cxbxr": "TPM checks the Chihiro (CxbxR) firmware startup files and copies them only from the player's own archive.",
       "Play": "TPM checks the Play! game settings file startup files and copies them only from the player's own archive."
     },
-    "OwnArchive": {
-      "One": "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded.",
-      "Many": "The guide names {Count} extra archives the player must own. Game Notes lists them. Nothing is downloaded."
-    },
     "Warns": {
       "gpu-warning": "TPM warns about a graphics card the game does not work on.",
       "path-limit": "TPM warns about a folder-path length limit.",
       "file-version": "TPM warns when a required game file is not the version the game needs."
     },
-    "RegisterOnly": "Nothing beyond registration is listed in the guide.",
     "Graphics": {
       "not-applicable": "The guide says this entry is no longer used (old third-party loader), so no warning is needed.",
       "upstream-automatic": "TeknoParrot applies the fix by itself; nothing for TPM to do.",

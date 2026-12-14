@@ -5256,15 +5256,17 @@ function Get-TpmSupportFolderListText {
 }
 
 # TPM's own rule row for a game, which rules file it came from, and the name TPM uses to find the game in the guide (#639 part 4).
+# Source says where Game Notes takes the game's support level from: the signed rules row, the saved guide copy (GuideLevel, see Get-TpmGuideLevelForCode) or none.
 # TPM does not carry the guide text itself, so none is copied.
 function Get-TpmSupportGuideNote {
-    param([Parameter(Mandatory)][string]$Code, [Parameter(Mandatory)]$Game, [string]$RulesRoot = '')
+    param([Parameter(Mandatory)][string]$Code, [Parameter(Mandatory)]$Game, [string]$RulesRoot = '', $GuideLevel = $null)
     $overlay = $script:TpmGameRulesOverlay
     $row = $null
     if ($null -ne $overlay -and $overlay.Games.ContainsKey($Code)) { $row = [ordered]@{ Disposition = [string]$overlay.Games[$Code].Disposition; Reason = [string]$overlay.Games[$Code].Reason } }
     $rulesPath = if ($RulesRoot) { Join-Path $RulesRoot 'game-rules.json' } else { '' }
     return [ordered]@{
         SchemaVersion = 1; Code = $Code; GameNotesEntryName = $(if ($Game.Title) { $Game.Title } else { $Code })
+        Source = $(if ($null -ne $row) { 'signed-rules' } elseif ($null -ne $GuideLevel) { 'guide' } else { 'none' })
         RulesSource = $(if ($null -ne $overlay) { 'updated copy' } else { 'built in only; no updated rules were loaded' })
         RulesVersion = $(if ($null -ne $overlay) { [string]$overlay.Version } else { 'not recorded' })
         RulesFileSha256 = $(if ($null -ne $overlay -and $rulesPath -and (Test-Path -LiteralPath $rulesPath -PathType Leaf)) { (Get-FileHash -LiteralPath $rulesPath -Algorithm SHA256).Hash } else { 'not recorded' })
@@ -5756,7 +5758,10 @@ function Write-TpmSupportGameEvidence {
         $pathFacts[$field] = $pathFact
     }
     Write-TpmSupportGameFolderEvidence -Game $Game -GameRoot $gameRoot -ApprovedGamesRoot $ApprovedGamesRoot -EvidenceFolder $folder -Relative $relative -Records $Records
-    Write-TpmSupportMetadataJson -StageDirectory $StageDirectory -Name ('games\' + $Game.FileKey + '\guide-note.json') -Object (Get-TpmSupportGuideNote -Code $Code -Game $Game -RulesRoot (Get-TpmGameRulesDataRoot))
+    $typeNode = $null
+    foreach ($typeDoc in @($docs['userprofile'], $docs['gameprofile'])) { if (-not $typeNode -and $typeDoc) { $typeNode = $typeDoc.SelectSingleNode('/GameProfile/EmulatorType') } }
+    $guideLevel = Get-TpmGuideLevelForCode -Context $script:TpmSupportGuideLevelContext -Code $Code -EmulatorType $(if ($typeNode) { $typeNode.InnerText.Trim() } else { '' })
+    Write-TpmSupportMetadataJson -StageDirectory $StageDirectory -Name ('games\' + $Game.FileKey + '\guide-note.json') -Object (Get-TpmSupportGuideNote -Code $Code -Game $Game -RulesRoot (Get-TpmGameRulesDataRoot) -GuideLevel $guideLevel)
     Add-TpmSupportRecord -Records $Records -Source ($Game.Source + ':guide note') -Status Collected -Destination ($relative + '\guide-note.json') -Detail 'TPM''s own rule row for this game and which rules file it came from.'
     $profileIs64 = if ($docs['userprofile']) { $docs['userprofile'].SelectSingleNode('/GameProfile/Is64Bit') } else { $null }
     $evidence = [ordered]@{
@@ -5952,6 +5957,7 @@ function New-TpmSupportPackage {
         $previousPrivateNames = Get-Variable -Name TpmSupportPrivateNames -Scope Script -ValueOnly -ErrorAction SilentlyContinue
         $libraryZipFolders = if ($null -ne $ZipFolders) { $ZipFolders } else { @((Get-Variable -Name zipSource -Scope Script -ValueOnly -ErrorAction SilentlyContinue), (Get-Variable -Name zipSourceSupplementary -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) }
         $script:TpmSupportPrivateNames = [pscustomobject]@{ Computer = $ComputerName; User = $UserName; Libraries = @(Get-TpmSupportLibraryMasks -GamesRoot $ApprovedGamesRoot -ZipFolders $libraryZipFolders) }
+        $script:TpmSupportGuideLevelContext = New-TpmGuideLevelContext   # one read of the saved guide copy for every game's guide-note.json
         Start-TpmWorkflowStatus -Context $status
         Start-TpmWorkflowStep -Context $status -StepId 'tpm' -Activity 'Collecting TeknoParrot Manager logs and reports'
         if ([string]::IsNullOrWhiteSpace($OutputRoot)) { $OutputRoot = Join-Path $ScriptRoot 'SupportPackages' }
@@ -41227,19 +41233,137 @@ function Get-TpmGameRulesGpuCodes {
     return @($overlay.Gpu[$Vendor])
 }
 
+# The plain label of one of the four support levels (the dispositions a game rules row or the saved guide can give).
+function Get-TpmSupportLevelLabel {
+    param([string]$Disposition)
+    switch ($Disposition) {
+        'not-supported'     { return 'Not supported' }
+        'needs-own-archive' { return 'Needs an extra archive you must own' }
+        'guided'            { return 'Has setup steps' }
+        default             { return 'Nothing extra needed' }
+    }
+}
+
 # One plain line for the Game Notes file, or '' when the update has nothing for this game.
 function Get-TpmGameRuleNote {
     param([string]$Code)
     $overlay = $script:TpmGameRulesOverlay
     if ($null -eq $overlay -or [string]::IsNullOrEmpty($Code) -or -not $overlay.Games.ContainsKey($Code)) { return '' }
     $row = $overlay.Games[$Code]
-    $label = switch ([string]$row.Disposition) {
-        'not-supported'     { 'Not supported' }
-        'needs-own-archive' { 'Needs an extra archive you must own' }
-        'guided'            { 'Has setup steps' }
-        default             { 'Nothing extra needed' }
+    return ('Game rules (version {0}): {1}. {2}' -f $overlay.Version, (Get-TpmSupportLevelLabel -Disposition ([string]$row.Disposition)), $row.Reason)
+}
+
+# The Rules block of scripts\TpmGameSupportDecisions.json, in code: Disposition is the first of these that applies; Also lists the others, in this order.
+function Get-TpmDecisionDispositions {
+    param([string[]]$Signals)
+    $tags = New-Object System.Collections.Generic.List[string]
+    if (@($Signals | Where-Object { $_ -in @('unsupported', 'ignored-entry', 'broken') }).Count -gt 0) { $tags.Add('not-supported') }
+    if ($Signals -contains 'recipe') { $tags.Add('tpm-applies-patch') }
+    if ($Signals -contains 'emulator-files') { $tags.Add('tpm-checks-files') }
+    if (@($Signals | Where-Object { $_ -in @('supp_archives', 'additional_archives') }).Count -gt 0) { $tags.Add('needs-own-archive') }
+    if (@($Signals | Where-Object { $_ -in @('gpu-warning', 'path-limit', 'file-version') }).Count -gt 0) { $tags.Add('tpm-warns') }
+    if (@($Signals | Where-Object { $_ -in @('notes', 'general_issues', 'setup_exe2', 'test_exe', 'linked_profile', 'gpu-text') }).Count -gt 0) { $tags.Add('guided') }
+    return $tags.ToArray()
+}
+
+# The signals of one guide game in the fixed order the rules use, with TPM's own table signals (recipe, emulator-files, gpu-warning, path-limit,
+# file-version) added by the caller. A version (ParentRow) has its own status, tags and notes; a field it does not have is its parent game's.
+function Get-TpmDecisionSignals {
+    param([Parameter(Mandatory)]$GuideRow, $ParentRow = $null, [string[]]$TableSignals = @())
+    $text = { param([string]$Name) $source = $GuideRow; if ($null -ne $ParentRow -and -not $GuideRow.PSObject.Properties[$Name]) { $source = $ParentRow }; Get-TpmGuideText -Row $source -Name $Name }
+    $found = New-Object 'System.Collections.Generic.HashSet[string]'
+    if ((& $text 'is_unsupported') -ceq 'True') { [void]$found.Add('unsupported') }
+    if (@((& $text 'tags') -split ',\s*') -contains 'Ignore') { [void]$found.Add('ignored-entry') }
+    $status = & $text 'status'
+    if ($status -ieq 'Broken') { [void]$found.Add('broken') }
+    if ($status -ieq 'Partial') { [void]$found.Add('status-partial') }
+    if ($status -ieq 'Untested') { [void]$found.Add('status-untested') }
+    if ((& $text 'supp_archives') -or (& $text 'supp_count') -match '^[1-9]') { [void]$found.Add('supp_archives') }
+    if (& $text 'additional_archives') { [void]$found.Add('additional_archives') }
+    if ((& $text 'amd_status') -ceq 'NO' -or (& $text 'intel_status') -ceq 'NO') { [void]$found.Add('gpu-warning') }
+    foreach ($name in 'notes', 'general_issues', 'setup_exe2', 'test_exe', 'linked_profile') { if (& $text $name) { [void]$found.Add($name) } }
+    if ((& $text 'amd_issues') -or (& $text 'intel_issues') -or (& $text 'nvidia_issues')) { [void]$found.Add('gpu-text') }
+    foreach ($signal in $TableSignals) { [void]$found.Add($signal) }
+    $order = 'unsupported', 'ignored-entry', 'broken', 'recipe', 'emulator-files', 'supp_archives', 'additional_archives', 'gpu-warning', 'path-limit', 'file-version', 'notes', 'general_issues', 'setup_exe2', 'test_exe', 'linked_profile', 'gpu-text', 'status-partial', 'status-untested'
+    return @($order | Where-Object { $found.Contains($_) })
+}
+
+# The support level the saved guide gives one game: Disposition (not-supported, needs-own-archive, guided or register-only), Label and Reason, or $null when the
+# winning rule is something TPM itself does (a patch, startup files, a warning): data cannot add code, so those games have no guide-derived level.
+function Get-TpmGuideSupportLevel {
+    param([Parameter(Mandatory)]$GuideRow, $ParentRow = $null, [string[]]$TableSignals = @())
+    $signals = @(Get-TpmDecisionSignals -GuideRow $GuideRow -ParentRow $ParentRow -TableSignals $TableSignals)
+    $tags = @(Get-TpmDecisionDispositions -Signals $signals)
+    $disposition = if ($tags.Count -gt 0) { $tags[0] } else { 'register-only' }
+    $reason = switch ($disposition) {
+        'not-supported' {
+            if ($signals -contains 'ignored-entry') { 'The guide says this entry is no longer used (old third-party loader).' }
+            elseif ($signals -contains 'unsupported' -and (Get-TpmGuideText -Row $GuideRow -Name 'tp_loader') -ceq 'Standalone') { 'This game runs on its own, outside TeknoParrot. Start it from its own folder; Game Notes shows how.' }
+            elseif ($signals -contains 'unsupported') { 'TeknoParrot has no official profile for this game (the guide marks it unsupported). TPM cannot set it up as a TeknoParrot game.' }
+            else { 'The guide lists this game as broken. TPM can register it but cannot make it work.' }
+        }
+        'needs-own-archive' {
+            $count = 0
+            [void][int]::TryParse((Get-TpmGuideText -Row $GuideRow -Name 'supp_count'), [ref]$count)
+            if ($count -le 0) { $count = @((Get-TpmGuideText -Row $GuideRow -Name 'additional_archives') -split ';\s*' | Where-Object { $_ }).Count }
+            if ($count -le 1) { 'The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded.' }
+            else { 'The guide names {0} extra archives the player must own. Game Notes lists them. Nothing is downloaded.' -f $count }
+        }
+        'guided' { 'The guide has notes or setup steps for this game. Game Notes shows them.' }
+        'register-only' { 'TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide.' }
+        default { return $null }
     }
-    return ('Game rules (version {0}): {1}. {2}' -f $overlay.Version, $label, $row.Reason)
+    return [pscustomobject]@{ Disposition = $disposition; Label = (Get-TpmSupportLevelLabel -Disposition $disposition); Reason = $reason; Signals = $signals }
+}
+
+# Once per report: the saved guide copy by profile code (a version with its parent game), the profile codes that have a reviewed patch, and the date of the
+# saved copy. $null (so no guide-derived line at all) without a saved copy, or when the patch catalog cannot be read: a patched game must not read as plain.
+function New-TpmGuideLevelContext {
+    $guideRows = Read-TpmSavedGuideRows
+    if ($null -eq $guideRows) { return $null }
+    try {
+        $patched = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($entry in @((Read-TpmRequiredPatchCatalog -ProgramRoot $PSScriptRoot).Entries)) {
+            $first = @($entry.Operations)[0]
+            if ($null -eq $first -or -not $first.PSObject.Properties['NeedsMeasured']) { [void]$patched.Add([string]$entry.ProfileId) }
+        }
+    } catch { Write-Log "GameNotes: the patch catalog could not be read, so no support level is taken from the guide -- $($_.Exception.Message)"; return $null }
+    $byCode = @{}
+    foreach ($game in @($guideRows)) {
+        $code = Get-TpmGuideText -Row $game -Name 'profile_name'
+        if ($code) { $byCode[$code] = @{ Row = $game; Parent = $null } }
+        foreach ($version in @(if ($game.PSObject.Properties['variants']) { $game.variants })) {
+            $versionCode = Get-TpmGuideText -Row $version -Name 'profile_name'
+            if ($versionCode) { $byCode[$versionCode] = @{ Row = $version; Parent = $game } }
+        }
+    }
+    $cachePath = Get-TpmEggmanGameDataCachePath
+    return [pscustomobject]@{ ByCode = $byCode; Patched = $patched; Date = ([System.IO.File]::GetLastWriteTime($cachePath)).ToString('yyyy-MM-dd') }
+}
+
+# The EmulatorType of a registered profile, or '' when the file cannot be read.
+function Get-TpmProfileEmulatorType {
+    param([string]$UserProfilesDir, [string]$Code)
+    if ([string]::IsNullOrWhiteSpace($UserProfilesDir) -or $Code -notmatch '^[A-Za-z0-9_.-]+$') { return '' }
+    try { $node = (Read-Xml (Join-Path $UserProfilesDir ($Code + '.xml'))).SelectSingleNode('/GameProfile/EmulatorType'); if ($null -ne $node) { return $node.InnerText.Trim() } } catch { }
+    return ''
+}
+
+# TPM's own table signals for one registered game, then its guide-derived support level (or $null).
+function Get-TpmGuideLevelForCode {
+    param($Context, [string]$Code, [string]$EmulatorType = '')
+    if ($null -eq $Context -or -not $Context.ByCode.ContainsKey($Code)) { return $null }
+    $emulatorType = $EmulatorType
+    $table = Get-TpmPrerequisiteTable
+    $tableSignals = New-Object System.Collections.Generic.List[string]
+    if ($Context.Patched.Contains($Code)) { $tableSignals.Add('recipe') }
+    if ($emulatorType -and $table.ContainsKey($emulatorType) -and (Test-TpmPrerequisiteNeedsFiles -Requirement $table[$emulatorType])) { $tableSignals.Add('emulator-files') }
+    $gpuCodes = @(foreach ($vendor in 'AMD', 'Intel', 'NVIDIA') { if ($GpuIncompatibleGames -and $GpuIncompatibleGames.ContainsKey($vendor)) { @($GpuIncompatibleGames[$vendor]) }; @(Get-TpmGameRulesGpuCodes -Vendor $vendor) })
+    if ($gpuCodes -contains $Code) { $tableSignals.Add('gpu-warning') }
+    if ($RawThrillsPathLimits -and $RawThrillsPathLimits.ContainsKey($Code)) { $tableSignals.Add('path-limit') }
+    if ($FileVersionPins -and $FileVersionPins.ContainsKey($Code)) { $tableSignals.Add('file-version') }
+    $entry = $Context.ByCode[$Code]
+    return (Get-TpmGuideSupportLevel -GuideRow $entry.Row -ParentRow $entry.Parent -TableSignals $tableSignals.ToArray())
 }
 
 # Reads the saved good copy and verifies it again every time (a changed cache file is just ignored). Returns the document or $null.
@@ -75569,6 +75693,8 @@ function New-TpmGameNotesReportText {
         }
     }
     $textOf = { param($Item, [string]$Name) if ($Item.PSObject.Properties[$Name] -and $Item.$Name) { [string]$Item.$Name } else { '' } }
+    $profilesForLevel = if ($null -ne (Get-Variable -Name userProfilesDir -Scope Script -ErrorAction SilentlyContinue)) { [string]$script:userProfilesDir } else { '' }
+    $levelContext = if (@($SetupNotes).Count -gt 0) { New-TpmGuideLevelContext } else { $null }
     foreach ($sn in @($SetupNotes | Sort-Object Code)) {
         [void]$builder.AppendLine("")
         [void]$builder.AppendLine(("Game: {0} ({1})" -f $sn.Code, $sn.GameName))
@@ -75576,6 +75702,11 @@ function New-TpmGameNotesReportText {
         if ($baseGame) { [void]$builder.AppendLine(("This is a version of: {0}. Notes for the base game are marked." -f $baseGame)) }
         $gameRuleNote = Get-TpmGameRuleNote -Code ([string]$sn.Code)
         if ($gameRuleNote) { [void]$builder.AppendLine($gameRuleNote) }
+        else {
+            # No signed row for this game (a reviewed exception would win): the support level the saved guide copy gives it, if any.
+            $guideLevel = Get-TpmGuideLevelForCode -Context $levelContext -Code ([string]$sn.Code) -EmulatorType (Get-TpmProfileEmulatorType -UserProfilesDir $profilesForLevel -Code ([string]$sn.Code))
+            if ($null -ne $guideLevel) { [void]$builder.AppendLine(('Support level from the guide data saved on {0}: {1}. {2}' -f $levelContext.Date, $guideLevel.Label, $guideLevel.Reason)) }
+        }
         $guideStatus = & $textOf $sn 'GuideStatus'
         if ($guideStatus) { [void]$builder.AppendLine(("Guide status: {0}" -f $guideStatus)) }
         if ($sn.PSObject.Properties['Needs'] -and $sn.Needs) { [void]$builder.AppendLine([string]$sn.Needs) }
