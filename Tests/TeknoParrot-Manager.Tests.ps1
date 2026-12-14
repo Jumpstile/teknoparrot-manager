@@ -8565,7 +8565,7 @@ Describe "BepInEx authorized-root and transaction guards" {
 
         ($script:bepGuidanceMessages -join [Environment]::NewLine) | Should -Match 'could not safely update BepInEx'
         ($script:bepGuidanceMessages -join [Environment]::NewLine) | Should -Match 'move or correct it'
-        ($script:bepGuidanceMessages -join [Environment]::NewLine) | Should -Match 'TPM will skip these games and change nothing in them'
+        ($script:bepGuidanceMessages -join [Environment]::NewLine) | Should -Match 'TeknoParrot Manager will skip these games and change nothing in them'
         ($script:bepGuidanceMessages -join [Environment]::NewLine) | Should -Not -Match 'did not download or change anything|Choose Back'
         ($script:bepGuidanceMessages -join [Environment]::NewLine) | Should -Match 'Fix the game folder path, then run BepInEx setup again for these games'
         ($script:bepGuidanceMessages -join [Environment]::NewLine) | Should -Not -Match '(?i)reparse|junction|symlink'
@@ -13457,9 +13457,9 @@ Describe "Get-CompatibilityWarnings -- pcsx2x6 component (issue #254)" {
         $warningBlock | Should -Match 'use its own update or repair screen'
         $warningBlock | Should -Match 'Show the technical details'
         $warningBlock | Should -Not -Match '(?i)anti[- ]?virus|quarantine'
-        $script:ProductionSource | Should -Match '\$builder\.AppendLine\("  Contract : \$\(\$e\.ContractId\)'
-        $script:ProductionSource | Should -Match '\$builder\.AppendLine\("  Detector : \$\(\$e\.DetectorMethod\)'
-        $script:ProductionSource | Should -Match '\$builder\.AppendLine\("  Evidence : contract-backed; confidence \$\(\$e\.Confidence\)'
+        $script:ProductionSource | Should -Match '\$builder\.AppendLine\("    Contract : \$\(\$e\.ContractId\)'
+        $script:ProductionSource | Should -Match '\$builder\.AppendLine\("    Detector : \$\(\$e\.DetectorMethod\)'
+        $script:ProductionSource | Should -Match '\$builder\.AppendLine\("    Evidence : contract-backed; confidence \$\(\$e\.Confidence\)'
     }
 
     It "keeps component assessment read-only and preserves the complete TP-root snapshot" {
@@ -15906,7 +15906,7 @@ Describe "ReShade removal safety and workflow" {
         $source | Should -Match 'Remove from \{0\}: \{1\}'
         $source | Should -Match 'ReShade removed from'
         $source | Should -Match 'Kept, came with the game'
-        $source | Should -Match 'Kept, TPM cannot prove it added them'
+        $source | Should -Match 'Kept, cannot prove it added them'
         $source | Should -Match 'Game folders no longer there'
         $source | Should -Match 'ReShade removal preview REMOVE'
         $source | Should -Match 'ReShade removal preview KEEP protected'
@@ -18450,7 +18450,7 @@ Describe "Library Health Check guided repair UX contracts" {
         $source | Should -Match 'GamePath before:'
         $source | Should -Match 'GamePath after'
         $source | Should -Match 'Already extracted \(no ZIP work; GamePath repair is separate\)'
-        $source | Should -Match 'Existing settings files: \{0\}\. TPM did not use them to confirm the games you picked\.'
+        $source | Should -Match 'Existing settings files: \{0\}\. TeknoParrot Manager did not use them to confirm the games you picked\.'
         $repairResultIndex = $source.IndexOf('Repair result: {0} repaired', [StringComparison]::Ordinal)
         $thumbnailPromptIndex = $source.IndexOf('Download the missing game pictures?', [StringComparison]::Ordinal)
         $repairResultIndex | Should -BeGreaterOrEqual 0
@@ -26659,7 +26659,7 @@ Describe 'LaunchBox verified backup write restore and discovery (#335-#338)' {
         } else {
             $r.Outcome | Should -Be 'PARTIAL'
             $r.Succeeded | Should -BeFalse
-            $r.Summary | Should -Match 'PARTIAL'
+            $r.Summary | Should -Match 'Only part of LaunchBox was put back'
             @($r.UnrecoveredPaths) | Should -Be @('Data\Platforms\TeknoParrot.xml')
             @($r.ChangedPaths) | Should -Not -Contain 'Data\Platforms\TeknoParrot.xml'
             @($r.KeptFiles).Count | Should -Be 1
@@ -26720,7 +26720,7 @@ Describe 'LaunchBox verified backup write restore and discovery (#335-#338)' {
         $r = Invoke-RestoreLaunchBoxBackup -lbRoot $script:Lb.Root
         $r.Outcome | Should -Be 'SAVED'
         $r.LegacySnapshot | Should -BeTrue
-        $r.Summary | Should -Match 'completeness remains unknown'
+        $r.Summary | Should -Match 'cannot tell if that backup was complete'
         [IO.File]::ReadAllText((Join-Path $script:Lb.Root 'Data\Emulators.xml')) | Should -Match 'historical snapshot'
         [IO.File]::ReadAllText($otherFile) | Should -Be $otherBytes
         [IO.File]::ReadAllText((Join-Path $layout.Backups 'LaunchBoxBackups\2026-01-01_00-00-00\Data\Emulators.xml')) | Should -Match 'historical snapshot'

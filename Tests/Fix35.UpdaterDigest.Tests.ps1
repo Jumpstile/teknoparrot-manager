@@ -175,8 +175,11 @@ Describe 'FIX35 updater digest boundaries' {
             $result.ReasonCode | Should -BeExactly 'UPDATE_DIGEST_UNAVAILABLE'
             $result.Mutation.Started | Should -BeFalse
         } else {
+            $global:f35Host = New-Object System.Collections.Generic.List[string]
+            Mock Write-Host { $global:f35Host.Add([string]$Object) }
             $global:LASTEXITCODE = 0
-            $f35Out = (@(& $global:f35Orchestrator -Apply -Confirm:$false -ScriptPath $global:f35Fixture.Installed -AssetNamePattern '^manager\.zip$' 6>&1 | ForEach-Object { [string]$_ })) -join "`n"
+            & $global:f35Orchestrator -Apply -Confirm:$false -ScriptPath $global:f35Fixture.Installed -AssetNamePattern '^manager\.zip$'
+            $f35Out = @($global:f35Host) -join "`n"
             $global:LASTEXITCODE | Should -Be 1
             $f35Out | Should -BeLike '*digest is missing or invalid*'
         }
@@ -203,8 +206,11 @@ Describe 'FIX35 updater digest boundaries' {
                 $result.ReasonCode | Should -BeExactly 'UPDATE_DIGEST_MISMATCH'
                 $result.Mutation.Started | Should -BeFalse
             } else {
+                $global:f35Host = New-Object System.Collections.Generic.List[string]
+                Mock Write-Host { $global:f35Host.Add([string]$Object) }
                 $global:LASTEXITCODE = 0
-                $f35Out = (@(& $global:f35Orchestrator -Apply -Confirm:$false -ScriptPath $global:f35Fixture.Installed -AssetNamePattern '^manager\.zip$' 6>&1 | ForEach-Object { [string]$_ })) -join "`n"
+                & $global:f35Orchestrator -Apply -Confirm:$false -ScriptPath $global:f35Fixture.Installed -AssetNamePattern '^manager\.zip$'
+                $f35Out = @($global:f35Host) -join "`n"
                 $global:LASTEXITCODE | Should -Be 1
                 $f35Out | Should -BeLike '*digest mismatch*'
             }

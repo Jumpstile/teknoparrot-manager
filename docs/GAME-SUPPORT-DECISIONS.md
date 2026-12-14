@@ -52,27 +52,27 @@ The 21 TeknoChi profiles (SEGA Chihiro games, marked development only up to Tekn
 
 | Profile | Game | Loader | Disposition | Reason |
 |---|---|---|---|---|
-| TeknoChiCrazyTaxi | Crazy Taxi High Roller | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
-| TeknoChiGhostSquad | Ghost Squad | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
-| TeknoChiGolf2005 | Sega Golf Club Network Pro Tour 2005 | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
-| TeknoChiGolfNextTours | Sega Golf Club Version 2006: Next Tours | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
-| TeknoChiGundam | Gundam Battle Operating Simulator | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
-| TeknoChiMJ2 | Mahjong Fight Club 2 | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
-| TeknoChiMJ3 | Mahjong Fight Club 3 | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
-| TeknoChiMJ3Evolution | Mahjong Fight Club 3 Evolution | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
-| TeknoChiOllieKing | Ollie King | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
-| TeknoChiOutRun2 | OutRun 2 | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
-| TeknoChiOutRun2RevB | OutRun 2 (Revision B) | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
-| TeknoChiOutRun2SP | OutRun 2 Special Tours | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
-| TeknoChiQuestOfD | Quest of D | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
-| TeknoChiQuestOfDTheBattleKingdom | Quest of D: The Battle Kingdom | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
-| TeknoChiQuestOfDVer302 | Quest of D (Ver. 3.02) | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
-| TeknoChiTheHouseOfTheDeadIII | The House of the Dead III | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
-| TeknoChiVirtuaCop3 | Virtua Cop 3 | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
-| TeknoChiWanganMidnightMaximumTune | Wangan Midnight Maximum Tune (Export) | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
-| TeknoChiWanganMidnightMaximumTune2 | Wangan Midnight Maximum Tune 2 (Export) | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
-| TeknoChiWanganMidnightMaximumTune2Japan | Wangan Midnight Maximum Tune 2 (Japan) | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
-| TeknoChiWanganMidnightMaximumTuneJapan | Wangan Midnight Maximum Tune (Japan) | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiCrazyTaxi | Crazy Taxi High Roller | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiGhostSquad | Ghost Squad | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiGolf2005 | Sega Golf Club Network Pro Tour 2005 | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiGolfNextTours | Sega Golf Club Version 2006: Next Tours | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiGundam | Gundam Battle Operating Simulator | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiMJ2 | Mahjong Fight Club 2 | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiMJ3 | Mahjong Fight Club 3 | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiMJ3Evolution | Mahjong Fight Club 3 Evolution | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiOllieKing | Ollie King | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiOutRun2 | OutRun 2 | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiOutRun2RevB | OutRun 2 (Revision B) | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiOutRun2SP | OutRun 2 Special Tours | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiQuestOfD | Quest of D | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiQuestOfDTheBattleKingdom | Quest of D: The Battle Kingdom | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiQuestOfDVer302 | Quest of D (Ver. 3.02) | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiTheHouseOfTheDeadIII | The House of the Dead III | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiVirtuaCop3 | Virtua Cop 3 | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiWanganMidnightMaximumTune | Wangan Midnight Maximum Tune (Export) | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiWanganMidnightMaximumTune2 | Wangan Midnight Maximum Tune 2 (Export) | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiWanganMidnightMaximumTune2Japan | Wangan Midnight Maximum Tune 2 (Japan) | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiWanganMidnightMaximumTuneJapan | Wangan Midnight Maximum Tune (Japan) | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
 
 ## Keeping it right
 

@@ -111,7 +111,7 @@ Describe 'FIX110A S-22 ReShade removal preview does not promise a removal the wo
         $null = Invoke-TpmReShadeRemoval -UserProfilesDir $library.Profiles -ProtectedRoots @($library.Main)
         $text = @($script:f110aRows) -join "`n"
         $text | Should -Not -Match 'Remove from InsideGame'
-        $text | Should -Match 'Keep InsideGame: this game is in your game source folder, so TPM will not touch it\.'
+        $text | Should -Match 'Keep InsideGame: this game is in your game source folder, so TeknoParrot Manager will not touch it\.'
         $text | Should -Match 'Remove from OutsideGame: dxgi\.dll'
         ($script:f110aLog -join "`n") | Should -Match 'ReShade removal preview KEEP source folder: InsideGame'
         Should -Invoke Remove-TpmReShadeOwnedDeployment -Times 0 -Exactly

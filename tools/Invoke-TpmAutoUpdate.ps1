@@ -161,7 +161,7 @@ try {
         } elseif ($updaterIsNetwork) {
             Write-UpdaterInfo 'Could not check for updates. Check your internet connection, then try again. Nothing was changed.'
         } elseif ($updaterMessage -match 'does not contain an asset matching') {
-            Write-UpdaterInfo 'The newest release does not have the TPM download yet. Try again later. Nothing was changed.'
+            Write-UpdaterInfo 'The newest release does not have the TeknoParrot Manager download yet. Try again later. Nothing was changed.'
         } else {
             Write-UpdaterInfo 'The update could not finish. Nothing was changed.'
         }

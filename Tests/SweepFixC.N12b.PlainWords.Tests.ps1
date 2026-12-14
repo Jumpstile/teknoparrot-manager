@@ -3,7 +3,7 @@
 # Sweep fixes 4b (plain words): what the player sees on screen for the dgVoodoo2 partial result, the LaunchBox preview summary, the guide
 # setting fixes, the startup migration review lines and the standalone updater. Technical text must be in the log and the details,
 # never on the screen. The production script is parsed and only its function definitions are dot-sourced; nothing else runs.
-# What this CANNOT prove: the top-level startup lines (the "TPM stopped at startup" sentence runs only in a real start).
+# What this CANNOT prove: the top-level startup lines (the "TeknoParrot Manager stopped at startup" sentence runs only in a real start).
 
 Describe 'Plain words in the main script screens' {
     BeforeAll {
@@ -157,12 +157,12 @@ Describe 'Standalone updater plain failure text' {
         $run.Text | Should -Not -Match 'at <ScriptBlock>|At line:|\bchar:\d+|CategoryInfo|FullyQualifiedErrorId'
     }
 
-    It 'says the TPM download is not there yet instead of showing the asset pattern' {
+    It 'says the TeknoParrot Manager download is not there yet instead of showing the asset pattern' {
         $path = New-N12bRoot
         Mock Get-LatestRelease { New-Object psobject -Property @{ tag_name = 'v1.0-RC8'; assets = @() } }
         $run = Invoke-N12bUpdater -ScriptPath $path
         $run.Exit | Should -Be 1
-        $run.Text | Should -Match 'The newest release does not have the TPM download yet\. Try again later\. Nothing was changed\.'
+        $run.Text | Should -Match 'The newest release does not have the TeknoParrot Manager download yet\. Try again later\. Nothing was changed\.'
         $run.Text | Should -Not -Match 'at <ScriptBlock>|At line:'
     }
 

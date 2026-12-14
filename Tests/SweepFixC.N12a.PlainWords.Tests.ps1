@@ -127,10 +127,10 @@ Describe 'The ReShade removal screens' {
         [void](Invoke-TpmReShadeRemoval -UserProfilesDir (Join-Path $TestDrive 'up'))
         $screen = $script:n12Screen -join "`n"
         $screen | Should -Match 'Remove from Alpha Racer: dxgi\.dll'
-        $screen | Should -Match 'Keep Alpha Racer: d3d9\.dll \(kept: TPM did not add this file\)'
-        $screen | Should -Match 'Keep Alpha Racer: ReShade\.ini \(kept: changed since TPM added it\)'
-        $screen | Should -Match 'Alpha Racer: TPM could not finish removing ReShade\. These files need a check by hand: the log has the list\.'
-        $screen | Should -Match 'Kept, TPM cannot prove it added them\s*: 0 game\(s\)'
+        $screen | Should -Match 'Keep Alpha Racer: d3d9\.dll \(kept: TeknoParrot Manager did not add this file\)'
+        $screen | Should -Match 'Keep Alpha Racer: ReShade\.ini \(kept: changed since TeknoParrot Manager added it\)'
+        $screen | Should -Match 'Alpha Racer: TeknoParrot Manager could not finish removing ReShade\. These files need a check by hand: the log has the list\.'
+        $screen | Should -Match 'Kept, cannot prove it added them\s*: 0 game\(s\)'
         $screen | Should -Match 'Undone, nothing lost\s*: 0 game\(s\)'
         $screen | Should -Not -Match 'CodeAlpha|\[Hook\]|\[Config\]|C:\\Games|-- protected|-- changed hash|manual recovery required|raw detail|Manager-owned|Rolled back safely'
         @($script:n12Prompts) | Should -Be @('  Type REMOVE to back up and remove the ReShade files TPM added. Anything else cancels.')
@@ -163,7 +163,7 @@ Describe 'The Action Required report for a missing TeknoParrot part' {
         $report = New-TpmActionRequiredReportText -RunId 'fixture' -CompatibilityWarnings $warnings -GameNotesPath 'fixture-notes.txt'
         $report | Should -Match 'A TEKNOPARROT PART IS MISSING \(PCSX2\)'
         $report | Should -Match 'Games\s+: Alpha Racer and Beta Racer'
-        $report | Should -Match 'Fix\s+: Open TeknoParrotUI and use its own update or repair screen\. Then run TPM again\.'
+        $report | Should -Match 'Fix\s+: Open TeknoParrotUI and use its own update or repair screen\. Then run TeknoParrot Manager again\.'
         $report | Should -Not -Match 'CodeAlpha|CodeBeta|EMULATOR COMPONENT NOT FOUND|ECVF contract'
         $detailsAt = $report.IndexOf('Details:', [StringComparison]::Ordinal)
         $contractAt = $report.IndexOf('Contract :', [StringComparison]::Ordinal)

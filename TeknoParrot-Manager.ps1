@@ -18194,7 +18194,7 @@ function Invoke-TpmReShadeRemoval {
     try {
         $scan = Get-TpmReShadeRemovalScan -UserProfilesDir $UserProfilesDir -StateRoot $StateRoot
     } catch {
-        Write-TpmPlainFailure -Text 'TPM could not look for ReShade files. Nothing was changed.' -Color Red
+        Write-TpmPlainFailure -Text 'TeknoParrot Manager could not look for ReShade files. Nothing was changed.' -Color Red
         Write-Log -NoEcho ('ReShade removal: discovery failed; no files changed: {0}' -f $_.Exception.Message)
         return [pscustomobject]@{ Succeeded=$false; Cancelled=$false; Scan=$null; Results=@(); Reason='DISCOVERY_FAILED' }
     }
@@ -18247,7 +18247,7 @@ function Invoke-TpmReShadeRemoval {
         # The removal itself refuses a game inside the source folder, so the preview must say the game is left alone.
         $previewSourceRoot = Find-TpmProtectedSourceRoot -Path ([string]$record.TargetDir) -ProtectedRoots $ProtectedRoots
         if ($previewSourceRoot) {
-            Write-Host ('    Keep {0}: this game is in your game source folder, so TPM will not touch it.' -f $previewTitle) -ForegroundColor Yellow
+            Write-Host ('    Keep {0}: this game is in your game source folder, so TeknoParrot Manager will not touch it.' -f $previewTitle) -ForegroundColor Yellow
             Write-Log -NoEcho ('ReShade removal preview KEEP source folder: {0} -- {1}' -f $record.GameId, $previewSourceRoot)
             continue
         }
@@ -18260,16 +18260,16 @@ function Invoke-TpmReShadeRemoval {
         }
         foreach ($entry in @($record.ProtectedFiles)) {
             $name = if ($entry.RelativeSource) { [string]$entry.RelativeSource } else { [IO.Path]::GetFileName([string]$entry.DestinationPath) }
-            Write-Host ('    Keep {0}: {1} (kept: TPM did not add this file)' -f $previewTitle, (Split-Path -Leaf $name)) -ForegroundColor Yellow
+            Write-Host ('    Keep {0}: {1} (kept: TeknoParrot Manager did not add this file)' -f $previewTitle, (Split-Path -Leaf $name)) -ForegroundColor Yellow
             Write-Log -NoEcho ('ReShade removal preview row: KEEP {0}: {1} [{2}] -- protected' -f $record.GameId, $name, $entry.Kind)
         }
         foreach ($entry in @($record.ChangedFiles)) {
             $name = if ($entry.RelativeSource) { [string]$entry.RelativeSource } else { [IO.Path]::GetFileName([string]$entry.DestinationPath) }
-            Write-Host ('    Keep {0}: {1} (kept: changed since TPM added it)' -f $previewTitle, (Split-Path -Leaf $name)) -ForegroundColor Yellow
+            Write-Host ('    Keep {0}: {1} (kept: changed since TeknoParrot Manager added it)' -f $previewTitle, (Split-Path -Leaf $name)) -ForegroundColor Yellow
             Write-Log -NoEcho ('ReShade removal preview row: KEEP {0}: {1} [{2}] -- changed hash' -f $record.GameId, $name, $entry.Kind)
         }
         if (@($record.RemovableFiles).Count -eq 0 -and @($record.ProtectedFiles).Count -eq 0 -and @($record.ChangedFiles).Count -eq 0) {
-            Write-Host ('    Keep {0}: TPM has nothing it can remove here. The log has the reason.' -f $previewTitle) -ForegroundColor Yellow
+            Write-Host ('    Keep {0}: TeknoParrot Manager has nothing it can remove here. The log has the reason.' -f $previewTitle) -ForegroundColor Yellow
             Write-Log -NoEcho ('ReShade removal preview row: KEEP {0}: {1}' -f $record.GameId, $record.Detail)
         }
     }
@@ -18304,9 +18304,9 @@ function Invoke-TpmReShadeRemoval {
     Write-Host ('  {0,-38}: {1} game(s)' -f 'Games with nothing to remove', $alreadyClean) -ForegroundColor DarkGray
     Write-Host ('  {0,-38}: {1} game(s)' -f 'Game folders no longer there', $missing) -ForegroundColor Yellow
     Write-Host ('  {0,-38}: {1} game(s)' -f 'Kept, came with the game', $bundled) -ForegroundColor Yellow
-    Write-Host ('  {0,-38}: {1} game(s)' -f 'Kept, TPM cannot prove it added them', $ambiguous) -ForegroundColor Yellow
-    Write-Host ('  {0,-38}: {1} game(s)' -f 'Kept, changed since TPM added them', $changed) -ForegroundColor Yellow
-    Write-Host ('  {0,-38}: {1} game(s)' -f 'TPM records that could not be read', $malformed) -ForegroundColor Yellow
+    Write-Host ('  {0,-38}: {1} game(s)' -f 'Kept, cannot prove it added them', $ambiguous) -ForegroundColor Yellow
+    Write-Host ('  {0,-38}: {1} game(s)' -f 'Kept, changed since they were added', $changed) -ForegroundColor Yellow
+    Write-Host ('  {0,-38}: {1} game(s)' -f 'Records that could not be read', $malformed) -ForegroundColor Yellow
     Write-Host ('  {0,-38}: {1} game(s)' -f 'Undone, nothing lost', $rolledBack) -ForegroundColor $(if ($rolledBack -gt 0) { 'Yellow' } else { 'DarkGray' })
     Write-Host ('  {0,-38}: {1} game(s)' -f 'Could not finish', $failed) -ForegroundColor $(if ($failed -gt 0) { 'Red' } else { 'DarkGray' })
     if ($receiptFailed -gt 0) { Write-TpmText -Text ('{0} not changed, because a copy for undo could not be saved.' -f (Format-TpmGameCount -Count $receiptFailed)) -Color Yellow -BlankBefore -HangingIndent 4 }
@@ -18320,7 +18320,7 @@ function Invoke-TpmReShadeRemoval {
     foreach ($result in $results.ToArray()) {
         Write-Log -NoEcho ('ReShade removal result: {0} -- {1} -- {2}' -f $result.GameId, $result.Status, $result.Detail)
         if ($result.Status -eq 'ManualRecoveryRequired') {
-            Write-Host ('  {0}: TPM could not finish removing ReShade. These files need a check by hand: the log has the list.' -f (Get-TpmGameTitle -Code ([string]$result.GameId))) -ForegroundColor Red
+            Write-Host ('  {0}: TeknoParrot Manager could not finish removing ReShade. These files need a check by hand: the log has the list.' -f (Get-TpmGameTitle -Code ([string]$result.GameId))) -ForegroundColor Red
         }
     }
     Write-Log ('ReShade removal summary: Removed={0} AlreadyClean={1} MissingPath={2} ProtectedBundled={3} ProtectedAmbiguous={4} Changed={5} MalformedMetadata={6} RolledBack={7} Failed={8} ReceiptFailed={9} UndoReady={10} UndoMissing={11} SourceFolderRefused={12}' -f $removed, $alreadyClean, $missing, $bundled, $ambiguous, $changed, $malformed, $rolledBack, $failed, $receiptFailed, $undoReady, $undoMissing, $sourceRefused.Count)
@@ -21016,12 +21016,12 @@ function Read-TpmReShadeTerminalProfile {
                         [void][Windows.Forms.Application]::DoEvents()
                         Write-Host ("  Preview window reopened. Your selected profile is still {0}." -f $(if ($selected) { $selected.FriendlyName } else { 'not selected' })) -ForegroundColor DarkCyan
                     } catch {
-                        Write-TpmPlainFailure -Text 'TPM could not reopen the preview. The log has the technical reason.' -Color Yellow
+                        Write-TpmPlainFailure -Text 'TeknoParrot Manager could not reopen the preview. The log has the technical reason.' -Color Yellow
                         Write-Host '  You can still continue from the terminal.' -ForegroundColor Yellow
                         Write-Log -NoEcho ("ReShade profile chooser: preview reopen failed -- {0}" -f $_.Exception.Message)
                     }
                 } else {
-                    Write-TpmText -Text 'TPM could not reopen the preview. No preview session was created.' -Color Yellow -Indent 2
+                    Write-TpmText -Text 'TeknoParrot Manager could not reopen the preview. No preview session was created.' -Color Yellow -Indent 2
                     Write-Host '  You can still continue from the terminal.' -ForegroundColor Yellow
                     Write-Log 'ReShade profile chooser: preview reopen requested without a session.'
                 }
@@ -21704,7 +21704,7 @@ function Invoke-ReShadeSetupLegacy {
         [void][IO.Directory]::CreateDirectory($reShadeCacheRoot)
         if (-not (Test-TpmNoReparsePath -Path $reShadeCacheRoot)) { throw 'The ReShade cache path is unavailable or uses a reparse point.' }
     } catch {
-        Write-TpmPlainFailure -Text 'ReShade setup stopped: TPM could not use its saved copy of ReShade. No game files were changed. The log has the technical reason.' -Color Yellow
+        Write-TpmPlainFailure -Text 'ReShade setup stopped: TeknoParrot Manager could not use its saved copy of ReShade. No game files were changed. The log has the technical reason.' -Color Yellow
         Write-Log -NoEcho ("ReShade setup blocked once before game processing: CACHE_UNAVAILABLE -- {0}" -f $_.Exception.Message)
         return [pscustomobject]@{ Succeeded = $false; Deployed = 0; Errors = 0; Skipped = 0; Reason = 'CACHE_UNAVAILABLE' }
     }
@@ -21785,7 +21785,7 @@ function Invoke-ReShadeSetupLegacy {
         try {
             $presetFiles = @(Get-TpmDirectoryEntriesWithDiscoveryProgress -DirectoryPath $reShadePresetsDir -ProgressLabel 'ReShade preset file discovery' -Filter '*.ini' -EnumerationErrorAction Stop)
         } catch {
-            Write-TpmPlainFailure -Text 'TPM could not read the ReShade presets. Nothing was changed. The log has the technical reason.' -Color Red
+            Write-TpmPlainFailure -Text 'TeknoParrot Manager could not read the ReShade presets. Nothing was changed. The log has the technical reason.' -Color Red
             Write-Log -NoEcho ('ReShade setup: preset discovery failed; no changes made: {0}' -f $_.Exception.Message)
             return [pscustomobject]@{ Succeeded = $false; Deployed = 0; Errors = 1; Reason = 'PRESET_DISCOVERY_FAILED' }
         }
@@ -22535,7 +22535,7 @@ function Invoke-DgVoodoo2Setup {
         $available = @($allExpected | Where-Object { Test-Path -LiteralPath (Join-Path $SourceDir $_) -ErrorAction Stop })
     } catch {
         $sourceError = [string]$_.Exception.Message
-        Write-TpmPlainFailure -Text 'TPM could not check the dgVoodoo2 download. No files were changed. The log has the technical reason.' -Color Red
+        Write-TpmPlainFailure -Text 'TeknoParrot Manager could not check the dgVoodoo2 download. No files were changed. The log has the technical reason.' -Color Red
         Write-Log -NoEcho ("dgVoodoo2 setup: source inspection failed; no changes made: {0}" -f $sourceError)
         $transactionResult = New-TpmFileBatchResult `
             -WorkflowKey 'DgVoodoo2Setup' -OperationKey 'DirectDeployment' `
@@ -22602,7 +22602,7 @@ function Invoke-DgVoodoo2Setup {
             }
         }
     } catch {
-        Write-TpmPlainFailure -Text 'TPM could not read the dgVoodoo2 presets. Nothing was changed. The log has the technical reason.' -Color Red
+        Write-TpmPlainFailure -Text 'TeknoParrot Manager could not read the dgVoodoo2 presets. Nothing was changed. The log has the technical reason.' -Color Red
         Write-Log -NoEcho ('dgVoodoo2 setup: preset discovery failed; no changes made: {0}' -f $_.Exception.Message)
         return [pscustomobject]@{
             Succeeded=$false; NoOp=$false; Deployed=0; Skipped=0; MissingDevice=0; MissingPath=0; Errors=1
@@ -22617,7 +22617,7 @@ function Invoke-DgVoodoo2Setup {
     try {
         $profiles = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $UserProfilesDir -ProgressLabel 'dgVoodoo2 profile discovery' -EnumerationErrorAction Stop -EligibleOnly | Sort-Object BaseName)
     } catch {
-        Write-TpmPlainFailure -Text 'TPM could not read the game settings files for dgVoodoo2. Nothing was changed. The log has the technical reason.' -Color Red
+        Write-TpmPlainFailure -Text 'TeknoParrot Manager could not read the game settings files for dgVoodoo2. Nothing was changed. The log has the technical reason.' -Color Red
         Write-Log -NoEcho ('dgVoodoo2 setup: profile discovery failed; no changes made: {0}' -f $_.Exception.Message)
         return [pscustomobject]@{
             Succeeded=$false; Deployed=0; Skipped=0; MissingDevice=0; MissingPath=0; Errors=1
@@ -37982,7 +37982,7 @@ function Write-BepInExUnsafeRootGuidance {
         Write-TpmText -Text "Check these games' paths in TeknoParrot, then move or correct them inside the chosen Games folder." -Color Yellow -Indent 2 -MaxWidth 0
         if ($labels.Count -gt 3) { Write-TpmText -Text ('Games skipped: {0}' -f (Format-TpmNameList -Names $labels)) -Color Yellow -Indent 2 -MaxWidth 0 }
     }
-    Write-Host '  TPM will skip these games and change nothing in them.' -ForegroundColor Yellow
+    Write-Host '  TeknoParrot Manager will skip these games and change nothing in them.' -ForegroundColor Yellow
     Write-TpmText -Text 'Fix the game folder path, then run BepInEx setup again for these games.' -Color Yellow -Indent 2
     foreach ($code in $GameCode) { Write-Log "BepInEx update check: blocked on unsafe game root for $code. Technical reason: $Reason. Action required: verify the game is inside the approved non-reparse root." }
 }
@@ -44731,7 +44731,7 @@ function Invoke-ManualRegistrationChoices {
                 try { $existingGamePath = (Read-Xml $userProfilePath).GameProfile.SelectSingleNode('GamePath'); $fillBlankProfile = ($null -eq $existingGamePath -or [string]::IsNullOrWhiteSpace($existingGamePath.InnerText)) } catch { }
                 if (-not $fillBlankProfile) {
                     $decision.Reason='EXISTING_PROFILE_PRESERVED'
-                    Write-Host ("  {0} already has its own TeknoParrot settings file. TPM left it as it is." -f (Get-TpmGameTitle $code)) -ForegroundColor Yellow
+                    Write-Host ("  {0} already has its own TeknoParrot settings file. TeknoParrot Manager left it as it is." -f (Get-TpmGameTitle $code)) -ForegroundColor Yellow
                     continue
                 }
             }
@@ -44781,7 +44781,7 @@ function Invoke-ManualRegistrationChoices {
                 $decision.Outcome = if ($saveFailure.WriteAttempted) { 'UNKNOWN' } else { 'FAILED' }
                 $decision.Reason='REGISTRATION_NOT_VERIFIED'
                 [void]$legacy.MutationRecords.Failures.Add([pscustomobject]@{ Code=$decision.Code; WriteAttempted=$saveFailure.WriteAttempted; Reason=$decision.Reason })
-                Write-TpmText -Text 'TPM could not confirm that this game was added, so it stays on the list of games to sort out. Your earlier settings and their backup were kept.' -Color Red -Indent 2 -MaxWidth 0
+                Write-TpmText -Text 'TeknoParrot Manager could not confirm that this game was added, so it stays on the list of games to sort out. Your earlier settings and their backup were kept.' -Color Red -Indent 2 -MaxWidth 0
             }
         } finally {
             [void]$legacy.Decisions.Add($decision)
@@ -64257,7 +64257,7 @@ function Invoke-RestoreLaunchBoxBackup {
         # Kept files are not plan members: they are neither backed up nor touched by this restore.
         $result = Invoke-TpmLaunchBoxFileTransaction -lbRoot $lbRoot -Plans $plans -BackupRoot $base -Operation 'restore-safety'
         $result.LegacySnapshot = $snapshot.Legacy
-        if ($result.Outcome -eq 'SAVED') { $result.Summary = if ($snapshot.Legacy) { 'Every file from this older backup was put back and checked. TPM cannot tell if that backup was complete.' } else { 'LaunchBox was put back from the backup, and every file was checked.' } }
+        if ($result.Outcome -eq 'SAVED') { $result.Summary = if ($snapshot.Legacy) { 'Every file from this older backup was put back and checked. TeknoParrot Manager cannot tell if that backup was complete.' } else { 'LaunchBox was put back from the backup, and every file was checked.' } }
         if ($kept.Count -and $result.Outcome -in @('SAVED','NO_CHANGES','PARTIAL')) {
             $result.KeptFiles = @($kept)
             foreach ($file in $kept) { if ($file.Path -notin $result.UnrecoveredPaths) { $result.UnrecoveredPaths += $file.Path } }
@@ -68769,14 +68769,14 @@ function New-TpmActionRequiredReportText {
             [void]$builder.AppendLine("----------------------------------------------------------")
             [void]$builder.AppendLine("Some of your games need a part of TeknoParrot that TPM could not find.")
             [void]$builder.AppendLine("  Games  : $(Format-TpmNameList -Names @($e.AffectedGames) -Limit 1000)")
-            [void]$builder.AppendLine("  Fix    : Open TeknoParrotUI and use its own update or repair screen. Then run TPM again.")
-            [void]$builder.AppendLine("           TPM does not replace emulator files.")
+            [void]$builder.AppendLine("  Fix    : Open TeknoParrotUI and use its own update or repair screen. Then run TeknoParrot Manager again.")
+            [void]$builder.AppendLine("           TeknoParrot Manager does not replace emulator files.")
             [void]$builder.AppendLine("  Details:")
             [void]$builder.AppendLine("    Contract : $($e.ContractId) ($($e.ContractStatus))")
             [void]$builder.AppendLine("    Detector : $($e.DetectorMethod) / $($e.DetectorSource)")
             [void]$builder.AppendLine("    Evidence : contract-backed; confidence $($e.Confidence)")
             [void]$builder.AppendLine("    Expected : $($e.ExpectedPath)")
-            [void]$builder.AppendLine("    TPM only checked that path; it did not determine why the file is missing.")
+            [void]$builder.AppendLine("    TeknoParrot Manager only checked the contract-declared path; it did not determine why the file is missing.")
         }
     }
     if (@($ControlReadinessItems).Count -gt 0) {
@@ -71371,7 +71371,7 @@ try {
     $migration = New-TpmProfileTransactionResult -WorkflowKey 'OwnedMigration' -OperationKey 'Migrate' -Outcome 'ACTION_REQUIRED' -ProductState 'UNKNOWN' -Summary 'Owned-state migration threw before completing.' -Items @() -FailedItems @() -MutationStarted $true -FinalPassed $false -ReasonCode 'MIGRATION_THREW' -FinalChecks @(('Migration error: {0}' -f $_.Exception.Message))
 }
 if (-not (Test-TpmOwnedMigrationStartupAllowed -MigrationResult $migration)) {
-    Write-TpmText -Text 'TPM stopped at startup. It found files from an older TPM version that it cannot move safely on its own.' -Color Red -Indent 2
+    Write-TpmText -Text 'TeknoParrot Manager stopped at startup. It found files from an older TeknoParrot Manager version that it cannot move safely on its own.' -Color Red -Indent 2
     Write-Log ('ERROR: Startup stopped because owned-state migration needs review -- {0}: {1}' -f [string](Get-TpmTransactionField -Object $migration -Name 'ReasonCode' -Default 'unknown'), [string](Get-TpmTransactionField -Object $migration -Name 'Summary' -Default 'no summary was recorded'))
     $migrationPreState = Get-TpmTransactionField -Object $migration -Name 'PreState' -Default $null
     $migrationBackup = Get-TpmTransactionField -Object $migration -Name 'Backup' -Default $null
@@ -75222,7 +75222,7 @@ foreach ($r in $result.Registered) {
     Write-Host "               $($r.GamePath)" -ForegroundColor DarkGray
 }
 if ($result.Already.Count -gt 0) {
-    Write-Host ("  Existing settings files: {0}. TPM did not use them to confirm the games you picked. The registration result shows any changes it made." -f $result.Already.Count) -ForegroundColor DarkGray
+    Write-Host ("  Existing settings files: {0}. TeknoParrot Manager did not use them to confirm the games you picked. The registration result shows any changes it made." -f $result.Already.Count) -ForegroundColor DarkGray
 }
 
 # Collect unique game folders that need manual registration, keeping the most

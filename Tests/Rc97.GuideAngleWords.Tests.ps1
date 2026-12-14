@@ -40,13 +40,13 @@ BeforeAll {
     }
 }
 
-Describe 'Guides: no bare <word> outside code' {
-    It 'finds a bare <word> and <two words> in prose, and ignores them inside inline code and code blocks' {
+Describe 'Guides: no bare angle-bracket word outside code' {
+    It 'finds a bare angle-bracket word in prose, and ignores it inside inline code and code blocks' {
         $sample = "Use <same-volume>\Games or <my folder> here.`r`nAlready safe: ``<same-volume>\Games`` and ``<my folder>``.`r`n``````text`r`n<in a block>`r`n``````r`nTags kept: line<br>break.`r`n"
         @(Find-BareAngleWords -Markdown $sample) | Should -Be @('1: <same-volume>', '1: <my folder>')
     }
 
-    It '<Name> has no bare <word> outside inline code and fenced code blocks' -ForEach @(
+    It '<Name> has no bare angle-bracket word outside inline code and fenced code blocks' -ForEach @(
         @{ Name = 'USER-GUIDE.md' }
         @{ Name = 'TESTER-GUIDE.md' }
         @{ Name = 'README.md' }
