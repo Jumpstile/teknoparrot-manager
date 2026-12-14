@@ -34,6 +34,7 @@ BeforeAll {
     $script:FuzzyTieMargin = 0.1
 
     function Write-Log { param([string]$msg) }
+    function Get-TpmGuideSetupExecutables { param($ProfileSet, $ProfileIndex) @{} }   # no saved guide copy in this test
     function Write-TpmCompactExtractionProgress {
         param([string]$Phase, [string]$Label, [int]$Current, [int]$Total, [datetime]$StartedAt, [switch]$Complete, [string]$Outcome = 'Final')
     }

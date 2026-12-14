@@ -48,8 +48,7 @@
   - AutoSync leaves a raw game ZIP (such as bankp.zip) as it is and says to
     copy it into your games folder and use Register only.
   - Extra ZIPs a game needs beside its ZIP (midssio.zip) now come from your DAT.
-  - When an emulator folder that ships with TeknoParrot is missing, TPM now
-    says to update TeknoParrot.
+  - A missing emulator folder of TeknoParrot now says to update TeknoParrot.
   - Game Notes now takes each game's support level from the TeknoParrot guide
     data TPM already saves, so it follows the guide as it changes. Reviewed
     exceptions still come from the signed rules file.

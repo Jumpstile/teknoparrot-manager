@@ -191,7 +191,7 @@ Describe 'Issues 420 and 422: the games TeknoParrot Manager looks after' {
         $second.Outcome | Should -BeExactly 'SAVED' -Because ($second.Errors -join '; ')
         $old = ([xml][System.IO.File]::ReadAllText($fx.Platform)).SelectSingleNode('/LaunchBox/Game[ID="old-1"]')
         $old.ReleaseDate | Should -BeExactly '2001-01-01'
-        $old.Developer | Should -BeExactly 'Sega'
+        $old.Developer | Should -BeNullOrEmpty
         # A damaged list stops the run before any change.
         [System.IO.File]::WriteAllText((Get-TpmLaunchBoxOwnedPath -LbRoot $fx.Root -BackupRoot $fx.Backups), 'broken')
         $hash = (Get-FileHash -LiteralPath $fx.Platform).Hash

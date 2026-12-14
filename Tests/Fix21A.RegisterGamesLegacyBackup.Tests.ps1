@@ -88,6 +88,7 @@ BeforeAll {
 
     # Logging, compact progress and the registration evidence ledger are outside
     # this backup-gate test: keep them inert (no ledger configured, never stopped).
+    function Get-TpmGuideSetupExecutables { param($ProfileSet, $ProfileIndex) @{} }   # no saved guide copy in this test
     function Write-Log {
         param([string]$msg)
         [void]$script:fix21aLog.Add($msg)

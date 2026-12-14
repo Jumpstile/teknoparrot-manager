@@ -18,7 +18,7 @@ BeforeAll {
     $tokens = $null; $parseErrors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:GrProduction, [ref]$tokens, [ref]$parseErrors)
     if ($parseErrors.Count -gt 0) { throw 'Game rules tests could not parse the production script.' }
-    $functionText = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and ($n.Name -like '*TpmGameRule*' -or $n.Name -in @('Get-TpmVerifiedGameRules', 'Test-TpmPlainFolderName', 'Write-TpmText', 'Split-TextForMenuWidth', 'Get-TpmResetRestoreLineWidth', 'Get-ConsoleContentWidth')) }, $true) | ForEach-Object { $_.Extent.Text }) -join "`r`n`r`n"
+    $functionText = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and ($n.Name -like '*TpmGameRule*' -or $n.Name -in @('Get-TpmVerifiedGameRules', 'Test-TpmPlainFolderName', 'Write-TpmText', 'Split-TextForMenuWidth', 'Get-TpmResetRestoreLineWidth', 'Get-ConsoleContentWidth', 'Get-TpmSupportLevelLabel')) }, $true) | ForEach-Object { $_.Extent.Text }) -join "`r`n`r`n"
     $file = Join-Path $TestDrive 'game-rules-functions.ps1'
     [System.IO.File]::WriteAllText($file, $functionText, (New-Object System.Text.UTF8Encoding $false))
     . $file

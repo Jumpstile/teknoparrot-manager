@@ -41341,14 +41341,6 @@ function New-TpmGuideLevelContext {
     return [pscustomobject]@{ ByCode = $byCode; Patched = $patched; Date = ([System.IO.File]::GetLastWriteTime($cachePath)).ToString('yyyy-MM-dd') }
 }
 
-# The EmulatorType of a registered profile, or '' when the file cannot be read.
-function Get-TpmProfileEmulatorType {
-    param([string]$UserProfilesDir, [string]$Code)
-    if ([string]::IsNullOrWhiteSpace($UserProfilesDir) -or $Code -notmatch '^[A-Za-z0-9_.-]+$') { return '' }
-    try { $node = (Read-Xml (Join-Path $UserProfilesDir ($Code + '.xml'))).SelectSingleNode('/GameProfile/EmulatorType'); if ($null -ne $node) { return $node.InnerText.Trim() } } catch { }
-    return ''
-}
-
 # TPM's own table signals for one registered game, then its guide-derived support level (or $null).
 function Get-TpmGuideLevelForCode {
     param($Context, [string]$Code, [string]$EmulatorType = '')
@@ -45519,7 +45511,7 @@ function Repair-GamePathsLegacy {
     # The platform of each game goes onto its report once, so Details can show it without touching the many places that build a report.
     foreach ($report in $reports) { if ($platformByCode.ContainsKey([string]$report.Code)) { $report | Add-Member -NotePropertyName Platform -NotePropertyValue $platformByCode[[string]$report.Code] -Force } }
     if ($DryRun) {
-        $firstTemplate = @($profileIndex.Values | ForEach-Object { $_ } | Select-Object -First 1)   # the profile folder, for the TeknoChi twin pairs
+        $firstTemplate = @($profileIndex.Values | ForEach-Object { $_ } | Where-Object { $_.PSObject.Properties['TemplatePath'] } | Select-Object -First 1)   # the profile folder, for the TeknoChi twin pairs
         $conflictCodes = @(Get-TpmRepairFolderConflicts -Reports @($reports) -GameProfilesDir $(if ($firstTemplate.Count -gt 0) { Split-Path -Parent ([string]$firstTemplate[0].TemplatePath) } else { '' }))
         foreach ($report in @($reports | Where-Object { $conflictCodes -contains [string]$_.Code })) {
             $report.Status = 'ambiguous'; $report.Outcome = 'STILL BROKEN'
@@ -75704,7 +75696,7 @@ function New-TpmGameNotesReportText {
         if ($gameRuleNote) { [void]$builder.AppendLine($gameRuleNote) }
         else {
             # No signed row for this game (a reviewed exception would win): the support level the saved guide copy gives it, if any.
-            $guideLevel = Get-TpmGuideLevelForCode -Context $levelContext -Code ([string]$sn.Code) -EmulatorType (Get-TpmProfileEmulatorType -UserProfilesDir $profilesForLevel -Code ([string]$sn.Code))
+            $guideLevel = Get-TpmGuideLevelForCode -Context $levelContext -Code ([string]$sn.Code) -EmulatorType $(if ($profilesForLevel) { Get-TpmProfileEmulatorType -ProfilePath (Join-Path $profilesForLevel (([string]$sn.Code) + '.xml')) } else { '' })
             if ($null -ne $guideLevel) { [void]$builder.AppendLine(('Support level from the guide data saved on {0}: {1}. {2}' -f $levelContext.Date, $guideLevel.Label, $guideLevel.Reason)) }
         }
         $guideStatus = & $textOf $sn 'GuideStatus'

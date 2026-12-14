@@ -367,7 +367,7 @@ Describe 'Per-game messages (#351)' {
 
     It 'shows the signed rules the same disposition and reason as the decisions for every game the rules carry' {
         $dataDispositions = @('guided', 'needs-own-archive', 'not-supported', 'register-only')
-        $rows = @($script:b5bDecisions.Profiles | Where-Object { $_.Disposition -cin $dataDispositions })
+        $rows = @($script:b5bDecisions.Profiles | Where-Object { $_.Disposition -cin $dataDispositions -and $_.PSObject.Properties['Hand'] -and $_.Hand })
         $rows.Count | Should -Be @($script:b5bRules.Games).Count
         foreach ($row in $rows) {
             $rule = @($script:b5bRules.Games | Where-Object { $_.Profile -ceq $row.Profile })

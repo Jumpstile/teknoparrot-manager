@@ -19,7 +19,7 @@ Describe 'New-TpmGameDataFile compares with the previous file as it was before t
         # Version 2 holds Alpha (reason will change) and Gone (will be removed). The new decisions hold Alpha with another reason and a new game, Beta.
         $old = '{"Format":"TpmGameRulesV1","Version":2,"Games":[{"Profile":"Alpha","Disposition":"guided","Reason":"Old reason."},{"Profile":"Gone","Disposition":"guided","Reason":"Gone later."}],"GpuWarnings":[]}' + "`n"
         [System.IO.File]::WriteAllBytes($script:output, [System.Text.Encoding]::ASCII.GetBytes($old))
-        [System.IO.File]::WriteAllText($script:decisions, '{"Profiles":[{"Profile":"Alpha","Disposition":"guided","Reason":"New reason."},{"Profile":"Beta","Disposition":"guided","Reason":"Brand new."}],"Graphics":[]}')
+        [System.IO.File]::WriteAllText($script:decisions, '{"Profiles":[{"Profile":"Alpha","Disposition":"guided","Reason":"New reason.","Hand":true},{"Profile":"Beta","Disposition":"guided","Reason":"Brand new.","Hand":true}],"Graphics":[]}')
     }
 
     It 'says what was added, changed and removed when the previous file is the file that gets overwritten' {

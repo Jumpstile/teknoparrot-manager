@@ -54,7 +54,7 @@ $twinNames = @('Get-TpmTeknoChiTwinTable', 'Test-TpmKnownTwinPair', 'Read-Xml', 
 $twinAsts = @($productAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $twinNames -contains $n.Name }, $true))
 if ($twinAsts.Count -ne $twinNames.Count) { throw 'TeknoParrot-Manager.ps1 no longer has the twin functions this tool reuses.' }
 . ([scriptblock]::Create((@($twinAsts | ForEach-Object { $_.Extent.Text }) -join "`r`n`r`n")))
-function Write-Log { param([Parameter(ValueFromRemainingArguments)]$Rest) }
+Set-Alias -Name Write-Log -Value Write-Verbose   # the reused functions log; this tool only reports its own findings
 
 function Find-TpmDriftProfilesDir {
     param([Parameter(Mandatory)][string]$Path)

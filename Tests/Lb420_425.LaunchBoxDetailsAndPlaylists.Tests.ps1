@@ -131,7 +131,7 @@ Describe 'LB420/421: details and playlists' {
         $r.Reason | Should -BeExactly 'PREVIEW'
         $r.WouldChangeFiles | Should -BeGreaterThan 0
         (Format-TpmLaunchBoxEnrichTitle -Plan $r.EnrichPlan -Preview) | Should -BeLike '*Games and LaunchBox were not changed*'
-        (@(Format-TpmLaunchBoxEnrichLine -Plan $r.EnrichPlan) -join "`n") | Should -Match 'Ghost Squad: will fill in year 2004, developer Sega'
+        (@(Format-TpmLaunchBoxEnrichLine -Plan $r.EnrichPlan) -join "`n") | Should -Match '(?m)^Ghost Squad: will fill in year 2004\r?$'   # no developer is guessed from the hardware maker
         $after = Get-Lb420Hashes -Root $fx.Root
         ($after.Keys -join '|') | Should -BeExactly ($before.Keys -join '|')
         ($after.Values -join '|') | Should -BeExactly ($before.Values -join '|')
@@ -149,9 +149,9 @@ Describe 'LB420/421: details and playlists' {
         (@(Format-TpmLaunchBoxEnrichLine -Plan $r.EnrichPlan) -join "`n") | Should -BeExactly (@(Format-TpmLaunchBoxEnrichLine -Plan $preview.EnrichPlan) -join "`n")
         $r.BackupVerified | Should -BeTrue
         (Get-Lb420Game $fx 'g1').ReleaseDate | Should -BeExactly '2004-01-01'
-        (Get-Lb420Game $fx 'g1').Developer | Should -BeExactly 'Sega'
+        (Get-Lb420Game $fx 'g1').Developer | Should -BeNullOrEmpty
         (Get-Lb420Game $fx 'g3').ReleaseDate | Should -BeExactly '1998-01-01'
-        (Get-Lb420Game $fx 'g3').Developer | Should -BeExactly 'Namco'
+        (Get-Lb420Game $fx 'g3').Developer | Should -BeNullOrEmpty
         $other = Get-Lb420Game $fx 'g4'
         $other.SelectSingleNode('ReleaseDate') | Should -BeNullOrEmpty
         @(Get-ChildItem -LiteralPath $fx.Playlists -Filter '*.xml' | Select-Object -ExpandProperty BaseName | Sort-Object) | Should -Be @('TeknoParrot Driving games', 'TeknoParrot Light gun games', 'TeknoParrot Sega Lindbergh')
@@ -169,7 +169,7 @@ Describe 'LB420/421: details and playlists' {
         (Get-Lb420Game $fx 'g5').ReleaseDate | Should -BeExactly '1999-06-07'
         (Get-Lb420Game $fx 'g5').Developer | Should -BeExactly 'My Studio'
         (Get-Lb420Game $fx 'g6').ReleaseDate | Should -BeExactly '2005-05-05T00:00:00-04:00'
-        (Get-Lb420Game $fx 'g6').Developer | Should -BeExactly 'Sega'
+        (Get-Lb420Game $fx 'g6').Developer | Should -BeNullOrEmpty
     }
 
     It 'an entry TeknoParrot Manager does not look after gets no year or developer, and the preview says so' {
@@ -290,7 +290,7 @@ Describe 'LB420: the Eggman list and the LaunchBox game list as sources' {
         $w = Invoke-Lb420 -Fixture $fx -DatIndex $dat
         $w.Outcome | Should -BeExactly 'SAVED'
         (Get-Lb420Game $fx 'g8').ReleaseDate | Should -BeExactly '2010-01-01'
-        (Get-Lb420Game $fx 'g8').Developer | Should -BeExactly 'Sega'
+        (Get-Lb420Game $fx 'g8').Developer | Should -BeNullOrEmpty
     }
 
     It 'ignores an Eggman entry that belongs to a different profile' {
@@ -569,7 +569,7 @@ Describe 'LB420/421: the real LaunchBox file format' {
         $fx = New-Lb420Fixture -ExtraGameXml $extra
         [void](Invoke-Lb420 -Fixture $fx)
         (Get-Lb420Game $fx 'g5').ReleaseDate | Should -BeExactly '2006-02-03'
-        (Get-Lb420Game $fx 'g5').Developer | Should -BeExactly 'Namco'
+        (Get-Lb420Game $fx 'g5').Developer | Should -BeNullOrEmpty
     }
 
     It 'writes a manual playlist with every tag LaunchBox writes, and the games beside it, not inside it' {
