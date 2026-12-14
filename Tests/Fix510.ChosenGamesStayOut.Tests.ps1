@@ -163,7 +163,8 @@ Describe 'Games the player chose to leave out stay out of later steps (issue 510
     It 'the compatibility check gives no warning for an ignored game whose game file is found' {
         $long = New-F510GameFile ('A very long folder name used to pass the path length limit of this game' + '\game.exe')
         New-F510Game -Code 'FNF' -GamePath $long
-        $script:RawThrillsPathLimits = @{ 'FNF' = @{ Limit = 64; Suggested = 'FNF' } }
+        $script:RawThrillsPathLimits = @{ 'FNF' = @{ Suggested = 'FNF' } }
+        Mock Read-TpmSavedGuideRows { @([pscustomobject]@{ profile_name = 'FNF'; notes = '~64-character limit (old engine, strictest):'; variants = @() }) }
         $script:FileVersionPins = @{}
         $script:GpuIncompatibleGames = @{}
         Mock Get-DetectedGpuVendor { [pscustomobject]@{ Vendor = ''; Name = '' } }

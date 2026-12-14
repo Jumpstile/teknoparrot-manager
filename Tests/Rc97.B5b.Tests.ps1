@@ -125,7 +125,7 @@ BeforeAll {
     }
 
     $b5bWanted = @(
-        'Register-GamesLegacy', 'Get-TpmGuideStandaloneGames', 'Get-TpmEggmanGameDataCachePath',
+        'Register-GamesLegacy', 'Get-TpmGuideStandaloneGames', 'Get-TpmEggmanGameDataCachePath', 'Read-TpmSavedGuideRows', 'Get-TpmGuideText', 'Get-TpmGuideSetupExecutables',
         'Backfill-SecondaryExecutablePath',
         'Confirm-TpmRegistrationSafetyBackup',
         'Set-SecondaryExecutablePath', 'Get-TpmMissingGameSetFiles', 'Get-TpmGameFileSet', 'Get-ExeAlternatives',
@@ -253,6 +253,9 @@ BeforeAll {
         Mock Save-XmlMaybe { }
         Mock Assert-TpmRegisteredGamePath { }
         Mock New-TpmVerifiedUserProfilesBackup { [pscustomobject]@{ Required = $true; Attempted = $true; Created = $true; Succeeded = $true; Verified = $true; Path = 'fixture-verified-backup'; Reason = $null; Manifest = @() } }
+        # The saved guide copy: the exe the guide names (setup_exe) is what pass 3 prefers for a profile with an empty ExecutableName.
+        $script:b5bGuideRows = @([pscustomobject]@{ profile_name = 'ShiningForceCrossExlesia'; setup_exe = 'project_f-ringedge-release.exe'; variants = @() })
+        Mock Read-TpmSavedGuideRows { $script:b5bGuideRows }
     }
 
     It 'registers project_f-ringedge-release.exe, not the movie-fixed copy or another exe, for the Exlesia profile' {
@@ -260,6 +263,26 @@ BeforeAll {
         @($result.Registered).Count | Should -Be 1
         $result.Registered[0].Code | Should -BeExactly 'ShiningForceCrossExlesia'
         [IO.Path]::GetFileName($result.Registered[0].GamePath) | Should -BeExactly 'project_f-ringedge-release.exe'
+    }
+
+    It 'finds the exe through a variant row of the guide, and takes none from a guide row with a folder in its exe name or a different game' {
+        # Mutation: take setup_exe from any row -> a folder path or another game's exe would be used.
+        $script:b5bGuideRows = @(
+            [pscustomobject]@{ profile_name = 'Other'; setup_exe = 'project_f-ringedge-release.moviefix.exe'; variants = @() }
+            [pscustomobject]@{ profile_name = 'Parent'; setup_exe = 'sub/game.exe'; variants = @([pscustomobject]@{ profile_name = 'ShiningForceCrossExlesia'; setup_exe = 'project_f-ringedge-release.exe' }) }
+        )
+        $result = Invoke-B5bPass3 -FolderName 'Shining Force - Cross Exlesia' -Files @('mfetcher.exe', 'project_f-ringedge-release.moviefix.exe', 'project_f-ringedge-release.exe')
+        [IO.Path]::GetFileName($result.Registered[0].GamePath) | Should -BeExactly 'project_f-ringedge-release.exe'
+        $script:b5bGuideRows = @([pscustomobject]@{ profile_name = 'ShiningForceCrossExlesia'; setup_exe = 'sub/project_f-ringedge-release.exe'; variants = @() })
+        $result = Invoke-B5bPass3 -FolderName 'Shining Force - Cross Exlesia' -Files @('mfetcher.exe', 'project_f-ringedge-release.exe')
+        [IO.Path]::GetFileName($result.Registered[0].GamePath) | Should -BeExactly 'mfetcher.exe'
+    }
+
+    It 'gives today''s result with no saved guide copy: the first exe, not the Exlesia exe' {
+        $script:b5bGuideRows = $null
+        $result = Invoke-B5bPass3 -FolderName 'Shining Force - Cross Exlesia' -Files @('mfetcher.exe', 'project_f-ringedge-release.moviefix.exe', 'project_f-ringedge-release.exe')
+        @($result.Registered).Count | Should -Be 1
+        [IO.Path]::GetFileName($result.Registered[0].GamePath) | Should -BeExactly 'mfetcher.exe'
     }
 
     It 'falls back to the first exe when the exe the guide names is not in the folder' {

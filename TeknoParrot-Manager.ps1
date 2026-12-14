@@ -43953,9 +43953,9 @@ function Register-GamesLegacy {
     # an empty <ExecutableName> (BladeStrangers, LuigisMansion, PokkenTournament,
     # etc.) that never entered $profileIndex and have no dat entry.
     if ($gameProfilesDir -and $profileSet -and $profileSet.Count -gt 0) {
-        # A profile with an empty ExecutableName and two near-identical exes in its folder: the exe the guide names for it. Without this the
-        # movie-fixed copy could be picked and the title movie fix would then refuse the game.
-        $pass3ExecutableFallback = @{ 'ShiningForceCrossExlesia' = 'project_f-ringedge-release.exe' }
+        # A profile with an empty ExecutableName and two near-identical exes in its folder: the exe the saved guide names for it (setup_exe), read once
+        # per run when the first folder needs it. Without this the movie-fixed copy of Exlesia could be picked and the title movie fix would then refuse the game.
+        $pass3ExecutableFallback = $null
         $normCodeList = @(foreach ($code in $profileSet) {
             $n = Get-NormalizedGameKey $code
             if ($n) { [pscustomobject]@{ Code = $code; Norm = $n } }
@@ -43986,8 +43986,10 @@ function Register-GamesLegacy {
             if ($bestScore -lt $FuzzyAutoThreshold -or -not $bestCode) { continue }
             # A different sequel number is a different game, however alike the names read ("Time Crisis 5" is not "TimeCrisis4").
             $bestCodeTitle = [regex]::Replace([regex]::Replace([string]$bestCode, '(?<=[a-z])(?=[A-Z])', ' '), '(?<=[A-Z])(?=[A-Z][a-z])', ' ')
-            # Only for the codes in the exe table: a trailing "Ver. N.N" is a release name, not a sequel number (the Exlesia "Zenith Ver. 2.0" folder).
-            $sequelFolderName = if ($pass3ExecutableFallback.ContainsKey([string]$bestCode)) { [regex]::Replace($origName, '\s+Ver\.?\s*\d+(\.\d+)*\s*(?=[\(\[]|$)', ' ') } else { $origName }
+            if ($null -eq $pass3ExecutableFallback) { $pass3ExecutableFallback = Get-TpmGuideSetupExecutables -ProfileSet $profileSet -ProfileIndex $profileIndex }
+            # Only when the folder holds the exe the saved guide names for this profile: a trailing "Ver. N.N" is a release name, not a sequel number (the Exlesia "Zenith Ver. 2.0" folder).
+            $guideExeHere = $pass3ExecutableFallback.ContainsKey([string]$bestCode) -and @($exeFiles | Where-Object { $_.DirectoryName -ieq (Join-Path $installBase $origName) -and $_.Name -ieq $pass3ExecutableFallback[[string]$bestCode] }).Count -gt 0
+            $sequelFolderName = if ($guideExeHere) { [regex]::Replace($origName, '\s+Ver\.?\s*\d+(\.\d+)*\s*(?=[\(\[]|$)', ' ') } else { $origName }
             if ((Get-TpmBezelNumberText $sequelFolderName) -ne (Get-TpmBezelNumberText $bestCodeTitle)) {
                 Write-Log ("Code (pass3): rejected fuzzy candidate '{0}' for folder '{1}' -- different sequel number (score {2:F2})" -f $bestCode, $origName, $bestScore)
                 continue
@@ -46629,31 +46631,17 @@ function Get-Crc32 {
 
 # Raw Thrills used three engine generations with different hard-coded
 # install-path length limits. Exceeding the limit causes the game to fail
-# to launch. Value = @{ Limit; Suggested } -- Suggested is the short
-# folder rename the community has settled on for that title.
+# to launch. The limit of each game is read from the saved guide text
+# (Get-TpmRawThrillsPathLimits). Value = @{ Suggested } -- the short
+# folder rename the community has settled on for that title; no file states it.
+# YugiohDT6U is a standalone case, not a Raw Thrills title but the same kind
+# of hard-coded limit -- TPUI itself shows a warning dialog for this one.
 $RawThrillsPathLimits = @{
-    # ~64-char limit (old engine, strictest)
-    'BBHPro'           = @{ Limit = 64; Suggested = 'BBHP'   }
-    'BBHHome'          = @{ Limit = 64; Suggested = 'BBHPH'  }
-    'FNF'              = @{ Limit = 64; Suggested = 'FNF'    }
-    'FNFSB'            = @{ Limit = 64; Suggested = 'FNFSB'  }
-    'GHA'              = @{ Limit = 64; Suggested = 'GHA'    }
-    'NicktoonsNitro'   = @{ Limit = 64; Suggested = 'NTN'    }
-    'Terminator'       = @{ Limit = 64; Suggested = 'TERM'   }
-    'TargetTerrorGold' = @{ Limit = 64; Suggested = 'TTG'    }
-    # ~96-char limit (mid-era engine)
-    'AliensArmageddon' = @{ Limit = 96; Suggested = 'ALIENS' }
-    'BBHWorld'         = @{ Limit = 96; Suggested = 'BBHW'   }
-    'Cars'             = @{ Limit = 96; Suggested = 'CARS'   }
-    'DirtyDrivin'      = @{ Limit = 96; Suggested = 'DRTYDR' }
-    'FNFSB2'           = @{ Limit = 96; Suggested = 'FNFSB2' }
-    'Frogger'          = @{ Limit = 96; Suggested = 'FROGGR' }
-    'H2Overdrive'      = @{ Limit = 96; Suggested = 'H2OVER' }
-    'JurassicPark'     = @{ Limit = 96; Suggested = 'JURASS' }
-    'SnoCross'         = @{ Limit = 96; Suggested = 'WXGSNO' }
-    # Standalone case, not a Raw Thrills title but the same kind of
-    # hard-coded limit -- TPUI itself shows a warning dialog for this one.
-    'YugiohDT6U'       = @{ Limit = 64; Suggested = 'YUGIOH' }
+    'BBHPro' = @{ Suggested = 'BBHP' }; 'BBHHome' = @{ Suggested = 'BBHPH' }; 'FNF' = @{ Suggested = 'FNF' }; 'FNFSB' = @{ Suggested = 'FNFSB' }
+    'GHA' = @{ Suggested = 'GHA' }; 'NicktoonsNitro' = @{ Suggested = 'NTN' }; 'Terminator' = @{ Suggested = 'TERM' }; 'TargetTerrorGold' = @{ Suggested = 'TTG' }
+    'AliensArmageddon' = @{ Suggested = 'ALIENS' }; 'BBHWorld' = @{ Suggested = 'BBHW' }; 'Cars' = @{ Suggested = 'CARS' }; 'DirtyDrivin' = @{ Suggested = 'DRTYDR' }
+    'FNFSB2' = @{ Suggested = 'FNFSB2' }; 'Frogger' = @{ Suggested = 'FROGGR' }; 'H2Overdrive' = @{ Suggested = 'H2OVER' }; 'JurassicPark' = @{ Suggested = 'JURASS' }
+    'SnoCross' = @{ Suggested = 'WXGSNO' }; 'YugiohDT6U' = @{ Suggested = 'YUGIOH' }
 }
 
 # Builds the normalized folder-name -> path map used by the extraction
@@ -49711,6 +49699,23 @@ function Read-TpmSavedGuideRows {
     return $null
 }
 
+# Profile code -> the exe the saved guide names (setup_exe) for each profile in ProfileSet that no ExecutableName names (it is not in ProfileIndex):
+# a plain .exe file name, no folder. Empty without a saved guide copy.
+function Get-TpmGuideSetupExecutables {
+    param([System.Collections.Generic.HashSet[string]]$ProfileSet, [hashtable]$ProfileIndex)
+    $found = @{}
+    $guideRows = Read-TpmSavedGuideRows
+    if ($null -eq $guideRows) { return $found }
+    $named = @{}
+    foreach ($entries in @($ProfileIndex.Values)) { foreach ($entry in @($entries)) { $named[[string]$entry.Code] = $true } }
+    foreach ($row in @($guideRows) + @($guideRows | ForEach-Object { $_.variants } | Where-Object { $_ })) {
+        $code = Get-TpmGuideText -Row $row -Name 'profile_name'
+        $exe = Get-TpmGuideText -Row $row -Name 'setup_exe'
+        if ($code -and $exe -like '*.exe' -and $exe -notmatch '[\\/]' -and $ProfileSet.Contains($code) -and -not $named.ContainsKey($code)) { $found[$code] = $exe }
+    }
+    return $found
+}
+
 # ZIPs a game set needs beside its game ZIP that neither the guide nor the install Metadata names: the empty placeholder ZIPs (midssio.zip,
 # midcsd.zip) the loaded TeknoParrot DAT lists beside a game's own ZIP (see CompanionSink of Build-DatIndexFromStream). Keyed by profile code.
 # No DAT loaded: no companion ZIPs for any game (logged once), so no game is flagged wrongly.
@@ -49875,6 +49880,32 @@ function Get-TpmMetadataGpuIncompatibleCodes {
 }
 
 
+# The path length limit of each game in $RawThrillsPathLimits, from the saved guide copy: the largest of 64, 80, 96 or 128 that the game's own guide
+# text (notes and general issues) names in a sentence with "character" or "limit". A game whose text names no number gets no limit, so no warning.
+# No saved guide copy: no limit for any game (logged once). Only the codes in $RawThrillsPathLimits are read.
+function Get-TpmRawThrillsPathLimits {
+    $limits = @{}
+    if (-not $RawThrillsPathLimits -or $RawThrillsPathLimits.Count -eq 0) { return $limits }
+    $guideRows = Read-TpmSavedGuideRows
+    if ($null -eq $guideRows) {
+        if (-not (Get-Variable -Name TpmRawThrillsNoGuideLogged -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) {
+            $script:TpmRawThrillsNoGuideLogged = $true
+            Write-Log 'There is no saved guide copy, so TPM skips the Raw Thrills path length check.'
+        }
+        return $limits
+    }
+    foreach ($row in @($guideRows) + @($guideRows | ForEach-Object { $_.variants } | Where-Object { $_ })) {
+        $code = Get-TpmGuideText -Row $row -Name 'profile_name'
+        if (-not $code -or -not $RawThrillsPathLimits.ContainsKey($code)) { continue }
+        $numbers = @(foreach ($sentence in @((@((Get-TpmGuideText -Row $row -Name 'notes'), (Get-TpmGuideText -Row $row -Name 'general_issues')) -join "`n") -split '(?<=[.!?])\s+|\r?\n')) {
+            if ($sentence -notmatch '(?i)character|limit') { continue }
+            foreach ($match in [regex]::Matches($sentence, '(?<![\w.])(64|80|96|128)(?!\w)')) { [int]$match.Value }
+        })
+        if ($numbers.Count -gt 0) { $limits[$code] = [int]($numbers | Measure-Object -Maximum).Maximum }
+    }
+    return $limits
+}
+
 # Read-only scan for all compatibility checks above. Returns
 # [pscustomobject]@{ PathTooLong = @(...); DllMismatch = @(...); GpuIncompatible = @(...); BiosMissing = @(...); ExeMissing = @(...) }.
 # Each PathTooLong entry: @{ Code; Length; Limit; Suggested }.
@@ -49888,6 +49919,7 @@ function Get-CompatibilityWarnings {
     param([string]$UserProfilesDir, [string]$TeknoParrotRoot = '')
 
     $pathTooLong  = @()
+    $rawThrillsLimits = Get-TpmRawThrillsPathLimits
     $dllMismatch  = @()
     $gpuIncompatible = @()
     $biosMissing  = @()
@@ -49921,7 +49953,7 @@ function Get-CompatibilityWarnings {
         $profileScanCurrent++
         Write-TpmCompactExtractionProgress -Phase 'Checking' -Label 'Compatibility warning profile scan' -Current $profileScanCurrent -Total $profiles.Count -StartedAt $profileScanStarted
         $code = $pf.BaseName
-        $relevant = $RawThrillsPathLimits.ContainsKey($code) -or $FileVersionPins.ContainsKey($code) -or
+        $relevant = $rawThrillsLimits.ContainsKey($code) -or $FileVersionPins.ContainsKey($code) -or
                     ($gpuList -and $gpuList.Contains($code))
         if (-not $relevant) { continue }
         try {
@@ -49932,12 +49964,12 @@ function Get-CompatibilityWarnings {
             $curPath = $gpNode.InnerText.Trim()
             if (-not (Test-Path -LiteralPath $curPath)) { continue }
 
-            if ($RawThrillsPathLimits.ContainsKey($code)) {
-                $info = $RawThrillsPathLimits[$code]
-                if ($curPath.Length -gt $info.Limit) {
+            if ($rawThrillsLimits.ContainsKey($code)) {
+                $limit = [int]$rawThrillsLimits[$code]
+                if ($curPath.Length -gt $limit) {
                     $pathTooLong += [pscustomobject]@{
                         Code = $code; Length = $curPath.Length
-                        Limit = $info.Limit; Suggested = $info.Suggested
+                        Limit = $limit; Suggested = $RawThrillsPathLimits[$code].Suggested
                     }
                 }
             }
