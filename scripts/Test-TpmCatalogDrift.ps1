@@ -48,11 +48,13 @@ $functionAsts = @($snapshotAst.FindAll({ param($n) $n -is [System.Management.Aut
 if ($functionAsts.Count -ne $wantedFunctions.Count) { throw 'The snapshot common file no longer has the hash functions this tool reuses.' }
 . ([scriptblock]::Create((@($functionAsts | ForEach-Object { $_.Extent.Text }) -join "`r`n`r`n")))
 
-# The product's known-twin check (a TeknoChi profile and its older profile may share a game file), taken from the product script as text so there is one table.
+# The product's known-twin check (a TeknoChi profile and its older profile may share a game file), taken from the product script as text so there is one rule.
 $productAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $toolFolder '..\TeknoParrot-Manager.ps1'), [ref]$null, [ref]$null)
-$twinAsts = @($productAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and @('Get-TpmTeknoChiTwinTable', 'Test-TpmKnownTwinPair') -contains $n.Name }, $true))
-if ($twinAsts.Count -ne 2) { throw 'TeknoParrot-Manager.ps1 no longer has the twin functions this tool reuses.' }
+$twinNames = @('Get-TpmTeknoChiTwinTable', 'Test-TpmKnownTwinPair', 'Read-Xml', 'Get-TpmTeknoParrotMetadataFacts')
+$twinAsts = @($productAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $twinNames -contains $n.Name }, $true))
+if ($twinAsts.Count -ne $twinNames.Count) { throw 'TeknoParrot-Manager.ps1 no longer has the twin functions this tool reuses.' }
 . ([scriptblock]::Create((@($twinAsts | ForEach-Object { $_.Extent.Text }) -join "`r`n`r`n")))
+function Write-Log { param([Parameter(ValueFromRemainingArguments)]$Rest) }
 
 function Find-TpmDriftProfilesDir {
     param([Parameter(Mandatory)][string]$Path)
@@ -124,7 +126,7 @@ function Get-TpmCatalogDecision {
 }
 
 function Compare-TpmCatalogDrift {
-    param([Parameter(Mandatory)][object[]]$Facts, [Parameter(Mandatory)]$Manifest, [Parameter(Mandatory)]$Index)
+    param([Parameter(Mandatory)][object[]]$Facts, [Parameter(Mandatory)]$Manifest, [Parameter(Mandatory)]$Index, [string]$ProfilesDir = '')
     $pinned = @{}
     foreach ($file in @($Manifest.Files)) { if ([string]$file.Root -eq 'GameProfiles') { $pinned[[string]$file.ProfileCode] = [string]$file.SemanticSha256 } }
     $current = @{}
@@ -163,7 +165,7 @@ function Compare-TpmCatalogDrift {
         foreach ($fact in $byFile[$file]) {
             if ($touched -notcontains [string]$fact.Code) { continue }
             foreach ($other in $byFile[$file]) {
-                if ([string]$other.EmulatorType -ieq [string]$fact.EmulatorType -or (Test-TpmKnownTwinPair -CodeA ([string]$fact.Code) -CodeB ([string]$other.Code))) { continue }
+                if ([string]$other.EmulatorType -ieq [string]$fact.EmulatorType -or (Test-TpmKnownTwinPair -CodeA ([string]$fact.Code) -CodeB ([string]$other.Code) -GameProfilesDir $ProfilesDir)) { continue }
                 $pair = $file + '|' + ((@([string]$fact.Code, [string]$other.Code) | Sort-Object) -join '|')
                 if ($seenPairs.ContainsKey($pair)) { continue }
                 $seenPairs[$pair] = $true
@@ -358,7 +360,7 @@ $manifest = [System.IO.File]::ReadAllText($SnapshotManifestPath) | ConvertFrom-J
 $index = Get-TpmCatalogDecisionIndex -Decisions $decisions
 $facts = @(Get-TpmDriftProfileFacts -ProfilesDir $profilesDir)
 if ($facts.Count -eq 0) { throw "No profile files were found in: $profilesDir" }
-$drift = Compare-TpmCatalogDrift -Facts $facts -Manifest $manifest -Index $index
+$drift = Compare-TpmCatalogDrift -Facts $facts -Manifest $manifest -Index $index -ProfilesDir $profilesDir
 $report = Get-TpmCatalogDriftReport -Drift $drift -Version $TeknoParrotVersion -PinnedVersion ([string]$manifest.Release.Version)
 Write-Host $report
 if ($ReportPath) { [System.IO.File]::WriteAllText($ReportPath, $report, (New-Object System.Text.UTF8Encoding $false)) }

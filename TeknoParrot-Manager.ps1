@@ -43396,7 +43396,7 @@ function Register-GamesLegacy {
 
         # Since TeknoParrot 1.0.0.2361 a TeknoChi profile names the same game file as its older twin. The older profile registers the folder as before,
         # and the TeknoChi twin step after the passes gives the TeknoChi profile the same file.
-        $matchList = @($matchList | Where-Object { $tcCode = [string]$_.Code; $tcCode -notlike 'TeknoChi*' -or @($matchList | Where-Object { Test-TpmKnownTwinPair -CodeA $tcCode -CodeB ([string]$_.Code) }).Count -eq 0 })
+        $matchList = @($matchList | Where-Object { $tcCode = [string]$_.Code; $tcCode -notlike 'TeknoChi*' -or @($matchList | Where-Object { Test-TpmKnownTwinPair -CodeA $tcCode -CodeB ([string]$_.Code) -GameProfilesDir $gameProfilesDir }).Count -eq 0 })
 
         # Same executable name maps to more than one profile.
         # Attempt folder-name fuzzy matching before giving up.
@@ -45393,7 +45393,8 @@ function Repair-GamePathsLegacy {
     # The platform of each game goes onto its report once, so Details can show it without touching the many places that build a report.
     foreach ($report in $reports) { if ($platformByCode.ContainsKey([string]$report.Code)) { $report | Add-Member -NotePropertyName Platform -NotePropertyValue $platformByCode[[string]$report.Code] -Force } }
     if ($DryRun) {
-        $conflictCodes = @(Get-TpmRepairFolderConflicts -Reports @($reports))
+        $firstTemplate = @($profileIndex.Values | ForEach-Object { $_ } | Select-Object -First 1)   # the profile folder, for the TeknoChi twin pairs
+        $conflictCodes = @(Get-TpmRepairFolderConflicts -Reports @($reports) -GameProfilesDir $(if ($firstTemplate.Count -gt 0) { Split-Path -Parent ([string]$firstTemplate[0].TemplatePath) } else { '' }))
         foreach ($report in @($reports | Where-Object { $conflictCodes -contains [string]$_.Code })) {
             $report.Status = 'ambiguous'; $report.Outcome = 'STILL BROKEN'
             $report | Add-Member -NotePropertyName Conflict -NotePropertyValue $true -Force
@@ -46916,29 +46917,48 @@ function Register-TpmDatSecondProfiles {
     }
 }
 
-# The TeknoChi profile -> older profile code(s) table (see Register-TpmTeknoChiTwins).
+# The TeknoChi profile -> older profile code(s) map (see Register-TpmTeknoChiTwins), worked out from the installed profiles and TeknoParrot's Metadata:
+# a TeknoChi profile pairs with the one other profile whose game file name and Metadata game name are both the same. None or two or more: no pair.
+# Game file names hold [ ] (ctx_ac[r].xbe), so the folder part is cut off by hand. Cached for a profile folder until it changes. Without
+# Metadata no game has a name, so nothing pairs and the twins register as separate games; never pair by game file alone.
 function Get-TpmTeknoChiTwinTable {
-    return [ordered]@{
-        TeknoChiCrazyTaxi                  = @('CTHR')
-        TeknoChiGolf2005                   = @('SGC05')
-        TeknoChiGolfNextTours              = @('SGC06')
-        TeknoChiGundam                     = @('GBOS')
-        TeknoChiOllieKing                  = @('OllieKing')
-        TeknoChiOutRun2                    = @('or2')
-        TeknoChiOutRun2SP                  = @('or2sp')
-        TeknoChiTheHouseOfTheDeadIII       = @('HOTD3')
-        TeknoChiVirtuaCop3                 = @('vc3')
-        TeknoChiWanganMidnightMaximumTune       = @('WMMT1')
-        TeknoChiWanganMidnightMaximumTuneJapan  = @('WMMT1J')
-        TeknoChiWanganMidnightMaximumTune2      = @('WMMT2')
-        TeknoChiWanganMidnightMaximumTune2Japan = @('WMMT2j')
+    param([string]$GameProfilesDir)
+    $table = [ordered]@{}
+    if ([string]::IsNullOrWhiteSpace($GameProfilesDir) -or -not (Test-Path -LiteralPath $GameProfilesDir -PathType Container)) { return $table }
+    $stamp = (Get-Item -LiteralPath $GameProfilesDir).LastWriteTimeUtc.Ticks
+    $cache = Get-Variable -Name TpmTeknoChiTwinCache -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+    if ($null -ne $cache -and $cache.Dir -eq $GameProfilesDir -and $cache.Stamp -eq $stamp) { return $cache.Table }
+    $tpRoot = Split-Path -Parent $GameProfilesDir
+    $profiles = New-Object System.Collections.Generic.List[object]
+    foreach ($file in @(Get-ChildItem -LiteralPath $GameProfilesDir -Filter '*.xml' -File -ErrorAction SilentlyContinue)) {
+        try { $doc = Read-Xml $file.FullName } catch { continue }
+        $exeNode = $doc.SelectSingleNode('/GameProfile/ExecutableName')
+        $typeNode = $doc.SelectSingleNode('/GameProfile/EmulatorType')
+        if ($null -eq $exeNode -or $null -eq $typeNode) { continue }
+        $exe = $exeNode.InnerText.Trim().Replace('\', '/')
+        $exe = $exe.Substring($exe.LastIndexOf('/') + 1)
+        if ($exe) { [void]$profiles.Add([pscustomobject]@{ Code = $file.BaseName; Type = $typeNode.InnerText.Trim(); Exe = $exe; Name = $null }) }
     }
+    $tekno = @($profiles | Where-Object { $_.Type -ieq 'TeknoChi' } | Sort-Object Code)
+    $others = @($profiles | Where-Object { $_.Type -ine 'TeknoChi' })
+    $named = { param($p) if ($null -eq $p.Name) { $p.Name = ([string](Get-TpmTeknoParrotMetadataFacts -TpRoot $tpRoot -ProfileCode $p.Code).Name).Trim() }; $p.Name }
+    foreach ($twin in $tekno) {
+        $twinName = & $named $twin
+        if (-not $twinName) { continue }
+        $pairs = @($others | Where-Object { $_.Exe -ieq $twin.Exe -and (& $named $_) -ieq $twinName })
+        if ($pairs.Count -eq 1) { $table[$twin.Code] = @($pairs[0].Code) }
+    }
+    if ($tekno.Count -gt 0 -and $table.Count -eq 0 -and -not (Test-Path -LiteralPath (Join-Path $tpRoot 'Metadata.catalog.json') -PathType Leaf)) {
+        Write-Log 'TeknoChi twins: TeknoParrot has no Metadata.catalog.json here, so TeknoChi games are not paired with their older profiles.'
+    }
+    $script:TpmTeknoChiTwinCache = [pscustomobject]@{ Dir = $GameProfilesDir; Stamp = $stamp; Table = $table }
+    return $table
 }
 
 # True when two profile codes are a known twin pair (a TeknoChi profile and its older profile). Only these may share one game folder.
 function Test-TpmKnownTwinPair {
-    param([string]$CodeA, [string]$CodeB)
-    $table = Get-TpmTeknoChiTwinTable
+    param([string]$CodeA, [string]$CodeB, [string]$GameProfilesDir)
+    $table = Get-TpmTeknoChiTwinTable -GameProfilesDir $GameProfilesDir
     foreach ($pair in @(@($CodeA, $CodeB), @($CodeB, $CodeA))) {
         foreach ($twin in $table.Keys) {
             if ($twin -ieq $pair[0] -and @($table[$twin] | Where-Object { $_ -ieq $pair[1] }).Count -gt 0) { return $true }
@@ -46950,7 +46970,7 @@ function Test-TpmKnownTwinPair {
 # Codes of repair candidates that would point at the SAME game folder as a different profile that is not its known twin.
 # The folder is the [TP] game folder when the path has one, else the folder of the file.
 function Get-TpmRepairFolderConflicts {
-    param([object[]]$Reports = @())
+    param([object[]]$Reports = @(), [string]$GameProfilesDir = '')
     $groups = @{}
     foreach ($report in @($Reports | ForEach-Object {
         # A candidate claims its new path; an ambiguous report claims the file another game already took.
@@ -46967,7 +46987,7 @@ function Get-TpmRepairFolderConflicts {
     foreach ($codes in $groups.Values) {
         foreach ($code in $codes) {
             foreach ($other in $codes) {
-                if ($code -ine $other -and -not (Test-TpmKnownTwinPair -CodeA $code -CodeB $other)) { if (-not $conflicts.Contains($code)) { [void]$conflicts.Add($code) }; break }
+                if ($code -ine $other -and -not (Test-TpmKnownTwinPair -CodeA $code -CodeB $other -GameProfilesDir $GameProfilesDir)) { if (-not $conflicts.Contains($code)) { [void]$conflicts.Add($code) }; break }
             }
         }
     }
@@ -46990,7 +47010,7 @@ function Register-TpmTeknoChiTwins {
         [Parameter(Mandatory)][string]$GameProfilesDir, [Parameter(Mandatory)][string]$UserProfilesDir,
         [bool]$DryRun = $false, [Parameter(Mandatory)]$MutationRecords, $BackupState = $null, [scriptblock]$ProfileGamePathBlank = $null
     )
-    $twins = Get-TpmTeknoChiTwinTable
+    $twins = Get-TpmTeknoChiTwinTable -GameProfilesDir $GameProfilesDir
     foreach ($twin in $twins.Keys) {
         if (Test-TpmRegistrationLedgerStopped) { break }
         $templatePath = Join-Path $GameProfilesDir ($twin + '.xml')

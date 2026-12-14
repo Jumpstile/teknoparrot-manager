@@ -77,6 +77,8 @@ Describe 'Test-TpmCatalogDrift.ps1' {
         # Both profiles exist in the pinned snapshot; the text differs from it, so both count as changed.
         [System.IO.File]::WriteAllText((Join-Path $profiles 'HOTD3.xml'), '<GameProfile><EmulatorType>cxbxr</EmulatorType><ExecutableName>hod3xb.xbe</ExecutableName></GameProfile>')
         [System.IO.File]::WriteAllText((Join-Path $profiles 'TeknoChiTheHouseOfTheDeadIII.xml'), '<GameProfile><EmulatorType>TeknoChi</EmulatorType><ExecutableName>hod3xb.xbe</ExecutableName></GameProfile>')
+        # The twin pair is worked out from TeknoParrot's Metadata: the same game file and the same game name.
+        [System.IO.File]::WriteAllText((Join-Path $folder 'Metadata.catalog.json'), '{"HOTD3":{"game_name":"The House of the Dead III"},"TeknoChiTheHouseOfTheDeadIII":{"game_name":"The House of the Dead III"},"TeknoChiGhostSquad":{"game_name":"Ghost Squad"}}')
         $report = Join-Path $TestDrive 'drift-shared-report.md'
         $null = & powershell -NoProfile -ExecutionPolicy Bypass -File $script:driftScript -ProfilesPath $folder -ReportPath $report
         $LASTEXITCODE | Should -Be 0
