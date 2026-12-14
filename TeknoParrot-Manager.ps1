@@ -4188,6 +4188,96 @@ function Get-TpmSupportLogCandidates {
     return @($hits | ForEach-Object { $_.FullName.Substring($rootFull.Length).TrimStart('\','/') })
 }
 
+# Each emulator core's version: the first line of <TeknoParrot>\<Core>\.version (top-level folders only, no reparse points, a file of at most 1 KB).
+# A line that does not look like a version is recorded as 'unreadable'. Sorted by folder name.
+function Get-TpmSupportCoreVersions {
+    param([Parameter(Mandatory)][string]$Root)
+    $found = @{}
+    foreach ($folder in @(Get-ChildItem -LiteralPath $Root -Directory -Force -ErrorAction SilentlyContinue)) {
+        if (($folder.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0 -or -not (Test-TpmPlainFolderName $folder.Name)) { continue }
+        $file = Get-Item -LiteralPath (Join-Path $folder.FullName '.version') -Force -ErrorAction SilentlyContinue
+        if ($null -eq $file -or $file.PSIsContainer -or ($file.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+        $value = 'unreadable'
+        if ($file.Length -le 1024) {
+            try {
+                $first = (@(([System.IO.File]::ReadAllText($file.FullName)) -split "`r?`n")[0]).Trim()
+                if ($first -match '^[0-9A-Za-z][0-9A-Za-z.+_-]{0,39}$') { $value = $first }
+            } catch { $value = 'unreadable' }
+        }
+        $found[$folder.Name] = $value
+    }
+    $versions = [ordered]@{}
+    foreach ($name in @($found.Keys | Sort-Object)) { $versions[$name] = $found[$name] }
+    return $versions
+}
+
+# The emulator core folder names (under the TeknoParrot root) that run a game of this EmulatorType: the prerequisite table's row, or for a type
+# that is not in the table the folder named like the type (Get-TpmDefaultTypeRequirement). Empty when the type is unusable or its row names no folder.
+function Get-TpmSupportCoreFolderNames {
+    param([AllowNull()][AllowEmptyString()][string]$EmulatorType)
+    if (-not (Test-TpmPlainFolderName $EmulatorType)) { return @() }
+    $table = Get-TpmPrerequisiteTable
+    $row = if ($table.ContainsKey($EmulatorType)) { $table[$EmulatorType] } else { Get-TpmDefaultTypeRequirement -EmulatorType $EmulatorType }
+    if ($row -is [System.Collections.IDictionary] -and $row.Contains('EmulatorFolders')) { return @($row['EmulatorFolders'] | ForEach-Object { [string]$_ }) }
+    return @()
+}
+
+# The emulator cores' own session logs: <TeknoParrot>\<Core>\logs\session-*\stdout.log and stderr.log (newest 3 sessions per core) and the
+# newest 2 .log files directly in <Core>\logs. The newest session of each core in FirstFolders (the cores of the games that need attention)
+# is copied first so the file cap can never push it out; the rest goes newest first. At most MaximumFiles files; a cut adds a partial reason.
+# Index (the running tekno-NN number) is advanced for every file copied. Every file goes through the same safe copy and redaction as the other TeknoParrot logs.
+function Copy-TpmSupportCoreSessionLogs {
+    param(
+        [Parameter(Mandatory)]$Records,
+        [Parameter(Mandatory)][string]$Root,
+        [Parameter(Mandatory)][string]$StageDirectory,
+        [Parameter(Mandatory)][ref]$Index,
+        [System.Collections.Generic.List[string]]$PartialReasons = $null,
+        [string[]]$FirstFolders = @(),
+        [string[]]$SkipFolders = @(),
+        [int]$MaximumFiles = 40
+    )
+    $rootFull = [System.IO.Path]::GetFullPath($Root).TrimEnd('\', '/')
+    $cores = New-Object System.Collections.Generic.List[object]
+    foreach ($folder in @(Get-ChildItem -LiteralPath $Root -Directory -Force -ErrorAction SilentlyContinue | Sort-Object Name)) {
+        if (($folder.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0 -or $SkipFolders -contains $folder.Name) { continue }
+        $logs = Join-Path $folder.FullName 'logs'
+        if (-not (Test-Path -LiteralPath $logs -PathType Container) -or -not (Test-TpmNoReparsePath -Path $logs)) { continue }
+        $logsFull = [System.IO.Path]::GetFullPath($logs).TrimEnd('\', '/')
+        $files = @(Get-TpmSupportBoundedFiles -Root $logs -MaxDepth 1)
+        $direct = @($files | Where-Object { $_.Extension -ieq '.log' -and [string]::Equals($_.DirectoryName, $logsFull, [System.StringComparison]::OrdinalIgnoreCase) } | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 2)
+        $sessions = @($files | Where-Object { $_.Name -in @('stdout.log', 'stderr.log') -and $_.Directory.Name -like 'session-*' -and [string]::Equals($_.Directory.Parent.FullName.TrimEnd('\', '/'), $logsFull, [System.StringComparison]::OrdinalIgnoreCase) } |
+            Group-Object -Property DirectoryName |
+            ForEach-Object { [pscustomobject]@{ Time = @($_.Group | Sort-Object LastWriteTimeUtc -Descending)[0].LastWriteTimeUtc; Files = @($_.Group) } } |
+            Sort-Object Time -Descending | Select-Object -First 3)
+        [void]$cores.Add([pscustomobject]@{ Name = $folder.Name; Sessions = $sessions; Direct = $direct })
+    }
+    $ordered = New-Object System.Collections.Generic.List[object]
+    foreach ($firstName in $FirstFolders) {
+        $core = @($cores | Where-Object { $_.Name -ieq $firstName } | Select-Object -First 1)
+        if ($core.Count -gt 0 -and $core[0].Sessions.Count -gt 0) { foreach ($sessionFile in $core[0].Sessions[0].Files) { [void]$ordered.Add($sessionFile) } }
+    }
+    $rest = New-Object System.Collections.Generic.List[object]
+    foreach ($core in $cores) {
+        foreach ($session in $core.Sessions) { foreach ($sessionFile in $session.Files) { [void]$rest.Add($sessionFile) } }
+        foreach ($directFile in $core.Direct) { [void]$rest.Add($directFile) }
+    }
+    foreach ($restFile in @($rest.ToArray() | Sort-Object LastWriteTimeUtc -Descending)) { [void]$ordered.Add($restFile) }
+    $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $copied = 0
+    $cut = 0
+    foreach ($file in $ordered) {
+        $relative = $file.FullName.Substring($rootFull.Length).TrimStart('\', '/')
+        if (-not $seen.Add($relative)) { continue }
+        if (@($Records | Where-Object { $_.Source -eq ('TeknoParrot:' + $relative) }).Count -gt 0) { continue }
+        if ($copied -ge $MaximumFiles) { $cut++; continue }
+        $copied++
+        $Index.Value++
+        Copy-TpmSupportTextFile -Records $Records -SourcePath $file.FullName -AllowedRoot $Root -SourceLabel ('TeknoParrot:' + $relative) -StageDirectory $StageDirectory -DestinationName (Get-TpmSupportDiagnosticName -Prefix ('tekno-{0:D2}-' -f $Index.Value) -Value (Get-TpmSupportSafeName $relative)) -EvidenceClass Ambient -KeepNewest -MaximumBytes 524288 -PartialReasons $PartialReasons
+    }
+    if ($cut -gt 0 -and $null -ne $PartialReasons) { [void]$PartialReasons.Add(('The emulator cores wrote more session logs than the package keeps, so {0} older log file(s) were left out (the limit is {1} files).' -f $cut, $MaximumFiles)) }
+}
+
 function Invoke-TpmSupportProbe {
     param([Parameter(Mandatory)][scriptblock]$Probe)
     try { return (& $Probe) }
@@ -4675,6 +4765,7 @@ function Get-TpmSupportSystemFacts {
             Metadata = Invoke-TpmSupportProbe { Get-TpmSupportInstalledGameCodes -Directory (Join-Path $TeknoParrotRoot 'Metadata') -Extension '.json' }
             TpoOnlyGames = Invoke-TpmSupportProbe { Get-TpmSupportTpoOnlyGames -Root $TeknoParrotRoot }
             Running = Invoke-TpmSupportProbe { Get-TpmSupportRunningFacts -TeknoParrotRoot $TeknoParrotRoot }
+            Cores = Invoke-TpmSupportProbe { Get-TpmSupportCoreVersions -Root $TeknoParrotRoot }
         }
     }
     $facts['GameControllers'] = Invoke-TpmSupportProbe {
@@ -5920,6 +6011,9 @@ function New-TpmSupportPackage {
     $keyPairs = @{}
     $tpoOnlyCodes = $null
     $tpSignedIn = 'not recorded'
+    $coreLogsRoot = ''
+    $skipFolders = @()
+    $mustCores = New-Object System.Collections.Generic.List[object]
     $stage = $null
     $zipTemp = $null
     $partTemps = New-Object System.Collections.Generic.List[string]
@@ -6017,7 +6111,8 @@ function New-TpmSupportPackage {
             }
             # TeknoParrotUI may write other log files (names are not fixed): any .log or log .txt file up to 2 folders deep, newest 6, the newest 512 KB of each.
             $tpRootFull = [System.IO.Path]::GetFullPath($TeknoParrotRoot).TrimEnd('\', '/')
-            $skipFolders = @('TeknoParrotManager', 'GameProfiles', 'UserProfiles', 'Icons', 'Descriptions', 'Metadata')
+            $skipFolders = @('TeknoParrotManager', 'GameProfiles', 'UserProfiles', 'Icons', 'Descriptions', 'Metadata', 'libs')
+            $coreLogsRoot = $TeknoParrotRoot
             $wideCount = 0
             foreach ($wide in @(Get-TpmSupportBoundedFiles -Root $TeknoParrotRoot -MaxDepth 2 | Sort-Object LastWriteTimeUtc -Descending)) {
                 $wideRelative = $wide.FullName.Substring($tpRootFull.Length).TrimStart('\', '/')
@@ -6232,6 +6327,31 @@ function New-TpmSupportPackage {
                 $activeProgressLabel = $null
             }
         }
+        # The emulator cores' own session logs, after the must-collect games are known so their cores go first (the cap can never push them out).
+        if ($coreLogsRoot) {
+            try {
+                $mustCoreFolders = New-Object System.Collections.Generic.List[string]
+                foreach ($mustItem in $mustList) {
+                    $mustType = ''
+                    if ($mustEvidence.ContainsKey($mustItem.Code) -and $mustEvidence[$mustItem.Code].Document) {
+                        $typeNode = $mustEvidence[$mustItem.Code].Document.SelectSingleNode('/GameProfile/EmulatorType')
+                        if ($typeNode) { $mustType = ([string]$typeNode.InnerText).Trim() }
+                    }
+                    if (-not $mustType) { $mustType = Get-TpmProfileEmulatorType -ProfilePath (Join-Path $gameProfilesDir ($mustItem.Code + '.xml')) }
+                    foreach ($coreFolder in @(Get-TpmSupportCoreFolderNames -EmulatorType $mustType)) {
+                        if (Test-Path -LiteralPath (Join-Path $coreLogsRoot $coreFolder) -PathType Container) {
+                            [void]$mustCoreFolders.Add($coreFolder)
+                            [void]$mustCores.Add([pscustomobject]@{ Label = (Get-TpmSupportGameName -Code $mustItem.Code -TpRoot $TeknoParrotRoot).Label; Folder = $coreFolder })
+                            break
+                        }
+                    }
+                }
+                Copy-TpmSupportCoreSessionLogs -Records $records -Root $coreLogsRoot -StageDirectory (Join-Path $stage 'diagnostics') -Index ([ref]$index) -PartialReasons $partialReasons -FirstFolders $mustCoreFolders.ToArray() -SkipFolders $skipFolders
+            } catch {
+                Add-TpmSupportRecord -Records $records -Source 'TeknoParrot:emulator core session logs' -Status CollectionFailed -Detail 'The emulator cores'' session logs could not be collected.' -EvidenceClass Ambient
+                [void]$partialReasons.Add('The emulator cores'' session logs could not be collected.')
+            }
+        }
         if ($outsideGames.Count -gt 0) {
             try {
                 [System.IO.File]::WriteAllText((Join-Path $stage 'metadata\games-outside-games-folder.txt'), (Get-TpmSupportOutsideGamesText -Games $outsideGames.ToArray()), (New-Object System.Text.UTF8Encoding($false)))
@@ -6424,13 +6544,19 @@ function New-TpmSupportPackage {
         $logCoverage = if ($previousLogStatus -eq 'Collected' -and $currentLogIncluded) { 'This package includes both (tpm-01 is the current log and tpm-15 is the previous log), so the last runs are covered.' }
             elseif ($previousLogStatus -eq 'NotPresent' -and $currentLogIncluded) { 'No previous log existed yet, so this package includes only the current log (tpm-01).' }
             else { '{0} {1}' -f $(if ($currentLogIncluded) { 'The current log is included (tpm-01).' } else { 'The current log is not included: it was missing or could not be read safely.' }), $(if ($previousLogStatus -eq 'Collected') { 'The previous log is included (tpm-15).' } elseif ($previousLogStatus -eq 'NotPresent') { 'No previous log existed yet.' } else { 'The previous log is not included: it could not be read safely.' }) }
+        # Which core each game that needs attention runs on, with that core's version from system-facts.json.
+        $coreFacts = if ($systemFacts -is [System.Collections.IDictionary] -and $systemFacts['TeknoParrot'] -is [System.Collections.IDictionary] -and $systemFacts['TeknoParrot']['Cores'] -is [System.Collections.IDictionary]) { $systemFacts['TeknoParrot']['Cores'] } else { @{} }
+        $coreReadmeLines = @($mustCores | Where-Object { $coreFacts.Contains($_.Folder) -and [string]$coreFacts[$_.Folder] -ne 'unreadable' } | ForEach-Object { 'Emulator core for {0}: {1} {2}' -f $_.Label, $_.Folder, $coreFacts[$_.Folder] })
+        if ($coreReadmeLines.Count -eq 0) { $coreReadmeLines = @('Emulator core versions: see metadata\system-facts.json (TeknoParrot, Cores).') }
         $readme = @(
             'TeknoParrot Manager Support Package'
             ('TeknoParrot version TPM found: ' + $teknoVersion)
             ('TPM version label: ' + $runtimeIdentity.ManagerVersionLabel)
+            $coreReadmeLines
             ''
             'diagnostics\'
             'Contains the log files TeknoParrot Manager, TeknoParrot and your games wrote, as text only, and the TeknoParrotUI intake file if you saved one. windows-events.txt is a short list of recent Windows error messages that name TeknoParrot, TeknoParrot Manager or one of your games.'
+            'It also has the newest session logs that TeknoParrot''s emulator cores wrote (for example TeknoNaomi\logs\session-...\stderr.log).'
             ('The TeknoParrot Manager log is kept under 10 MB. When it grows past that, TeknoParrot Manager starts a new log and keeps the old one as TeknoParrot-Manager.previous.log. ' + $logCoverage + ' A very large log is cut to its newest 10 MB.')
             'Current evidence was captured or generated by this TeknoParrot Manager run. Ambient evidence was supplied or discovered without current-run provenance.'
             'Each TeknoParrot Manager report is labeled Current or Stale. A report is Stale only if it is older than the time TeknoParrot Manager was started AND older than the latest TeknoParrot Manager log. A report TeknoParrot Manager wrote during this run stays Current. Rerun the affected workflow before sending the package if a report is Stale.'
@@ -65786,7 +65912,7 @@ function Invoke-TpmLedBlinkyStep {
         }
         if ($choice -eq 'P') {
             try { $plan = & $buildPlan; Write-TpmLedPreview -Plan $plan -Layout $Layout }
-            catch { Write-Log "LEDBlinky preview failed -- $_"; Write-TpmText -Text ('LEDBlinky preview stopped. Your LEDBlinky files were not changed. {0}' -f $_.Exception.Message) -Color Yellow }
+            catch { Write-Log -NoEcho "LEDBlinky preview failed -- $_"; Write-TpmPlainFailure -Text 'LEDBlinky preview stopped. Your LEDBlinky files were not changed. The log has the technical reason.' -Color Yellow }
         }
         if ($choice -eq 'C') {
             $newInstall = Read-TpmLedBlinkyFolder

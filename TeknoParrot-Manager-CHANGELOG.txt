@@ -86,6 +86,9 @@
     files (GameDiscovery and Metadata) exist, by name and size only.
   - Controls apply results (changed, left alone, refused or failed, for each
     game you approved) and Controls warnings now reach the package.
+  - It now includes the newest session logs of TeknoParrot's emulator cores
+    (for example TeknoNaomi) and each core's version. The core of a game
+    that needs attention is collected first.
   - Log files are capped at 10 MB. Packages from large logs are much faster.
   - When a package cannot be made, its Details wait for you to press Enter.
 
@@ -149,7 +152,9 @@
     be copied.
   - LaunchBox previews end with "Games and LaunchBox were not changed."
     A LaunchBox folder you type is saved only after you say yes.
-  - LEDBlinky screens say "Your LEDBlinky files were not changed."
+  - LEDBlinky screens say "Your LEDBlinky files were not changed." A failed
+    preview shows that sentence first; the technical reason is in the log.
+  - The User Guide shows the example staging folder path in full.
   - LaunchBox: G (add details) first links games already in LaunchBox
     to their official name and ID. Titles you typed stay.
   - Picture import finds a game by its ID even when TeknoParrot has no

@@ -672,7 +672,7 @@ If AutoSync extracts nothing new (for example, all your games were already extra
 
 AutoSync unpacks games into a staging folder. This is the folder where your extracted games go.
 
-On a new setup, TeknoParrot Manager suggests a safe folder next to your TeknoParrot location, for example <same-volume>\TeknoParrot Games, and shows it before asking.
+On a new setup, TeknoParrot Manager suggests a safe folder next to your TeknoParrot location, for example `<same-volume>\TeknoParrot Games`, and shows it before asking.
 
 1. Look at the suggested folder.
 2. Press **Enter** to use it, or **B** to browse for a different folder.

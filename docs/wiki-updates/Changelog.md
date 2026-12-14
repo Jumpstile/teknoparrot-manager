@@ -28,6 +28,8 @@ The previous published release was v1.0 RC9.5: https://github.com/Jumpstile/tekn
   first-time setup is not finished.
 - Library health has Fix, Remove, Skip and Ignore. Type ? at almost any
   question to make a support package and come back to the same question.
+- The support package now includes the newest session logs of TeknoParrot's
+  emulator cores and each core's version.
 - Many smaller fixes: see TeknoParrot-Manager-CHANGELOG.txt.
 
 ## v1.0 RC9.6 (changes since RC9.5)

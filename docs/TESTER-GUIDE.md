@@ -559,7 +559,7 @@ These tests try the new parts of RC9. Do them first if you are short on time.
 
 1. Use a Lindbergh game that runs through ElfLdr2 (for example House of the Dead 4 or Aliens Armageddon). Skip this test if you have none.
 2. At the main menu, type 6 and press Enter (ReShade setup). Pick that game.
-3. You passed if the summary says "1 Linux-style game skipped. ReShade cannot be set up for it." (with more than one game it says "2 Linux-style games skipped. ReShade cannot be set up for them.") and the details show "<game>: a Linux-style game file, which ReShade cannot be set up for -- skipped", and nothing is installed in the game folder.
+3. You passed if the summary says "1 Linux-style game skipped. ReShade cannot be set up for it." (with more than one game it says "2 Linux-style games skipped. ReShade cannot be set up for them.") and the details show "`<game>`: a Linux-style game file, which ReShade cannot be set up for -- skipped", and nothing is installed in the game folder.
 4. It failed if the screen says the game is "unsafe", says it could not tell whether the game is 32-bit or 64-bit, or if ReShade files appear in the game folder.
 
 ### Test 70: Newly added games get registered

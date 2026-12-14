@@ -601,4 +601,20 @@ Describe 'The LEDBlinky step says only what is true' {
         Should -Invoke Invoke-TpmLedChangeColor -Times 1 -Exactly
         @($script:ShownLines | Where-Object { $_ -like 'The color screen stopped*' }).Count | Should -Be 0
     }
+
+    It 'a failed preview shows the plain sentence first and keeps the raw error out of the screen text and in the log' {
+        $fx = New-LedFixture
+        $script:Answers = New-Object System.Collections.Queue
+        foreach ($a in @('P', 'B')) { $script:Answers.Enqueue($a) }
+        Mock Read-TpmChoice { $script:Answers.Dequeue() }
+        Mock Get-TpmLedExportPlan { throw 'boom' }
+        $script:LoggedLines = New-Object System.Collections.Generic.List[string]
+        Mock Write-Log { $script:LoggedLines.Add([string]$msg) }
+        Invoke-TpmLedBlinkyStep -Install $fx.Install -UserProfilesDir $fx.Profiles -Layout $fx.Layout
+        $shown = @($script:ShownLines | Where-Object { $_ -like 'LEDBlinky preview stopped*' })
+        $shown.Count | Should -Be 1
+        $shown[0] | Should -Match '^LEDBlinky preview stopped\. Your LEDBlinky files were not changed\.'
+        @($script:ShownLines | Where-Object { $_ -match 'boom' }).Count | Should -Be 0
+        @($script:LoggedLines | Where-Object { $_ -match 'LEDBlinky preview failed.*boom' }).Count | Should -Be 1
+    }
 }
