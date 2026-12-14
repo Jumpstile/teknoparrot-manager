@@ -34,7 +34,7 @@ Rules the engine keeps:
 - Another name in brackets in an Eggman name ("Aero Fighters 2 (Sonic Wings 2)") and the title typed in LaunchBox are weak names: used only when nothing else matches.
 - Two games with one name (also on another platform, or "Frogger" next to "Frogger (Raw Thrills)") are told apart by the release year and the hardware maker. When they cannot be told apart the user decides.
 - The same name with release years far apart, or years apart and a developer that does not fit, may be another game. The user decides, unless the hardware is a re-release platform (NESiCAxLive, G-NET) that explains the gap.
-- When the match is certain the engine returns the game list's own year and developer to fill in; otherwise the year and maker from the Eggman list and TeknoParrot.
+- When the match is certain the engine returns the game list's own year and developer to fill in; otherwise the year from the Eggman list and TeknoParrot and no developer. Developer comes only from LaunchBox or a certain match; the hardware maker only helps matching.
 - Firmware updaters, drive checkers, controllers and boards (a NAOMI DIMM firmware updater, "AS-1 Controller") are `NotGame`. They are never matched and never added to LaunchBox. TeknoParrot's genre "Utility" says the same.
 
 ## Evidence

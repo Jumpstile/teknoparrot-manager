@@ -3,9 +3,9 @@
   "Purpose": "One decision per guide game for the loaders that run a program (not a ROM set): what TPM does for the game, and why. Read by the coverage tool. TPM itself does not read this file.",
   "Source": {
     "GuidePage": "https://eggmansworld.github.io/TeknoParrot/",
-    "GuideLatestEntryUpdate": "2026-11-09",
+    "GuideLatestEntryUpdate": "2026-12-11",
     "RecipeCatalog": "scripts/TpmRequiredPatchRecipes.json",
-    "GraphicsWarningTable": "$GpuIncompatibleGames in TeknoParrot-Manager.ps1",
+    "GraphicsWarningTable": "TeknoParrot's Metadata.catalog.json (its NO statuses are the guide's NO statuses) and the two overrides in $GpuIncompatibleGames in TeknoParrot-Manager.ps1",
     "StartupFileTable": "$EmulatorBiosRequirements in TeknoParrot-Manager.ps1"
   },
   "Scope": {
@@ -82,13 +82,12 @@
       "tpm-applies-patch": 1
     },
     "ElfLdr2": {
-      "Profiles": 102,
-      "guided": 38,
-      "needs-own-archive": 10,
-      "not-supported": 1,
-      "register-only": 16,
+      "Profiles": 119,
+      "guided": 39,
+      "needs-own-archive": 11,
+      "register-only": 21,
       "tpm-applies-patch": 10,
-      "tpm-warns": 27
+      "tpm-warns": 38
     },
     "Lindbergh": {
       "Profiles": 17,
@@ -132,7 +131,8 @@
       "register-only": 2
     },
     "TeknoModel2": {
-      "Profiles": 34,
+      "Profiles": 36,
+      "guided": 2,
       "register-only": 34
     },
     "TeknoModel3": {
@@ -140,18 +140,17 @@
       "register-only": 25
     },
     "TeknoParrot": {
-      "Profiles": 325,
-      "guided": 126,
+      "Profiles": 326,
+      "guided": 127,
       "needs-own-archive": 32,
-      "not-supported": 2,
-      "register-only": 80,
+      "not-supported": 3,
+      "register-only": 79,
       "tpm-applies-patch": 58,
       "tpm-warns": 27
     },
     "Unspecified": {
       "Profiles": 8,
-      "not-supported": 6,
-      "register-only": 2
+      "not-supported": 8
     },
     "cxbxr": {
       "Profiles": 14,
@@ -191,6 +190,7 @@
       ],
       "Signals": [
         "gpu-warning",
+        "notes",
         "test_exe",
         "linked_profile",
         "gpu-text"
@@ -308,7 +308,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a Windows registry change. Game Notes shows the steps. TPM does not edit the registry."
+      "Reason": "Needs a Windows registry change. Game Notes shows the steps. TPM does not edit the registry.",
+      "Hand": true
     },
     {
       "Profile": "airwlkrs",
@@ -317,7 +318,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "akaievo",
@@ -340,7 +341,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "AKB48",
@@ -365,7 +366,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TPM fixes this setting in the profile. Game Notes shows the rest of the guide."
+      "Reason": "TPM fixes this setting in the profile. Game Notes shows the rest of the guide.",
+      "Hand": true
     },
     {
       "Profile": "Aleste",
@@ -406,7 +408,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything.",
+      "Hand": true
     },
     {
       "Profile": "AlpineRacer",
@@ -415,7 +418,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "AngryBirds",
@@ -426,7 +429,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "AquapazzaAquaplusDreamMatch",
@@ -435,7 +439,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "ArcadeLove",
@@ -457,7 +461,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "ArcanaHeart3Exboard",
@@ -466,7 +471,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "ArcanaHeart3Nesica",
@@ -475,7 +480,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "ArcticThunder",
@@ -495,7 +500,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "bassdx",
@@ -504,7 +509,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "batlgr3",
@@ -524,9 +529,17 @@
       "Profile": "batlgr37",
       "Game": "Battle Gear 3",
       "Loader": "Unspecified",
-      "Disposition": "register-only",
-      "Also": [],
-      "Signals": [], "Reason": "Registered through TeknoParrot profile batlgr3. The player supplies the game files the guide names."
+      "Disposition": "not-supported",
+      "Also": [
+        "needs-own-archive",
+        "guided"
+      ],
+      "Signals": [
+        "unsupported",
+        "supp_archives",
+        "linked_profile"
+      ],
+      "Reason": "TeknoParrot has no official profile for this game (the guide marks it unsupported). TPM cannot set it up as a TeknoParrot game."
     },
     {
       "Profile": "batlgr3t",
@@ -551,7 +564,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Runs as is. To change the screen size, edit the game's settings file; Game Notes shows the exact line."
+      "Reason": "Runs as is. To change the screen size, edit the game's settings file; Game Notes shows the exact line.",
+      "Hand": true
     },
     {
       "Profile": "BattleFantasia",
@@ -560,7 +574,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "BattleGear4",
@@ -569,7 +583,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "BattleGear4Tuned",
@@ -578,7 +592,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "BBCF",
@@ -625,7 +639,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "BBHHome",
@@ -676,7 +691,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "BladeArcus",
@@ -721,7 +736,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "BlazBlueContinuumShift",
@@ -838,7 +853,8 @@
       "Signals": [
         "general_issues"
       ],
-      "Reason": "Needs a change on your PC. Game Notes shows the steps."
+      "Reason": "Needs a change on your PC. Game Notes shows the steps.",
+      "Hand": true
     },
     {
       "Profile": "BowlORama",
@@ -847,7 +863,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "BugBusters",
@@ -856,7 +872,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "BurningStriker",
@@ -867,7 +883,8 @@
       "Signals": [
         "general_issues"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "ByonByon",
@@ -878,7 +895,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Depends on your screen and setup. Game Notes shows the tips."
+      "Reason": "Depends on your screen and setup. Game Notes shows the tips.",
+      "Hand": true
     },
     {
       "Profile": "CaladriusAC",
@@ -887,7 +905,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "Cars",
@@ -912,7 +930,8 @@
       "Signals": [
         "gpu-text"
       ],
-      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything.",
+      "Hand": true
     },
     {
       "Profile": "CC",
@@ -924,7 +943,8 @@
         "notes",
         "test_exe"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "Centipede",
@@ -935,18 +955,22 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "ChaosBreaker",
       "Game": "Chaos Breaker",
       "Loader": "TeknoParrot",
-      "Disposition": "guided",
-      "Also": [],
+      "Disposition": "not-supported",
+      "Also": [
+        "guided"
+      ],
       "Signals": [
+        "broken",
         "notes"
       ],
-      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+      "Reason": "The guide lists this game as broken. TPM can register it but cannot make it work."
     },
     {
       "Profile": "ChaosBreakerNesica",
@@ -957,7 +981,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide.",
+      "Hand": true
     },
     {
       "Profile": "ChaosCodeNSOC103",
@@ -966,7 +991,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "ChaosCodeNSOC211",
@@ -975,7 +1000,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "ChaseChaseJoker",
@@ -1056,7 +1081,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "Contra",
@@ -1065,7 +1091,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "Coopers9",
@@ -1076,7 +1102,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "CottonRnR",
@@ -1088,7 +1115,8 @@
         "notes",
         "test_exe"
       ],
-      "Reason": "Needs your own account or card. TPM does not store personal values."
+      "Reason": "Needs your own account or card. TPM does not store personal values.",
+      "Hand": true
     },
     {
       "Profile": "CrazyRide",
@@ -1099,7 +1127,8 @@
       "Signals": [
         "general_issues"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "CrazySpeed",
@@ -1110,7 +1139,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "CrimzonClover",
@@ -1121,7 +1151,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a change on your PC. Game Notes shows the steps."
+      "Reason": "Needs a change on your PC. Game Notes shows the steps.",
+      "Hand": true
     },
     {
       "Profile": "CrossbeatsRev",
@@ -1133,7 +1164,8 @@
         "notes",
         "general_issues"
       ],
-      "Reason": "Depends on your screen and setup. Game Notes shows the tips."
+      "Reason": "Depends on your screen and setup. Game Notes shows the tips.",
+      "Hand": true
     },
     {
       "Profile": "CrossfirePaintball",
@@ -1144,7 +1176,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Depends on your screen and setup. Game Notes shows the tips."
+      "Reason": "Depends on your screen and setup. Game Notes shows the tips.",
+      "Hand": true
     },
     {
       "Profile": "CruisnBlast",
@@ -1153,7 +1186,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "CSNEO",
@@ -1178,7 +1211,8 @@
       "Signals": [
         "general_issues"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "CTHR",
@@ -1190,7 +1224,8 @@
       ],
       "Signals": [
         "emulator-files",
-        "notes"
+        "notes",
+        "linked_profile"
       ],
       "Reason": "TPM checks the Chihiro (CxbxR) firmware startup files and copies them only from the player's own archive."
     },
@@ -1204,7 +1239,8 @@
         "notes",
         "general_issues"
       ],
-      "Reason": "Needs your own account or card. TPM does not store personal values."
+      "Reason": "Needs your own account or card. TPM does not store personal values.",
+      "Hand": true
     },
     {
       "Profile": "D1GP",
@@ -1215,7 +1251,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TPM fixes this setting in the profile. Game Notes shows the rest of the guide."
+      "Reason": "TPM fixes this setting in the profile. Game Notes shows the rest of the guide.",
+      "Hand": true
     },
     {
       "Profile": "DaemonBrideAG",
@@ -1224,7 +1261,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "DaemonBrideExboard",
@@ -1235,7 +1272,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "DanceDanceRevolution2013",
@@ -1246,7 +1284,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "DariusBurst",
@@ -1270,7 +1309,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "DarkEscape4D",
@@ -1293,7 +1332,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "daytona",
@@ -1302,7 +1341,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "daytona2",
@@ -1311,7 +1350,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "Daytona3",
@@ -1322,7 +1361,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "Daytona3NSE",
@@ -1331,7 +1371,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "dbzenkai",
@@ -1356,7 +1396,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "DeadHeatRiders",
@@ -1365,7 +1406,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "DealOrNoDeal",
@@ -1374,7 +1415,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "DealOrNoDealDeluxe",
@@ -1394,7 +1435,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "Deathsmiles2",
@@ -1418,7 +1459,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "DenshaDeGo",
@@ -1430,7 +1471,8 @@
         "general_issues",
         "linked_profile"
       ],
-      "Reason": "Pick the right version or setup. Game Notes shows which one."
+      "Reason": "Pick the right version or setup. Game Notes shows which one.",
+      "Hand": true
     },
     {
       "Profile": "DenshaDeGoRetro",
@@ -1442,7 +1484,8 @@
         "general_issues",
         "linked_profile"
       ],
-      "Reason": "Pick the right version or setup. Game Notes shows which one."
+      "Reason": "Pick the right version or setup. Game Notes shows which one.",
+      "Hand": true
     },
     {
       "Profile": "desert",
@@ -1451,7 +1494,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "DinoKing",
@@ -1462,7 +1505,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Depends on your screen and setup. Game Notes shows the tips."
+      "Reason": "Depends on your screen and setup. Game Notes shows the tips.",
+      "Hand": true
     },
     {
       "Profile": "dirtdvls",
@@ -1471,7 +1515,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "DirtyDrivin",
@@ -1494,7 +1538,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "DOA5",
@@ -1530,7 +1574,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "DoodleJump",
@@ -1592,7 +1636,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "dynabb97",
@@ -1601,16 +1645,19 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "dynamcop",
       "Game": "Dynamite Cop (Export, Model 2A)",
       "Loader": "TeknoModel2",
-      "Disposition": "register-only",
+      "Disposition": "guided",
       "Also": [],
-      "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Signals": [
+        "notes"
+      ],
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "EADP",
@@ -1621,21 +1668,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
-    },
-    {
-      "Profile": "EFMM",
-      "Game": "Escape from Monster Manor",
-      "Loader": "Standalone",
-      "Disposition": "not-supported",
-      "Also": [
-        "guided"
-      ],
-      "Signals": [
-        "unsupported",
-        "notes"
-      ],
-      "Reason": "This game runs on its own, outside TeknoParrot. Start it from its own folder; Game Notes shows how."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide.",
+      "Hand": true
     },
     {
       "Profile": "eca",
@@ -1644,7 +1678,23 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
+    },
+    {
+      "Profile": "EFMM",
+      "Game": "Escape from Monster Manor",
+      "Loader": "Standalone",
+      "Disposition": "not-supported",
+      "Also": [
+        "needs-own-archive",
+        "guided"
+      ],
+      "Signals": [
+        "unsupported",
+        "supp_archives",
+        "notes"
+      ],
+      "Reason": "This game runs on its own, outside TeknoParrot. Start it from its own folder; Game Notes shows how."
     },
     {
       "Profile": "ElevatorAction",
@@ -1653,7 +1703,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "ElevatorActionInvasion",
@@ -1664,7 +1714,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide.",
+      "Hand": true
     },
     {
       "Profile": "EnEinsPerfektewelt",
@@ -1673,7 +1724,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "ExceptionNesica",
@@ -1684,7 +1735,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Depends on your screen and setup. Game Notes shows the tips."
+      "Reason": "Depends on your screen and setup. Game Notes shows the tips.",
+      "Hand": true
     },
     {
       "Profile": "EXVS2",
@@ -1696,7 +1748,8 @@
         "notes",
         "gpu-text"
       ],
-      "Reason": "Needs a change on your PC. Game Notes shows the steps."
+      "Reason": "Needs a change on your PC. Game Notes shows the steps.",
+      "Hand": true
     },
     {
       "Profile": "EXVS2IB",
@@ -1707,7 +1760,8 @@
       "Signals": [
         "gpu-text"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "EXVS2OB",
@@ -1718,7 +1772,8 @@
       "Signals": [
         "gpu-text"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "EXVS2XB",
@@ -1730,7 +1785,8 @@
         "notes",
         "gpu-text"
       ],
-      "Reason": "Needs a change on your PC. Game Notes shows the steps."
+      "Reason": "Needs a change on your PC. Game Notes shows the steps.",
+      "Hand": true
     },
     {
       "Profile": "FamilyGuyBowling",
@@ -1769,7 +1825,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything.",
+      "Hand": true
     },
     {
       "Profile": "fateulc",
@@ -1832,7 +1889,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "FightingExLayer",
@@ -1913,7 +1970,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "FR",
@@ -1924,7 +1981,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a change on your PC. Game Notes shows the steps."
+      "Reason": "Needs a change on your PC. Game Notes shows the steps.",
+      "Hand": true
     },
     {
       "Profile": "FrenzyExpress",
@@ -1944,7 +2002,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "Frogger",
@@ -1967,7 +2025,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "fvipers2",
@@ -1976,7 +2034,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "FZeroAX",
@@ -1987,7 +2045,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything.",
+      "Hand": true
     },
     {
       "Profile": "FZeroAXMonster",
@@ -1996,7 +2055,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "GaelcoChampionshipTuningRace",
@@ -2007,7 +2066,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TPM fixes this setting in the profile. Game Notes shows the rest of the guide."
+      "Reason": "TPM fixes this setting in the profile. Game Notes shows the rest of the guide.",
+      "Hand": true
     },
     {
       "Profile": "GaiaAttack4",
@@ -2033,7 +2093,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Depends on your screen and setup. Game Notes shows the tips."
+      "Reason": "Depends on your screen and setup. Game Notes shows the tips.",
+      "Hand": true
     },
     {
       "Profile": "Gashaaaan",
@@ -2044,7 +2105,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide.",
+      "Hand": true
     },
     {
       "Profile": "Gashaaaan2",
@@ -2070,7 +2132,8 @@
       ],
       "Signals": [
         "emulator-files",
-        "notes"
+        "notes",
+        "linked_profile"
       ],
       "Reason": "TPM checks the Chihiro (CxbxR) firmware startup files and copies them only from the player's own archive."
     },
@@ -2109,7 +2172,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "GG",
@@ -2120,7 +2183,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Depends on your screen and setup. Game Notes shows the tips."
+      "Reason": "Depends on your screen and setup. Game Notes shows the tips.",
+      "Hand": true
     },
     {
       "Profile": "GGS",
@@ -2140,7 +2204,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "GGXrdAPM3",
@@ -2160,7 +2224,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "GGXX",
@@ -2169,7 +2233,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "GHA",
@@ -2192,7 +2256,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "GigaWingGenerations",
@@ -2215,7 +2279,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "GoGoStrike",
@@ -2237,7 +2301,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "GoldenTeeLive2006",
@@ -2249,7 +2314,8 @@
         "notes",
         "general_issues"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "GoldenTeeLive2007",
@@ -2260,7 +2326,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "GoldenTeeLive2008",
@@ -2271,7 +2338,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "GoldenTeeLive2009",
@@ -2282,7 +2350,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "GoldenTeeLive2010",
@@ -2293,7 +2362,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "GoldenTeeLive2011",
@@ -2439,6 +2509,156 @@
       "Reason": "TPM warns about a graphics card the game does not work on."
     },
     {
+      "Profile": "GoldenTeeLive2021",
+      "Game": "Golden Tee Live 2021",
+      "Loader": "ElfLdr2",
+      "Disposition": "tpm-warns",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "gpu-warning",
+        "general_issues",
+        "gpu-text"
+      ],
+      "Reason": "TPM warns about a graphics card the game does not work on."
+    },
+    {
+      "Profile": "GoldenTeeLive2022",
+      "Game": "Golden Tee Live 2022",
+      "Loader": "ElfLdr2",
+      "Disposition": "tpm-warns",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "gpu-warning",
+        "general_issues",
+        "gpu-text"
+      ],
+      "Reason": "TPM warns about a graphics card the game does not work on."
+    },
+    {
+      "Profile": "GoldenTeeLive2023",
+      "Game": "Golden Tee Live 2023-2024",
+      "Loader": "ElfLdr2",
+      "Disposition": "tpm-warns",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "gpu-warning",
+        "general_issues",
+        "gpu-text"
+      ],
+      "Reason": "TPM warns about a graphics card the game does not work on."
+    },
+    {
+      "Profile": "GoldenTeeLive2025",
+      "Game": "Golden Tee Live 2025",
+      "Loader": "ElfLdr2",
+      "Disposition": "tpm-warns",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "gpu-warning",
+        "general_issues",
+        "gpu-text"
+      ],
+      "Reason": "TPM warns about a graphics card the game does not work on."
+    },
+    {
+      "Profile": "GoldenTeeLive2026",
+      "Game": "Golden Tee Live 2026",
+      "Loader": "ElfLdr2",
+      "Disposition": "tpm-warns",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "gpu-warning",
+        "general_issues",
+        "gpu-text"
+      ],
+      "Reason": "TPM warns about a graphics card the game does not work on."
+    },
+    {
+      "Profile": "GoldenTeePGATour2021",
+      "Game": "Golden Tee PGA Tour 2021",
+      "Loader": "ElfLdr2",
+      "Disposition": "tpm-warns",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "gpu-warning",
+        "general_issues",
+        "gpu-text"
+      ],
+      "Reason": "TPM warns about a graphics card the game does not work on."
+    },
+    {
+      "Profile": "GoldenTeePGATour2022",
+      "Game": "Golden Tee PGA Tour 2022",
+      "Loader": "ElfLdr2",
+      "Disposition": "tpm-warns",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "gpu-warning",
+        "general_issues",
+        "gpu-text"
+      ],
+      "Reason": "TPM warns about a graphics card the game does not work on."
+    },
+    {
+      "Profile": "GoldenTeePGATour2023",
+      "Game": "Golden Tee PGA Tour 2023-2024",
+      "Loader": "ElfLdr2",
+      "Disposition": "tpm-warns",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "gpu-warning",
+        "general_issues",
+        "gpu-text"
+      ],
+      "Reason": "TPM warns about a graphics card the game does not work on."
+    },
+    {
+      "Profile": "GoldenTeePGATour2025",
+      "Game": "Golden Tee PGA Tour 2025",
+      "Loader": "ElfLdr2",
+      "Disposition": "tpm-warns",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "gpu-warning",
+        "general_issues",
+        "gpu-text"
+      ],
+      "Reason": "TPM warns about a graphics card the game does not work on."
+    },
+    {
+      "Profile": "GoldenTeePGATour2026",
+      "Game": "Golden Tee PGA Tour 2026",
+      "Loader": "ElfLdr2",
+      "Disposition": "tpm-warns",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "gpu-warning",
+        "general_issues",
+        "gpu-text"
+      ],
+      "Reason": "TPM warns about a graphics card the game does not work on."
+    },
+    {
       "Profile": "GoonyaFighter",
       "Game": "Goonya Fighter",
       "Loader": "TeknoParrot",
@@ -2461,7 +2681,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Runs as is. To change the screen size, edit the game's settings file; Game Notes shows the exact line. LAN play also needs a cabinet number set in the same file."
+      "Reason": "Runs as is. To change the screen size, edit the game's settings file; Game Notes shows the exact line. LAN play also needs a cabinet number set in the same file.",
+      "Hand": true
     },
     {
       "Profile": "GrooveCoaster2",
@@ -2472,7 +2693,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Depends on your screen and setup. Game Notes shows the tips."
+      "Reason": "Depends on your screen and setup. Game Notes shows the tips.",
+      "Hand": true
     },
     {
       "Profile": "gsd",
@@ -2498,7 +2720,8 @@
         "notes",
         "linked_profile"
       ],
-      "Reason": "The guide says not to use this old version. Use Ghost Squad Evolution (Elfloader2) instead; TPM can apply its shader fix."
+      "Reason": "The guide says not to use this old version. Use Ghost Squad Evolution (Elfloader2) instead; TPM can apply its shader fix.",
+      "Hand": true
     },
     {
       "Profile": "GSEVOELF2",
@@ -2513,7 +2736,8 @@
         "notes",
         "linked_profile"
       ],
-      "Reason": "A reviewed shader patch is in the required patch catalog (2 recipes, one for AMD and one for Nvidia; you pick one); TPM applies it only on an exact match, with a backup and a receipt. It needs your own copy of the game ZIP and never downloads it."
+      "Reason": "A reviewed shader patch is in the required patch catalog (2 recipes, one for AMD and one for Nvidia; you pick one); TPM applies it only on an exact match, with a backup and a receipt. It needs your own copy of the game ZIP and never downloads it.",
+      "Hand": true
     },
     {
       "Profile": "GtiClub3",
@@ -2524,7 +2748,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "gunblade",
@@ -2533,7 +2758,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "GundamPod",
@@ -2542,7 +2767,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "GundamSpiritsOfZeon",
@@ -2553,7 +2778,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "GundamUC",
@@ -2561,10 +2787,8 @@
       "Loader": "TeknoParrot",
       "Disposition": "register-only",
       "Also": [],
-      "Signals": [
-        "status-untested"
-      ],
-      "Reason": "Nothing beyond registration is listed in the guide. The guide status is Untested."
+      "Signals": [],
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "gundzaft",
@@ -2587,7 +2811,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "H2Overdrive",
@@ -2612,7 +2836,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "Harley",
@@ -2621,7 +2846,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "harley_m3",
@@ -2630,7 +2855,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "HauntedMuseum",
@@ -2641,7 +2866,8 @@
       "Signals": [
         "general_issues"
       ],
-      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything.",
+      "Hand": true
     },
     {
       "Profile": "HauntedMuseumII",
@@ -2667,7 +2893,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "HogWild",
@@ -2678,7 +2905,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Depends on your screen and setup. Game Notes shows the tips."
+      "Reason": "Depends on your screen and setup. Game Notes shows the tips.",
+      "Hand": true
     },
     {
       "Profile": "Homura",
@@ -2687,7 +2915,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "hotd",
@@ -2696,7 +2924,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "HOTD3",
@@ -2708,7 +2936,8 @@
       ],
       "Signals": [
         "emulator-files",
-        "notes"
+        "notes",
+        "linked_profile"
       ],
       "Reason": "TPM checks the Chihiro (CxbxR) firmware startup files and copies them only from the player's own archive."
     },
@@ -2723,7 +2952,8 @@
         "linked_profile",
         "gpu-text"
       ],
-      "Reason": "Pick the right version or setup. Game Notes shows which one."
+      "Reason": "Pick the right version or setup. Game Notes shows which one.",
+      "Hand": true
     },
     {
       "Profile": "HOTD4ELF2",
@@ -2736,7 +2966,8 @@
         "linked_profile",
         "gpu-text"
       ],
-      "Reason": "Pick the right version or setup. Game Notes shows which one."
+      "Reason": "Pick the right version or setup. Game Notes shows which one.",
+      "Hand": true
     },
     {
       "Profile": "HOTD4SP",
@@ -2748,7 +2979,8 @@
         "notes",
         "linked_profile"
       ],
-      "Reason": "Pick the right version or setup. Game Notes shows which one."
+      "Reason": "Pick the right version or setup. Game Notes shows which one.",
+      "Hand": true
     },
     {
       "Profile": "HOTD4SPELF2",
@@ -2759,7 +2991,8 @@
       "Signals": [
         "linked_profile"
       ],
-      "Reason": "Pick the right version or setup. Game Notes shows which one."
+      "Reason": "Pick the right version or setup. Game Notes shows which one.",
+      "Hand": true
     },
     {
       "Profile": "HOTDEX",
@@ -2799,7 +3032,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "hpyagu98",
@@ -2808,7 +3042,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "Hummer",
@@ -2861,7 +3095,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "HyperStreetFighterII",
@@ -2872,7 +3107,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a change on your PC. Game Notes shows the steps."
+      "Reason": "Needs a change on your PC. Game Notes shows the steps.",
+      "Hand": true
     },
     {
       "Profile": "ID4Exp",
@@ -2884,7 +3120,8 @@
         "notes",
         "linked_profile"
       ],
-      "Reason": "Pick the right version or setup. Game Notes shows which one."
+      "Reason": "Pick the right version or setup. Game Notes shows which one.",
+      "Hand": true
     },
     {
       "Profile": "ID4ExpElf2",
@@ -2896,7 +3133,8 @@
         "notes",
         "linked_profile"
       ],
-      "Reason": "Pick the right version or setup. Game Notes shows which one."
+      "Reason": "Pick the right version or setup. Game Notes shows which one.",
+      "Hand": true
     },
     {
       "Profile": "ID4Jap",
@@ -2908,7 +3146,8 @@
         "notes",
         "linked_profile"
       ],
-      "Reason": "Pick the right version or setup. Game Notes shows which one."
+      "Reason": "Pick the right version or setup. Game Notes shows which one.",
+      "Hand": true
     },
     {
       "Profile": "ID4JapElf2",
@@ -2920,7 +3159,8 @@
         "notes",
         "linked_profile"
       ],
-      "Reason": "Pick the right version or setup. Game Notes shows which one."
+      "Reason": "Pick the right version or setup. Game Notes shows which one.",
+      "Hand": true
     },
     {
       "Profile": "ID5",
@@ -2931,7 +3171,8 @@
       "Signals": [
         "linked_profile"
       ],
-      "Reason": "Pick the right version or setup. Game Notes shows which one."
+      "Reason": "Pick the right version or setup. Game Notes shows which one.",
+      "Hand": true
     },
     {
       "Profile": "ID5Elf2",
@@ -2944,7 +3185,8 @@
         "general_issues",
         "linked_profile"
       ],
-      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide.",
+      "Hand": true
     },
     {
       "Profile": "ID6",
@@ -2955,7 +3197,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "ID7",
@@ -2966,7 +3209,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "ID8",
@@ -2977,7 +3221,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "IDTA",
@@ -3015,11 +3260,13 @@
       "Loader": "SegaTools",
       "Disposition": "not-supported",
       "Also": [
+        "tpm-warns",
         "guided"
       ],
       "Signals": [
         "ignored-entry",
         "broken",
+        "gpu-warning",
         "notes",
         "general_issues"
       ],
@@ -3047,11 +3294,13 @@
       "Loader": "SegaTools",
       "Disposition": "not-supported",
       "Also": [
+        "tpm-warns",
         "guided"
       ],
       "Signals": [
         "ignored-entry",
         "broken",
+        "gpu-warning",
         "notes",
         "general_issues"
       ],
@@ -3074,6 +3323,56 @@
       "Reason": "TPM warns about a graphics card the game does not work on."
     },
     {
+      "Profile": "IgsSpeedDriver",
+      "Game": "Speed Driver",
+      "Loader": "ElfLdr2",
+      "Disposition": "needs-own-archive",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "supp_archives",
+        "notes"
+      ],
+      "Reason": "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+    },
+    {
+      "Profile": "IgsSpeedDriver2",
+      "Game": "Speed Driver 2: Overtake",
+      "Loader": "ElfLdr2",
+      "Disposition": "register-only",
+      "Also": [],
+      "Signals": [],
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
+    },
+    {
+      "Profile": "IgsSpeedDriver3",
+      "Game": "Speed Driver 3: Crash Hour",
+      "Loader": "ElfLdr2",
+      "Disposition": "register-only",
+      "Also": [],
+      "Signals": [],
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
+    },
+    {
+      "Profile": "IgsSpeedRider",
+      "Game": "Speed Rider",
+      "Loader": "ElfLdr2",
+      "Disposition": "register-only",
+      "Also": [],
+      "Signals": [],
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
+    },
+    {
+      "Profile": "IgsSpeedRider2",
+      "Game": "Speed Rider 2",
+      "Loader": "ElfLdr2",
+      "Disposition": "register-only",
+      "Also": [],
+      "Signals": [],
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
+    },
+    {
       "Profile": "Ikaruga",
       "Game": "Ikaruga for NESiCAxLive",
       "Loader": "TeknoParrot",
@@ -3082,7 +3381,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "indy500",
@@ -3091,7 +3391,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "InfinityBladeFX",
@@ -3122,6 +3422,20 @@
       "Reason": "A reviewed patch is in the required patch catalog (1 recipe); TPM applies it only on an exact match, with a backup and a receipt."
     },
     {
+      "Profile": "ITArcadeCollection",
+      "Game": "Incredible Technologies Arcade Collection",
+      "Loader": "ElfLdr2",
+      "Disposition": "tpm-warns",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "gpu-warning",
+        "general_issues"
+      ],
+      "Reason": "TPM warns about a graphics card the game does not work on."
+    },
+    {
       "Profile": "JojoLastSurvivor",
       "Game": "JoJo's Bizarre Adventure: Last Survivor",
       "Loader": "TeknoParrot",
@@ -3130,7 +3444,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Depends on your screen and setup. Game Notes shows the tips."
+      "Reason": "Depends on your screen and setup. Game Notes shows the tips.",
+      "Hand": true
     },
     {
       "Profile": "JurassicPark",
@@ -3155,7 +3470,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Runs as is. To change the screen size, edit the game's settings file; Game Notes shows the exact line."
+      "Reason": "Runs as is. To change the screen size, edit the game's settings file; Game Notes shows the exact line.",
+      "Hand": true
     },
     {
       "Profile": "KanColle740",
@@ -3167,7 +3483,8 @@
         "general_issues",
         "gpu-text"
       ],
-      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide.",
+      "Hand": true
     },
     {
       "Profile": "Kasiori",
@@ -3178,16 +3495,20 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs your own account or card. TPM does not store personal values."
+      "Reason": "Needs your own account or card. TPM does not store personal values.",
+      "Hand": true
     },
     {
       "Profile": "KemonoFriends3",
       "Game": "Kemono Friends 3: Planet Tours",
       "Loader": "TeknoParrot",
-      "Disposition": "register-only",
+      "Disposition": "guided",
       "Also": [],
-      "Signals": [],
-      "Reason": "Nothing beyond registration is needed. The profile names no startup file, patch, third-party item or first-run step."
+      "Signals": [
+        "general_issues"
+      ],
+      "Reason": "Depends on your screen and setup. Game Notes shows the tips.",
+      "Hand": true
     },
     {
       "Profile": "KeyOfAvalon",
@@ -3212,7 +3533,8 @@
       "Signals": [
         "general_issues"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "KingofFighters98UltimateMatchFinalEditionNesica",
@@ -3223,7 +3545,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "KingofFighters98UnlimitedMatch",
@@ -3232,7 +3555,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "KingofFightersMaximumImpactRegulationA",
@@ -3257,7 +3580,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Depends on your screen and setup. Game Notes shows the tips."
+      "Reason": "Depends on your screen and setup. Game Notes shows the tips.",
+      "Hand": true
     },
     {
       "Profile": "KingofFightersXII",
@@ -3266,7 +3590,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "KingofFightersXIII",
@@ -3277,7 +3601,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Depends on your screen and setup. Game Notes shows the tips."
+      "Reason": "Depends on your screen and setup. Game Notes shows the tips.",
+      "Hand": true
     },
     {
       "Profile": "KingofFightersXIIIClimax",
@@ -3288,7 +3613,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "KingofFightersXIIIClimaxNesica",
@@ -3299,7 +3625,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "KingOfFightersXIV",
@@ -3308,7 +3635,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "kinniku",
@@ -3347,7 +3674,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TPM fixes this setting in the profile. Game Notes shows the rest of the guide."
+      "Reason": "TPM fixes this setting in the profile. Game Notes shows the rest of the guide.",
+      "Hand": true
     },
     {
       "Profile": "Koihime",
@@ -3358,7 +3686,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "KoihimeEnbuAPM3",
@@ -3385,7 +3714,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Depends on your screen and setup. Game Notes shows the tips."
+      "Reason": "Depends on your screen and setup. Game Notes shows the tips.",
+      "Hand": true
     },
     {
       "Profile": "LadyLuck",
@@ -3408,7 +3738,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "lastbrnx",
@@ -3417,7 +3747,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "Left4Dead",
@@ -3429,7 +3759,8 @@
         "notes",
         "general_issues"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "lemans24",
@@ -3438,7 +3769,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "LethalEnforcers3",
@@ -3449,7 +3780,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Depends on your screen and setup. Game Notes shows the tips."
+      "Reason": "Depends on your screen and setup. Game Notes shows the tips.",
+      "Hand": true
     },
     {
       "Profile": "LGI",
@@ -3460,7 +3792,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "LGI3D",
@@ -3471,7 +3804,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "LGJ",
@@ -3522,10 +3856,14 @@
       "Profile": "LGS",
       "Game": "Let's Go Safari",
       "Loader": "TeknoParrot",
-      "Disposition": "register-only",
+      "Disposition": "guided",
       "Also": [],
-      "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Signals": [
+        "notes",
+        "test_exe"
+      ],
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "LostLand",
@@ -3548,7 +3886,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "LovePlusArcade",
@@ -3559,7 +3897,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "LuigisMansion",
@@ -3570,7 +3909,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "MagicalBeat",
@@ -3581,7 +3921,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a change on your PC. Game Notes shows the steps."
+      "Reason": "Needs a change on your PC. Game Notes shows the steps.",
+      "Hand": true
     },
     {
       "Profile": "magictg",
@@ -3590,7 +3931,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "magtruck",
@@ -3599,7 +3940,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "MaiMaiGreen",
@@ -3622,7 +3963,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "MarioBros",
@@ -3631,7 +3972,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "MarioKartGP",
@@ -3640,7 +3981,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "MarioKartGP2",
@@ -3649,7 +3990,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "MarsSortie",
@@ -3674,7 +4015,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything.",
+      "Hand": true
     },
     {
       "Profile": "MB",
@@ -3683,7 +4025,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "Mballblitz",
@@ -3694,7 +4036,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "MedaruNoGunman",
@@ -3706,7 +4049,8 @@
         "notes",
         "general_issues"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "MeltyBloodRE2",
@@ -3715,7 +4059,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "MetalGearArcade",
@@ -3726,7 +4070,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a change on your PC. Game Notes shows the steps."
+      "Reason": "Needs a change on your PC. Game Notes shows the steps.",
+      "Hand": true
     },
     {
       "Profile": "MIB",
@@ -3746,15 +4091,10 @@
       "Profile": "MightyMoto",
       "Game": "Mighty Moto",
       "Loader": "TeknoParrot",
-      "Disposition": "not-supported",
-      "Also": [
-        "guided"
-      ],
-      "Signals": [
-        "broken",
-        "notes"
-      ],
-      "Reason": "The guide lists this game as broken. TPM can register it but cannot make it work."
+      "Disposition": "register-only",
+      "Also": [],
+      "Signals": [],
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "MilkChan",
@@ -3774,7 +4114,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "Minecraft",
@@ -3799,7 +4139,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "MKDX",
@@ -3870,7 +4211,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "motogp2000",
@@ -3881,7 +4223,6 @@
         "guided"
       ],
       "Signals": [
-        "status-partial",
         "emulator-files",
         "notes"
       ],
@@ -3894,7 +4235,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "MS",
@@ -3905,7 +4246,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "MusicGunGun2",
@@ -3956,7 +4298,8 @@
         "notes",
         "general_issues"
       ],
-      "Reason": "Needs your own archives. Game Notes shows which ones. Never downloaded."
+      "Reason": "Needs your own archives. Game Notes shows which ones. Never downloaded.",
+      "Hand": true
     },
     {
       "Profile": "NFSHeatTakedown",
@@ -4006,7 +4349,20 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything.",
+      "Hand": true
+    },
+    {
+      "Profile": "NitroTrucks",
+      "Game": "Nitro Trucks",
+      "Loader": "ElfLdr2",
+      "Disposition": "guided",
+      "Also": [],
+      "Signals": [
+        "notes"
+      ],
+      "Reason": "Game Notes says to set the game to its native 1280x720 to play fullscreen; a higher resolution shrinks the picture. TPM does not change the resolution for you.",
+      "Hand": true
     },
     {
       "Profile": "Nosferatu",
@@ -4015,7 +4371,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "OCCPinball",
@@ -4039,7 +4395,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "OffroadThunder",
@@ -4064,7 +4420,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide.",
+      "Hand": true
     },
     {
       "Profile": "OllieKing",
@@ -4076,7 +4433,8 @@
       ],
       "Signals": [
         "emulator-files",
-        "notes"
+        "notes",
+        "linked_profile"
       ],
       "Reason": "TPM checks the Chihiro (CxbxR) firmware startup files and copies them only from the player's own archive."
     },
@@ -4089,7 +4447,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Depends on your screen and setup. Game Notes shows the tips."
+      "Reason": "Depends on your screen and setup. Game Notes shows the tips.",
+      "Hand": true
     },
     {
       "Profile": "OmatsuriYasanKingyoSukui",
@@ -4100,7 +4459,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Depends on your screen and setup. Game Notes shows the tips."
+      "Reason": "Depends on your screen and setup. Game Notes shows the tips.",
+      "Hand": true
     },
     {
       "Profile": "or2",
@@ -4112,7 +4472,8 @@
       ],
       "Signals": [
         "emulator-files",
-        "notes"
+        "notes",
+        "linked_profile"
       ],
       "Reason": "TPM checks the Chihiro (CxbxR) firmware startup files and copies them only from the player's own archive."
     },
@@ -4126,7 +4487,8 @@
       ],
       "Signals": [
         "emulator-files",
-        "notes"
+        "notes",
+        "linked_profile"
       ],
       "Reason": "TPM checks the Chihiro (CxbxR) firmware startup files and copies them only from the player's own archive."
     },
@@ -4140,7 +4502,8 @@
       ],
       "Signals": [
         "emulator-files",
-        "notes"
+        "notes",
+        "linked_profile"
       ],
       "Reason": "TPM checks the Chihiro (CxbxR) firmware startup files and copies them only from the player's own archive."
     },
@@ -4170,7 +4533,8 @@
         "test_exe",
         "linked_profile"
       ],
-      "Reason": "Pick the right version or setup. Game Notes shows which one."
+      "Reason": "Pick the right version or setup. Game Notes shows which one.",
+      "Hand": true
     },
     {
       "Profile": "Otomedius",
@@ -4207,7 +4571,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "pacmanap",
@@ -4244,7 +4608,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "Pengo5",
@@ -4269,7 +4633,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a change on your PC. Game Notes shows the steps."
+      "Reason": "Needs a change on your PC. Game Notes shows the steps.",
+      "Hand": true
     },
     {
       "Profile": "Persona4U",
@@ -4292,7 +4657,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "PigsMightFly",
@@ -4303,7 +4668,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything.",
+      "Hand": true
     },
     {
       "Profile": "PinkPanther",
@@ -4314,7 +4680,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "PlantsVsZombies",
@@ -4325,7 +4692,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "pltkids",
@@ -4334,7 +4702,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "PointBlankX",
@@ -4345,7 +4713,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "PokkenTournament",
@@ -4368,7 +4737,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "PoliceTrainer2",
@@ -4380,7 +4749,8 @@
         "notes",
         "setup_exe2"
       ],
-      "Reason": "Depends on your screen and setup. Game Notes shows the tips."
+      "Reason": "Depends on your screen and setup. Game Notes shows the tips.",
+      "Hand": true
     },
     {
       "Profile": "PowerInstinctV",
@@ -4391,7 +4761,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "PowerPuttLive2012",
@@ -4422,13 +4793,22 @@
       "Reason": "TPM warns about a graphics card the game does not work on."
     },
     {
+      "Profile": "powsled",
+      "Game": "Power Sled (Slave, Revision A)",
+      "Loader": "TeknoModel2",
+      "Disposition": "register-only",
+      "Also": [],
+      "Signals": [],
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
+    },
+    {
       "Profile": "PPQ",
       "Game": "Puyo Puyo!! Quest Arcade",
       "Loader": "TeknoParrot",
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "prdgp03",
@@ -4477,7 +4857,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "PuckOff",
@@ -4486,7 +4866,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "PullTheTrigger",
@@ -4523,7 +4903,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "qgundam",
@@ -4561,7 +4941,8 @@
         "notes",
         "linked_profile"
       ],
-      "Reason": "Pick the right version or setup. Game Notes shows which one."
+      "Reason": "Pick the right version or setup. Game Notes shows which one.",
+      "Hand": true
     },
     {
       "Profile": "R-TunedElf2",
@@ -4573,7 +4954,8 @@
         "notes",
         "linked_profile"
       ],
-      "Reason": "Pick the right version or setup. Game Notes shows which one."
+      "Reason": "Pick the right version or setup. Game Notes shows which one.",
+      "Hand": true
     },
     {
       "Profile": "RabbidsHollywood",
@@ -4613,7 +4995,8 @@
       "Signals": [
         "general_issues"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "RaidenIII",
@@ -4625,7 +5008,8 @@
         "notes",
         "linked_profile"
       ],
-      "Reason": "Pick the right version or setup. Game Notes shows which one."
+      "Reason": "Pick the right version or setup. Game Notes shows which one.",
+      "Hand": true
     },
     {
       "Profile": "RaidenIIINesica",
@@ -4652,7 +5036,8 @@
         "notes",
         "linked_profile"
       ],
-      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide.",
+      "Hand": true
     },
     {
       "Profile": "RaidenIVNesica",
@@ -4695,7 +5080,8 @@
         "linked_profile",
         "gpu-text"
       ],
-      "Reason": "Pick the right version or setup. Game Notes shows which one."
+      "Reason": "Pick the right version or setup. Game Notes shows which one.",
+      "Hand": true
     },
     {
       "Profile": "RamboElf2",
@@ -4704,11 +5090,13 @@
       "Disposition": "guided",
       "Also": [],
       "Signals": [
+        "notes",
         "general_issues",
         "linked_profile",
         "gpu-text"
       ],
-      "Reason": "Pick the right version or setup. Game Notes shows which one."
+      "Reason": "Pick the right version or setup. Game Notes shows which one.",
+      "Hand": true
     },
     {
       "Profile": "Rampage",
@@ -4717,7 +5105,16 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
+    },
+    {
+      "Profile": "rascot2",
+      "Game": "Royal Ascot II",
+      "Loader": "TeknoModel2",
+      "Disposition": "register-only",
+      "Also": [],
+      "Signals": [],
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "RastanSaga",
@@ -4728,7 +5125,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Depends on your screen and setup. Game Notes shows the tips."
+      "Reason": "Depends on your screen and setup. Game Notes shows the tips.",
+      "Hand": true
     },
     {
       "Profile": "RazingStorm",
@@ -4751,7 +5149,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "Revolt",
@@ -4774,7 +5172,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "RoadFighters3D",
@@ -4837,7 +5235,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "SamuraiShodown",
@@ -4859,7 +5258,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Depends on your screen and setup. Game Notes shows the tips."
+      "Reason": "Depends on your screen and setup. Game Notes shows the tips.",
+      "Hand": true
     },
     {
       "Profile": "SAO",
@@ -4870,7 +5270,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "SavageQuest",
@@ -4881,7 +5282,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "SB3",
@@ -4915,10 +5317,13 @@
       "Profile": "schamp",
       "Game": "Sonic Championship (USA)",
       "Loader": "TeknoModel2",
-      "Disposition": "register-only",
+      "Disposition": "guided",
       "Also": [],
-      "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Signals": [
+        "notes"
+      ],
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "SchoolOfRagnarok",
@@ -4929,7 +5334,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a change on your PC. Game Notes shows the steps."
+      "Reason": "Needs a change on your PC. Game Notes shows the steps.",
+      "Hand": true
     },
     {
       "Profile": "scpt",
@@ -4949,7 +5355,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "scudplus",
@@ -4958,7 +5364,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "SDR",
@@ -4969,7 +5375,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide.",
+      "Hand": true
     },
     {
       "Profile": "SeaWolf",
@@ -4980,7 +5387,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "SegaOlympic2016",
@@ -5023,7 +5431,8 @@
       "Signals": [
         "linked_profile"
       ],
-      "Reason": "Pick the right version or setup. Game Notes shows which one."
+      "Reason": "Pick the right version or setup. Game Notes shows which one.",
+      "Hand": true
     },
     {
       "Profile": "segartvelf2",
@@ -5034,7 +5443,8 @@
       "Signals": [
         "linked_profile"
       ],
-      "Reason": "Pick the right version or setup. Game Notes shows which one."
+      "Reason": "Pick the right version or setup. Game Notes shows which one.",
+      "Hand": true
     },
     {
       "Profile": "segawski",
@@ -5043,7 +5453,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "SenkoNoRondeDuo",
@@ -5052,7 +5462,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "SenkoNoRondeDuoNesica",
@@ -5061,7 +5471,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "SGC05",
@@ -5075,7 +5485,8 @@
         "emulator-files",
         "notes",
         "general_issues",
-        "test_exe"
+        "test_exe",
+        "linked_profile"
       ],
       "Reason": "TPM checks the Chihiro (CxbxR) firmware startup files and copies them only from the player's own archive."
     },
@@ -5093,7 +5504,8 @@
         "emulator-files",
         "notes",
         "general_issues",
-        "test_exe"
+        "test_exe",
+        "linked_profile"
       ],
       "Reason": "The guide lists this game as broken. TPM can register it but cannot make it work."
     },
@@ -5104,7 +5516,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "ShanghaiIv",
@@ -5161,7 +5573,7 @@
         "notes",
         "gpu-text"
       ],
-      "Reason": "A reviewed patch is in the required patch catalog (2 recipes); TPM applies it only on an exact match, with a backup and a receipt."
+      "Reason": "A reviewed patch is in the required patch catalog (3 recipes); TPM applies it only on an exact match, with a backup and a receipt."
     },
     {
       "Profile": "ShiningForceCrossExlesia",
@@ -5178,7 +5590,8 @@
         "notes",
         "gpu-text"
       ],
-      "Reason": "TPM can apply the guide's title-movie fix. Your game files must match the Zenith Ver. 2.0 set."
+      "Reason": "TPM can apply the guide's title-movie fix. Your game files must match the Zenith Ver. 2.0 set.",
+      "Hand": true
     },
     {
       "Profile": "ShiningForceCrossRaid",
@@ -5206,7 +5619,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything.",
+      "Hand": true
     },
     {
       "Profile": "SilentHill",
@@ -5232,7 +5646,8 @@
         "notes",
         "general_issues"
       ],
-      "Reason": "Needs your own account or card. TPM does not store personal values."
+      "Reason": "Needs your own account or card. TPM does not store personal values.",
+      "Hand": true
     },
     {
       "Profile": "SilverStrikeBowlingLive",
@@ -5241,7 +5656,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "SiN",
@@ -5264,7 +5679,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "skisuprg",
@@ -5273,7 +5688,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "Skullgirls2E",
@@ -5284,7 +5699,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "SkyCurser",
@@ -5310,7 +5726,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide.",
+      "Hand": true
     },
     {
       "Profile": "skytargt",
@@ -5319,7 +5736,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "SNKHeroines",
@@ -5328,7 +5745,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "SnoCross",
@@ -5478,7 +5895,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "Spiderman",
@@ -5487,7 +5904,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "spikeofe",
@@ -5496,7 +5913,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "spikeout",
@@ -5505,7 +5922,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "SpongeBob",
@@ -5514,7 +5931,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "SR3",
@@ -5525,7 +5942,8 @@
       "Signals": [
         "general_issues"
       ],
-      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything.",
+      "Hand": true
     },
     {
       "Profile": "SR3_3B",
@@ -5630,7 +6048,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "srallyc",
@@ -5639,7 +6057,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "SRC",
@@ -5648,7 +6066,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "SRG",
@@ -5659,7 +6077,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Depends on your screen and setup. Game Notes shows the tips."
+      "Reason": "Depends on your screen and setup. Game Notes shows the tips.",
+      "Hand": true
     },
     {
       "Profile": "SSASR",
@@ -5670,7 +6089,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Runs as is. To change the screen size, edit the game's settings file; Game Notes shows the exact line."
+      "Reason": "Runs as is. To change the screen size, edit the game's settings file; Game Notes shows the exact line.",
+      "Hand": true
     },
     {
       "Profile": "StarTrekVoyager",
@@ -5680,9 +6100,11 @@
       "Also": [],
       "Signals": [
         "notes",
+        "setup_exe2",
         "linked_profile"
       ],
-      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide.",
+      "Hand": true
     },
     {
       "Profile": "StarTrekVoyagerElf2",
@@ -5692,9 +6114,11 @@
       "Also": [],
       "Signals": [
         "notes",
+        "setup_exe2",
         "linked_profile"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "StarWars",
@@ -5705,7 +6129,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Depends on your screen and setup. Game Notes shows the tips."
+      "Reason": "Depends on your screen and setup. Game Notes shows the tips.",
+      "Hand": true
     },
     {
       "Profile": "StarWarsTFA",
@@ -5716,7 +6141,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "stcc",
@@ -5725,7 +6151,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "SteelChronicle",
@@ -5736,7 +6162,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a change on your PC. Game Notes shows the steps."
+      "Reason": "Needs a change on your PC. Game Notes shows the steps.",
+      "Hand": true
     },
     {
       "Profile": "StormRider",
@@ -5745,7 +6172,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "StraniaTheStellaMachina",
@@ -5754,7 +6181,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "StreetFighterIII3rdStrike",
@@ -5763,7 +6190,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "StreetFighterIV",
@@ -5772,7 +6199,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "StreetFighterVTypeArcade",
@@ -5783,7 +6210,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "The guide names an optional community .pak mod for this older version. The game does not need it, TPM does not supply it, and nothing is required. It never downloads or installs anything."
+      "Reason": "The guide names an optional community .pak mod for this older version. The game does not need it, TPM does not supply it, and nothing is required. It never downloads or installs anything.",
+      "Hand": true
     },
     {
       "Profile": "StreetFighterVTypeArcade353",
@@ -5808,7 +6236,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "SuggoiArcanaHeart2Nesica",
@@ -5817,7 +6245,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "sukuinuf",
@@ -5845,6 +6273,18 @@
       "Reason": "TPM checks the PCSX2x6 firmware startup files and copies them only from the player's own archive."
     },
     {
+      "Profile": "SuperDragonBallHeroes",
+      "Game": "Super Dragon Ball Heroes",
+      "Loader": "TeknoParrot",
+      "Disposition": "guided",
+      "Also": [],
+      "Signals": [
+        "general_issues"
+      ],
+      "Reason": "Depends on your screen and setup. Game Notes shows the tips.",
+      "Hand": true
+    },
+    {
       "Profile": "SuperStreetFighterIVArcadeEdition",
       "Game": "Super Street Fighter IV: Arcade Edition",
       "Loader": "TeknoParrot",
@@ -5853,7 +6293,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "SuperStreetFighterIVArcadeEditionEXP",
@@ -5864,7 +6305,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "SuperStreetFighterIVArcadeEditionVer2012",
@@ -5875,7 +6317,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "swa",
@@ -5884,20 +6327,22 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "Swarm",
       "Game": "The Swarm",
       "Loader": "TeknoParrot",
-      "Disposition": "guided",
-      "Also": [],
+      "Disposition": "not-supported",
+      "Also": [
+        "guided"
+      ],
       "Signals": [
-        "status-partial",
+        "broken",
         "notes",
         "general_issues"
       ],
-      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+      "Reason": "The guide lists this game as broken. TPM can register it but cannot make it work."
     },
     {
       "Profile": "SWDC",
@@ -5909,7 +6354,8 @@
         "general_issues",
         "setup_exe2"
       ],
-      "Reason": "Needs your own account or card. TPM does not store personal values."
+      "Reason": "Needs your own account or card. TPM does not store personal values.",
+      "Hand": true
     },
     {
       "Profile": "swtrilgy",
@@ -5918,7 +6364,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "Synchronica",
@@ -5929,7 +6375,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "Taiko",
@@ -6188,7 +6635,8 @@
       "Signals": [
         "general_issues"
       ],
-      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide.",
+      "Hand": true
     },
     {
       "Profile": "TargetBravo",
@@ -6199,7 +6647,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide.",
+      "Hand": true
     },
     {
       "Profile": "TargetTerrorGold",
@@ -6224,7 +6673,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "TargetTossProLawndarts",
@@ -6260,7 +6709,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "technicb",
@@ -6353,7 +6803,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "Tekken7FR",
@@ -6362,7 +6812,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "Tekken7R2",
@@ -6374,6 +6824,309 @@
         "additional_archives"
       ],
       "Reason": "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+    },
+    {
+      "Profile": "TeknoChiCrazyTaxi",
+      "Game": "Crazy Taxi High Roller",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "linked_profile"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiGhostSquad",
+      "Game": "Ghost Squad",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "general_issues"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiGolf2005",
+      "Game": "Sega Golf Club Network Pro Tour 2005",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "general_issues",
+        "test_exe",
+        "linked_profile"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiGolfNextTours",
+      "Game": "Sega Golf Club Version 2006: Next Tours",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "general_issues",
+        "test_exe",
+        "linked_profile"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiGundam",
+      "Game": "Gundam Battle Operating Simulator",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "general_issues",
+        "linked_profile"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiMJ2",
+      "Game": "Sega Network Taisen Mahjong MJ2",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "general_issues"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiMJ3",
+      "Game": "Sega Network Taisen Mahjong MJ3",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "general_issues"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiMJ3Evolution",
+      "Game": "Sega Network Taisen Mahjong MJ3 Evolution",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "general_issues"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiOllieKing",
+      "Game": "Ollie King",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "linked_profile"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiOutRun2",
+      "Game": "OutRun 2",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "linked_profile"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiOutRun2RevB",
+      "Game": "OutRun 2 Rev. B",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "linked_profile"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiOutRun2SP",
+      "Game": "OutRun 2 Special Tours",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "linked_profile"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiQuestOfD",
+      "Game": "Quest of D",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "general_issues"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiQuestOfDTheBattleKingdom",
+      "Game": "Quest of D The Battle Kingdom",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "general_issues"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiQuestOfDVer302",
+      "Game": "Quest of D Oukoku no Syugosya Ver. 3.02",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "general_issues"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiTheHouseOfTheDeadIII",
+      "Game": "The House of the Dead III",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "linked_profile"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiVirtuaCop3",
+      "Game": "Virtua Cop 3",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "linked_profile"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiWanganMidnightMaximumTune",
+      "Game": "Wangan Midnight Maximum Tune (Export)",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "general_issues",
+        "linked_profile"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiWanganMidnightMaximumTune2",
+      "Game": "Wangan Midnight Maximum Tune 2 (Export)",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "general_issues",
+        "linked_profile"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiWanganMidnightMaximumTune2Japan",
+      "Game": "Wangan Midnight Maximum Tune 2 (Japan)",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "general_issues",
+        "linked_profile"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiWanganMidnightMaximumTuneJapan",
+      "Game": "Wangan Midnight Maximum Tune (Japan)",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "general_issues",
+        "linked_profile"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
     },
     {
       "Profile": "TempleRun",
@@ -6398,7 +7151,8 @@
       "Signals": [
         "general_issues"
       ],
-      "Reason": "Needs your own archives. Game Notes shows which ones. Never downloaded."
+      "Reason": "Needs your own archives. Game Notes shows which ones. Never downloaded.",
+      "Hand": true
     },
     {
       "Profile": "Terminator",
@@ -6424,7 +7178,8 @@
         "notes",
         "general_issues"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "TetrisTheGrandMaster3TerrorInstinct",
@@ -6433,7 +7188,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "TheAct",
@@ -6442,7 +7197,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "Theatrhythm",
@@ -6451,7 +7206,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "ThrillDrive4",
@@ -6462,7 +7217,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "timecrs3",
@@ -6501,7 +7257,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Depends on your screen and setup. Game Notes shows the tips."
+      "Reason": "Depends on your screen and setup. Game Notes shows the tips.",
+      "Hand": true
     },
     {
       "Profile": "TMNT",
@@ -6541,7 +7298,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a Windows registry change. Game Notes shows the steps. TPM does not edit the registry."
+      "Reason": "Needs a Windows registry change. Game Notes shows the steps. TPM does not edit the registry.",
+      "Hand": true
     },
     {
       "Profile": "topskatr",
@@ -6550,7 +7308,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "TottemoEMahjong",
@@ -6561,7 +7319,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Pick the right version or setup. Game Notes shows which one."
+      "Reason": "Pick the right version or setup. Game Notes shows which one.",
+      "Hand": true
     },
     {
       "Profile": "Transformers",
@@ -6573,7 +7332,8 @@
         "general_issues",
         "test_exe"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "TransformersShadowsRising",
@@ -6582,7 +7342,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "TroubleWitches",
@@ -6591,7 +7351,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "TroubleWitchesNesica",
@@ -6600,7 +7360,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "ttt2",
@@ -6636,15 +7396,13 @@
       "Profile": "TuxRacer",
       "Game": "Tux Racer Arcade",
       "Loader": "ElfLdr2",
-      "Disposition": "not-supported",
-      "Also": [
-        "guided"
-      ],
+      "Disposition": "guided",
+      "Also": [],
       "Signals": [
-        "broken",
         "notes"
       ],
-      "Reason": "The guide lists this game as broken. TPM can register it but cannot make it work."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "UDX",
@@ -6653,7 +7411,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "UltimateArcticThunder",
@@ -6662,7 +7420,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "UltraStreetFighterIV",
@@ -6673,7 +7431,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs a step in the game. Game Notes shows it."
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Hand": true
     },
     {
       "Profile": "Umifresh",
@@ -6682,7 +7441,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "UnderNightAPM3",
@@ -6691,7 +7450,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "UnderNightInBirth",
@@ -6700,7 +7459,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "UnderNightInBirthExeLatest",
@@ -6709,7 +7468,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "VampireSavior",
@@ -6718,7 +7477,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "vc3",
@@ -6730,7 +7489,8 @@
       ],
       "Signals": [
         "emulator-files",
-        "notes"
+        "notes",
+        "linked_profile"
       ],
       "Reason": "TPM checks the Chihiro (CxbxR) firmware startup files and copies them only from the player's own archive."
     },
@@ -6741,7 +7501,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "vcop2",
@@ -6750,7 +7510,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "vf",
@@ -6761,7 +7521,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs your own archives. Game Notes shows which ones. Never downloaded."
+      "Reason": "Needs your own archives. Game Notes shows which ones. Never downloaded.",
+      "Hand": true
     },
     {
       "Profile": "vf2",
@@ -6770,7 +7531,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "vf3",
@@ -6779,7 +7540,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "VF3TB",
@@ -6802,7 +7563,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "VF5",
@@ -6813,7 +7574,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "VF5B",
@@ -6840,7 +7602,8 @@
         "notes",
         "linked_profile"
       ],
-      "Reason": "Pick the right version or setup. Game Notes shows which one."
+      "Reason": "Pick the right version or setup. Game Notes shows which one.",
+      "Hand": true
     },
     {
       "Profile": "VF5C",
@@ -6866,7 +7629,8 @@
       "Signals": [
         "linked_profile"
       ],
-      "Reason": "Pick the right version or setup. Game Notes shows which one."
+      "Reason": "Pick the right version or setup. Game Notes shows which one.",
+      "Hand": true
     },
     {
       "Profile": "VF5Esports",
@@ -6875,7 +7639,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "VF5FS",
@@ -6900,7 +7664,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Needs your own account or card. TPM does not store personal values."
+      "Reason": "Needs your own account or card. TPM does not store personal values.",
+      "Hand": true
     },
     {
       "Profile": "VF5FSOffline",
@@ -6911,7 +7676,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "VF5R",
@@ -6936,7 +7702,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Hand": true
     },
     {
       "Profile": "vformula",
@@ -6947,7 +7714,8 @@
       "Signals": [
         "general_issues"
       ],
-      "Reason": "Needs your own archives. Game Notes shows which ones. Never downloaded."
+      "Reason": "Needs your own archives. Game Notes shows which ones. Never downloaded.",
+      "Hand": true
     },
     {
       "Profile": "VirtuaRLimit",
@@ -6956,7 +7724,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "VirtuaStriker3",
@@ -6965,7 +7733,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "VirtuaStriker4",
@@ -6974,7 +7742,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "vnight",
@@ -6997,7 +7765,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "vonu",
@@ -7006,7 +7774,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "vr",
@@ -7015,7 +7783,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "vs2",
@@ -7024,7 +7792,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "vs298",
@@ -7033,7 +7801,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "vs2v991",
@@ -7042,7 +7810,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "vstriker",
@@ -7051,7 +7819,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "VT3",
@@ -7063,7 +7831,8 @@
         "notes",
         "linked_profile"
       ],
-      "Reason": "Pick the right version or setup. Game Notes shows which one."
+      "Reason": "Pick the right version or setup. Game Notes shows which one.",
+      "Hand": true
     },
     {
       "Profile": "VT3ELF2",
@@ -7074,7 +7843,8 @@
       "Signals": [
         "linked_profile"
       ],
-      "Reason": "Pick the right version or setup. Game Notes shows which one."
+      "Reason": "Pick the right version or setup. Game Notes shows which one.",
+      "Hand": true
     },
     {
       "Profile": "VT4",
@@ -7083,7 +7853,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "WackyRaces",
@@ -7092,7 +7862,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "wadaikomaster",
@@ -7154,7 +7924,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "WastelandRacers",
@@ -7163,7 +7933,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "waverunr",
@@ -7172,15 +7942,25 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "wg3dhfe",
       "Game": "Wayne Gretzky's 3D Hockey Fatality Edition",
       "Loader": "Unspecified",
-      "Disposition": "register-only",
-      "Also": [],
-      "Signals": [], "Reason": "Registered through TeknoParrot profile wg3dh. The player supplies the game files the guide names."
+      "Disposition": "not-supported",
+      "Also": [
+        "needs-own-archive",
+        "guided"
+      ],
+      "Signals": [
+        "unsupported",
+        "supp_archives",
+        "notes",
+        "setup_exe2",
+        "linked_profile"
+      ],
+      "Reason": "TeknoParrot has no official profile for this game (the guide marks it unsupported). TPM cannot set it up as a TeknoParrot game."
     },
     {
       "Profile": "WheelOfFortune",
@@ -7189,7 +7969,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "WildWestShootout",
@@ -7216,7 +7996,8 @@
       "Signals": [
         "general_issues"
       ],
-      "Reason": "Needs your own archives. Game Notes shows which ones. Never downloaded."
+      "Reason": "Needs your own archives. Game Notes shows which ones. Never downloaded.",
+      "Hand": true
     },
     {
       "Profile": "WinningEleven08",
@@ -7227,7 +8008,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TPM fixes this setting in the profile. Game Notes shows the rest of the guide."
+      "Reason": "TPM fixes this setting in the profile. Game Notes shows the rest of the guide.",
+      "Hand": true
     },
     {
       "Profile": "WMMT1",
@@ -7240,7 +8022,8 @@
       "Signals": [
         "emulator-files",
         "notes",
-        "general_issues"
+        "general_issues",
+        "linked_profile"
       ],
       "Reason": "TPM checks the Chihiro (CxbxR) firmware startup files and copies them only from the player's own archive."
     },
@@ -7255,7 +8038,8 @@
       "Signals": [
         "emulator-files",
         "notes",
-        "general_issues"
+        "general_issues",
+        "linked_profile"
       ],
       "Reason": "TPM checks the Chihiro (CxbxR) firmware startup files and copies them only from the player's own archive."
     },
@@ -7270,7 +8054,8 @@
       "Signals": [
         "emulator-files",
         "notes",
-        "general_issues"
+        "general_issues",
+        "linked_profile"
       ],
       "Reason": "TPM checks the Chihiro (CxbxR) firmware startup files and copies them only from the player's own archive."
     },
@@ -7285,7 +8070,8 @@
       "Signals": [
         "emulator-files",
         "notes",
-        "general_issues"
+        "general_issues",
+        "linked_profile"
       ],
       "Reason": "TPM checks the Chihiro (CxbxR) firmware startup files and copies them only from the player's own archive."
     },
@@ -7315,6 +8101,15 @@
       "Reason": "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
     },
     {
+      "Profile": "WMMT4",
+      "Game": "Wangan Midnight Maximum Tune 4",
+      "Loader": "ElfLdr2",
+      "Disposition": "register-only",
+      "Also": [],
+      "Signals": [],
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
+    },
+    {
       "Profile": "WMMT5",
       "Game": "Wangan Midnight Maximum Tune 5",
       "Loader": "TeknoParrot",
@@ -7323,7 +8118,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide.",
+      "Hand": true
     },
     {
       "Profile": "WMMT5DX",
@@ -7334,7 +8130,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide.",
+      "Hand": true
     },
     {
       "Profile": "WMMT5DXPlus",
@@ -7345,7 +8142,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide.",
+      "Hand": true
     },
     {
       "Profile": "WMMT6",
@@ -7357,7 +8155,8 @@
         "notes",
         "setup_exe2"
       ],
-      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide.",
+      "Hand": true
     },
     {
       "Profile": "WMMT6R",
@@ -7368,7 +8167,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide.",
+      "Hand": true
     },
     {
       "Profile": "WMMT6RR",
@@ -7380,7 +8180,8 @@
         "notes",
         "general_issues"
       ],
-      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide.",
+      "Hand": true
     },
     {
       "Profile": "WonderlandWars",
@@ -7413,7 +8214,8 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "Depends on your screen and setup. Game Notes shows the tips."
+      "Reason": "Depends on your screen and setup. Game Notes shows the tips.",
+      "Hand": true
     },
     {
       "Profile": "YugiohDT6U",
@@ -7447,7 +8249,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Reason": "TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide."
     },
     {
       "Profile": "zgundm",
@@ -7506,248 +8308,6 @@
         "notes"
       ],
       "Reason": "TPM checks the PCSX2x6 firmware startup files and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiCrazyTaxi",
-      "Game": "Crazy Taxi High Roller",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiGhostSquad",
-      "Game": "Ghost Squad",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiGolf2005",
-      "Game": "Sega Golf Club Network Pro Tour 2005",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiGolfNextTours",
-      "Game": "Sega Golf Club Version 2006: Next Tours",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiGundam",
-      "Game": "Gundam Battle Operating Simulator",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiMJ2",
-      "Game": "Mahjong Fight Club 2",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiMJ3",
-      "Game": "Mahjong Fight Club 3",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiMJ3Evolution",
-      "Game": "Mahjong Fight Club 3 Evolution",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiOllieKing",
-      "Game": "Ollie King",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiOutRun2",
-      "Game": "OutRun 2",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiOutRun2RevB",
-      "Game": "OutRun 2 (Revision B)",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiOutRun2SP",
-      "Game": "OutRun 2 Special Tours",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiQuestOfD",
-      "Game": "Quest of D",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiQuestOfDTheBattleKingdom",
-      "Game": "Quest of D: The Battle Kingdom",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiQuestOfDVer302",
-      "Game": "Quest of D (Ver. 3.02)",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiTheHouseOfTheDeadIII",
-      "Game": "The House of the Dead III",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiVirtuaCop3",
-      "Game": "Virtua Cop 3",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiWanganMidnightMaximumTune",
-      "Game": "Wangan Midnight Maximum Tune (Export)",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiWanganMidnightMaximumTune2",
-      "Game": "Wangan Midnight Maximum Tune 2 (Export)",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiWanganMidnightMaximumTune2Japan",
-      "Game": "Wangan Midnight Maximum Tune 2 (Japan)",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiWanganMidnightMaximumTuneJapan",
-      "Game": "Wangan Midnight Maximum Tune (Japan)",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "NitroTrucks",
-      "Game": "Nitro Trucks",
-      "Loader": "ElfLdr2",
-      "Disposition": "guided",
-      "Also": [],
-      "Signals": [
-        "notes"
-      ],
-      "Reason": "Game Notes says to set the game to its native 1280x720 to play fullscreen; a higher resolution shrinks the picture. TPM does not change the resolution for you."
     }
   ],
   "Graphics": [
@@ -7800,6 +8360,14 @@
       "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
     },
     {
+      "Profile": "ActionDeka",
+      "Vendor": "Intel",
+      "Status": "NO_INFO",
+      "Text": "notes: doesn't work on Intel GPU",
+      "Action": "warning",
+      "Reason": "The notes say the game does not work on an Intel graphics card, in a sentence about graphics cards. Added to TPM warning list."
+    },
+    {
       "Profile": "BorderBreakScramble",
       "Vendor": "AMD",
       "Status": "NO",
@@ -7830,6 +8398,14 @@
       "Text": "",
       "Action": "warning",
       "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
+    },
+    {
+      "Profile": "CSNEO",
+      "Vendor": "Intel",
+      "Status": "NO_INFO",
+      "Text": "notes: NVIDIA and AMD (with patch) ONLY - NO INTEL!",
+      "Action": "warning",
+      "Reason": "The notes say the game does not work on an Intel graphics card, in a sentence about graphics cards. Added to TPM warning list."
     },
     {
       "Profile": "Drakons",
@@ -8060,6 +8636,186 @@
       "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
     },
     {
+      "Profile": "GoldenTeeLive2021",
+      "Vendor": "AMD",
+      "Status": "WITH_FIX",
+      "Text": "Select AMD Fix in settings to be able to play.",
+      "Action": "generic-fix-field",
+      "Reason": "The existing GPU Fix setup sets the profile's AMD option for an AMD card.",
+      "Field": "GPU Fix=AMD",
+      "FieldSeenInSampleProfile": false
+    },
+    {
+      "Profile": "GoldenTeeLive2021",
+      "Vendor": "Intel",
+      "Status": "NO",
+      "Text": "",
+      "Action": "warning",
+      "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
+    },
+    {
+      "Profile": "GoldenTeeLive2022",
+      "Vendor": "AMD",
+      "Status": "WITH_FIX",
+      "Text": "Select AMD Fix in settings to be able to play.",
+      "Action": "generic-fix-field",
+      "Reason": "The existing GPU Fix setup sets the profile's AMD option for an AMD card.",
+      "Field": "GPU Fix=AMD",
+      "FieldSeenInSampleProfile": false
+    },
+    {
+      "Profile": "GoldenTeeLive2022",
+      "Vendor": "Intel",
+      "Status": "NO",
+      "Text": "",
+      "Action": "warning",
+      "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
+    },
+    {
+      "Profile": "GoldenTeeLive2023",
+      "Vendor": "AMD",
+      "Status": "WITH_FIX",
+      "Text": "Select AMD Fix in settings to be able to play.",
+      "Action": "generic-fix-field",
+      "Reason": "The existing GPU Fix setup sets the profile's AMD option for an AMD card.",
+      "Field": "GPU Fix=AMD",
+      "FieldSeenInSampleProfile": false
+    },
+    {
+      "Profile": "GoldenTeeLive2023",
+      "Vendor": "Intel",
+      "Status": "NO",
+      "Text": "",
+      "Action": "warning",
+      "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
+    },
+    {
+      "Profile": "GoldenTeeLive2025",
+      "Vendor": "AMD",
+      "Status": "WITH_FIX",
+      "Text": "Select AMD Fix in settings to be able to play.",
+      "Action": "generic-fix-field",
+      "Reason": "The existing GPU Fix setup sets the profile's AMD option for an AMD card.",
+      "Field": "GPU Fix=AMD",
+      "FieldSeenInSampleProfile": false
+    },
+    {
+      "Profile": "GoldenTeeLive2025",
+      "Vendor": "Intel",
+      "Status": "NO",
+      "Text": "",
+      "Action": "warning",
+      "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
+    },
+    {
+      "Profile": "GoldenTeeLive2026",
+      "Vendor": "AMD",
+      "Status": "WITH_FIX",
+      "Text": "Select AMD Fix in settings to be able to play.",
+      "Action": "generic-fix-field",
+      "Reason": "The existing GPU Fix setup sets the profile's AMD option for an AMD card.",
+      "Field": "GPU Fix=AMD",
+      "FieldSeenInSampleProfile": false
+    },
+    {
+      "Profile": "GoldenTeeLive2026",
+      "Vendor": "Intel",
+      "Status": "NO",
+      "Text": "",
+      "Action": "warning",
+      "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
+    },
+    {
+      "Profile": "GoldenTeePGATour2021",
+      "Vendor": "AMD",
+      "Status": "WITH_FIX",
+      "Text": "Select AMD Fix in settings to be able to play.",
+      "Action": "generic-fix-field",
+      "Reason": "The existing GPU Fix setup sets the profile's AMD option for an AMD card.",
+      "Field": "GPU Fix=AMD",
+      "FieldSeenInSampleProfile": false
+    },
+    {
+      "Profile": "GoldenTeePGATour2021",
+      "Vendor": "Intel",
+      "Status": "NO",
+      "Text": "",
+      "Action": "warning",
+      "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
+    },
+    {
+      "Profile": "GoldenTeePGATour2022",
+      "Vendor": "AMD",
+      "Status": "WITH_FIX",
+      "Text": "Select AMD Fix in settings to be able to play.",
+      "Action": "generic-fix-field",
+      "Reason": "The existing GPU Fix setup sets the profile's AMD option for an AMD card.",
+      "Field": "GPU Fix=AMD",
+      "FieldSeenInSampleProfile": false
+    },
+    {
+      "Profile": "GoldenTeePGATour2022",
+      "Vendor": "Intel",
+      "Status": "NO",
+      "Text": "",
+      "Action": "warning",
+      "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
+    },
+    {
+      "Profile": "GoldenTeePGATour2023",
+      "Vendor": "AMD",
+      "Status": "WITH_FIX",
+      "Text": "Select AMD Fix in settings to be able to play.",
+      "Action": "generic-fix-field",
+      "Reason": "The existing GPU Fix setup sets the profile's AMD option for an AMD card.",
+      "Field": "GPU Fix=AMD",
+      "FieldSeenInSampleProfile": false
+    },
+    {
+      "Profile": "GoldenTeePGATour2023",
+      "Vendor": "Intel",
+      "Status": "NO",
+      "Text": "",
+      "Action": "warning",
+      "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
+    },
+    {
+      "Profile": "GoldenTeePGATour2025",
+      "Vendor": "AMD",
+      "Status": "WITH_FIX",
+      "Text": "Select AMD Fix in settings to be able to play.",
+      "Action": "generic-fix-field",
+      "Reason": "The existing GPU Fix setup sets the profile's AMD option for an AMD card.",
+      "Field": "GPU Fix=AMD",
+      "FieldSeenInSampleProfile": false
+    },
+    {
+      "Profile": "GoldenTeePGATour2025",
+      "Vendor": "Intel",
+      "Status": "NO",
+      "Text": "",
+      "Action": "warning",
+      "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
+    },
+    {
+      "Profile": "GoldenTeePGATour2026",
+      "Vendor": "AMD",
+      "Status": "WITH_FIX",
+      "Text": "Select AMD Fix in settings to be able to play.",
+      "Action": "generic-fix-field",
+      "Reason": "The existing GPU Fix setup sets the profile's AMD option for an AMD card.",
+      "Field": "GPU Fix=AMD",
+      "FieldSeenInSampleProfile": false
+    },
+    {
+      "Profile": "GoldenTeePGATour2026",
+      "Vendor": "Intel",
+      "Status": "NO",
+      "Text": "",
+      "Action": "warning",
+      "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
+    },
+    {
       "Profile": "HOTD4",
       "Vendor": "Intel",
       "Status": "HAS_ISSUES",
@@ -8109,6 +8865,22 @@
     },
     {
       "Profile": "IDZv2TP",
+      "Vendor": "Intel",
+      "Status": "NO",
+      "Text": "",
+      "Action": "warning",
+      "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
+    },
+    {
+      "Profile": "ITArcadeCollection",
+      "Vendor": "AMD",
+      "Status": "NO",
+      "Text": "",
+      "Action": "warning",
+      "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
+    },
+    {
+      "Profile": "ITArcadeCollection",
       "Vendor": "Intel",
       "Status": "NO",
       "Text": "",
@@ -8429,19 +9201,19 @@
     },
     {
       "Profile": "TokyoCop",
-      "Vendor": "NVIDIA",
-      "Status": "OK",
-      "Text": "Broken characters in intro",
-      "Action": "warning",
-      "Reason": "A known graphics problem. Game Notes shows the text; TPM changes nothing."
-    },
-    {
-      "Profile": "TokyoCop",
       "Vendor": "Intel",
       "Status": "NO",
       "Text": "",
       "Action": "warning",
       "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
+    },
+    {
+      "Profile": "TokyoCop",
+      "Vendor": "NVIDIA",
+      "Status": "OK",
+      "Text": "Broken characters in intro",
+      "Action": "warning",
+      "Reason": "A known graphics problem. Game Notes shows the text; TPM changes nothing."
     },
     {
       "Profile": "WildWestShootout",
@@ -8466,22 +9238,6 @@
       "Text": "",
       "Action": "warning",
       "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
-    },
-    {
-      "Profile": "ActionDeka",
-      "Vendor": "Intel",
-      "Status": "NO_INFO",
-      "Text": "notes: doesn't work on Intel GPU",
-      "Action": "warning",
-      "Reason": "The notes say the game does not work on an Intel graphics card, in a sentence about graphics cards. Added to TPM warning list."
-    },
-    {
-      "Profile": "CSNEO",
-      "Vendor": "Intel",
-      "Status": "NO_INFO",
-      "Text": "notes: NVIDIA and AMD (with patch) ONLY - NO INTEL!",
-      "Action": "warning",
-      "Reason": "The notes say the game does not work on an Intel graphics card, in a sentence about graphics cards. Added to TPM warning list."
     }
   ],
   "GraphicsActions": {

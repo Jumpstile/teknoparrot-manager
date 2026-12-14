@@ -367,10 +367,32 @@ Describe 'Game types in the Library health check (issues 387 and 389)' {
         $report = Get-F387GReport -Fixture $fixture
         @($report.EmulatorMissing).Count | Should -Be 1
         $report.EmulatorMissing[0].Type | Should -Be 'TeknoZeus'
-        (@(Get-TpmGameTypeRows -Report $report | Where-Object { $_.Area -eq 'Game types' })[0].Text) | Should -Match 'the emulator for 1 game is not in your TeknoParrot folder'
+        (@(Get-TpmGameTypeRows -Report $report | Where-Object { $_.Area -eq 'Game types' })[0].Text) | Should -Match 'TeknoParrot needs an update for 1 game: update TeknoParrot, then run the health check again'
     }
 
-    It 'reports missing TeknoDOS and TeknoRender0 folders without calling TeknoParrot out of date' {
+    It 'tells you to update TeknoParrot when the folder of any of the formerly listed game types is missing, and says nothing when it is there' -ForEach @(
+        'ElfLdr2', 'Tekno3DO', 'TeknoAGX', 'TeknoAir', 'TeknoCobra', 'TeknoCoJag', 'TeknoCPS', 'TeknoDOS', 'TeknoEagle', 'TeknoFL', 'TeknoG3D', 'TeknoG4', 'TeknoGClub', 'TeknoGRE',
+        'TeknoHDrive', 'TeknoHNG64', 'TeknoHornet', 'TeknoM2', 'TeknoMagic', 'TeknoModel1', 'TeknoModel2', 'TeknoModel3', 'TeknoMVS', 'TeknoNaomi', 'TeknoParrot', 'TeknoPNet',
+        'TeknoPsikyo', 'TeknoRender0', 'TeknoS21', 'TeknoS22', 'TeknoS23', 'TeknoSS32', 'TeknoSTV', 'TeknoTJC', 'TeknoTPJC', 'TeknoTZ', 'TeknoTZero', 'TeknoVegas', 'TeknoViper',
+        'TeknoVP', 'TeknoVUnit', 'TeknoZeus'
+    ) {
+        # Mutation: bring the row back with no NewEmulator -> the plain "emulator ... is not in your TeknoParrot folder" line returns for these types.
+        $script:EmulatorBiosRequirements.ContainsKey($_) | Should -BeFalse -Because 'the type needs no row of its own'
+        $type = $_
+        $fixture = New-F387GRoot
+        Add-F387GProfile -Fixture $fixture -Code ('game_' + $type) -Type $type -Exe 'game.zip'
+        $report = Get-F387GReport -Fixture $fixture
+        @($report.EmulatorMissing).Count | Should -Be 1
+        $report.EmulatorMissing[0].Type | Should -Be $type
+        $report.EmulatorMissing[0].NeedsUpdate | Should -BeTrue
+        (@(Get-TpmGameTypeRows -Report $report | Where-Object { $_.Area -eq 'Game types' })[0].Text) | Should -Match 'TeknoParrot needs an update for 1 game: update TeknoParrot, then run the health check again'
+        New-Item -ItemType Directory -Path (Join-Path $fixture.Root $type) -Force | Out-Null
+        $report = Get-F387GReport -Fixture $fixture
+        @($report.EmulatorMissing).Count | Should -Be 0
+        @(Get-TpmGameTypeRows -Report $report | Where-Object { $_.Area -eq 'Game types' })[0].Text | Should -Be 'OK'
+    }
+
+    It 'tells you to update TeknoParrot when the TeknoDOS and TeknoRender0 folders are missing' {
         $fixture = New-F387GRoot
         Add-F387GProfile -Fixture $fixture -Code 'teknodos_agro' -Type 'TeknoDOS' -Exe 'agro.chd'
         Add-F387GProfile -Fixture $fixture -Code 'teknodos_pf2012' -Type 'TeknoDOS' -Exe 'pf2012.zip'
@@ -379,8 +401,8 @@ Describe 'Game types in the Library health check (issues 387 and 389)' {
         $report = Get-F387GReport -Fixture $fixture
         @($report.EmulatorMissing.Type) | Should -Be @('TeknoDOS', 'TeknoRender0')
         $row = @(Get-TpmGameTypeRows -Report $report | Where-Object { $_.Area -eq 'Game types' })[0]
-        $row.Text | Should -Match 'the emulator for 4 games is not in your TeknoParrot folder'
-        $row.Text | Should -Not -Match 'needs an update'
+        $row.Text | Should -Match 'TeknoParrot needs an update for 4 games: update TeknoParrot, then run the health check again'
+        $row.Text | Should -Not -Match 'the emulator for 4 games is not in your TeknoParrot folder'
         New-Item -ItemType Directory -Path (Join-Path $fixture.Root 'TeknoDOS') -Force | Out-Null
         New-Item -ItemType Directory -Path (Join-Path $fixture.Root 'TeknoRender0') -Force | Out-Null
         $report = Get-F387GReport -Fixture $fixture
@@ -661,7 +683,7 @@ Describe 'The game type table is well formed (issue 387)' {
             $entry = $script:EmulatorBiosRequirements[$type]
             foreach ($folder in @(if ($entry.Contains('EmulatorFolders')) { $entry['EmulatorFolders'] })) { [string]$folder | Should -Match '^[A-Za-z0-9_]+$' -Because $type }
         }
-        foreach ($type in @('Dolphin', 'TeknoMacaw', 'TeknoTJC', 'TeknoTPJC', 'TeknoS11', 'TeknoRender0', 'TeknosArcade', 'RPCS3', 'Pcsx2x6', 'cxbxr', 'Play')) {
+        foreach ($type in @('Dolphin', 'TeknoMacaw', 'TeknoS11', 'TeknosArcade', 'RPCS3', 'Pcsx2x6', 'cxbxr', 'Play', 'TeknoChi', 'TeknoZR107', 'TeknoDrMicro')) {
             $script:EmulatorBiosRequirements.ContainsKey($type) | Should -BeTrue -Because $type
         }
         $script:EmulatorBiosRequirements['Dolphin']['EmulatorFolders'] | Should -Be @('CrediarDolphin')

@@ -128,7 +128,15 @@ Describe 'Path repair never applies the wrong game or version (real log, issue 5
         New-RcProfile -Code 'or2' -OldRelative ($name + '\outrun2.bin') -ExeName 'outrun2.bin'
         New-RcProfile -Code 'TeknoChiOutRun2' -OldRelative ($name + '\outrun2.bin') -ExeName 'outrun2.bin'
         $new = New-RcFile ($name + '\outrun2.bin')
-        $index = @{ 'outrun2.bin' = @('or2', 'TeknoChiOutRun2') }
+        # TeknoParrot's own profiles name the pair: the same game file and the same Metadata game name, one of them a TeknoChi profile.
+        $templates = Join-Path $script:rcRoot 'GameProfiles'
+        New-Item -ItemType Directory -Path $templates -Force | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $templates 'or2.xml'), '<GameProfile><EmulatorType>cxbxr</EmulatorType><ExecutableName>outrun2.bin</ExecutableName></GameProfile>')
+        [System.IO.File]::WriteAllText((Join-Path $templates 'TeknoChiOutRun2.xml'), '<GameProfile><EmulatorType>TeknoChi</EmulatorType><ExecutableName>outrun2.bin</ExecutableName></GameProfile>')
+        [System.IO.File]::WriteAllText((Join-Path $script:rcRoot 'Metadata.catalog.json'), '{"or2":{"game_name":"OutRun 2"},"TeknoChiOutRun2":{"game_name":"OutRun 2"}}')
+        $index = @{ 'outrun2.bin' = @(
+            [pscustomobject]@{ Code = 'or2'; TemplatePath = (Join-Path $templates 'or2.xml') },
+            [pscustomobject]@{ Code = 'TeknoChiOutRun2'; TemplatePath = (Join-Path $templates 'TeknoChiOutRun2.xml') }) }
 
         $plan = @(Get-RcPlan -Index $index)
         $plan.Count | Should -Be 2

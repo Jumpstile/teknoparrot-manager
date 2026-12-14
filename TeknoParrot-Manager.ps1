@@ -5347,15 +5347,17 @@ function Get-TpmSupportFolderListText {
 }
 
 # TPM's own rule row for a game, which rules file it came from, and the name TPM uses to find the game in the guide (#639 part 4).
+# Source says where Game Notes takes the game's support level from: the signed rules row, the saved guide copy (GuideLevel, see Get-TpmGuideLevelForCode) or none.
 # TPM does not carry the guide text itself, so none is copied.
 function Get-TpmSupportGuideNote {
-    param([Parameter(Mandatory)][string]$Code, [Parameter(Mandatory)]$Game, [string]$RulesRoot = '')
+    param([Parameter(Mandatory)][string]$Code, [Parameter(Mandatory)]$Game, [string]$RulesRoot = '', $GuideLevel = $null)
     $overlay = $script:TpmGameRulesOverlay
     $row = $null
     if ($null -ne $overlay -and $overlay.Games.ContainsKey($Code)) { $row = [ordered]@{ Disposition = [string]$overlay.Games[$Code].Disposition; Reason = [string]$overlay.Games[$Code].Reason } }
     $rulesPath = if ($RulesRoot) { Join-Path $RulesRoot 'game-rules.json' } else { '' }
     return [ordered]@{
         SchemaVersion = 1; Code = $Code; GameNotesEntryName = $(if ($Game.Title) { $Game.Title } else { $Code })
+        Source = $(if ($null -ne $row) { 'signed-rules' } elseif ($null -ne $GuideLevel) { 'guide' } else { 'none' })
         RulesSource = $(if ($null -ne $overlay) { 'updated copy' } else { 'built in only; no updated rules were loaded' })
         RulesVersion = $(if ($null -ne $overlay) { [string]$overlay.Version } else { 'not recorded' })
         RulesFileSha256 = $(if ($null -ne $overlay -and $rulesPath -and (Test-Path -LiteralPath $rulesPath -PathType Leaf)) { (Get-FileHash -LiteralPath $rulesPath -Algorithm SHA256).Hash } else { 'not recorded' })
@@ -5847,7 +5849,10 @@ function Write-TpmSupportGameEvidence {
         $pathFacts[$field] = $pathFact
     }
     Write-TpmSupportGameFolderEvidence -Game $Game -GameRoot $gameRoot -ApprovedGamesRoot $ApprovedGamesRoot -EvidenceFolder $folder -Relative $relative -Records $Records
-    Write-TpmSupportMetadataJson -StageDirectory $StageDirectory -Name ('games\' + $Game.FileKey + '\guide-note.json') -Object (Get-TpmSupportGuideNote -Code $Code -Game $Game -RulesRoot (Get-TpmGameRulesDataRoot))
+    $typeNode = $null
+    foreach ($typeDoc in @($docs['userprofile'], $docs['gameprofile'])) { if (-not $typeNode -and $typeDoc) { $typeNode = $typeDoc.SelectSingleNode('/GameProfile/EmulatorType') } }
+    $guideLevel = Get-TpmGuideLevelForCode -Context $script:TpmSupportGuideLevelContext -Code $Code -EmulatorType $(if ($typeNode) { $typeNode.InnerText.Trim() } else { '' })
+    Write-TpmSupportMetadataJson -StageDirectory $StageDirectory -Name ('games\' + $Game.FileKey + '\guide-note.json') -Object (Get-TpmSupportGuideNote -Code $Code -Game $Game -RulesRoot (Get-TpmGameRulesDataRoot) -GuideLevel $guideLevel)
     Add-TpmSupportRecord -Records $Records -Source ($Game.Source + ':guide note') -Status Collected -Destination ($relative + '\guide-note.json') -Detail 'TPM''s own rule row for this game and which rules file it came from.'
     $profileIs64 = if ($docs['userprofile']) { $docs['userprofile'].SelectSingleNode('/GameProfile/Is64Bit') } else { $null }
     $evidence = [ordered]@{
@@ -6046,6 +6051,7 @@ function New-TpmSupportPackage {
         $previousPrivateNames = Get-Variable -Name TpmSupportPrivateNames -Scope Script -ValueOnly -ErrorAction SilentlyContinue
         $libraryZipFolders = if ($null -ne $ZipFolders) { $ZipFolders } else { @((Get-Variable -Name zipSource -Scope Script -ValueOnly -ErrorAction SilentlyContinue), (Get-Variable -Name zipSourceSupplementary -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) }
         $script:TpmSupportPrivateNames = [pscustomobject]@{ Computer = $ComputerName; User = $UserName; Libraries = @(Get-TpmSupportLibraryMasks -GamesRoot $ApprovedGamesRoot -ZipFolders $libraryZipFolders) }
+        $script:TpmSupportGuideLevelContext = New-TpmGuideLevelContext   # one read of the saved guide copy for every game's guide-note.json
         Start-TpmWorkflowStatus -Context $status
         Start-TpmWorkflowStep -Context $status -StepId 'tpm' -Activity 'Collecting TeknoParrot Manager logs and reports'
         if ([string]::IsNullOrWhiteSpace($OutputRoot)) { $OutputRoot = Join-Path $ScriptRoot 'SupportPackages' }
@@ -30155,7 +30161,10 @@ function Build-DatIndexFromStream {
         [switch]$StopWhenCaptured,
         # Supplementary sets: the launch file the list names for each game is collected here, game name -> file (Name, Size, Crc, Md5, Sha1, Sha256).
         # One file per game, so the check of a player's archive needs no more memory than the game list itself.
-        [hashtable]$LaunchFileSink = $null
+        [hashtable]$LaunchFileSink = $null,
+        # Companion ZIPs: profile code -> the empty placeholder ZIPs (under 1000 bytes, such as midssio.zip) the game's list entry holds beside its
+        # game ZIP. A game that also holds a real BIOS ZIP (neogeo.zip, naomi.zip) gets none; two entries for one code keep only what both list.
+        [hashtable]$CompanionSink = $null
     )
     $script:TpmDatSchemaRefused = ''
     $index    = @{}
@@ -30184,6 +30193,7 @@ function Build-DatIndexFromStream {
         $testMenuExe = ''
         $insideGame  = $false
         $captureRoms = $false
+        $gameZips    = New-Object System.Collections.Generic.List[object]
         $captureNames = $null
         if ($null -ne $EmuRomSink -and @($CaptureGameNames).Count -gt 0) {
             $captureNames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
@@ -30235,6 +30245,7 @@ function Build-DatIndexFromStream {
                     $testMenuExe = ''
                     $insideGame  = $true
                     $captureRoms = $false
+                    $gameZips.Clear()
                     if ($null -ne $EmuRomSink -and $gameName -and $gameName.StartsWith('[EMU]', [System.StringComparison]::OrdinalIgnoreCase)) {
                         $captureRoms = $true
                         if (-not $EmuRomSink.ContainsKey($gameName)) { $EmuRomSink[$gameName] = New-Object System.Collections.Generic.List[object] }
@@ -30244,6 +30255,14 @@ function Build-DatIndexFromStream {
                         if (-not $EmuRomSink.ContainsKey($gameName)) { $EmuRomSink[$gameName] = New-Object System.Collections.Generic.List[object] }
                     }
                 } elseif ($currentElem -eq 'rom' -and $insideGame) {
+                    if ($null -ne $CompanionSink) {
+                        $zipName = [string]$reader.GetAttribute('name')
+                        if ($zipName -notmatch '[\\/]' -and $zipName.EndsWith('.zip', [System.StringComparison]::OrdinalIgnoreCase)) {
+                            $zipSize = [long]::MaxValue
+                            [void][long]::TryParse([string]$reader.GetAttribute('size'), [ref]$zipSize)
+                            [void]$gameZips.Add([pscustomobject]@{ Name = $zipName; Size = $zipSize })
+                        }
+                    }
                     if ($null -ne $LaunchFileSink -and $exePath -and -not $captureRoms) {
                         $launchName = [string]$reader.GetAttribute('name')
                         if ($launchName.Replace('/', '\') -ieq $exePath.Trim().Replace('/', '\').TrimStart('\')) {
@@ -30278,6 +30297,16 @@ function Build-DatIndexFromStream {
             } elseif ($reader.NodeType -eq [System.Xml.XmlNodeType]::EndElement -and $reader.Name -eq 'game') {
                 $insideGame = $false
                 $captureRoms = $false
+                if ($null -ne $CompanionSink -and $profCode) {
+                    $exeLeaves = @(@($exePath, $exePath2) | Where-Object { $_ } | ForEach-Object { ([string]$_).Trim().Replace('\', '/').Split('/')[-1] })
+                    $extraZips = @($gameZips | Where-Object { $exeLeaves -notcontains $_.Name })
+                    $companionNames = @()
+                    if ($extraZips.Count -gt 0 -and @($extraZips | Where-Object { $_.Size -ge 1000 }).Count -eq 0) { $companionNames = @($extraZips | ForEach-Object { $_.Name }) }
+                    foreach ($companionCode in @(@($profCode, $profCode2) | Where-Object { $_ } | ForEach-Object { ([string]$_).Trim() })) {
+                        if ($CompanionSink.ContainsKey($companionCode)) { $CompanionSink[$companionCode] = @($CompanionSink[$companionCode] | Where-Object { $companionNames -contains $_ }) }
+                        else { $CompanionSink[$companionCode] = $companionNames }
+                    }
+                }
                 if ($profCode -and $gameName) {
                     $normName = Get-NormalizedGameKey $gameName
                     if ($normName -and $index.ContainsKey($normName)) {
@@ -30329,7 +30358,7 @@ function Build-DatIndexFromStream {
 # ZipArchive is opened, the matching entry stream is passed to Build-DatIndexFromStream,
 # and the archive is disposed in the finally block regardless of outcome.
 function Build-DatIndexFromZip {
-    param([string]$zipPath, [string]$entryPattern = '*Collection*_RomVault*.dat', [hashtable]$EmuRomSink = $null, [switch]$Quiet, [string[]]$CaptureGameNames = @(), [switch]$StopWhenCaptured, [hashtable]$LaunchFileSink = $null)
+    param([string]$zipPath, [string]$entryPattern = '*Collection*_RomVault*.dat', [hashtable]$EmuRomSink = $null, [switch]$Quiet, [string[]]$CaptureGameNames = @(), [switch]$StopWhenCaptured, [hashtable]$LaunchFileSink = $null, [hashtable]$CompanionSink = $null)
     $za = $null
     $script:TpmDatSchemaRefused = ''
     try {
@@ -30342,7 +30371,7 @@ function Build-DatIndexFromZip {
         }
         if (-not $Quiet) { Write-Host ("    Reading: {0}" -f $entry.Name) -ForegroundColor DarkGray }
         $stream = $entry.Open()
-        try   { return Build-DatIndexFromStream $stream -EmuRomSink $EmuRomSink -CaptureGameNames $CaptureGameNames -StopWhenCaptured:$StopWhenCaptured -LaunchFileSink $LaunchFileSink }
+        try   { return Build-DatIndexFromStream $stream -EmuRomSink $EmuRomSink -CaptureGameNames $CaptureGameNames -StopWhenCaptured:$StopWhenCaptured -LaunchFileSink $LaunchFileSink -CompanionSink $CompanionSink }
         finally { if ($stream) { $stream.Close() } }
     } catch {
         if (-not $Quiet) { Write-Host ("  WARNING: Could not read dat from ZIP -- {0}" -f $_) -ForegroundColor Yellow }
@@ -30358,11 +30387,11 @@ function Build-DatIndexFromZip {
 # Replaces the old DOM-based approach which could not handle the 584 MB collection dat.
 # Returns normalized-name -> { ProfileCode, Executable } hashtable.
 function Build-DatIndex {
-    param([string]$datPath, [hashtable]$EmuRomSink = $null, [switch]$Quiet, [string[]]$CaptureGameNames = @(), [switch]$StopWhenCaptured, [hashtable]$LaunchFileSink = $null)
+    param([string]$datPath, [hashtable]$EmuRomSink = $null, [switch]$Quiet, [string[]]$CaptureGameNames = @(), [switch]$StopWhenCaptured, [hashtable]$LaunchFileSink = $null, [hashtable]$CompanionSink = $null)
     $script:TpmDatSchemaRefused = ''
     try {
         $fs = [System.IO.File]::OpenRead($datPath)
-        try   { return Build-DatIndexFromStream $fs -EmuRomSink $EmuRomSink -CaptureGameNames $CaptureGameNames -StopWhenCaptured:$StopWhenCaptured -LaunchFileSink $LaunchFileSink }
+        try   { return Build-DatIndexFromStream $fs -EmuRomSink $EmuRomSink -CaptureGameNames $CaptureGameNames -StopWhenCaptured:$StopWhenCaptured -LaunchFileSink $LaunchFileSink -CompanionSink $CompanionSink }
         finally { if ($fs) { $fs.Close() } }
     } catch {
         if (-not $Quiet) { Write-Host ("  WARNING: Could not parse dat file -- {0}" -f $_) -ForegroundColor Yellow }
@@ -41645,6 +41674,17 @@ function Get-TpmGameRulesGpuCodes {
     return @($overlay.Gpu[$Vendor])
 }
 
+# The plain label of one of the four support levels (the dispositions a game rules row or the saved guide can give).
+function Get-TpmSupportLevelLabel {
+    param([string]$Disposition)
+    switch ($Disposition) {
+        'not-supported'     { return 'Not supported' }
+        'needs-own-archive' { return 'Needs an extra archive you must own' }
+        'guided'            { return 'Has setup steps' }
+        default             { return 'Nothing extra needed' }
+    }
+}
+
 # One plain line for the Game Notes file, or '' when the update has nothing for this game.
 function Get-TpmGameRuleNote {
     param([string]$Code)
@@ -41652,12 +41692,112 @@ function Get-TpmGameRuleNote {
     if ($null -eq $overlay -or [string]::IsNullOrEmpty($Code) -or -not $overlay.Games.ContainsKey($Code)) { return '' }
     $row = $overlay.Games[$Code]
     if ([string]$row.Disposition -ceq 'guided') { return ('Game rules (version {0}): {1}' -f $overlay.Version, $row.Reason) }
-    $label = switch ([string]$row.Disposition) {
-        'not-supported'     { 'Not supported' }
-        'needs-own-archive' { 'Needs an extra archive you must own' }
-        default             { 'Nothing extra needed' }
+    return ('Game rules (version {0}): {1}. {2}' -f $overlay.Version, (Get-TpmSupportLevelLabel -Disposition ([string]$row.Disposition)), $row.Reason)
+}
+
+# The Rules block of scripts\TpmGameSupportDecisions.json, in code: Disposition is the first of these that applies; Also lists the others, in this order.
+function Get-TpmDecisionDispositions {
+    param([string[]]$Signals)
+    $tags = New-Object System.Collections.Generic.List[string]
+    if (@($Signals | Where-Object { $_ -in @('unsupported', 'ignored-entry', 'broken') }).Count -gt 0) { $tags.Add('not-supported') }
+    if ($Signals -contains 'recipe') { $tags.Add('tpm-applies-patch') }
+    if ($Signals -contains 'emulator-files') { $tags.Add('tpm-checks-files') }
+    if (@($Signals | Where-Object { $_ -in @('supp_archives', 'additional_archives') }).Count -gt 0) { $tags.Add('needs-own-archive') }
+    if (@($Signals | Where-Object { $_ -in @('gpu-warning', 'path-limit', 'file-version') }).Count -gt 0) { $tags.Add('tpm-warns') }
+    if (@($Signals | Where-Object { $_ -in @('notes', 'general_issues', 'setup_exe2', 'test_exe', 'linked_profile', 'gpu-text') }).Count -gt 0) { $tags.Add('guided') }
+    return $tags.ToArray()
+}
+
+# The signals of one guide game in the fixed order the rules use, with TPM's own table signals (recipe, emulator-files, gpu-warning, path-limit,
+# file-version) added by the caller. A version (ParentRow) has its own status, tags and notes; a field it does not have is its parent game's.
+function Get-TpmDecisionSignals {
+    param([Parameter(Mandatory)]$GuideRow, $ParentRow = $null, [string[]]$TableSignals = @())
+    $text = { param([string]$Name) $source = $GuideRow; if ($null -ne $ParentRow -and -not $GuideRow.PSObject.Properties[$Name]) { $source = $ParentRow }; Get-TpmGuideText -Row $source -Name $Name }
+    $found = New-Object 'System.Collections.Generic.HashSet[string]'
+    if ((& $text 'is_unsupported') -ceq 'True') { [void]$found.Add('unsupported') }
+    if (@((& $text 'tags') -split ',\s*') -contains 'Ignore') { [void]$found.Add('ignored-entry') }
+    $status = & $text 'status'
+    if ($status -ieq 'Broken') { [void]$found.Add('broken') }
+    if ($status -ieq 'Partial') { [void]$found.Add('status-partial') }
+    if ($status -ieq 'Untested') { [void]$found.Add('status-untested') }
+    if ((& $text 'supp_archives') -or (& $text 'supp_count') -match '^[1-9]') { [void]$found.Add('supp_archives') }
+    if (& $text 'additional_archives') { [void]$found.Add('additional_archives') }
+    if ((& $text 'amd_status') -ceq 'NO' -or (& $text 'intel_status') -ceq 'NO') { [void]$found.Add('gpu-warning') }
+    foreach ($name in 'notes', 'general_issues', 'setup_exe2', 'test_exe', 'linked_profile') { if (& $text $name) { [void]$found.Add($name) } }
+    if ((& $text 'amd_issues') -or (& $text 'intel_issues') -or (& $text 'nvidia_issues')) { [void]$found.Add('gpu-text') }
+    foreach ($signal in $TableSignals) { [void]$found.Add($signal) }
+    $order = 'unsupported', 'ignored-entry', 'broken', 'recipe', 'emulator-files', 'supp_archives', 'additional_archives', 'gpu-warning', 'path-limit', 'file-version', 'notes', 'general_issues', 'setup_exe2', 'test_exe', 'linked_profile', 'gpu-text', 'status-partial', 'status-untested'
+    return @($order | Where-Object { $found.Contains($_) })
+}
+
+# The support level the saved guide gives one game: Disposition (not-supported, needs-own-archive, guided or register-only), Label and Reason, or $null when the
+# winning rule is something TPM itself does (a patch, startup files, a warning): data cannot add code, so those games have no guide-derived level.
+function Get-TpmGuideSupportLevel {
+    param([Parameter(Mandatory)]$GuideRow, $ParentRow = $null, [string[]]$TableSignals = @())
+    $signals = @(Get-TpmDecisionSignals -GuideRow $GuideRow -ParentRow $ParentRow -TableSignals $TableSignals)
+    $tags = @(Get-TpmDecisionDispositions -Signals $signals)
+    $disposition = if ($tags.Count -gt 0) { $tags[0] } else { 'register-only' }
+    $reason = switch ($disposition) {
+        'not-supported' {
+            if ($signals -contains 'ignored-entry') { 'The guide says this entry is no longer used (old third-party loader).' }
+            elseif ($signals -contains 'unsupported' -and (Get-TpmGuideText -Row $GuideRow -Name 'tp_loader') -ceq 'Standalone') { 'This game runs on its own, outside TeknoParrot. Start it from its own folder; Game Notes shows how.' }
+            elseif ($signals -contains 'unsupported') { 'TeknoParrot has no official profile for this game (the guide marks it unsupported). TPM cannot set it up as a TeknoParrot game.' }
+            else { 'The guide lists this game as broken. TPM can register it but cannot make it work.' }
+        }
+        'needs-own-archive' {
+            $count = 0
+            [void][int]::TryParse((Get-TpmGuideText -Row $GuideRow -Name 'supp_count'), [ref]$count)
+            if ($count -le 0) { $count = @((Get-TpmGuideText -Row $GuideRow -Name 'additional_archives') -split ';\s*' | Where-Object { $_ }).Count }
+            if ($count -le 1) { 'The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded.' }
+            else { 'The guide names {0} extra archives the player must own. Game Notes lists them. Nothing is downloaded.' -f $count }
+        }
+        'guided' { 'The guide has notes or setup steps for this game. Game Notes shows them.' }
+        'register-only' { 'TPM adds this game to LaunchBox. There are no extra setup steps for it in the guide.' }
+        default { return $null }
     }
-    return ('Game rules (version {0}): {1}. {2}' -f $overlay.Version, $label, $row.Reason)
+    return [pscustomobject]@{ Disposition = $disposition; Label = (Get-TpmSupportLevelLabel -Disposition $disposition); Reason = $reason; Signals = $signals }
+}
+
+# Once per report: the saved guide copy by profile code (a version with its parent game), the profile codes that have a reviewed patch, and the date of the
+# saved copy. $null (so no guide-derived line at all) without a saved copy, or when the patch catalog cannot be read: a patched game must not read as plain.
+function New-TpmGuideLevelContext {
+    $guideRows = Read-TpmSavedGuideRows
+    if ($null -eq $guideRows) { return $null }
+    try {
+        $patched = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($entry in @((Read-TpmRequiredPatchCatalog -ProgramRoot $PSScriptRoot).Entries)) {
+            $first = @($entry.Operations)[0]
+            if ($null -eq $first -or -not $first.PSObject.Properties['NeedsMeasured']) { [void]$patched.Add([string]$entry.ProfileId) }
+        }
+    } catch { Write-Log "GameNotes: the patch catalog could not be read, so no support level is taken from the guide -- $($_.Exception.Message)"; return $null }
+    $byCode = @{}
+    foreach ($game in @($guideRows)) {
+        $code = Get-TpmGuideText -Row $game -Name 'profile_name'
+        if ($code) { $byCode[$code] = @{ Row = $game; Parent = $null } }
+        foreach ($version in @(if ($game.PSObject.Properties['variants']) { $game.variants })) {
+            $versionCode = Get-TpmGuideText -Row $version -Name 'profile_name'
+            if ($versionCode) { $byCode[$versionCode] = @{ Row = $version; Parent = $game } }
+        }
+    }
+    $cachePath = Get-TpmEggmanGameDataCachePath
+    return [pscustomobject]@{ ByCode = $byCode; Patched = $patched; Date = ([System.IO.File]::GetLastWriteTime($cachePath)).ToString('yyyy-MM-dd') }
+}
+
+# TPM's own table signals for one registered game, then its guide-derived support level (or $null).
+function Get-TpmGuideLevelForCode {
+    param($Context, [string]$Code, [string]$EmulatorType = '')
+    if ($null -eq $Context -or -not $Context.ByCode.ContainsKey($Code)) { return $null }
+    $emulatorType = $EmulatorType
+    $table = Get-TpmPrerequisiteTable
+    $tableSignals = New-Object System.Collections.Generic.List[string]
+    if ($Context.Patched.Contains($Code)) { $tableSignals.Add('recipe') }
+    if ($emulatorType -and $table.ContainsKey($emulatorType) -and (Test-TpmPrerequisiteNeedsFiles -Requirement $table[$emulatorType])) { $tableSignals.Add('emulator-files') }
+    $gpuCodes = @(foreach ($vendor in 'AMD', 'Intel', 'NVIDIA') { if ($GpuIncompatibleGames -and $GpuIncompatibleGames.ContainsKey($vendor)) { @($GpuIncompatibleGames[$vendor]) }; @(Get-TpmGameRulesGpuCodes -Vendor $vendor) })
+    if ($gpuCodes -contains $Code) { $tableSignals.Add('gpu-warning') }
+    if ($RawThrillsPathLimits -and $RawThrillsPathLimits.ContainsKey($Code)) { $tableSignals.Add('path-limit') }
+    if ($FileVersionPins -and $FileVersionPins.ContainsKey($Code)) { $tableSignals.Add('file-version') }
+    $entry = $Context.ByCode[$Code]
+    return (Get-TpmGuideSupportLevel -GuideRow $entry.Row -ParentRow $entry.Parent -TableSignals $tableSignals.ToArray())
 }
 
 # Reads the saved good copy and verifies it again every time (a changed cache file is just ignored). Returns the document or $null.
@@ -43823,7 +43963,7 @@ function Register-GamesLegacy {
 
         # Since TeknoParrot 1.0.0.2361 a TeknoChi profile names the same game file as its older twin. The older profile registers the folder as before,
         # and the TeknoChi twin step after the passes gives the TeknoChi profile the same file.
-        $matchList = @($matchList | Where-Object { $tcCode = [string]$_.Code; $tcCode -notlike 'TeknoChi*' -or @($matchList | Where-Object { Test-TpmKnownTwinPair -CodeA $tcCode -CodeB ([string]$_.Code) }).Count -eq 0 })
+        $matchList = @($matchList | Where-Object { $tcCode = [string]$_.Code; $tcCode -notlike 'TeknoChi*' -or @($matchList | Where-Object { Test-TpmKnownTwinPair -CodeA $tcCode -CodeB ([string]$_.Code) -GameProfilesDir $gameProfilesDir }).Count -eq 0 })
 
         # Same executable name maps to more than one profile.
         # Attempt folder-name fuzzy matching before giving up.
@@ -44380,9 +44520,9 @@ function Register-GamesLegacy {
     # an empty <ExecutableName> (BladeStrangers, LuigisMansion, PokkenTournament,
     # etc.) that never entered $profileIndex and have no dat entry.
     if ($gameProfilesDir -and $profileSet -and $profileSet.Count -gt 0) {
-        # A profile with an empty ExecutableName and two near-identical exes in its folder: the exe the guide names for it. Without this the
-        # movie-fixed copy could be picked and the title movie fix would then refuse the game.
-        $pass3ExecutableFallback = @{ 'ShiningForceCrossExlesia' = 'project_f-ringedge-release.exe' }
+        # A profile with an empty ExecutableName and two near-identical exes in its folder: the exe the saved guide names for it (setup_exe), read once
+        # per run when the first folder needs it. Without this the movie-fixed copy of Exlesia could be picked and the title movie fix would then refuse the game.
+        $pass3ExecutableFallback = $null
         $normCodeList = @(foreach ($code in $profileSet) {
             $n = Get-NormalizedGameKey $code
             if ($n) { [pscustomobject]@{ Code = $code; Norm = $n } }
@@ -44413,8 +44553,10 @@ function Register-GamesLegacy {
             if ($bestScore -lt $FuzzyAutoThreshold -or -not $bestCode) { continue }
             # A different sequel number is a different game, however alike the names read ("Time Crisis 5" is not "TimeCrisis4").
             $bestCodeTitle = [regex]::Replace([regex]::Replace([string]$bestCode, '(?<=[a-z])(?=[A-Z])', ' '), '(?<=[A-Z])(?=[A-Z][a-z])', ' ')
-            # Only for the codes in the exe table: a trailing "Ver. N.N" is a release name, not a sequel number (the Exlesia "Zenith Ver. 2.0" folder).
-            $sequelFolderName = if ($pass3ExecutableFallback.ContainsKey([string]$bestCode)) { [regex]::Replace($origName, '\s+Ver\.?\s*\d+(\.\d+)*\s*(?=[\(\[]|$)', ' ') } else { $origName }
+            if ($null -eq $pass3ExecutableFallback) { $pass3ExecutableFallback = Get-TpmGuideSetupExecutables -ProfileSet $profileSet -ProfileIndex $profileIndex }
+            # Only when the folder holds the exe the saved guide names for this profile: a trailing "Ver. N.N" is a release name, not a sequel number (the Exlesia "Zenith Ver. 2.0" folder).
+            $guideExeHere = $pass3ExecutableFallback.ContainsKey([string]$bestCode) -and @($exeFiles | Where-Object { $_.DirectoryName -ieq (Join-Path $installBase $origName) -and $_.Name -ieq $pass3ExecutableFallback[[string]$bestCode] }).Count -gt 0
+            $sequelFolderName = if ($guideExeHere) { [regex]::Replace($origName, '\s+Ver\.?\s*\d+(\.\d+)*\s*(?=[\(\[]|$)', ' ') } else { $origName }
             if ((Get-TpmBezelNumberText $sequelFolderName) -ne (Get-TpmBezelNumberText $bestCodeTitle)) {
                 Write-Log ("Code (pass3): rejected fuzzy candidate '{0}' for folder '{1}' -- different sequel number (score {2:F2})" -f $bestCode, $origName, $bestScore)
                 continue
@@ -45824,7 +45966,8 @@ function Repair-GamePathsLegacy {
     # The platform of each game goes onto its report once, so Details can show it without touching the many places that build a report.
     foreach ($report in $reports) { if ($platformByCode.ContainsKey([string]$report.Code)) { $report | Add-Member -NotePropertyName Platform -NotePropertyValue $platformByCode[[string]$report.Code] -Force } }
     if ($DryRun) {
-        $conflictCodes = @(Get-TpmRepairFolderConflicts -Reports @($reports))
+        $firstTemplate = @($profileIndex.Values | ForEach-Object { $_ } | Where-Object { $_.PSObject.Properties['TemplatePath'] } | Select-Object -First 1)   # the profile folder, for the TeknoChi twin pairs
+        $conflictCodes = @(Get-TpmRepairFolderConflicts -Reports @($reports) -GameProfilesDir $(if ($firstTemplate.Count -gt 0) { Split-Path -Parent ([string]$firstTemplate[0].TemplatePath) } else { '' }))
         foreach ($report in @($reports | Where-Object { $conflictCodes -contains [string]$_.Code })) {
             $report.Status = 'ambiguous'; $report.Outcome = 'STILL BROKEN'
             $report | Add-Member -NotePropertyName Conflict -NotePropertyValue $true -Force
@@ -47059,31 +47202,17 @@ function Get-Crc32 {
 
 # Raw Thrills used three engine generations with different hard-coded
 # install-path length limits. Exceeding the limit causes the game to fail
-# to launch. Value = @{ Limit; Suggested } -- Suggested is the short
-# folder rename the community has settled on for that title.
+# to launch. The limit of each game is read from the saved guide text
+# (Get-TpmRawThrillsPathLimits). Value = @{ Suggested } -- the short
+# folder rename the community has settled on for that title; no file states it.
+# YugiohDT6U is a standalone case, not a Raw Thrills title but the same kind
+# of hard-coded limit -- TPUI itself shows a warning dialog for this one.
 $RawThrillsPathLimits = @{
-    # ~64-char limit (old engine, strictest)
-    'BBHPro'           = @{ Limit = 64; Suggested = 'BBHP'   }
-    'BBHHome'          = @{ Limit = 64; Suggested = 'BBHPH'  }
-    'FNF'              = @{ Limit = 64; Suggested = 'FNF'    }
-    'FNFSB'            = @{ Limit = 64; Suggested = 'FNFSB'  }
-    'GHA'              = @{ Limit = 64; Suggested = 'GHA'    }
-    'NicktoonsNitro'   = @{ Limit = 64; Suggested = 'NTN'    }
-    'Terminator'       = @{ Limit = 64; Suggested = 'TERM'   }
-    'TargetTerrorGold' = @{ Limit = 64; Suggested = 'TTG'    }
-    # ~96-char limit (mid-era engine)
-    'AliensArmageddon' = @{ Limit = 96; Suggested = 'ALIENS' }
-    'BBHWorld'         = @{ Limit = 96; Suggested = 'BBHW'   }
-    'Cars'             = @{ Limit = 96; Suggested = 'CARS'   }
-    'DirtyDrivin'      = @{ Limit = 96; Suggested = 'DRTYDR' }
-    'FNFSB2'           = @{ Limit = 96; Suggested = 'FNFSB2' }
-    'Frogger'          = @{ Limit = 96; Suggested = 'FROGGR' }
-    'H2Overdrive'      = @{ Limit = 96; Suggested = 'H2OVER' }
-    'JurassicPark'     = @{ Limit = 96; Suggested = 'JURASS' }
-    'SnoCross'         = @{ Limit = 96; Suggested = 'WXGSNO' }
-    # Standalone case, not a Raw Thrills title but the same kind of
-    # hard-coded limit -- TPUI itself shows a warning dialog for this one.
-    'YugiohDT6U'       = @{ Limit = 64; Suggested = 'YUGIOH' }
+    'BBHPro' = @{ Suggested = 'BBHP' }; 'BBHHome' = @{ Suggested = 'BBHPH' }; 'FNF' = @{ Suggested = 'FNF' }; 'FNFSB' = @{ Suggested = 'FNFSB' }
+    'GHA' = @{ Suggested = 'GHA' }; 'NicktoonsNitro' = @{ Suggested = 'NTN' }; 'Terminator' = @{ Suggested = 'TERM' }; 'TargetTerrorGold' = @{ Suggested = 'TTG' }
+    'AliensArmageddon' = @{ Suggested = 'ALIENS' }; 'BBHWorld' = @{ Suggested = 'BBHW' }; 'Cars' = @{ Suggested = 'CARS' }; 'DirtyDrivin' = @{ Suggested = 'DRTYDR' }
+    'FNFSB2' = @{ Suggested = 'FNFSB2' }; 'Frogger' = @{ Suggested = 'FROGGR' }; 'H2Overdrive' = @{ Suggested = 'H2OVER' }; 'JurassicPark' = @{ Suggested = 'JURASS' }
+    'SnoCross' = @{ Suggested = 'WXGSNO' }; 'YugiohDT6U' = @{ Suggested = 'YUGIOH' }
 }
 
 # Builds the normalized folder-name -> path map used by the extraction
@@ -47347,29 +47476,50 @@ function Register-TpmDatSecondProfiles {
     }
 }
 
-# The TeknoChi profile -> older profile code(s) table (see Register-TpmTeknoChiTwins).
+# The TeknoChi profile -> older profile code(s) map (see Register-TpmTeknoChiTwins), worked out from the installed profiles and TeknoParrot's Metadata:
+# a TeknoChi profile pairs with the one other profile whose game file name and Metadata game name are both the same. None or two or more: no pair.
+# Game file names hold [ ] (ctx_ac[r].xbe), so the folder part is cut off by hand. Cached for a profile folder until it changes. Without
+# Metadata no game has a name, so nothing pairs and the twins register as separate games; never pair by game file alone.
 function Get-TpmTeknoChiTwinTable {
-    return [ordered]@{
-        TeknoChiCrazyTaxi                  = @('CTHR')
-        TeknoChiGolf2005                   = @('SGC05')
-        TeknoChiGolfNextTours              = @('SGC06')
-        TeknoChiGundam                     = @('GBOS')
-        TeknoChiOllieKing                  = @('OllieKing')
-        TeknoChiOutRun2                    = @('or2')
-        TeknoChiOutRun2SP                  = @('or2sp')
-        TeknoChiTheHouseOfTheDeadIII       = @('HOTD3')
-        TeknoChiVirtuaCop3                 = @('vc3')
-        TeknoChiWanganMidnightMaximumTune       = @('WMMT1')
-        TeknoChiWanganMidnightMaximumTuneJapan  = @('WMMT1J')
-        TeknoChiWanganMidnightMaximumTune2      = @('WMMT2')
-        TeknoChiWanganMidnightMaximumTune2Japan = @('WMMT2j')
+    param([string]$GameProfilesDir)
+    $table = [ordered]@{}
+    if ([string]::IsNullOrWhiteSpace($GameProfilesDir) -or -not (Test-Path -LiteralPath $GameProfilesDir -PathType Container)) { return $table }
+    $metadataFile = Join-Path (Split-Path -Parent $GameProfilesDir) 'Metadata.catalog.json'
+    $stamp = (Get-Item -LiteralPath $GameProfilesDir).LastWriteTimeUtc.Ticks   # the folder and the Metadata file both decide the pairs
+    if (Test-Path -LiteralPath $metadataFile -PathType Leaf) { $stamp = [string]$stamp + '/' + (Get-Item -LiteralPath $metadataFile).LastWriteTimeUtc.Ticks }
+    $cache = Get-Variable -Name TpmTeknoChiTwinCache -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+    if ($null -ne $cache -and $cache.Dir -eq $GameProfilesDir -and $cache.Stamp -eq $stamp) { return $cache.Table }
+    $tpRoot = Split-Path -Parent $GameProfilesDir
+    $profiles = New-Object System.Collections.Generic.List[object]
+    foreach ($file in @(Get-ChildItem -LiteralPath $GameProfilesDir -Filter '*.xml' -File -ErrorAction SilentlyContinue)) {
+        try { $doc = Read-Xml $file.FullName } catch { continue }
+        $exeNode = $doc.SelectSingleNode('/GameProfile/ExecutableName')
+        $typeNode = $doc.SelectSingleNode('/GameProfile/EmulatorType')
+        if ($null -eq $exeNode -or $null -eq $typeNode) { continue }
+        $exe = $exeNode.InnerText.Trim().Replace('\', '/')
+        $exe = $exe.Substring($exe.LastIndexOf('/') + 1)
+        if ($exe) { [void]$profiles.Add([pscustomobject]@{ Code = $file.BaseName; Type = $typeNode.InnerText.Trim(); Exe = $exe; Name = $null }) }
     }
+    $tekno = @($profiles | Where-Object { $_.Type -ieq 'TeknoChi' } | Sort-Object Code)
+    $others = @($profiles | Where-Object { $_.Type -ine 'TeknoChi' })
+    $named = { param($p) if ($null -eq $p.Name) { $p.Name = ([string](Get-TpmTeknoParrotMetadataFacts -TpRoot $tpRoot -ProfileCode $p.Code).Name).Trim() }; $p.Name }
+    foreach ($twin in $tekno) {
+        $twinName = & $named $twin
+        if (-not $twinName) { continue }
+        $pairs = @($others | Where-Object { $_.Exe -ieq $twin.Exe -and (& $named $_) -ieq $twinName })
+        if ($pairs.Count -eq 1) { $table[$twin.Code] = @($pairs[0].Code) }
+    }
+    if ($tekno.Count -gt 0 -and $table.Count -eq 0 -and -not (Test-Path -LiteralPath (Join-Path $tpRoot 'Metadata.catalog.json') -PathType Leaf)) {
+        Write-Log 'TeknoChi twins: TeknoParrot has no Metadata.catalog.json here, so TeknoChi games are not paired with their older profiles.'
+    }
+    $script:TpmTeknoChiTwinCache = [pscustomobject]@{ Dir = $GameProfilesDir; Stamp = $stamp; Table = $table }
+    return $table
 }
 
 # True when two profile codes are a known twin pair (a TeknoChi profile and its older profile). Only these may share one game folder.
 function Test-TpmKnownTwinPair {
-    param([string]$CodeA, [string]$CodeB)
-    $table = Get-TpmTeknoChiTwinTable
+    param([string]$CodeA, [string]$CodeB, [string]$GameProfilesDir)
+    $table = Get-TpmTeknoChiTwinTable -GameProfilesDir $GameProfilesDir
     foreach ($pair in @(@($CodeA, $CodeB), @($CodeB, $CodeA))) {
         foreach ($twin in $table.Keys) {
             if ($twin -ieq $pair[0] -and @($table[$twin] | Where-Object { $_ -ieq $pair[1] }).Count -gt 0) { return $true }
@@ -47381,7 +47531,7 @@ function Test-TpmKnownTwinPair {
 # Codes of repair candidates that would point at the SAME game folder as a different profile that is not its known twin.
 # The folder is the [TP] game folder when the path has one, else the folder of the file.
 function Get-TpmRepairFolderConflicts {
-    param([object[]]$Reports = @())
+    param([object[]]$Reports = @(), [string]$GameProfilesDir = '')
     $groups = @{}
     foreach ($report in @($Reports | ForEach-Object {
         # A candidate claims its new path; an ambiguous report claims the file another game already took.
@@ -47398,7 +47548,7 @@ function Get-TpmRepairFolderConflicts {
     foreach ($codes in $groups.Values) {
         foreach ($code in $codes) {
             foreach ($other in $codes) {
-                if ($code -ine $other -and -not (Test-TpmKnownTwinPair -CodeA $code -CodeB $other)) { if (-not $conflicts.Contains($code)) { [void]$conflicts.Add($code) }; break }
+                if ($code -ine $other -and -not (Test-TpmKnownTwinPair -CodeA $code -CodeB $other -GameProfilesDir $GameProfilesDir)) { if (-not $conflicts.Contains($code)) { [void]$conflicts.Add($code) }; break }
             }
         }
     }
@@ -47421,7 +47571,7 @@ function Register-TpmTeknoChiTwins {
         [Parameter(Mandatory)][string]$GameProfilesDir, [Parameter(Mandatory)][string]$UserProfilesDir,
         [bool]$DryRun = $false, [Parameter(Mandatory)]$MutationRecords, $BackupState = $null, [scriptblock]$ProfileGamePathBlank = $null
     )
-    $twins = Get-TpmTeknoChiTwinTable
+    $twins = Get-TpmTeknoChiTwinTable -GameProfilesDir $GameProfilesDir
     foreach ($twin in $twins.Keys) {
         if (Test-TpmRegistrationLedgerStopped) { break }
         $templatePath = Join-Path $GameProfilesDir ($twin + '.xml')
@@ -47806,27 +47956,10 @@ $FileVersionPins = @{
 # a setup mistake, no fix exists, so this is informational only (unlike
 # the other two checks, there's nothing to do except know about it before
 # troubleshooting blind). NVIDIA has no known-broken titles in this data.
+# TeknoParrot's own Metadata.catalog.json lists these games ("NO" for a card maker; see Get-TpmMetadataGpuIncompatibleCodes) and so does
+# the signed rules file. This table only holds the two human decisions neither of them has: ActionDeka and CSNEO on Intel.
 $GpuIncompatibleGames = @{
-    'AMD' = @(
-        'BorderBreakScramble', 'GoldenTeeLive2011', 'GoldenTeeLive2012', 'GoldenTeeLive2013',
-        'GoldenTeeLive2014', 'GoldenTeeLive2015', 'GoldenTeeLive2016', 'GoldenTeeLive2017',
-        'GoldenTeeLive2018', 'OCCPinball', 'PowerPuttLive2012', 'PowerPuttLive2013',
-        'ProjectDiva', 'SonicDashExtreme', 'TargetTossProLawndarts', 'WonderlandWars'
-    )
-    'Intel' = @(
-        'abc', 'abcELF2', 'ActionDeka', 'BorderBreakScramble', 'ChronoRegalia', 'CSNEO', 'Drakons', 'FGO', 'FrenzyExpress',
-        'GoldenTeeLive2011', 'GoldenTeeLive2012', 'GoldenTeeLive2013', 'GoldenTeeLive2014',
-        'GoldenTeeLive2015', 'GoldenTeeLive2016', 'GoldenTeeLive2017', 'GoldenTeeLive2018',
-        'GoldenTeeLive2019', 'GoldenTeeLive2020', 'GoldenTeeLive2021', 'GoldenTeeLive2022', 'GoldenTeeLive2023',
-        'GoldenTeeLive2025', 'GoldenTeeLive2026', 'GoldenTeePGATour2021', 'GoldenTeePGATour2022', 'GoldenTeePGATour2023',
-        'GoldenTeePGATour2025', 'GoldenTeePGATour2026', 'HydroThunder', 'IDZTP', 'IDZv2TP', 'LGJS', 'LGJSElf2', 'LGJ',
-        'SegaOlympic2016', 'SegaOlympic2020', 'SoulReverse', 'MIB', 'OffroadThunder', 'OCCPinball',
-        'PowerPuttLive2012', 'PowerPuttLive2013', 'ProjectDiva', 'PullTheTrigger',
-        'ShiningForceCross', 'ShiningForceCrossElysion', 'ShiningForceCrossRaid',
-        'ShiningForceCrossExlesia', 'SkyCurser', 'SonicBlastHeroes', 'SonicDashExtreme',
-        'SpaceWarp66', 'TargetTossProLawndarts', 'TempleRun', 'TokyoCop', '2Spicy',
-        '2SpicyElf2', 'WildWestShootout', 'WonderlandWars'
-    )
+    'Intel' = @('ActionDeka', 'CSNEO')
 }
 
 # Issue #85 / FIX132: the ONE table of what a game's emulator needs before any
@@ -47920,13 +48053,14 @@ $EmulatorBiosRequirements = @{
         EmulatorFolders  = @('TeknoS11')
         Preinstall       = @{ SourceZipPattern = '^\[NVRAM\] TeknoS11 preinstalled game files'; StateDir = 'TeknoS11\state'; CabinetDir = 'cabinet-1' }
     }
-    # The other game types: no startup file is known for them. The row says which emulator folder they run from, so a missing
-    # folder is reported, and a type that is not in this table at all is checked by the folder its metadata platform names, or one named like the type (Get-TpmDefaultTypeRequirement). A type with no EmulatorFolders is
+    # The other game types: no startup file is known for them. A type with no row here (TeknoCPS, TeknoNaomi, TeknoParrot and the other types
+    # whose folder is named like the type) is checked by the folder its metadata platform names, or one named like the type, and a missing folder reads
+    # "update TeknoParrot" (Get-TpmDefaultTypeRequirement). A row below is only for a type that differs: its folder is another name,
+    # it is not checked, or it names more than the folder. A type with no EmulatorFolders is
     # one whose folder is not known (new, no evidence yet): it is known but not checked. The emulator folder is looked for on
     # disk (tpcache.json is not used: it has no entry for 17 types and says "not installed" for all). Dolphin runs from
     # CrediarDolphin and TeknoMacaw runs from the TeknoParrot folder itself. A row with no EmulatorFolders is not checked.
     'Dolphin'      = @{ EmulatorFolders = @('CrediarDolphin') }
-    'ElfLdr2'      = @{ EmulatorFolders = @('ElfLdr2') }
     'Lindbergh'    = @{ }    # deprecated: its games moved to ElfLdr2, so no folder is expected for it
     'SegaTools'    = @{ }    # no install folder of its own has been seen; not checked until there is evidence
     # TeknoChi (21 SEGA Chihiro profiles, marked development only up to TeknoParrot 1.0.0.2355 and released in 1.0.0.2356). TeknoParrot 1.0.0.2355 ships the TeknoChi
@@ -47934,48 +48068,7 @@ $EmulatorBiosRequirements = @{
     # TeknoChi reads the Chihiro files is not known, so by owner rule they are the cxbxr row's files, checked and copied in the cxbxr folder
     # (StartupFilesOf; see Get-TpmPrerequisiteTable).
     'TeknoChi'     = @{ EmulatorFolders = @('TeknoChi'); NewEmulator = $true; StartupFilesOf = 'cxbxr' }
-    'Tekno3DO'     = @{ EmulatorFolders = @('Tekno3DO') }
-    'TeknoAGX'     = @{ EmulatorFolders = @('TeknoAGX') }
-    'TeknoAir'     = @{ EmulatorFolders = @('TeknoAir') }
-    'TeknoCobra'   = @{ EmulatorFolders = @('TeknoCobra') }
-    'TeknoCoJag'   = @{ EmulatorFolders = @('TeknoCoJag') }
-    'TeknoCPS'     = @{ EmulatorFolders = @('TeknoCPS') }
-    'TeknoDOS'     = @{ EmulatorFolders = @('TeknoDOS') }    # folder confirmed in TeknoParrot 1.0.0.2349
-    'TeknoEagle'   = @{ EmulatorFolders = @('TeknoEagle') }
-    'TeknoFL'      = @{ EmulatorFolders = @('TeknoFL') }
-    'TeknoG3D'     = @{ EmulatorFolders = @('TeknoG3D') }
-    'TeknoG4'      = @{ EmulatorFolders = @('TeknoG4') }
-    'TeknoGClub'   = @{ EmulatorFolders = @('TeknoGClub') }
-    'TeknoGRE'     = @{ EmulatorFolders = @('TeknoGRE') }
-    'TeknoHDrive'  = @{ EmulatorFolders = @('TeknoHDrive') }
-    'TeknoHNG64'   = @{ EmulatorFolders = @('TeknoHNG64') }
-    'TeknoHornet'  = @{ EmulatorFolders = @('TeknoHornet') }
-    'TeknoM2'      = @{ EmulatorFolders = @('TeknoM2') }
     'TeknoMacaw'   = @{ EmulatorFolders = @('TeknoParrot') }
-    'TeknoMagic'   = @{ EmulatorFolders = @('TeknoMagic') }
-    'TeknoModel1'  = @{ EmulatorFolders = @('TeknoModel1') }
-    'TeknoModel2'  = @{ EmulatorFolders = @('TeknoModel2') }
-    'TeknoModel3'  = @{ EmulatorFolders = @('TeknoModel3') }
-    'TeknoMVS'     = @{ EmulatorFolders = @('TeknoMVS') }
-    'TeknoNaomi'   = @{ EmulatorFolders = @('TeknoNaomi') }
-    'TeknoParrot'  = @{ EmulatorFolders = @('TeknoParrot') }
-    'TeknoPNet'    = @{ EmulatorFolders = @('TeknoPNet') }
-    'TeknoPsikyo'  = @{ EmulatorFolders = @('TeknoPsikyo') }
-    'TeknoRender0' = @{ EmulatorFolders = @('TeknoRender0') }    # folder confirmed in TeknoParrot 1.0.0.2349
-    'TeknoS21'     = @{ EmulatorFolders = @('TeknoS21') }
-    'TeknoS22'     = @{ EmulatorFolders = @('TeknoS22') }
-    'TeknoS23'     = @{ EmulatorFolders = @('TeknoS23') }
-    'TeknoSS32'    = @{ EmulatorFolders = @('TeknoSS32') }
-    'TeknoSTV'     = @{ EmulatorFolders = @('TeknoSTV') }
-    'TeknoTJC'     = @{ EmulatorFolders = @('TeknoTJC') }
-    'TeknoTPJC'    = @{ EmulatorFolders = @('TeknoTPJC') }
-    'TeknoTZ'      = @{ EmulatorFolders = @('TeknoTZ') }
-    'TeknoTZero'   = @{ EmulatorFolders = @('TeknoTZero') }
-    'TeknoVegas'   = @{ EmulatorFolders = @('TeknoVegas') }
-    'TeknoViper'   = @{ EmulatorFolders = @('TeknoViper') }
-    'TeknoVP'      = @{ EmulatorFolders = @('TeknoVP') }
-    'TeknoVUnit'   = @{ EmulatorFolders = @('TeknoVUnit') }
-    'TeknoZeus'    = @{ EmulatorFolders = @('TeknoZeus') }
     # NewEmulator: a newer TeknoParrot module with its own folder. Game profiles for it but no folder means the player's TeknoParrot is out of date.
     'TeknoZR107'   = @{ EmulatorFolders = @('TeknoZR107'); NewEmulator = $true }
     'TeknoDrMicro' = @{ EmulatorFolders = @('TeknoDrMicro'); NewEmulator = $true }
@@ -50179,19 +50272,37 @@ function Read-TpmSavedGuideRows {
     return $null
 }
 
-# ZIPs a game set needs beside its game ZIP that neither the guide nor the install Metadata names. Source: the Dec 13 DAT, the ROM lines of each
-# profile's entry (midssio.zip in all 14 Bally Midway sets and in four Spy Hunter sets; midcsd.zip in spyhunt and turbotag). mcr_demoderb uses
-# demoderb.zip, which the DAT lists with midssio.zip. Keyed by profile code.
+# Profile code -> the exe the saved guide names (setup_exe) for each profile in ProfileSet that no ExecutableName names (it is not in ProfileIndex):
+# a plain .exe file name, no folder. Empty without a saved guide copy.
+function Get-TpmGuideSetupExecutables {
+    param([System.Collections.Generic.HashSet[string]]$ProfileSet, [hashtable]$ProfileIndex)
+    $found = @{}
+    $guideRows = Read-TpmSavedGuideRows
+    if ($null -eq $guideRows) { return $found }
+    $named = @{}
+    foreach ($entries in @($ProfileIndex.Values)) { foreach ($entry in @($entries)) { $named[[string]$entry.Code] = $true } }
+    foreach ($row in @($guideRows) + @($guideRows | ForEach-Object { $_.variants } | Where-Object { $_ })) {
+        $code = Get-TpmGuideText -Row $row -Name 'profile_name'
+        $exe = Get-TpmGuideText -Row $row -Name 'setup_exe'
+        if ($code -and $exe -like '*.exe' -and $exe -notmatch '[\\/]' -and $ProfileSet.Contains($code) -and -not $named.ContainsKey($code)) { $found[$code] = $exe }
+    }
+    return $found
+}
+
+# ZIPs a game set needs beside its game ZIP that neither the guide nor the install Metadata names: the empty placeholder ZIPs (midssio.zip,
+# midcsd.zip) the loaded TeknoParrot DAT lists beside a game's own ZIP (see CompanionSink of Build-DatIndexFromStream). Keyed by profile code.
+# No DAT loaded: no companion ZIPs for any game (logged once), so no game is flagged wrongly.
 function Get-TpmCompanionZips {
     param([string]$Code)
-    $midssio = @('midssio.zip')
-    $table = @{
-        mcr_demoderb = $midssio; mcr_domino = $midssio; mcr_dotron = $midssio; mcr_dpoker = $midssio; mcr_journey = $midssio; mcr_kick = $midssio
-        mcr_kroozr = $midssio; mcr_shollow = $midssio; mcr_solarfox = $midssio; mcr_tapper = $midssio; mcr_timber = $midssio; mcr_tron = $midssio
-        mcr_twotiger = $midssio; mcr_wacko = $midssio; spyhunter_crater = $midssio; spyhunter_demoderm = $midssio
-        spyhunter_spyhunt = @('midcsd.zip', 'midssio.zip'); spyhunter_turbotag = @('midcsd.zip', 'midssio.zip')
+    $map = Get-Variable -Name TpmDatCompanionZips -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+    if ($null -eq $map -or $map.Count -eq 0) {
+        if (-not (Get-Variable -Name TpmCompanionNoDatLogged -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) {
+            $script:TpmCompanionNoDatLogged = $true
+            Write-Log 'No TeknoParrot DAT is loaded, so TPM skips the extra-zip check.'
+        }
+        return @()
     }
-    if ($table.ContainsKey($Code)) { return $table[$Code] }
+    if ($map.ContainsKey($Code)) { return @($map[$Code]) }
     return @()
 }
 
@@ -50318,13 +50429,20 @@ function Get-TpmGameSupportLines {
 }
 
 # The games TeknoParrot's own metadata says do not work on one graphics card maker ("amd" or "intel" is "NO" in Metadata.catalog.json in the
-# TeknoParrot folder). Read-only. An empty list when the file is missing or cannot be read, so the fixed table below still applies.
+# TeknoParrot folder). Read-only. An empty list when the file is missing or cannot be read: then only the two overrides in $GpuIncompatibleGames and
+# the signed rules file warn (logged once).
 function Get-TpmMetadataGpuIncompatibleCodes {
     param([string]$TeknoParrotRoot, [string]$Vendor)
     $field = switch ($Vendor) { 'AMD' { 'amd' } 'Intel' { 'intel' } default { '' } }
     if (-not $field -or [string]::IsNullOrWhiteSpace($TeknoParrotRoot)) { return @() }
     $path = Join-Path $TeknoParrotRoot 'Metadata.catalog.json'
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return @() }
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        if (-not (Get-Variable -Name TpmGpuNoMetadataLogged -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) {
+            $script:TpmGpuNoMetadataLogged = $true
+            Write-Log 'GpuCheck: TeknoParrot has no Metadata.catalog.json here, so only the two built-in graphics card warnings and the signed rules file apply.'
+        }
+        return @()
+    }
     try {
         $catalog = [System.IO.File]::ReadAllText($path) | ConvertFrom-Json
         return @($catalog.PSObject.Properties | Where-Object { $_.Name -match '^[\w-]+$' -and $null -ne $_.Value -and $null -ne $_.Value.PSObject.Properties[$field] -and [string]$_.Value.$field -eq 'NO' } | ForEach-Object { [string]$_.Name })
@@ -50334,6 +50452,32 @@ function Get-TpmMetadataGpuIncompatibleCodes {
     }
 }
 
+
+# The path length limit of each game in $RawThrillsPathLimits, from the saved guide copy: the largest of 64, 80, 96 or 128 that the game's own guide
+# text (notes and general issues) names in a sentence with "character" or "limit". A game whose text names no number gets no limit, so no warning.
+# No saved guide copy: no limit for any game (logged once). Only the codes in $RawThrillsPathLimits are read.
+function Get-TpmRawThrillsPathLimits {
+    $limits = @{}
+    if (-not $RawThrillsPathLimits -or $RawThrillsPathLimits.Count -eq 0) { return $limits }
+    $guideRows = Read-TpmSavedGuideRows
+    if ($null -eq $guideRows) {
+        if (-not (Get-Variable -Name TpmRawThrillsNoGuideLogged -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) {
+            $script:TpmRawThrillsNoGuideLogged = $true
+            Write-Log 'There is no saved guide copy, so TPM skips the Raw Thrills path length check.'
+        }
+        return $limits
+    }
+    foreach ($row in @($guideRows) + @($guideRows | ForEach-Object { $_.variants } | Where-Object { $_ })) {
+        $code = Get-TpmGuideText -Row $row -Name 'profile_name'
+        if (-not $code -or -not $RawThrillsPathLimits.ContainsKey($code)) { continue }
+        $numbers = @(foreach ($sentence in @((@((Get-TpmGuideText -Row $row -Name 'notes'), (Get-TpmGuideText -Row $row -Name 'general_issues')) -join "`n") -split '(?<=[.!?])\s+|\r?\n')) {
+            if ($sentence -notmatch '(?i)character|limit') { continue }
+            foreach ($match in [regex]::Matches($sentence, '(?<![\w.])(64|80|96|128)(?!\w)')) { [int]$match.Value }
+        })
+        if ($numbers.Count -gt 0) { $limits[$code] = [int]($numbers | Measure-Object -Maximum).Maximum }
+    }
+    return $limits
+}
 
 # Read-only scan for all compatibility checks above. Returns
 # [pscustomobject]@{ PathTooLong = @(...); DllMismatch = @(...); GpuIncompatible = @(...); BiosMissing = @(...); ExeMissing = @(...) }.
@@ -50348,6 +50492,7 @@ function Get-CompatibilityWarnings {
     param([string]$UserProfilesDir, [string]$TeknoParrotRoot = '')
 
     $pathTooLong  = @()
+    $rawThrillsLimits = Get-TpmRawThrillsPathLimits
     $dllMismatch  = @()
     $gpuIncompatible = @()
     $biosMissing  = @()
@@ -50381,7 +50526,7 @@ function Get-CompatibilityWarnings {
         $profileScanCurrent++
         Write-TpmCompactExtractionProgress -Phase 'Checking' -Label 'Compatibility warning profile scan' -Current $profileScanCurrent -Total $profiles.Count -StartedAt $profileScanStarted
         $code = $pf.BaseName
-        $relevant = $RawThrillsPathLimits.ContainsKey($code) -or $FileVersionPins.ContainsKey($code) -or
+        $relevant = $rawThrillsLimits.ContainsKey($code) -or $FileVersionPins.ContainsKey($code) -or
                     ($gpuList -and $gpuList.Contains($code))
         if (-not $relevant) { continue }
         try {
@@ -50392,12 +50537,12 @@ function Get-CompatibilityWarnings {
             $curPath = $gpNode.InnerText.Trim()
             if (-not (Test-Path -LiteralPath $curPath)) { continue }
 
-            if ($RawThrillsPathLimits.ContainsKey($code)) {
-                $info = $RawThrillsPathLimits[$code]
-                if ($curPath.Length -gt $info.Limit) {
+            if ($rawThrillsLimits.ContainsKey($code)) {
+                $limit = [int]$rawThrillsLimits[$code]
+                if ($curPath.Length -gt $limit) {
                     $pathTooLong += [pscustomobject]@{
                         Code = $code; Length = $curPath.Length
-                        Limit = $info.Limit; Suggested = $info.Suggested
+                        Limit = $limit; Suggested = $RawThrillsPathLimits[$code].Suggested
                     }
                 }
             }
@@ -61682,17 +61827,6 @@ function Get-TpmProfileMatchSubject {
     return (New-TpmMatchSubject -Code $Code -ProfileName $profileName -MetadataName $meta.Name -MetadataYear $meta.Year -MetadataPlatform $meta.Platform -MetadataGenre $meta.Genre -DatNames $datNames -ConfirmedDatName $confirmed -HintName $HintName)
 }
 
-# The developer to fill in when the game list names none: the hardware maker, except for the 24 profiles added in TeknoParrot 1.0.0.2375
-# (14 Bally Midway mcr_*, 9 Spy Hunter spyhunter_*, NitroTrucks). The maker is the hardware, not the developer, so those get none.
-function Get-TpmFallbackDeveloper {
-    param($Subject)
-    $newProfiles = @('mcr_demoderb', 'mcr_domino', 'mcr_dotron', 'mcr_dpoker', 'mcr_journey', 'mcr_kick', 'mcr_kroozr', 'mcr_shollow', 'mcr_solarfox',
-        'mcr_tapper', 'mcr_timber', 'mcr_tron', 'mcr_twotiger', 'mcr_wacko', 'spyhunter_crater', 'spyhunter_demoderm', 'spyhunter_maxrpm',
-        'spyhunter_powerdrv', 'spyhunter_rampage', 'spyhunter_sarge', 'spyhunter_spyhunt', 'spyhunter_stargrds', 'spyhunter_turbotag', 'NitroTrucks')
-    if ($newProfiles -contains [string]$Subject.Code) { return '' }
-    return [string]$Subject.Maker
-}
-
 # THE DECISION. Looks the names of a subject up in the game list one level at a time and stops at the first level that is certain.
 #   Certain    one game, found by the names of the sources, with nothing pointing elsewhere. A name that had to be worked out (level 3)
 #              or only an extra name (weak) must also be backed up by a second source, the hardware maker or the year.
@@ -61701,10 +61835,10 @@ function Get-TpmFallbackDeveloper {
 #   NoMatch    no name in the list is close enough.
 #   NotGame    a firmware updater, drive checker, controller or board.
 # Reason is plain words for the screen; Evidence is the technical trail for Details and the log. Facts are the year, developer and hardware
-# to fill in: the list's own year and developer when the match is certain, otherwise the year and the fallback developer (Get-TpmFallbackDeveloper).
+# to fill in: the list's own year and developer when the match is certain, otherwise the year and no developer (the maker is the hardware, not the developer).
 function Resolve-TpmGameMatch {
     [CmdletBinding()] param([Parameter(Mandatory)]$Index, [Parameter(Mandatory)]$Subject)
-    $facts = [pscustomobject]@{ Year = [int]$Subject.Year; Developer = (Get-TpmFallbackDeveloper -Subject $Subject); Hardware = [string]$Subject.Hardware }
+    $facts = [pscustomobject]@{ Year = [int]$Subject.Year; Developer = ''; Hardware = [string]$Subject.Hardware }
     $result = [pscustomobject]@{ Status = 'NoMatch'; Reason = 'No game with this name is in the LaunchBox list.'; Level = 0; Match = $null; Options = @(); Evidence = ''; Title = [string]$Subject.DisplayTitle; Facts = $facts }
     if ($Subject.NotGame) { $result.Status = 'NotGame'; $result.Reason = [string]$Subject.NotGameReason; return $result }
     $names = @($Subject.Names | Where-Object { $_.Name -notmatch '^\s*(World|Japan|USA|Asia|Export|Korea|Europe|Euro|China|Taiwan)\s*$' })
@@ -62038,8 +62172,8 @@ function Invoke-LaunchBoxDirectWrite {
                     if ($resolution -and $resolution.Status -eq 'Certain') { $dbMatch = $resolution.Match }
                     elseif ($resolution -and $GamesDbChoices.ContainsKey($file.Name)) { $dbMatch = $GamesDbChoices[$file.Name]; $byChoice = $true }
                     $title = if ($dbMatch) { [string]$dbMatch.Name } else { [string]$subject.DisplayTitle }
-                    # The year and developer to fill in: the game list's own when the match is certain, otherwise the year and the fallback developer (Get-TpmFallbackDeveloper).
-                    $facts = if ($resolution) { $resolution.Facts } else { [pscustomobject]@{ Year = [int]$subject.Year; Developer = (Get-TpmFallbackDeveloper -Subject $subject) } }
+                    # The year and developer to fill in: the game list's own when the match is certain, otherwise the year and no developer.
+                    $facts = if ($resolution) { $resolution.Facts } else { [pscustomobject]@{ Year = [int]$subject.Year; Developer = '' } }
                     $relProfile = Get-RelativePath $lbRoot $file.FullName
                     $addedNow = New-LaunchBoxGameEntry $docs[$rel] $relProfile $title $name $emulatorId $lbRoot -GamesDbMatch $dbMatch -Facts $facts
                     if ($addedNow) {
@@ -62609,7 +62743,7 @@ function New-TpmLaunchBoxEnrichPlan {
             if (-not $infoCache.ContainsKey($key)) {
                 $exists = [bool](Test-Path -LiteralPath $profilePath -PathType Leaf)
                 $subject = Get-TpmProfileMatchSubject -Code $code -ProfilePath $(if ($exists) { $profilePath } else { '' }) -TpRoot $TpRoot -HintName $title -DatIndex $DatIndex -DatByCode $datByCode
-                $facts = [pscustomobject]@{ Year = [int]$subject.Year; Developer = (Get-TpmFallbackDeveloper -Subject $subject); Hardware = [string]$subject.Hardware }
+                $facts = [pscustomobject]@{ Year = [int]$subject.Year; Developer = ''; Hardware = [string]$subject.Hardware }
                 if ($null -ne $Index -and -not $subject.NotGame) { $facts = (Resolve-TpmGameMatch -Index $Index -Subject $subject).Facts }
                 $infoCache[$key] = [pscustomobject]@{ Exists = $exists; Subject = $subject; Facts = $facts; Kind = (Get-TpmProfileGameKind -ProfilePath $(if ($exists) { $profilePath } else { '' })) }
             }
@@ -71644,6 +71778,7 @@ $configuredOnlySyncList = @($onlySyncList)  # the whitelist from the overrides f
 $datIndex   = @{}
 $suppIndex  = @{}   # supplementary dat index: normalizedName -> {ProfileCode, Executable}
 $script:TpmSuppLaunchFiles = @{}   # supplementary dat: game name -> launch file with its size and hashes (checks a player's ZIP)
+$script:TpmDatCompanionZips = @{}  # collection dat: profile code -> empty placeholder ZIPs the game needs beside its ZIP (Get-TpmCompanionZips)
 $suppCodes  = New-Object 'System.Collections.Generic.HashSet[string]'([StringComparer]::OrdinalIgnoreCase)
 $notesIndex = @{}   # game notes index: ProfileCode.ToLowerInvariant() -> notes text string
 
@@ -71651,7 +71786,7 @@ if ($eggmanDatZip) {
     if (Test-Path -LiteralPath $eggmanDatZip) {
         Write-Host ""
         Write-Host "Loading collection dat from ZIP..." -ForegroundColor DarkGray
-        $datIndex = Build-DatIndexFromZip $eggmanDatZip
+        $datIndex = Build-DatIndexFromZip $eggmanDatZip -CompanionSink $script:TpmDatCompanionZips
         if ($datIndex.Count -gt 0) {
             Write-Host ("  Collection dat: {0} games indexed." -f $datIndex.Count) -ForegroundColor DarkGray
             Write-Log "DatIndex (ZIP): $($datIndex.Count) entries from $eggmanDatZip"
@@ -71684,7 +71819,7 @@ if ($eggmanDatZip) {
     if (Test-Path -LiteralPath $datFilePath) {
         Write-Host ""
         Write-Host "Loading collection dat..." -ForegroundColor DarkGray
-        $datIndex = Build-DatIndex $datFilePath
+        $datIndex = Build-DatIndex $datFilePath -CompanionSink $script:TpmDatCompanionZips
         if ($datIndex.Count -gt 0) {
             Write-Host ("  Collection dat: {0} games indexed." -f $datIndex.Count) -ForegroundColor DarkGray
             Write-Log "DatIndex: $($datIndex.Count) entries from $datFilePath"
@@ -76100,6 +76235,8 @@ function New-TpmGameNotesReportText {
         }
     }
     $textOf = { param($Item, [string]$Name) if ($Item.PSObject.Properties[$Name] -and $Item.$Name) { [string]$Item.$Name } else { '' } }
+    $profilesForLevel = if ($null -ne (Get-Variable -Name userProfilesDir -Scope Script -ErrorAction SilentlyContinue)) { [string]$script:userProfilesDir } else { '' }
+    $levelContext = if (@($SetupNotes).Count -gt 0) { New-TpmGuideLevelContext } else { $null }
     foreach ($sn in @($SetupNotes | Sort-Object Code)) {
         [void]$builder.AppendLine("")
         [void]$builder.AppendLine(("Game: {0} ({1})" -f $sn.Code, $sn.GameName))
@@ -76107,6 +76244,11 @@ function New-TpmGameNotesReportText {
         if ($baseGame) { [void]$builder.AppendLine(("This is a version of: {0}. Notes for the base game are marked." -f $baseGame)) }
         $gameRuleNote = Get-TpmGameRuleNote -Code ([string]$sn.Code)
         if ($gameRuleNote) { [void]$builder.AppendLine($gameRuleNote) }
+        else {
+            # No signed row for this game (a reviewed exception would win): the support level the saved guide copy gives it, if any.
+            $guideLevel = Get-TpmGuideLevelForCode -Context $levelContext -Code ([string]$sn.Code) -EmulatorType $(if ($profilesForLevel) { Get-TpmProfileEmulatorType -ProfilePath (Join-Path $profilesForLevel (([string]$sn.Code) + '.xml')) } else { '' })
+            if ($null -ne $guideLevel) { [void]$builder.AppendLine(('Support level from the guide data saved on {0}: {1}. {2}' -f $levelContext.Date, $guideLevel.Label, $guideLevel.Reason)) }
+        }
         $guideStatus = & $textOf $sn 'GuideStatus'
         if ($guideStatus) { [void]$builder.AppendLine(("Guide status: {0}" -f $guideStatus)) }
         if ($sn.PSObject.Properties['Needs'] -and $sn.Needs) { [void]$builder.AppendLine([string]$sn.Needs) }

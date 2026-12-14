@@ -209,14 +209,25 @@ Describe 'Game matching engine: what a profile is' {
         $certain.Facts.Developer | Should -Be 'Namco'
         $none = Resolve-GmeCase -MetadataName 'Zzzz Qqqq' -Year 2012 -Platform 'Taito Type X2'
         $none.Facts.Year | Should -Be 2012
-        $none.Facts.Developer | Should -Be 'Taito'
+        $none.Facts.Developer | Should -BeNullOrEmpty
     }
 
-    It 'a new TeknoParrot profile (the 24 added in 1.0.0.2375) gets no developer when the list names none, while an older profile keeps the hardware maker' {
-        $new = Resolve-GmeCase -Code 'mcr_tron' -MetadataName 'Zzzz Qqqq' -Year 1983 -Platform 'Bally Midway'
-        $new.Facts.Developer | Should -BeNullOrEmpty
-        $old = Resolve-GmeCase -MetadataName 'Zzzz Qqqq' -Year 1983 -Platform 'Bally Midway'
-        $old.Facts.Developer | Should -Not -BeNullOrEmpty
+    It 'no certain match and no LaunchBox developer gives an empty Developer, never the hardware maker' {
+        # Mutation: return the maker as the developer again -> "Taito" and "Bally Midway" land in the LaunchBox Developer field.
+        $taito = Resolve-GmeCase -MetadataName 'Zzzz Qqqq' -Year 2012 -Platform 'Taito Type X2'
+        $taito.Facts.Developer | Should -BeNullOrEmpty
+        $bally = Resolve-GmeCase -Code 'mcr_tron' -MetadataName 'Zzzz Qqqq' -Year 1983 -Platform 'Bally Midway'
+        $bally.Facts.Developer | Should -BeNullOrEmpty
+        $oldBally = Resolve-GmeCase -MetadataName 'Zzzz Qqqq' -Year 1983 -Platform 'Bally Midway'
+        $oldBally.Facts.Developer | Should -BeNullOrEmpty
+    }
+
+    It 'an empty Developer writes nothing to the LaunchBox game' {
+        $game = New-Object System.Xml.XmlDocument
+        $game.LoadXml('<Game><ID>g1</ID><Title>Zzzz Qqqq</Title></Game>')
+        (Set-TpmLaunchBoxFieldIfEmpty -Node $game.DocumentElement -Field 'Developer' -Value ([string](Resolve-GmeCase -MetadataName 'Zzzz Qqqq' -Platform 'Taito Type X2').Facts.Developer)) | Should -BeFalse
+        $game.DocumentElement.ChildNodes.Count | Should -Be 2
+        $game.DocumentElement.SelectSingleNode('Developer') | Should -BeNullOrEmpty
     }
 
     It 'reads the title, other names, year and hardware out of an Eggman game name' {

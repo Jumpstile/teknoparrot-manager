@@ -20,7 +20,13 @@ BeforeAll {
         $args[0].Left -is [System.Management.Automation.Language.VariableExpressionAst] -and
         $args[0].Left.VariablePath.UserPath -eq 'GpuIncompatibleGames' }, $true))
     if ($assignment.Count -ne 1) { throw 'Fix412 could not find the graphics card warning table.' }
-    $script:f412GpuTable = & ([scriptblock]::Create($assignment[0].Right.Extent.Text))
+    # The graphics card warnings are TeknoParrot's Metadata NO lists (committed as facts in TestData) plus the product's two human overrides.
+    $f412GpuOverrides = & ([scriptblock]::Create($assignment[0].Right.Extent.Text))
+    $f412NoLists = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'TestData\gpu-metadata-no-lists.json')) | ConvertFrom-Json
+    $script:f412GpuTable = @{
+        AMD   = @(@($f412NoLists.AMD) + @($f412GpuOverrides['AMD']) | Where-Object { $_ } | Select-Object -Unique)
+        Intel = @(@($f412NoLists.Intel) + @($f412GpuOverrides['Intel']) | Where-Object { $_ } | Select-Object -Unique)
+    }
 
     $script:f412Decisions = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\scripts\TpmGameSupportDecisions.json') -Raw | ConvertFrom-Json
     $script:f412Recipes = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\scripts\TpmRequiredPatchRecipes.json') -Raw | ConvertFrom-Json
@@ -115,8 +121,8 @@ Describe 'Third-party items for the guided games' {
         foreach ($entry in @($script:f412Checks.Entries)) {
             $row = @($script:f412Decisions.Profiles | Where-Object { $_.Profile -eq $entry.Profile })
             $row.Count | Should -Be 1 -Because $entry.Profile
-            # A game whose file part has a recipe (Block King game.exe, Dragon Dance game_liong.exe, Street Fighter V 3.53) is a patch row that is still guided for the rest.
-            if ($entry.Profile -cin @('DragonDanceNesica', 'BlockKing', 'StreetFighterVTypeArcade353', 'GSEVOELF2')) { $row[0].Disposition | Should -BeExactly 'tpm-applies-patch'; @($row[0].Also) | Should -Contain 'guided'; $row[0].Reason | Should -Match 'catalog' } else { $row[0].Disposition | Should -BeExactly 'guided'; $row[0].Reason | Should -Match 'never downloads' }
+            # A game whose file part has a recipe (Block King game.exe, Dragon Dance game_liong.exe, Street Fighter V 3.53) is a patch row that is still guided for the rest. ChaosBreaker and The Swarm are marked broken in the saved guide copy now, so they are not-supported rows that still carry guided.
+            if ($entry.Profile -cin @('DragonDanceNesica', 'BlockKing', 'StreetFighterVTypeArcade353', 'GSEVOELF2')) { $row[0].Disposition | Should -BeExactly 'tpm-applies-patch'; @($row[0].Also) | Should -Contain 'guided'; $row[0].Reason | Should -Match 'catalog' } elseif ($entry.Profile -cin @('ChaosBreaker', 'Swarm')) { $row[0].Disposition | Should -BeExactly 'not-supported'; @($row[0].Also) | Should -Contain 'guided' } else { $row[0].Disposition | Should -BeExactly 'guided'; $row[0].Reason | Should -Match 'never downloads' }
             $entry.Message | Should -Match 'never (downloads|installs|replaces|runs)' -Because $entry.Profile
         }
     }
@@ -148,7 +154,10 @@ Describe 'Graphics card decisions agree with the warning table' {
         $rows = @($script:f412Decisions.Graphics)
         foreach ($vendor in @('AMD', 'Intel')) {
             foreach ($game in @($script:f412GpuTable[$vendor] | Where-Object { $profileNames -contains $_ })) {
-                @($rows | Where-Object { $_.Profile -eq $game -and $_.Vendor -eq $vendor -and $_.Action -eq 'warning' }).Count | Should -Be 1 -Because ("$game $vendor")
+                # An entry the guide marks as no longer used (IDZ, IDZv2) is in TeknoParrot's Metadata but is not a warning row: it is not-applicable.
+                $ignored = @($script:f412Decisions.Profiles | Where-Object { $_.Profile -eq $game -and @($_.Signals) -contains 'ignored-entry' }).Count -gt 0
+                $action = if ($ignored) { 'not-applicable' } else { 'warning' }
+                @($rows | Where-Object { $_.Profile -eq $game -and $_.Vendor -eq $vendor -and $_.Action -eq $action }).Count | Should -Be 1 -Because ("$game $vendor")
             }
         }
         foreach ($row in @($rows | Where-Object { $_.Action -eq 'warning' -and ($_.Status -eq 'NO' -or $_.Text -like 'notes:*') })) {

@@ -117,6 +117,7 @@ Describe 'Library Health game support' {
         $dir = Join-Path $TestDrive 'up5'
         $games = Join-Path $TestDrive 'mcr'
         New-Item -ItemType Directory -Path $dir, $games | Out-Null
+        $script:TpmDatCompanionZips = @{ mcr_domino = @('midssio.zip') }   # what the loaded game list says (see Rc97.DatCompanionZips.Tests.ps1)
         $game = Join-Path $games 'domino.zip'; Set-Content -LiteralPath $game -Value 'x'
         Set-Content -LiteralPath (Join-Path $dir 'mcr_domino.xml') -Value "<GameProfile><GameNameInternal>Domino Man</GameNameInternal><EmulatorType>TeknosArcade</EmulatorType><GamePath>$game</GamePath><ExecutableName>domino.zip</ExecutableName></GameProfile>"
         $summary = Get-TpmGameSupportSummary -ProfileFiles @(Get-ChildItem -LiteralPath $dir -Filter '*.xml') -ValidCodes @('mcr_domino')
@@ -130,6 +131,7 @@ Describe 'Library Health game support' {
         $dir = Join-Path $TestDrive 'up6'
         $games = Join-Path $TestDrive 'spy2'
         New-Item -ItemType Directory -Path $dir, $games | Out-Null
+        $script:TpmDatCompanionZips = @{ spyhunter_spyhunt = @('midcsd.zip', 'midssio.zip') }   # what the loaded game list says
         $game = Join-Path $games 'spyhunt.zip'; Set-Content -LiteralPath $game -Value 'x'
         Set-Content -LiteralPath (Join-Path $dir 'spyhunter_spyhunt.xml') -Value "<GameProfile><GameNameInternal>Spy Hunter</GameNameInternal><EmulatorType>TeknosArcade</EmulatorType><GamePath>$game</GamePath><ExecutableName>spyhunt.zip</ExecutableName></GameProfile>"
         Set-Content -LiteralPath (Join-Path $games 'midssio.zip') -Value 'x'
@@ -207,7 +209,8 @@ Describe 'Coverage tool' {
         $t.PathLimits | Should -Contain 'BBHPro'
         $t.FirmwareEmulators | Should -Contain 'Pcsx2x6'
         $t.FirmwareEmulators | Should -Contain 'TeknoChi'
-        $t.GpuIncompatible.Keys | Should -Contain 'AMD'
+        # The product table only holds the two human overrides; the Metadata NO lists come from the guide (see New-TpmGameCoverage.ps1).
+        @($t.GpuIncompatible['Intel']) | Should -Be @('ActionDeka', 'CSNEO')
     }
 
     It 'keeps docs\GAME-SUPPORT.md naming the DAT game count and the profile count' {

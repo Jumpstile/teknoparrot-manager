@@ -1,6 +1,6 @@
 # Game support decisions (non-ROM loaders)
 
-`scripts\TpmGameSupportDecisions.json` records one decision for each game in the community guide (eggmansworld.github.io/TeknoParrot) whose loader runs a program: TeknoParrot, ElfLdr2, Lindbergh, cxbxr, pcsx2x6, RPCS3, Dolphin, Model 1/2/3, Play!, and the few single-game loaders. ROM-set loaders (Naomi, S11, MVS, CPS, STV and similar) are listed under `Scope.ExcludedLoaders` and have their own decisions.
+`scripts\TpmGameSupportDecisions.json` is written by `scripts\New-TpmGameSupportDecisions.ps1`. Do not edit it by hand. The script reads the guide facts (`testdata\guide-support-facts.json`, built from a copy of the guide data with `-GuideDataPath`), the patch recipes, TPM's own check tables and the few human decisions in `scripts\TpmGameSupportOverrides.json` (the scope, the sentences, a hand reason for each guided game, a game the guide does not list, the notes that are not graphics card conditions). It records one decision for each game in the community guide (eggmansworld.github.io/TeknoParrot) whose loader runs a program: TeknoParrot, ElfLdr2, Lindbergh, cxbxr, pcsx2x6, RPCS3, Dolphin, Model 1/2/3, Play!, and the few single-game loaders. ROM-set loaders (Naomi, S11, MVS, CPS, STV and similar) are listed under `Scope.ExcludedLoaders` and have their own decisions.
 
 The catalog drift tool (`scripts\Test-TpmCatalogDrift.ps1`) uses `Scope.RegisterOnlyLoaders` for types whose games need no special setup, including TeknosArcade (Appoooh and Robo Wres 2001). TeknoParrot Manager does not read this file, and it is not in the release ZIP.
 
@@ -57,16 +57,16 @@ The 21 TeknoChi profiles (SEGA Chihiro games, marked development only up to Tekn
 | TeknoChiGolf2005 | Sega Golf Club Network Pro Tour 2005 | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
 | TeknoChiGolfNextTours | Sega Golf Club Version 2006: Next Tours | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
 | TeknoChiGundam | Gundam Battle Operating Simulator | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
-| TeknoChiMJ2 | Mahjong Fight Club 2 | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
-| TeknoChiMJ3 | Mahjong Fight Club 3 | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
-| TeknoChiMJ3Evolution | Mahjong Fight Club 3 Evolution | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiMJ2 | Sega Network Taisen Mahjong MJ2 | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiMJ3 | Sega Network Taisen Mahjong MJ3 | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiMJ3Evolution | Sega Network Taisen Mahjong MJ3 Evolution | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
 | TeknoChiOllieKing | Ollie King | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
 | TeknoChiOutRun2 | OutRun 2 | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
-| TeknoChiOutRun2RevB | OutRun 2 (Revision B) | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiOutRun2RevB | OutRun 2 Rev. B | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
 | TeknoChiOutRun2SP | OutRun 2 Special Tours | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
 | TeknoChiQuestOfD | Quest of D | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
-| TeknoChiQuestOfDTheBattleKingdom | Quest of D: The Battle Kingdom | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
-| TeknoChiQuestOfDVer302 | Quest of D (Ver. 3.02) | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiQuestOfDTheBattleKingdom | Quest of D The Battle Kingdom | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
+| TeknoChiQuestOfDVer302 | Quest of D Oukoku no Syugosya Ver. 3.02 | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
 | TeknoChiTheHouseOfTheDeadIII | The House of the Dead III | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
 | TeknoChiVirtuaCop3 | Virtua Cop 3 | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
 | TeknoChiWanganMidnightMaximumTune | Wangan Midnight Maximum Tune (Export) | TeknoChi | tpm-checks-files | TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive. |
@@ -76,4 +76,4 @@ The 21 TeknoChi profiles (SEGA Chihiro games, marked development only up to Tekn
 
 ## Keeping it right
 
-`Tests\Fix412.GameSupportDecisions.Tests.ps1` re-applies the rules to the signals, checks that the patch catalog and the graphics card warning table agree with this file, and checks that no CPU wording became a graphics card warning. Rebuild the file from the current guide at the release freeze.
+`Tests\Fix412.GameSupportDecisions.Tests.ps1` re-applies the rules to the signals, checks that the patch catalog and the graphics card warning table agree with this file, and checks that no CPU wording became a graphics card warning. `Tests\Rc97.GameSupportDecisionsGenerated.Tests.ps1` checks that this file is exactly what the script writes from the committed inputs, so a hand edit, a changed table or a new guide game that nobody decided about fails. Rebuild it from the current guide at the release freeze: `scripts\New-TpmGameSupportDecisions.ps1 -GuideDataPath <the guide game-data JSON>`.
