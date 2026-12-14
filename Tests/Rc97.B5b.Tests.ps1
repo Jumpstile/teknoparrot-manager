@@ -285,6 +285,20 @@ BeforeAll {
         [IO.Path]::GetFileName($result.Registered[0].GamePath) | Should -BeExactly 'mfetcher.exe'
     }
 
+    # The three games of the real data where the old rule (the first exe the file system lists) took a settings tool, a loader or the wrong game exe. Which exe is listed
+    # first is up to the file system and the engine, so only the guide's choice is asserted.
+    It 'registers the exe the guide names for <Code>, not <Wrong> beside it' -ForEach @(
+        @{ Code = 'AlpineRacer'; Folder = 'Alpine Racer'; Wrong = 'nvapi_alpine_settings.exe'; Right = 'sdaemon.exe' }
+        @{ Code = 'DragonDanceNesica'; Folder = 'Dragon Dance Nesica'; Wrong = 'game.exe'; Right = 'game_liong.exe' }
+        @{ Code = 'TetrisTheGrandMaster3TerrorInstinct'; Folder = 'Tetris The Grand Master 3 Terror Instinct'; Wrong = 'game-gloader.exe'; Right = 'game.exe' }
+    ) {
+        $script:b5bGuideRows = @([pscustomobject]@{ profile_name = $Code; setup_exe = $Right; variants = @() })
+        $result = Invoke-B5bPass3 -FolderName $Folder -Files @($Wrong, $Right) -Code $Code
+        @($result.Registered).Count | Should -Be 1
+        $result.Registered[0].Code | Should -BeExactly $Code
+        [IO.Path]::GetFileName($result.Registered[0].GamePath) | Should -BeExactly $Right
+    }
+
     It 'falls back to the first exe when the exe the guide names is not in the folder' {
         $result = Invoke-B5bPass3 -FolderName 'Shining Force - Cross Exlesia' -Files @('zz-other.exe')
         @($result.Registered).Count | Should -Be 1
