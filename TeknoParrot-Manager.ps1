@@ -9410,7 +9410,7 @@ function Invoke-TpmAutoSyncRemovePath {
 }
 
 function New-TpmAutoSyncLiveSentinel {
-    param([Parameter(Mandatory)][string]$Path)
+    param([Parameter(Mandatory)][string]$Path, [string]$TransactionRoot = '')
     $stream = $null
     try {
         $stream = [System.IO.File]::Open(
@@ -9418,9 +9418,124 @@ function New-TpmAutoSyncLiveSentinel {
             [System.IO.FileMode]::CreateNew,
             [System.IO.FileAccess]::Write,
             [System.IO.FileShare]::None)
+        if (-not [string]::IsNullOrWhiteSpace($TransactionRoot)) {
+            # Lets a later run tell a stopped unpack from one still running, and find the old game folder.
+            # Ticks (Int64), not a date text: Windows PowerShell 5.1 and PowerShell 7 read JSON dates differently.
+            # A record that cannot be written leaves an empty marker, which a later run treats as "cannot be trusted".
+            try {
+                $startTicks = [int64]0
+                try { $startTicks = (Get-Process -Id $PID -ErrorAction Stop).StartTime.ToUniversalTime().Ticks } catch { $startTicks = [int64]0 }
+                $record = [ordered]@{ Schema = 'TPM.AutoSyncMarker.v1'; TransactionRoot = $TransactionRoot; ProcessId = $PID; ProcessStartTicks = $startTicks }
+                $bytes = [System.Text.Encoding]::UTF8.GetBytes(($record | ConvertTo-Json -Compress))
+                $stream.Write($bytes, 0, $bytes.Length)
+                $stream.Flush()
+            } catch {
+                Write-Log ('AutoSync: the marker file could not be given its record: {0}' -f $_.Exception.Message)
+            }
+        }
     } finally {
         if ($stream) { $stream.Dispose() }
     }
+}
+
+# An earlier AutoSync of this game stopped partway (crash, power loss, closed window). When the marker carries the record this
+# version writes and the record checks out, put the old game folder back if the game folder is missing, then clear the marker.
+# Fail closed: no record, a record that points anywhere but a .tpm-autosync-<32 hex> folder directly beside the install folder,
+# a link on the way, or an owner that may still be running leaves everything as it is. Never overwrites, never throws.
+# Reason: '' (repaired), NO_RECORD (cannot be trusted), STILL_RUNNING, REPAIR_FAILED.
+function Repair-TpmAutoSyncInterruptedUnpack {
+    param([Parameter(Mandatory)][string]$MarkerPath, [Parameter(Mandatory)][string]$TargetPath, [Parameter(Mandatory)][string]$InstallFolder)
+    $result = [pscustomobject]@{ Repaired = $false; PutBack = $false; OldCopyPath = ''; Reason = 'NO_RECORD'; Error = '' }
+    try {
+        $installFull = [System.IO.Path]::GetFullPath($InstallFolder).TrimEnd([char[]]"\/")
+        $targetFull = [System.IO.Path]::GetFullPath($TargetPath).TrimEnd([char[]]"\/")
+        $markerFull = [System.IO.Path]::GetFullPath($MarkerPath)
+        # The marker must be the one that belongs to this game folder, and the game folder a direct child of the install folder.
+        if ($markerFull -ine ($targetFull + '.extracting') -or [System.IO.Path]::GetDirectoryName($targetFull) -ine $installFull) { return $result }
+        if (-not (Test-TpmNoReparsePath -Path $installFull)) { return $result }
+        $text = ''
+        $reader = $null
+        try {
+            $reader = [System.IO.File]::Open((ConvertTo-TpmAutoSyncLongPath -Path $markerFull), [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+            if ($reader.Length -le 0 -or $reader.Length -gt 4096) { return $result }
+            $buffer = New-Object byte[] ([int]$reader.Length)
+            $read = $reader.Read($buffer, 0, $buffer.Length)
+            $text = [System.Text.Encoding]::UTF8.GetString($buffer, 0, $read)
+        } catch {
+            return $result
+        } finally {
+            if ($reader) { $reader.Dispose() }
+        }
+        $record = $null
+        try { $record = $text | ConvertFrom-Json -ErrorAction Stop } catch { $record = $null }
+        if ($null -eq $record -or [string](Get-TpmTransactionField -Object $record -Name 'Schema') -ne 'TPM.AutoSyncMarker.v1') { return $result }
+        $ownerId = [int](Get-TpmTransactionField -Object $record -Name 'ProcessId' -Default 0)
+        if ($ownerId -le 0) { return $result }
+        if ($ownerId -ne $PID) {
+            $owner = Get-Process -Id $ownerId -ErrorAction SilentlyContinue
+            if ($owner) {
+                $ownerTicks = [int64]0
+                try { $ownerTicks = $owner.StartTime.ToUniversalTime().Ticks } catch { $ownerTicks = [int64]0 }
+                $recordTicks = [int64](Get-TpmTransactionField -Object $record -Name 'ProcessStartTicks' -Default 0)
+                # The same process (start times within two seconds), or a start time that cannot be compared: assume it is still working on this game.
+                if ($ownerTicks -le 0 -or $recordTicks -le 0 -or [Math]::Abs($ownerTicks - $recordTicks) -lt 20000000) { $result.Reason = 'STILL_RUNNING'; return $result }
+            }
+        }
+        $expectedParent = [System.IO.Path]::GetDirectoryName($installFull)
+        if ([string]::IsNullOrWhiteSpace($expectedParent)) { $expectedParent = $installFull }   # same rule as New-TpmAutoSyncTransactionRoot
+        $txText = [string](Get-TpmTransactionField -Object $record -Name 'TransactionRoot')
+        if ([string]::IsNullOrWhiteSpace($txText)) { return $result }
+        $txFull = [System.IO.Path]::GetFullPath($txText).TrimEnd([char[]]"\/")
+        if ([System.IO.Path]::GetDirectoryName($txFull) -ine $expectedParent.TrimEnd([char[]]"\/") -or
+            [System.IO.Path]::GetFileName($txFull) -cnotmatch '^\.tpm-autosync-[0-9a-f]{32}$') { return $result }
+        $txLong = ConvertTo-TpmAutoSyncLongPath -Path $txFull
+        $txExists = [System.IO.Directory]::Exists($txLong)
+        if ($txExists -and -not (Test-TpmNoReparsePath -Path $txFull)) { return $result }
+        $oldTarget = Join-Path $txFull 'rollback\old-target'
+        $oldLong = ConvertTo-TpmAutoSyncLongPath -Path $oldTarget
+        # Something that is not a folder where the old game folder should be is not TeknoParrot Manager's doing: leave all of it.
+        if ([System.IO.File]::Exists($oldLong)) { return $result }
+        $oldExists = [System.IO.Directory]::Exists($oldLong)
+        if ($oldExists -and -not (Test-TpmNoReparsePath -Path $oldTarget)) { return $result }
+        $targetExists = [System.IO.Directory]::Exists((ConvertTo-TpmAutoSyncLongPath -Path $targetFull))
+        if (-not $targetExists -and $oldExists) {
+            # The game folder was moved away and the new one never arrived: put the old one back (one checked rename, never over anything).
+            Invoke-TpmAutoSyncMovePath -Source $oldTarget -Destination $targetFull
+            $result.PutBack = $true
+            Write-Log ('AutoSync: stopped unpack found; old game folder put back from {0} to {1}' -f $oldTarget, $targetFull)
+        } elseif ($oldExists) {
+            # The new folder is already in place (not yet checked). The old one is kept; the run that follows checks the new one.
+            $result.OldCopyPath = $oldTarget
+            Write-Log ('AutoSync: stopped unpack found; old game folder kept at {0}' -f $oldTarget)
+        }
+        Invoke-TpmAutoSyncRemovePath -Path $markerFull
+        if (-not $result.OldCopyPath -and $txExists) {
+            try { Invoke-TpmAutoSyncRemovePath -Path $txFull } catch { Write-Log ('AutoSync: could not remove leftover folder {0}: {1}' -f $txFull, $_.Exception.Message) }
+        }
+        $result.Repaired = $true
+        $result.Reason = ''
+    } catch {
+        $result.Reason = 'REPAIR_FAILED'
+        $result.Error = $_.Exception.Message
+        Write-Log ('AutoSync: could not repair the stopped unpack ({0}): {1}' -f $MarkerPath, $_.Exception.Message)
+    }
+    return $result
+}
+
+# Old game folders that a stopped AutoSync left in its hidden work folders beside the install folder. Newest first, at most 3.
+function Get-TpmAutoSyncLeftoverOldCopies {
+    param([Parameter(Mandatory)][string]$InstallFolder)
+    try {
+        $root = [System.IO.Path]::GetFullPath($InstallFolder).TrimEnd([char[]]"\/")
+        $parent = [System.IO.Path]::GetDirectoryName($root)
+        if ([string]::IsNullOrWhiteSpace($parent)) { $parent = $root }
+        return @(Get-ChildItem -LiteralPath $parent -Directory -Force -Filter '.tpm-autosync-*' -ErrorAction Stop |
+            Where-Object { $_.Name -cmatch '^\.tpm-autosync-[0-9a-f]{32}$' } |
+            ForEach-Object { Join-Path $_.FullName 'rollback\old-target' } |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Container } |
+            Sort-Object { (Get-Item -LiteralPath $_ -Force).LastWriteTimeUtc } -Descending |
+            Select-Object -First 3)
+    } catch { return @() }
 }
 
 function Invoke-TpmAutoSyncStateCommit {
@@ -26665,7 +26780,9 @@ function Invoke-TpmBezelApply {
     $batch = Invoke-TpmTransactionalFileBatch -WorkflowKey 'BezelSetup' -OperationKey 'Apply' -Operations $operations.ToArray() `
         -MetadataPaths @($paths.Path) -CommitAction $commit -PostCommitVerification $verify `
         -Summary 'The bezels were not copied.' -SuccessSummary 'The bezels were copied and checked.' -ReasonCode 'BEZEL_FILE_TRANSACTION_FAILED'
-    $done = if ($batch.Outcome -in @('SUCCEEDED', 'NO_OP')) { @($records.Keys | Sort-Object) } else { @() }
+    # Bezels that were copied and checked count as done even when only temporary files were left behind.
+    $copied = ($batch.Outcome -in @('SUCCEEDED', 'NO_OP')) -or ([string]$batch.Outcome -eq 'CLEANUP_RESIDUE' -and [string]$batch.UnderlyingOutcome -eq 'SUCCEEDED')
+    $done = if ($copied) { @($records.Keys | Sort-Object) } else { @() }
     return [pscustomobject]@{ Outcome = [string]$batch.Outcome; Applied = $done; NotSaved = $notSaved.ToArray(); Summary = [string]$batch.Summary; Batch = $batch }
 }
 
@@ -26778,6 +26895,37 @@ function Read-TpmBezelPick {
     return $true
 }
 
+# Plain words for a bezel copy or undo that did not succeed, saying only what the file transaction proved.
+function Get-TpmBezelProblemText {
+    param([Parameter(Mandatory)]$Result, [switch]$Undo)
+    $what = if ($Undo) { 'The undo' } else { 'Copying the bezels' }
+    switch ([string]$Result.Outcome) {
+        'ROLLED_BACK_VERIFIED'   { return ('{0} did not finish. Your files were put back as they were and checked. The log says why.' -f $what) }
+        'FAILED_BEFORE_MUTATION' { return ('{0} stopped before any file was changed. The log says why.' -f $what) }
+        'CLEANUP_RESIDUE'        { return ('{0} did not finish. Your files are as they were before, but some temporary files could not be deleted. The log lists them.' -f $what) }
+        default {
+            if ($Undo) { return 'The undo stopped partway, and TeknoParrot Manager could not check your files afterwards. Some games may still have the bezel from TeknoParrot Manager. The log lists the files.' }
+            return 'Copying the bezels stopped partway, and TeknoParrot Manager could not check that your files were put back. Some games may have the new bezel and some the old one. The log lists the files.'
+        }
+    }
+}
+
+# True when the copy or undo itself succeeded and only temporary files were left behind.
+function Test-TpmBezelSucceededWithLeftovers {
+    param([Parameter(Mandatory)]$Result)
+    return ([string]$Result.Outcome -eq 'CLEANUP_RESIDUE' -and
+        [string](Get-TpmTransactionField -Object (Get-TpmTransactionField -Object $Result -Name 'Batch') -Name 'UnderlyingOutcome') -eq 'SUCCEEDED')
+}
+
+# The files a bezel copy or undo could not check, or could not put back, go to the log (never to the screen).
+function Write-TpmBezelUnprovenLog {
+    param([Parameter(Mandatory)]$Result)
+    $batchInfo = Get-TpmTransactionField -Object $Result -Name 'Batch'
+    $unknown = @(Get-TpmTransactionField -Object (Get-TpmTransactionField -Object $batchInfo -Name 'Mutation') -Name 'UnknownItems' -Default @())
+    $notPutBack = @(Get-TpmTransactionField -Object (Get-TpmTransactionField -Object $batchInfo -Name 'Rollback') -Name 'FailedItems' -Default @())
+    if ($unknown.Count -gt 0 -or $notPutBack.Count -gt 0) { Write-Log ('Bezels: files not checked: {0}; files not put back: {1}' -f ($unknown -join ', '), ($notPutBack -join ', ')) }
+}
+
 function Invoke-TpmBezelUndoMenu {
     param([string]$StateRoot = '')
     $state = Read-TpmBezelState -StateRoot $StateRoot
@@ -26788,12 +26936,14 @@ function Invoke-TpmBezelUndoMenu {
     if ((Read-TpmYesNo -Prompt '  Undo these bezels?' -Default 'N' -AnswerKind Action) -ne 'Y') { Write-TpmText -Text 'Nothing was changed.' -Color DarkGray; return }
     $result = Invoke-TpmBezelUndo -StateRoot $StateRoot
     Write-Log ('Bezels: undo outcome={0} undone={1} leftAlone={2}' -f $result.Outcome, ($result.Undone -join ','), ($result.LeftAlone -join ','))
-    if ($result.Outcome -in @('SUCCEEDED', 'NO_OP')) {
+    Write-TpmBezelUnprovenLog -Result $result
+    if ($result.Outcome -in @('SUCCEEDED', 'NO_OP') -or (Test-TpmBezelSucceededWithLeftovers -Result $result)) {
         Write-TpmText -Text ('Done. {0} put back and checked.' -f (Format-TpmCountNoun -Count $result.Undone.Count -Singular 'bezel')) -Color Green
+        if (Test-TpmBezelSucceededWithLeftovers -Result $result) { Write-TpmText -Text 'Some temporary files could not be deleted. The log lists them.' -Color Yellow }
         if ($result.LeftAlone.Count -gt 0) { Write-TpmText -Text ('{0} left alone, because its file is not the one TeknoParrot Manager copied or its saved original could not be found. A bezel stays in the list when its saved original could not be found, or when you changed its file and a saved original exists, so you can try Undo again.' -f (Format-TpmGameCount -Count $result.LeftAlone.Count)) -Color Yellow }
         foreach ($saved in @($result.SavedOriginals)) { Write-TpmText -Text ('{0}: you changed this bezel file, so it was not replaced. Your saved original is here: {1}' -f $saved.Id, $saved.Path) -Color Yellow -Indent 4 }
     } else {
-        Write-TpmText -Text 'The undo did not finish. Your files were put back as they were. The log says why.' -Color Yellow
+        Write-TpmText -Text (Get-TpmBezelProblemText -Result $result -Undo) -Color Yellow
     }
 }
 
@@ -26853,13 +27003,15 @@ function Invoke-TpmBezelSetup {
         }
         $result = Invoke-TpmBezelApply -Rows $rows -ReplaceUserBezels:$replace -StateRoot $StateRoot
         Write-Log ('Bezels: apply outcome={0} applied={1} notSaved={2}' -f $result.Outcome, ($result.Applied -join ','), ($result.NotSaved -join ','))
-        if ($result.Outcome -eq 'SUCCEEDED') {
+        Write-TpmBezelUnprovenLog -Result $result
+        if ($result.Outcome -eq 'SUCCEEDED' -or (Test-TpmBezelSucceededWithLeftovers -Result $result)) {
             Write-TpmText -Text ('Done. {0} copied and checked.' -f (Format-TpmCountNoun -Count $result.Applied.Count -Singular 'bezel')) -Color Green -BlankBefore
+            if (Test-TpmBezelSucceededWithLeftovers -Result $result) { Write-TpmText -Text 'Some temporary files could not be deleted. The log lists them.' -Color Yellow }
             Write-TpmText -Text 'TeknoParrot Manager put each bezel where ReShade looks for it. Whether a game shows it is not confirmed for every game. Press D at the preview for Details. You can undo this from this same menu.' -Color DarkGray
         } elseif ($result.Outcome -eq 'NO_OP') {
             Write-TpmText -Text 'Nothing needed to change.' -Color DarkGray -BlankBefore
         } else {
-            Write-TpmText -Text 'The bezels were not copied and your files were put back as they were. The log says why.' -Color Yellow -BlankBefore
+            Write-TpmText -Text (Get-TpmBezelProblemText -Result $result) -Color Yellow -BlankBefore
         }
         if ($result.NotSaved.Count -gt 0) { Write-TpmText -Text ('{0} left alone because a copy of the existing bezel could not be saved.' -f (Format-TpmGameCount -Count $result.NotSaved.Count)) -Color Yellow }
         return
@@ -27864,6 +28016,11 @@ function Invoke-TpmAutoSyncDirectoryTransaction {
         ExtraFilesSavedTo = ''
         OldFolderKeptAt = ''
         DatCheck = ''
+        InterruptedRepair = ''
+        InterruptedOldCopy = ''
+        InterruptedError = ''
+        MarkerPaths = @()
+        LeftoverOldCopies = @()
     }
     $preStateItems = New-Object System.Collections.Generic.List[object]
     $backupItems = New-Object System.Collections.Generic.List[object]
@@ -27907,7 +28064,7 @@ function Invoke-TpmAutoSyncDirectoryTransaction {
             -UnderlyingOutcome $underlyingOutcome -ReasonCode $requestedReason `
             -TechnicalDetails $technical -Errors $errors.ToArray() `
             -RecoveryActions $(if ($requestedOutcome -eq 'ACTION_REQUIRED') {
-                @(@{ Id = 'Review'; Label = 'Open Details and review the preserved transaction evidence.' })
+                @(@{ Id = 'Review'; Label = 'Open the log from the main menu (L) to see which folders were kept.' })
             } else { @() })
         [pscustomobject]@{
             TransactionResult = $result
@@ -27955,6 +28112,16 @@ function Invoke-TpmAutoSyncDirectoryTransaction {
                 throw "AutoSync can only keep the old folder on the same drive: $KeepOldTargetAt"
             }
             if (Test-Path -LiteralPath $KeepOldTargetAt) { throw "AutoSync cannot keep the old folder: that place is already used: $KeepOldTargetAt" }
+        }
+
+        # An earlier unpack of this game may have stopped partway. When the marker's own record checks out, the old game folder is put
+        # back and the marker cleared before the pre-state below is captured; otherwise the stale-marker stop below reports it.
+        $interrupted = $null
+        if ([System.IO.File]::Exists((ConvertTo-TpmAutoSyncLongPath -Path $sentinelFull))) {
+            $interrupted = Repair-TpmAutoSyncInterruptedUnpack -MarkerPath $sentinelFull -TargetPath $targetFull -InstallFolder $installFull
+            $technical.InterruptedRepair = if ($interrupted.PutBack) { 'PUT_BACK' } elseif ($interrupted.Repaired) { 'CLEARED' } else { [string]$interrupted.Reason }
+            $technical.InterruptedOldCopy = [string]$interrupted.OldCopyPath
+            $technical.InterruptedError = [string]$interrupted.Error
         }
 
         $sourceBefore = Get-TpmAutoSyncSourceIdentity -Path $ZipPath
@@ -28067,8 +28234,15 @@ function Invoke-TpmAutoSyncDirectoryTransaction {
         if ($sentinelPre.Exists -or $legacySentinelPre.Exists) {
             $requestedOutcome = 'ACTION_REQUIRED'
             $requestedState = 'UNKNOWN'
-            $requestedSummary = 'TeknoParrot Manager found an incomplete previous game operation and needs your attention. Open Details before retrying.'
-            $requestedReason = 'STALE_EXTRACTION_MARKER'
+            if ($interrupted -and [string]$interrupted.Reason -eq 'STILL_RUNNING') {
+                $requestedSummary = 'Another TeknoParrot Manager window may still be unpacking this game, so it was left alone. Wait for it to finish, then run AutoSync again.'
+                $requestedReason = 'AUTOSYNC_STILL_RUNNING'
+            } else {
+                $requestedSummary = 'An earlier unpack of this game was stopped partway, so it was left alone.'
+                $requestedReason = 'STALE_EXTRACTION_MARKER'
+                $technical.LeftoverOldCopies = @(Get-TpmAutoSyncLeftoverOldCopies -InstallFolder $installFull)
+            }
+            $technical.MarkerPaths = @(@($(if ($sentinelPre.Exists) { $sentinelFull }), $(if ($legacySentinelPre.Exists) { [string]$legacySentinelPre.Path })) | Where-Object { $_ })
             $unknownItems.Add($RawName)
             if ($sentinelPre.Exists) { $residuePaths.Add($sentinelFull) }
             if ($legacySentinelPre.Exists) { $residuePaths.Add($legacySentinelPre.Path) }
@@ -28158,7 +28332,7 @@ function Invoke-TpmAutoSyncDirectoryTransaction {
                 $stateOnlySentinelPre.Exists -or $stateOnlyLegacySentinelPre.Exists) {
                 throw 'AutoSync pre-state changed before the sync-state mutation boundary.'
             }
-            New-TpmAutoSyncLiveSentinel -Path $sentinelFull
+            New-TpmAutoSyncLiveSentinel -Path $sentinelFull -TransactionRoot $txRoot
             $sentinelCreated = $true
             $stateCommitAttempted = $true
             if ($statePre.Exists) {
@@ -28226,7 +28400,7 @@ function Invoke-TpmAutoSyncDirectoryTransaction {
                 $residuePaths.Add($txRoot)
                 $underlyingOutcome = 'SUCCEEDED'
                 $requestedOutcome = 'CLEANUP_RESIDUE'
-                $requestedSummary = 'The files are in a verified state, but TeknoParrot Manager could not finish cleanup. Review Details before retrying.'
+                $requestedSummary = 'The game files are fine, but TeknoParrot Manager could not delete some temporary files. The log (L in the main menu) lists them.'
                 $requestedReason = 'CLEANUP_RESIDUE'
             }
             if (-not $residuePresent) {
@@ -28255,7 +28429,7 @@ function Invoke-TpmAutoSyncDirectoryTransaction {
                     $residuePaths.Add($txRoot)
                     $underlyingOutcome = 'SUCCEEDED'
                     $requestedOutcome = 'CLEANUP_RESIDUE'
-                    $requestedSummary = 'The files are in a verified state, but TeknoParrot Manager could not finish cleanup. Review Details before retrying.'
+                    $requestedSummary = 'The game files are fine, but TeknoParrot Manager could not delete some temporary files. The log (L in the main menu) lists them.'
                     $requestedReason = 'CLEANUP_RESIDUE'
                 }
             }
@@ -28329,7 +28503,7 @@ function Invoke-TpmAutoSyncDirectoryTransaction {
             -not (Test-TpmAutoSyncSourceIdentityMatch -Expected $sourceBefore -Actual $currentSourcePre)) {
             throw 'AutoSync pre-state changed before the live mutation boundary.'
         }
-        New-TpmAutoSyncLiveSentinel -Path $sentinelFull
+        New-TpmAutoSyncLiveSentinel -Path $sentinelFull -TransactionRoot $txRoot
         $sentinelCreated = $true
 
         $technical.Stage = 'Promotion'
@@ -28515,7 +28689,7 @@ function Invoke-TpmAutoSyncDirectoryTransaction {
             $underlyingOutcome = 'SUCCEEDED'
             $requestedOutcome = 'CLEANUP_RESIDUE'
             $requestedState = 'INTENDED'
-            $requestedSummary = 'The files are in a verified state, but TeknoParrot Manager could not finish cleanup. Review Details before retrying.'
+            $requestedSummary = 'The game files are fine, but TeknoParrot Manager could not delete some temporary files. The log (L in the main menu) lists them.'
             $requestedReason = 'CLEANUP_RESIDUE'
         } else {
             $requestedOutcome = 'SUCCEEDED'
@@ -28655,7 +28829,7 @@ function Invoke-TpmAutoSyncDirectoryTransaction {
             } else {
                 $requestedOutcome = 'ACTION_REQUIRED'
                 $requestedState = 'UNKNOWN'
-                $requestedSummary = 'TeknoParrot Manager stopped before it could verify the final state and needs your attention. Do not retry blindly. Open Details for the next safe step.'
+                $requestedSummary = 'The update of this game stopped, and TeknoParrot Manager could not check the game folder afterwards. Do not run AutoSync for this game again yet. The log (L in the main menu) shows where the old folder was kept.'
                 $requestedReason = 'ROLLBACK_UNVERIFIED'
                 $finalAttempted = $true
                 $finalPassed = $false
@@ -28719,7 +28893,11 @@ function Invoke-TpmAutoSyncDirectoryTransaction {
             } else {
                 $requestedOutcome = 'ACTION_REQUIRED'
                 $requestedState = 'UNKNOWN'
-                $requestedSummary = 'TeknoParrot Manager stopped before it could verify the final state and needs your attention. Do not retry blindly. Open Details for the next safe step.'
+                $requestedSummary = if ($sentinelCleanupFailed) {
+                    'The update of this game stopped, and TeknoParrot Manager could not delete its marker file for it. The log (L in the main menu) shows where the file is.'
+                } else {
+                    'The game folder changed while TeknoParrot Manager was working, so the update stopped. Close programs that use the game folder, then run AutoSync again. The log (L in the main menu) has the details.'
+                }
                 $requestedReason = if ($sentinelCleanupFailed) { 'SENTINEL_CLEANUP_FAILED' } else { 'PRESTATE_CHANGED' }
                 $unknownItems.Add($RawName)
                 $finalAttempted = $true
@@ -28753,7 +28931,7 @@ function Invoke-TpmAutoSyncDirectoryTransaction {
         $underlyingOutcome = 'ROLLED_BACK_VERIFIED'
         $requestedOutcome = 'CLEANUP_RESIDUE'
         $requestedState = 'UNCHANGED'
-        $requestedSummary = 'The files are in a verified state, but TeknoParrot Manager could not finish cleanup. Review Details before retrying.'
+        $requestedSummary = 'This game was not updated. Your game folder was put back as it was and checked, but TeknoParrot Manager could not delete some temporary files. The log (L in the main menu) lists them.'
         $requestedReason = 'CLEANUP_RESIDUE'
     }
     return (& $returnResult)
@@ -29113,6 +29291,47 @@ function Test-TpmZipIsRawGameFile {
     }
 }
 
+# Plain numbered steps for a game whose earlier unpack was stopped partway and could not be repaired automatically.
+function Get-TpmAutoSyncAttentionLines {
+    param([Parameter(Mandatory)]$TransactionResult, [string]$AgainText = 'run AutoSync again')
+    $technical = Get-TpmTransactionField -Object $TransactionResult -Name 'TechnicalDetails'
+    $target = [string](Get-TpmTransactionField -Object $technical -Name 'TargetPath')
+    $markers = @(@(Get-TpmTransactionField -Object $technical -Name 'MarkerPaths' -Default @()) | Where-Object { $_ })
+    $oldCopies = @(@(Get-TpmTransactionField -Object $technical -Name 'LeftoverOldCopies' -Default @()) | Where-Object { $_ })
+    $lines = New-Object System.Collections.Generic.List[string]
+    $steps = New-Object System.Collections.Generic.List[string]
+    if ($target -and $oldCopies.Count -gt 0 -and -not (Test-Path -LiteralPath $target -PathType Container)) {
+        $targetParent = [System.IO.Path]::GetDirectoryName($target.TrimEnd([char[]]"\/"))
+        $targetLeaf = [System.IO.Path]::GetFileName($target.TrimEnd([char[]]"\/"))
+        if ($oldCopies.Count -eq 1) {
+            [void]$lines.Add(('The game folder is missing. Your game folder from before is probably here: {0}' -f $oldCopies[0]))
+            [void]$steps.Add(('Move that folder to {0} and name it {1}.' -f $targetParent, $targetLeaf))
+        } else {
+            # Several stopped unpacks left an old folder: the work folders do not say which game each one is.
+            [void]$lines.Add(('The game folder is missing. Your game folder from before is probably in one of these: {0}' -f ($oldCopies -join '; ')))
+            [void]$steps.Add(('Move the one that holds this game to {0} and name it {1}.' -f $targetParent, $targetLeaf))
+        }
+    }
+    foreach ($marker in $markers) { [void]$steps.Add(('Delete this file: {0}' -f $marker)) }
+    [void]$steps.Add(('Then {0}.' -f $AgainText))
+    [void]$lines.Add('To fix it:')
+    for ($i = 0; $i -lt $steps.Count; $i++) { [void]$lines.Add(('{0}) {1}' -f ($i + 1), $steps[$i])) }
+    return $lines.ToArray()
+}
+
+# What a repaired earlier stop did, in plain words, once per game. The old folder that is kept is also noted for the summary at the end.
+function Write-TpmAutoSyncInterruptedNotice {
+    param([bool]$PutBack, [string]$OldCopyPath, [Parameter(Mandatory)][string]$RawName, [Parameter(Mandatory)]$FailureNotes)
+    if ($PutBack) {
+        Write-TpmText -Text 'An earlier unpack of this game was stopped partway. TeknoParrot Manager put the old game folder back first.' -Color Yellow -Indent 4 -BreakLongWords
+    }
+    if (-not [string]::IsNullOrWhiteSpace($OldCopyPath)) {
+        $keptText = 'Your game folder from before it is kept here: {0}. You can delete it once the game works.' -f $OldCopyPath
+        Write-TpmText -Text ('An earlier unpack of this game was stopped partway. ' + $keptText) -Color Yellow -Indent 4 -BreakLongWords
+        [void]$FailureNotes.Add(("'{0}': an earlier unpack of this game was stopped partway. {1}" -f $RawName, $keptText))
+    }
+}
+
 function Invoke-AutoSync {
     param([string]$zipSource, [string]$installFolder, [string]$syncStatePath,
           $noSync = @(), $onlySync = @(), [string[]]$OnlyProfileCodes = @(), [bool]$retroBat = $false, [bool]$DryRun = $false,
@@ -29264,6 +29483,14 @@ function Invoke-AutoSync {
         $sentinel   = Join-Path $installFolder "$extractFolderName.extracting"
         $nasModStr  = $zip.LastWriteTimeUtc.ToString("o")
         $stored     = $syncState[$rawName]
+        # An earlier unpack of this game that stopped after its folder was moved away leaves no game folder, so the checks below would
+        # plan a new one. When the marker's own record checks out the old folder is put back first and the folder list is read again.
+        # A marker that cannot be trusted is left alone: the transaction below reports it. A preview changes nothing.
+        if (-not $DryRun -and [System.IO.File]::Exists($sentinel)) {
+            $stoppedUnpack = Repair-TpmAutoSyncInterruptedUnpack -MarkerPath $sentinel -TargetPath $archiveNamePath -InstallFolder $installFolder
+            if ($stoppedUnpack.PutBack) { $normalizedFolderMap = Get-StagingFolderMap $installFolder }
+            Write-TpmAutoSyncInterruptedNotice -PutBack ([bool]$stoppedUnpack.PutBack) -OldCopyPath ([string]$stoppedUnpack.OldCopyPath) -RawName $rawName -FailureNotes $failureNotes
+        }
 
         # The shared resolver compares the folder name with the saved DAT profile.
         # If they disagree, AutoSync can check the saved folder but cannot replace it.
@@ -29538,6 +29765,9 @@ function Invoke-AutoSync {
             -StoredState $stored -LegacySentinelPath $sentinel -RegisteredGamePath $registeredGamePath `
             -NewTarget:$newGameFolder -VerifyRegisteredFolderOnly:$verifyRegisteredFolderOnly
         $txResult = $tx.TransactionResult
+        # What an earlier stopped unpack of this game needed, whatever this run's outcome was.
+        $txInterrupted = Get-TpmTransactionField -Object $txResult -Name 'TechnicalDetails'
+        Write-TpmAutoSyncInterruptedNotice -PutBack ([string](Get-TpmTransactionField -Object $txInterrupted -Name 'InterruptedRepair') -eq 'PUT_BACK') -OldCopyPath ([string](Get-TpmTransactionField -Object $txInterrupted -Name 'InterruptedOldCopy')) -RawName $rawName -FailureNotes $failureNotes
         # Claim the folder only if this ZIP changed it or left it in an unknown state; a ZIP that wrote nothing must not block a later one.
         if ($tx.FilesystemChanged -or [string](Get-TpmTransactionField -Object $txResult -Name 'ProductState') -eq 'UNKNOWN') { [void]$claimedTargetFolders.Add($targetClaimKey) }
         [void]$transactionResults.Add($txResult)
@@ -29570,7 +29800,9 @@ function Invoke-AutoSync {
                     $registrationName = [System.IO.Path]::GetFileName(([string]$tx.TargetPath).TrimEnd([char[]]"\/"))
                     if ($registrationName) { [void]$syncedNames.Add($registrationName) }
                 } else {
-                    Write-Host "    CLEANUP RESIDUE -- review Details." -ForegroundColor Red
+                    # The summary says whether the game files are fine or the old folder was put back and checked; only temporary files are left.
+                    Write-TpmText -Text ([string]$txResult.Summary) -Color Yellow -Indent 4 -BreakLongWords
+                    [void]$failureNotes.Add(("'{0}': {1}" -f $rawName, [string]$txResult.Summary))
                     $failed++
                 }
             }
@@ -29582,6 +29814,13 @@ function Invoke-AutoSync {
                 $failReasonText = if ($verifyRegisteredFolderOnly -and $txResult.ReasonCode -eq 'AMBIGUOUS_EXTRACTION_ROOT') {
                     [string]$txResult.Summary
                 } else { (Get-TpmPlainReason -Code ([string]$txResult.ReasonCode)).Text }
+                if ([string]$txResult.ReasonCode -eq 'STALE_EXTRACTION_MARKER') {
+                    $stepLines = @(Get-TpmAutoSyncAttentionLines -TransactionResult $txResult)
+                    foreach ($stepLine in $stepLines) { Write-TpmText -Text $stepLine -Color Yellow -Indent 4 -BreakLongWords }
+                    $failReasonText = ([string]$txResult.Summary + ' ' + ($stepLines -join ' '))
+                } elseif ([string]$txResult.ReasonCode -eq 'AUTOSYNC_STILL_RUNNING') {
+                    $failReasonText = [string]$txResult.Summary
+                }
                 [void]$failureNotes.Add($(if ([string]$txResult.ReasonCode -eq 'STAGING_FAILED' -and [string](Get-TpmTransactionField -Object $failTechnical -Name 'Error') -match 'virus or potentially unwanted') { "'{0}' was blocked by Windows security while it was being unpacked, so it was not added. Your files are not damaged. To fix it: 1) Open Windows Security, then Virus & threat protection, then Protection history, and allow the item it blocked. 2) Run AutoSync again. The log has the details." -f $rawName } elseif ([string]$txResult.ReasonCode -eq 'STAGING_FAILED') { "'{0}' could not be unpacked. {1} Check that the ZIP opens, the drive has room and a virus scanner is not removing files, then run AutoSync again." -f $rawName, $failReasonText } else { "'{0}': {1}" -f $rawName, $failReasonText }))
                 if ($txResult.ReasonCode -eq 'AMBIGUOUS_EXTRACTION_ROOT') { [void]$refusedNames.Add([string]$rawName); $unsafePathSkipped++ } else { [void]$failedNames.Add([string]$rawName); $failed++ }
             }
@@ -52596,6 +52835,31 @@ function Invoke-TpmAutoSyncLayoutStep {
     $result.GamesFailed = [int]$done.Failed
     return $result
 }
+
+# AutoSync follow-up "New games only": set up controls for the games just registered, then say what really happened.
+# The step prints its own reason for every early exit and a line for every game it could not set up.
+function Invoke-TpmNewGamesControlsStep {
+    param([Parameter(Mandatory)][string]$UserProfilesDir, [Parameter(Mandatory)][string]$GameProfilesDir, [Parameter(Mandatory)][string]$StateDir,
+          [AllowEmptyCollection()][string[]]$NewGameCodes = @(), [bool]$Unattended = $false)
+    $codes = @($NewGameCodes | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)
+    if ($codes.Count -eq 0) {
+        Write-Host '  No new game was registered in TeknoParrot, so no controls were set up.' -ForegroundColor Yellow
+        Write-Log 'AutoSync controls: no newly registered game; controls step skipped.'
+        return
+    }
+    $step = Invoke-TpmAutoSyncLayoutStep -UserProfilesDir $UserProfilesDir -GameProfilesDir $GameProfilesDir -StateDir $StateDir -DryRun $false -Unattended $Unattended -OnlyCodes $codes
+    $failed = [int](Get-TpmTransactionField -Object $step -Name 'GamesFailed' -Default 0)
+    $changed = [int](Get-TpmTransactionField -Object $step -Name 'GamesChanged' -Default 0)
+    if ($failed -gt 0) {
+        Write-Host ('  Controls: {0} could not be set up. See the lines above.' -f (Format-TpmGameCount -Count $failed)) -ForegroundColor Yellow
+    } elseif ($changed -gt 0) {
+        Write-Host ('  Controls were set up for {0} just added.' -f (Format-TpmGameCount -Count $changed)) -ForegroundColor Green
+    } else {
+        Write-Host '  No controls were changed for the new games.' -ForegroundColor DarkGray
+    }
+    Write-Host '  Your other games were not changed.' -ForegroundColor DarkGray
+    Write-Log ('AutoSync controls (new games only): codes={0} changed={1} failed={2}' -f ($codes -join ','), $changed, $failed)
+}
 # ===== Controls the player set by hand =====
 # The player can change any control of any game by hand (Controls, choice 5). TPM remembers each such control in one small file
 # (State\Controls\own-controls.json) and every TPM writer asks Get-TpmOwnControl before it writes, then leaves what is listed alone.
@@ -55813,8 +56077,10 @@ function Get-TpmUserProfilesBackupDetailBlock {
 }
 
 function Invoke-RestoreBackup {
-    param([string]$userProfilesDir, [string]$SelectedBackupPath = '', [switch]$AlreadyConfirmed)
-    $legacy = Invoke-RestoreBackupLegacy -userProfilesDir $userProfilesDir -SelectedBackupPath $SelectedBackupPath -AlreadyConfirmed:$AlreadyConfirmed
+    param([string]$userProfilesDir, [string]$SelectedBackupPath = '', [switch]$AlreadyConfirmed,
+          [switch]$SaveRestorePointFirst, [AllowEmptyString()][string]$ConfigPath = '', [string]$RestorePointsRoot = '')
+    $legacy = Invoke-RestoreBackupLegacy -userProfilesDir $userProfilesDir -SelectedBackupPath $SelectedBackupPath -AlreadyConfirmed:$AlreadyConfirmed `
+        -SaveRestorePointFirst:$SaveRestorePointFirst -ConfigPath $ConfigPath -RestorePointsRoot $RestorePointsRoot
     $items = @(Get-TpmRegisteredProfileFilesWithDiscoveryProgress -UserProfilesDir $userProfilesDir -ProgressLabel 'UserProfiles restore result discovery' -EnumerationErrorAction SilentlyContinue | ForEach-Object BaseName)
     if ($null -eq $legacy) {
         $legacy = New-TpmRestoreBackupLegacyResult -Outcome 'NO_OP' -ReasonCode 'RESTORE_NOT_PERFORMED' -Summary 'Restore was not performed; no profile changes were made.' -FinalCheck 'The legacy restore returned before the profile mutation boundary.'
@@ -55925,7 +56191,10 @@ function Test-TpmRestorableProfileXml {
 
 function Invoke-RestoreBackupLegacy {
     # -SelectedBackupPath/-AlreadyConfirmed: used by Reset and Restore (FIX58), which lists, previews and confirms itself.
-    param([string]$userProfilesDir, [string]$SelectedBackupPath = '', [switch]$AlreadyConfirmed)
+    # -SaveRestorePointFirst: the main menu "Restore backup" route saves a checked restore point of the current settings first.
+    # Reset and Restore makes its own point and the controller undo reverses its own change, so neither passes it.
+    param([string]$userProfilesDir, [string]$SelectedBackupPath = '', [switch]$AlreadyConfirmed,
+          [switch]$SaveRestorePointFirst, [AllowEmptyString()][string]$ConfigPath = '', [string]$RestorePointsRoot = '')
 
     $backupRoot = Join-Path $userProfilesDir "FullBackup"
     if (-not (Test-Path -LiteralPath $backupRoot)) {
@@ -56146,6 +56415,22 @@ function Invoke-RestoreBackupLegacy {
         return (New-TpmRestoreBackupLegacyResult -Outcome 'FAILED_BEFORE_MUTATION' -ReasonCode 'LINK_INSIDE_USERPROFILES' -Summary ([string]$linkBlocked.Summary) -FinalCheck 'The link check of UserProfiles stopped restore before the profile mutation boundary.' -Name $selected.Name)
     }
 
+    # A checked restore point of the current settings, saved after the user said YES and before anything is deleted.
+    $safetyPoint = $null
+    if ($SaveRestorePointFirst) {
+        $safetyPoint = New-TpmRestorePoint -UserProfilesDir $userProfilesDir -ConfigPath $ConfigPath -Kind 'BeforeReset' -RestorePointsRoot $RestorePointsRoot
+        if (-not $safetyPoint.Succeeded -or -not $safetyPoint.Verified) {
+            # The reason can hold exception text, so it goes to the log and not to the screen.
+            Write-Log ('Restore: aborted -- the safety restore point could not be saved: {0}' -f [string]$safetyPoint.Reason)
+            $summary = 'Nothing was changed. TeknoParrot Manager could not first save a verified copy of your current settings. The log says why.'
+            Write-TpmRestoreStatusLine -Text ('  ' + $summary) -Color Red -Wrap
+            return (New-TpmRestoreBackupLegacyResult -Outcome 'FAILED_BEFORE_MUTATION' -ReasonCode 'SAFETY_RESTORE_POINT_FAILED' -Summary $summary -FinalCheck 'The safety restore point could not be saved and verified before the profile mutation boundary.' -Name $selected.Name)
+        }
+        Write-Log ('Restore: safety restore point {0} saved at {1}' -f [string]$safetyPoint.Id, [string]$safetyPoint.Path)
+        Write-TpmRestoreStatusLine -Text '  A restore point of your settings from before this restore was saved. Open Reset and Restore to go back to it.' -Color DarkGray -Wrap
+    }
+    $safetyPointText = '  Your game settings from before the restore are also saved in a restore point. Open Reset and Restore to put them back.'
+
     # Snapshot the live profiles before deletion so a partial copy failure can
     # roll the live directory back without touching historical FullBackup data.
     $rollbackDir = Join-Path ([System.IO.Path]::GetTempPath()) ('tpm-restore-rollback-' + [guid]::NewGuid().ToString('N'))
@@ -56211,6 +56496,7 @@ function Invoke-RestoreBackupLegacy {
             return (New-TpmRestoreBackupLegacyResult -Outcome 'ROLLED_BACK_VERIFIED' -ReasonCode 'RESTORE_DELETE_FAILED_ROLLED_BACK' -Summary 'Restore stopped and the previous profile state was restored.' -FinalCheck 'The previous profiles were restored and matched the pre-restore snapshot before the result was returned.' -Name $selected.Name -ErrorCount $deleteErrs.Count)
         } catch {
             Write-Log "Restore: rollback after delete failure failed -- $_"
+            if ($safetyPoint) { Write-TpmRestoreStatusLine -Text $safetyPointText -Color Yellow -Wrap }
             Write-TpmRestoreStatusLine -Text ("  Your profiles from before the restore were kept at: {0}" -f $rollbackDir) -Color Yellow -Wrap:$AlreadyConfirmed
             return (New-TpmRestoreBackupLegacyResult -Outcome 'ACTION_REQUIRED' -ReasonCode 'RESTORE_DELETE_ROLLBACK_FAILED' -Summary 'Restore stopped and the final profile state needs attention.' -FinalCheck 'The rollback operation failed; the final profile state was not verified.' -Name $selected.Name -ErrorCount $deleteErrs.Count -RollbackPath $rollbackDir)
         }
@@ -56253,6 +56539,7 @@ function Invoke-RestoreBackupLegacy {
             return (New-TpmRestoreBackupLegacyResult -Outcome 'ROLLED_BACK_VERIFIED' -ReasonCode 'RESTORE_COPY_FAILED_ROLLED_BACK' -Summary 'Restore stopped and the previous profile state was restored.' -FinalCheck 'The previous profiles were restored and matched the pre-restore snapshot before the result was returned.' -Name $selected.Name -ErrorCount $errCount)
         } catch {
             Write-Log "Restore: rollback after copy failure failed -- $_"
+            if ($safetyPoint) { Write-TpmRestoreStatusLine -Text $safetyPointText -Color Yellow -Wrap }
             Write-TpmRestoreStatusLine -Text ("  Your profiles from before the restore were kept at: {0}" -f $rollbackDir) -Color Yellow -Wrap:$AlreadyConfirmed
             return (New-TpmRestoreBackupLegacyResult -Outcome 'ACTION_REQUIRED' -ReasonCode 'RESTORE_COPY_ROLLBACK_FAILED' -Summary 'Restore stopped and the final profile state needs attention.' -FinalCheck 'The rollback operation failed; the final profile state was not verified.' -Name $selected.Name -ErrorCount $errCount -RollbackPath $rollbackDir)
         }
@@ -56260,6 +56547,7 @@ function Invoke-RestoreBackupLegacy {
     # The pre-restore snapshot is retired only when the restored profiles equal the selected backup exactly.
     if (-not (Test-TpmUserProfilesMatchInventory -UserProfilesDir $userProfilesDir -Expected $sourceInventory -ProgressLabel 'UserProfiles restore verification')) {
         Write-TpmRestoreStatusLine -Text '  ERROR: The restored profiles do not match the selected backup. The restore is NOT verified.' -Color Red -Wrap:$AlreadyConfirmed
+        if ($safetyPoint) { Write-TpmRestoreStatusLine -Text $safetyPointText -Color Yellow -Wrap }
         Write-TpmRestoreStatusLine -Text '  Your profiles from before the restore were kept at:' -Color Yellow -Wrap:$AlreadyConfirmed
         Write-TpmRestoreStatusLine -Text ("  {0}" -f $rollbackDir) -Color Cyan -Wrap:$AlreadyConfirmed
         Write-TpmRestoreStatusLine -Text '  Keep that folder. Ask for help before changing UserProfiles by hand.' -Color Yellow -Wrap:$AlreadyConfirmed
@@ -57938,6 +58226,10 @@ function Get-TpmPlainReasonTable {
         'NOT_IN_RESTORE_POINT' = 'That game is not in the restore point.'
         'RESTORE_POINT_DAMAGED' = 'This restore point is damaged and cannot be used.'
         'SAFETY_RESTORE_POINT_FAILED' = 'A safety restore point could not be saved first, so nothing was changed.'
+        'STALE_EXTRACTION_MARKER' = 'An earlier unpack of this game was stopped partway, so it was left alone.'
+        'AUTOSYNC_STILL_RUNNING' = 'Another TeknoParrot Manager window may still be unpacking this game, so it was left alone.'
+        'PRESTATE_CHANGED' = 'The game folder changed while TeknoParrot Manager was working, so it stopped. Close programs that use the game folder, then run AutoSync again.'
+        'SENTINEL_CLEANUP_FAILED' = 'TeknoParrot Manager could not delete its marker file for this game. The log (L in the main menu) shows where it is.'
         'LINK_INSIDE_USERPROFILES' = 'A shortcut or link inside the game settings folder blocked this, so nothing was changed.'
         'SETTINGS_RESTORE_FAILED_ROLLED_BACK' = 'TeknoParrot Manager settings could not be restored, so they were put back as they were.'
         'SETTINGS_ROLLBACK_FAILED' = 'TeknoParrot Manager settings could not be restored or fully put back.'
@@ -59217,6 +59509,13 @@ function Invoke-TpmRebuildGame {
             default { 'The rebuild stopped before anything was replaced. Nothing was changed.' }
         }
         return (New-TpmResetRestoreResult -Outcome 'FAILED_BEFORE_MUTATION' -ReasonCode $(if ($reason) { $reason } else { 'STOPPED_BEFORE_CHANGE' }) -Summary $plain)
+    }
+    if ($reason -eq 'STALE_EXTRACTION_MARKER') {
+        $stepLines = @(Get-TpmAutoSyncAttentionLines -TransactionResult $txResult -AgainText 'run the rebuild again')
+        return (New-TpmResetRestoreResult -Outcome 'ACTION_REQUIRED' -ReasonCode $reason -Summary ([string]$txResult.Summary + ' ' + ($stepLines -join ' ')))
+    }
+    if ($reason -eq 'AUTOSYNC_STILL_RUNNING') {
+        return (New-TpmResetRestoreResult -Outcome 'ACTION_REQUIRED' -ReasonCode $reason -Summary 'Another TeknoParrot Manager window may still be unpacking this game, so it was left alone. Wait for it to finish, then run the rebuild again.')
     }
     return (New-TpmResetRestoreResult -Outcome 'ACTION_REQUIRED' -ReasonCode $(if ($reason) { $reason } else { 'NEEDS_ATTENTION' }) -Summary 'The rebuild stopped and TeknoParrot Manager could not prove the final state. Do not run it again yet. Open the log from the main menu (L) and see Details.')
 }
@@ -65855,6 +66154,7 @@ function Invoke-TpmLaunchBoxMediaStep {
     $kind = if ($kindChoice -eq '2') { 'BoxFront' } else { 'ClearLogo' }
     $platforms = @(Get-TpmLaunchBoxStepPlatforms -LbRoot $root)
     if ($platforms.Count -eq 0) { return }
+    $importStarted = $false
     try {
         # The game list (when LaunchBox has it) lets the shared matching engine tell games apart by ID; without it, names alone are used.
         $gamesDb = Get-TpmGamesDbForLaunchBox -LaunchBoxRoot $root
@@ -65902,14 +66202,21 @@ function Invoke-TpmLaunchBoxMediaStep {
             Write-TpmText -Text ('Canceled. ' + (Get-TpmLaunchBoxPreviewNote)) -Color DarkGray; return
         }
         if (-not (Wait-TpmLaunchBoxClosedForPictures)) { return }
+        # Saving the folder only writes TPM's own settings file (Save-Config); nothing inside LaunchBox changes before the import call.
         Save-TpmLaunchBoxFolderApproved
+        $importStarted = $true
         $importResult = Invoke-TpmLaunchBoxMediaImport -lbRoot $root -Selected @($selected.ToArray()) -ReplaceExisting:$replace
         $title = if ($importResult.Outcome -eq 'SAVED') { 'Copied {0} picture(s) into LaunchBox. Use the Undo choice here to remove them.' -f $importResult.AddedCount } else { $importResult.Summary }
         Write-TpmLbMediaOutcome -Result $importResult -Title $title
     } catch {
-        Write-Log ('LaunchBox pictures: stopped -- {0}' -f $_.Exception.Message)
-        Write-TpmText -Text 'The picture import was stopped. Some pictures may already be copied.' -Color Yellow -BlankBefore
-        Write-TpmText -Text ('Reason: ' + $_.Exception.Message) -Color DarkGray
+        Write-Log ('LaunchBox pictures: stopped (import started: {0}) -- {1}' -f $importStarted, $_.Exception.Message)
+        $stopTitle = if ($importStarted) {
+            'The picture import was stopped. Some pictures may already be copied. Use the Undo choice here to remove them.'
+        } else {
+            'The picture import stopped before anything was copied. Your games and LaunchBox were not changed.'
+        }
+        # The reason is technical: it goes to the log and the [D] details block, not to the main screen.
+        Write-TpmLbMediaOutcome -Result ([pscustomobject]@{ Outcome = 'FAILED'; Errors = @([string]$_.Exception.Message) }) -Title $stopTitle
     }
 }
 
@@ -72545,7 +72852,7 @@ $mode = $null
             $restoreResult = Invoke-RestoreLaunchBoxBackup -lbRoot $restoreRoot
             Write-TpmLaunchBoxResult -Result $restoreResult
         } else {
-            $restoreResult = Invoke-TpmProgressGroup -Title 'Restore backup' -Action { Invoke-RestoreBackup -userProfilesDir $userProfilesDir }
+            $restoreResult = Invoke-TpmProgressGroup -Title 'Restore backup' -Action { Invoke-RestoreBackup -userProfilesDir $userProfilesDir -SaveRestorePointFirst -ConfigPath ([string]$configPath) }
         }
         [void](Resume-TpmWorkflowStatus -Context $restoreStatus)
         $restoreTransaction = $null
@@ -74897,11 +75204,9 @@ if ($registrationFolders.Count -gt 0 -and -not $dryRunActive) {
     $maintenanceChoice = Read-TpmChoice -Prompt "  Choice (N/A/B)" -Choices @('N', 'A', 'B') -Default 'N'
     if ($maintenanceChoice -eq 'N') {
         Write-Log "AutoSync: one-game maintenance scope = New game only."
-        Write-Host "  Controls were checked only for the games just added." -ForegroundColor Green
-        Write-Host "  Your other games were not changed." -ForegroundColor Green
         Write-Host ('  Registration result: ' + $result.Summary) -ForegroundColor $(if ($result.Outcome -in @('SUCCEEDED','NO_OP')) { 'DarkGray' } else { 'Yellow' })
         $newGameCodes = @($result.Registered | ForEach-Object { [string]$_.Code } | Select-Object -Unique)
-        if ($newGameCodes.Count -gt 0) { [void](Invoke-TpmAutoSyncLayoutStep -UserProfilesDir $userProfilesDir -GameProfilesDir $gameProfilesDir -StateDir ([string]$script:TpmOwnedLayout.State) -DryRun $false -Unattended ([bool]$Unattended) -OnlyCodes $newGameCodes) }
+        Invoke-TpmNewGamesControlsStep -UserProfilesDir $userProfilesDir -GameProfilesDir $gameProfilesDir -StateDir ([string]$script:TpmOwnedLayout.State) -NewGameCodes $newGameCodes -Unattended ([bool]$Unattended)
         Invoke-TpmLaunchBoxStep
         if (-not $Unattended) { [void](Read-HostSafe "  Press Enter to return to the menu") }
         continue

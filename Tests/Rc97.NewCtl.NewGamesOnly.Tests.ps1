@@ -38,8 +38,18 @@ Describe 'Controls after New games only are limited to the new games' {
     It 'is called with only this run''s registered codes after New games only' {
         $ifs = @($script:Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -match "maintenanceChoice\s+-eq\s+'N'" }, $true))
         $ifs.Count | Should -Be 1
-        $calls = @($ifs[0].Clauses[0].Item2.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Invoke-TpmAutoSyncLayoutStep' }, $true))
+        $block = $ifs[0].Clauses[0].Item2
+        # The block itself never runs the layout step for every game: it hands this run's registered codes to the new-games controls step ...
+        @($block.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Invoke-TpmAutoSyncLayoutStep' }, $true)).Count | Should -Be 0
+        $stepCalls = @($block.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Invoke-TpmNewGamesControlsStep' }, $true))
+        $stepCalls.Count | Should -Be 1
+        $stepCalls[0].Extent.Text | Should -Match '-NewGameCodes \$newGameCodes'
+        $block.Extent.Text | Should -Match '\$newGameCodes = @\(\$result\.Registered'
+        # ... and that step runs the layout step for those codes only.
+        $stepFn = @($script:Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-TpmNewGamesControlsStep' }, $true))
+        $stepFn.Count | Should -Be 1
+        $calls = @($stepFn[0].FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Invoke-TpmAutoSyncLayoutStep' }, $true))
         $calls.Count | Should -Be 1
-        $calls[0].Extent.Text | Should -Match '-OnlyCodes \$newGameCodes'
+        $calls[0].Extent.Text | Should -Match '-OnlyCodes \$codes'
     }
 }
