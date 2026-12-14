@@ -49729,6 +49729,22 @@ function Read-TpmSavedGuideRows {
     return $null
 }
 
+# ZIPs a game set needs beside its game ZIP that neither the guide nor the install Metadata names. Source: the Dec 13 DAT, the ROM lines of each
+# profile's entry (midssio.zip in all 14 Bally Midway sets and in four Spy Hunter sets; midcsd.zip in spyhunt and turbotag). mcr_demoderb uses
+# demoderb.zip, which the DAT lists with midssio.zip. Keyed by profile code.
+function Get-TpmCompanionZips {
+    param([string]$Code)
+    $midssio = @('midssio.zip')
+    $table = @{
+        mcr_demoderb = $midssio; mcr_domino = $midssio; mcr_dotron = $midssio; mcr_dpoker = $midssio; mcr_journey = $midssio; mcr_kick = $midssio
+        mcr_kroozr = $midssio; mcr_shollow = $midssio; mcr_solarfox = $midssio; mcr_tapper = $midssio; mcr_timber = $midssio; mcr_tron = $midssio
+        mcr_twotiger = $midssio; mcr_wacko = $midssio; spyhunter_crater = $midssio; spyhunter_demoderm = $midssio
+        spyhunter_spyhunt = @('midcsd.zip', 'midssio.zip'); spyhunter_turbotag = @('midcsd.zip', 'midssio.zip')
+    }
+    if ($table.ContainsKey($Code)) { return $table[$Code] }
+    return @()
+}
+
 # What the saved guide copy says about each game: Steps (profile code -> true when the game has setup steps) and PartnerZips (profile code ->
 # the ZIPs, such as a BIOS ZIP, that must stay beside the game ZIP). GuideRows is the saved copy, or $null. A registered game (Codes) that the
 # saved copy has no row for takes its ZIPs from the guide sentence in its own Metadata\<code>.json under TeknoParrotRoot (read only).
@@ -49762,6 +49778,11 @@ function Get-TpmGuideSetupIndex {
             $partners = @(Get-TpmGuidePartnerZips -Text (Get-TpmTeknoParrotMetadataFacts -TpRoot $TeknoParrotRoot -ProfileCode $code).GeneralIssues)
             if ($partners.Count -gt 0) { $partnerZips[$code] = $partners }
         }
+    }
+    # A registered game's companion ZIPs count whether or not the guide or Metadata names them (see Get-TpmCompanionZips).
+    foreach ($code in @($Codes)) {
+        $companions = @(Get-TpmCompanionZips -Code $code)
+        if ($companions.Count -gt 0) { $partnerZips[$code] = @(@($partnerZips[$code]) + $companions | Where-Object { $_ } | Select-Object -Unique) }
     }
     return [pscustomobject]@{ Steps = $steps; PartnerZips = $partnerZips }
 }
@@ -61139,6 +61160,17 @@ function Get-TpmProfileMatchSubject {
     return (New-TpmMatchSubject -Code $Code -ProfileName $profileName -MetadataName $meta.Name -MetadataYear $meta.Year -MetadataPlatform $meta.Platform -MetadataGenre $meta.Genre -DatNames $datNames -ConfirmedDatName $confirmed -HintName $HintName)
 }
 
+# The developer to fill in when the game list names none: the hardware maker, except for the 24 profiles added in TeknoParrot 1.0.0.2375
+# (14 Bally Midway mcr_*, 9 Spy Hunter spyhunter_*, NitroTrucks). The maker is the hardware, not the developer, so those get none.
+function Get-TpmFallbackDeveloper {
+    param($Subject)
+    $newProfiles = @('mcr_demoderb', 'mcr_domino', 'mcr_dotron', 'mcr_dpoker', 'mcr_journey', 'mcr_kick', 'mcr_kroozr', 'mcr_shollow', 'mcr_solarfox',
+        'mcr_tapper', 'mcr_timber', 'mcr_tron', 'mcr_twotiger', 'mcr_wacko', 'spyhunter_crater', 'spyhunter_demoderm', 'spyhunter_maxrpm',
+        'spyhunter_powerdrv', 'spyhunter_rampage', 'spyhunter_sarge', 'spyhunter_spyhunt', 'spyhunter_stargrds', 'spyhunter_turbotag', 'NitroTrucks')
+    if ($newProfiles -contains [string]$Subject.Code) { return '' }
+    return [string]$Subject.Maker
+}
+
 # THE DECISION. Looks the names of a subject up in the game list one level at a time and stops at the first level that is certain.
 #   Certain    one game, found by the names of the sources, with nothing pointing elsewhere. A name that had to be worked out (level 3)
 #              or only an extra name (weak) must also be backed up by a second source, the hardware maker or the year.
@@ -61147,10 +61179,10 @@ function Get-TpmProfileMatchSubject {
 #   NoMatch    no name in the list is close enough.
 #   NotGame    a firmware updater, drive checker, controller or board.
 # Reason is plain words for the screen; Evidence is the technical trail for Details and the log. Facts are the year, developer and hardware
-# to fill in: the list's own year and developer when the match is certain, otherwise what the Eggman list and TeknoParrot say.
+# to fill in: the list's own year and developer when the match is certain, otherwise the year and the fallback developer (Get-TpmFallbackDeveloper).
 function Resolve-TpmGameMatch {
     [CmdletBinding()] param([Parameter(Mandatory)]$Index, [Parameter(Mandatory)]$Subject)
-    $facts = [pscustomobject]@{ Year = [int]$Subject.Year; Developer = [string]$Subject.Maker; Hardware = [string]$Subject.Hardware }
+    $facts = [pscustomobject]@{ Year = [int]$Subject.Year; Developer = (Get-TpmFallbackDeveloper -Subject $Subject); Hardware = [string]$Subject.Hardware }
     $result = [pscustomobject]@{ Status = 'NoMatch'; Reason = 'No game with this name is in the LaunchBox list.'; Level = 0; Match = $null; Options = @(); Evidence = ''; Title = [string]$Subject.DisplayTitle; Facts = $facts }
     if ($Subject.NotGame) { $result.Status = 'NotGame'; $result.Reason = [string]$Subject.NotGameReason; return $result }
     $names = @($Subject.Names | Where-Object { $_.Name -notmatch '^\s*(World|Japan|USA|Asia|Export|Korea|Europe|Euro|China|Taiwan)\s*$' })
@@ -61484,8 +61516,8 @@ function Invoke-LaunchBoxDirectWrite {
                     if ($resolution -and $resolution.Status -eq 'Certain') { $dbMatch = $resolution.Match }
                     elseif ($resolution -and $GamesDbChoices.ContainsKey($file.Name)) { $dbMatch = $GamesDbChoices[$file.Name]; $byChoice = $true }
                     $title = if ($dbMatch) { [string]$dbMatch.Name } else { [string]$subject.DisplayTitle }
-                    # The year and developer to fill in: the game list's own when the match is certain, otherwise what the Eggman list and TeknoParrot say.
-                    $facts = if ($resolution) { $resolution.Facts } else { [pscustomobject]@{ Year = [int]$subject.Year; Developer = [string]$subject.Maker } }
+                    # The year and developer to fill in: the game list's own when the match is certain, otherwise the year and the fallback developer (Get-TpmFallbackDeveloper).
+                    $facts = if ($resolution) { $resolution.Facts } else { [pscustomobject]@{ Year = [int]$subject.Year; Developer = (Get-TpmFallbackDeveloper -Subject $subject) } }
                     $relProfile = Get-RelativePath $lbRoot $file.FullName
                     $addedNow = New-LaunchBoxGameEntry $docs[$rel] $relProfile $title $name $emulatorId $lbRoot -GamesDbMatch $dbMatch -Facts $facts
                     if ($addedNow) {
@@ -62048,7 +62080,7 @@ function New-TpmLaunchBoxEnrichPlan {
             if (-not $infoCache.ContainsKey($key)) {
                 $exists = [bool](Test-Path -LiteralPath $profilePath -PathType Leaf)
                 $subject = Get-TpmProfileMatchSubject -Code $code -ProfilePath $(if ($exists) { $profilePath } else { '' }) -TpRoot $TpRoot -HintName $title -DatIndex $DatIndex -DatByCode $datByCode
-                $facts = [pscustomobject]@{ Year = [int]$subject.Year; Developer = [string]$subject.Maker; Hardware = [string]$subject.Hardware }
+                $facts = [pscustomobject]@{ Year = [int]$subject.Year; Developer = (Get-TpmFallbackDeveloper -Subject $subject); Hardware = [string]$subject.Hardware }
                 if ($null -ne $Index -and -not $subject.NotGame) { $facts = (Resolve-TpmGameMatch -Index $Index -Subject $subject).Facts }
                 $infoCache[$key] = [pscustomobject]@{ Exists = $exists; Subject = $subject; Facts = $facts; Kind = (Get-TpmProfileGameKind -ProfilePath $(if ($exists) { $profilePath } else { '' })) }
             }

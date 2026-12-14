@@ -73,8 +73,8 @@ INSERT INTO GameAlternateTitles VALUES ('U.S. Navy', 24, '', 'x');
     $script:GmeIndex = Get-TpmGamesDbIndex -DbPath $script:GmeDb
 
     function Resolve-GmeCase {
-        param([string]$MetadataName = '', [string]$ProfileName = '', [string[]]$DatNames = @(), [int]$Year = 0, [string]$Platform = '', [string]$Genre = '', [string]$Confirmed = '')
-        $subject = New-TpmMatchSubject -Code 'case' -ProfileName $ProfileName -MetadataName $MetadataName -MetadataYear $Year -MetadataPlatform $Platform -MetadataGenre $Genre -DatNames $DatNames -ConfirmedDatName $Confirmed
+        param([string]$MetadataName = '', [string]$ProfileName = '', [string[]]$DatNames = @(), [int]$Year = 0, [string]$Platform = '', [string]$Genre = '', [string]$Confirmed = '', [string]$Code = 'case')
+        $subject = New-TpmMatchSubject -Code $Code -ProfileName $ProfileName -MetadataName $MetadataName -MetadataYear $Year -MetadataPlatform $Platform -MetadataGenre $Genre -DatNames $DatNames -ConfirmedDatName $Confirmed
         return (Resolve-TpmGameMatch -Index $script:GmeIndex -Subject $subject)
     }
 }
@@ -210,6 +210,13 @@ Describe 'Game matching engine: what a profile is' {
         $none = Resolve-GmeCase -MetadataName 'Zzzz Qqqq' -Year 2012 -Platform 'Taito Type X2'
         $none.Facts.Year | Should -Be 2012
         $none.Facts.Developer | Should -Be 'Taito'
+    }
+
+    It 'a new TeknoParrot profile (the 24 added in 1.0.0.2375) gets no developer when the list names none, while an older profile keeps the hardware maker' {
+        $new = Resolve-GmeCase -Code 'mcr_tron' -MetadataName 'Zzzz Qqqq' -Year 1983 -Platform 'Bally Midway'
+        $new.Facts.Developer | Should -BeNullOrEmpty
+        $old = Resolve-GmeCase -MetadataName 'Zzzz Qqqq' -Year 1983 -Platform 'Bally Midway'
+        $old.Facts.Developer | Should -Not -BeNullOrEmpty
     }
 
     It 'reads the title, other names, year and hardware out of an Eggman game name' {

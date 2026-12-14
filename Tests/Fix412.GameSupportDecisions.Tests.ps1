@@ -55,6 +55,17 @@ Describe 'Game support decisions file' {
         }
     }
 
+    It 'gives each new 2375 profile a decision row, or leaves it to the register-only TeknosArcade loader' {
+        $rows = @($script:f412Decisions.Profiles)
+        $newArcade = @('mcr_demoderb', 'mcr_domino', 'mcr_dotron', 'mcr_dpoker', 'mcr_journey', 'mcr_kick', 'mcr_kroozr', 'mcr_shollow', 'mcr_solarfox', 'mcr_tapper', 'mcr_timber', 'mcr_tron', 'mcr_twotiger', 'mcr_wacko', 'spyhunter_crater', 'spyhunter_demoderm', 'spyhunter_maxrpm', 'spyhunter_powerdrv', 'spyhunter_rampage', 'spyhunter_sarge', 'spyhunter_spyhunt', 'spyhunter_stargrds', 'spyhunter_turbotag')
+        @($script:f412Decisions.Scope.RegisterOnlyLoaders) | Should -Contain 'TeknosArcade'
+        @($rows | Where-Object { $newArcade -contains $_.Profile }).Count | Should -Be 0 -Because 'TeknosArcade profiles have no row by scope'
+        $nitro = @($rows | Where-Object { $_.Profile -eq 'NitroTrucks' })
+        $nitro.Count | Should -Be 1
+        $nitro[0].Disposition | Should -BeExactly 'guided'
+        $nitro[0].Reason | Should -Match 'native 1280x720'
+    }
+
     It 'keeps no ROM-set loader in these rows' {
         $excluded = @($script:f412Decisions.Scope.ExcludedLoaders)
         $excluded.Count | Should -BeGreaterThan 10
