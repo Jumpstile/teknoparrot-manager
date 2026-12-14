@@ -47395,27 +47395,10 @@ $FileVersionPins = @{
 # a setup mistake, no fix exists, so this is informational only (unlike
 # the other two checks, there's nothing to do except know about it before
 # troubleshooting blind). NVIDIA has no known-broken titles in this data.
+# TeknoParrot's own Metadata.catalog.json lists these games ("NO" for a card maker; see Get-TpmMetadataGpuIncompatibleCodes) and so does
+# the signed rules file. This table only holds the two human decisions neither of them has: ActionDeka and CSNEO on Intel.
 $GpuIncompatibleGames = @{
-    'AMD' = @(
-        'BorderBreakScramble', 'GoldenTeeLive2011', 'GoldenTeeLive2012', 'GoldenTeeLive2013',
-        'GoldenTeeLive2014', 'GoldenTeeLive2015', 'GoldenTeeLive2016', 'GoldenTeeLive2017',
-        'GoldenTeeLive2018', 'OCCPinball', 'PowerPuttLive2012', 'PowerPuttLive2013',
-        'ProjectDiva', 'SonicDashExtreme', 'TargetTossProLawndarts', 'WonderlandWars'
-    )
-    'Intel' = @(
-        'abc', 'abcELF2', 'ActionDeka', 'BorderBreakScramble', 'ChronoRegalia', 'CSNEO', 'Drakons', 'FGO', 'FrenzyExpress',
-        'GoldenTeeLive2011', 'GoldenTeeLive2012', 'GoldenTeeLive2013', 'GoldenTeeLive2014',
-        'GoldenTeeLive2015', 'GoldenTeeLive2016', 'GoldenTeeLive2017', 'GoldenTeeLive2018',
-        'GoldenTeeLive2019', 'GoldenTeeLive2020', 'GoldenTeeLive2021', 'GoldenTeeLive2022', 'GoldenTeeLive2023',
-        'GoldenTeeLive2025', 'GoldenTeeLive2026', 'GoldenTeePGATour2021', 'GoldenTeePGATour2022', 'GoldenTeePGATour2023',
-        'GoldenTeePGATour2025', 'GoldenTeePGATour2026', 'HydroThunder', 'IDZTP', 'IDZv2TP', 'LGJS', 'LGJSElf2', 'LGJ',
-        'SegaOlympic2016', 'SegaOlympic2020', 'SoulReverse', 'MIB', 'OffroadThunder', 'OCCPinball',
-        'PowerPuttLive2012', 'PowerPuttLive2013', 'ProjectDiva', 'PullTheTrigger',
-        'ShiningForceCross', 'ShiningForceCrossElysion', 'ShiningForceCrossRaid',
-        'ShiningForceCrossExlesia', 'SkyCurser', 'SonicBlastHeroes', 'SonicDashExtreme',
-        'SpaceWarp66', 'TargetTossProLawndarts', 'TempleRun', 'TokyoCop', '2Spicy',
-        '2SpicyElf2', 'WildWestShootout', 'WonderlandWars'
-    )
+    'Intel' = @('ActionDeka', 'CSNEO')
 }
 
 # Issue #85 / FIX132: the ONE table of what a game's emulator needs before any
@@ -49908,13 +49891,20 @@ function Get-TpmGameSupportLines {
 }
 
 # The games TeknoParrot's own metadata says do not work on one graphics card maker ("amd" or "intel" is "NO" in Metadata.catalog.json in the
-# TeknoParrot folder). Read-only. An empty list when the file is missing or cannot be read, so the fixed table below still applies.
+# TeknoParrot folder). Read-only. An empty list when the file is missing or cannot be read: then only the two overrides in $GpuIncompatibleGames and
+# the signed rules file warn (logged once).
 function Get-TpmMetadataGpuIncompatibleCodes {
     param([string]$TeknoParrotRoot, [string]$Vendor)
     $field = switch ($Vendor) { 'AMD' { 'amd' } 'Intel' { 'intel' } default { '' } }
     if (-not $field -or [string]::IsNullOrWhiteSpace($TeknoParrotRoot)) { return @() }
     $path = Join-Path $TeknoParrotRoot 'Metadata.catalog.json'
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return @() }
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        if (-not (Get-Variable -Name TpmGpuNoMetadataLogged -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) {
+            $script:TpmGpuNoMetadataLogged = $true
+            Write-Log 'GpuCheck: TeknoParrot has no Metadata.catalog.json here, so only the two built-in graphics card warnings and the signed rules file apply.'
+        }
+        return @()
+    }
     try {
         $catalog = [System.IO.File]::ReadAllText($path) | ConvertFrom-Json
         return @($catalog.PSObject.Properties | Where-Object { $_.Name -match '^[\w-]+$' -and $null -ne $_.Value -and $null -ne $_.Value.PSObject.Properties[$field] -and [string]$_.Value.$field -eq 'NO' } | ForEach-Object { [string]$_.Name })

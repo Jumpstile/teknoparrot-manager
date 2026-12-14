@@ -209,7 +209,8 @@ Describe 'Coverage tool' {
         $t.PathLimits | Should -Contain 'BBHPro'
         $t.FirmwareEmulators | Should -Contain 'Pcsx2x6'
         $t.FirmwareEmulators | Should -Contain 'TeknoChi'
-        $t.GpuIncompatible.Keys | Should -Contain 'AMD'
+        # The product table only holds the two human overrides; the Metadata NO lists come from the guide (see New-TpmGameCoverage.ps1).
+        @($t.GpuIncompatible['Intel']) | Should -Be @('ActionDeka', 'CSNEO')
     }
 
     It 'keeps docs\GAME-SUPPORT.md naming the DAT game count and the profile count' {

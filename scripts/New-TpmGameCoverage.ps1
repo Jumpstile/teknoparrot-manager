@@ -311,6 +311,11 @@ if ($ProfilesDir -and (Test-Path -LiteralPath $ProfilesDir -PathType Container))
     }
 }
 $tables = Get-TpmCoverageCheckTables -ProductScriptPath $ProductScriptPath
+# The graphics card lists are TeknoParrot's Metadata NO lists, which are the guide's NO statuses, plus the product's two human overrides (read above).
+foreach ($vendorField in @(@('AMD', 'amd_status'), @('Intel', 'intel_status'))) {
+    $noCodes = @($guide | Where-Object { (Get-TpmCoverageText -Row $_ -Name $vendorField[1]) -ieq 'NO' } | ForEach-Object { Get-TpmCoverageText -Row $_ -Name 'profile_name' })
+    $tables.GpuIncompatible[$vendorField[0]] = @(@($tables.GpuIncompatible[$vendorField[0]]) + $noCodes | Where-Object { $_ } | Select-Object -Unique)
+}
 $rows = @(Get-TpmCoverageRows -Guide $guide -CatalogCodes $catalog -RecipeIds $recipeIds -Tables $tables -ProfileInfo $profileInfo)
 $summary = Get-TpmCoverageSummary -Rows $rows
 if ($OutputDir) {

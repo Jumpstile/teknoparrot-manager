@@ -20,7 +20,13 @@ BeforeAll {
         $args[0].Left -is [System.Management.Automation.Language.VariableExpressionAst] -and
         $args[0].Left.VariablePath.UserPath -eq 'GpuIncompatibleGames' }, $true))
     if ($assignment.Count -ne 1) { throw 'Fix412 could not find the graphics card warning table.' }
-    $script:f412GpuTable = & ([scriptblock]::Create($assignment[0].Right.Extent.Text))
+    # The graphics card warnings are TeknoParrot's Metadata NO lists (committed as facts in TestData) plus the product's two human overrides.
+    $f412GpuOverrides = & ([scriptblock]::Create($assignment[0].Right.Extent.Text))
+    $f412NoLists = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'TestData\gpu-metadata-no-lists.json')) | ConvertFrom-Json
+    $script:f412GpuTable = @{
+        AMD   = @(@($f412NoLists.AMD) + @($f412GpuOverrides['AMD']) | Where-Object { $_ } | Select-Object -Unique)
+        Intel = @(@($f412NoLists.Intel) + @($f412GpuOverrides['Intel']) | Where-Object { $_ } | Select-Object -Unique)
+    }
 
     $script:f412Decisions = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\scripts\TpmGameSupportDecisions.json') -Raw | ConvertFrom-Json
     $script:f412Recipes = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\scripts\TpmRequiredPatchRecipes.json') -Raw | ConvertFrom-Json
