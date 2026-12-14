@@ -55,6 +55,16 @@
       "SourceRole": "Main",
       "SourceSet": "Shining Force - Cross Elysion (2.06.00 Ver. C)(2012-12-29)(JPN)[Sega RingEdge][TP].zip",
       "SourceEntry": "project_f-ringedge-release.moviefix.exe",
+      "AlternateSources": [
+        {
+          "SourceSet": "Shining Force - Cross Elysion (2.06.00 Ver C)(2012-12-29)(JPN)[Sega RingEdge][TP].zip",
+          "SourceEntry": "project_f-ringedge-release.moviefix.exe"
+        },
+        {
+          "SourceSet": "Shining Force - Cross Elysion (2.06.00 Ver.C)(2012-12-29)(JPN)[Sega RingEdge][TP].zip",
+          "SourceEntry": "project_f-ringedge-release.moviefix.exe"
+        }
+      ],
       "SourceSize": 28001792,
       "SourceSha1": "291FFD83F6A3A923E955681EB952A1C03DB13B0C",
       "SourceSha256": "1F1565EB5BB64B802422E4D6DD596BD7723137C0F6B38225C1641C41B8D75B4C",
@@ -89,6 +99,10 @@
       "AlternateSources": [
         {
           "SourceSet": "Shining Force - Cross Elysion (2.06.00 Ver. C)(2012-12-29)(JPN)[Sega RingEdge][TP].zip",
+          "SourceEntry": "rom/shader.farc.AMD"
+        },
+        {
+          "SourceSet": "Shining Force - Cross Elysion (2.06.00 Ver.C)(2012-12-29)(JPN)[Sega RingEdge][TP].zip",
           "SourceEntry": "rom/shader.farc.AMD"
         }
       ],
@@ -129,6 +143,10 @@
         {
           "SourceSet": "Shining Force - Cross Elysion (2.06.00 Ver. C)(2012-12-29)(JPN)[Sega RingEdge][TP].zip",
           "SourceEntry": "rom/shader.farc.NVIDIA"
+        },
+        {
+          "SourceSet": "Shining Force - Cross Elysion (2.06.00 Ver.C)(2012-12-29)(JPN)[Sega RingEdge][TP].zip",
+          "SourceEntry": "rom/shader.farc.NVIDIA"
         }
       ],
       "SourceSize": 912160,
@@ -161,6 +179,12 @@
       "SourceRole": "Main",
       "SourceSet": "Shining Force - Cross Exlesia Zenith Ver. 2.0 (3.10.00 Ver. D)(2015-01-23)(JPN)[Sega RingEdge][TP].zip",
       "SourceEntry": "project_f-ringedge-release.moviefix.exe",
+      "AlternateSources": [
+        {
+          "SourceSet": "Shining Force - Cross Exlesia Zenith Ver. 2.0 (3.10.00 Ver.D)(2015-01-23)(JPN)[Sega RingEdge][TP].zip",
+          "SourceEntry": "project_f-ringedge-release.moviefix.exe"
+        }
+      ],
       "SourceSize": 31271424,
       "SourceSha1": "DF991C1B2345431AABF3A76265CF6285BF6397B8",
       "SourceSha256": "6990543469204CDDB062C7C963BBA929BD6E2ABB7DC5F273A1061DEB7C6D6DE4",
@@ -1836,6 +1860,12 @@
       "SourceRole": "Main",
       "SourceSet": "Shining Force - Cross Raid (1.05 Ver A)(2011-08-03)(JPN)[Sega RingEdge][TP].zip",
       "SourceEntry": "rom/shader.farc",
+      "AlternateSources": [
+        {
+          "SourceSet": "Shining Force - Cross Raid (1.05 Ver.A)(2011-08-03)(JPN)[Sega RingEdge][TP].zip",
+          "SourceEntry": "rom/shader.farc"
+        }
+      ],
       "SourceSize": 9173328,
       "SourceSha1": "04E0DCEC14CCA1B69BF190A7E02F2F0AB56E0231",
       "SourceSha256": "66E0CC00E84C01F6E77E6B446A019212EBD27610FDD81CA866648C5E97E80933",
@@ -2020,6 +2050,7 @@
       "BuildName": "Mario Kart Arcade GP DX (1.06.35-OF)(2022-08-01)(USA)[Namco ES3A][TP]",
       "Executable": "MK_AGP3_FINAL.exe",
       "ExecutableSha256": "2E6CF156B30C079F82EF279B8C0D55CC46386A76E52D73F3582062CF820F0076",
+      "AlsoAcceptsExecutableSha256": ["B5CA144402783303ECDAA956CC6B7C701A915CBD71925D3709E14576A1AD01A3"],
       "SourceUrl": "",
       "SourceRevision": "",
       "SourceRole": "Main",
@@ -5099,6 +5130,12 @@
       "SourceRole": "Main",
       "SourceSet": "The House of the Dead EX (Loving Deads)(1.0)(2008-10-27)(JPN)[Sega Lindbergh Red][TP].zip",
       "SourceEntry": "elf",
+      "AlternateSources": [
+        {
+          "SourceSet": "The House of the Dead EX (1.0)(2008-10-27)(JPN)[Sega Lindbergh Red][TP].zip",
+          "SourceEntry": "elf"
+        }
+      ],
       "ExclusiveGroup": "",
       "Operations": [
         {
@@ -5123,6 +5160,12 @@
       "SourceRole": "Main",
       "SourceSet": "Tatsunoko vs. Capcom (A07)(2008-11-05)(2008)[Nintendo RVA][TP].zip",
       "SourceEntry": "TeknoParrot/CrediarDolphin/User/Wii",
+      "AlternateSources": [
+        {
+          "SourceSet": "Tatsunoko vs. Capcom (A07)(2008-11-05)[Nintendo RVA][TP].zip",
+          "SourceEntry": "TeknoParrot/CrediarDolphin/User/Wii"
+        }
+      ],
       "ExclusiveGroup": "",
       "Operations": [
         {

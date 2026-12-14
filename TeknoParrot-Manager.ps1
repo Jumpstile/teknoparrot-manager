@@ -41506,10 +41506,10 @@ function Get-TpmGameRuleNote {
     $overlay = $script:TpmGameRulesOverlay
     if ($null -eq $overlay -or [string]::IsNullOrEmpty($Code) -or -not $overlay.Games.ContainsKey($Code)) { return '' }
     $row = $overlay.Games[$Code]
+    if ([string]$row.Disposition -ceq 'guided') { return ('Game rules (version {0}): {1}' -f $overlay.Version, $row.Reason) }
     $label = switch ([string]$row.Disposition) {
         'not-supported'     { 'Not supported' }
         'needs-own-archive' { 'Needs an extra archive you must own' }
-        'guided'            { 'Has setup steps' }
         default             { 'Nothing extra needed' }
     }
     return ('Game rules (version {0}): {1}. {2}' -f $overlay.Version, $label, $row.Reason)
@@ -47637,7 +47637,7 @@ function Resolve-RegisteredGameFolder {
 # "fixing" it in the wrong direction breaks the game.
 $FileVersionPins = @{
     'BBCF'                    = @{ FileName = 'iDmacDrv32.dll'; RequiredCrc = 'F1FF8CC9' }
-    'BBCP'                    = @{ FileName = 'iDmacDrv32.dll'; RequiredCrc = 'F1FF8CC9' }
+    'BBCP'                    = @{ FileName = 'iDmacDrv32.dll'; RequiredCrc = 'BCB0E7FE' }
     'BlazBlueContinuumShift'  = @{ FileName = 'iDmacDrv32.dll'; RequiredCrc = 'BCB0E7FE' }
     'BlazBlueContinuumShift2' = @{ FileName = 'iDmacDrv32.dll'; RequiredCrc = 'BCB0E7FE' }
     'BlazBlueCrossTagBattle'  = @{ FileName = 'iDmacDrv32.dll'; RequiredCrc = 'BCB0E7FE' }

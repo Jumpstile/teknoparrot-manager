@@ -40,6 +40,10 @@ BeforeAll {
 }
 
 Describe 'Game support decisions file' {
+    It 'never shows "owner decision" in any reason' {
+        foreach ($row in @($script:f412Decisions.Profiles)) { [string]$row.Reason | Should -Not -Match '(?i)owner decision' -Because $row.Profile }
+    }
+
     It 'has one row per profile, every field filled and only known dispositions' {
         $allowed = @($script:f412Decisions.Dispositions.PSObject.Properties.Name)
         $allowed | Should -Contain 'register-only'

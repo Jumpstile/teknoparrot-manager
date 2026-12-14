@@ -3183,7 +3183,7 @@
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
-      "Reason": "Nothing beyond registration is needed. The profile names no startup file, patch, third-party item or first-run step. Owner decision."
+      "Reason": "Nothing beyond registration is needed. The profile names no startup file, patch, third-party item or first-run step."
     },
     {
       "Profile": "KeyOfAvalon",
@@ -7512,7 +7512,7 @@
       "Signals": [
         "emulator-files"
       ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
     },
     {
       "Profile": "TeknoChiGhostSquad",
@@ -7523,7 +7523,7 @@
       "Signals": [
         "emulator-files"
       ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
     },
     {
       "Profile": "TeknoChiGolf2005",
@@ -7534,7 +7534,7 @@
       "Signals": [
         "emulator-files"
       ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
     },
     {
       "Profile": "TeknoChiGolfNextTours",
@@ -7545,7 +7545,7 @@
       "Signals": [
         "emulator-files"
       ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
     },
     {
       "Profile": "TeknoChiGundam",
@@ -7556,7 +7556,7 @@
       "Signals": [
         "emulator-files"
       ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
     },
     {
       "Profile": "TeknoChiMJ2",
@@ -7567,7 +7567,7 @@
       "Signals": [
         "emulator-files"
       ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
     },
     {
       "Profile": "TeknoChiMJ3",
@@ -7578,7 +7578,7 @@
       "Signals": [
         "emulator-files"
       ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
     },
     {
       "Profile": "TeknoChiMJ3Evolution",
@@ -7589,7 +7589,7 @@
       "Signals": [
         "emulator-files"
       ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
     },
     {
       "Profile": "TeknoChiOllieKing",
@@ -7600,7 +7600,7 @@
       "Signals": [
         "emulator-files"
       ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
     },
     {
       "Profile": "TeknoChiOutRun2",
@@ -7611,7 +7611,7 @@
       "Signals": [
         "emulator-files"
       ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
     },
     {
       "Profile": "TeknoChiOutRun2RevB",
@@ -7622,7 +7622,7 @@
       "Signals": [
         "emulator-files"
       ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
     },
     {
       "Profile": "TeknoChiOutRun2SP",
@@ -7633,7 +7633,7 @@
       "Signals": [
         "emulator-files"
       ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
     },
     {
       "Profile": "TeknoChiQuestOfD",
@@ -7644,7 +7644,7 @@
       "Signals": [
         "emulator-files"
       ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
     },
     {
       "Profile": "TeknoChiQuestOfDTheBattleKingdom",
@@ -7655,7 +7655,7 @@
       "Signals": [
         "emulator-files"
       ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
     },
     {
       "Profile": "TeknoChiQuestOfDVer302",
@@ -7666,7 +7666,7 @@
       "Signals": [
         "emulator-files"
       ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
     },
     {
       "Profile": "TeknoChiTheHouseOfTheDeadIII",
@@ -7677,7 +7677,7 @@
       "Signals": [
         "emulator-files"
       ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
     },
     {
       "Profile": "TeknoChiVirtuaCop3",
@@ -7688,7 +7688,7 @@
       "Signals": [
         "emulator-files"
       ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
     },
     {
       "Profile": "TeknoChiWanganMidnightMaximumTune",
@@ -7699,7 +7699,7 @@
       "Signals": [
         "emulator-files"
       ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
     },
     {
       "Profile": "TeknoChiWanganMidnightMaximumTune2",
@@ -7710,7 +7710,7 @@
       "Signals": [
         "emulator-files"
       ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
     },
     {
       "Profile": "TeknoChiWanganMidnightMaximumTune2Japan",
@@ -7721,7 +7721,7 @@
       "Signals": [
         "emulator-files"
       ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
     },
     {
       "Profile": "TeknoChiWanganMidnightMaximumTuneJapan",
@@ -7732,7 +7732,7 @@
       "Signals": [
         "emulator-files"
       ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files. TPM checks them and copies them only from the player's own archive."
     },
     {
       "Profile": "NitroTrucks",

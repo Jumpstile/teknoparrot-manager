@@ -1,4 +1,4 @@
-$script:TpmRequiredPatchCatalogSha256 = '7A1B2FB048B6C05424DA483493EF350499545975FE2B560F422B4E0696ADE151'
+$script:TpmRequiredPatchCatalogSha256 = '92163B1372AE0E6E3E19CC3CE2368C97D1A8C19E709ABA191C0019BECBA11CB3'
 # Largest single patch file the engine will stage, back up or replace (512 MiB). Files are always streamed and hashed in 64 KiB blocks, never read whole into memory.
 $script:TpmPatchMaxBytes = 536870912
 # Largest receipt.json any reader accepts (256 KiB). One limit for every reader, so a long receipt is never skipped by one and read by another.
@@ -2035,7 +2035,7 @@ function Get-TpmRequiredPatchMissingZipText {
     $choices = @(Get-TpmRequiredPatchSourceChoices -Entry $Entry)
     $names = (@($choices | ForEach-Object { '"' + $_.SourceSet + '"' }) -join ' or ')
     $text = 'The ZIP file with this patch was not found. TeknoParrot Manager does not download it. Put ' + $names + ' in the folder you choose.'
-    if ($choices.Count -gt 1) { $text += ' Either file works; the second is the ZIP of the game itself.' }
+    if ($choices.Count -gt 1) { $text += ' Any one of these files works.' }
     elseif ([string]$Entry.SourceRole -ceq 'UserSelected') { $text += ' This is a separate download that TeknoParrot Manager does not provide.' }
     return $text
 }

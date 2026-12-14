@@ -163,6 +163,39 @@ Describe 'Elysion title movie fix: the bundled recipes' {
         foreach ($shader in $shaders) { Test-TpmRequiredPatchOptional -Entry $shader | Should -BeFalse }
     }
 
+    It 'finds the ZIP under the real Ver.C name (and the other spellings) for every recipe that names it' {
+        $catalog = Read-TpmRequiredPatchCatalog -ProgramRoot $script:ElyRepoRoot
+        $ver = 'Shining Force - Cross Elysion (2.06.00 {0})(2012-12-29)(JPN)[Sega RingEdge][TP].zip'
+        $ids = @('shining-force-cross-elysion-title-movie-self-executable', 'shining-force-cross-elysion-shader-amd', 'shining-force-cross-elysion-shader-nvidia')
+        foreach ($id in $ids) {
+            $e = @($catalog.Entries | Where-Object Id -CEQ $id)[0]
+            foreach ($label in @('Ver.C', 'Ver C', 'Ver. C')) { @($e.SourceSet) + @($e.AlternateSources.SourceSet) | Should -Contain ($ver -f $label) -Because ($id + ' ' + $label) }
+            $folder = Join-Path $TestDrive ('ely-' + $id)
+            [void][IO.Directory]::CreateDirectory($folder)
+            [IO.File]::WriteAllBytes((Join-Path $folder ($ver -f 'Ver.C')), [byte[]]@())
+            (Find-TpmRequiredPatchSourceChoice -Entry $e -Folder $folder).SourceSet | Should -BeExactly ($ver -f 'Ver.C')
+            (Get-TpmRequiredPatchMissingZipText -Entry $e) | Should -BeLike '*Any one of these files works.'
+        }
+    }
+
+    It 'knows the real DAT ZIP name of the other four recipes with a mismatched name, and finds a folder-copy ZIP through it' {
+        $catalog = Read-TpmRequiredPatchCatalog -ProgramRoot $script:ElyRepoRoot
+        $expected = @{
+            'shining-force-cross-exlesia-title-movie-self-executable' = 'Shining Force - Cross Exlesia Zenith Ver. 2.0 (3.10.00 Ver.D)(2015-01-23)(JPN)[Sega RingEdge][TP].zip'
+            'shining-force-cross-raid-105-base-shader-restoration' = 'Shining Force - Cross Raid (1.05 Ver.A)(2011-08-03)(JPN)[Sega RingEdge][TP].zip'
+            'the-house-of-the-dead-ex-folder-copy' = 'The House of the Dead EX (1.0)(2008-10-27)(JPN)[Sega Lindbergh Red][TP].zip'
+            'tatsunoko-vs-capcom-folder-copy' = 'Tatsunoko vs. Capcom (A07)(2008-11-05)[Nintendo RVA][TP].zip'
+        }
+        foreach ($id in $expected.Keys) {
+            $e = @($catalog.Entries | Where-Object Id -CEQ $id)[0]
+            @($e.AlternateSources.SourceSet) | Should -Contain $expected[$id] -Because $id
+            $folder = Join-Path $TestDrive ('dat-' + $id)
+            [void][IO.Directory]::CreateDirectory($folder)
+            [IO.File]::WriteAllBytes((Join-Path $folder $expected[$id]), [byte[]]@())
+            (Find-TpmRequiredPatchSourceChoice -Entry $e -Folder $folder).SourceSet | Should -BeExactly $expected[$id]
+        }
+    }
+
     It 'never lets the movie fix block the shader choice, with or without a graphics card fact' {
         $catalog = Read-TpmRequiredPatchCatalog -ProgramRoot $script:ElyRepoRoot
         $movieId = 'shining-force-cross-elysion-title-movie-self-executable'

@@ -86,6 +86,15 @@ Describe 'Game rules update' {
         [System.IO.File]::ReadAllBytes((Join-Path $script:GrRoot 'game-rules.json')) | Should -Be $data
     }
 
+    It 'shows a guided game''s reason without a label and keeps the label for the other kinds' {
+        $games = '[{"Profile":"Gd","Disposition":"guided","Reason":"Nothing for TPM to change."},{"Profile":"Ro","Disposition":"register-only","Reason":"Register it."}]'
+        $data = ConvertTo-GrBytes (New-GrJson -Version 3 -Games $games)
+        Set-GrNetwork -Data $data -Sig (New-GrSignature $data)
+        (Invoke-GrUpdate -Root $script:GrRoot).Outcome | Should -Be 'Updated'
+        (Get-TpmGameRuleNote -Code 'Gd') | Should -BeExactly 'Game rules (version 3): Nothing for TPM to change.'
+        (Get-TpmGameRuleNote -Code 'Ro') | Should -BeExactly 'Game rules (version 3): Nothing extra needed. Register it.'
+    }
+
     It 'shows the one-line result and the one-time notice only once' {
         $data = ConvertTo-GrBytes (New-GrJson -Version 2)
         Set-GrNetwork -Data $data -Sig (New-GrSignature $data)

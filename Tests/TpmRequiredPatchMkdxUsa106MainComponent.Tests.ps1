@@ -66,6 +66,15 @@ BeforeAll {
 }
 
 Describe 'MKDX USA 1.06 exact Main D3D11Ref restoration' {
+    It 'the live recipe accepts both the 4 GB patched program and the original program' {
+        $catalog = Read-TpmRequiredPatchCatalog -ProgramRoot $script:mkdxProgramRoot
+        $entry = @($catalog.Entries | Where-Object Id -CEQ 'mkdxusa106-main-d3d11ref-restore')
+        $entry.Count | Should -Be 1
+        $entry[0].ExecutableSha256 | Should -BeExactly '2E6CF156B30C079F82EF279B8C0D55CC46386A76E52D73F3582062CF820F0076'
+        @($entry[0].AlsoAcceptsExecutableSha256) | Should -Be @('B5CA144402783303ECDAA956CC6B7C701A915CBD71925D3709E14576A1AD01A3')
+        @(Get-TpmEntryExecutablePins -Entry $entry[0]).Count | Should -Be 2
+    }
+
     It 'binds the exact Main build and absent-only source and payload pins' {
         $script:mkdxFragment.Schema | Should -BeExactly 'TPM.RequiredPatch.ManagedPluginFragment.v1'
         $script:mkdxFragmentFileSha256 | Should -Match '^[A-F0-9]{64}$'
