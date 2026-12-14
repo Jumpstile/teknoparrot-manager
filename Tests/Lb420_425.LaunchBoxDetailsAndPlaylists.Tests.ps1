@@ -130,7 +130,7 @@ Describe 'LB420/421: details and playlists' {
         $r = Invoke-Lb420 -Fixture $fx -PlanOnly
         $r.Reason | Should -BeExactly 'PREVIEW'
         $r.WouldChangeFiles | Should -BeGreaterThan 0
-        (Format-TpmLaunchBoxEnrichTitle -Plan $r.EnrichPlan -Preview) | Should -BeLike '*Nothing was changed*'
+        (Format-TpmLaunchBoxEnrichTitle -Plan $r.EnrichPlan -Preview) | Should -BeLike '*Games and LaunchBox were not changed*'
         (@(Format-TpmLaunchBoxEnrichLine -Plan $r.EnrichPlan) -join "`n") | Should -Match 'Ghost Squad: will fill in year 2004, developer Sega'
         $after = Get-Lb420Hashes -Root $fx.Root
         ($after.Keys -join '|') | Should -BeExactly ($before.Keys -join '|')

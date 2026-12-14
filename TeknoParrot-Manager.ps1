@@ -7293,7 +7293,7 @@ function Get-TpmConfigDocument {
         DatFilePath                  = $datFilePath
         SupplementaryDatPath         = $supplementaryDatPath
         IncludeSupplementary         = $includeSupplementary
-        LaunchBoxRoot                = $lbRoot
+        LaunchBoxRoot                = $lbRootSaved
         LedBlinkyRoot                = $ledBlinkyRoot
         PostgresSuperPasswordEncrypted = $postgresSuperPasswordEncrypted
         CheckForUpdatesOnStartup     = $checkForUpdatesOnStartup
@@ -62193,7 +62193,7 @@ function Format-TpmLaunchBoxEnrichTitle {
     if ($Preview) {
         if ($parts.Count -eq 0 -and $gone.Count -eq 0) { return 'Preview: nothing to fill in or update. Nothing would change.' }
         $said = @(); if ($parts.Count -gt 0) { $said += ('would get ' + ($parts -join ' and ')) }; if ($gone.Count -gt 0) { $said += ('would lose ' + ($gone -join ' and ')) }
-        return ('Preview: LaunchBox {0}. Nothing was changed.' -f ($said -join ' and '))
+        return ('Preview: LaunchBox {0}. {1}' -f ($said -join ' and '), (Get-TpmLaunchBoxPreviewNote))
     }
     if ($parts.Count -eq 0 -and $gone.Count -eq 0) { return 'Nothing to fill in or update.' }
     return (@($(if ($parts.Count -gt 0) { 'Filled in {0}.' -f ($parts -join ' and ') }), $(if ($gone.Count -gt 0) { 'Took out {0}.' -f ($gone -join ' and ') })) | Where-Object { $_ }) -join ' '
@@ -62357,7 +62357,7 @@ function Format-TpmLaunchBoxIdLinkTitle {
     if ($unsure -gt 0) { [void]$parts.Add(('{0} not sure, for you to choose' -f $unsure)) }
     if ($none -gt 0) { [void]$parts.Add(('{0} with no match' -f $none)) }
     if ($notGame -gt 0) { [void]$parts.Add(('{0} {1}' -f $notGame, $(if ($notGame -eq 1) { 'profile that is not a game' } else { 'profiles that are not games' }))) }
-    if ($Preview) { return ('Preview: {0}. Nothing was changed.' -f ($parts -join ', ')) }
+    if ($Preview) { return ('Preview: {0}. {1}' -f ($parts -join ', '), (Get-TpmLaunchBoxPreviewNote)) }
     if (($certain + $chosen) -eq 0) { return 'No games were linked to the LaunchBox game list.' }
     return ('Linked {0} {1} to the LaunchBox game list.' -f ($certain + $chosen), $(if (($certain + $chosen) -eq 1) { 'game' } else { 'games' }))
 }
@@ -62645,7 +62645,7 @@ function Format-TpmLaunchBoxPlayerTitle {
     $keep = $(if ($keptGames -gt 0) { ' {0} keep what LaunchBox already says.' -f (Format-TpmGameCount -Count $keptGames) } else { '' })
     if ($Preview) {
         if ($parts.Count -eq 0) { return ('Preview: nothing to fill in. Nothing would change.' + $keep) }
-        return ('Preview: LaunchBox would get {0}.{1} Nothing was changed.' -f ($parts -join ' and '), $keep)
+        return ('Preview: LaunchBox would get {0}.{1} {2}' -f ($parts -join ' and '), $keep, (Get-TpmLaunchBoxPreviewNote))
     }
     if ($parts.Count -eq 0) { return ('Nothing to fill in.' + $keep) }
     return ('Filled in {0}.{1}' -f ($parts -join ' and '), $keep)
@@ -62874,7 +62874,7 @@ function Format-TpmLaunchBoxGroupTitle {
     }
     if ($Summary) { return ('Group versions of {0}.' -f (Format-TpmGameCount -Count $groups)) }
     $note = if ($Plan.PreferredRegion) { ' The default version follows your region choice: ' + $Plan.PreferredRegion + '.' } else { '' }
-    if ($Preview) { return ('Preview: {0} would become one game with versions.{1} Nothing was changed.' -f (Format-TpmGameCount -Count $groups), $note) }
+    if ($Preview) { return ('Preview: {0} would become one game with versions.{1} {2}' -f (Format-TpmGameCount -Count $groups), $note, (Get-TpmLaunchBoxPreviewNote)) }
     return ('Grouped the versions of {0}.{1}' -f (Format-TpmGameCount -Count $groups), $note)
 }
 
@@ -63093,7 +63093,7 @@ function Format-TpmLaunchBoxSyncTitle {
     }
     $parts = '{0} moved, {1} renamed' -f $moved, $renamed
     if ($removed -gt 0) { $parts += ', {0} removed' -f $removed }
-    if ($Preview) { return ('Preview: {0}. Nothing was changed.' -f $parts) }
+    if ($Preview) { return ('Preview: {0}. {1}' -f $parts, (Get-TpmLaunchBoxPreviewNote)) }
     return ('LaunchBox was updated: {0}.{1}' -f $parts, $(if ($removed -gt 0) { '' } else { ' No entries were removed.' }))
 }
 
@@ -63177,14 +63177,19 @@ function Get-TpmSavedLaunchBoxFolder {
     return $saved
 }
 
-# Remembers a LaunchBox folder the user picked, but only when it looks like LaunchBox.
-function Save-TpmLaunchBoxFolder {
+# Uses a LaunchBox folder the user picked, but only when it looks like LaunchBox. Nothing is saved here: a folder typed to preview is saved only when the user approves a change (Save-TpmLaunchBoxFolderApproved).
+function Set-TpmLaunchBoxFolder {
     param([string]$Path)
     $text = ([string]$Path).Trim().Trim('"').Trim()
     if (-not (Test-TpmLooksLikeLaunchBox -Path $text)) { return $false }
     $script:lbRoot = $text
-    [void](Save-Config)
     return $true
+}
+
+# Saves the LaunchBox folder in use. Called only after the user approves a change, so a folder typed to preview is never saved.
+function Save-TpmLaunchBoxFolderApproved {
+    $script:lbRootSaved = $script:lbRoot
+    [void](Save-Config)
 }
 
 # Asks for the LaunchBox folder. A saved folder is offered first and Enter uses it. Returns empty to go back.
@@ -63196,7 +63201,7 @@ function Read-TpmLaunchBoxFolder {
         if ($script:TpmPathBrowseCancelled) { continue }
         if ($answer -ieq 'X') { return '' }
         if (-not $answer) { return $saved }
-        if (Save-TpmLaunchBoxFolder -Path $answer) { return $answer }
+        if (Set-TpmLaunchBoxFolder -Path $answer) { return $answer }
         Write-TpmText -Text 'That folder does not look like LaunchBox. Pick the folder that has LaunchBox.exe in it.' -Color Yellow
     }
 }
@@ -63258,6 +63263,7 @@ function Confirm-TpmLaunchBoxChange {
         Write-Host '  LaunchBox or BigBox is still open, so nothing was changed.' -ForegroundColor DarkGray
         return $false
     }
+    Save-TpmLaunchBoxFolderApproved
     return $true
 }
 
@@ -63656,6 +63662,7 @@ function Invoke-RestoreLaunchBoxBackup {
             $cancel = New-TpmLaunchBoxResult NO_CHANGES 'LaunchBox or BigBox is still open and the restore was canceled. No library writes were attempted.'
             $cancel.Cancelled = $true; $cancel.Reason = 'APPLICATION_RUNNING'; return $cancel
         }
+        Save-TpmLaunchBoxFolderApproved
         $plans = @()
         $kept = @()
         foreach ($record in $snapshot.Items) {
@@ -63718,6 +63725,11 @@ function Get-TpmLaunchBoxUnverifiedPaths {
     return ,@(@($Result.UnrecoveredPaths) | Where-Object { $_ -and $_ -notin $keptPaths })
 }
 
+# The sentence every LaunchBox preview ends with. A preview only reads LaunchBox and writes no game, profile or LaunchBox data file (see PlanOnly in Invoke-LaunchBoxDirectWrite).
+function Get-TpmLaunchBoxPreviewNote {
+    return 'Games and LaunchBox were not changed.'
+}
+
 # One plain line for a LaunchBox result. A preview and a save have everyday wording; any other
 # result (restore, failure) shows its own summary.
 function Get-TpmLaunchBoxPlainTitle {
@@ -63726,8 +63738,8 @@ function Get-TpmLaunchBoxPlainTitle {
     $added = Get-TpmLaunchBoxAddedCount -Result $Result
     if ([string]$Result.Reason -eq 'PREVIEW') {
         if ($Result.PSObject.Properties['WouldChangeFiles'] -and [int]$Result.WouldChangeFiles -eq 0) { return 'Preview: LaunchBox already has all your games. Nothing would change.' }
-        if ($added -eq 0) { return 'Preview: LaunchBox files would be updated. Nothing was changed.' }
-        return ('Preview: LaunchBox would get {0}. Nothing was changed.' -f (Format-TpmGameCount -Count $added))
+        if ($added -eq 0) { return ('Preview: LaunchBox files would be updated. {0}' -f (Get-TpmLaunchBoxPreviewNote)) }
+        return ('Preview: LaunchBox would get {0}. {1}' -f (Format-TpmGameCount -Count $added), (Get-TpmLaunchBoxPreviewNote))
     }
     if ([string]$Result.Outcome -eq 'SAVED' -and $added -gt 0) { return ('Added {0} to LaunchBox.' -f (Format-TpmGameCount -Count $added)) }
     return [string]$Result.Summary
@@ -65097,12 +65109,12 @@ function Write-TpmLedPreview {
     $needs = New-Object System.Collections.Generic.List[string]
     if (-not $Plan.HasEmulator) {
         [void]$needs.Add('LEDBlinky has no TeknoParrot group yet. Open the LEDBlinky Controls Editor, add TeknoParrot as an emulator, then try again.')
-        Write-TpmOutcome -Title 'LEDBlinky is not ready for TeknoParrot yet. Nothing was changed.' -Status Attention -Needs $needs.ToArray() -Unattended:$Unattended
+        Write-TpmOutcome -Title 'LEDBlinky is not ready for TeknoParrot yet.' -Status Attention -NotChanged 'Your LEDBlinky files were not touched.' -Needs $needs.ToArray() -Unattended:$Unattended
         return
     }
     if (-not $Plan.HasCabinet) {
         [void]$needs.Add('None of your LEDBlinky controls could be matched yet. Press D to see why. You may need to set up your controls in the LEDBlinky Controls Editor.')
-        Write-TpmOutcome -Title 'LEDBlinky has no controls to match yet. Nothing was changed.' -Status Attention -Needs $needs.ToArray() -DetailBlocks (Get-TpmLedPlanDetailBlocks -Plan $Plan) -Unattended:$Unattended
+        Write-TpmOutcome -Title 'LEDBlinky has no controls to match yet.' -Status Attention -NotChanged 'Your LEDBlinky files were not touched.' -Needs $needs.ToArray() -DetailBlocks (Get-TpmLedPlanDetailBlocks -Plan $Plan) -Unattended:$Unattended
         return
     }
     if ($Plan.Groups.Count -gt 0 -or $Plan.Updates.Count -gt 0) {
@@ -65116,7 +65128,7 @@ function Write-TpmLedPreview {
     $choiceCount = Get-TpmLedNeedsChoiceCount -Plan $Plan
     if ($choiceCount -gt 0) { [void]$needs.Add($(if ($choiceCount -eq 1) { '1 item needs your choice and was not written. Press D to see it.' } else { ('{0} items need your choice and were not written. Press D to see them.' -f $choiceCount) })) }
     $changes = $Plan.Groups.Count + $Plan.Updates.Count
-    $title = if ($changes -eq 0 -and ($Plan.SkippedNoControls.Count -gt 0 -or $Plan.Unreadable.Count -gt 0) -and $Plan.SkippedExisting.Count -eq 0) { 'Preview: nothing could be added. Some games were left out. Press D to see why. Nothing was changed.' } elseif ($changes -eq 0) { 'Preview: LEDBlinky already has everything it can use. Nothing would change.' } elseif ($Plan.Updates.Count -eq 0) { ('Preview: LEDBlinky would get lighting info for {0}. Nothing was changed.' -f (Format-TpmGameCount -Count $Plan.Groups.Count)) } elseif ($Plan.Groups.Count -eq 0) { ('Preview: LEDBlinky would get new lights for {0}. Nothing was changed.' -f (Format-TpmGameCount -Count $Plan.Updates.Count)) } else { ('Preview: LEDBlinky would get lighting info for {0} and new lights for {1}. Nothing was changed.' -f (Format-TpmGameCount -Count $Plan.Groups.Count), (Format-TpmGameCount -Count $Plan.Updates.Count)) }
+    $title = if ($changes -eq 0 -and ($Plan.SkippedNoControls.Count -gt 0 -or $Plan.Unreadable.Count -gt 0) -and $Plan.SkippedExisting.Count -eq 0) { 'Preview: nothing could be added. Some games were left out. Press D to see why.' } elseif ($changes -eq 0) { 'Preview: LEDBlinky already has everything it can use. Nothing would change.' } elseif ($Plan.Updates.Count -eq 0) { ('Preview: LEDBlinky would get lighting info for {0}.' -f (Format-TpmGameCount -Count $Plan.Groups.Count)) } elseif ($Plan.Groups.Count -eq 0) { ('Preview: LEDBlinky would get new lights for {0}.' -f (Format-TpmGameCount -Count $Plan.Updates.Count)) } else { ('Preview: LEDBlinky would get lighting info for {0} and new lights for {1}.' -f (Format-TpmGameCount -Count $Plan.Groups.Count), (Format-TpmGameCount -Count $Plan.Updates.Count)) }
     $next = if ($changes -eq 0) { '' } elseif ($AfterAdd) { 'Answer Y below to add them, or N to leave LEDBlinky as it is.' } else { 'Choose A to add them, or press D first to see the games.' }
     Write-TpmOutcome -Title $title -Status Ok -Done $done.ToArray() -NotChanged 'Your LEDBlinky files were not touched.' -Needs $needs.ToArray() -Next $next -DetailBlocks (Get-TpmLedPlanDetailBlocks -Plan $Plan) -Unattended:$Unattended
 }
@@ -65334,7 +65346,7 @@ function Invoke-TpmLedBlinkyStep {
         }
         if ($choice -eq 'P') {
             try { $plan = & $buildPlan; Write-TpmLedPreview -Plan $plan -Layout $Layout }
-            catch { Write-Log "LEDBlinky preview failed -- $_"; Write-TpmText -Text ('LEDBlinky preview stopped. Nothing was changed. {0}' -f $_.Exception.Message) -Color Yellow }
+            catch { Write-Log "LEDBlinky preview failed -- $_"; Write-TpmText -Text ('LEDBlinky preview stopped. Your LEDBlinky files were not changed. {0}' -f $_.Exception.Message) -Color Yellow }
         }
         if ($choice -eq 'C') {
             $newInstall = Read-TpmLedBlinkyFolder
@@ -65353,7 +65365,7 @@ function Invoke-TpmLedBlinkyStep {
             Write-TpmText -Text 'Lights follow the buttons each game uses on your cabinet.' -Color DarkCyan
             if ((Read-TpmYesNo -Prompt 'Add exactly these entries after saving a copy?' -Default 'N' -AnswerKind Action) -eq 'Y') {
                 Write-TpmLedResult -Result (Invoke-TpmLedBlinkyAdd -Install $Install -Plan $plan -Layout $Layout)
-            } else { Write-TpmText -Text 'Nothing was changed.' -Color DarkGray }
+            } else { Write-TpmText -Text 'Your LEDBlinky files were not changed.' -Color DarkGray }
         }
     } elseif ($choice -eq 'U') {
         if ((Read-TpmYesNo -Prompt 'Undo the last change this tool made to LEDBlinky?' -Default 'N' -AnswerKind Action) -eq 'Y') {
@@ -65836,7 +65848,7 @@ function Invoke-TpmLaunchBoxMediaStep {
         $detailBlocks = @(@{ Heading = 'Picture preview details'; Lines = @($detailLines.ToArray()) })
         Write-Log ('LaunchBox pictures plan: images={0}; games={1}; exact={2}; near={3}; none={4}; existing={5}' -f $plan.ImageCount, $plan.GameCount, $plan.Exact.Count, $plan.Near.Count, $plan.NoImage.Count, $plan.Existing.Count)
         foreach ($l in $detailLines) { Write-Log ('LaunchBox pictures plan: ' + $l) }
-        Write-TpmText -Text 'Preview. Nothing has been changed yet.' -Color Cyan -BlankBefore
+        Write-TpmText -Text ('Preview. ' + (Get-TpmLaunchBoxPreviewNote)) -Color Cyan -BlankBefore
         Write-TpmText -Text ('Sure matches: {0}' -f $plan.Exact.Count) -Color White
         Write-TpmText -Text ('Close matches to check: {0}' -f $plan.Near.Count) -Color White
         Write-TpmText -Text ('Games with no picture: {0}' -f $plan.NoImage.Count) -Color White
@@ -65856,18 +65868,19 @@ function Invoke-TpmLaunchBoxMediaStep {
                 }
             }
         }
-        if ($selected.Count -eq 0) { Write-TpmText -Text 'No pictures to copy. Nothing was changed.' -Color DarkGray -BlankBefore; return }
+        if ($selected.Count -eq 0) { Write-TpmText -Text ('No pictures to copy. ' + (Get-TpmLaunchBoxPreviewNote)) -Color DarkGray -BlankBefore; return }
         Write-TpmText -Text ('Ready to copy {0} picture(s) into LaunchBox.' -f $selected.Count) -Color Cyan -BlankBefore
         if ((Read-TpmYesNo -Prompt 'Copy exactly these pictures now?' -Default 'N' -AnswerKind Action -DetailsAction { Show-TpmDetailBlocks -Blocks $detailBlocks }) -ne 'Y') {
-            Write-TpmText -Text 'Canceled. Nothing was changed.' -Color DarkGray; return
+            Write-TpmText -Text ('Canceled. ' + (Get-TpmLaunchBoxPreviewNote)) -Color DarkGray; return
         }
         if (-not (Wait-TpmLaunchBoxClosedForPictures)) { return }
+        Save-TpmLaunchBoxFolderApproved
         $importResult = Invoke-TpmLaunchBoxMediaImport -lbRoot $root -Selected @($selected.ToArray()) -ReplaceExisting:$replace
         $title = if ($importResult.Outcome -eq 'SAVED') { 'Copied {0} picture(s) into LaunchBox. Use the Undo choice here to remove them.' -f $importResult.AddedCount } else { $importResult.Summary }
         Write-TpmLbMediaOutcome -Result $importResult -Title $title
     } catch {
-        Write-Log ('LaunchBox pictures: stopped before any change -- {0}' -f $_.Exception.Message)
-        Write-TpmText -Text 'The picture import was stopped. Nothing was changed.' -Color Yellow -BlankBefore
+        Write-Log ('LaunchBox pictures: stopped -- {0}' -f $_.Exception.Message)
+        Write-TpmText -Text 'The picture import was stopped. Some pictures may already be copied.' -Color Yellow -BlankBefore
         Write-TpmText -Text ('Reason: ' + $_.Exception.Message) -Color DarkGray
     }
 }
@@ -70182,6 +70195,7 @@ $eggmanDatZip         = ''      # path to Eggman ZIP (contains both dats + notes
 $supplementaryDatPath = ''      # supplementary .dat path (when using separate files)
 $includeSupplementary = $false  # whether to build the supplementary index
 $lbRoot                     = $null   # LaunchBox install root (containing LaunchBox.exe), if found/entered
+$lbRootSaved                = $null   # LaunchBox folder as saved in the config; changed only when the user approves a change
 $ledBlinkyRoot              = ''      # LEDBlinky folder the user chose (holds LEDBlinkyControls.xml); empty = not chosen
 $postgresSuperPasswordEncrypted = $null   # DPAPI-encrypted (ConvertFrom-SecureString, current user+machine) Postgres superuser password
 $checkForUpdatesOnStartup = $true   # default true; independent of $configAccepted below -- read even if the
@@ -70346,7 +70360,7 @@ if (Test-Path -LiteralPath $configPath) {
             if ($cfg.DatFilePath)          { $datFilePath           = $cfg.DatFilePath           }
             if ($cfg.SupplementaryDatPath) { $supplementaryDatPath  = $cfg.SupplementaryDatPath  }
             if ($null -ne $cfg.IncludeSupplementary) { $includeSupplementary = [bool]$cfg.IncludeSupplementary }
-            if ($cfg.LaunchBoxRoot)               { $lbRoot               = $cfg.LaunchBoxRoot }
+            if ($cfg.LaunchBoxRoot)               { $lbRoot               = $cfg.LaunchBoxRoot; $lbRootSaved = $cfg.LaunchBoxRoot }
             # LedBlinkyRoot is newer than older saved files, so read it only if present (a missing field must not trip a strict caller).
             $cfgLedBlinkyRootProp = $cfg.PSObject.Properties['LedBlinkyRoot']
             if ($cfgLedBlinkyRootProp -and $cfgLedBlinkyRootProp.Value) { $ledBlinkyRoot = [string]$cfgLedBlinkyRootProp.Value }

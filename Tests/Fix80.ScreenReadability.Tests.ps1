@@ -592,8 +592,8 @@ Describe 'FIX80 LaunchBox step (audit item 16)' {
     }
 
     It 'words a preview in plain words with the right plural: <Count> games' -TestCases @(
-        @{ Count = 1; Expected = 'Preview: LaunchBox would get 1 game. Nothing was changed.' },
-        @{ Count = 3; Expected = 'Preview: LaunchBox would get 3 games. Nothing was changed.' }
+        @{ Count = 1; Expected = 'Preview: LaunchBox would get 1 game. Games and LaunchBox were not changed.' },
+        @{ Count = 3; Expected = 'Preview: LaunchBox would get 3 games. Games and LaunchBox were not changed.' }
     ) {
         param($Count, $Expected)
         # Mutation: print the old "A write would add N game entries and change M file(s)" sentence.
@@ -703,7 +703,7 @@ Describe 'FIX80 LaunchBox step (audit item 16)' {
         (Get-F80Flat) | Should -Not -Match 'would get'
         Install-F80Mocks
         Write-TpmLaunchBoxPlan -Result $result -AlreadyShownSummary 'A different preview' -Unattended
-        (Get-F80Flat) | Should -Match 'Preview: LaunchBox would get 3 games\. Nothing was changed\.'
+        (Get-F80Flat) | Should -Match 'Preview: LaunchBox would get 3 games\. Games and LaunchBox were not changed\.'
         (Get-F80Flat) | Should -Not -Match 'same preview'
     }
 

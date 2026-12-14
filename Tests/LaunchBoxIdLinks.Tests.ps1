@@ -148,12 +148,12 @@ Describe 'LaunchBox Games Database links for TeknoParrot games' {
 }
 
 Describe 'LaunchBox link and detail screens tell the truth about what was written and counted (sweep)' {
-    # Mutation: count only the three listed kinds -> "Preview: . Nothing was changed." when every entry is a non-game profile.
+    # Mutation: count only the three listed kinds -> "Preview: . Games and LaunchBox were not changed." when every entry is a non-game profile.
     It 'words and counts profiles that are not games instead of printing an empty preview' {
         $plan = [pscustomobject]@{ Plans = @(); Items = @([pscustomobject]@{ Status = 'NotGame'; Title = 'Firmware Updater' }, [pscustomobject]@{ Status = 'NotGame'; Title = 'Other Tool' }) }
         $preview = Format-TpmLaunchBoxIdLinkTitle -Plan $plan -Preview
         $preview | Should -Not -Match 'Preview: \.'
-        $preview | Should -BeExactly 'Preview: 2 profiles that are not games. Nothing was changed.'
+        $preview | Should -BeExactly 'Preview: 2 profiles that are not games. Games and LaunchBox were not changed.'
         $written = Format-TpmLaunchBoxIdLinkTitle -Plan $plan
         $written | Should -Not -Match 'Linked 0'
         $written | Should -Match 'No games were linked'

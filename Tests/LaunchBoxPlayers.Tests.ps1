@@ -99,7 +99,7 @@ Describe 'LaunchBox players and controllers' {
         $result.Reason | Should -BeExactly 'PREVIEW'
         (Get-LbpHash $fx.Platform) | Should -BeExactly $before
         Test-Path -LiteralPath $fx.Backups | Should -BeFalse
-        (Format-TpmLaunchBoxPlayerTitle -Plan $result.PlayerPlan -Preview) | Should -BeLike 'Preview: LaunchBox would get player info for 2 games and controllers for 3 games.*Nothing was changed.'
+        (Format-TpmLaunchBoxPlayerTitle -Plan $result.PlayerPlan -Preview) | Should -BeLike 'Preview: LaunchBox would get player info for 2 games and controllers for 3 games.*Games and LaunchBox were not changed.'
         $lines = @(Format-TpmLaunchBoxPlayerLine -Plan $result.PlayerPlan)
         ($lines -join "`n") | Should -Match 'Fighter Game: players 2 \(was empty\); play mode Multiplayer \(was empty\); controller 8-Way Joystick'
         ($lines -join "`n") | Should -Match 'Shooter Game: players 2 \(was 0\); play mode Multiplayer \(was empty\); controller Generic Light Gun'

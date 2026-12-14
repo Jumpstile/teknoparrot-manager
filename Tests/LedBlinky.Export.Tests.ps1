@@ -167,7 +167,7 @@ Describe 'LEDBlinky lighting export' {
         $plan.BlockText | Should -Match 'name="START1" voice="Start Game"'
         $plan.BlockText | Should -Match 'name="COIN1"'
         $plan.BlockText | Should -Match 'name="CONTROL_JOY8WAY"'
-        Should -Invoke Write-TpmOutcome -Times 1 -Exactly -ParameterFilter { $Title -match '^Preview: LEDBlinky would get lighting info for 2 games\. Nothing was changed\.$' -and @($DetailBlocks).Count -gt 0 }
+        Should -Invoke Write-TpmOutcome -Times 1 -Exactly -ParameterFilter { $Title -match '^Preview: LEDBlinky would get lighting info for 2 games\.$' -and @($DetailBlocks).Count -gt 0 }
         Get-LedHash $fx.Controls | Should -Be $ledBefore
         @(Get-ChildItem $fx.Profiles | ForEach-Object { Get-LedHash $_.FullName }) | Should -Be $profileBefore
     }
