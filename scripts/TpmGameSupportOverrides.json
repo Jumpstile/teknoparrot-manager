@@ -1,0 +1,466 @@
+{
+  "Purpose": "Human decisions for scripts\\New-TpmGameSupportDecisions.ps1, which writes scripts\\TpmGameSupportDecisions.json from the guide facts (testdata\\guide-support-facts.json), the patch recipes and TPM's own check tables. Everything here is a decision or a sentence that no file states; change it here, never in the generated file.",
+  "Header": {
+    "Purpose": "One decision per guide game for the loaders that run a program (not a ROM set): what TPM does for the game, and why. Read by the coverage tool. TPM itself does not read this file.",
+    "Source": {
+      "GuidePage": "https://eggmansworld.github.io/TeknoParrot/",
+      "RecipeCatalog": "scripts/TpmRequiredPatchRecipes.json",
+      "GraphicsWarningTable": "TeknoParrot's Metadata.catalog.json (its NO statuses are the guide's NO statuses) and the two overrides in $GpuIncompatibleGames in TeknoParrot-Manager.ps1",
+      "StartupFileTable": "$EmulatorBiosRequirements in TeknoParrot-Manager.ps1"
+    },
+    "Dispositions": {
+      "not-supported": "The guide marks the game unsupported, broken or no longer used. Listed with the reason; TPM cannot make it work.",
+      "tpm-applies-patch": "A reviewed patch is in scripts/TpmRequiredPatchRecipes.json. Applied only on an exact profile and hash match, with a backup and a receipt.",
+      "tpm-checks-files": "TPM checks the emulator startup files and copies them only from the player's own archive (PCSX2x6, Chihiro/CxbxR, RPCS3, Play!).",
+      "needs-own-archive": "The guide names extra archives the player must own. Game Notes lists them. Never downloaded.",
+      "tpm-warns": "TPM already warns: a graphics card the game does not work on, a path length limit, or a required file version.",
+      "guided": "Game Notes shows the guide text for the game once it is registered: notes, setup steps, second file, test program, linked profile, graphics card notes.",
+      "register-only": "Nothing beyond registration is listed in the guide."
+    },
+    "Rules": [
+      "Disposition is the first of these that applies, in this order: not-supported, tpm-applies-patch, tpm-checks-files, needs-own-archive, tpm-warns, guided. register-only when none applies.",
+      "Also lists the other dispositions that apply, in the same order.",
+      "Signals: unsupported, ignored-entry, broken (not-supported); recipe; emulator-files; supp_archives, additional_archives; gpu-warning, path-limit, file-version (tpm-warns); notes, general_issues, setup_exe2, test_exe, linked_profile, gpu-text (guided); status-partial, status-untested (information only).",
+      "Nothing in the guide text is executed. A fix text becomes an applied change only through a reviewed recipe or an existing profile-field helper."
+    ],
+    "GraphicsActions": {
+      "upstream-automatic": "TeknoParrot applies the fix by itself.",
+      "generic-fix-field": "The existing GPU Fix setup sets this profile field for the matching card. FieldSeenInSampleProfile says whether the field was seen in a real profile file.",
+      "guided": "Game Notes shows the text; TPM changes nothing.",
+      "warning": "TPM warns or Game Notes shows the text; TPM changes nothing.",
+      "not-applicable": "The entry is no longer used."
+    }
+  },
+  "Scope": {
+    "Rows": "Every top-level guide entry whose loader is not in ExcludedLoaders or RegisterOnlyLoaders.",
+    "ExcludedLoaders": [
+      "Tekno3DO",
+      "TeknoAGX",
+      "TeknoAir",
+      "TeknoCPS",
+      "TeknoCoJag",
+      "TeknoCobra",
+      "TeknoDrMicro",
+      "TeknoEagle",
+      "TeknoFL",
+      "TeknoG3D",
+      "TeknoG4",
+      "TeknoGRE",
+      "TeknoGClub",
+      "TeknoHDrive",
+      "TeknoHNG64",
+      "TeknoHornet",
+      "TeknoM2",
+      "TeknoMVS",
+      "TeknoNaomi",
+      "TeknoPNet",
+      "TeknoPsikyo",
+      "TeknoS11",
+      "TeknoS21",
+      "TeknoS22",
+      "TeknoS23",
+      "TeknoSS32",
+      "TeknoSTV",
+      "TeknoTPJC",
+      "TeknoTZ",
+      "TeknoTZero",
+      "TeknoVP",
+      "TeknoVUnit",
+      "TeknoVegas",
+      "TeknoViper",
+      "TeknoZR107",
+      "TeknoZeus"
+    ],
+    "ExcludedBecause": "ROM-set loaders: the guide text for these is \"which ROM or disc to select\", covered by the ROM family decisions.",
+    "RegisterOnlyLoaders": [
+      "TeknoDOS",
+      "TeknoRender0",
+      "TeknoTJC",
+      "TeknosArcade"
+    ],
+    "RegisterOnlyBecause": "TPM registers these games like any other game and adds no per-game patch, startup-file check or setup step for them. The Library health check can still look for their emulator folder. No per-game decision is recorded.",
+    "Versions": "The guide has nested versions only under the excluded loaders, so no row here has a parent."
+  },
+  "Templates": {
+    "NotSupported": {
+      "ignored-entry": "The guide says this entry is no longer used (old third-party loader).",
+      "standalone": "This game runs on its own, outside TeknoParrot. Start it from its own folder; Game Notes shows how.",
+      "unsupported": "TeknoParrot has no official profile for this game (the guide marks it unsupported). TPM cannot set it up as a TeknoParrot game.",
+      "broken": "The guide lists this game as broken. TPM can register it but cannot make it work."
+    },
+    "AppliesPatch": "A reviewed patch is in the required patch catalog ({Count} {Recipes}); TPM applies it only on an exact match, with a backup and a receipt.",
+    "ChecksFiles": {
+      "pcsx2x6": "TPM checks the PCSX2x6 firmware startup files and copies them only from the player's own archive.",
+      "TeknoChi": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive.",
+      "RPCS3": "TPM checks the PlayStation 3 (RPCS3) firmware startup files and copies them only from the player's own archive.",
+      "cxbxr": "TPM checks the Chihiro (CxbxR) firmware startup files and copies them only from the player's own archive.",
+      "Play": "TPM checks the Play! game settings file startup files and copies them only from the player's own archive."
+    },
+    "OwnArchive": {
+      "One": "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded.",
+      "Many": "The guide names {Count} extra archives the player must own. Game Notes lists them. Nothing is downloaded."
+    },
+    "Warns": {
+      "gpu-warning": "TPM warns about a graphics card the game does not work on.",
+      "path-limit": "TPM warns about a folder-path length limit.",
+      "file-version": "TPM warns when a required game file is not the version the game needs."
+    },
+    "RegisterOnly": "Nothing beyond registration is listed in the guide.",
+    "Graphics": {
+      "not-applicable": "The guide says this entry is no longer used (old third-party loader), so no warning is needed.",
+      "upstream-automatic": "TeknoParrot applies the fix by itself; nothing for TPM to do.",
+      "generic-fix-field": "The existing GPU Fix setup sets the profile's AMD option for an AMD card.",
+      "guided-third-party": "DXVK is a third-party file. TPM does not install it; Game Notes shows the text.",
+      "guided": "The guide says a fix exists but gives no exact file or setting. Game Notes shows the text.",
+      "warning-no": "The guide says the game does not work on this card. TPM warns before the player starts.",
+      "warning-issue": "A known graphics problem. Game Notes shows the text; TPM changes nothing."
+    }
+  },
+  "Reasons": [
+    {
+      "Disposition": "guided",
+      "Reason": "Depends on your screen and setup. Game Notes shows the tips.",
+      "Profiles": [
+        "ByonByon",
+        "CrossbeatsRev",
+        "CrossfirePaintball",
+        "DinoKing",
+        "ExceptionNesica",
+        "GalagaAssault",
+        "GG",
+        "GrooveCoaster2",
+        "HogWild",
+        "JojoLastSurvivor",
+        "KemonoFriends3",
+        "KingofFightersSkyStage",
+        "KingofFightersXIII",
+        "KOn2",
+        "LethalEnforcers3",
+        "OmatsuriYasanGansoTakoyaki",
+        "OmatsuriYasanKingyoSukui",
+        "PoliceTrainer2",
+        "RastanSaga",
+        "SamuraiSpiritsSen",
+        "SRG",
+        "StarWars",
+        "SuperDragonBallHeroes",
+        "TippinBloks",
+        "Xiyangyang"
+      ]
+    },
+    {
+      "Disposition": "guided",
+      "Reason": "Game Notes says to set the game to its native 1280x720 to play fullscreen; a higher resolution shrinks the picture. TPM does not change the resolution for you.",
+      "Profiles": [
+        "NitroTrucks"
+      ]
+    },
+    {
+      "Disposition": "guided",
+      "Reason": "Needs a Windows registry change. Game Notes shows the steps. TPM does not edit the registry.",
+      "Profiles": [
+        "AfterDark2",
+        "TombRaider"
+      ]
+    },
+    {
+      "Disposition": "guided",
+      "Reason": "Needs a change on your PC. Game Notes shows the steps.",
+      "Profiles": [
+        "BorderBreakX",
+        "CrimzonClover",
+        "EXVS2",
+        "EXVS2XB",
+        "FR",
+        "HyperStreetFighterII",
+        "MagicalBeat",
+        "MetalGearArcade",
+        "Persona4A",
+        "SchoolOfRagnarok",
+        "SteelChronicle"
+      ]
+    },
+    {
+      "Disposition": "guided",
+      "Reason": "Needs a step in the game. Game Notes shows it.",
+      "Profiles": [
+        "Centipede",
+        "ComeOnBaby2",
+        "Coopers9",
+        "CrazyRide",
+        "DeadHeat",
+        "Goketsuji",
+        "GtiClub3",
+        "HelloPopnMusic",
+        "HotWheels",
+        "HyperSportsChina",
+        "ID6",
+        "ID7",
+        "ID8",
+        "KingofFighters2002",
+        "KingofFighters98UltimateMatchFinalEditionNesica",
+        "Left4Dead",
+        "Mballblitz",
+        "MedaruNoGunman",
+        "MS",
+        "PinkPanther",
+        "PointBlankX",
+        "RumbleFish2Nesica",
+        "SAO",
+        "SeaWolf",
+        "StarWarsTFA",
+        "SuperStreetFighterIVArcadeEdition",
+        "SuperStreetFighterIVArcadeEditionEXP",
+        "SuperStreetFighterIVArcadeEditionVer2012",
+        "Synchronica",
+        "TetoteConnect",
+        "UltraStreetFighterIV"
+      ]
+    },
+    {
+      "Disposition": "guided",
+      "Reason": "Needs your own account or card. TPM does not store personal values.",
+      "Profiles": [
+        "CottonRnR",
+        "CyberDiver",
+        "Kasiori",
+        "SilentScopeBoneEater",
+        "SWDC",
+        "VF5FSapm3"
+      ]
+    },
+    {
+      "Disposition": "guided",
+      "Reason": "Needs your own archives. Game Notes shows which ones. Never downloaded.",
+      "Profiles": [
+        "netmerc",
+        "Teratoma",
+        "vf",
+        "vformula",
+        "wingwar"
+      ]
+    },
+    {
+      "Disposition": "guided",
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
+      "Profiles": [
+        "AngryBirds",
+        "ArcanaHeart2Nesica",
+        "BBHHDWild",
+        "BurningStriker",
+        "CC",
+        "CrazySpeed",
+        "CSNEODedicated",
+        "DaemonBrideExboard",
+        "DanceDanceRevolution2013",
+        "Daytona3",
+        "dynamcop",
+        "EXVS2IB",
+        "EXVS2OB",
+        "GoldenTeeLive2006",
+        "GoldenTeeLive2007",
+        "GoldenTeeLive2008",
+        "GoldenTeeLive2009",
+        "GoldenTeeLive2010",
+        "GundamSpiritsOfZeon",
+        "Halo",
+        "Ikaruga",
+        "KingofFightersXIIIClimax",
+        "KingofFightersXIIIClimaxNesica",
+        "Koihime",
+        "LGI",
+        "LGI3D",
+        "LGS",
+        "LovePlusArcade",
+        "LuigisMansion",
+        "MissionImpossible",
+        "MotoGP",
+        "PlantsVsZombies",
+        "PowerInstinctV",
+        "RadikalBikers",
+        "SavageQuest",
+        "schamp",
+        "Skullgirls2E",
+        "StarTrekVoyagerElf2",
+        "TC5",
+        "ThrillDrive4",
+        "Transformers",
+        "TuxRacer",
+        "VF5",
+        "VF5FSOffline",
+        "VF5R800"
+      ]
+    },
+    {
+      "Disposition": "guided",
+      "Reason": "Pick the right version or setup. Game Notes shows which one.",
+      "Profiles": [
+        "DenshaDeGo",
+        "DenshaDeGoRetro",
+        "HOTD4",
+        "HOTD4ELF2",
+        "HOTD4SP",
+        "HOTD4SPELF2",
+        "ID4Exp",
+        "ID4ExpElf2",
+        "ID4Jap",
+        "ID4JapElf2",
+        "ID5",
+        "or2spdlxelf2",
+        "R-Tuned",
+        "R-TunedElf2",
+        "RaidenIII",
+        "Rambo",
+        "RamboElf2",
+        "segartv",
+        "segartvelf2",
+        "TottemoEMahjong",
+        "VF5BElf2",
+        "VF5CElf2",
+        "VT3",
+        "VT3ELF2"
+      ]
+    },
+    {
+      "Disposition": "guided",
+      "Reason": "Runs as is. To change the screen size, edit the game's settings file; Game Notes shows the exact line.",
+      "Profiles": [
+        "Batman",
+        "JusticeLeague",
+        "SSASR"
+      ]
+    },
+    {
+      "Disposition": "guided",
+      "Reason": "Runs as is. To change the screen size, edit the game's settings file; Game Notes shows the exact line. LAN play also needs a cabinet number set in the same file.",
+      "Profiles": [
+        "GRID"
+      ]
+    },
+    {
+      "Disposition": "guided",
+      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything.",
+      "Profiles": [
+        "AliensExtermination",
+        "Castlevania",
+        "FarCryParadiseLost",
+        "FZeroAX",
+        "HauntedMuseum",
+        "MaximumHeat",
+        "NitroplusBlasterz",
+        "PigsMightFly",
+        "Showdown",
+        "SR3"
+      ]
+    },
+    {
+      "Disposition": "guided",
+      "Reason": "TPM fixes this setting in the profile. Game Notes shows the rest of the guide.",
+      "Profiles": [
+        "Akuma",
+        "D1GP",
+        "GaelcoChampionshipTuningRace",
+        "KODrive",
+        "WinningEleven08"
+      ]
+    },
+    {
+      "Disposition": "guided",
+      "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide.",
+      "Profiles": [
+        "ChaosBreakerNesica",
+        "EADP",
+        "ElevatorActionInvasion",
+        "Gashaaaan",
+        "ID5Elf2",
+        "KanColle740",
+        "OG",
+        "RaidenIV",
+        "SDR",
+        "Skylanders",
+        "StarTrekVoyager",
+        "TankTankTank",
+        "TargetBravo",
+        "WMMT5",
+        "WMMT5DX",
+        "WMMT5DXPlus",
+        "WMMT6",
+        "WMMT6R",
+        "WMMT6RR"
+      ]
+    },
+    {
+      "Disposition": "guided",
+      "Reason": "The guide names an optional community .pak mod for this older version. The game does not need it, TPM does not supply it, and nothing is required. It never downloads or installs anything.",
+      "Profiles": [
+        "StreetFighterVTypeArcade"
+      ]
+    },
+    {
+      "Disposition": "guided",
+      "Reason": "The guide says not to use this old version. Use Ghost Squad Evolution (Elfloader2) instead; TPM can apply its shader fix.",
+      "Profiles": [
+        "GSEVO"
+      ]
+    },
+    {
+      "Disposition": "tpm-applies-patch",
+      "Reason": "A reviewed shader patch is in the required patch catalog (2 recipes, one for AMD and one for Nvidia; you pick one); TPM applies it only on an exact match, with a backup and a receipt. It needs your own copy of the game ZIP and never downloads it.",
+      "Profiles": [
+        "GSEVOELF2"
+      ]
+    },
+    {
+      "Disposition": "tpm-applies-patch",
+      "Reason": "TPM can apply the guide's title-movie fix. Your game files must match the Zenith Ver. 2.0 set.",
+      "Profiles": [
+        "ShiningForceCrossExlesia"
+      ]
+    }
+  ],
+  "ExtraRows": [
+    {
+      "Profile": "NitroTrucks",
+      "Game": "Nitro Trucks",
+      "Loader": "ElfLdr2",
+      "Signals": [
+        "notes"
+      ]
+    }
+  ],
+  "GpuFixFieldSeen": [
+    "GoldenTeeLive2019"
+  ],
+  "GraphicsRows": [
+    {
+      "Profile": "ActionDeka",
+      "Vendor": "Intel",
+      "Status": "NO_INFO",
+      "Text": "notes: doesn't work on Intel GPU",
+      "Action": "warning",
+      "Reason": "The notes say the game does not work on an Intel graphics card, in a sentence about graphics cards. Added to TPM warning list."
+    },
+    {
+      "Profile": "CSNEO",
+      "Vendor": "Intel",
+      "Status": "NO_INFO",
+      "Text": "notes: NVIDIA and AMD (with patch) ONLY - NO INTEL!",
+      "Action": "warning",
+      "Reason": "The notes say the game does not work on an Intel graphics card, in a sentence about graphics cards. Added to TPM warning list."
+    }
+  ],
+  "NotGpuConditions": [
+    {
+      "Profile": "Akuma",
+      "Why": "The notes say it does not work with 12th-14th generation Intel CPUs and say CPU, not GPU. This is not a graphics card condition."
+    },
+    {
+      "Profile": "BlockKing",
+      "Why": "The notes talk about an Intel 13th generation CPU. This is not a graphics card condition."
+    },
+    {
+      "Profile": "LGI",
+      "Why": "The notes say it does not work on INTEL without saying GPU or CPU. The guide graphics status for Intel is NO_INFO, so no warning is added."
+    }
+  ]
+}

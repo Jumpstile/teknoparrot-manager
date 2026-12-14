@@ -3,9 +3,9 @@
   "Purpose": "One decision per guide game for the loaders that run a program (not a ROM set): what TPM does for the game, and why. Read by the coverage tool. TPM itself does not read this file.",
   "Source": {
     "GuidePage": "https://eggmansworld.github.io/TeknoParrot/",
-    "GuideLatestEntryUpdate": "2026-11-09",
+    "GuideLatestEntryUpdate": "2026-12-11",
     "RecipeCatalog": "scripts/TpmRequiredPatchRecipes.json",
-    "GraphicsWarningTable": "$GpuIncompatibleGames in TeknoParrot-Manager.ps1",
+    "GraphicsWarningTable": "TeknoParrot's Metadata.catalog.json (its NO statuses are the guide's NO statuses) and the two overrides in $GpuIncompatibleGames in TeknoParrot-Manager.ps1",
     "StartupFileTable": "$EmulatorBiosRequirements in TeknoParrot-Manager.ps1"
   },
   "Scope": {
@@ -82,13 +82,12 @@
       "tpm-applies-patch": 1
     },
     "ElfLdr2": {
-      "Profiles": 102,
-      "guided": 38,
-      "needs-own-archive": 10,
-      "not-supported": 1,
-      "register-only": 16,
+      "Profiles": 119,
+      "guided": 39,
+      "needs-own-archive": 11,
+      "register-only": 21,
       "tpm-applies-patch": 10,
-      "tpm-warns": 27
+      "tpm-warns": 38
     },
     "Lindbergh": {
       "Profiles": 17,
@@ -109,6 +108,10 @@
       "Profiles": 2,
       "not-supported": 2
     },
+    "Standalone": {
+      "Profiles": 1,
+      "not-supported": 1
+    },
     "TeknoChi": {
       "Profiles": 21,
       "tpm-checks-files": 21
@@ -128,7 +131,8 @@
       "register-only": 2
     },
     "TeknoModel2": {
-      "Profiles": 34,
+      "Profiles": 36,
+      "guided": 2,
       "register-only": 34
     },
     "TeknoModel3": {
@@ -136,18 +140,17 @@
       "register-only": 25
     },
     "TeknoParrot": {
-      "Profiles": 325,
-      "guided": 126,
+      "Profiles": 326,
+      "guided": 127,
       "needs-own-archive": 32,
       "not-supported": 3,
-      "register-only": 80,
-      "tpm-applies-patch": 57,
+      "register-only": 79,
+      "tpm-applies-patch": 58,
       "tpm-warns": 27
     },
     "Unspecified": {
       "Profiles": 8,
-      "not-supported": 6,
-      "register-only": 2
+      "not-supported": 8
     },
     "cxbxr": {
       "Profiles": 14,
@@ -187,6 +190,7 @@
       ],
       "Signals": [
         "gpu-warning",
+        "notes",
         "test_exe",
         "linked_profile",
         "gpu-text"
@@ -520,9 +524,17 @@
       "Profile": "batlgr37",
       "Game": "Battle Gear 3",
       "Loader": "Unspecified",
-      "Disposition": "register-only",
-      "Also": [],
-      "Signals": [], "Reason": "Registered through TeknoParrot profile batlgr3. The player supplies the game files the guide names."
+      "Disposition": "not-supported",
+      "Also": [
+        "needs-own-archive",
+        "guided"
+      ],
+      "Signals": [
+        "unsupported",
+        "supp_archives",
+        "linked_profile"
+      ],
+      "Reason": "TeknoParrot has no official profile for this game (the guide marks it unsupported). TPM cannot set it up as a TeknoParrot game."
     },
     {
       "Profile": "batlgr3t",
@@ -937,12 +949,15 @@
       "Profile": "ChaosBreaker",
       "Game": "Chaos Breaker",
       "Loader": "TeknoParrot",
-      "Disposition": "guided",
-      "Also": [],
+      "Disposition": "not-supported",
+      "Also": [
+        "guided"
+      ],
       "Signals": [
+        "broken",
         "notes"
       ],
-      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+      "Reason": "The guide lists this game as broken. TPM can register it but cannot make it work."
     },
     {
       "Profile": "ChaosBreakerNesica",
@@ -1186,7 +1201,8 @@
       ],
       "Signals": [
         "emulator-files",
-        "notes"
+        "notes",
+        "linked_profile"
       ],
       "Reason": "TPM checks the Chihiro (CxbxR) firmware startup files and copies them only from the player's own archive."
     },
@@ -1603,10 +1619,12 @@
       "Profile": "dynamcop",
       "Game": "Dynamite Cop (Export, Model 2A)",
       "Loader": "TeknoModel2",
-      "Disposition": "register-only",
+      "Disposition": "guided",
       "Also": [],
-      "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Signals": [
+        "notes"
+      ],
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
     },
     {
       "Profile": "EADP",
@@ -1620,20 +1638,6 @@
       "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
     },
     {
-      "Profile": "EFMM",
-      "Game": "Escape from Monster Manor",
-      "Loader": "Standalone",
-      "Disposition": "not-supported",
-      "Also": [
-        "guided"
-      ],
-      "Signals": [
-        "unsupported",
-        "notes"
-      ],
-      "Reason": "This game runs on its own, outside TeknoParrot. Start it from its own folder; Game Notes shows how."
-    },
-    {
       "Profile": "eca",
       "Game": "Emergency Call Ambulance (Export)",
       "Loader": "TeknoModel3",
@@ -1641,6 +1645,22 @@
       "Also": [],
       "Signals": [],
       "Reason": "Nothing beyond registration is listed in the guide."
+    },
+    {
+      "Profile": "EFMM",
+      "Game": "Escape from Monster Manor",
+      "Loader": "Standalone",
+      "Disposition": "not-supported",
+      "Also": [
+        "needs-own-archive",
+        "guided"
+      ],
+      "Signals": [
+        "unsupported",
+        "supp_archives",
+        "notes"
+      ],
+      "Reason": "This game runs on its own, outside TeknoParrot. Start it from its own folder; Game Notes shows how."
     },
     {
       "Profile": "ElevatorAction",
@@ -2066,7 +2086,8 @@
       ],
       "Signals": [
         "emulator-files",
-        "notes"
+        "notes",
+        "linked_profile"
       ],
       "Reason": "TPM checks the Chihiro (CxbxR) firmware startup files and copies them only from the player's own archive."
     },
@@ -2435,6 +2456,156 @@
       "Reason": "TPM warns about a graphics card the game does not work on."
     },
     {
+      "Profile": "GoldenTeeLive2021",
+      "Game": "Golden Tee Live 2021",
+      "Loader": "ElfLdr2",
+      "Disposition": "tpm-warns",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "gpu-warning",
+        "general_issues",
+        "gpu-text"
+      ],
+      "Reason": "TPM warns about a graphics card the game does not work on."
+    },
+    {
+      "Profile": "GoldenTeeLive2022",
+      "Game": "Golden Tee Live 2022",
+      "Loader": "ElfLdr2",
+      "Disposition": "tpm-warns",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "gpu-warning",
+        "general_issues",
+        "gpu-text"
+      ],
+      "Reason": "TPM warns about a graphics card the game does not work on."
+    },
+    {
+      "Profile": "GoldenTeeLive2023",
+      "Game": "Golden Tee Live 2023-2024",
+      "Loader": "ElfLdr2",
+      "Disposition": "tpm-warns",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "gpu-warning",
+        "general_issues",
+        "gpu-text"
+      ],
+      "Reason": "TPM warns about a graphics card the game does not work on."
+    },
+    {
+      "Profile": "GoldenTeeLive2025",
+      "Game": "Golden Tee Live 2025",
+      "Loader": "ElfLdr2",
+      "Disposition": "tpm-warns",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "gpu-warning",
+        "general_issues",
+        "gpu-text"
+      ],
+      "Reason": "TPM warns about a graphics card the game does not work on."
+    },
+    {
+      "Profile": "GoldenTeeLive2026",
+      "Game": "Golden Tee Live 2026",
+      "Loader": "ElfLdr2",
+      "Disposition": "tpm-warns",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "gpu-warning",
+        "general_issues",
+        "gpu-text"
+      ],
+      "Reason": "TPM warns about a graphics card the game does not work on."
+    },
+    {
+      "Profile": "GoldenTeePGATour2021",
+      "Game": "Golden Tee PGA Tour 2021",
+      "Loader": "ElfLdr2",
+      "Disposition": "tpm-warns",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "gpu-warning",
+        "general_issues",
+        "gpu-text"
+      ],
+      "Reason": "TPM warns about a graphics card the game does not work on."
+    },
+    {
+      "Profile": "GoldenTeePGATour2022",
+      "Game": "Golden Tee PGA Tour 2022",
+      "Loader": "ElfLdr2",
+      "Disposition": "tpm-warns",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "gpu-warning",
+        "general_issues",
+        "gpu-text"
+      ],
+      "Reason": "TPM warns about a graphics card the game does not work on."
+    },
+    {
+      "Profile": "GoldenTeePGATour2023",
+      "Game": "Golden Tee PGA Tour 2023-2024",
+      "Loader": "ElfLdr2",
+      "Disposition": "tpm-warns",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "gpu-warning",
+        "general_issues",
+        "gpu-text"
+      ],
+      "Reason": "TPM warns about a graphics card the game does not work on."
+    },
+    {
+      "Profile": "GoldenTeePGATour2025",
+      "Game": "Golden Tee PGA Tour 2025",
+      "Loader": "ElfLdr2",
+      "Disposition": "tpm-warns",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "gpu-warning",
+        "general_issues",
+        "gpu-text"
+      ],
+      "Reason": "TPM warns about a graphics card the game does not work on."
+    },
+    {
+      "Profile": "GoldenTeePGATour2026",
+      "Game": "Golden Tee PGA Tour 2026",
+      "Loader": "ElfLdr2",
+      "Disposition": "tpm-warns",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "gpu-warning",
+        "general_issues",
+        "gpu-text"
+      ],
+      "Reason": "TPM warns about a graphics card the game does not work on."
+    },
+    {
       "Profile": "GoonyaFighter",
       "Game": "Goonya Fighter",
       "Loader": "TeknoParrot",
@@ -2557,10 +2728,8 @@
       "Loader": "TeknoParrot",
       "Disposition": "register-only",
       "Also": [],
-      "Signals": [
-        "status-untested"
-      ],
-      "Reason": "Nothing beyond registration is listed in the guide. The guide status is Untested."
+      "Signals": [],
+      "Reason": "Nothing beyond registration is listed in the guide."
     },
     {
       "Profile": "gundzaft",
@@ -2704,7 +2873,8 @@
       ],
       "Signals": [
         "emulator-files",
-        "notes"
+        "notes",
+        "linked_profile"
       ],
       "Reason": "TPM checks the Chihiro (CxbxR) firmware startup files and copies them only from the player's own archive."
     },
@@ -3011,11 +3181,13 @@
       "Loader": "SegaTools",
       "Disposition": "not-supported",
       "Also": [
+        "tpm-warns",
         "guided"
       ],
       "Signals": [
         "ignored-entry",
         "broken",
+        "gpu-warning",
         "notes",
         "general_issues"
       ],
@@ -3043,11 +3215,13 @@
       "Loader": "SegaTools",
       "Disposition": "not-supported",
       "Also": [
+        "tpm-warns",
         "guided"
       ],
       "Signals": [
         "ignored-entry",
         "broken",
+        "gpu-warning",
         "notes",
         "general_issues"
       ],
@@ -3068,6 +3242,56 @@
         "setup_exe2"
       ],
       "Reason": "TPM warns about a graphics card the game does not work on."
+    },
+    {
+      "Profile": "IgsSpeedDriver",
+      "Game": "Speed Driver",
+      "Loader": "ElfLdr2",
+      "Disposition": "needs-own-archive",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "supp_archives",
+        "notes"
+      ],
+      "Reason": "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+    },
+    {
+      "Profile": "IgsSpeedDriver2",
+      "Game": "Speed Driver 2: Overtake",
+      "Loader": "ElfLdr2",
+      "Disposition": "register-only",
+      "Also": [],
+      "Signals": [],
+      "Reason": "Nothing beyond registration is listed in the guide."
+    },
+    {
+      "Profile": "IgsSpeedDriver3",
+      "Game": "Speed Driver 3: Crash Hour",
+      "Loader": "ElfLdr2",
+      "Disposition": "register-only",
+      "Also": [],
+      "Signals": [],
+      "Reason": "Nothing beyond registration is listed in the guide."
+    },
+    {
+      "Profile": "IgsSpeedRider",
+      "Game": "Speed Rider",
+      "Loader": "ElfLdr2",
+      "Disposition": "register-only",
+      "Also": [],
+      "Signals": [],
+      "Reason": "Nothing beyond registration is listed in the guide."
+    },
+    {
+      "Profile": "IgsSpeedRider2",
+      "Game": "Speed Rider 2",
+      "Loader": "ElfLdr2",
+      "Disposition": "register-only",
+      "Also": [],
+      "Signals": [],
+      "Reason": "Nothing beyond registration is listed in the guide."
     },
     {
       "Profile": "Ikaruga",
@@ -3116,6 +3340,20 @@
         "notes"
       ],
       "Reason": "A reviewed patch is in the required patch catalog (1 recipe); TPM applies it only on an exact match, with a backup and a receipt."
+    },
+    {
+      "Profile": "ITArcadeCollection",
+      "Game": "Incredible Technologies Arcade Collection",
+      "Loader": "ElfLdr2",
+      "Disposition": "tpm-warns",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "gpu-warning",
+        "general_issues"
+      ],
+      "Reason": "TPM warns about a graphics card the game does not work on."
     },
     {
       "Profile": "JojoLastSurvivor",
@@ -3180,10 +3418,12 @@
       "Profile": "KemonoFriends3",
       "Game": "Kemono Friends 3: Planet Tours",
       "Loader": "TeknoParrot",
-      "Disposition": "register-only",
+      "Disposition": "guided",
       "Also": [],
-      "Signals": [],
-      "Reason": "Nothing beyond registration is needed. The profile names no startup file, patch, third-party item or first-run step. Owner decision."
+      "Signals": [
+        "general_issues"
+      ],
+      "Reason": "Depends on your screen and setup. Game Notes shows the tips."
     },
     {
       "Profile": "KeyOfAvalon",
@@ -3518,10 +3758,13 @@
       "Profile": "LGS",
       "Game": "Let's Go Safari",
       "Loader": "TeknoParrot",
-      "Disposition": "register-only",
+      "Disposition": "guided",
       "Also": [],
-      "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Signals": [
+        "notes",
+        "test_exe"
+      ],
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
     },
     {
       "Profile": "LostLand",
@@ -3742,15 +3985,10 @@
       "Profile": "MightyMoto",
       "Game": "Mighty Moto",
       "Loader": "TeknoParrot",
-      "Disposition": "not-supported",
-      "Also": [
-        "guided"
-      ],
-      "Signals": [
-        "broken",
-        "notes"
-      ],
-      "Reason": "The guide lists this game as broken. TPM can register it but cannot make it work."
+      "Disposition": "register-only",
+      "Also": [],
+      "Signals": [],
+      "Reason": "Nothing beyond registration is listed in the guide."
     },
     {
       "Profile": "MilkChan",
@@ -3877,7 +4115,6 @@
         "guided"
       ],
       "Signals": [
-        "status-partial",
         "emulator-files",
         "notes"
       ],
@@ -4005,6 +4242,17 @@
       "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
     },
     {
+      "Profile": "NitroTrucks",
+      "Game": "Nitro Trucks",
+      "Loader": "ElfLdr2",
+      "Disposition": "guided",
+      "Also": [],
+      "Signals": [
+        "notes"
+      ],
+      "Reason": "Game Notes says to set the game to its native 1280x720 to play fullscreen; a higher resolution shrinks the picture. TPM does not change the resolution for you."
+    },
+    {
       "Profile": "Nosferatu",
       "Game": "Nosferatu Lilinor",
       "Loader": "TeknoParrot",
@@ -4072,7 +4320,8 @@
       ],
       "Signals": [
         "emulator-files",
-        "notes"
+        "notes",
+        "linked_profile"
       ],
       "Reason": "TPM checks the Chihiro (CxbxR) firmware startup files and copies them only from the player's own archive."
     },
@@ -4108,7 +4357,8 @@
       ],
       "Signals": [
         "emulator-files",
-        "notes"
+        "notes",
+        "linked_profile"
       ],
       "Reason": "TPM checks the Chihiro (CxbxR) firmware startup files and copies them only from the player's own archive."
     },
@@ -4122,7 +4372,8 @@
       ],
       "Signals": [
         "emulator-files",
-        "notes"
+        "notes",
+        "linked_profile"
       ],
       "Reason": "TPM checks the Chihiro (CxbxR) firmware startup files and copies them only from the player's own archive."
     },
@@ -4136,7 +4387,8 @@
       ],
       "Signals": [
         "emulator-files",
-        "notes"
+        "notes",
+        "linked_profile"
       ],
       "Reason": "TPM checks the Chihiro (CxbxR) firmware startup files and copies them only from the player's own archive."
     },
@@ -4416,6 +4668,15 @@
         "notes"
       ],
       "Reason": "TPM warns about a graphics card the game does not work on."
+    },
+    {
+      "Profile": "powsled",
+      "Game": "Power Sled (Slave, Revision A)",
+      "Loader": "TeknoModel2",
+      "Disposition": "register-only",
+      "Also": [],
+      "Signals": [],
+      "Reason": "Nothing beyond registration is listed in the guide."
     },
     {
       "Profile": "PPQ",
@@ -4700,6 +4961,7 @@
       "Disposition": "guided",
       "Also": [],
       "Signals": [
+        "notes",
         "general_issues",
         "linked_profile",
         "gpu-text"
@@ -4710,6 +4972,15 @@
       "Profile": "Rampage",
       "Game": "Rampage",
       "Loader": "TeknoParrot",
+      "Disposition": "register-only",
+      "Also": [],
+      "Signals": [],
+      "Reason": "Nothing beyond registration is listed in the guide."
+    },
+    {
+      "Profile": "rascot2",
+      "Game": "Royal Ascot II",
+      "Loader": "TeknoModel2",
       "Disposition": "register-only",
       "Also": [],
       "Signals": [],
@@ -4911,10 +5182,12 @@
       "Profile": "schamp",
       "Game": "Sonic Championship (USA)",
       "Loader": "TeknoModel2",
-      "Disposition": "register-only",
+      "Disposition": "guided",
       "Also": [],
-      "Signals": [],
-      "Reason": "Nothing beyond registration is listed in the guide."
+      "Signals": [
+        "notes"
+      ],
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
     },
     {
       "Profile": "SchoolOfRagnarok",
@@ -5071,7 +5344,8 @@
         "emulator-files",
         "notes",
         "general_issues",
-        "test_exe"
+        "test_exe",
+        "linked_profile"
       ],
       "Reason": "TPM checks the Chihiro (CxbxR) firmware startup files and copies them only from the player's own archive."
     },
@@ -5089,7 +5363,8 @@
         "emulator-files",
         "notes",
         "general_issues",
-        "test_exe"
+        "test_exe",
+        "linked_profile"
       ],
       "Reason": "The guide lists this game as broken. TPM can register it but cannot make it work."
     },
@@ -5157,7 +5432,7 @@
         "notes",
         "gpu-text"
       ],
-      "Reason": "A reviewed patch is in the required patch catalog (2 recipes); TPM applies it only on an exact match, with a backup and a receipt."
+      "Reason": "A reviewed patch is in the required patch catalog (3 recipes); TPM applies it only on an exact match, with a backup and a receipt."
     },
     {
       "Profile": "ShiningForceCrossExlesia",
@@ -5676,6 +5951,7 @@
       "Also": [],
       "Signals": [
         "notes",
+        "setup_exe2",
         "linked_profile"
       ],
       "Reason": "TeknoParrot's own profile already sets this. Game Notes shows the rest of the guide."
@@ -5688,6 +5964,7 @@
       "Also": [],
       "Signals": [
         "notes",
+        "setup_exe2",
         "linked_profile"
       ],
       "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
@@ -5841,6 +6118,17 @@
       "Reason": "TPM checks the PCSX2x6 firmware startup files and copies them only from the player's own archive."
     },
     {
+      "Profile": "SuperDragonBallHeroes",
+      "Game": "Super Dragon Ball Heroes",
+      "Loader": "TeknoParrot",
+      "Disposition": "guided",
+      "Also": [],
+      "Signals": [
+        "general_issues"
+      ],
+      "Reason": "Depends on your screen and setup. Game Notes shows the tips."
+    },
+    {
       "Profile": "SuperStreetFighterIVArcadeEdition",
       "Game": "Super Street Fighter IV: Arcade Edition",
       "Loader": "TeknoParrot",
@@ -5886,14 +6174,16 @@
       "Profile": "Swarm",
       "Game": "The Swarm",
       "Loader": "TeknoParrot",
-      "Disposition": "guided",
-      "Also": [],
+      "Disposition": "not-supported",
+      "Also": [
+        "guided"
+      ],
       "Signals": [
-        "status-partial",
+        "broken",
         "notes",
         "general_issues"
       ],
-      "Reason": "TPM checks what it can see and tells you what to get. It never downloads or installs anything."
+      "Reason": "The guide lists this game as broken. TPM can register it but cannot make it work."
     },
     {
       "Profile": "SWDC",
@@ -6372,6 +6662,309 @@
       "Reason": "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
     },
     {
+      "Profile": "TeknoChiCrazyTaxi",
+      "Game": "Crazy Taxi High Roller",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "linked_profile"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiGhostSquad",
+      "Game": "Ghost Squad",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "general_issues"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiGolf2005",
+      "Game": "Sega Golf Club Network Pro Tour 2005",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "general_issues",
+        "test_exe",
+        "linked_profile"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiGolfNextTours",
+      "Game": "Sega Golf Club Version 2006: Next Tours",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "general_issues",
+        "test_exe",
+        "linked_profile"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiGundam",
+      "Game": "Gundam Battle Operating Simulator",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "general_issues",
+        "linked_profile"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiMJ2",
+      "Game": "Sega Network Taisen Mahjong MJ2",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "general_issues"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiMJ3",
+      "Game": "Sega Network Taisen Mahjong MJ3",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "general_issues"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiMJ3Evolution",
+      "Game": "Sega Network Taisen Mahjong MJ3 Evolution",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "general_issues"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiOllieKing",
+      "Game": "Ollie King",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "linked_profile"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiOutRun2",
+      "Game": "OutRun 2",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "linked_profile"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiOutRun2RevB",
+      "Game": "OutRun 2 Rev. B",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "linked_profile"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiOutRun2SP",
+      "Game": "OutRun 2 Special Tours",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "linked_profile"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiQuestOfD",
+      "Game": "Quest of D",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "general_issues"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiQuestOfDTheBattleKingdom",
+      "Game": "Quest of D The Battle Kingdom",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "general_issues"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiQuestOfDVer302",
+      "Game": "Quest of D Oukoku no Syugosya Ver. 3.02",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "general_issues"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiTheHouseOfTheDeadIII",
+      "Game": "The House of the Dead III",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "linked_profile"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiVirtuaCop3",
+      "Game": "Virtua Cop 3",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "linked_profile"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiWanganMidnightMaximumTune",
+      "Game": "Wangan Midnight Maximum Tune (Export)",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "general_issues",
+        "linked_profile"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiWanganMidnightMaximumTune2",
+      "Game": "Wangan Midnight Maximum Tune 2 (Export)",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "general_issues",
+        "linked_profile"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiWanganMidnightMaximumTune2Japan",
+      "Game": "Wangan Midnight Maximum Tune 2 (Japan)",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "general_issues",
+        "linked_profile"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
+      "Profile": "TeknoChiWanganMidnightMaximumTuneJapan",
+      "Game": "Wangan Midnight Maximum Tune (Japan)",
+      "Loader": "TeknoChi",
+      "Disposition": "tpm-checks-files",
+      "Also": [
+        "guided"
+      ],
+      "Signals": [
+        "emulator-files",
+        "general_issues",
+        "linked_profile"
+      ],
+      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
+    },
+    {
       "Profile": "TempleRun",
       "Game": "Temple Run",
       "Loader": "ElfLdr2",
@@ -6632,15 +7225,12 @@
       "Profile": "TuxRacer",
       "Game": "Tux Racer Arcade",
       "Loader": "ElfLdr2",
-      "Disposition": "not-supported",
-      "Also": [
-        "guided"
-      ],
+      "Disposition": "guided",
+      "Also": [],
       "Signals": [
-        "broken",
         "notes"
       ],
-      "Reason": "The guide lists this game as broken. TPM can register it but cannot make it work."
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs."
     },
     {
       "Profile": "UDX",
@@ -6726,7 +7316,8 @@
       ],
       "Signals": [
         "emulator-files",
-        "notes"
+        "notes",
+        "linked_profile"
       ],
       "Reason": "TPM checks the Chihiro (CxbxR) firmware startup files and copies them only from the player's own archive."
     },
@@ -7174,9 +7765,19 @@
       "Profile": "wg3dhfe",
       "Game": "Wayne Gretzky's 3D Hockey Fatality Edition",
       "Loader": "Unspecified",
-      "Disposition": "register-only",
-      "Also": [],
-      "Signals": [], "Reason": "Registered through TeknoParrot profile wg3dh. The player supplies the game files the guide names."
+      "Disposition": "not-supported",
+      "Also": [
+        "needs-own-archive",
+        "guided"
+      ],
+      "Signals": [
+        "unsupported",
+        "supp_archives",
+        "notes",
+        "setup_exe2",
+        "linked_profile"
+      ],
+      "Reason": "TeknoParrot has no official profile for this game (the guide marks it unsupported). TPM cannot set it up as a TeknoParrot game."
     },
     {
       "Profile": "WheelOfFortune",
@@ -7236,7 +7837,8 @@
       "Signals": [
         "emulator-files",
         "notes",
-        "general_issues"
+        "general_issues",
+        "linked_profile"
       ],
       "Reason": "TPM checks the Chihiro (CxbxR) firmware startup files and copies them only from the player's own archive."
     },
@@ -7251,7 +7853,8 @@
       "Signals": [
         "emulator-files",
         "notes",
-        "general_issues"
+        "general_issues",
+        "linked_profile"
       ],
       "Reason": "TPM checks the Chihiro (CxbxR) firmware startup files and copies them only from the player's own archive."
     },
@@ -7266,7 +7869,8 @@
       "Signals": [
         "emulator-files",
         "notes",
-        "general_issues"
+        "general_issues",
+        "linked_profile"
       ],
       "Reason": "TPM checks the Chihiro (CxbxR) firmware startup files and copies them only from the player's own archive."
     },
@@ -7281,7 +7885,8 @@
       "Signals": [
         "emulator-files",
         "notes",
-        "general_issues"
+        "general_issues",
+        "linked_profile"
       ],
       "Reason": "TPM checks the Chihiro (CxbxR) firmware startup files and copies them only from the player's own archive."
     },
@@ -7309,6 +7914,15 @@
         "additional_archives"
       ],
       "Reason": "The guide names 1 extra archive the player must own. Game Notes lists it. Nothing is downloaded."
+    },
+    {
+      "Profile": "WMMT4",
+      "Game": "Wangan Midnight Maximum Tune 4",
+      "Loader": "ElfLdr2",
+      "Disposition": "register-only",
+      "Also": [],
+      "Signals": [],
+      "Reason": "Nothing beyond registration is listed in the guide."
     },
     {
       "Profile": "WMMT5",
@@ -7502,248 +8116,6 @@
         "notes"
       ],
       "Reason": "TPM checks the PCSX2x6 firmware startup files and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiCrazyTaxi",
-      "Game": "Crazy Taxi High Roller",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiGhostSquad",
-      "Game": "Ghost Squad",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiGolf2005",
-      "Game": "Sega Golf Club Network Pro Tour 2005",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiGolfNextTours",
-      "Game": "Sega Golf Club Version 2006: Next Tours",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiGundam",
-      "Game": "Gundam Battle Operating Simulator",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiMJ2",
-      "Game": "Mahjong Fight Club 2",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiMJ3",
-      "Game": "Mahjong Fight Club 3",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiMJ3Evolution",
-      "Game": "Mahjong Fight Club 3 Evolution",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiOllieKing",
-      "Game": "Ollie King",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiOutRun2",
-      "Game": "OutRun 2",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiOutRun2RevB",
-      "Game": "OutRun 2 (Revision B)",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiOutRun2SP",
-      "Game": "OutRun 2 Special Tours",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiQuestOfD",
-      "Game": "Quest of D",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiQuestOfDTheBattleKingdom",
-      "Game": "Quest of D: The Battle Kingdom",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiQuestOfDVer302",
-      "Game": "Quest of D (Ver. 3.02)",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiTheHouseOfTheDeadIII",
-      "Game": "The House of the Dead III",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiVirtuaCop3",
-      "Game": "Virtua Cop 3",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiWanganMidnightMaximumTune",
-      "Game": "Wangan Midnight Maximum Tune (Export)",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiWanganMidnightMaximumTune2",
-      "Game": "Wangan Midnight Maximum Tune 2 (Export)",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiWanganMidnightMaximumTune2Japan",
-      "Game": "Wangan Midnight Maximum Tune 2 (Japan)",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "TeknoChiWanganMidnightMaximumTuneJapan",
-      "Game": "Wangan Midnight Maximum Tune (Japan)",
-      "Loader": "TeknoChi",
-      "Disposition": "tpm-checks-files",
-      "Also": [],
-      "Signals": [
-        "emulator-files"
-      ],
-      "Reason": "TeknoChi uses the Chihiro (CxbxR) startup files, owner decision. TPM checks them and copies them only from the player's own archive."
-    },
-    {
-      "Profile": "NitroTrucks",
-      "Game": "Nitro Trucks",
-      "Loader": "ElfLdr2",
-      "Disposition": "guided",
-      "Also": [],
-      "Signals": [
-        "notes"
-      ],
-      "Reason": "Game Notes says to set the game to its native 1280x720 to play fullscreen; a higher resolution shrinks the picture. TPM does not change the resolution for you."
     }
   ],
   "Graphics": [
@@ -7796,6 +8168,14 @@
       "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
     },
     {
+      "Profile": "ActionDeka",
+      "Vendor": "Intel",
+      "Status": "NO_INFO",
+      "Text": "notes: doesn't work on Intel GPU",
+      "Action": "warning",
+      "Reason": "The notes say the game does not work on an Intel graphics card, in a sentence about graphics cards. Added to TPM warning list."
+    },
+    {
       "Profile": "BorderBreakScramble",
       "Vendor": "AMD",
       "Status": "NO",
@@ -7826,6 +8206,14 @@
       "Text": "",
       "Action": "warning",
       "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
+    },
+    {
+      "Profile": "CSNEO",
+      "Vendor": "Intel",
+      "Status": "NO_INFO",
+      "Text": "notes: NVIDIA and AMD (with patch) ONLY - NO INTEL!",
+      "Action": "warning",
+      "Reason": "The notes say the game does not work on an Intel graphics card, in a sentence about graphics cards. Added to TPM warning list."
     },
     {
       "Profile": "Drakons",
@@ -8056,6 +8444,186 @@
       "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
     },
     {
+      "Profile": "GoldenTeeLive2021",
+      "Vendor": "AMD",
+      "Status": "WITH_FIX",
+      "Text": "Select AMD Fix in settings to be able to play.",
+      "Action": "generic-fix-field",
+      "Reason": "The existing GPU Fix setup sets the profile's AMD option for an AMD card.",
+      "Field": "GPU Fix=AMD",
+      "FieldSeenInSampleProfile": false
+    },
+    {
+      "Profile": "GoldenTeeLive2021",
+      "Vendor": "Intel",
+      "Status": "NO",
+      "Text": "",
+      "Action": "warning",
+      "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
+    },
+    {
+      "Profile": "GoldenTeeLive2022",
+      "Vendor": "AMD",
+      "Status": "WITH_FIX",
+      "Text": "Select AMD Fix in settings to be able to play.",
+      "Action": "generic-fix-field",
+      "Reason": "The existing GPU Fix setup sets the profile's AMD option for an AMD card.",
+      "Field": "GPU Fix=AMD",
+      "FieldSeenInSampleProfile": false
+    },
+    {
+      "Profile": "GoldenTeeLive2022",
+      "Vendor": "Intel",
+      "Status": "NO",
+      "Text": "",
+      "Action": "warning",
+      "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
+    },
+    {
+      "Profile": "GoldenTeeLive2023",
+      "Vendor": "AMD",
+      "Status": "WITH_FIX",
+      "Text": "Select AMD Fix in settings to be able to play.",
+      "Action": "generic-fix-field",
+      "Reason": "The existing GPU Fix setup sets the profile's AMD option for an AMD card.",
+      "Field": "GPU Fix=AMD",
+      "FieldSeenInSampleProfile": false
+    },
+    {
+      "Profile": "GoldenTeeLive2023",
+      "Vendor": "Intel",
+      "Status": "NO",
+      "Text": "",
+      "Action": "warning",
+      "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
+    },
+    {
+      "Profile": "GoldenTeeLive2025",
+      "Vendor": "AMD",
+      "Status": "WITH_FIX",
+      "Text": "Select AMD Fix in settings to be able to play.",
+      "Action": "generic-fix-field",
+      "Reason": "The existing GPU Fix setup sets the profile's AMD option for an AMD card.",
+      "Field": "GPU Fix=AMD",
+      "FieldSeenInSampleProfile": false
+    },
+    {
+      "Profile": "GoldenTeeLive2025",
+      "Vendor": "Intel",
+      "Status": "NO",
+      "Text": "",
+      "Action": "warning",
+      "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
+    },
+    {
+      "Profile": "GoldenTeeLive2026",
+      "Vendor": "AMD",
+      "Status": "WITH_FIX",
+      "Text": "Select AMD Fix in settings to be able to play.",
+      "Action": "generic-fix-field",
+      "Reason": "The existing GPU Fix setup sets the profile's AMD option for an AMD card.",
+      "Field": "GPU Fix=AMD",
+      "FieldSeenInSampleProfile": false
+    },
+    {
+      "Profile": "GoldenTeeLive2026",
+      "Vendor": "Intel",
+      "Status": "NO",
+      "Text": "",
+      "Action": "warning",
+      "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
+    },
+    {
+      "Profile": "GoldenTeePGATour2021",
+      "Vendor": "AMD",
+      "Status": "WITH_FIX",
+      "Text": "Select AMD Fix in settings to be able to play.",
+      "Action": "generic-fix-field",
+      "Reason": "The existing GPU Fix setup sets the profile's AMD option for an AMD card.",
+      "Field": "GPU Fix=AMD",
+      "FieldSeenInSampleProfile": false
+    },
+    {
+      "Profile": "GoldenTeePGATour2021",
+      "Vendor": "Intel",
+      "Status": "NO",
+      "Text": "",
+      "Action": "warning",
+      "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
+    },
+    {
+      "Profile": "GoldenTeePGATour2022",
+      "Vendor": "AMD",
+      "Status": "WITH_FIX",
+      "Text": "Select AMD Fix in settings to be able to play.",
+      "Action": "generic-fix-field",
+      "Reason": "The existing GPU Fix setup sets the profile's AMD option for an AMD card.",
+      "Field": "GPU Fix=AMD",
+      "FieldSeenInSampleProfile": false
+    },
+    {
+      "Profile": "GoldenTeePGATour2022",
+      "Vendor": "Intel",
+      "Status": "NO",
+      "Text": "",
+      "Action": "warning",
+      "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
+    },
+    {
+      "Profile": "GoldenTeePGATour2023",
+      "Vendor": "AMD",
+      "Status": "WITH_FIX",
+      "Text": "Select AMD Fix in settings to be able to play.",
+      "Action": "generic-fix-field",
+      "Reason": "The existing GPU Fix setup sets the profile's AMD option for an AMD card.",
+      "Field": "GPU Fix=AMD",
+      "FieldSeenInSampleProfile": false
+    },
+    {
+      "Profile": "GoldenTeePGATour2023",
+      "Vendor": "Intel",
+      "Status": "NO",
+      "Text": "",
+      "Action": "warning",
+      "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
+    },
+    {
+      "Profile": "GoldenTeePGATour2025",
+      "Vendor": "AMD",
+      "Status": "WITH_FIX",
+      "Text": "Select AMD Fix in settings to be able to play.",
+      "Action": "generic-fix-field",
+      "Reason": "The existing GPU Fix setup sets the profile's AMD option for an AMD card.",
+      "Field": "GPU Fix=AMD",
+      "FieldSeenInSampleProfile": false
+    },
+    {
+      "Profile": "GoldenTeePGATour2025",
+      "Vendor": "Intel",
+      "Status": "NO",
+      "Text": "",
+      "Action": "warning",
+      "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
+    },
+    {
+      "Profile": "GoldenTeePGATour2026",
+      "Vendor": "AMD",
+      "Status": "WITH_FIX",
+      "Text": "Select AMD Fix in settings to be able to play.",
+      "Action": "generic-fix-field",
+      "Reason": "The existing GPU Fix setup sets the profile's AMD option for an AMD card.",
+      "Field": "GPU Fix=AMD",
+      "FieldSeenInSampleProfile": false
+    },
+    {
+      "Profile": "GoldenTeePGATour2026",
+      "Vendor": "Intel",
+      "Status": "NO",
+      "Text": "",
+      "Action": "warning",
+      "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
+    },
+    {
       "Profile": "HOTD4",
       "Vendor": "Intel",
       "Status": "HAS_ISSUES",
@@ -8105,6 +8673,22 @@
     },
     {
       "Profile": "IDZv2TP",
+      "Vendor": "Intel",
+      "Status": "NO",
+      "Text": "",
+      "Action": "warning",
+      "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
+    },
+    {
+      "Profile": "ITArcadeCollection",
+      "Vendor": "AMD",
+      "Status": "NO",
+      "Text": "",
+      "Action": "warning",
+      "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
+    },
+    {
+      "Profile": "ITArcadeCollection",
       "Vendor": "Intel",
       "Status": "NO",
       "Text": "",
@@ -8425,19 +9009,19 @@
     },
     {
       "Profile": "TokyoCop",
-      "Vendor": "NVIDIA",
-      "Status": "OK",
-      "Text": "Broken characters in intro",
-      "Action": "warning",
-      "Reason": "A known graphics problem. Game Notes shows the text; TPM changes nothing."
-    },
-    {
-      "Profile": "TokyoCop",
       "Vendor": "Intel",
       "Status": "NO",
       "Text": "",
       "Action": "warning",
       "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
+    },
+    {
+      "Profile": "TokyoCop",
+      "Vendor": "NVIDIA",
+      "Status": "OK",
+      "Text": "Broken characters in intro",
+      "Action": "warning",
+      "Reason": "A known graphics problem. Game Notes shows the text; TPM changes nothing."
     },
     {
       "Profile": "WildWestShootout",
@@ -8462,22 +9046,6 @@
       "Text": "",
       "Action": "warning",
       "Reason": "The guide says the game does not work on this card. TPM warns before the player starts."
-    },
-    {
-      "Profile": "ActionDeka",
-      "Vendor": "Intel",
-      "Status": "NO_INFO",
-      "Text": "notes: doesn't work on Intel GPU",
-      "Action": "warning",
-      "Reason": "The notes say the game does not work on an Intel graphics card, in a sentence about graphics cards. Added to TPM warning list."
-    },
-    {
-      "Profile": "CSNEO",
-      "Vendor": "Intel",
-      "Status": "NO_INFO",
-      "Text": "notes: NVIDIA and AMD (with patch) ONLY - NO INTEL!",
-      "Action": "warning",
-      "Reason": "The notes say the game does not work on an Intel graphics card, in a sentence about graphics cards. Added to TPM warning list."
     }
   ],
   "GraphicsActions": {

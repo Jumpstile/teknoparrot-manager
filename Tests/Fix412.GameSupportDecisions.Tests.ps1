@@ -150,7 +150,10 @@ Describe 'Graphics card decisions agree with the warning table' {
         $rows = @($script:f412Decisions.Graphics)
         foreach ($vendor in @('AMD', 'Intel')) {
             foreach ($game in @($script:f412GpuTable[$vendor] | Where-Object { $profileNames -contains $_ })) {
-                @($rows | Where-Object { $_.Profile -eq $game -and $_.Vendor -eq $vendor -and $_.Action -eq 'warning' }).Count | Should -Be 1 -Because ("$game $vendor")
+                # An entry the guide marks as no longer used (IDZ, IDZv2) is in TeknoParrot's Metadata but is not a warning row: it is not-applicable.
+                $ignored = @($script:f412Decisions.Profiles | Where-Object { $_.Profile -eq $game -and @($_.Signals) -contains 'ignored-entry' }).Count -gt 0
+                $action = if ($ignored) { 'not-applicable' } else { 'warning' }
+                @($rows | Where-Object { $_.Profile -eq $game -and $_.Vendor -eq $vendor -and $_.Action -eq $action }).Count | Should -Be 1 -Because ("$game $vendor")
             }
         }
         foreach ($row in @($rows | Where-Object { $_.Action -eq 'warning' -and ($_.Status -eq 'NO' -or $_.Text -like 'notes:*') })) {
