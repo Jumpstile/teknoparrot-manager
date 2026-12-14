@@ -62002,6 +62002,13 @@ function Invoke-LaunchBoxDirectWrite {
         $result | Add-Member -NotePropertyName SkippedBadPath -NotePropertyValue @($skippedBadPath.ToArray()) -Force
         return $result
     } catch {
+        if ([string]$_.Exception.Message -eq 'Choose a safe existing LaunchBox root.') {
+            $given = [string]$PSBoundParameters['lbRoot']
+            $why = if ([string]::IsNullOrWhiteSpace($given)) { 'no folder was given' }
+                elseif (-not (Test-Path -LiteralPath $given -PathType Container -ErrorAction SilentlyContinue)) { 'the folder does not exist' }
+                else { 'the folder or a folder above it is a link (reparse point), or its drive could not be read' }
+            Write-Log ("LaunchBox setup: the LaunchBox folder was refused: {0}. Folder given: '{1}'; resolved: '{2}'." -f $why, $given, [string]$lbRoot) -NoEcho
+        }
         $result = New-TpmLaunchBoxResult FAILED 'LaunchBox setup was refused before library writes.'
         $result.Errors = @([string]$_.Exception.Message)
         return $result
@@ -63817,6 +63824,10 @@ function Invoke-TpmLaunchBoxEnrichStep {
     $platforms = @(Get-TpmLaunchBoxStepPlatforms -LbRoot $root)
     if ($platforms.Count -eq 0) { return }
     Invoke-TpmLaunchBoxAdoptStep -LbRoot $root -PlatformNames $platforms
+    # Link games already in LaunchBox to their official name and ID first, so the details below find them.
+    if ($TpRoot -and (Test-Path -LiteralPath (Get-TpmGamesDbPath -LaunchBoxRoot $root) -PathType Leaf)) {
+        Invoke-TpmLaunchBoxIdLinkStep -LbRoot $root -TpRoot $TpRoot -DatIndex $DatIndex
+    }
     Write-TpmText -Text 'First TeknoParrot Manager only reads your LaunchBox files. Empty year and developer boxes of the games it looks after get filled in from the LaunchBox game list, the Eggman list and TeknoParrot. Boxes you filled in are never changed. It keeps playlists by hardware, light gun and driving games, and marks games that cannot start yet with a Needs setup note and playlist.' -Color DarkCyan
     $plan = Invoke-TpmLaunchBoxEnrich -UserProfilesDir $UserProfilesDir -LbRoot $root -PlatformNames $platforms -TpRoot $TpRoot -DatIndex $DatIndex -PlanOnly
     if (-not (Confirm-TpmLaunchBoxChange -Result $plan -Kind Enrich)) { return }
@@ -66007,7 +66018,11 @@ function Get-TpmLaunchBoxMediaPlan {
             $gameId = [string]$game.DatabaseId
             if (-not $gameId -or $gameId -eq '0') {
                 $gameId = ''
-                $subject = if (Test-Path -LiteralPath $game.ProfilePath -PathType Leaf) { Get-TpmProfileMatchSubject -Code $game.Code -ProfilePath $game.ProfilePath -TpRoot $TpRoot -HintName $game.Title -DatIndex $DatIndex -DatByCode $datByCode } else { New-TpmMatchSubject -Code $game.Code -HintName $game.Title }
+                $profilePath = [string]$game.ProfilePath
+                if (-not (Test-Path -LiteralPath $profilePath -PathType Leaf)) {
+                    $profilePath = $(if ($TpRoot -and $game.Code -match '^[A-Za-z0-9_.\-]+$' -and $game.Code -notmatch '^\.+$') { Join-Path (Join-Path $TpRoot 'GameProfiles') ($game.Code + '.xml') } else { '' })
+                }
+                $subject = if ($game.Code) { Get-TpmProfileMatchSubject -Code $game.Code -ProfilePath $profilePath -TpRoot $TpRoot -HintName $game.Title -DatIndex $DatIndex -DatByCode $datByCode } else { New-TpmMatchSubject -Code $game.Code -HintName $game.Title }
                 if (-not $subject.NotGame) { $found = Resolve-TpmGameMatch -Index $GameList -Subject $subject; if ($found.Status -eq 'Certain') { $gameId = [string]$found.Match.Id } }
             }
         }

@@ -183,6 +183,28 @@ Describe 'LB424: matching and preview' {
         @((Get-Lb424Plan $fx).Exact | Where-Object { $_.Game.Title -eq 'Time Crisis 4' }).Count | Should -Be 0
     }
 
+    It 'finds the game ID from the TeknoParrot GameProfiles folder when the game has no user profile' {
+        # Mutation: restore the old line (user profile only, else name only) -> the game is matched by its LaunchBox title, which names no game, so TC4.png is not used.
+        $fx = New-Lb424Fixture
+        New-Lb424GameList $fx
+        Remove-Item -LiteralPath (Join-Path $fx.Pics 'time-crisis_4.png')
+        $xml = [System.IO.File]::ReadAllText((Join-Path $fx.Lb 'Data\Platforms\TeknoParrot.xml')).Replace('<Title>Time Crisis 4</Title>', '<Title>My Cabinet</Title>')
+        [System.IO.File]::WriteAllText((Join-Path $fx.Lb 'Data\Platforms\TeknoParrot.xml'), $xml)
+        [System.IO.File]::WriteAllBytes((Join-Path $fx.Pics 'TC4.png'), [byte[]](4, 4))
+        $tp = Join-Path $fx.Root 'TeknoParrot'
+        [void][System.IO.Directory]::CreateDirectory((Join-Path $tp 'GameProfiles'))
+        [void][System.IO.Directory]::CreateDirectory((Join-Path $tp 'Metadata'))
+        [System.IO.File]::WriteAllText((Join-Path $tp 'GameProfiles\tc4.xml'), '<GameProfile><GameNameInternal>Time Crisis 4</GameNameInternal></GameProfile>')
+        [System.IO.File]::WriteAllText((Join-Path $tp 'Metadata\tc4.json'), '{"game_name":"Time Crisis 4"}')
+        Test-Path -LiteralPath (Join-Path $fx.Profiles 'tc4.xml') | Should -BeFalse
+        $list = (Get-TpmGamesDbForLaunchBox -LaunchBoxRoot $fx.Lb).Index
+        $owned = Read-TpmLaunchBoxOwned -LbRoot $fx.Lb -BackupRoot $fx.Backups
+        $plan = Get-TpmLaunchBoxMediaPlan -lbRoot $fx.Lb -userProfilesDir $fx.Profiles -imageFolder $fx.Pics -platformNames @('TeknoParrot') -Kind ClearLogo -TpRoot $tp -GameList $list -Owned $owned
+        $hit = @($plan.Exact | Where-Object { $_.Game.Title -eq 'My Cabinet' })
+        $hit.Count | Should -Be 1
+        [System.IO.Path]::GetFileName($hit[0].Image) | Should -BeExactly 'TC4.png'
+    }
+
     It 'never uses a picture the engine reads as a different game, even with the same name' {
         # Mutation: skip the ID check -> the picture of the original Frogger is used for the Raw Thrills game.
         $fx = New-Lb424Fixture
