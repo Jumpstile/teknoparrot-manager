@@ -29737,7 +29737,10 @@ function Build-DatIndexFromStream {
         [switch]$StopWhenCaptured,
         # Supplementary sets: the launch file the list names for each game is collected here, game name -> file (Name, Size, Crc, Md5, Sha1, Sha256).
         # One file per game, so the check of a player's archive needs no more memory than the game list itself.
-        [hashtable]$LaunchFileSink = $null
+        [hashtable]$LaunchFileSink = $null,
+        # Companion ZIPs: profile code -> the empty placeholder ZIPs (under 1000 bytes, such as midssio.zip) the game's list entry holds beside its
+        # game ZIP. A game that also holds a real BIOS ZIP (neogeo.zip, naomi.zip) gets none; two entries for one code keep only what both list.
+        [hashtable]$CompanionSink = $null
     )
     $script:TpmDatSchemaRefused = ''
     $index    = @{}
@@ -29766,6 +29769,7 @@ function Build-DatIndexFromStream {
         $testMenuExe = ''
         $insideGame  = $false
         $captureRoms = $false
+        $gameZips    = New-Object System.Collections.Generic.List[object]
         $captureNames = $null
         if ($null -ne $EmuRomSink -and @($CaptureGameNames).Count -gt 0) {
             $captureNames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
@@ -29817,6 +29821,7 @@ function Build-DatIndexFromStream {
                     $testMenuExe = ''
                     $insideGame  = $true
                     $captureRoms = $false
+                    $gameZips.Clear()
                     if ($null -ne $EmuRomSink -and $gameName -and $gameName.StartsWith('[EMU]', [System.StringComparison]::OrdinalIgnoreCase)) {
                         $captureRoms = $true
                         if (-not $EmuRomSink.ContainsKey($gameName)) { $EmuRomSink[$gameName] = New-Object System.Collections.Generic.List[object] }
@@ -29826,6 +29831,14 @@ function Build-DatIndexFromStream {
                         if (-not $EmuRomSink.ContainsKey($gameName)) { $EmuRomSink[$gameName] = New-Object System.Collections.Generic.List[object] }
                     }
                 } elseif ($currentElem -eq 'rom' -and $insideGame) {
+                    if ($null -ne $CompanionSink) {
+                        $zipName = [string]$reader.GetAttribute('name')
+                        if ($zipName -notmatch '[\\/]' -and $zipName.EndsWith('.zip', [System.StringComparison]::OrdinalIgnoreCase)) {
+                            $zipSize = [long]::MaxValue
+                            [void][long]::TryParse([string]$reader.GetAttribute('size'), [ref]$zipSize)
+                            [void]$gameZips.Add([pscustomobject]@{ Name = $zipName; Size = $zipSize })
+                        }
+                    }
                     if ($null -ne $LaunchFileSink -and $exePath -and -not $captureRoms) {
                         $launchName = [string]$reader.GetAttribute('name')
                         if ($launchName.Replace('/', '\') -ieq $exePath.Trim().Replace('/', '\').TrimStart('\')) {
@@ -29860,6 +29873,16 @@ function Build-DatIndexFromStream {
             } elseif ($reader.NodeType -eq [System.Xml.XmlNodeType]::EndElement -and $reader.Name -eq 'game') {
                 $insideGame = $false
                 $captureRoms = $false
+                if ($null -ne $CompanionSink -and $profCode) {
+                    $exeLeaves = @(@($exePath, $exePath2) | Where-Object { $_ } | ForEach-Object { ([string]$_).Trim().Replace('\', '/').Split('/')[-1] })
+                    $extraZips = @($gameZips | Where-Object { $exeLeaves -notcontains $_.Name })
+                    $companionNames = @()
+                    if ($extraZips.Count -gt 0 -and @($extraZips | Where-Object { $_.Size -ge 1000 }).Count -eq 0) { $companionNames = @($extraZips | ForEach-Object { $_.Name }) }
+                    foreach ($companionCode in @(@($profCode, $profCode2) | Where-Object { $_ } | ForEach-Object { ([string]$_).Trim() })) {
+                        if ($CompanionSink.ContainsKey($companionCode)) { $CompanionSink[$companionCode] = @($CompanionSink[$companionCode] | Where-Object { $companionNames -contains $_ }) }
+                        else { $CompanionSink[$companionCode] = $companionNames }
+                    }
+                }
                 if ($profCode -and $gameName) {
                     $normName = Get-NormalizedGameKey $gameName
                     if ($normName -and $index.ContainsKey($normName)) {
@@ -29911,7 +29934,7 @@ function Build-DatIndexFromStream {
 # ZipArchive is opened, the matching entry stream is passed to Build-DatIndexFromStream,
 # and the archive is disposed in the finally block regardless of outcome.
 function Build-DatIndexFromZip {
-    param([string]$zipPath, [string]$entryPattern = '*Collection*_RomVault*.dat', [hashtable]$EmuRomSink = $null, [switch]$Quiet, [string[]]$CaptureGameNames = @(), [switch]$StopWhenCaptured, [hashtable]$LaunchFileSink = $null)
+    param([string]$zipPath, [string]$entryPattern = '*Collection*_RomVault*.dat', [hashtable]$EmuRomSink = $null, [switch]$Quiet, [string[]]$CaptureGameNames = @(), [switch]$StopWhenCaptured, [hashtable]$LaunchFileSink = $null, [hashtable]$CompanionSink = $null)
     $za = $null
     $script:TpmDatSchemaRefused = ''
     try {
@@ -29924,7 +29947,7 @@ function Build-DatIndexFromZip {
         }
         if (-not $Quiet) { Write-Host ("    Reading: {0}" -f $entry.Name) -ForegroundColor DarkGray }
         $stream = $entry.Open()
-        try   { return Build-DatIndexFromStream $stream -EmuRomSink $EmuRomSink -CaptureGameNames $CaptureGameNames -StopWhenCaptured:$StopWhenCaptured -LaunchFileSink $LaunchFileSink }
+        try   { return Build-DatIndexFromStream $stream -EmuRomSink $EmuRomSink -CaptureGameNames $CaptureGameNames -StopWhenCaptured:$StopWhenCaptured -LaunchFileSink $LaunchFileSink -CompanionSink $CompanionSink }
         finally { if ($stream) { $stream.Close() } }
     } catch {
         if (-not $Quiet) { Write-Host ("  WARNING: Could not read dat from ZIP -- {0}" -f $_) -ForegroundColor Yellow }
@@ -29940,11 +29963,11 @@ function Build-DatIndexFromZip {
 # Replaces the old DOM-based approach which could not handle the 584 MB collection dat.
 # Returns normalized-name -> { ProfileCode, Executable } hashtable.
 function Build-DatIndex {
-    param([string]$datPath, [hashtable]$EmuRomSink = $null, [switch]$Quiet, [string[]]$CaptureGameNames = @(), [switch]$StopWhenCaptured, [hashtable]$LaunchFileSink = $null)
+    param([string]$datPath, [hashtable]$EmuRomSink = $null, [switch]$Quiet, [string[]]$CaptureGameNames = @(), [switch]$StopWhenCaptured, [hashtable]$LaunchFileSink = $null, [hashtable]$CompanionSink = $null)
     $script:TpmDatSchemaRefused = ''
     try {
         $fs = [System.IO.File]::OpenRead($datPath)
-        try   { return Build-DatIndexFromStream $fs -EmuRomSink $EmuRomSink -CaptureGameNames $CaptureGameNames -StopWhenCaptured:$StopWhenCaptured -LaunchFileSink $LaunchFileSink }
+        try   { return Build-DatIndexFromStream $fs -EmuRomSink $EmuRomSink -CaptureGameNames $CaptureGameNames -StopWhenCaptured:$StopWhenCaptured -LaunchFileSink $LaunchFileSink -CompanionSink $CompanionSink }
         finally { if ($fs) { $fs.Close() } }
     } catch {
         if (-not $Quiet) { Write-Host ("  WARNING: Could not parse dat file -- {0}" -f $_) -ForegroundColor Yellow }
@@ -49725,19 +49748,20 @@ function Read-TpmSavedGuideRows {
     return $null
 }
 
-# ZIPs a game set needs beside its game ZIP that neither the guide nor the install Metadata names. Source: the Dec 13 DAT, the ROM lines of each
-# profile's entry (midssio.zip in all 14 Bally Midway sets and in four Spy Hunter sets; midcsd.zip in spyhunt and turbotag). mcr_demoderb uses
-# demoderb.zip, which the DAT lists with midssio.zip. Keyed by profile code.
+# ZIPs a game set needs beside its game ZIP that neither the guide nor the install Metadata names: the empty placeholder ZIPs (midssio.zip,
+# midcsd.zip) the loaded TeknoParrot DAT lists beside a game's own ZIP (see CompanionSink of Build-DatIndexFromStream). Keyed by profile code.
+# No DAT loaded: no companion ZIPs for any game (logged once), so no game is flagged wrongly.
 function Get-TpmCompanionZips {
     param([string]$Code)
-    $midssio = @('midssio.zip')
-    $table = @{
-        mcr_demoderb = $midssio; mcr_domino = $midssio; mcr_dotron = $midssio; mcr_dpoker = $midssio; mcr_journey = $midssio; mcr_kick = $midssio
-        mcr_kroozr = $midssio; mcr_shollow = $midssio; mcr_solarfox = $midssio; mcr_tapper = $midssio; mcr_timber = $midssio; mcr_tron = $midssio
-        mcr_twotiger = $midssio; mcr_wacko = $midssio; spyhunter_crater = $midssio; spyhunter_demoderm = $midssio
-        spyhunter_spyhunt = @('midcsd.zip', 'midssio.zip'); spyhunter_turbotag = @('midcsd.zip', 'midssio.zip')
+    $map = Get-Variable -Name TpmDatCompanionZips -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+    if ($null -eq $map -or $map.Count -eq 0) {
+        if (-not (Get-Variable -Name TpmCompanionNoDatLogged -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) {
+            $script:TpmCompanionNoDatLogged = $true
+            Write-Log 'No TeknoParrot DAT is loaded, so TPM skips the extra-zip check.'
+        }
+        return @()
     }
-    if ($table.ContainsKey($Code)) { return $table[$Code] }
+    if ($map.ContainsKey($Code)) { return @($map[$Code]) }
     return @()
 }
 
@@ -71084,6 +71108,7 @@ $configuredOnlySyncList = @($onlySyncList)  # the whitelist from the overrides f
 $datIndex   = @{}
 $suppIndex  = @{}   # supplementary dat index: normalizedName -> {ProfileCode, Executable}
 $script:TpmSuppLaunchFiles = @{}   # supplementary dat: game name -> launch file with its size and hashes (checks a player's ZIP)
+$script:TpmDatCompanionZips = @{}  # collection dat: profile code -> empty placeholder ZIPs the game needs beside its ZIP (Get-TpmCompanionZips)
 $suppCodes  = New-Object 'System.Collections.Generic.HashSet[string]'([StringComparer]::OrdinalIgnoreCase)
 $notesIndex = @{}   # game notes index: ProfileCode.ToLowerInvariant() -> notes text string
 
@@ -71091,7 +71116,7 @@ if ($eggmanDatZip) {
     if (Test-Path -LiteralPath $eggmanDatZip) {
         Write-Host ""
         Write-Host "Loading collection dat from ZIP..." -ForegroundColor DarkGray
-        $datIndex = Build-DatIndexFromZip $eggmanDatZip
+        $datIndex = Build-DatIndexFromZip $eggmanDatZip -CompanionSink $script:TpmDatCompanionZips
         if ($datIndex.Count -gt 0) {
             Write-Host ("  Collection dat: {0} games indexed." -f $datIndex.Count) -ForegroundColor DarkGray
             Write-Log "DatIndex (ZIP): $($datIndex.Count) entries from $eggmanDatZip"
@@ -71124,7 +71149,7 @@ if ($eggmanDatZip) {
     if (Test-Path -LiteralPath $datFilePath) {
         Write-Host ""
         Write-Host "Loading collection dat..." -ForegroundColor DarkGray
-        $datIndex = Build-DatIndex $datFilePath
+        $datIndex = Build-DatIndex $datFilePath -CompanionSink $script:TpmDatCompanionZips
         if ($datIndex.Count -gt 0) {
             Write-Host ("  Collection dat: {0} games indexed." -f $datIndex.Count) -ForegroundColor DarkGray
             Write-Log "DatIndex: $($datIndex.Count) entries from $datFilePath"

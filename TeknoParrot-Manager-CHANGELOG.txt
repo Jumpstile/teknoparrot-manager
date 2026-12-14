@@ -48,6 +48,8 @@
     game it is. The other one is listed as not registered, with the next step.
   - AutoSync leaves a raw game ZIP (such as bankp.zip) as it is and says to
     copy it into your games folder and use Register only.
+  - Extra ZIPs a game needs beside its game ZIP (midssio.zip) are now read
+    from your game list (DAT). With no game list loaded, TPM skips that check.
 
   Controls
   - Controller learning reads your own key files first, with no question,
