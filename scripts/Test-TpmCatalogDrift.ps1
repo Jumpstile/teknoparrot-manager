@@ -9,7 +9,7 @@ Reads (nothing is run or changed):
 Writes only what you name:
   -ReportPath            a Markdown report
   -WriteFactsPath        facts only (code, emulator type, executable name, revision) of every profile, to refresh testdata\
-  -MarkdownPath          regenerates docs\GAME-SUPPORT.md through scripts\New-TpmGameCoverage.ps1 (needs -GuidePath, the guide page or its game-data JSON)
+  -MarkdownPath          writes the game support page to a scratch file through scripts\New-TpmGameCoverage.ps1 (needs -GuidePath, the guide page or its game-data JSON; docs\GAME-SUPPORT.md is written by hand and is refused)
   -GameDiscoveryPath     opt-in: GameDiscovery\catalog.json. Compares every entry's variants (game file, test file, directoryHints, requiredFiles) with the profile's ExecutableName, with GameSetup\<code>.xml (-GameSetupPath) and with the Eggman identity (-DatFixturePath, a testdata\real-game-registration-fixture.json shaped file). Report only: it changes no exit code and TeknoParrot Manager does not read these files at run time.
   -DiscoveryReportPath   where the cross-check report is written (it is always printed in short)
 
@@ -378,7 +378,7 @@ if ($WriteFactsPath) {
     [System.IO.File]::WriteAllText($WriteFactsPath, ($out | ConvertTo-Json -Depth 5), (New-Object System.Text.UTF8Encoding $false))
 }
 if ($MarkdownPath) {
-    if (-not $GuidePath) { throw 'Regenerating docs\GAME-SUPPORT.md needs -GuidePath (the guide page or its game-data JSON).' }
+    if (-not $GuidePath) { throw 'Making the game support page needs -GuidePath (the guide page or its game-data JSON).' }
     # New-TpmGameCoverage.ps1 reads its catalog from a snapshot manifest, so the current folder is handed to it as one.
     $currentManifest = [ordered]@{
         Release = [ordered]@{ Version = $(if ($TeknoParrotVersion) { $TeknoParrotVersion } else { 'current' }) }

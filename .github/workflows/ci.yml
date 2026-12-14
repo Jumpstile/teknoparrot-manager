@@ -31,26 +31,36 @@ jobs:
       - name: ASCII purity check
         shell: powershell
         run: |
-          $bytes = [System.IO.File]::ReadAllBytes("$PWD\TeknoParrot-Manager.ps1")
-          $count = ($bytes | Where-Object { $_ -gt 127 }).Count
-          if ($count -gt 0) {
-            Write-Error "ASCII check FAILED: $count non-ASCII byte(s) found. PS 5.1 reads BOM-less UTF-8 as Windows-1252; non-ASCII bytes cause parse errors."
+          $files = @(git ls-files '*.ps1' '*.psm1' '*.psd1')
+          $bad = @(foreach ($f in $files) {
+            $n = @([System.IO.File]::ReadAllBytes("$PWD\$f") | Where-Object { $_ -gt 127 }).Count
+            if ($n -gt 0) { "${f}: $n non-ASCII byte(s)" }
+          })
+          if ($bad.Count -gt 0) {
+            $bad | ForEach-Object { Write-Host $_ -ForegroundColor Red }
+            Write-Error "ASCII check FAILED in $($bad.Count) file(s). PS 5.1 reads BOM-less UTF-8 as Windows-1252; non-ASCII bytes cause parse errors."
             exit 1
           }
-          Write-Host "ASCII check passed: 0 non-ASCII bytes."
+          Write-Host "ASCII check passed: $($files.Count) files, 0 non-ASCII bytes."
 
       - name: Parse check
         shell: powershell
         run: |
-          $errs = $null
-          [System.Management.Automation.Language.Parser]::ParseFile(
-            "$PWD\TeknoParrot-Manager.ps1", [ref]$null, [ref]$errs) | Out-Null
-          if ($errs.Count -gt 0) {
-            $errs | ForEach-Object { Write-Host $_.Message -ForegroundColor Red }
-            Write-Error "Parse check FAILED: $($errs.Count) parse error(s)."
+          $files = @(git ls-files '*.ps1' '*.psm1' '*.psd1')
+          $failed = 0
+          foreach ($f in $files) {
+            $errs = $null
+            [System.Management.Automation.Language.Parser]::ParseFile("$PWD\$f", [ref]$null, [ref]$errs) | Out-Null
+            foreach ($e in @($errs)) {
+              Write-Host "${f}: $($e.Message) (line $($e.Extent.StartLineNumber))" -ForegroundColor Red
+              $failed++
+            }
+          }
+          if ($failed -gt 0) {
+            Write-Error "Parse check FAILED: $failed parse error(s)."
             exit 1
           }
-          Write-Host "Parse check passed: 0 errors."
+          Write-Host "Parse check passed: $($files.Count) files, 0 errors."
 
       - name: Install PSScriptAnalyzer
         shell: powershell
@@ -59,17 +69,19 @@ jobs:
       - name: PSScriptAnalyzer
         shell: powershell
         run: |
-          $findings = Invoke-ScriptAnalyzer -Path "$PWD\TeknoParrot-Manager.ps1" `
-                        -Severity Error,Warning `
-                        -Settings "$PWD\PSScriptAnalyzerSettings.psd1"
+          # Product and tool scripts. Test files (Tests\) are left out: they use global variables for mocks and SHA1/MD5 to match real file hashes on purpose.
+          $files = @(git ls-files -- '*.ps1' '*.psm1' ':(exclude)Tests')
+          $findings = @(foreach ($f in $files) {
+            Invoke-ScriptAnalyzer -Path "$PWD\$f" -Severity Error,Warning -Settings "$PWD\PSScriptAnalyzerSettings.psd1"
+          })
           if ($findings.Count -gt 0) {
             $findings | ForEach-Object {
-              Write-Host "[$($_.Severity)] $($_.RuleName) (line $($_.Line)): $($_.Message)"
+              Write-Host "[$($_.Severity)] $($_.RuleName) ($($_.ScriptName) line $($_.Line)): $($_.Message)"
             }
             Write-Error "PSScriptAnalyzer FAILED: $($findings.Count) finding(s). See PSScriptAnalyzerSettings.psd1 for approved exclusions."
             exit 1
           }
-          Write-Host "PSScriptAnalyzer passed: 0 findings."
+          Write-Host "PSScriptAnalyzer passed: $($files.Count) files, 0 findings."
 
       - name: GameSupport schema JSON validation
         shell: powershell
@@ -96,6 +108,12 @@ jobs:
             Get-Content -LiteralPath $schemaPath -Raw | ConvertFrom-Json -ErrorAction Stop | Out-Null
           }
           Write-Host "GameSupport schema JSON validation passed: $($schemaRelativePaths.Count) files."
+          $allJson = @(git ls-files '*.json')
+          foreach ($j in $allJson) {
+            try { [System.IO.File]::ReadAllText("$PWD\$j", [System.Text.Encoding]::UTF8) | ConvertFrom-Json -ErrorAction Stop | Out-Null }
+            catch { throw "JSON parse failed: ${j}: $($_.Exception.Message)" }
+          }
+          Write-Host "JSON parse check passed: $($allJson.Count) files."
 
       - name: Install Pester
         shell: powershell
@@ -140,7 +158,11 @@ jobs:
             "$PWD\Tests\TpmRequiredPatchKofMainComponents.Tests.ps1",
             "$PWD\Tests\TpmRequiredPatchMkdxUsa106MainComponent.Tests.ps1",
             "$PWD\Tests\Launchers.ExitAndFolder.Tests.ps1",
-            "$PWD\Tests\TpmRequiredPatchGashaaaan2MainDependencies.Tests.ps1"
+            "$PWD\Tests\TpmRequiredPatchGashaaaan2MainDependencies.Tests.ps1",
+            "$PWD\Tests\Rc97.LaunchBoxEnrichLinksFirst.Tests.ps1",
+            "$PWD\Tests\Rc97.LaunchBoxRootRefusedLog.Tests.ps1",
+            "$PWD\Tests\GameCoverageMarkdownGuard.Tests.ps1",
+            "$PWD\Tests\GameDataIsNewer.ExitCode.Tests.ps1"
           )
           $config.Run.Exit = $true
           $config.Output.Verbosity = 'Detailed'
@@ -149,13 +171,19 @@ jobs:
           $config.TestResult.OutputFormat = 'NUnitXml'
           Invoke-Pester -Configuration $config
 
-      - name: Validation report as its own process on PowerShell 7
+      - name: PowerShell 7 checks (validation report and schemas)
         shell: pwsh
         run: |
           Install-Module Pester -Scope CurrentUser -Force -SkipPublisherCheck -RequiredVersion 5.7.1
           Import-Module Pester -RequiredVersion 5.7.1
           $config = New-PesterConfiguration
-          $config.Run.Path = @("$PWD\Tests\Fix276.ValidationReportProcess.Tests.ps1")
+          $config.Run.Path = @(
+            "$PWD\Tests\Fix276.ValidationReportProcess.Tests.ps1",
+            "$PWD\Tests\ControllerCapabilityContract.Tests.ps1",
+            "$PWD\Tests\ControlCoverageInventory.Tests.ps1",
+            "$PWD\Tests\DeviceKinds.Tests.ps1",
+            "$PWD\Tests\Fix110B.ChdSchemas.Tests.ps1"
+          )
           $config.Run.Exit = $true
           $config.Output.Verbosity = 'Detailed'
           Invoke-Pester -Configuration $config

@@ -11,6 +11,10 @@ BeforeAll {
     $script:F112Bytes = [IO.File]::ReadAllBytes($script:F112ChangelogPath)
     $script:F112Text = [Text.Encoding]::GetEncoding('iso-8859-1').GetString($script:F112Bytes)
     $script:F112Lines = $script:F112Text -split "`r`n"
+    $scriptText = [IO.File]::ReadAllText((Join-Path $root 'TeknoParrot-Manager.ps1'))
+    $labelMatch = [regex]::Match($scriptText, '(?m)^\$ReleaseCandidateLabel\s*=\s*"(RC[0-9.]+)"')
+    if (-not $labelMatch.Success) { throw 'The $ReleaseCandidateLabel line was not found in TeknoParrot-Manager.ps1.' }
+    $script:F112Label = $labelMatch.Groups[1].Value
 }
 
 Describe 'changelog format' {
@@ -35,10 +39,12 @@ Describe 'changelog format' {
         [regex]::Matches($script:F112Text, "`r(?!`n)").Count | Should -Be 0
     }
 
-    It 'lists each version once, newest first: RC9.6, RC9.5, RC9.4, RC9.3, RC9.2, RC9.1, RC9, RC8.4, RC8.3, RC8.2, RC8.1, RC7, RC6, RC5, RC4, RC3, RC2.1, RC2' {
+    It 'lists each version once, newest first: the version in TeknoParrot-Manager.ps1, then RC9.7, RC9.6, ... RC2' {
         # Mutation: move the RC8.1 block below RC7, or add a second RC7 heading.
         $previous = -1
-        foreach ($tag in @('RC9.6', 'RC9.5', 'RC9.4', 'RC9.3', 'RC9.2', 'RC9.1', 'RC9', 'RC8.4', 'RC8.3', 'RC8.2', 'RC8.1', 'RC7', 'RC6', 'RC5', 'RC4', 'RC3', 'RC2.1', 'RC2')) {
+        $published = @('RC9.7', 'RC9.6', 'RC9.5', 'RC9.4', 'RC9.3', 'RC9.2', 'RC9.1', 'RC9', 'RC8.4', 'RC8.3', 'RC8.2', 'RC8.1', 'RC7', 'RC6', 'RC5', 'RC4', 'RC3', 'RC2.1', 'RC2')
+        $tags = @(@($script:F112Label) + $published | Select-Object -Unique)
+        foreach ($tag in $tags) {
             $pattern = '^  v1\.0 ' + [regex]::Escape($tag) + '(\s|$)'
             $hits = @(for ($i = 0; $i -lt $script:F112Lines.Count; $i++) { if ($script:F112Lines[$i] -match $pattern) { $i } })
             $hits.Count | Should -Be 1 -Because "$tag must have exactly one heading"
@@ -47,11 +53,18 @@ Describe 'changelog format' {
         }
     }
 
-    It 'lists RC8.1 as the changes since RC7, RC8.2 since RC8.1, RC8.3 since RC8.2, RC8.4 since RC8.3, RC9 since RC8.4, RC9.1 since RC9, RC9.2 since RC9.1, RC9.3 since RC9.2, RC9.4 since RC9.3, RC9.5 since RC9.4, RC9.6 since RC9.5, and gives RC8 no heading of its own' {
+    It 'starts with the version that TeknoParrot-Manager.ps1 shows' {
+        # Mutation: change $ReleaseCandidateLabel without adding a changelog section, or put an older section first.
+        $first = @($script:F112Lines | Where-Object { $_ -match '^  v1\.0 RC' } | Select-Object -First 1)
+        $first[0] | Should -Match ('^  v1\.0 ' + [regex]::Escape($script:F112Label) + ' \(changes since RC[0-9.]+\)\s*$')
+    }
+
+    It 'lists RC8.1 as the changes since RC7, RC8.2 since RC8.1, RC8.3 since RC8.2, RC8.4 since RC8.3, RC9 since RC8.4, RC9.1 since RC9, RC9.2 since RC9.1, RC9.3 since RC9.2, RC9.4 since RC9.3, RC9.5 since RC9.4, RC9.6 since RC9.5, RC9.7 since RC9.6, and gives RC8 no heading of its own' {
         # RC8 was a tester-only build that was never published; its changes belong to RC8.1. Final Version 1.0 comes later.
         # Mutation: add a "v1.0 RC8" heading, drop the RC9 heading, or say RC8.1 changed "since RC8".
         @($script:F112Lines | Where-Object { $_ -match '^  v1\.0 RC8(\s|$)' }).Count | Should -Be 0
         @($script:F112Lines | Where-Object { $_ -match '^  v1\.0 RC9 \(changes since RC8\.4\)\s*$' }).Count | Should -Be 1
+        @($script:F112Lines | Where-Object { $_ -match '^  v1\.0 RC9\.7 \(changes since RC9\.6\)\s*$' }).Count | Should -Be 1
         @($script:F112Lines | Where-Object { $_ -match '^  v1\.0 RC9\.6 \(changes since RC9\.5\)\s*$' }).Count | Should -Be 1
         @($script:F112Lines | Where-Object { $_ -match '^  v1\.0 RC9\.5 \(changes since RC9\.4\)\s*$' }).Count | Should -Be 1
         @($script:F112Lines | Where-Object { $_ -match '^  v1\.0 RC9\.4 \(changes since RC9\.3\)\s*$' }).Count | Should -Be 1
@@ -66,8 +79,8 @@ Describe 'changelog format' {
 
     It 'is short (a few pages, not the long technical history)' {
         # Mutation: paste the long technical history back into the shipped changelog.
-        # The cap was 500 until RC9. RC9 lists about 200 plain-words lines on top of the published RC8.4 and older sections, which stay as published, so the file is about 665 lines.
-        # 1000 is the next round number that fits the file with the RC9.6 section on top and still catches the long technical history.
+        # RC8.4 to RC8.1 were condensed for RC9.7 so the file stays under 1000 lines with the RC9.7 section on top.
+        # Condense older sections again before raising this cap.
         $script:F112Lines.Count | Should -BeLessThan 1000
     }
 }

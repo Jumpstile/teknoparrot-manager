@@ -30,11 +30,11 @@ $ErrorActionPreference = 'Continue'
 $PSNativeCommandUseErrorActionPreference = $false
 $heads = @(& git ls-remote --heads $Remote $Branch 2>$null)
 if ($LASTEXITCODE -ne 0) { throw ('GitHub could not be asked which game data is published, so {0} was not published.' -f $name) }
-if ($heads.Count -eq 0) { Write-Host ('Nothing is published on {0} yet, so there is nothing to compare {1} with.' -f $Branch, $name); return }
+if ($heads.Count -eq 0) { Write-Host ('Nothing is published on {0} yet, so there is nothing to compare {1} with.' -f $Branch, $name); $global:LASTEXITCODE = 0; return }
 & git fetch --quiet $Remote $Branch 2>$null
 if ($LASTEXITCODE -ne 0) { throw ('The published game data could not be read from {0}, so {1} was not published.' -f $Branch, $name) }
 $publishedId = @(& git rev-parse --verify --quiet ('FETCH_HEAD:' + $name) 2>$null)
-if ($LASTEXITCODE -ne 0 -or $publishedId.Count -ne 1) { Write-Host ('{0} is not on {1} yet, so there is nothing to compare it with.' -f $name, $Branch); return }
+if ($LASTEXITCODE -ne 0 -or $publishedId.Count -ne 1) { Write-Host ('{0} is not on {1} yet, so there is nothing to compare it with.' -f $name, $Branch); $global:LASTEXITCODE = 0; return }
 $newId = @(& git hash-object --no-filters -- $dataFullPath 2>$null)
 if ($LASTEXITCODE -ne 0 -or $newId.Count -ne 1) { throw ('{0} could not be checked, so it was not published.' -f $name) }
 if ([string]$newId[0] -ceq [string]$publishedId[0]) { Write-Host ('{0} is the same as the published file, so nothing changes for it.' -f $name); return }
