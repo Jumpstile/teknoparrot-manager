@@ -23,7 +23,7 @@ Register only works on games that are already in your games folder. It does not 
 | `Registered` | The profile was matched and the game now shows in TeknoParrot. |
 | `Registered (dat)` | The folder name matched the Eggman DAT list, so the profile code came from the list. |
 | `Registered (fuzzy ...)` | The folder name was close to a profile name. Shown in cyan with the folder name. Check that it is the right game. |
-| `Existing profile files: N` | These games already had a profile. They are left as they are. |
+| `Existing settings files: N` | These games already had their own TeknoParrot settings file. TeknoParrot Manager did not use those files to confirm the games you picked. The registration result shows any changes it made. |
 | Games listed under ACTION REQUIRED | TeknoParrot Manager could not choose safely. You pick the profile yourself in TeknoParrotUI. |
 
 An existing profile is never overwritten by registration. Two exceptions, both with a backup first: if you choose `S` for a duplicate (below), the existing profile is changed to point to the other folder; and if an already-added game's saved path points into another game's folder, it is fixed to the game's own folder.
