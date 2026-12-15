@@ -20,7 +20,11 @@ Describe 'Every TeknoParrot profile resolves to a decision' {
         $manifest = [System.IO.File]::ReadAllText($script:driftManifestPath) | ConvertFrom-Json
         $pinnedProfiles = @($manifest.Files | Where-Object Root -eq 'GameProfiles')
         $currentFacts = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\testdata\teknoparrot-new-profiles-facts.json')) | ConvertFrom-Json
-        ($currentFacts.Profiles.Code | Sort-Object) | Should -BeExactly ($pinnedProfiles.ProfileCode | Sort-Object)
+        # The facts file is refreshed from a real TeknoParrot folder (Test-TpmCatalogDrift.ps1 -WriteFactsPath), so it may lag the pin by the games of the newest update.
+        # Every code it holds must still be in the pinned catalog. A pinned code it lacks is resolved from its code alone (a recorded decision, else the generic default), never an error.
+        $pinnedCodes = New-Object System.Collections.Generic.HashSet[string]
+        foreach ($file in $pinnedProfiles) { [void]$pinnedCodes.Add([string]$file.ProfileCode) }
+        (@($currentFacts.Profiles.Code | Where-Object { -not $pinnedCodes.Contains([string]$_) }) -join '; ') | Should -BeExactly ''
         foreach ($file in $pinnedProfiles) { [void]$codes.Add(@{ Code = [string]$file.ProfileCode; Emulator = '' }) }
         $registrationFacts = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\testdata\real-game-registration-fixture.json')) | ConvertFrom-Json
         foreach ($facts in @($registrationFacts, $currentFacts)) {
