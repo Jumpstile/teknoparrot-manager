@@ -30,6 +30,8 @@ The previous published release was v1.0 RC9.5: https://github.com/Jumpstile/tekn
   question to make a support package and come back to the same question.
 - The support package now includes the newest session logs of TeknoParrot's
   emulator cores and each core's version.
+- Graphics card warnings now come from TeknoParrot's own game information
+  (its Metadata files). An older TeknoParrot without them shows fewer.
 - Many smaller fixes: see TeknoParrot-Manager-CHANGELOG.txt.
 
 ## v1.0 RC9.6 (changes since RC9.5)

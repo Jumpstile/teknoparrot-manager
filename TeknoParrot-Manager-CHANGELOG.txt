@@ -54,6 +54,8 @@
   - Game Notes now takes each game's support level from the TeknoParrot guide
     data TPM already saves, so it follows the guide as it changes. Reviewed
     exceptions still come from the signed rules file.
+  - Graphics card warnings now come from TeknoParrot's own game information
+    (its Metadata files). An older TeknoParrot without them shows fewer.
 
   Controls
   - Controller learning reads your own key files first, with no question,
