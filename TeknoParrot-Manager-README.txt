@@ -2243,15 +2243,26 @@
   it was. The same happens when no Backups folder is set up: that game is
   not updated and nothing is changed for it.
 
-  If an extraction was interrupted:
+  If an unpack was stopped partway (a crash, a power loss or a closed
+  window):
 
-    1. Look at the screen. It says ACTION REQUIRED.
-    2. Open Details (type D and press Enter), and read the log.
-    3. Check the source archive, the free space, and the retained paths.
-    4. Try again.
+    1. Run AutoSync again. TeknoParrot Manager looks at that game again by
+       itself. When it can tell what happened, it puts the old game folder
+       back and goes on. It says: "An earlier unpack of this game was
+       stopped partway. TeknoParrot Manager put the old game folder back
+       first."
+    2. When it cannot be sure (for example, another TeknoParrot Manager
+       window may still be working on that game), it changes nothing and
+       shows numbered steps. They name the old game folder if it found one
+       and tell you to move it back, then to delete the small .extracting
+       file they name, then to run AutoSync again.
+    3. When it keeps an old game folder, it says where. That folder may
+       hold your saves and settings. Copy anything you want back before
+       you delete it.
 
-  Do not delete an .extracting marker just to clear the warning. Removing
-  it does not verify the game files. Seek help if needed.
+  Delete an .extracting file only when the steps on the screen tell you
+  to. Deleting it does not check the game files. Ask for help if the steps
+  are unclear.
 
   MORE DETAIL: The staging folder
   -------------------------------
@@ -2263,10 +2274,9 @@
   extraction. There is no "continue anyway" override. Unattended mode
   cannot run AutoSync at all.
 
-  For an interrupted extraction, TeknoParrot Manager preserves
-  incomplete-operation evidence and reports ACTION REQUIRED. Review the
-  log, source archive, available space, and retained paths before
-  retrying.
+  For an unpack that was stopped partway, TeknoParrot Manager repairs it
+  itself on the next AutoSync when it can. Otherwise it shows numbered
+  steps to follow before you run AutoSync again.
 
 
 -------------------------------------------------------------------------------
@@ -6491,20 +6501,20 @@
     under TeknoParrotManager) for a registration error for that game.
 
   A game does not extract.
-    TeknoParrot Manager keeps what it found about the unfinished job and
-    reports ACTION REQUIRED.
-    Next: open Details and check the log, the source archive, the free
-    space, and the kept paths before you try again.
-    Do not delete an .extracting marker just to clear the warning. Deleting
-    it does not check the game files. Ask for help if needed.
+    Read the screen and the log for the reason. Check the free space and
+    the source archive, then run AutoSync again.
+    If an earlier unpack was stopped partway, TeknoParrot Manager repairs
+    it itself, or shows numbered steps to follow.
 
   An extraction was interrupted and the game re-extracts every run.
-    TeknoParrot Manager keeps what it found about the unfinished job and
-    reports ACTION REQUIRED.
-    Next: open Details and check the log, the source archive, the free
-    space, and the kept paths before you try again.
-    Do not delete an .extracting marker just to clear the warning. Deleting
-    it does not check the game files. Ask for help if needed.
+    Run AutoSync again. TeknoParrot Manager repairs a stopped unpack by
+    itself when it can. When it cannot, it shows numbered steps: move the
+    old game folder back, delete the .extracting file it names, then run
+    AutoSync again.
+    If it keeps an old game folder, copy your saves and settings out of it
+    before you delete it.
+    Delete an .extracting file only when the steps on the screen tell you
+    to. Ask for help if needed.
 
   Controls are not being set up for a game.
     Check these causes:

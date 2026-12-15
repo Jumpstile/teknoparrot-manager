@@ -513,7 +513,7 @@ Pick the route that matches your game. Use route A if the game is already extrac
 
 AutoSync does not extract `.rar` or `.7z` game archives. Extract those yourself first, then use Register only. AutoSync tells you when it skips one.
 
-Keep the original game files and ZIPs. Never delete leftover marker files just to clear an error.
+Keep the original game files and ZIPs. Never delete leftover marker files just to clear an error, unless TeknoParrot Manager's own numbered steps ask you to delete one.
 
 ### Finish either route
 

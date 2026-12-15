@@ -66,7 +66,7 @@ AutoSync does not show a game that already has a folder, even if its ZIP changed
 It could not save the extra files first, or no Backups folder is set up. Nothing was changed for that game. Close programs that may be using the folder (a virus scanner, for example), check the free space and the Backups folder, and run AutoSync again.
 
 **A game extracts again on every run.**
-An extraction was cut short. Read the log and check the free space and the ZIP before you retry. Do not delete the `.extracting` marker just to hide the warning.
+An extraction was cut short. Run AutoSync again. TeknoParrot Manager puts the old game folder back itself when it can. When it cannot, it shows numbered steps (move the old game folder back, delete the `.extracting` file it names, run AutoSync again). Follow them. If it keeps an old game folder, copy your saves and settings out of it before you delete it.
 
 ---
 

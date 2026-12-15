@@ -1509,7 +1509,7 @@ Each section below has a name and a plain meaning:
 
 - You must own or otherwise have lawful rights to the original arcade PCB and any ROM/game data you use. TeknoParrot Manager does not provide, distribute, or endorse unauthorized game files.
 
-- If an extraction is interrupted (Ctrl+C, power loss, disk error), TeknoParrot Manager preserves evidence and may require attention before retrying. Review Details and the log. Do not delete a state marker merely to bypass the warning.
+- If an unpack is stopped partway (a crash, a power loss or a closed window), run AutoSync again. TeknoParrot Manager puts the old game folder back itself when it can. When it cannot, it shows numbered steps, including which `.extracting` file to delete. Delete that file only when the steps tell you to. If it keeps an old game folder, copy your saves and settings out of it before you delete it.
 
 - Fuzzy name matching auto-registers most NESiCAxLive and other shared-exe games. The similarity score is shown for spot-checking.
 

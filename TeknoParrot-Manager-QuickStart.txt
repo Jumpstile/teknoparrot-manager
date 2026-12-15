@@ -700,7 +700,8 @@
   AutoSync tells you when it skips one.
 
   Keep the original game files and ZIPs. Never delete leftover marker files
-  just to clear an error.
+  just to clear an error, unless TeknoParrot Manager's own numbered steps
+  ask you to delete one.
 
   The AutoSync game list does not show a game that already has a folder,
   even if its ZIP changed, so your saves and settings stay. To replace one
@@ -1227,7 +1228,8 @@
 
   Before you try again, keep the exact error message and the log. Do not
   delete game setup files, saved copies, records, or leftover marker files
-  just to force a retry.
+  just to force a retry. The one exception is an .extracting file that
+  TeknoParrot Manager's own numbered steps ask you to delete.
 
   START HERE: FROM NO SETUP TO YOUR FIRST GAME (above) explains setup. The
   GLOSSARY above explains the words.
@@ -1807,13 +1809,17 @@
 
      Next: choose the right folders.
 
-  5. After an interrupted extraction, keep its marker files and the paths it
-     shows. Look at Details (type D when offered) and the log. Fix the
-     reported problem before you try again.
+  5. After an interrupted extraction, run AutoSync again. TeknoParrot
+     Manager puts the old game folder back itself when it can. When it
+     cannot, it shows numbered steps: move the old game folder back,
+     delete the .extracting file it names, then run AutoSync again. If it
+     keeps an old game folder, copy your saves and settings out of it
+     before you delete it.
 
-     You will see: the reason in Details and the log.
+     You will see: "An earlier unpack of this game was stopped partway",
+     or the numbered steps after "To fix it:".
 
-     Next: retry once it is fixed.
+     Next: follow the steps on the screen, then run AutoSync again.
 
   Expected result: the source can be reached and extraction goes where you
   intended. Or the operation stops with a clear error. A network source
@@ -4288,10 +4294,12 @@
     echoed to the console prefixed with [UNLOGGED] so nothing is silently
     lost.
 
-  - If extraction is interrupted, TeknoParrot Manager preserves evidence
-    and may report ACTION REQUIRED. Review Details and the log before
-    retrying. Do not remove an .extracting marker merely to clear the
-    warning.
+  - If an unpack is stopped partway (a crash, a power loss or a closed
+    window), run AutoSync again. TeknoParrot Manager puts the old game
+    folder back itself when it can. When it cannot, it shows numbered
+    steps, including which .extracting file to delete. Delete that file
+    only when the steps tell you to. If it keeps an old game folder, copy
+    your saves and settings out of it before you delete it.
 
   - Fuzzy name matching auto-registers most NESiCAxLive and other
     shared-exe games. The similarity score is shown so you can spot-check

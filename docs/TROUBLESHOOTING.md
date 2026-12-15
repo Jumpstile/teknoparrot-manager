@@ -2,7 +2,7 @@
 
 Find the problem below that matches what you see. Each problem has a short fix with numbered steps.
 
-Before you try again, keep the exact error message and the log. Do not delete game setup files, saved copies, records, or leftover marker files just to force a retry.
+Before you try again, keep the exact error message and the log. Do not delete game setup files, saved copies, records, or leftover marker files just to force a retry. The one exception is an `.extracting` file that TeknoParrot Manager's own numbered steps ask you to delete.
 
 [Start here](START-HERE.md) explains setup. Its [glossary](START-HERE.md#glossary) explains the words.
 
@@ -432,11 +432,11 @@ Fix:
 
    Next: choose the right folders.
 
-5. After an interrupted extraction, keep its marker files and the paths it shows. Look at Details (type **D** when offered) and the log. Fix the reported problem before you try again.
+5. After an interrupted extraction, run AutoSync again. TeknoParrot Manager puts the old game folder back itself when it can. When it cannot, it shows numbered steps: move the old game folder back, delete the `.extracting` file it names, then run AutoSync again. If it keeps an old game folder, copy your saves and settings out of it before you delete it.
 
-   You will see: the reason in Details and the log.
+   You will see: "An earlier unpack of this game was stopped partway", or the numbered steps after "To fix it:".
 
-   Next: retry once it is fixed.
+   Next: follow the steps on the screen, then run AutoSync again.
 
 Expected result: the source can be reached and extraction goes where you intended. Or the operation stops with a clear error. A network source affects copying speed. A network games folder also affects play.
 
