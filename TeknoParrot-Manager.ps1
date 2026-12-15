@@ -9618,7 +9618,8 @@ function Repair-TpmAutoSyncInterruptedUnpack {
         $txText = [string](Get-TpmTransactionField -Object $record -Name 'TransactionRoot')
         if ([string]::IsNullOrWhiteSpace($txText)) { return $result }
         $txFull = [System.IO.Path]::GetFullPath($txText).TrimEnd([char[]]"\/")
-        if ([System.IO.Path]::GetDirectoryName($txFull) -ine $expectedParent.TrimEnd([char[]]"\/") -or
+        # Both sides come from GetDirectoryName, so they agree without trimming (a games folder right under a drive has the parent "E:\").
+        if ([System.IO.Path]::GetDirectoryName($txFull) -ine $expectedParent -or
             [System.IO.Path]::GetFileName($txFull) -cnotmatch '^\.tpm-autosync-[0-9a-f]{32}$') { return $result }
         $txLong = ConvertTo-TpmAutoSyncLongPath -Path $txFull
         $txExists = [System.IO.Directory]::Exists($txLong)

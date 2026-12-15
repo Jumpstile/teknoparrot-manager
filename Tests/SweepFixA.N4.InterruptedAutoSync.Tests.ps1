@@ -185,6 +185,39 @@ Describe 'SweepFixA N4 AutoSync after an unpack that was stopped partway' {
         Get-N4Text | Should -Not -Match 'Details'
     }
 
+    It 'puts the old folder back when the games folder sits right under a drive (E:\Games style)' {
+        # Who it protects: a player whose games folder is X:\Games. Mutation: trim the trailing backslash of the parent before comparing (the old code)
+        # -> "X:" never equals "X:\", the repair returns NO_RECORD and the player gets the manual steps instead of the automatic put-back.
+        $letter = $null
+        foreach ($candidate in [char[]]'ZYXWVUTSRQPON') { if (-not (Test-Path -LiteralPath ('{0}:\' -f $candidate))) { $letter = $candidate; break } }
+        if (-not $letter) { Set-ItResult -Skipped -Because 'no free drive letter for a substituted drive'; return }
+        $driveRoot = Join-Path $TestDrive ('n4-drive-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        [void][IO.Directory]::CreateDirectory($driveRoot)
+        $drive = '{0}:' -f $letter
+        & subst.exe $drive $driveRoot | Out-Null
+        if ($LASTEXITCODE -ne 0) { Set-ItResult -Skipped -Because 'a substituted drive could not be made'; return }
+        try {
+            $games = $drive + '\Games'
+            $game = $games + '\Alpha Game (1.00)[TP]'
+            $tx = $drive + '\.tpm-autosync-' + [guid]::NewGuid().ToString('N')
+            $old = $tx + '\rollback\old-target'
+            [void][IO.Directory]::CreateDirectory($games)
+            [void][IO.Directory]::CreateDirectory($old)
+            [IO.File]::WriteAllText($old + '\save.dat', 'the player save')
+            $record = [ordered]@{ Schema = 'TPM.AutoSyncMarker.v1'; TransactionRoot = $tx; ProcessId = 4000000; ProcessStartTicks = 0 }
+            [IO.File]::WriteAllText($game + '.extracting', ($record | ConvertTo-Json -Compress))
+
+            $repair = Repair-TpmAutoSyncInterruptedUnpack -MarkerPath ($game + '.extracting') -TargetPath $game -InstallFolder $games
+
+            $repair.Repaired | Should -BeTrue -Because ([string]$repair.Reason + ' ' + [string]$repair.Error)
+            $repair.PutBack | Should -BeTrue
+            [IO.File]::ReadAllText($game + '\save.dat') | Should -BeExactly 'the player save'
+            Test-Path -LiteralPath ($game + '.extracting') | Should -BeFalse
+        } finally {
+            & subst.exe $drive /d | Out-Null
+        }
+    }
+
     It 'can read the marker that TeknoParrot Manager writes' {
         # Mutation: write an empty marker again (drop the record in New-TpmAutoSyncLiveSentinel) -> the repair finds no record and does nothing.
         $fx = New-N4Fixture
