@@ -73511,11 +73511,20 @@ $mode = $null
         if ($healthChoice -eq 'M' -and @($healthResult.Broken).Count -gt 0) {
             $manualRepair = Invoke-LibraryHealthManualPathRepair -UserProfilesDir $userProfilesDir `
                 -GamesInstallFolder $gamesInstallFolder -BrokenGames ([string[]]@($healthResult.Broken)) -PathGuard (New-TpmPathGuard -InstallFolder $gamesInstallFolder -DatIndex $datIndex -GameProfilesDir $gameProfilesDir -ProfileSet $profileSet)
-            Write-Host ("  Manual path repair outcome: {0}" -f $manualRepair.Outcome) -ForegroundColor $(if ($manualRepair.Outcome -eq 'SUCCEEDED') { 'Green' } elseif ($manualRepair.Outcome -eq 'NO_OP') { 'DarkGray' } else { 'Yellow' })
+            Write-Log -NoEcho ('Library Health manual path repair outcome: {0}' -f $manualRepair.Outcome)
+            $manualRepairSentence = switch ([string]$manualRepair.Outcome) {
+                'SUCCEEDED' { 'The path repairs were saved.' }
+                'NO_OP' { 'No path was changed.' }
+                'PARTIAL_APPLIED' { 'Some path repairs were saved and some were not.' }
+                'ROLLED_BACK_VERIFIED' { 'The path repairs could not be finished, so your game settings were put back as they were.' }
+                'ACTION_REQUIRED' { 'The path repairs need your attention. See the lines below and the log.' }
+                default { 'The path repairs could not be saved. The log has the reason.' }
+            }
+            Write-Host ("  {0}" -f $manualRepairSentence) -ForegroundColor $(if ($manualRepair.Outcome -eq 'SUCCEEDED') { 'Green' } elseif ($manualRepair.Outcome -eq 'NO_OP') { 'DarkGray' } else { 'Yellow' })
             Write-Host ("  Manual path repair saved {0} profile(s)." -f @($manualRepair.Mutation.ChangedItems).Count) -ForegroundColor $(if ($manualRepair.Outcome -eq 'SUCCEEDED') { 'Green' } else { 'DarkGray' })
             if ($manualRepair.Backup.RootPath) { Write-Host ("  Safety backup: {0}" -f $manualRepair.Backup.RootPath) -ForegroundColor DarkGray }
-            if (@($manualRepair.Mutation.SkippedItems).Count -gt 0) { Write-Host ("  Left unchanged: {0}" -f (@($manualRepair.Mutation.SkippedItems) -join ', ')) -ForegroundColor DarkGray }
-            if (@($manualRepair.Mutation.FailedItems).Count -gt 0) { Write-Host ("  Could not save: {0}" -f (@($manualRepair.Mutation.FailedItems) -join ', ')) -ForegroundColor Yellow }
+            if (@($manualRepair.Mutation.SkippedItems).Count -gt 0) { Write-Host ("  Left unchanged: {0}" -f (Format-TpmNameList -Names @($manualRepair.Mutation.SkippedItems))) -ForegroundColor DarkGray }
+            if (@($manualRepair.Mutation.FailedItems).Count -gt 0) { Write-Host ("  Could not save: {0}" -f (Format-TpmNameList -Names @($manualRepair.Mutation.FailedItems))) -ForegroundColor Yellow }
             foreach ($keptCopyPath in @(Get-TpmTransactionField -Object $manualRepair -Name 'RetainedCopies' -Default @())) { Write-Host ("  A profile was removed while saving. A copy of its new settings is kept in {0}. Restore the safety backup, or rename that file back to the profile name." -f $keptCopyPath) -ForegroundColor Red }
             [void](Read-HostSafe '  Press Enter to return to the main menu')
             continue

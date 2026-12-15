@@ -172,7 +172,8 @@ Describe 'Library Health [M] counts what was really saved' {
 
         & ([scriptblock]::Create($script:fxhMenuBranchText))
 
-        @($script:fxhSaid | Where-Object { $_ -eq '  Manual path repair outcome: PARTIAL_APPLIED' }).Count | Should -Be 1
+        @($script:fxhSaid | Where-Object { $_ -eq '  Some path repairs were saved and some were not.' }).Count | Should -Be 1
+        ($script:fxhSaid -join ' ') | Should -Not -Match 'PARTIAL_APPLIED|NO_OP|SUCCEEDED|outcome:' -Because 'the raw outcome code is for the log only'
         @($script:fxhSaid | Where-Object { $_ -eq '  Manual path repair saved 1 profile(s).' }).Count | Should -Be 1
         @($script:fxhSaid | Where-Object { $_ -eq '  Left unchanged: BGAME' }).Count | Should -Be 1
         @($script:fxhSaid | Where-Object { $_ -eq '  Could not save: CGAME' }).Count | Should -Be 1
@@ -191,7 +192,8 @@ Describe 'Library Health [M] counts what was really saved' {
 
         & ([scriptblock]::Create($script:fxhMenuBranchText))
 
-        @($script:fxhSaid | Where-Object { $_ -eq '  Manual path repair outcome: NO_OP' }).Count | Should -Be 1
+        @($script:fxhSaid | Where-Object { $_ -eq '  No path was changed.' }).Count | Should -Be 1
+        ($script:fxhSaid -join ' ') | Should -Not -Match 'PARTIAL_APPLIED|NO_OP|SUCCEEDED|outcome:' -Because 'the raw outcome code is for the log only'
         @($script:fxhSaid | Where-Object { $_ -eq '  Manual path repair saved 0 profile(s).' }).Count | Should -Be 1
         @($script:fxhSaid | Where-Object { $_ -eq '  Left unchanged: AGAME' }).Count | Should -Be 1
         @($script:fxhSaid | Where-Object { $_ -like '*Could not save*' }).Count | Should -Be 0
