@@ -1063,8 +1063,9 @@ If TeknoParrot Manager cannot make a backup of your game settings (a backup fold
 **If an unpack is stopped partway (a crash, a power loss or a closed window):**
 
 1. The next time AutoSync runs, TeknoParrot Manager looks at that game again by itself. When it can tell what happened, it puts the old game folder back and goes on. It says: "An earlier unpack of this game was stopped partway. TeknoParrot Manager put the old game folder back first."
-2. When it cannot be sure (for example, another TeknoParrot Manager window may still be working on that game), it changes nothing and shows numbered steps. They name the old game folder if it found one and tell you to move it back, then to delete the small `.extracting` file they name, then to run AutoSync again.
-3. When it keeps an old game folder, it says where. That folder may hold your saves and settings. Copy anything you want back before you delete it.
+2. When it cannot trust the note it left (for example, the note is missing or points somewhere else), it changes nothing and shows numbered steps. They name the old game folder if it found one and tell you to move it back, then to delete the small `.extracting` file they name, then to run AutoSync again.
+3. When another TeknoParrot Manager window may still be unpacking that game, it leaves the game alone and says so. There are no steps to follow: wait for that window to finish, or close it, then run AutoSync again.
+4. When it keeps an old game folder, it says where. That folder may hold your saves and settings. Copy anything you want back before you delete it.
 
 Delete an `.extracting` file only when the steps on the screen tell you to. Deleting it does not check the game files. Ask for help if the steps are unclear.
 
