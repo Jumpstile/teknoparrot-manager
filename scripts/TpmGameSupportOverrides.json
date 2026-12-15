@@ -246,6 +246,7 @@
         "dynamcop",
         "EXVS2IB",
         "EXVS2OB",
+        "GaelcoChampionshipTuningRace",
         "GoldenTeeLive2006",
         "GoldenTeeLive2007",
         "GoldenTeeLive2008",
@@ -348,7 +349,6 @@
       "Profiles": [
         "Akuma",
         "D1GP",
-        "GaelcoChampionshipTuningRace",
         "KODrive",
         "WinningEleven08"
       ]

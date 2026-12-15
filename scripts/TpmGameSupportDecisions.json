@@ -2066,7 +2066,7 @@
       "Signals": [
         "notes"
       ],
-      "Reason": "TPM fixes this setting in the profile. Game Notes shows the rest of the guide.",
+      "Reason": "Nothing for TPM to change. The guide only reports how the game runs.",
       "Hand": true
     },
     {
