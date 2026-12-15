@@ -1,22 +1,22 @@
 {
-  "PinSchemaVersion": "1.0.0",
-  "SnapshotId": "TPM-GAME-SUPPORT-RELEASE-1.0.0.2370-ASSET-C0780F1B",
-  "Version": "1.0.0.2370",
-  "AssetSha256": "c0780f1bd4eda05c04ca98428c3c8bb812024782c0f457a51468a7db87aa72f0",
-  "AssetSize": 13361320,
-  "SourceProofCommit": "installed-semantic-sha256:6812d132f42abc3797ee86442e127e7973c7ab5421ebd8b6e7954f98e88ab9f3",
-  "CatalogCounts": {
-    "GameProfiles": 2626,
-    "GameSetup": 390,
-    "Metadata": 2624,
-    "TotalFiles": 5640
-  },
-  "Delta": {
-    "Historical": 2617,
-    "Current": 2626,
-    "Added": 9,
-    "Removed": 0,
-    "Changed": 0,
-    "Unchanged": 2617
-  }
+    "PinSchemaVersion":  "1.0.0",
+    "SnapshotId":  "TPM-GAME-SUPPORT-RELEASE-1.0.0.2376-ASSET-2F1725DB",
+    "Version":  "1.0.0.2376",
+    "AssetSha256":  "2f1725db01170d273ff2928cc590e8103c677a9e8038f0975fc64c011673a909",
+    "AssetSize":  13389480,
+    "SourceProofCommit":  "installed-semantic-sha256:348da9771151dcdfdc80b33f0e8b149c2ee5ebe1697480810bf1b34ebab8d83d",
+    "CatalogCounts":  {
+                          "GameProfiles":  2661,
+                          "GameSetup":  390,
+                          "Metadata":  2659,
+                          "TotalFiles":  5710
+                      },
+    "Delta":  {
+                  "Historical":  2626,
+                  "Current":  2661,
+                  "Added":  35,
+                  "Removed":  0,
+                  "Changed":  264,
+                  "Unchanged":  2362
+              }
 }
