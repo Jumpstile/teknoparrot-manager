@@ -30302,7 +30302,9 @@ function Build-DatIndexFromStream {
                     $extraZips = @($gameZips | Where-Object { $exeLeaves -notcontains $_.Name })
                     $companionNames = @()
                     if ($extraZips.Count -gt 0 -and @($extraZips | Where-Object { $_.Size -ge 1000 }).Count -eq 0) { $companionNames = @($extraZips | ForEach-Object { $_.Name }) }
-                    foreach ($companionCode in @(@($profCode, $profCode2) | Where-Object { $_ } | ForEach-Object { ([string]$_).Trim() })) {
+                    # Also by game ZIP name ('zip:' + name): a profile the list does not name (Demolition Derby, mcr_demoderb, shares demoderb.zip with spyhunter_demoderm) is found by its game ZIP.
+                    $companionKeys = @(@($profCode, $profCode2) | Where-Object { $_ } | ForEach-Object { ([string]$_).Trim() }) + @($exeLeaves | Where-Object { $_ -like '*.zip' } | ForEach-Object { 'zip:' + $_.ToLowerInvariant() })
+                    foreach ($companionCode in $companionKeys) {
                         if ($CompanionSink.ContainsKey($companionCode)) { $CompanionSink[$companionCode] = @($CompanionSink[$companionCode] | Where-Object { $companionNames -contains $_ }) }
                         else { $CompanionSink[$companionCode] = $companionNames }
                     }
@@ -37588,6 +37590,14 @@ function Get-TpmEggmanGameDataFallback {
     }
     Write-Log ("EggmanGameData: {0}; {1}." -f $Reason, $(if ($null -ne $games) { 'using the saved copy' } else { 'no saved copy' }))
     return $games
+}
+
+# A not-matched folder that runs on its own outside TeknoParrot: the saved guide names its archive, or (no saved copy) the archive name carries the guide's
+# own "(Standalone)" tag, as in "Escape from Monster Manor (Standalone)(0.82)". An untagged name is never guessed.
+function Test-TpmStandaloneFolderName {
+    param([string]$Name, [object[]]$StandaloneGames = @())
+    if ($Name -match '\(Standalone\)') { return $true }
+    return (@($StandaloneGames | Where-Object { [string]$_.archive_name -ieq $Name }).Count -gt 0)
 }
 
 # The games the guide says run on their own, outside TeknoParrot (loader "Standalone"). Read only from the Game Notes copy TPM already saved,
@@ -50293,7 +50303,7 @@ function Get-TpmGuideSetupExecutables {
 # midcsd.zip) the loaded TeknoParrot DAT lists beside a game's own ZIP (see CompanionSink of Build-DatIndexFromStream). Keyed by profile code.
 # No DAT loaded: no companion ZIPs for any game (logged once), so no game is flagged wrongly.
 function Get-TpmCompanionZips {
-    param([string]$Code)
+    param([string]$Code, [string]$TeknoParrotRoot = '')
     $map = Get-Variable -Name TpmDatCompanionZips -Scope Script -ValueOnly -ErrorAction SilentlyContinue
     if ($null -eq $map -or $map.Count -eq 0) {
         if (-not (Get-Variable -Name TpmCompanionNoDatLogged -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) {
@@ -50303,6 +50313,12 @@ function Get-TpmCompanionZips {
         return @()
     }
     if ($map.ContainsKey($Code)) { return @($map[$Code]) }
+    # A profile the list does not name: its game ZIP (ExecutableName in TeknoParrot's own profile) may be listed under another profile.
+    if ($TeknoParrotRoot -and $Code -match '^[A-Za-z0-9_.-]+$') {
+        $exeName = [string](Get-PrimaryExecutableName (Join-Path (Join-Path $TeknoParrotRoot 'GameProfiles') ($Code + '.xml')))
+        $leaf = $exeName.Trim().Replace('\', '/').Split('/')[-1].ToLowerInvariant()
+        if ($leaf -like '*.zip' -and $map.ContainsKey('zip:' + $leaf)) { return @($map['zip:' + $leaf]) }
+    }
     return @()
 }
 
@@ -50342,7 +50358,7 @@ function Get-TpmGuideSetupIndex {
     }
     # A registered game's companion ZIPs count whether or not the guide or Metadata names them (see Get-TpmCompanionZips).
     foreach ($code in @($Codes)) {
-        $companions = @(Get-TpmCompanionZips -Code $code)
+        $companions = @(Get-TpmCompanionZips -Code $code -TeknoParrotRoot $TeknoParrotRoot)
         if ($companions.Count -gt 0) { $partnerZips[$code] = @(@($partnerZips[$code]) + $companions | Where-Object { $_ } | Select-Object -Unique) }
     }
     return [pscustomobject]@{ Steps = $steps; PartnerZips = $partnerZips }
@@ -68840,10 +68856,19 @@ function New-TpmActionRequiredReportText {
         [void]$builder.AppendLine("----------------------------------------------------------")
         foreach ($failedCode in ($registrationFailedCodes | Sort-Object)) { [void]$builder.AppendLine("  $failedCode") }
     }
+    $reportStandalone = @(Get-TpmGuideStandaloneGames)
+    $standaloneUnmatched = @($unmatched | Where-Object { Test-TpmStandaloneFolderName -Name ([string]$_) -StandaloneGames $reportStandalone })
+    $unmatched = @($unmatched | Where-Object { $standaloneUnmatched -cnotcontains $_ })
+    if ($standaloneUnmatched.Count -gt 0) {
+        [void]$builder.AppendLine(""); [void]$builder.AppendLine("GAMES THAT RUN ON THEIR OWN, OUTSIDE TEKNOPARROT (not registered)")
+        [void]$builder.AppendLine("TeknoParrot Manager does not register these games. Start each one from its own folder.")
+        [void]$builder.AppendLine("----------------------------------------------------------")
+        foreach ($folder in ($standaloneUnmatched | Sort-Object)) { [void]$builder.AppendLine("  $folder") }
+    }
     if (@($unmatched).Count -gt 0) {
         [void]$builder.AppendLine(""); [void]$builder.AppendLine("GAME FOLDERS NOT MATCHED TO A TEKNOPARROT PROFILE (not registered)")
         [void]$builder.AppendLine("Make sure TeknoParrot is up to date and TeknoParrotUI has been opened once (TeknoParrot Manager does not update or open it), then run Register only again.")
-        [void]$builder.AppendLine("If they still do not match, they may be games TeknoParrot does not support yet, utilities/launchers, or games whose main file is named differently from what TeknoParrot expects.")
+        [void]$builder.AppendLine("If they still do not match, they may be games TeknoParrot does not support yet, utilities/launchers, games that run on their own outside TeknoParrot (start those from their own folder), or games whose main file is named differently from what TeknoParrot expects.")
         [void]$builder.AppendLine("If you are sure TeknoParrot supports a game, add it in TeknoParrotUI yourself.")
         [void]$builder.AppendLine("----------------------------------------------------------")
         foreach ($folder in ($unmatched | Sort-Object)) { [void]$builder.AppendLine("  $folder") }
@@ -76433,7 +76458,7 @@ if ($hasAnyAction) {
 
     # -- 5. Game folders not recognized by TeknoParrot ------------------------
     $standaloneGames = @(Get-TpmGuideStandaloneGames)
-    $standaloneFolders = @($result.Unmatched | Where-Object { $unmatchedName = [string]$_; @($standaloneGames | Where-Object { [string]$_.archive_name -ieq $unmatchedName }).Count -gt 0 })
+    $standaloneFolders = @($result.Unmatched | Where-Object { Test-TpmStandaloneFolderName -Name ([string]$_) -StandaloneGames $standaloneGames })
     $otherUnmatched = @($result.Unmatched | Where-Object { $standaloneFolders -cnotcontains $_ })
     if ($standaloneFolders.Count -gt 0) {
         Write-TpmText -Text 'These games run on their own, outside TeknoParrot, so TeknoParrot Manager does not register them. Start each one from its own folder:' -Color Yellow -BlankBefore
@@ -76448,9 +76473,10 @@ if ($hasAnyAction) {
         Write-Host "  were not registered. First make sure TeknoParrot is up to date and" -ForegroundColor DarkCyan
         Write-Host "  TeknoParrotUI has been opened once (this tool does not do that for you)," -ForegroundColor DarkCyan
         Write-Host "  then run Register only again. If they still do not match, they may be" -ForegroundColor DarkCyan
-        Write-Host "  games TeknoParrot does not support yet, utilities/launchers, or games whose" -ForegroundColor DarkCyan
-        Write-Host "  main file is named differently from what TeknoParrot expects. If you are" -ForegroundColor DarkCyan
-        Write-Host "  sure TeknoParrot supports a game, add it in TeknoParrotUI yourself." -ForegroundColor DarkCyan
+        Write-Host "  games TeknoParrot does not support yet, utilities/launchers, games that run" -ForegroundColor DarkCyan
+        Write-Host "  on their own outside TeknoParrot (start those from their own folder), or" -ForegroundColor DarkCyan
+        Write-Host "  games whose main file is named differently from what TeknoParrot expects." -ForegroundColor DarkCyan
+        Write-Host "  If you are sure TeknoParrot supports a game, add it in TeknoParrotUI yourself." -ForegroundColor DarkCyan
         Write-Host ""
         $lineLen = 70; $line = "  "; $firstU = $true
         foreach ($folder in $otherUnmatched) {

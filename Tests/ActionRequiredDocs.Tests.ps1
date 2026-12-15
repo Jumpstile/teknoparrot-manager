@@ -7,7 +7,7 @@ BeforeAll {
     $names = @(
         'Get-TeknoParrotWizardAdviceLines', 'Get-TpmActionRequiredGroups', 'Get-TpmActionRequiredPlainLines',
         'Get-TpmExecutableDisplayName', 'Get-TpmRepairFileFollowUpBlocks', 'Get-TpmTransactionField',
-        'New-TpmActionRequiredReportText', 'Get-TpmPrerequisiteScreenLines', 'Format-TpmNameList', 'Join-TpmPostgresSetupNames'
+        'New-TpmActionRequiredReportText', 'Get-TpmPrerequisiteScreenLines', 'Format-TpmNameList', 'Join-TpmPostgresSetupNames', 'Test-TpmStandaloneFolderName'
     )
     foreach ($function in $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -in $names }, $true)) {
         . ([scriptblock]::Create($function.Extent.Text))
