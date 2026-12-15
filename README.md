@@ -3119,13 +3119,13 @@ TeknoParrot Manager first restricts the original folder to your account.
 That stays in place even if the migration then stops.
 A report goes to `Reports\TPM-migration-<date>-<id>.md` when the move is applied or stops because a destination is occupied. Answering N writes no report.
 
-TeknoParrot Manager stops startup with "Startup stopped because owned-state migration needs review" only in these cases:
+TeknoParrot Manager stops startup with "TeknoParrot Manager stopped at startup. It found files from an older TeknoParrot Manager version that it cannot move safely on its own." only in these cases:
 
 - The migration ends as ACTION REQUIRED or with cleanup residue.
 - The product state is unknown.
 - A managed destination was occupied or could not be checked.
 
-It then lists the backup and residue paths to preserve and asks you not to delete or overwrite them.
+It then lists the backup and leftover paths to keep and asks you not to delete or replace them. The log has the technical reason ("owned-state migration needs review").
 
 These cases do not block startup:
 
@@ -3393,8 +3393,8 @@ Next: if you know the password, type it. If not, follow the manual steps under `
 
 TeknoParrot Manager does not change the password, wipe data or edit authentication rules.
 
-**Startup stopped: "owned-state migration needs review".**
-Preserve the backup and residue paths it lists, plus the migration report under `Reports\`.
+**Startup stopped: "TeknoParrot Manager stopped at startup".**
+Keep the backup and leftover paths it lists, plus the migration report under `Reports\`.
 Do not delete or overwrite them.
 See "Startup migration of owned state" under [Safety, Backup and Log](#safety-backup-and-log).
 
