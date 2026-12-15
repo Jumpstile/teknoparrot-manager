@@ -603,9 +603,9 @@ Choose `R` from mode 6 to take away the ReShade files that TeknoParrot Manager a
 
 2. Pick the games.
 
-   You will see: `ReShade removal preview -- no changes have been made:` with `REMOVE` and `KEEP` rows. `REMOVE` rows will be removed. `KEEP` rows stay.
+   You will see: `ReShade removal preview -- no changes have been made:` with rows that start `Remove from` (removed) or `Keep` (stay).
 
-3. Type `REMOVE` to go on. Press Enter to cancel.
+3. Type `REMOVE` to go on. Anything else cancels.
 
    Next: a verified backup is made first. Cancel or back removes nothing.
 

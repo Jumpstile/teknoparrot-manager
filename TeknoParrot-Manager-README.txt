@@ -3965,15 +3965,15 @@
              Next: choose games in the picker (A for all, or L for some).
 
     Step 3.  Read the preview. You will see: ReShade removal preview -- no
-             changes have been made: with a REMOVE row for each file to
-             remove and a KEEP row for each protected file to keep.
+             changes have been made: with a "Remove from" row for each
+             file to remove and a "Keep" row, with the reason, for each
+             protected file to keep.
              Next: read the rows.
 
-    Step 4.  Confirm. You will see: Type REMOVE to back up and remove
-             verified TeknoParrot Manager-owned files, or press Enter to
-             cancel.
-             Next: type REMOVE to confirm. Press Enter or choose back to
-             cancel. Cancel leaves every file unchanged.
+    Step 4.  Confirm. You will see: Type REMOVE to back up and remove the
+             ReShade files TPM added. Anything else cancels.
+             Next: type REMOVE to confirm. Anything else cancels. Cancel
+             leaves every file unchanged.
 
     Step 5.  Read the result. It lists how many games had effects removed.
              You will see: Next: You can undo this in ReShade > Undo

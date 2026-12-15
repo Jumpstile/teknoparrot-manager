@@ -1407,13 +1407,13 @@ Games with ReShade files that TeknoParrot Manager did not install are left alone
    You also see: `Protected bundled, preinstalled, changed, and ambiguous files will be preserved.`
    Next: pick the games, as in the steps above.
 
-3. You will see: `ReShade removal preview -- no changes have been made:` with `REMOVE` and `KEEP` rows.
+3. You will see: `ReShade removal preview -- no changes have been made:` with rows that start `Remove from` (the file will go) or `Keep` (the file stays, with the reason).
 
-   Next: read the rows. `REMOVE` files will go. `KEEP` files stay.
+   Next: read the rows.
 
-4. You will see: `Type REMOVE to back up and remove verified TeknoParrot Manager-owned files, or press Enter to cancel`
+4. You will see: `Type REMOVE to back up and remove the ReShade files TPM added. Anything else cancels.`
 
-   Next: type `REMOVE` and press Enter to continue. Press Enter alone to cancel.
+   Next: type `REMOVE` and press Enter to continue. Anything else cancels.
 
 If you cancel at the chooser, the preview or the confirmation, every file stays unchanged.
 If you do not need removal, you see `No ReShade games need review or safe removal.`

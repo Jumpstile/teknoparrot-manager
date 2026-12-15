@@ -2663,13 +2663,13 @@
     3. Pick the games.
 
        You will see: "ReShade removal preview -- no changes have been
-       made:". REMOVE rows are files it will remove. KEEP rows are files
-       it will leave alone.
+       made:". Rows that start "Remove from" are files it will remove.
+       Rows that start "Keep" are files it will leave alone.
 
-    4. Type REMOVE to back up and remove the files, or press Enter to
-       cancel.
+    4. Type REMOVE to back up and remove the files. Anything else
+       cancels.
 
-       You will see: "Removed effects from" with a number of games, and
+       You will see: "ReShade removed from" with a number of games, and
        "Next: You can undo this in ReShade > Undo ReShade changes."
 
   Cancel or back makes no changes.
