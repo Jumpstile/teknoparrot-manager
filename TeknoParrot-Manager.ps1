@@ -29512,7 +29512,8 @@ function Write-TpmAutoSyncInterruptedNotice {
         Write-TpmText -Text 'An earlier unpack of this game was stopped partway. TeknoParrot Manager put the old game folder back first.' -Color Yellow -Indent 4 -BreakLongWords
     }
     if (-not [string]::IsNullOrWhiteSpace($OldCopyPath)) {
-        $keptText = 'Your game folder from before it is kept here: {0}. You can delete it once the game works.' -f $OldCopyPath
+        # The old copy may hold the player's only saves and settings: the update copies extra files to Backups from the folder that is in place now, not from this one. So say so.
+        $keptText = 'The game folder from before the update is kept here: {0}. It may hold your saves and settings. Copy anything you want back before you delete it.' -f $OldCopyPath
         Write-TpmText -Text ('An earlier unpack of this game was stopped partway. ' + $keptText) -Color Yellow -Indent 4 -BreakLongWords
         [void]$FailureNotes.Add(("'{0}': an earlier unpack of this game was stopped partway. {1}" -f $RawName, $keptText))
     }

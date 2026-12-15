@@ -379,7 +379,8 @@ Describe 'SweepFixA N4 AutoSync after an unpack that was stopped partway' {
         [IO.File]::ReadAllText((Join-Path $stopped.Old 'save.dat')) | Should -BeExactly 'old save'
         Test-Path -LiteralPath $stopped.Marker | Should -BeFalse
         Get-N4Text | Should -Match ([regex]::Escape($stopped.Old))
-        Get-N4Text | Should -Match 'You can delete it once the game works'
+        Get-N4Text | Should -Match 'It may hold your saves and settings\. Copy anything you want back before you delete it\.'
+        Get-N4Text | Should -Not -Match 'once the game works'
         (@($result.FailureNotes) -join "`n") | Should -Match ([regex]::Escape($stopped.Old))
         [IO.File]::ReadAllText((Join-Path (Join-Path $fx.Games $name) 'game.exe')) | Should -BeExactly 'exe version one'
     }
