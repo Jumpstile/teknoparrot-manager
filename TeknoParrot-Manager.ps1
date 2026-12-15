@@ -76491,7 +76491,7 @@ if ($hasAnyAction) {
         Write-Host "  games TeknoParrot does not support yet, utilities/launchers, games that run" -ForegroundColor DarkCyan
         Write-Host "  on their own outside TeknoParrot (start those from their own folder), or" -ForegroundColor DarkCyan
         Write-Host "  games whose main file is named differently from what TeknoParrot expects." -ForegroundColor DarkCyan
-        Write-Host "  If you are sure TeknoParrot supports a game, add it in TeknoParrotUI yourself." -ForegroundColor DarkCyan
+        Write-TpmText -Text "If you are sure TeknoParrot supports a game, add it in TeknoParrotUI yourself." -Color DarkCyan
         Write-Host ""
         $lineLen = 70; $line = "  "; $firstU = $true
         foreach ($folder in $otherUnmatched) {
