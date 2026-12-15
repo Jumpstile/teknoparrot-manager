@@ -50164,9 +50164,10 @@ function Get-TpmGuidePartnerZips {
 # them). Network fetch, same convention as Get-BepInExRequiredGames: returns an empty array (never a
 # hardcoded fallback) if the fetch fails, caller just sees nothing to report.
 function Get-GameSetupNotes {
-    param([string]$UserProfilesDir, [string]$TeknoParrotRoot = '')
+    # GuideRows: the list this run already fetched (Get-EggmanGameData, possibly $null); without it the list is fetched here.
+    param([string]$UserProfilesDir, [string]$TeknoParrotRoot = '', [object]$GuideRows = $null)
 
-    $games = Get-EggmanGameData
+    $games = if ($PSBoundParameters.ContainsKey('GuideRows')) { $GuideRows } else { Get-EggmanGameData }
     $guideLoaded = [bool]$games
     $games = @(if ($games) { $games })
 
@@ -75318,6 +75319,9 @@ if ($registrationFolders.Count -gt 0) {
     Write-Host "Checking existing TeknoParrot games for registration changes." -ForegroundColor Cyan
     Write-Host "Only changed or new games will be written." -ForegroundColor DarkCyan
 }
+# The guide copy is fetched once here, before registration (the Shining Force Cross Exlesia exe pick reads the saved copy) and before the
+# compatibility check (Raw Thrills path lengths read it too), so a first run with no saved copy has it. The game notes below reuse this list.
+$guideRowsThisRun = Get-EggmanGameData
 Write-Host ""
 Write-Host "Indexing TeknoParrot game profiles..." -ForegroundColor Cyan
 $profileIndex = Build-ProfileIndex $gameProfilesDir
@@ -76347,7 +76351,7 @@ function Write-TpmActionRequiredReports {
 }
 
 $compatWarnings = Get-CompatibilityWarnings -UserProfilesDir $userProfilesDir -TeknoParrotRoot $tpRoot
-$setupNotes     = Get-GameSetupNotes -UserProfilesDir $userProfilesDir -TeknoParrotRoot $tpRoot
+$setupNotes     = Get-GameSetupNotes -UserProfilesDir $userProfilesDir -TeknoParrotRoot $tpRoot -GuideRows $guideRowsThisRun
 
 # Re-run after the firmware copy below, which can clear the only item.
 $testAnyAction = {
