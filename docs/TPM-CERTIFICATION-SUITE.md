@@ -279,6 +279,7 @@ Full certification including long-duration, scale, and stress testing.
 A normal certification run (`scripts\Run-TPM-Tests.ps1`, `scripts\Run-TPM-Certification-Suite.bat`) writes these files into its report folder:
 
 - `Pester-result-v1.json`, `Pester-summary.json`, `Pester-NUnit.xml` and `Pester-Failures.txt` (Pester results, with the skipped count)
+- `Pester-progress.txt` (one line: how many test files are done) and `Pester-files\` (one result, NUnit and log file per test file)
 - `PSScriptAnalyzer.json` (static analysis results)
 - `InstallHealth\InstallHealth.md` and `InstallHealth.json`, plus `InstallHealth-console.txt` (the Install Health report)
 - `TechnicalLogs\` (the output of each helper process, such as the Pester child)
@@ -384,20 +385,35 @@ pushing, or merging.
 ## Pester regression gate: hang detection and live progress (issue #136)
 
 The Pester regression gate runs in a separate PowerShell process
-(`scripts\Invoke-TPM-PesterChild.ps1`), not on a thread of the harness. While
-it runs:
+(`scripts\Invoke-TPM-PesterChild.ps1`), not on a thread of the harness. That
+process runs **one test file per process**: every `Tests\*.Tests.ps1` gets its
+own PowerShell process, four at a time (never more than half of the logical
+processors), largest files first. It does not start another file while free
+memory is below 1.5 GB (the progress line then says it is waiting for memory),
+and it stops a file that runs longer than 40 minutes (180 minutes for
+`TeknoParrot-Manager.Tests.ps1`) together with everything that file started. A
+file that crashes, times out or
+leaves no usable result counts as one failed item with the reason; it is never
+dropped. While it runs:
 
 - The wrapper prints `Certification is still running - hh:mm:ss elapsed` every
-  30 seconds, and passes on the step lines (`[n/m] ...`), the `Pester totals:`
-  line, the final status and the report paths. It writes no progress file.
+  30 seconds, and passes on the step lines (`[n/m] ...`), the
+  `Pester progress: N of M test files done` line (at most every 30 seconds), the
+  `Pester totals:` line, the final status and the report paths.
+- `Pester-progress.txt` in the report folder is one line, rewritten about every
+  half second: test files done of all, files with problems, the running files,
+  free memory and elapsed time. `Pester-files\` next to it keeps one result
+  file, one NUnit file and one log per test file the moment that file finishes,
+  so a stopped run still shows what was done.
 - A configurable hard timeout (`-PesterRegressionTimeoutSeconds`, default
-  1800s) stops the Pester process if it is ever exceeded. The harness then
-  throws `Pester regression suite timed out after N seconds.`; that message is
-  recorded as an `Unhandled validation error` check, and the run is not
-  certified.
+  1800s) stops the whole Pester stage, every file process included, if it is
+  ever exceeded. The harness then throws `Pester regression suite timed out
+  after N seconds.`; that message is recorded as an `Unhandled validation error`
+  check, and the run is not certified. A full run needs a much bigger value
+  than the default.
 - The Pester child's own output goes to `TechnicalLogs\`, and the final results
-  go to `Pester-result-v1.json`, `Pester-NUnit.xml`, `Pester-summary.json` and
-  `Pester-Failures.txt`.
+  (the sum of the per-file results) go to `Pester-result-v1.json`,
+  `Pester-NUnit.xml`, `Pester-summary.json` and `Pester-Failures.txt`.
 
 Skipped tests: some tests skip on purpose (they need an opt-in or an optional
 tool such as 7-Zip), so a skipped test does not fail certification. The count
