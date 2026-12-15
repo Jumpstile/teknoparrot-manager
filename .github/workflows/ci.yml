@@ -32,8 +32,10 @@ jobs:
         shell: powershell
         run: |
           $files = @(git ls-files '*.ps1' '*.psm1' '*.psd1')
+          # Latin-1 maps every byte to one character, so a regex over the text counts the bytes above 127 (a byte-by-byte pipeline took minutes).
+          $latin1 = [System.Text.Encoding]::GetEncoding(28591)
           $bad = @(foreach ($f in $files) {
-            $n = @([System.IO.File]::ReadAllBytes("$PWD\$f") | Where-Object { $_ -gt 127 }).Count
+            $n = [regex]::Matches($latin1.GetString([System.IO.File]::ReadAllBytes("$PWD\$f")), '[\u0080-\u00FF]').Count
             if ($n -gt 0) { "${f}: $n non-ASCII byte(s)" }
           })
           if ($bad.Count -gt 0) {
