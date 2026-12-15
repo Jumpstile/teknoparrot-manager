@@ -68870,7 +68870,7 @@ function New-TpmActionRequiredReportText {
     }
     if (@($unmatched).Count -gt 0) {
         [void]$builder.AppendLine(""); [void]$builder.AppendLine("GAME FOLDERS NOT MATCHED TO A TEKNOPARROT PROFILE (not registered)")
-        [void]$builder.AppendLine("Make sure TeknoParrot is up to date and TeknoParrotUI has been opened once (TeknoParrot Manager does not update or open it), then run Register only again.")
+        [void]$builder.AppendLine("Make sure TeknoParrot is up to date and TeknoParrotUI has been opened once (TeknoParrot Manager does not update it, and offers to open it only when TeknoParrot's first-time setup is not finished), then run Register only again.")
         [void]$builder.AppendLine("If they still do not match, they may be games TeknoParrot does not support yet, utilities/launchers, games that run on their own outside TeknoParrot (start those from their own folder), or games whose main file is named differently from what TeknoParrot expects.")
         [void]$builder.AppendLine("If you are sure TeknoParrot supports a game, add it in TeknoParrotUI yourself.")
         [void]$builder.AppendLine("----------------------------------------------------------")

@@ -30,6 +30,9 @@ Describe 'The not-matched list names games that run on their own' {
         $text = New-TpmActionRequiredReportText -Result ([pscustomobject]@{ Unmatched = @('Some Game (2001)', 'Escape from Monster Manor (Standalone)(0.82)') })
         $text | Should -Match 'GAME FOLDERS NOT MATCHED TO A TEKNOPARROT PROFILE'
         $text | Should -Match 'games that run on their own outside TeknoParrot \(start those from their own folder\)'
+        # TPM does ask to open TeknoParrot when its first-time setup is not finished, so the report must not say it never opens it.
+        $text | Should -Match 'does not update it, and offers to open it only when TeknoParrot''s first-time setup is not finished'
+        $text | Should -Not -Match 'does not update or open it'
         $text | Should -Match '(?s)GAMES THAT RUN ON THEIR OWN.*Escape from Monster Manor.*GAME FOLDERS NOT MATCHED.*Some Game \(2001\)'
     }
 }
