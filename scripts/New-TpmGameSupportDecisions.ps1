@@ -172,18 +172,18 @@ function Get-TpmActionReason {
 
 # One Graphics row for one vendor of one game, or $null when the guide says nothing about that card maker for the game.
 function Get-TpmGraphicsRow {
-    param([string]$Profile, [string]$Vendor, $Fact, [string[]]$Signals, $Templates, [string[]]$FixFieldSeen)
+    param([string]$ProfileCode, [string]$Vendor, $Fact, [string[]]$Signals, $Templates, [string[]]$FixFieldSeen)
     $key = $Vendor.ToLowerInvariant()
     $status = Get-TpmFactText -Row $Fact -Name ($key + '_status')
     $text = Get-TpmFactText -Row $Fact -Name ($key + '_issues')
     if ($status -cne 'NO' -and -not $text) { return $null }
     $graphics = $Templates.Graphics
-    $row = [ordered]@{ Profile = $Profile; Vendor = $Vendor; Status = $status; Text = $text }
+    $row = [ordered]@{ Profile = $ProfileCode; Vendor = $Vendor; Status = $status; Text = $text }
     if ($Signals -contains 'ignored-entry') { $row['Action'] = 'not-applicable'; $row['Reason'] = [string]$graphics.'not-applicable' }
     elseif ($text -match '(?i)applied automatically|^Automatic fix') { $row['Action'] = 'upstream-automatic'; $row['Reason'] = [string]$graphics.'upstream-automatic' }
     elseif ($Vendor -ceq 'AMD' -and $text -match 'Select AMD Fix in settings') {
         $row['Action'] = 'generic-fix-field'; $row['Reason'] = [string]$graphics.'generic-fix-field'
-        $row['Field'] = 'GPU Fix=AMD'; $row['FieldSeenInSampleProfile'] = ($FixFieldSeen -contains $Profile)
+        $row['Field'] = 'GPU Fix=AMD'; $row['FieldSeenInSampleProfile'] = ($FixFieldSeen -contains $ProfileCode)
     }
     elseif ($status -ceq 'WITH_FIX') { $row['Action'] = 'guided'; $row['Reason'] = $(if ($text -match 'DXVK') { [string]$graphics.'guided-third-party' } else { [string]$graphics.guided }) }
     else { $row['Action'] = 'warning'; $row['Reason'] = $(if ($status -ceq 'NO') { [string]$graphics.'warning-no' } else { [string]$graphics.'warning-issue' }) }
@@ -253,7 +253,7 @@ function New-TpmSupportDecisions {
         }
         [void]$profileRows.Add([pscustomobject]$row)
         foreach ($vendor in 'AMD', 'Intel', 'NVIDIA') {
-            $graphics = Get-TpmGraphicsRow -Profile $name -Vendor $vendor -Fact $fact -Signals $signals -Templates $Overrides.Templates -FixFieldSeen $fixFieldSeen
+            $graphics = Get-TpmGraphicsRow -ProfileCode $name -Vendor $vendor -Fact $fact -Signals $signals -Templates $Overrides.Templates -FixFieldSeen $fixFieldSeen
             if ($null -ne $graphics) { [void]$graphicsRows.Add([pscustomobject]$graphics) }
         }
     }
