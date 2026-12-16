@@ -41659,7 +41659,7 @@ function Test-TpmGameRulesTypesDocument {
 # A step kind or recipe operation this TPM does not know is skipped for that one game, which then says it needs a newer TPM; every other row still works.
 
 # The data format in one place. Lists: Max rows, Key (the fields that must be unique together) and Row (field -> shape). A shape is a rule word (Test-TpmGameRulesLeaf), a hashtable
-# (an object: "Name?" is optional, "*" names the field that picks the shape and "?" is the shape for any other value of it) or @(min, max, shape) (a list). Kinds: the step kinds this
+# (an object: "Name?" is optional, "*" marks an object whose Type field picks the shape and "?" is the shape for any other value of it) or @(min, max, shape) (a list). Kinds: the step kinds this
 # release acts on, each with the release that added it (Since) and the strict shape of its Params. This release has none, so every step is skipped for its game. OperationTypes is the same
 # for the operations of a data recipe: none yet. A kind never changes meaning: a need that no kind can say gets a new kind name in a later release.
 function Get-TpmGameRulesSupportSpec {
@@ -41693,7 +41693,7 @@ function Get-TpmGameRulesSupportSpec {
 # One value against one rule word of the support format. Every pattern ends in \z, because a plain $ would also accept a trailing line break.
 function Test-TpmGameRulesLeaf {
     param($Value, [string]$Rule)
-    $patterns = $script:TpmGameRulesLeafPatterns
+    $patterns = Get-Variable -Name TpmGameRulesLeafPatterns -Scope Script -ValueOnly -ErrorAction SilentlyContinue   # the owner tools run this under strict mode, where an unset variable throws
     if ($null -eq $patterns) {
         $patterns = $script:TpmGameRulesLeafPatterns = @{
             profile = [regex]'^[A-Za-z0-9][A-Za-z0-9_-]{0,79}\z'; kind = [regex]'^[A-Z][A-Za-z0-9]{1,39}\z'
@@ -41741,11 +41741,10 @@ function Test-TpmGameRulesShape {
     }
     if ($Value -isnot [pscustomobject]) { return "$Where is not an object." }
     if ($Shape.ContainsKey('*')) {
-        $pick = [string]$Shape['*']
-        if ($Value.$pick -isnot [string]) { return "$Where.$pick is not valid." }
-        $chosen = if (@($Shape.Keys) -ccontains $Value.$pick) { $Shape[$Value.$pick] } else { $Shape['?'] }
-        if ($chosen -ceq 'refused') { return "$Where is a $($Value.$pick) operation, which a data file may not use." }
-        return (Test-TpmGameRulesShape -Value $Value -Shape $chosen -Where $Where -Extra $pick)
+        if (-not $Value.PSObject.Properties['Type'] -or $Value.Type -isnot [string]) { return "$Where.Type is not valid." }
+        $chosen = if (@($Shape.Keys) -ccontains $Value.Type) { $Shape[$Value.Type] } else { $Shape['?'] }
+        if ($chosen -ceq 'refused') { return "$Where is a $($Value.Type) operation, which a data file may not use." }
+        return (Test-TpmGameRulesShape -Value $Value -Shape $chosen -Where $Where -Extra 'Type')
     }
     $names = @($Value.PSObject.Properties.Name)
     $optional = @($Shape.Keys | Where-Object { $_.Length -gt 1 -and $_.EndsWith('?') } | ForEach-Object { $_.TrimEnd('?') })
@@ -41753,7 +41752,7 @@ function Test-TpmGameRulesShape {
     if (@($names | Where-Object { $_ -cnotin ($required + $optional + $Extra) }).Count -gt 0 -or @($required | Where-Object { $_ -cnotin $names }).Count -gt 0) { return "$Where has missing or unknown fields." }
     foreach ($field in ($required + $optional)) {
         if ($names -cnotcontains $field) { continue }
-        $why = Test-TpmGameRulesShape -Value $Value.$field -Shape $(if ($Shape.ContainsKey($field)) { $Shape[$field] } else { $Shape[$field + '?'] }) -Where "$Where.$field"
+        $why = Test-TpmGameRulesShape -Value $Value.PSObject.Properties[$field].Value -Shape $(if ($Shape.ContainsKey($field)) { $Shape[$field] } else { $Shape[$field + '?'] }) -Where "$Where.$field"
         if ($why) { return $why }
     }
     return ''
@@ -41775,13 +41774,13 @@ function Get-TpmGameRulesSupportProblem {
     $spec = Get-TpmGameRulesSupportSpec
     foreach ($listName in $spec.Lists.Keys) {
         $list = $spec.Lists[$listName]
-        $rows = $Doc.$listName
+        $rows = $Doc.PSObject.Properties[$listName].Value
         if ($rows -isnot [object[]] -or $rows.Count -gt $list.Max) { return "$listName must be a list of at most $($list.Max) rows." }
         $seen = New-Object 'System.Collections.Generic.HashSet[string]'
         for ($i = 0; $i -lt $rows.Count; $i++) {
             $why = Test-TpmGameRulesShape -Value $rows[$i] -Shape $list.Row -Where "$listName[$i]"
             if ($why) { return $why }
-            if (-not $seen.Add((@($list.Key.Split(',') | ForEach-Object { [string]$rows[$i].$_ }) -join '|').ToLowerInvariant())) { return "$listName[$i] is a second row for the same game." }
+            if (-not $seen.Add((@($list.Key.Split(',') | ForEach-Object { [string]$rows[$i].PSObject.Properties[$_].Value }) -join '|').ToLowerInvariant())) { return "$listName[$i] is a second row for the same game." }
         }
     }
     if ($Doc.Recipes.Count -eq 0) { return '' }
@@ -41865,11 +41864,13 @@ function Set-TpmGameRulesSupportOverlay {
         Gpu = @{}; Notes = @{}; Steps = @(); Recipes = @()
         Newer = (New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase))
     }
-    foreach ($list in 'PathLimits', 'FileVersionPins') {
-        foreach ($row in $Document.$list) {
-            if ($overlay.$list.ContainsKey([string]$row.Profile)) { Write-Log ('GameRules: the game support row {0} for {1} was not used, because this release already has one.' -f $list, $row.Profile); continue }
-            $overlay.$list[[string]$row.Profile] = $(if ($list -ceq 'PathLimits') { @{ Suggested = [string]$row.Suggested } } else { @{ FileName = [string]$row.FileName; RequiredCrc = [string]$row.RequiredCrc } })
-        }
+    foreach ($row in $Document.PathLimits) {
+        if ($overlay.PathLimits.ContainsKey([string]$row.Profile)) { Write-Log ('GameRules: the game support row PathLimits for {0} was not used, because this release already has one.' -f $row.Profile); continue }
+        $overlay.PathLimits[[string]$row.Profile] = @{ Suggested = [string]$row.Suggested }
+    }
+    foreach ($row in $Document.FileVersionPins) {
+        if ($overlay.FileVersionPins.ContainsKey([string]$row.Profile)) { Write-Log ('GameRules: the game support row FileVersionPins for {0} was not used, because this release already has one.' -f $row.Profile); continue }
+        $overlay.FileVersionPins[[string]$row.Profile] = @{ FileName = [string]$row.FileName; RequiredCrc = [string]$row.RequiredCrc }
     }
     foreach ($row in $Document.GpuWarnings) {
         if (-not $overlay.Gpu.ContainsKey([string]$row.Vendor)) { $overlay.Gpu[[string]$row.Vendor] = New-Object System.Collections.Generic.List[string] }
@@ -41913,9 +41914,9 @@ function Get-TpmGameRulesSupportNote {
 # The rows of one built-in table: the table of this release plus the signed support rows, merged once when the file was loaded. A built-in row always wins. List: PathLimits or FileVersionPins.
 function Get-TpmGameRulesSupportTable {
     param([ValidateSet('PathLimits', 'FileVersionPins')][string]$List)
-    if ($null -ne $script:TpmGameRulesSupportOverlay) { return $script:TpmGameRulesSupportOverlay.$List }
-    if ($List -ceq 'PathLimits') { return $RawThrillsPathLimits }
-    return $FileVersionPins
+    $overlay = $script:TpmGameRulesSupportOverlay
+    if ($List -ceq 'PathLimits') { return $(if ($null -ne $overlay) { $overlay.PathLimits } else { $RawThrillsPathLimits }) }
+    return $(if ($null -ne $overlay) { $overlay.FileVersionPins } else { $FileVersionPins })
 }
 
 # Extra "does not work on this card maker" profile names from the two updates (the game rules file and the game support file). Add-only: the caller unions them with the shipped list.

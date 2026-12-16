@@ -14,6 +14,7 @@ try { $null = & git -C $gsRepoRoot cat-file -e ($gsOldTag + ':TeknoParrot-Manage
 
 BeforeAll {
     $script:GsRepo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+    $script:GsOldTag = 'v1.0-RC9.6'   # a variable of the file's top level is not visible when the tests run, so the tag is set here
     $tokens = $null; $parseErrors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:GsRepo 'TeknoParrot-Manager.ps1'), [ref]$tokens, [ref]$parseErrors)
     if ($parseErrors.Count -gt 0) { throw 'Game support tests could not parse the production script.' }
@@ -281,7 +282,8 @@ Describe 'Game support data' {
 
     # Design test 10: nobody who runs an older TPM, or no newer file yet, sees a change.
     It 'accepts the published game rules file in the newest release that is already out' -Skip:(-not $gsHasOld) {
-        $oldText = (& git -C $script:GsRepo show ($gsOldTag + ':TeknoParrot-Manager.ps1') 2>$null) -join "`r`n"
+        $oldText = (& git -C $script:GsRepo show ($script:GsOldTag + ':TeknoParrot-Manager.ps1') 2>$null) -join "`r`n"
+        $oldText | Should -Not -BeLike '*Get-TpmGameRulesSupportSpec*' -Because 'this must be the text of the release that is already out'
         $oldAst = [System.Management.Automation.Language.Parser]::ParseInput($oldText, [ref]$null, [ref]$null)
         $validator = $oldAst.Find({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -ceq 'Test-TpmGameRulesDocument' }, $true)
         $validator | Should -Not -BeNullOrEmpty
