@@ -343,6 +343,85 @@ Describe 'Game support data' {
         (Get-FileHash -LiteralPath "$($world.Game)\settings.dat" -Algorithm SHA256).Hash | Should -Be $world.Before
     }
 
+    # Design test 14: a step of a known kind with a bad parameter is an owner mistake. The whole file is refused and the good data stays in use.
+    It 'refuses a file whose <Kind> row has <Problem>, keeps the good data and says so once' -ForEach @(
+        @{ Kind = 'CompanionZips'; Problem = 'a ZIP name that leaves the folder'; Params = '{"ZipNames":["../up.zip"]}' }
+        @{ Kind = 'TwinProfiles'; Problem = 'a field it does not have'; Params = '{"TwinOf":"OldTwin","Extra":"x"}' }
+        @{ Kind = 'Developer'; Problem = 'both a name and Blank'; Params = '{"Name":"A Studio","Blank":true}' }
+        @{ Kind = 'PackageMaker'; Problem = 'a package that is not a plain folder name'; Params = '{"Package":"..","Maker":"A Maker"}' }
+        @{ Kind = 'EmulatorFlags'; Problem = 'a flag set to false'; Params = '{"PackageFolders":false}' }
+    ) {
+        Set-GsServer -Support (New-GsSupport -Version 1 -PathLimits '{"Profile":"NewGameZ","Suggested":"NGZ"}')
+        $null = Invoke-GsStart
+        Set-GsServer -Support (New-GsSupport -Version 2 -Steps ('{{"Target":"BadRowGame","Kind":"{0}","Params":{1}}}' -f $Kind, $Params))
+        $null = Invoke-GsStart
+        Get-GsYellowCount | Should -Be 1
+        $script:TpmGameRulesSupportOverlay.Version | Should -Be 1
+    }
+
+    # Design test 15: one row of each of the five step kinds changes what the player sees for its own game.
+    It 'uses one row of each step kind: extra ZIPs, a twin pair, a developer, a package maker and emulator flags' {
+        $steps = @(
+            '{"Target":"CzGame","Kind":"CompanionZips","Params":{"ZipNames":["mid.zip","aud.zip"]}}'
+            '{"Target":"NewTwin","Kind":"TwinProfiles","Params":{"TwinOf":"OldTwin"}}'
+            '{"Target":"LoneTwin","Kind":"TwinProfiles","Params":{"TwinOf":"NotInstalled"}}'
+            '{"Target":"DevGame","Kind":"Developer","Params":{"Name":"Data Studio"}}'
+            '{"Target":"BlankGame","Kind":"Developer","Params":{"Blank":true}}'
+            '{"Target":"TeknoNewPack","Kind":"PackageMaker","Params":{"Package":"TeknoNewPack","Maker":"New Maker"}}'
+            '{"Target":"TeknoMCR","Kind":"PackageMaker","Params":{"Package":"TeknoMCR","Maker":"Wrong Maker"}}'
+            '{"Target":"NewEmu","Kind":"EmulatorFlags","Params":{"PackageFolders":true}}'
+            '{"Target":"NewEmu2","Kind":"EmulatorFlags","Params":{"StartupFilesOf":"BaseEmu"}}'
+        ) -join ','
+        Set-GsServer -Support (New-GsSupport -Steps $steps)
+        $null = Invoke-GsStart
+        Get-GsYellowCount | Should -Be 0
+        @($script:GsLog | Where-Object { $_ -like '*does not know*' }).Count | Should -Be 0
+
+        # CompanionZips: Library Health names the ZIPs that are not beside the game ZIP, and stops once they are.
+        $folder = New-GsGame -Code 'CzGame'
+        $index = Get-TpmGuideSetupIndex -Codes @('CzGame')
+        $doc = Read-Xml (Join-Path $script:GsProfiles 'CzGame.xml')
+        $reasons = @(Get-TpmGameReadinessReasons -Doc $doc -Code 'CzGame' -FileFound $true -PartnerZips $index.PartnerZips)
+        ($reasons | ForEach-Object { $_.Code + ': ' + $_.Detail }) | Should -Be @('PartnerZipMissing: mid.zip, aud.zip')
+        foreach ($name in 'mid.zip', 'aud.zip') { [System.IO.File]::WriteAllText((Join-Path $folder $name), '') }
+        @(Get-TpmGameReadinessReasons -Doc $doc -Code 'CzGame' -FileFound $true -PartnerZips $index.PartnerZips).Count | Should -Be 0
+
+        # TwinProfiles: the two installed profiles are one game; a row whose twin is not installed does nothing.
+        $profiles = Join-Path $TestDrive ('twin-' + [guid]::NewGuid().ToString('N') + '\GameProfiles')
+        [void][System.IO.Directory]::CreateDirectory($profiles)
+        foreach ($code in 'NewTwin', 'OldTwin', 'LoneTwin') { [System.IO.File]::WriteAllText((Join-Path $profiles ($code + '.xml')), '<GameProfile><ExecutableName>game.exe</ExecutableName><EmulatorType>Other</EmulatorType></GameProfile>') }
+        $table = Get-TpmTeknoChiTwinTable -GameProfilesDir $profiles
+        @($table.Keys) | Should -Be @('NewTwin')
+        @($table['NewTwin']) | Should -Be @('OldTwin')
+        Test-TpmKnownTwinPair -CodeA 'OldTwin' -CodeB 'NewTwin' -GameProfilesDir $profiles | Should -BeTrue
+
+        # Developer: the data name fills a game the list does not know; Blank keeps a developer the list gives out of LaunchBox; every other game keeps the list's.
+        Mock Get-TpmGamesDbPick { if ($Title -eq 'Listed Game') { return [pscustomobject]@{ Kind = 'Exact'; Id = '7'; Name = 'Listed Game'; QueryName = $Title; Level = 1; Score = 1.0 } }; return [pscustomobject]@{ Kind = 'None' } }
+        Mock Get-TpmGamesDbQualifiedMap { @{} }
+        $gamesIndex = [pscustomobject]@{ ById = @{ '7' = [pscustomobject]@{ Id = '7'; Name = 'Listed Game'; Platform = 'Arcade'; Year = 1999; Developer = 'Hardware Maker Inc'; Publisher = '' } }; ByName = @{} }
+        $listed = { param($code) (Resolve-TpmGameMatch -Index $gamesIndex -Subject (New-TpmMatchSubject -Code $code -MetadataName 'Listed Game')).Facts.Developer }
+        (& $listed 'PlainGame') | Should -Be 'Hardware Maker Inc'
+        (& $listed 'BlankGame') | Should -Be ''
+        (Resolve-TpmGameMatch -Index $gamesIndex -Subject (New-TpmMatchSubject -Code 'DevGame' -MetadataName 'Unlisted Game')).Facts.Developer | Should -Be 'Data Studio'
+
+        # PackageMaker: a new add-on package gets its maker; the maker this release already knows for TeknoMCR is not replaced.
+        Get-TpmMatchMaker -Text 'TeknoNewPack Some Board' | Should -Be 'New Maker'
+        Get-TpmMatchMaker -Text 'TeknoMCR Bally Board' | Should -Be 'Bally Midway'
+
+        # EmulatorFlags: a new type's games name their own add-on folder; another new type uses a type's startup files. The built-in table itself is left as it was.
+        $script:EmulatorBiosRequirements = @{
+            NewEmu = @{ EmulatorFolders = @('NewEmu'); NewEmulator = $true }; NewEmu2 = @{ EmulatorFolders = @('NewEmu2'); NewEmulator = $true }
+            BaseEmu = @{ EmulatorFolders = @('BaseEmu'); Files = @(@{ Name = 'start.bin'; RelativeDir = '' }) }
+        }
+        $rows = Get-TpmPrerequisiteTable
+        $rows['NewEmu'].Contains('PackageFolders') | Should -BeTrue
+        @($rows['NewEmu2']['FilesFolders']) | Should -Be @('BaseEmu')
+        @($rows['NewEmu2']['EmulatorFolders']) | Should -Be @('NewEmu2')
+        $rows['BaseEmu'].Contains('StartupFilesOf') | Should -BeFalse
+        $script:EmulatorBiosRequirements['NewEmu'].Contains('PackageFolders') | Should -BeFalse
+        $script:EmulatorBiosRequirements = @{}
+    }
+
     # Design test 8: support is the default. A game with no row and no recipe needs nothing from the data.
     It 'says "Nothing extra needed" for a new game that has no row and no recipe, even when the file has rows for other games' {
         Set-GsServer -Support (New-GsSupport -PathLimits '{"Profile":"NewRtGame","Suggested":"NRTG"}' -Steps '{"Target":"OtherGame","Kind":"Developer","Params":{"Name":"Acme"}}')

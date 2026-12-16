@@ -41660,8 +41660,8 @@ function Test-TpmGameRulesTypesDocument {
 # A step kind or recipe operation this TPM does not know is skipped for that one game, which then says it needs a newer TPM; every other row still works.
 
 # The data format in one place. Lists: Max rows, Key (the fields that must be unique together) and Row (field -> shape). A shape is a rule word (Test-TpmGameRulesLeaf), a hashtable
-# (an object: "Name?" is optional, "*" marks an object whose Type field picks the shape and "?" is the shape for any other value of it) or @(min, max, shape) (a list). Kinds: the step kinds this
-# release acts on, each with the release that added it (Since) and the strict shape of its Params. This release has none, so every step is skipped for its game. OperationTypes is the same
+# (an object: "Name?" is optional, "#" = 1 means exactly one of the optional fields, "*" marks an object whose Type field picks the shape and "?" is the shape for any other value of it)
+# or @(min, max, shape) (a list). Kinds: the step kinds this release acts on, each with the release that added it (Since) and the strict shape of its Params. OperationTypes is the same
 # for the operations of a data recipe: the five file operations below. A kind never changes meaning: a need that no kind can say gets a new kind name in a later release.
 function Get-TpmGameRulesSupportSpec {
     $operation = @{
@@ -41686,7 +41686,13 @@ function Get-TpmGameRulesSupportSpec {
             Recipes         = @{ Max = 1000; Key = 'Id'; Row = $recipe }
             Steps           = @{ Max = 4000; Key = 'Target,Kind'; Row = @{ Target = 'profile'; Kind = 'kind'; Params = 'params' } }
         }
-        Kinds = [ordered]@{}
+        Kinds = [ordered]@{
+            CompanionZips = @{ Since = 'RC9.8'; Params = @{ ZipNames = @(1, 10, 'zip') } }
+            TwinProfiles  = @{ Since = 'RC9.8'; Params = @{ TwinOf = 'profile' } }
+            Developer     = @{ Since = 'RC9.8'; Params = @{ 'Name?' = 'text80'; 'Blank?' = 'true'; '#' = 1 } }
+            PackageMaker  = @{ Since = 'RC9.8'; Params = @{ Package = 'folder'; Maker = 'text80' } }
+            EmulatorFlags = @{ Since = 'RC9.8'; Params = @{ 'PackageFolders?' = 'true'; 'StartupFilesOf?' = 'type'; '#' = 1 } }
+        }
         OperationTypes = @($operation.Keys | Where-Object { $operation[$_] -is [hashtable] })
     }
 }
@@ -41697,7 +41703,7 @@ function Test-TpmGameRulesLeaf {
     $patterns = Get-Variable -Name TpmGameRulesLeafPatterns -Scope Script -ValueOnly -ErrorAction SilentlyContinue   # the owner tools run this under strict mode, where an unset variable throws
     if ($null -eq $patterns) {
         $patterns = $script:TpmGameRulesLeafPatterns = @{
-            profile = [regex]'^[A-Za-z0-9][A-Za-z0-9_-]{0,79}\z'; kind = [regex]'^[A-Z][A-Za-z0-9]{1,39}\z'
+            profile = [regex]'^[A-Za-z0-9][A-Za-z0-9_-]{0,79}\z'; type = [regex]'^[A-Za-z][A-Za-z0-9_]{1,63}\z'; kind = [regex]'^[A-Z][A-Za-z0-9]{1,39}\z'
             id = [regex]'^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\z'; group = [regex]'^([A-Za-z0-9][A-Za-z0-9._-]{0,79})?\z'; filename = [regex]'^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,99}\z'
             short = [regex]'^[A-Za-z0-9_-]{1,12}\z'; crc = [regex]'^[0-9A-F]{8}\z'; sha = [regex]'^[0-9A-Fa-f]{64}\z'; vendor = [regex]'^(AMD|Intel|NVIDIA)\z'
             zip = [regex]'^[^\\/<>:"|?*\x00-\x1F\x7F]{1,100}(?i:\.zip)\z'; role = [regex]'^(Main|Supplementary|UserSelected)\z'; empty = [regex]'^\z'
@@ -41707,6 +41713,7 @@ function Test-TpmGameRulesLeaf {
         }
     }
     switch ($Rule) {
+        'true' { return ($Value -is [bool] -and [bool]$Value) }
         'size' { return (($Value -is [int] -or $Value -is [long]) -and $Value -ge 1 -and $Value -le 536870912) }
         'refused' { return $false }
         'value' { return ($Value -is [bool] -or $Value -is [int] -or $Value -is [long] -or (Test-TpmGameRulesLeaf -Value $Value -Rule 'plain') -or ($Value -is [object[]] -and $Value.Count -le 10 -and @($Value | Where-Object { -not (Test-TpmGameRulesLeaf -Value $_ -Rule 'plain') }).Count -eq 0)) }
@@ -41721,6 +41728,7 @@ function Test-TpmGameRulesLeaf {
     }
     if ($Value -isnot [string]) { return $false }
     if ($Rule.StartsWith('text')) { return ($Value.Length -le [int]$Rule.Substring(4) -and $patterns['printable'].IsMatch($Value) -and $Value -inotmatch '://|www\.|http') }
+    if ($Rule -ceq 'folder') { return (Test-TpmPlainFolderName $Value) }
     if ($Rule -ceq 'short') { return ($patterns['short'].IsMatch($Value) -and (Test-TpmPlainFolderName $Value)) }
     if ($Rule -ceq 'rel') {
         # One relative path under the game folder: forward slashes, no drive, no "..", no part Windows would change or reserve.
@@ -41750,7 +41758,8 @@ function Test-TpmGameRulesShape {
     $names = @($Value.PSObject.Properties.Name)
     $optional = @($Shape.Keys | Where-Object { $_.Length -gt 1 -and $_.EndsWith('?') } | ForEach-Object { $_.TrimEnd('?') })
     $required = @($Shape.Keys | Where-Object { $_.Length -gt 1 -and -not $_.EndsWith('?') })
-    if (@($names | Where-Object { $_ -cnotin ($required + $optional + $Extra) }).Count -gt 0 -or @($required | Where-Object { $_ -cnotin $names }).Count -gt 0) { return "$Where has missing or unknown fields." }
+    if (@($names | Where-Object { $_ -cnotin ($required + $optional + $Extra) }).Count -gt 0 -or @($required | Where-Object { $_ -cnotin $names }).Count -gt 0 -or
+        ($Shape.ContainsKey('#') -and @($names | Where-Object { $_ -cin $optional }).Count -ne $Shape['#'])) { return "$Where has missing or unknown fields." }
     foreach ($field in ($required + $optional)) {
         if ($names -cnotcontains $field) { continue }
         $why = Test-TpmGameRulesShape -Value $Value.PSObject.Properties[$field].Value -Shape $(if ($Shape.ContainsKey($field)) { $Shape[$field] } else { $Shape[$field + '?'] }) -Where "$Where.$field"
@@ -41768,8 +41777,8 @@ function Get-TpmGameRulesBuiltInRecipes {
     return [pscustomobject]@{ Ids = $ids; Profiles = $profiles }
 }
 
-# The first problem in a parsed support document, or '' when it is sound. Every list is checked row by row against the spec (a step's Params only get the size check, because this release
-# knows no step kind, so a later release can add kinds), and every recipe is checked against the recipes this release ships.
+# The first problem in a parsed support document, or '' when it is sound. Every list is checked row by row against the spec. A step of a known kind then gets that kind's own strict
+# Params check (an unknown kind keeps only the size check, so a later release can add kinds), and every recipe is checked against the recipes this release ships.
 function Get-TpmGameRulesSupportProblem {
     param($Doc, [string]$ProgramRoot)
     $spec = Get-TpmGameRulesSupportSpec
@@ -41783,6 +41792,11 @@ function Get-TpmGameRulesSupportProblem {
             if ($why) { return $why }
             if (-not $seen.Add((@($list.Key.Split(',') | ForEach-Object { [string]$rows[$i].PSObject.Properties[$_].Value }) -join '|').ToLowerInvariant())) { return "$listName[$i] is a second row for the same game." }
         }
+    }
+    for ($i = 0; $i -lt $Doc.Steps.Count; $i++) {
+        if (@($spec.Kinds.Keys) -cnotcontains $Doc.Steps[$i].Kind) { continue }
+        $why = Test-TpmGameRulesShape -Value $Doc.Steps[$i].Params -Shape $spec.Kinds[$Doc.Steps[$i].Kind].Params -Where "Steps[$i].Params"
+        if ($why) { return $why }
     }
     if ($Doc.Recipes.Count -eq 0) { return '' }
     $builtIn = Get-TpmGameRulesBuiltInRecipes -ProgramRoot $ProgramRoot
@@ -41854,8 +41868,8 @@ function Set-TpmGameRulesTypesOverlay {
     $script:TpmGameRulesTypesOverlay = $rows
 }
 
-# Null clears. Otherwise sorts the rows of a verified support file by profile code. A step of a kind this TPM knows and a recipe whose operations it knows are kept (this release knows
-# no step kind, so Steps stays empty). The rest are skipped: their games get the "needs a newer TPM" line (Get-TpmGameRulesSupportNote) and one log line names each unknown kind or operation.
+# Null clears. Otherwise sorts the rows of a verified support file by profile code. A step of a kind this TPM knows and a recipe whose operations it knows are kept. The rest are
+# skipped: their games get the "needs a newer TPM" line (Get-TpmGameRulesSupportNote) and one log line names each unknown kind or operation.
 function Set-TpmGameRulesSupportOverlay {
     param($Document)
     if ($null -eq $Document) { $script:TpmGameRulesSupportOverlay = $null; return }
@@ -41910,6 +41924,16 @@ function Get-TpmGameRulesSupportNote {
         if ($type -and $overlay.Newer.Contains([string]$type)) { return $note }
     }
     return ''
+}
+
+# The kept rows (Target and Params) of one step kind from the signed game support file, for one target when given; nothing when no file is in use. Params were checked strictly when the file was
+# loaded, and each kind has one reader below that uses only its own Params: CompanionZips (Get-TpmGuideSetupIndex), TwinProfiles (Get-TpmTeknoChiTwinTable), Developer (Resolve-TpmGameMatch),
+# PackageMaker (Get-TpmMatchMaker) and EmulatorFlags (Get-TpmPrerequisiteTable). Nothing in a row is run or used to build a path.
+function Get-TpmGameRulesSteps {
+    param([Parameter(Mandatory)][string]$Kind, [string]$Target = '')
+    $overlay = Get-Variable -Name TpmGameRulesSupportOverlay -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+    if ($null -eq $overlay) { return @() }
+    return @($overlay.Steps | Where-Object { $_.Kind -ceq $Kind -and (-not $Target -or $_.Target -ieq $Target) })
 }
 
 # The rows of one built-in table: the table of this release plus the signed support rows, merged once when the file was loaded. A built-in row always wins. List: PathLimits or FileVersionPins.
@@ -47781,6 +47805,8 @@ function Get-TpmTeknoChiTwinTable {
     if ([string]::IsNullOrWhiteSpace($GameProfilesDir) -or -not (Test-Path -LiteralPath $GameProfilesDir -PathType Container)) { return $table }
     $metadataFile = Join-Path (Split-Path -Parent $GameProfilesDir) 'Metadata.catalog.json'
     $stamp = (Get-Item -LiteralPath $GameProfilesDir).LastWriteTimeUtc.Ticks   # the folder and the Metadata file both decide the pairs
+    $dataPairs = @(Get-TpmGameRulesSteps -Kind 'TwinProfiles')   # and so do the TwinProfiles rows of the signed game support file
+    $stamp = [string]$stamp + '/' + (@($dataPairs | ForEach-Object { [string]$_.Target + '>' + [string]$_.Params.TwinOf }) -join ',')
     if (Test-Path -LiteralPath $metadataFile -PathType Leaf) { $stamp = [string]$stamp + '/' + (Get-Item -LiteralPath $metadataFile).LastWriteTimeUtc.Ticks }
     $cache = Get-Variable -Name TpmTeknoChiTwinCache -Scope Script -ValueOnly -ErrorAction SilentlyContinue
     if ($null -ne $cache -and $cache.Dir -eq $GameProfilesDir -and $cache.Stamp -eq $stamp) { return $cache.Table }
@@ -47803,6 +47829,12 @@ function Get-TpmTeknoChiTwinTable {
         if (-not $twinName) { continue }
         $pairs = @($others | Where-Object { $_.Exe -ieq $twin.Exe -and (& $named $_) -ieq $twinName })
         if ($pairs.Count -eq 1) { $table[$twin.Code] = @($pairs[0].Code) }
+    }
+    # A TwinProfiles row pairs a profile with an older one the Metadata did not pair. Both must be installed, and a pair found above always wins.
+    foreach ($row in $dataPairs) {
+        $newer = @($profiles | Where-Object { $_.Code -ieq [string]$row.Target })
+        $older = @($profiles | Where-Object { $_.Code -ieq [string]$row.Params.TwinOf })
+        if ($newer.Count -eq 1 -and $older.Count -eq 1 -and $newer[0].Code -ine $older[0].Code -and -not $table.Contains($newer[0].Code)) { $table[$newer[0].Code] = @($older[0].Code) }
     }
     if ($tekno.Count -gt 0 -and $table.Count -eq 0 -and -not (Test-Path -LiteralPath (Join-Path $tpRoot 'Metadata.catalog.json') -PathType Leaf)) {
         Write-Log 'TeknoChi twins: TeknoParrot has no Metadata.catalog.json here, so TeknoChi games are not paired with their older profiles.'
@@ -48387,6 +48419,25 @@ function Get-TpmPrerequisiteTable {
             if ($old -is [System.Collections.IDictionary] -and @($old.Keys | Where-Object { $_ -cnotin @('EmulatorFolders', 'NewEmulator', 'SameAs') }).Count -gt 0) { continue }
             if ($overlay[$type].ContainsKey('SameAs') -and -not $built.ContainsKey([string]$overlay[$type]['SameAs'])) { continue }
             $table[$type] = $overlay[$type]
+        }
+    }
+    # EmulatorFlags rows of the signed game support file give a plain row (folders and NewEmulator only) one more flag: PackageFolders, or the startup files of another plain-or-built-in type.
+    $flags = @(Get-TpmGameRulesSteps -Kind 'EmulatorFlags')
+    if ($flags.Count -gt 0) {
+        $table = $table.Clone()
+        foreach ($step in $flags) {
+            $type = [string]$step.Target
+            $row = if ($table.ContainsKey($type)) { $table[$type] } else { $null }
+            if ($row -isnot [System.Collections.IDictionary] -or @($row.Keys | Where-Object { $_ -cnotin @('EmulatorFolders', 'NewEmulator') }).Count -gt 0) { continue }
+            $row = $row.Clone()
+            if ($step.Params.PSObject.Properties['PackageFolders']) { $row['PackageFolders'] = $true }
+            else {
+                $named = [string]$step.Params.StartupFilesOf
+                $source = if ($table.ContainsKey($named)) { $table[$named] } else { $null }
+                if ($named -ieq $type -or $source -isnot [System.Collections.IDictionary] -or $source.Contains('StartupFilesOf') -or $source.Contains('SameAs') -or -not $row.Contains('EmulatorFolders')) { continue }
+                $row['StartupFilesOf'] = $named
+            }
+            $table[$type] = $row
         }
     }
     $aliases = @($table.Keys | Where-Object { $table[$_] -is [System.Collections.IDictionary] -and $table[$_].Contains('SameAs') -and $table.ContainsKey([string]$table[$_]['SameAs']) })
@@ -50646,7 +50697,7 @@ function Get-TpmGuideSetupIndex {
     }
     # A registered game's companion ZIPs count whether or not the guide or Metadata names them (see Get-TpmCompanionZips).
     foreach ($code in @($Codes)) {
-        $companions = @(Get-TpmCompanionZips -Code $code -TeknoParrotRoot $TeknoParrotRoot)
+        $companions = @(Get-TpmCompanionZips -Code $code -TeknoParrotRoot $TeknoParrotRoot) + @(Get-TpmGameRulesSteps -Kind 'CompanionZips' -Target $code | ForEach-Object { $_.Params.ZipNames })
         if ($companions.Count -gt 0) { $partnerZips[$code] = @(@($partnerZips[$code]) + $companions | Where-Object { $_ } | Select-Object -Unique) }
     }
     return [pscustomobject]@{ Steps = $steps; PartnerZips = $partnerZips }
@@ -61338,6 +61389,10 @@ function Get-TpmMatchMaker {
     foreach ($maker in @('Bandai Namco', 'Raw Thrills', 'Incredible Technologies', 'Play Mechanix', 'Global VR', 'American Laser Games', 'Namco', 'Sega', 'Taito', 'Konami', 'Capcom', 'Examu', 'Atari', 'Midway', 'SNK', 'Tecmo', 'Gaelco', 'Sammy', 'Sony', 'Cave', 'Arika', 'IT', 'TeknoMCR')) {
         if ($label -match ('(?i)^' + [regex]::Escape($maker) + '\b')) { return $(if ($maker -eq 'IT') { 'Incredible Technologies' } elseif ($maker -eq 'TeknoMCR') { 'Bally Midway' } else { $maker }) }
     }
+    # A PackageMaker row of the signed game support file names the maker of every game of one add-on package. The rows above always win.
+    foreach ($row in @(Get-TpmGameRulesSteps -Kind 'PackageMaker')) {
+        if ($label -match ('(?i)^' + [regex]::Escape([string]$row.Params.Package) + '\b')) { return [string]$row.Params.Maker }
+    }
     $first = ($label -split '\s+')[0]
     # A TeknoParrot loader or package name ("TeknoBankP", "TeknoFunkyBee") is a module, not a company.
     if ($first -match "^[A-Za-z][A-Za-z0-9&'-]{2,}$" -and $first -inotin @('PC', 'Linux', 'Windows', 'System', 'Arcade', 'Game', 'Based', 'Console', 'Unknown') -and $first -notmatch '^Tekno') { return $first }
@@ -62167,6 +62222,10 @@ function Get-TpmProfileMatchSubject {
 function Resolve-TpmGameMatch {
     [CmdletBinding()] param([Parameter(Mandatory)]$Index, [Parameter(Mandatory)]$Subject)
     $facts = [pscustomobject]@{ Year = [int]$Subject.Year; Developer = ''; Hardware = [string]$Subject.Hardware }
+    # A Developer row of the signed game support file: Name is used when the list gives none, and Blank keeps the field empty even when the list gives one.
+    $developerRow = Get-TpmGameRulesSteps -Kind 'Developer' -Target ([string]$Subject.Code) | Select-Object -First 1
+    $developerBlank = $null -ne $developerRow -and $null -ne $developerRow.Params.PSObject.Properties['Blank']
+    if ($null -ne $developerRow -and -not $developerBlank) { $facts.Developer = [string]$developerRow.Params.Name }
     $result = [pscustomobject]@{ Status = 'NoMatch'; Reason = 'No game with this name is in the LaunchBox list.'; Level = 0; Match = $null; Options = @(); Evidence = ''; Title = [string]$Subject.DisplayTitle; Facts = $facts }
     if ($Subject.NotGame) { $result.Status = 'NotGame'; $result.Reason = [string]$Subject.NotGameReason; return $result }
     $names = @($Subject.Names | Where-Object { $_.Name -notmatch '^\s*(World|Japan|USA|Asia|Export|Korea|Europe|Euro|China|Taiwan)\s*$' })
@@ -62248,7 +62307,7 @@ function Resolve-TpmGameMatch {
             $result.Status = 'Certain'
             $result.Reason = if ($agreeing.Count -ge 2) { 'The names from {0} sources point to this game.' -f $agreeing.Count } else { 'The name matches this game.' }
             if ([int]$game.Year -gt 0) { $facts.Year = [int]$game.Year }
-            if ([string]$game.Developer) { $facts.Developer = [string]$game.Developer }
+            if ([string]$game.Developer -and -not $developerBlank) { $facts.Developer = [string]$game.Developer }
             return $result
         }
     }

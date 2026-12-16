@@ -50,7 +50,7 @@ if ($functionAsts.Count -ne $wantedFunctions.Count) { throw 'The snapshot common
 
 # The product's known-twin check (a TeknoChi profile and its older profile may share a game file), taken from the product script as text so there is one rule.
 $productAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $toolFolder '..\TeknoParrot-Manager.ps1'), [ref]$null, [ref]$null)
-$twinNames = @('Get-TpmTeknoChiTwinTable', 'Test-TpmKnownTwinPair', 'Read-Xml', 'Get-TpmTeknoParrotMetadataFacts')
+$twinNames = @('Get-TpmTeknoChiTwinTable', 'Test-TpmKnownTwinPair', 'Read-Xml', 'Get-TpmTeknoParrotMetadataFacts', 'Get-TpmGameRulesSteps')
 $twinAsts = @($productAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $twinNames -contains $n.Name }, $true))
 if ($twinAsts.Count -ne $twinNames.Count) { throw 'TeknoParrot-Manager.ps1 no longer has the twin functions this tool reuses.' }
 . ([scriptblock]::Create((@($twinAsts | ForEach-Object { $_.Extent.Text }) -join "`r`n`r`n")))

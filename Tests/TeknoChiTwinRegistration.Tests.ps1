@@ -14,7 +14,7 @@ BeforeAll {
         'Register-GamesLegacy', 'Backfill-SecondaryExecutablePath', 'Get-TpmDatNamedProfileCodes', 'Register-TpmDatSecondProfiles', 'Get-NormalizedGameKey',
         'Get-DiceSimilarity', 'Get-TpmBaseTitleKey', 'Resolve-BestFuzzyMatch', 'Resolve-ProfileCode', 'Get-GameFiles', 'Add-TpmUnavailableDriveGame',
         'Get-DatEntryForZipName', 'Get-TpmZipBaseName', 'Get-TpmBezelNumberText', 'Get-TpmProfileFileExtensions', 'Update-TpmProfileToOwnGameFolder', 'Test-TpmPathInOtherGameFolder',
-        'Get-TpmTeknoChiTwinTable', 'Register-TpmTeknoChiTwins', 'Test-TpmKnownTwinPair', 'Confirm-TpmRegistrationSafetyBackup', 'Set-SecondaryExecutablePath', 'Get-TpmMissingGameSetFiles',
+        'Get-TpmTeknoChiTwinTable', 'Get-TpmGameRulesSteps', 'Register-TpmTeknoChiTwins', 'Test-TpmKnownTwinPair', 'Confirm-TpmRegistrationSafetyBackup', 'Set-SecondaryExecutablePath', 'Get-TpmMissingGameSetFiles',
         'Get-TpmGameFileSet', 'Get-ExeAlternatives', 'Test-TpmGameMutationPath', 'Get-TpmTransactionField', 'Read-Xml', 'Get-TpmTeknoParrotMetadataFacts',
         'Get-PrimaryExecutableName', 'Save-XmlMaybe', 'Get-TpmProfileWriteFingerprint', 'Resolve-TpmRegistrationSaveFailure',
         'Assert-TpmRegisteredGamePath', 'Set-TpmRegistrationGamePath', 'Test-PathInside', 'Get-TpmGameTitle', 'Get-TpmPathFolderGame', 'Get-TpmDatEntryForPathFolder'
