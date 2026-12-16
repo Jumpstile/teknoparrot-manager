@@ -61045,8 +61045,10 @@ function Get-TpmMatchMaker {
     [CmdletBinding()] [OutputType([string])] param([string]$Text)
     $label = ([string]$Text).Trim()
     if (-not $label) { return '' }
-    foreach ($maker in @('Bandai Namco', 'Raw Thrills', 'Incredible Technologies', 'Play Mechanix', 'Global VR', 'American Laser Games', 'Namco', 'Sega', 'Taito', 'Konami', 'Capcom', 'Examu', 'Atari', 'Midway', 'SNK', 'Tecmo', 'Gaelco', 'Sammy', 'Sony', 'Cave', 'Arika', 'IT')) {
-        if ($label -match ('(?i)^' + [regex]::Escape($maker) + '\b')) { return $(if ($maker -eq 'IT') { 'Incredible Technologies' } else { $maker }) }
+    # "IT" stands for Incredible Technologies. TeknoMCR is the TeknoParrot package for Bally Midway's MCR boards, so unlike the single-game packages
+    # below it does name a maker.
+    foreach ($maker in @('Bandai Namco', 'Raw Thrills', 'Incredible Technologies', 'Play Mechanix', 'Global VR', 'American Laser Games', 'Namco', 'Sega', 'Taito', 'Konami', 'Capcom', 'Examu', 'Atari', 'Midway', 'SNK', 'Tecmo', 'Gaelco', 'Sammy', 'Sony', 'Cave', 'Arika', 'IT', 'TeknoMCR')) {
+        if ($label -match ('(?i)^' + [regex]::Escape($maker) + '\b')) { return $(if ($maker -eq 'IT') { 'Incredible Technologies' } elseif ($maker -eq 'TeknoMCR') { 'Bally Midway' } else { $maker }) }
     }
     $first = ($label -split '\s+')[0]
     # A TeknoParrot loader or package name ("TeknoBankP", "TeknoFunkyBee") is a module, not a company.
@@ -61519,18 +61521,16 @@ function Find-TpmGamesDbExact {
 }
 
 # The list often adds the maker to a title in brackets: "Demolition Derby (Bally Midway)" is the plain "Demolition Derby" made by Bally Midway. It is the
-# same game when the bracket fits the profile's maker or hardware ("Midway" fits "Bally Midway", and the other way round). A profile that names no maker
-# (a TeknoParrot package such as "TeknoMCR") gives the bracket nothing to clash with; then only a release or variant note ("(Japan)", "(Bootleg)") keeps
-# it from counting. Two such games, or none, give $null: the user decides.
+# same game only when the profile says so itself: the bracket must fit the profile's maker or hardware text ("Midway" fits "Bally Midway", and the other
+# way round). A profile with no maker or hardware text, or a bracket that is not that maker ("(Cocktail)", "(Atari)"), never counts. Two such games, or
+# none, give $null: the user decides.
 function Find-TpmGamesDbMakerTagged {
     [CmdletBinding()] param([Parameter(Mandatory)]$Index, [string]$Title, [int]$Year = 0, [string]$Maker = '', [string]$Hardware = '')
     $key = ConvertTo-TpmGamesDbKey $Title
     $tagged = Get-TpmGamesDbQualifiedMap -Index $Index
     if (-not $key -or -not $tagged.ContainsKey($key)) { return $null }
     $fitting = @($tagged[$key] | Where-Object {
-        $bracket = [regex]::Match([string]$_.Name, '\(([^()]*)\)\s*$').Groups[1].Value
-        if (-not $Maker) { return (-not (Test-TpmDatTagGroup $bracket)) }
-        $asCompany = [pscustomobject]@{ Developer = $bracket; Publisher = '' }
+        $asCompany = [pscustomobject]@{ Developer = [regex]::Match([string]$_.Name, '\(([^()]*)\)\s*$').Groups[1].Value; Publisher = '' }
         (Test-TpmMakerFits -Maker $Maker -Game $asCompany) -or (Test-TpmMakerFits -Maker $Hardware -Game $asCompany)
     })
     if ($fitting.Count -eq 0) { return $null }

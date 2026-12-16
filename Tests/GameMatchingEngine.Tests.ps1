@@ -71,9 +71,9 @@ INSERT INTO Games VALUES (25, 'Demolition Derby (Bally Midway)', 'Arcade', NULL,
 INSERT INTO Games VALUES (26, 'Draw Poker: Joker''s Wild', 'Arcade', NULL, NULL, NULL, NULL);
 INSERT INTO Games VALUES (27, 'Zorbo (Midway)', 'Arcade', NULL, NULL, NULL, NULL);
 INSERT INTO Games VALUES (28, 'Blorp (Bally)', 'Arcade', NULL, NULL, NULL, NULL);
-INSERT INTO Games VALUES (29, 'Quibble (Atari)', 'Arcade', NULL, NULL, NULL, NULL);
-INSERT INTO Games VALUES (30, 'Quibble (Bally Midway)', 'Arcade', NULL, NULL, NULL, NULL);
-INSERT INTO Games VALUES (31, 'Snark (Prototype)', 'Arcade', NULL, NULL, NULL, NULL);
+INSERT INTO Games VALUES (29, 'Quibble (Midway)', 'Arcade', NULL, NULL, 'Bally Midway', 'Bally Midway');
+INSERT INTO Games VALUES (30, 'Quibble (Bally Midway)', 'Arcade', NULL, NULL, 'Bally Midway', 'Bally Midway');
+INSERT INTO Games VALUES (31, 'Flurb (Cocktail)', 'Arcade', NULL, NULL, NULL, NULL);
 INSERT INTO Games VALUES (32, 'Gorp (SNK)', 'Arcade', NULL, NULL, NULL, NULL);
 INSERT INTO GameAlternateTitles VALUES ('U.S. Navy', 24, '', 'x');
 "@)
@@ -196,9 +196,13 @@ Describe 'Game matching engine: games that share a name' {
 Describe 'Game matching engine: the maker the list adds to a title in brackets' {
     BeforeEach { Mock Write-Log {} }
 
-    It 'links Demolition Derby to "Demolition Derby (Bally Midway)" when the profile is a Bally Midway game or names no maker' {
+    It 'links Demolition Derby to "Demolition Derby (Bally Midway)" when the profile says it is a Bally Midway game' {
         # Mutation: drop the Find-TpmGamesDbMakerTagged call in Get-TpmGamesDbPickByScore -> "Only a close name was found" and the game is never linked.
-        # A TeknoParrot package name such as TeknoMCR names no maker, so the bracket has nothing to clash with.
+        # TeknoMCR is TeknoParrot's package for Bally Midway's boards (Mutation: drop that name from Get-TpmMatchMaker -> the TeknoMCR case below fails);
+        # the single-game packages (TeknoBankP and the like) name no maker.
+        $package = New-TpmMatchSubject -Code 'mcr_demoderb' -MetadataName 'Demolition Derby' -MetadataPlatform 'TeknoMCR'
+        $package.Maker | Should -BeExactly 'Bally Midway'
+        $package.Hardware | Should -BeExactly 'TeknoMCR'
         foreach ($hardware in @('Bally Midway', 'MIDWAY PC Based', 'TeknoMCR')) {
             $result = Resolve-GmeCase -Code 'mcr_demoderb' -MetadataName 'Demolition Derby' -Year 1984 -Platform $hardware
             $result.Status | Should -Be 'Certain' -Because $hardware
@@ -221,11 +225,17 @@ Describe 'Game matching engine: the maker the list adds to a title in brackets' 
         $snk.Match.Id | Should -Be '32'
     }
 
-    It 'a bracket that names another maker is another game, and Draw Poker is not Draw Poker: Joker''s Wild: the user decides' {
+    It 'a bracket that names another maker, or a profile with no hardware text, is not enough, and Draw Poker is not Draw Poker: Joker''s Wild: the user decides' {
         # Mutation: accept any bracket -> a Sega game called Demolition Derby is linked to the Bally Midway one.
         $sega = Resolve-GmeCase -MetadataName 'Demolition Derby' -Year 1984 -Platform 'SEGA Lindbergh Red'
         $sega.Status | Should -Be 'Ambiguous'
         @($sega.Options | ForEach-Object { $_.Id }) | Should -Contain '25'
+        # Mutation: let a profile with no maker or hardware text count as "nothing clashes" -> a lone "(Cocktail)" game is linked on its name alone.
+        $blank = Resolve-GmeCase -MetadataName 'Demolition Derby' -Year 1984
+        $blank.Status | Should -Be 'Ambiguous'
+        @($blank.Options | ForEach-Object { $_.Id }) | Should -Contain '25'
+        (Resolve-GmeCase -MetadataName 'Flurb').Status | Should -Not -Be 'Certain'
+        (Resolve-GmeCase -MetadataName 'Flurb' -Platform 'TeknoMCR').Status | Should -Not -Be 'Certain'
         $poker = Resolve-GmeCase -Code 'mcr_dpoker' -MetadataName 'Draw Poker' -Year 1982 -Platform 'TeknoMCR'
         $poker.Status | Should -Be 'Ambiguous'
         $poker.Reason | Should -Be 'Only a close name was found.'
@@ -233,11 +243,11 @@ Describe 'Game matching engine: the maker the list adds to a title in brackets' 
         @($poker.Options)[0].Id | Should -Be '26'
     }
 
-    It 'two games that could be it, or a variant note in the bracket, are left to the user' {
-        # Mutation: take one of several games, or call a "(Prototype)" note a maker -> the wrong game is linked.
+    It 'two games that could be it are left to the user' {
+        # Both rows name Bally Midway as developer, so the same-title developer check cannot tell them apart or object.
+        # Mutation: take one of several games -> one of the two Bally Midway entries is linked on a guess.
         (Resolve-GmeCase -MetadataName 'Quibble' -Platform 'TeknoMCR').Status | Should -Be 'Ambiguous'
         (Resolve-GmeCase -MetadataName 'Quibble' -Platform 'Bally Midway').Status | Should -Be 'Ambiguous'
-        (Resolve-GmeCase -MetadataName 'Snark' -Platform 'TeknoMCR').Status | Should -Not -Be 'Certain'
     }
 }
 
