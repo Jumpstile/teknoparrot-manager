@@ -422,6 +422,12 @@
                          "GameProfileRevision":  "9"
                      },
                      {
+                         "Code":  "BBHReloaded",
+                         "EmulatorType":  "ElfLdr2",
+                         "ExecutableName":  "game",
+                         "GameProfileRevision":  "5"
+                     },
+                     {
                          "Code":  "BBHWorld",
                          "EmulatorType":  "ElfLdr2",
                          "ExecutableName":  "game",
@@ -7355,7 +7361,7 @@
                          "Code":  "mvs_2020bb",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "2020bb.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_2020bba",
@@ -7373,13 +7379,13 @@
                          "Code":  "mvs_3countb",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "3countb.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_alpham2",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "alpham2.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_alpham2p",
@@ -7391,25 +7397,25 @@
                          "Code":  "mvs_androdun",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "androdun.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_aodk",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "aodk.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_aof",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "aof.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_aof2",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "aof2.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_aof2a",
@@ -7421,7 +7427,7 @@
                          "Code":  "mvs_aof3",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "aof3.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_aof3k",
@@ -7433,25 +7439,25 @@
                          "Code":  "mvs_b2b",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "b2b.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_bakatono",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "bakatono.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_bangbead",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "bangbead.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_bjourney",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "bjourney.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_bjourneyh",
@@ -7463,31 +7469,31 @@
                          "Code":  "mvs_blazstar",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "blazstar.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_breakers",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "breakers.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_breakrev",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "breakrev.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_bstars",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "bstars.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_bstars2",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "bstars2.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_bstarsh",
@@ -7499,7 +7505,7 @@
                          "Code":  "mvs_burningf",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "burningf.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_burningfh",
@@ -7529,13 +7535,13 @@
                          "Code":  "mvs_crswd2bl",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "crswd2bl.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_crsword",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "crsword.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_ct2k3sa",
@@ -7559,43 +7565,43 @@
                          "Code":  "mvs_ctomaday",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "ctomaday.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_cyberlip",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "cyberlip.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_diggerma",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "diggerma.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_doubledr",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "doubledr.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_dragonsh",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "dragonsh.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_eightman",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "eightman.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_fatfursp",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "fatfursp.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_fatfurspa",
@@ -7607,31 +7613,31 @@
                          "Code":  "mvs_fatfury1",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "fatfury1.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_fatfury2",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "fatfury2.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_fatfury3",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "fatfury3.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_fbfrenzy",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "fbfrenzy.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_fightfev",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "fightfev.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_fightfeva",
@@ -7643,13 +7649,13 @@
                          "Code":  "mvs_flipshot",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "flipshot.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_froman2b",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "froman2b.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_fswords",
@@ -7661,19 +7667,19 @@
                          "Code":  "mvs_galaxyfg",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "galaxyfg.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_ganryu",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "ganryu.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_garou",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "garou.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_garoubl",
@@ -7703,25 +7709,25 @@
                          "Code":  "mvs_ghostlop",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "ghostlop.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_goalx3",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "goalx3.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_gowcaizr",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "gowcaizr.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_gpilots",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "gpilots.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_gpilotsh",
@@ -7739,13 +7745,13 @@
                          "Code":  "mvs_gururin",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "gururin.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_ironclad",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "ironclad.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_ironclado",
@@ -7757,19 +7763,19 @@
                          "Code":  "mvs_irrmaze",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "irrmaze.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_janshin",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "janshin.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_jockeygp",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "jockeygp.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_jockeygpa",
@@ -7781,19 +7787,19 @@
                          "Code":  "mvs_joyjoy",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "joyjoy.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_kabukikl",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "kabukikl.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_karnovr",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "karnovr.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_kf10thep",
@@ -7841,7 +7847,7 @@
                          "Code":  "mvs_kf2k3pcb",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "kf2k3pcb.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_kf2k3pl",
@@ -7865,7 +7871,7 @@
                          "Code":  "mvs_kizuna",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "kizuna.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_kizuna4p",
@@ -7883,7 +7889,7 @@
                          "Code":  "mvs_kof2000",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "kof2000.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_kof2000n",
@@ -7895,7 +7901,7 @@
                          "Code":  "mvs_kof2001",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "kof2001.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_kof2001h",
@@ -7907,7 +7913,7 @@
                          "Code":  "mvs_kof2002",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "kof2002.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_kof2002b",
@@ -7919,7 +7925,7 @@
                          "Code":  "mvs_kof2003",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "kof2003.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_kof2003h",
@@ -7937,13 +7943,13 @@
                          "Code":  "mvs_kof94",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "kof94.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_kof95",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "kof95.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_kof95a",
@@ -7961,7 +7967,7 @@
                          "Code":  "mvs_kof96",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "kof96.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_kof96a",
@@ -7979,7 +7985,7 @@
                          "Code":  "mvs_kof97",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "kof97.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_kof97h",
@@ -8009,7 +8015,7 @@
                          "Code":  "mvs_kof98",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "kof98.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_kof98a",
@@ -8039,7 +8045,7 @@
                          "Code":  "mvs_kof99",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "kof99.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_kof99e",
@@ -8081,13 +8087,13 @@
                          "Code":  "mvs_kotm",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "kotm.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_kotm2",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "kotm2.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_kotm2a",
@@ -8117,7 +8123,7 @@
                          "Code":  "mvs_lastblad",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "lastblad.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_lastbladh",
@@ -8129,13 +8135,13 @@
                          "Code":  "mvs_lastbld2",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "lastbld2.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_lasthope",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "lasthope.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_lastsold",
@@ -8147,7 +8153,7 @@
                          "Code":  "mvs_lbowling",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "lbowling.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_lbowling_link",
@@ -8159,13 +8165,13 @@
                          "Code":  "mvs_legendos",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "legendos.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_lresort",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "lresort.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_lresortp",
@@ -8177,19 +8183,19 @@
                          "Code":  "mvs_magdrop2",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "magdrop2.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_magdrop3",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "magdrop3.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_maglord",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "maglord.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_maglordh",
@@ -8201,19 +8207,19 @@
                          "Code":  "mvs_mahretsu",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "mahretsu.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_marukodq",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "marukodq.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_matrim",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "matrim.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_matrimbl",
@@ -8225,19 +8231,19 @@
                          "Code":  "mvs_miexchng",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "miexchng.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_minasan",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "minasan.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_moshougi",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "moshougi.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_ms4plus",
@@ -8249,7 +8255,7 @@
                          "Code":  "mvs_ms5pcb",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "ms5pcb.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_ms5plus",
@@ -8261,13 +8267,13 @@
                          "Code":  "mvs_mslug",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "mslug.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "12"
                      },
                      {
                          "Code":  "mvs_mslug2",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "mslug2.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_mslug2t",
@@ -8279,7 +8285,7 @@
                          "Code":  "mvs_mslug3",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "mslug3.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_mslug3a",
@@ -8303,7 +8309,7 @@
                          "Code":  "mvs_mslug4",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "mslug4.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_mslug4h",
@@ -8315,7 +8321,7 @@
                          "Code":  "mvs_mslug5",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "mslug5.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_mslug5b",
@@ -8333,31 +8339,31 @@
                          "Code":  "mvs_mslugx",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "mslugx.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_mutnat",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "mutnat.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_mvstemp",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "mvstemp.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_nam1975",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "nam1975.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_ncombat",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "ncombat.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_ncombath",
@@ -8369,43 +8375,43 @@
                          "Code":  "mvs_ncommand",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "ncommand.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_neobombe",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "neobombe.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_neocup98",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "neocup98.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_neodrift",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "neodrift.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_neomrdo",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "neomrdo.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_ninjamas",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "ninjamas.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_nitd",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "nitd.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_nitdbl",
@@ -8417,25 +8423,25 @@
                          "Code":  "mvs_overtop",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "overtop.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_panicbom",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "panicbom.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_pbobbl2n",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "pbobbl2n.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_pbobblen",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "pbobblen.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_pbobblenb",
@@ -8447,13 +8453,13 @@
                          "Code":  "mvs_pgoal",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "pgoal.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_pnyaa",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "pnyaa.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_pnyaaa",
@@ -8465,49 +8471,49 @@
                          "Code":  "mvs_popbounc",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "popbounc.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_preisle2",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "preisle2.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_pspikes2",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "pspikes2.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_pulstar",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "pulstar.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_puzzldpr",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "puzzldpr.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_puzzledp",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "puzzledp.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_quizdai2",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "quizdai2.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_quizdais",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "quizdais.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_quizdaisk",
@@ -8519,7 +8525,7 @@
                          "Code":  "mvs_quizkof",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "quizkof.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_quizkofk",
@@ -8531,13 +8537,13 @@
                          "Code":  "mvs_ragnagrd",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "ragnagrd.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_rbff1",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "rbff1.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_rbff1a",
@@ -8561,7 +8567,7 @@
                          "Code":  "mvs_rbff2",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "rbff2.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_rbff2h",
@@ -8579,7 +8585,7 @@
                          "Code":  "mvs_rbffspec",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "rbffspec.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_rbffspeck",
@@ -8591,7 +8597,7 @@
                          "Code":  "mvs_ridhero",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "ridhero.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_ridheroh",
@@ -8603,7 +8609,7 @@
                          "Code":  "mvs_roboarmy",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "roboarmy.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_roboarmya",
@@ -8615,7 +8621,7 @@
                          "Code":  "mvs_rotd",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "rotd.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_rotdh",
@@ -8627,13 +8633,13 @@
                          "Code":  "mvs_s1945p",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "s1945p.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_samsh5sp",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "samsh5sp.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_samsh5sph",
@@ -8651,13 +8657,13 @@
                          "Code":  "mvs_samsho",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "samsho.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_samsho2",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "samsho2.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_samsho2k",
@@ -8675,7 +8681,7 @@
                          "Code":  "mvs_samsho3",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "samsho3.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_samsho3h",
@@ -8687,7 +8693,7 @@
                          "Code":  "mvs_samsho4",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "samsho4.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_samsho4k",
@@ -8699,7 +8705,7 @@
                          "Code":  "mvs_samsho5",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "samsho5.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_samsho5a",
@@ -8729,37 +8735,37 @@
                          "Code":  "mvs_savagere",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "savagere.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_sbp",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "sbp.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_sdodgeb",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "sdodgeb.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_sengoku",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "sengoku.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_sengoku2",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "sengoku2.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_sengoku3",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "sengoku3.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_sengoku3a",
@@ -8777,13 +8783,13 @@
                          "Code":  "mvs_shocktr2",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "shocktr2.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_shocktro",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "shocktro.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_shocktroa",
@@ -8795,7 +8801,7 @@
                          "Code":  "mvs_socbrawl",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "socbrawl.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_socbrawlh",
@@ -8807,55 +8813,55 @@
                          "Code":  "mvs_sonicwi2",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "sonicwi2.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_sonicwi3",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "sonicwi3.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_spinmast",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "spinmast.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_ssideki",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "ssideki.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_ssideki2",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "ssideki2.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_ssideki3",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "ssideki3.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_ssideki4",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "ssideki4.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_stakwin",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "stakwin.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_stakwin2",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "stakwin2.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_stakwindev",
@@ -8867,19 +8873,19 @@
                          "Code":  "mvs_strhoop",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "strhoop.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_superspy",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "superspy.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_svc",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "svc.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_svcboot",
@@ -8891,7 +8897,7 @@
                          "Code":  "mvs_svcpcb",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "svcpcb.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_svcpcba",
@@ -8921,7 +8927,7 @@
                          "Code":  "mvs_tophuntr",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "tophuntr.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_tophuntrh",
@@ -8933,37 +8939,37 @@
                          "Code":  "mvs_tpgolf",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "tpgolf.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_trally",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "trally.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_turfmast",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "turfmast.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_twinspri",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "twinspri.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_twsoc96",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "twsoc96.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_viewpoin",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "viewpoin.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_viewpoinp",
@@ -8975,7 +8981,7 @@
                          "Code":  "mvs_vliner",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "vliner.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_vliner53",
@@ -9005,13 +9011,13 @@
                          "Code":  "mvs_wakuwak7",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "wakuwak7.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_wh1",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "wh1.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_wh1h",
@@ -9029,7 +9035,7 @@
                          "Code":  "mvs_wh2",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "wh2.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_wh2h",
@@ -9041,37 +9047,37 @@
                          "Code":  "mvs_wh2j",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "wh2j.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_whp",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "whp.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_wjammers",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "wjammers.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_zedblade",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "zedblade.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_zintrckb",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "zintrckb.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mvs_zupapa",
                          "EmulatorType":  "TeknoMVS",
                          "ExecutableName":  "zupapa.zip",
-                         "GameProfileRevision":  "10"
+                         "GameProfileRevision":  "11"
                      },
                      {
                          "Code":  "mwskinst",
