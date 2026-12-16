@@ -374,7 +374,7 @@ Describe 'Game types in the Library health check (issues 387 and 389)' {
         'ElfLdr2', 'Tekno3DO', 'TeknoAGX', 'TeknoAir', 'TeknoCobra', 'TeknoCoJag', 'TeknoCPS', 'TeknoDOS', 'TeknoEagle', 'TeknoFL', 'TeknoG3D', 'TeknoG4', 'TeknoGClub', 'TeknoGRE',
         'TeknoHDrive', 'TeknoHNG64', 'TeknoHornet', 'TeknoM2', 'TeknoMagic', 'TeknoModel1', 'TeknoModel2', 'TeknoModel3', 'TeknoMVS', 'TeknoNaomi', 'TeknoParrot', 'TeknoPNet',
         'TeknoPsikyo', 'TeknoRender0', 'TeknoS21', 'TeknoS22', 'TeknoS23', 'TeknoSS32', 'TeknoSTV', 'TeknoTJC', 'TeknoTPJC', 'TeknoTZ', 'TeknoTZero', 'TeknoVegas', 'TeknoViper',
-        'TeknoVP', 'TeknoVUnit', 'TeknoZeus'
+        'TeknoVP', 'TeknoVUnit', 'TeknoXUnit', 'TeknoZeus'
     ) {
         # Mutation: bring the row back with no NewEmulator -> the plain "emulator ... is not in your TeknoParrot folder" line returns for these types.
         $script:EmulatorBiosRequirements.ContainsKey($_) | Should -BeFalse -Because 'the type needs no row of its own'

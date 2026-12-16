@@ -47,6 +47,8 @@ Describe 'Every TeknoParrot profile resolves to a decision' {
         foreach ($profile in $elf) { (Get-TpmCatalogDecision -Code $profile.Code -EmulatorType $profile.EmulatorType -Index $script:driftIndex).Source | Should -Not -Be 'GenericDefault' }
         # Dr. Micro (TeknoParrot 1.0.0.2348) has its own emulator type and is a recorded exclusion, not the generic default.
         (Get-TpmCatalogDecision -Code 'drmicro' -EmulatorType 'TeknoDrMicro' -Index $script:driftIndex).Source | Should -Not -Be 'GenericDefault'
+        # Revolution X (TeknoParrot 1.0.0.2380) runs from revx.zip on TeknoXUnit: a ROM-set loader, so the catalog rebuild needs no hand decision for it.
+        (Get-TpmCatalogDecision -Code 'xunit_revx' -EmulatorType 'TeknoXUnit' -Index $script:driftIndex).Source | Should -Not -Be 'GenericDefault'
     }
 }
 
