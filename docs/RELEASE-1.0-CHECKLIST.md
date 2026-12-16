@@ -20,8 +20,8 @@ Status words:
 | Details text shown to the player is also written to the log | #403 | `Tests/RC95Proof.U.Tests.ps1` | Proven when CI is green |
 | Street Fighter V and beginner-section wording in the docs | RC9.5 | `Tests/RC95Proof.X.Tests.ps1` | Proven when CI is green |
 | Rabbids crosshair restore keeps an unknown file (renamed aside) | RC9.5 | `Tests/TeknoParrot-Manager.Tests.ps1` | Proven when CI is green |
-| A real ElfLdr2 game launches after the loader change | #407 | Tester Guide Test 69 | Human check |
-| LaunchBox import and replace behavior | #426, #427 | Tester Guide Tests 43 and 58 | Human check |
+| A real ElfLdr2 game launches after the loader change | #407 | Tester Guide | Human check |
+| LaunchBox import and replace behavior | #426, #427 | Tester Guide | Human check |
 
 ## Still to finish before publishing
 
