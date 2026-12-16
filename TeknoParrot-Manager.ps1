@@ -60897,7 +60897,7 @@ function Invoke-TpmLaunchBoxFileTransaction {
 # metadata and profile, and the LaunchBox Games Database (names, year, developer). It looks one level at a time and stops at the first
 # level that is certain:
 #   level 1  the same name (accents, capitals, punctuation and release tags such as region, version and board code ignored)
-#   level 2  the same name spelled a little differently (Roman numerals, "the", "Ver.", "Arcade" tails)
+#   level 2  the same name spelled a little differently (Roman numerals, "the", "Ver.", "Arcade" tails, the maker the list adds in brackets)
 #   level 3  a name worked out from the given one (a note, "A / B" sides, first of a series, an extra name); needs a second source,
 #            the hardware maker or the year to back it up
 #   level 4  only a close name: never certain, a suggestion for the user
@@ -61518,15 +61518,34 @@ function Find-TpmGamesDbExact {
     return $null
 }
 
+# The list often adds the maker to a title in brackets: "Demolition Derby (Bally Midway)" is the plain "Demolition Derby" made by Bally Midway. It is the
+# same game when the bracket fits the profile's maker or hardware ("Midway" fits "Bally Midway", and the other way round). A profile that names no maker
+# (a TeknoParrot package such as "TeknoMCR") gives the bracket nothing to clash with; then only a release or variant note ("(Japan)", "(Bootleg)") keeps
+# it from counting. Two such games, or none, give $null: the user decides.
+function Find-TpmGamesDbMakerTagged {
+    [CmdletBinding()] param([Parameter(Mandatory)]$Index, [string]$Title, [int]$Year = 0, [string]$Maker = '', [string]$Hardware = '')
+    $key = ConvertTo-TpmGamesDbKey $Title
+    $tagged = Get-TpmGamesDbQualifiedMap -Index $Index
+    if (-not $key -or -not $tagged.ContainsKey($key)) { return $null }
+    $fitting = @($tagged[$key] | Where-Object {
+        $bracket = [regex]::Match([string]$_.Name, '\(([^()]*)\)\s*$').Groups[1].Value
+        if (-not $Maker) { return (-not (Test-TpmDatTagGroup $bracket)) }
+        $asCompany = [pscustomobject]@{ Developer = $bracket; Publisher = '' }
+        (Test-TpmMakerFits -Maker $Maker -Game $asCompany) -or (Test-TpmMakerFits -Maker $Hardware -Game $asCompany)
+    })
+    if ($fitting.Count -eq 0) { return $null }
+    return (Add-TpmMatchLevel -Hit (Select-TpmGamesDbHit -Index $Index -Hits $fitting -Title $Title -Year $Year -Maker $Maker) -Level 2)
+}
+
 # One name against the game list, one level at a time. Kind is Exact, NearSure, NearAsk or None.
 #   Level 1  the same name (accents, capitals, punctuation and "&" ignored)
-#   Level 2  the same name spelled a little differently (Roman numerals, "the", "Ver.", "Arcade" tails)
+#   Level 2  the same name spelled a little differently (Roman numerals, "the", "Ver.", "Arcade" tails, the maker the list adds in brackets)
 #   Level 3  a name worked out from the given one: release note, version, emulator, region word, "A / B" sides, first of a series
 #   Level 4  no exact name. Close names only, scored on how many words differ, the year and the maker. Never a sure match.
 # MaxLevel stops the search early: a caller that already has a sure answer never pays for the deeper levels.
 # A number, year or version in the name is part of the game, so a close name whose numbers differ is dropped.
 function Get-TpmGamesDbPickByScore {
-    [CmdletBinding()] param([Parameter(Mandatory)]$Index, [string]$Title, [int]$Year = 0, [string]$Maker = '', [ValidateRange(1, 4)][int]$MaxLevel = 4)
+    [CmdletBinding()] param([Parameter(Mandatory)]$Index, [string]$Title, [int]$Year = 0, [string]$Maker = '', [string]$Hardware = '', [ValidateRange(1, 4)][int]$MaxLevel = 4)
     $none = [pscustomobject]@{ Kind = 'None'; Id = ''; Name = ''; Platform = ''; Score = 0.0; Gap = 0.0; QueryName = $Title; Level = 0 }
     $clean = Get-TpmMatchCleanTitle $Title
     if (-not $clean) { return $none }
@@ -61536,6 +61555,8 @@ function Get-TpmGamesDbPickByScore {
         $plain = Get-TpmTitleWithoutReleaseTags $Title
         if ($plain -and $plain -cne $Title) { $exact = Find-TpmGamesDbExact -Index $Index -Title $plain -Year $Year -Maker $Maker -MaxLevel ([Math]::Min($MaxLevel, 2)) }
     }
+    # The maker the list adds in brackets ("Demolition Derby (Bally Midway)") is not part of the name: the same game, so the same level as a spelling difference.
+    if (-not $exact -and $MaxLevel -ge 2) { $exact = Find-TpmGamesDbMakerTagged -Index $Index -Title $plain -Year $Year -Maker $Maker -Hardware $Hardware }
     $level = if ($exact) { [int]$exact.MatchLevel } else { 0 }
     if (-not $exact -and $MaxLevel -ge 3) {
         # The list may name the version as its own game ("Initial D Arcade Stage Ver. 2"): the name as written, without its release note, wins
@@ -61675,8 +61696,8 @@ function Test-TpmMatchOnlyFillerDiffers {
 # levels. Level 3 also covers a name that differs only by the brand word "Live" ("Golden Tee Live 2020" and "Golden Tee 2020"); a
 # different year or number is never ignored. A name that contains the other one is only ever a close name (level 4).
 function Get-TpmGamesDbPick {
-    [CmdletBinding()] param([Parameter(Mandatory)]$Index, [string]$Title, [int]$Year = 0, [string]$Maker = '', [ValidateRange(1, 4)][int]$MaxLevel = 4)
-    $pick = Get-TpmGamesDbPickByScore -Index $Index -Title $Title -Year $Year -Maker $Maker -MaxLevel $MaxLevel
+    [CmdletBinding()] param([Parameter(Mandatory)]$Index, [string]$Title, [int]$Year = 0, [string]$Maker = '', [string]$Hardware = '', [ValidateRange(1, 4)][int]$MaxLevel = 4)
+    $pick = Get-TpmGamesDbPickByScore -Index $Index -Title $Title -Year $Year -Maker $Maker -Hardware $Hardware -MaxLevel $MaxLevel
     if ($pick.Kind -eq 'Exact' -or $MaxLevel -lt 3) { return $pick }
     $contained = Find-TpmGamesDbContained -Index $Index -Title $Title
     if ($contained -and (Test-TpmMatchOnlyFillerDiffers -Title $Title -Other ([string]$contained.Name))) {
@@ -61861,7 +61882,7 @@ function Resolve-TpmGameMatch {
     $result = [pscustomobject]@{ Status = 'NoMatch'; Reason = 'No game with this name is in the LaunchBox list.'; Level = 0; Match = $null; Options = @(); Evidence = ''; Title = [string]$Subject.DisplayTitle; Facts = $facts }
     if ($Subject.NotGame) { $result.Status = 'NotGame'; $result.Reason = [string]$Subject.NotGameReason; return $result }
     $names = @($Subject.Names | Where-Object { $_.Name -notmatch '^\s*(World|Japan|USA|Asia|Export|Korea|Europe|Euro|China|Taiwan)\s*$' })
-    $year = [int]$Subject.Year; $maker = [string]$Subject.Maker
+    $year = [int]$Subject.Year; $maker = [string]$Subject.Maker; $hardware = [string]$Subject.Hardware
     $strong = @($names | Where-Object { -not $_.Fallback })
     $weak = @($names | Where-Object { $_.Fallback })
     $toOption = { param($pick) [pscustomobject]@{ Id = [string]$pick.Id; Name = [string]$pick.Name; Platform = [string]$pick.Platform; Score = [double]$pick.Score } }
@@ -61871,7 +61892,7 @@ function Resolve-TpmGameMatch {
         for ($level = 1; $level -le 3; $level++) {
             $picks = New-Object System.Collections.Generic.List[object]
             foreach ($entry in $pool) {
-                $pick = Get-TpmGamesDbPick -Index $Index -Title ([string]$entry.Name) -Year $year -Maker $maker -MaxLevel $level
+                $pick = Get-TpmGamesDbPick -Index $Index -Title ([string]$entry.Name) -Year $year -Maker $maker -Hardware $hardware -MaxLevel $level
                 if ($pick.Kind -ne 'Exact') { continue }
                 $pick | Add-Member -NotePropertyName Source -NotePropertyValue ([string]$entry.Source) -Force
                 [void]$picks.Add($pick)
@@ -61880,7 +61901,7 @@ function Resolve-TpmGameMatch {
             # The names that found nothing at this level may still point at a game, at a deeper level. They agree or they argue.
             $hitNames = @($picks | ForEach-Object { [string]$_.QueryName })
             foreach ($entry in @($pool | Where-Object { $hitNames -notcontains [string]$_.Name })) {
-                $pick = Get-TpmGamesDbPick -Index $Index -Title ([string]$entry.Name) -Year $year -Maker $maker -MaxLevel 3
+                $pick = Get-TpmGamesDbPick -Index $Index -Title ([string]$entry.Name) -Year $year -Maker $maker -Hardware $hardware -MaxLevel 3
                 if ($pick.Kind -ne 'Exact') { continue }
                 $pick | Add-Member -NotePropertyName Source -NotePropertyValue ([string]$entry.Source) -Force
                 [void]$picks.Add($pick)
@@ -61946,7 +61967,7 @@ function Resolve-TpmGameMatch {
     # Nothing exact: close names are suggestions, never a match.
     $near = New-Object System.Collections.Generic.List[object]
     foreach ($entry in $strong) {
-        $pick = Get-TpmGamesDbPick -Index $Index -Title ([string]$entry.Name) -Year $year -Maker $maker -MaxLevel 4
+        $pick = Get-TpmGamesDbPick -Index $Index -Title ([string]$entry.Name) -Year $year -Maker $maker -Hardware $hardware -MaxLevel 4
         if ($pick.Id -and -not @($near | Where-Object { $_.Id -eq [string]$pick.Id }).Count) { [void]$near.Add((& $toOption $pick)) }
     }
     if ($near.Count -gt 0) {

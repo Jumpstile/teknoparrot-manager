@@ -67,6 +67,14 @@ INSERT INTO Games VALUES (21, 'Wheel of Fortune (Raw Thrills)', 'Arcade', 2010, 
 INSERT INTO Games VALUES (22, 'Console Only Game', 'Sony Playstation 2', 2001, NULL, 'X', 'X');
 INSERT INTO Games VALUES (23, 'Jurassic Park', 'Arcade', 1994, NULL, 'Sega', 'Sega');
 INSERT INTO Games VALUES (24, 'Carrier Air Wing', 'Arcade', 1990, NULL, 'Capcom', 'Capcom');
+INSERT INTO Games VALUES (25, 'Demolition Derby (Bally Midway)', 'Arcade', NULL, NULL, NULL, NULL);
+INSERT INTO Games VALUES (26, 'Draw Poker: Joker''s Wild', 'Arcade', NULL, NULL, NULL, NULL);
+INSERT INTO Games VALUES (27, 'Zorbo (Midway)', 'Arcade', NULL, NULL, NULL, NULL);
+INSERT INTO Games VALUES (28, 'Blorp (Bally)', 'Arcade', NULL, NULL, NULL, NULL);
+INSERT INTO Games VALUES (29, 'Quibble (Atari)', 'Arcade', NULL, NULL, NULL, NULL);
+INSERT INTO Games VALUES (30, 'Quibble (Bally Midway)', 'Arcade', NULL, NULL, NULL, NULL);
+INSERT INTO Games VALUES (31, 'Snark (Prototype)', 'Arcade', NULL, NULL, NULL, NULL);
+INSERT INTO Games VALUES (32, 'Gorp (SNK)', 'Arcade', NULL, NULL, NULL, NULL);
 INSERT INTO GameAlternateTitles VALUES ('U.S. Navy', 24, '', 'x');
 "@)
     $script:GmeHashBefore = (Get-FileHash -LiteralPath $script:GmeDb -Algorithm SHA256).Hash
@@ -182,6 +190,54 @@ Describe 'Game matching engine: games that share a name' {
         $park = Resolve-GmeCase -MetadataName 'Jurassic Park' -Year 2015 -Platform 'Raw Thrills Linux PC'
         $park.Status | Should -Be 'Ambiguous'
         $park.Reason | Should -Match 'far apart'
+    }
+}
+
+Describe 'Game matching engine: the maker the list adds to a title in brackets' {
+    BeforeEach { Mock Write-Log {} }
+
+    It 'links Demolition Derby to "Demolition Derby (Bally Midway)" when the profile is a Bally Midway game or names no maker' {
+        # Mutation: drop the Find-TpmGamesDbMakerTagged call in Get-TpmGamesDbPickByScore -> "Only a close name was found" and the game is never linked.
+        # A TeknoParrot package name such as TeknoMCR names no maker, so the bracket has nothing to clash with.
+        foreach ($hardware in @('Bally Midway', 'MIDWAY PC Based', 'TeknoMCR')) {
+            $result = Resolve-GmeCase -Code 'mcr_demoderb' -MetadataName 'Demolition Derby' -Year 1984 -Platform $hardware
+            $result.Status | Should -Be 'Certain' -Because $hardware
+            $result.Match.Id | Should -Be '25' -Because $hardware
+            $result.Match.Name | Should -Be 'Demolition Derby (Bally Midway)' -Because $hardware
+            $result.Level | Should -Be 2 -Because $hardware
+            $result.Facts.Year | Should -Be 1984 -Because $hardware
+        }
+        # The bracket may be shorter than the hardware text ("Midway", "Bally" in a Bally Midway profile). Match is also the best suggestion of
+        # an undecided game, so the status is checked too.
+        $midway = Resolve-GmeCase -MetadataName 'Zorbo' -Platform 'Bally Midway'
+        $midway.Status | Should -Be 'Certain'
+        $midway.Match.Id | Should -Be '27'
+        $bally = Resolve-GmeCase -MetadataName 'Blorp' -Platform 'Bally Midway'
+        $bally.Status | Should -Be 'Certain'
+        $bally.Match.Id | Should -Be '28'
+        # A maker written in capitals ("SNK") looks like a board code, but it fits the profile's maker, so it is a maker.
+        $snk = Resolve-GmeCase -MetadataName 'Gorp' -Platform 'SNK Neo Geo MVS'
+        $snk.Status | Should -Be 'Certain'
+        $snk.Match.Id | Should -Be '32'
+    }
+
+    It 'a bracket that names another maker is another game, and Draw Poker is not Draw Poker: Joker''s Wild: the user decides' {
+        # Mutation: accept any bracket -> a Sega game called Demolition Derby is linked to the Bally Midway one.
+        $sega = Resolve-GmeCase -MetadataName 'Demolition Derby' -Year 1984 -Platform 'SEGA Lindbergh Red'
+        $sega.Status | Should -Be 'Ambiguous'
+        @($sega.Options | ForEach-Object { $_.Id }) | Should -Contain '25'
+        $poker = Resolve-GmeCase -Code 'mcr_dpoker' -MetadataName 'Draw Poker' -Year 1982 -Platform 'TeknoMCR'
+        $poker.Status | Should -Be 'Ambiguous'
+        $poker.Reason | Should -Be 'Only a close name was found.'
+        @($poker.Options).Count | Should -Be 1
+        @($poker.Options)[0].Id | Should -Be '26'
+    }
+
+    It 'two games that could be it, or a variant note in the bracket, are left to the user' {
+        # Mutation: take one of several games, or call a "(Prototype)" note a maker -> the wrong game is linked.
+        (Resolve-GmeCase -MetadataName 'Quibble' -Platform 'TeknoMCR').Status | Should -Be 'Ambiguous'
+        (Resolve-GmeCase -MetadataName 'Quibble' -Platform 'Bally Midway').Status | Should -Be 'Ambiguous'
+        (Resolve-GmeCase -MetadataName 'Snark' -Platform 'TeknoMCR').Status | Should -Not -Be 'Certain'
     }
 }
 
