@@ -2,9 +2,9 @@
   TeknoParrot Manager  --  CHANGELOG
   Author: Jumpstile
 ===============================================================================
-  Newest version first. RC9.6 is the latest published version. RC9.5 is the
-  previous published version. RC9.4 came before RC9.5, RC9.3 came before
-  RC9.4, and RC9.2 came before RC9.3. RC8 was a tester build and was never
+  Newest version first. RC9.7 is the latest published version. RC9.6 is the
+  previous published version. RC9.5 came before RC9.6, RC9.4 came before
+  RC9.5, and RC9.3 came before RC9.4. RC8 was a tester build and was never
   published. Final Version 1.0 comes later.
 
   TeknoParrot Manager is for beginners and is also useful if you already know
@@ -161,6 +161,8 @@
   - The User Guide shows the example staging folder path in full.
   - LaunchBox: G (add details) first links games already in LaunchBox
     to their official name and ID. Titles you typed stay.
+  - LaunchBox: a game the list names with its maker in brackets, such as
+    Demolition Derby (Bally Midway), is now linked when the maker fits.
   - Picture import finds a game by its ID even when TeknoParrot has no
     user profile for it yet.
 

@@ -30,8 +30,8 @@ or Version 1.0 scope change.
 ## TPM 1.0 completion boundary
 
 The current commitment is to complete and support the existing TPM 1.0 release
-path. v1.0 RC9.5 is the latest published release. v1.0 RC9.4 is the previous
-published release. RC9.3 came before RC9.4, and RC9.2 came before RC9.3.
+path. v1.0 RC9.6 is the latest published release. v1.0 RC9.5 is the previous
+published release. RC9.4 came before RC9.5, and RC9.3 came before RC9.4.
 RC8 was a tester build and was never published. Final Version 1.0 comes later.
 Release safety,
 certification, and any remaining work required for the existing feature set

@@ -3468,7 +3468,7 @@ TeknoParrot Manager never deletes retained recovery evidence to clear an error.
 Backups, database moves and saved recovery files also work on PCs with older-style folder permissions. If one of these steps fails, the log names the cause.
 
 **Startup migration of owned state:** at startup, TeknoParrot Manager can move manager-owned state it finds beside the script into `<TeknoParrotRoot>\TeknoParrotManager\`.
-If the old start-up log file is the only thing to move, TeknoParrot Manager moves it into the `Logs` folder by itself. It does not ask. Otherwise it asks `Tidy up now? Y = Yes, do it. N = No, leave it as it is. D = Show the details. Just pressing Enter means N`. Nothing is moved unless you answer Y. Unattended mode does not ask and does not move your folders; the only thing it may move is the start-up log file alone, into the `Logs` folder.
+If the old start-up log file is the only thing to move, TeknoParrot Manager moves it into the `Logs` folder by itself. It does not ask. Otherwise it asks `Tidy up now? Y = Yes, do it. N = No, leave it as it is. D = Show the details. Just pressing Enter means N`. Nothing is moved unless you answer Y. When a folder moves, everything inside it moves too, even files you added yourself; the question names each folder. Unattended mode does not ask and does not move your folders; the only thing it may move is the start-up log file alone, into the `Logs` folder.
 `PostgresRecoveryBackups\` is one of the moved items and goes to `Backups\PostgresRecoveryBackups\`.
 `LaunchBoxBackups\` and `PostgresBackups\` stay where they are.
 

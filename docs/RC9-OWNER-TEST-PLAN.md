@@ -78,7 +78,7 @@ Do these on the test PC with a copy of a few games, not your main library. The a
 ## Other checks
 
 42. **[no hardware needed]** Open the repository page and look at the Contributors list. Write down every name shown. Pass: only the owner is shown. If another name appears, do not rewrite history. First look at the commit messages on the branch you are about to merge: any "Co-authored-by" line that names someone other than the owner can add that name when the branch reaches the main branch. Decide whether to keep or remove those lines before merging. A refresh can take up to 24 hours. (#375)
-43. **[no hardware needed]** Do the new tests in the Tester Guide, tests 52 to 66 (`docs\TESTER-GUIDE.md`): game types in the health check, TeknoS11 arcade games, game sets, LaunchBox names, groups, sync and pictures, bezels, startup files for Chihiro and PlayStation 3, and the update screen. Write down any test you could not do.
+43. **[no hardware needed]** Do the new tests in the Tester Guide, tests 53 to 66 (`docs\TESTER-GUIDE.md`; some numbers are missing because automatic tests already prove them): TeknoS11 arcade games, game sets, LaunchBox names, groups, sync and platform name, the controls check, PostgreSQL setup, an outside controller list, startup files for Chihiro and PlayStation 3, and the update screen. Write down any test you could not do.
 
 # Part 2: real PostgreSQL / IT game
 

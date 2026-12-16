@@ -20,13 +20,16 @@ Status words:
 | Details text shown to the player is also written to the log | #403 | `Tests/RC95Proof.U.Tests.ps1` | Proven when CI is green |
 | Street Fighter V and beginner-section wording in the docs | RC9.5 | `Tests/RC95Proof.X.Tests.ps1` | Proven when CI is green |
 | Rabbids crosshair restore keeps an unknown file (renamed aside) | RC9.5 | `Tests/TeknoParrot-Manager.Tests.ps1` | Proven when CI is green |
-| A real ElfLdr2 game launches after the loader change | #407 | Tester Guide | Human check |
-| LaunchBox import and replace behavior | #426, #427 | Tester Guide | Human check |
+| A real ElfLdr2 game launches after the loader change | #407 | Tester Guide Test 69 | Human check |
+| LaunchBox import and replace behavior | #426, #427 | Tester Guide Tests 43 and 58 | Human check |
 
 ## Still to finish before publishing
 
-- Rebuild the pinned catalog snapshot (last release step).
+- Testers do the four Human check rows above (Tests 69, 70, 71, 43 and 58) and the new RC9.7 checks (Tests 93 to 98) with the Tester Guide. A row stays Human check until a tester's result is recorded for it.
 - Rebuild game-data\TpmGameRules.json with scripts\New-TpmGameDataFile.ps1 -Version <a number higher than the version players already have> and sign it, after the last change to scripts\TpmGameSupportDecisions.json. Check that NitroTrucks and the 23 Bally Midway and Spy Hunter profiles are in it.
+- Rebuild the pinned catalog snapshot, after the last merge (last release step).
+- Rebuild both guide PDFs and their stamps as the last local commit, after every edit to the User Guide and the Tester Guide.
+- Copy the staged wiki pages in docs\wiki-updates to the wiki when RC9.7 is published. They already name RC9.7 as the latest release.
 - Issues #506 (search of every drive and chooser) and #272 (suffixes `.teknoparrot`, `.parrot`, `.game`) have automated tests and documentation in the tree (`Tests/Fix506_509.TpmSearchAndReShadeCounts.Tests.ps1`, `Tests/TeknoParrot-Manager.Tests.ps1`).
 - The 1.0 changelog header keeps the advanced-user sentence and its link to `docs\ADVANCED-USERS.md`.
 - CI must be green on the final push, and the zip must be built from the merged main branch.
