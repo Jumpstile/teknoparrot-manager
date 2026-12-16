@@ -8,6 +8,13 @@
 
 BeforeAll {
     $script:repoRoot = Split-Path -Parent $PSScriptRoot
+    # The rules the owner tools take from the production script, without running it (the same list scripts\Import-TpmGameRulesChecks.ps1 loads).
+    $script:gdCheckNames = @('Test-TpmGameRulesSignature', 'Test-TpmGameRulesDocument', 'Test-TpmGameRulesTypesDocument', 'Test-TpmPlainFolderName',
+        'Test-TpmGameRulesSupportDocument', 'Get-TpmGameRulesSupportSpec', 'Get-TpmGameRulesSupportProblem', 'Get-TpmGameRulesBuiltInRecipes', 'Test-TpmGameRulesShape', 'Test-TpmGameRulesLeaf')
+    # Is the newest release that is already out (RC9.6) in this clone's history? Without it the old-release check is skipped, never faked.
+    $script:gdOldTag = 'v1.0-RC9.6'
+    $null = & git -C $script:repoRoot cat-file -e ($script:gdOldTag + ':TeknoParrot-Manager.ps1') 2>$null
+    $script:gdHasOld = ($LASTEXITCODE -eq 0)
 }
 
 Describe 'New-TpmGameDataFile compares with the previous file as it was before this run' {
@@ -45,6 +52,83 @@ Describe 'New-TpmGameDataFile compares with the previous file as it was before t
     }
 }
 
+Describe 'New-TpmGameDataFile writes a game support file that TeknoParrot Manager accepts, and writes nothing while a row needs owner input' {
+    BeforeAll {
+        $tokens = $null; $parseErrors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:repoRoot 'TeknoParrot-Manager.ps1'), [ref]$tokens, [ref]$parseErrors)
+        if ($parseErrors.Count -gt 0) { throw 'Owner tool tests could not parse the production script.' }
+        $wanted = $script:gdCheckNames
+        . ([scriptblock]::Create((@($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -in $wanted }, $true) | ForEach-Object { $_.Extent.Text }) -join "`r`n")))
+        $script:TpmGameRulesMaxBytes = 1048576
+        $script:generator = Join-Path $script:repoRoot 'scripts\New-TpmGameDataFile.ps1'
+        # One row of each list, all finished. The recipe is for a game this release has no recipe for; the step is a kind no release knows yet.
+        function New-GenRows {
+            param([string]$Suggested = 'NRTG', [string]$RecipeId = 'new-game-fix')
+            $recipe = '{"Id":"' + $RecipeId + '","ProfileId":"NewGameZ","Executable":"game.exe","ExecutableSha256":"' + ('A' * 64) + '","ExclusiveGroup":"","SourceUrl":"","SourceRevision":"","SourceRole":"UserSelected","SourceSet":"New Game Patch.zip","SourceEntry":"patched.bin","SourceSize":1000,"SourceSha256":"' + ('B' * 64) + '","Operations":[{"Type":"ReplaceFile","Target":"game.exe","BeforeSha256":"' + ('A' * 64) + '","AfterSha256":"' + ('C' * 64) + '","Payload":"patched.bin","PayloadSha256":"' + ('C' * 64) + '"}]}'
+            return ('{{"PathLimits":[{{"Profile":"NewRtGame","Suggested":"{0}"}}],"FileVersionPins":[{{"Profile":"NewPinGame","FileName":"a.dll","RequiredCrc":"0A1B2C3D"}}],"GpuWarnings":[{{"Profile":"NewGpuGame","Vendor":"Intel"}}],"ThirdPartyNotes":[{{"Profile":"NewNoteGame","Game":"New Note Game","Need":"A frame limiter","Message":"Set a frame limiter to 60 FPS.","Checks":[{{"Path":"bin/limiter.dll"}}]}}],"Recipes":[{1}],"Steps":[{{"Target":"NewGameZ","Kind":"FutureKind","Params":{{"Foo":"bar"}}}}],"Marks":[]}}' -f $Suggested, $recipe)
+        }
+    }
+    BeforeEach {
+        $folder = Join-Path $TestDrive ('gen-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        [void][System.IO.Directory]::CreateDirectory($folder)
+        $script:genDecisions = Join-Path $folder 'decisions.json'
+        $script:genRules = Join-Path $folder 'TpmGameRules.json'
+        $script:genRows = Join-Path $folder 'rows.json'
+        $script:genSupport = Join-Path $folder 'TpmGameSupportV1.json'
+        [System.IO.File]::WriteAllText($script:genDecisions, '{"Profiles":[{"Profile":"Alpha","Disposition":"guided","Reason":"A reason.","Hand":true}],"Graphics":[]}')
+        # A plain variable, not $script:, because the mock runs while the script under test is the current script scope.
+        $genSaid = New-Object System.Collections.Generic.List[string]
+        Mock Write-Host { [void]$genSaid.Add([string]$Object) }
+    }
+
+    It 'writes both files, the support file passes the checks TeknoParrot Manager runs, and the rules file still passes the last release that is out' {
+        # Who loses: the owner, who signs and publishes a file that every player's TeknoParrot Manager then refuses, or an old release that stops taking the rules file.
+        [System.IO.File]::WriteAllText($script:genRows, (New-GenRows))
+
+        & $script:generator -Version 3 -DecisionsPath $script:genDecisions -OutputPath $script:genRules -SupportRowsPath $script:genRows
+
+        $verdict = Test-TpmGameRulesSupportDocument -DataBytes ([System.IO.File]::ReadAllBytes($script:genSupport)) -ProgramRoot $script:repoRoot
+        $verdict.Valid | Should -BeTrue -Because $verdict.Error
+        $verdict.Document.Version | Should -Be 3
+        @($genSaid | Where-Object { $_ -like 'Wrote *TpmGameSupportV1.json: version 3, 1 PathLimits, 1 FileVersionPins, 1 GpuWarnings, 1 ThirdPartyNotes, 1 Recipes, 1 Steps.' }).Count | Should -Be 1
+        $genSaid | Should -Contain '  Steps NewGameZ/FutureKind: no TPM release knows this kind yet (TPM release required)'
+        if ($script:gdHasOld) {
+            $oldText = (& git -C $script:repoRoot show ($script:gdOldTag + ':TeknoParrot-Manager.ps1') 2>$null) -join "`r`n"
+            $oldText | Should -Not -BeLike '*Get-TpmGameRulesSupportSpec*' -Because 'this must be the text of the release that is already out'
+            $oldValidator = [System.Management.Automation.Language.Parser]::ParseInput($oldText, [ref]$null, [ref]$null).Find({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -ceq 'Test-TpmGameRulesDocument' }, $true)
+            $oldFile = Join-Path $TestDrive 'old-validator.ps1'
+            [System.IO.File]::WriteAllText($oldFile, $oldValidator.Extent.Text, (New-Object System.Text.UTF8Encoding $false))
+            $oldVerdict = & { . $oldFile; Test-TpmGameRulesDocument -DataBytes ([System.IO.File]::ReadAllBytes($script:genRules)) }
+            $oldVerdict.Valid | Should -BeTrue -Because $oldVerdict.Error
+        }
+    }
+
+    It 'writes no game support file, and leaves the old one alone, while a row is unfinished, and writes it once the row is fixed' {
+        # Who loses: the owner who signs a file with a blank short folder name; players would never get it, or would get a wrong name.
+        # Mutation: write the support file before the needs-owner-input check -> the old file is replaced by a file that must not be signed.
+        [System.IO.File]::WriteAllText($script:genRows, (New-GenRows -Suggested ''))
+        [System.IO.File]::WriteAllText($script:genSupport, 'the support file that is published now')
+
+        { & $script:generator -Version 3 -DecisionsPath $script:genDecisions -OutputPath $script:genRules -SupportRowsPath $script:genRows } | Should -Throw '*1 thing(s) need owner input*'
+
+        $genSaid | Should -Contain 'needs owner input: PathLimits[0].Suggested is not valid.'
+        [System.IO.File]::ReadAllText($script:genSupport) | Should -Be 'the support file that is published now'
+        [System.IO.File]::WriteAllText($script:genRows, (New-GenRows -Suggested 'NRTG'))
+
+        & $script:generator -Version 3 -DecisionsPath $script:genDecisions -OutputPath $script:genRules -SupportRowsPath $script:genRows
+
+        (Test-TpmGameRulesSupportDocument -DataBytes ([System.IO.File]::ReadAllBytes($script:genSupport)) -ProgramRoot $script:repoRoot).Valid | Should -BeTrue
+
+        # A recipe for a game this release already has a recipe for is a problem in the whole file, not in one row: it is refused too, and the file that was just written stays.
+        $written = [System.IO.File]::ReadAllBytes($script:genSupport)
+        $builtInId = [string]((Get-Content -LiteralPath (Join-Path $script:repoRoot 'scripts\TpmRequiredPatchRecipes.json') -Raw | ConvertFrom-Json).Entries[0].Id)
+        [System.IO.File]::WriteAllText($script:genRows, (New-GenRows -RecipeId $builtInId))
+        { & $script:generator -Version 4 -DecisionsPath $script:genDecisions -OutputPath $script:genRules -SupportRowsPath $script:genRows } | Should -Throw '*need owner input*'
+        @($genSaid | Where-Object { $_ -like 'needs owner input: Recipe * is for a game that already has a built-in recipe.' }).Count | Should -Be 1
+        [System.IO.File]::ReadAllBytes($script:genSupport) | Should -Be $written
+    }
+}
+
 Describe 'Sign-TpmGameData never replaces a signature that works with one that failed a check' {
     BeforeAll {
         # The signer takes the strict checking functions and the built-in public key from a manager script. The stub made here holds the real
@@ -53,7 +137,7 @@ Describe 'Sign-TpmGameData never replaces a signature that works with one that f
         $parseErrors = $null
         $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:repoRoot 'TeknoParrot-Manager.ps1'), [ref]$tokens, [ref]$parseErrors)
         if ($parseErrors.Count -gt 0) { throw 'Owner tool tests could not parse the production script.' }
-        $wanted = @('Test-TpmGameRulesSignature', 'Test-TpmGameRulesDocument', 'Test-TpmGameRulesTypesDocument', 'Test-TpmPlainFolderName')
+        $wanted = $script:gdCheckNames
         $script:signerFunctions = (@($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -in $wanted }, $true) | ForEach-Object { $_.Extent.Text }) -join "`r`n")
         $script:signer = Join-Path $script:repoRoot 'scripts\Sign-TpmGameData.ps1'
         $makeKey = { $rsa = New-Object System.Security.Cryptography.RSACryptoServiceProvider(2048); try { [pscustomobject]@{ Private = $rsa.ToXmlString($true); Public = $rsa.ToXmlString($false) } } finally { $rsa.Dispose() } }
@@ -74,6 +158,10 @@ Describe 'Sign-TpmGameData never replaces a signature that works with one that f
         function Write-RulesData {
             param([string]$Path, [int]$Version)
             [System.IO.File]::WriteAllBytes($Path, [System.Text.Encoding]::ASCII.GetBytes(('{{"Format":"TpmGameRulesV1","Version":{0},"Games":[{{"Profile":"Alpha","Disposition":"not-supported","Reason":"Broken on purpose for the test."}}],"GpuWarnings":[{{"Profile":"Alpha","Vendor":"NVIDIA"}}]}}' -f $Version)))
+        }
+        function Write-SupportData {
+            param([string]$Path, [string]$Suggested)
+            [System.IO.File]::WriteAllBytes($Path, [System.Text.Encoding]::ASCII.GetBytes(('{{"Format":"TpmGameSupportV1","Version":2,"PathLimits":[{{"Profile":"NewRtGame","Suggested":"{0}"}}],"FileVersionPins":[],"GpuWarnings":[],"ThirdPartyNotes":[],"Recipes":[],"Steps":[]}}' -f $Suggested)))
         }
         function Invoke-Signer {
             param($Case, [string]$KeyPath)
@@ -129,6 +217,22 @@ Describe 'Sign-TpmGameData never replaces a signature that works with one that f
         & $script:signer -DataPath $case.Data -Verify -ManagerScriptPath $case.Stub
         @($signerSaid | Where-Object { $_ -like 'OK: version 3, signature matches*' }).Count | Should -Be 1
         @(Get-ChildItem -LiteralPath $case.Folder -Filter '*.tmp' -Force) | Should -BeNullOrEmpty
+    }
+
+    It 'signs a game support file with the same strict check, and refuses one that TeknoParrot Manager would reject' {
+        # Who loses: the owner who signs a support file the signer never checked; every player's TeknoParrot Manager would then refuse it.
+        # Mutation: check every file with the rules-file check -> the first (bad) file is refused for the wrong reason, or a good support file is refused.
+        $case = New-SignerCase -BuiltInPublicXml $script:keyA.Public
+        Write-SupportData -Path $case.Data -Suggested 'FOLDERNAMETOOLONG'
+
+        { Invoke-Signer $case $case.KeyA } | Should -Throw '*would be rejected by TeknoParrot Manager*Suggested*'
+        Test-Path -LiteralPath $case.Sig | Should -BeFalse
+
+        Write-SupportData -Path $case.Data -Suggested 'NRTG'
+        Invoke-Signer $case $case.KeyA
+        $signerSaid.Clear()
+        & $script:signer -DataPath $case.Data -Verify -ManagerScriptPath $case.Stub
+        @($signerSaid | Where-Object { $_ -like 'OK: version 2, signature matches*' }).Count | Should -Be 1
     }
 
     It 'still signs when no public key is built in yet, and shows the public key to paste in' {
