@@ -1,6 +1,6 @@
 # Support Package (menu 17)
 
-When something goes wrong and you ask for help, send a support package. It is one ZIP file with your logs and reports. It leaves out game files. TPM hides passwords and Windows user folder paths in it. Other private words, such as a computer name, can stay in, so look through the ZIP before you share it in public.
+When something goes wrong and you ask for help, send a support package. It is one ZIP file with your logs and reports. It leaves out game files. TPM hides passwords, your Windows user name, your PC name and e-mail addresses in it. Other private words you typed yourself can stay in, so look through the ZIP before you share it in public.
 
 ---
 

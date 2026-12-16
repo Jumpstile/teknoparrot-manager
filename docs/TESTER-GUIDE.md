@@ -366,6 +366,18 @@ These tests need a real game, folder, program or drive.
 5. Start LEDBlinky. You passed if the TeknoParrot entries are there and LEDBlinky reads its file with no error.
 6. Run this step again and choose [U] Undo the last add. You passed if the entries TPM added are gone from LEDBlinky and your own entries are still there.
 
+### Test 48: Result screens add up
+
+1. Run dgVoodoo2 setup (menu 7), BepInEx setup (menu 10) or GPU fix (menu 8) on 3 or more games.
+2. Read the result screen. You passed if it says how many games you selected and how many were changed, already set up, skipped or failed (for example "You selected 4 games: 3 changed, 1 skipped."), and the numbers add up. If a backup was made and is still there, the screen also names its folder.
+3. For dgVoodoo2, press D. You passed if the block "Every game you selected" names every game with its result, and gives a reason for each game that was skipped or failed.
+
+### Test 49: Action Required is grouped
+
+1. Use this after a run that leaves several follow-up items (for example AutoSync with many games). Skip this test if you have none.
+2. Read the Action Required list.
+3. You passed if it is grouped under short headings, one for each feature (for example Patches, BepInEx, dgVoodoo2 or ReShade). It failed if it is one long mixed list.
+
 ### Test 50: A drive that is not connected
 
 1. Use this only if some games are on an external or network drive. Skip this test if not.
