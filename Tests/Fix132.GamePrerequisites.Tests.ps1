@@ -523,6 +523,29 @@ Describe 'FIX132 the fix step copies from the player''s own archive after checki
         $recap | Should -Not -Match 'can start now'
     }
 
+    It 'does not say nothing was changed when a file was copied first and the replacement then could not be saved (issue 563)' {
+        # Who gets hurt: a player who answers Y to "Replace it?" after one startup file was already copied. When the backup of the file to replace cannot be checked, the second pass copies nothing and its own summary says "Nothing was changed", which is not true for the whole run.
+        # Mutation: add the last pass's summary after "not all copied" whatever an earlier pass copied -> the recap ends with "No file was copied. Nothing was changed." and this fails.
+        $fixture = New-F132Root
+        $collection = New-F132Collection
+        New-Item -ItemType Directory -Path $fixture.Bios -Force | Out-Null
+        $mine = [System.Text.Encoding]::ASCII.GetBytes('a different dump of the second file')
+        [System.IO.File]::WriteAllBytes((Join-Path $fixture.Bios 'r27v1602f.8g'), $mine)
+        $hostLines = New-Object System.Collections.ArrayList
+        Mock Write-Host { [void]$hostLines.Add([string]$Object) }
+        Mock Read-TpmChoice { 'Y' }
+        Mock Read-TpmYesNo { 'Y' }
+        # The saved copy of the player's own file does not check out, so the second pass keeps that file and copies nothing.
+        Mock Get-TpmAutoSyncSha256 { '0' * 64 } -ParameterFilter { $Path -like '*\Backups\Prerequisites\*' }
+        [void](Invoke-TpmPrerequisiteReview -Warnings @(Get-F132Warning -Fixture $fixture) -TpRoot $fixture.Root -SearchFolders @($collection.Folder) -SupplementaryDatPath $collection.Dat -Interactive)
+        [System.IO.File]::ReadAllBytes((Join-Path $fixture.Bios 'r27v1602f.7d')) | Should -Be $script:F132Bytes7d
+        [System.IO.File]::ReadAllBytes((Join-Path $fixture.Bios 'r27v1602f.8g')) | Should -Be $mine
+        $recap = $hostLines -join "`n"
+        $recap | Should -Match '(?m)^  The files were not all copied\.'
+        $recap | Should -Not -Match 'Nothing was changed'
+        $recap | Should -Not -Match 'No file was copied'
+    }
+
     It 'counts the file copied first and the file replaced after the question in one Done line' {
         $fixture = New-F132Root
         $collection = New-F132Collection

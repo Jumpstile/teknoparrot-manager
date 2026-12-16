@@ -36022,7 +36022,10 @@ function Remove-FFBPluginOwnedDeployment {
     if ($result.Outcome -eq 'ROLLED_BACK_VERIFIED') {
         throw 'FFBPlugin ownership manifest update failed; deletion was rolled back.'
     }
-    throw 'FFBPlugin ownership manifest update failed and deletion rollback was incomplete.'
+    # The caller keeps this result: files may be missing, so the screen must not say that nothing was changed.
+    $incomplete = New-Object System.InvalidOperationException 'FFBPlugin ownership manifest update failed and deletion rollback was incomplete.'
+    $incomplete.Data['TpmNestedResult'] = $result
+    throw $incomplete
 }
 function Get-FFBPluginDestinationState {
     param([Parameter(Mandatory)][string]$Path, [object[]]$Entries = @(), [string]$ProfileCode = '', [string]$GameRoot = '', [string[]]$OldHashes = @())
@@ -36532,6 +36535,7 @@ function Invoke-FFBPluginSetup {
     # PASS 2: apply. Our own old files are backed up and removed first (recorded, so a failure can put them back), then every
     # new file goes in through one transaction together with the ownership record.
     $deploymentPlans = New-Object System.Collections.Generic.List[object]
+    $removalUnverified = $null
     foreach ($plan in $gamePlans) {
         $pf = $plan.Profile
         $gameLabel = $plan.Label
@@ -36612,9 +36616,14 @@ function Invoke-FFBPluginSetup {
             Write-Host ("    ERROR {0} -- {1}" -f $gameLabel,$_) -ForegroundColor Red
             Write-Log "FFBPlugin: preflight error on $($pf.BaseName) -- $_"
             $errors++
+            # A removal whose own undo could not be checked leaves its files in an unknown state: keep that result for the stop text below.
+            $nested = $_.Exception.Data['TpmNestedResult']
+            if ($nested -and [string]$nested.ProductState -ne 'UNCHANGED') { $removalUnverified = $nested }
         }
     }
-    if ($errors -gt 0) {
+    if ($removalUnverified) {
+        $transactionResult = $removalUnverified
+    } elseif ($errors -gt 0) {
         $transactionResult = New-TpmFileBatchResult `
             -WorkflowKey 'FFBPlugin' -OperationKey 'FileDeployment' `
             -Outcome 'FAILED_BEFORE_MUTATION' -ProductState 'UNCHANGED' `
@@ -36648,8 +36657,9 @@ function Invoke-FFBPluginSetup {
         # A stop in the checks can come after owned files were taken out or the overlap switch was made, so "before any change" is only true when neither happened.
         $earlierChange = [bool]($nativeSwitch -or $nativeRemovedThisRun.Count -gt 0)
         if ($earlierChange -or $transactionResult.Outcome -eq 'ACTION_REQUIRED') {
+            # When a removal could not be checked, nothing was deployed: no planned file is taken out, only what this run removed is put back.
             $nativeRestore = Restore-FFBPluginDeploymentTransaction `
-                -Entries $deploymentPlans.ToArray() -RemovedItems $nativeRemovedThisRun.ToArray() -CacheDir $CacheDir `
+                -Entries @(if (-not $removalUnverified) { $deploymentPlans.ToArray() }) -RemovedItems $nativeRemovedThisRun.ToArray() -CacheDir $CacheDir `
                 -OwnershipSnapshot $ownershipSnapshot -UserProfilesDir $UserProfilesDir `
                 -OverlapBackupPath $(if ($nativeSwitch) { [string]$nativeSwitch.BackupPath } else { '' })
             if (-not $nativeRestore.Succeeded) {
@@ -36675,7 +36685,7 @@ function Invoke-FFBPluginSetup {
         }
         $stopText = if ($transactionResult.Outcome -eq 'FAILED_BEFORE_MUTATION') { '  The optional plugin was not installed because a safety check failed before any game file was changed. See the messages above and TeknoParrot-Manager.log.' }
             elseif ($earlierChange -and $transactionResult.ReasonCode -ceq 'PREFLIGHT_FAILED' -and $transactionResult.Outcome -eq 'ROLLED_BACK_VERIFIED') { '  The optional plugin was not installed because a check failed. Files and settings that were already changed were put back. See the messages above and TeknoParrot-Manager.log.' }
-            elseif ($earlierChange -and $transactionResult.ReasonCode -ceq 'PREFLIGHT_FAILED') { '  The optional plugin was not installed because a check failed, and some files or settings could not be put back. See the messages above and TeknoParrot-Manager.log.' }
+            elseif (($earlierChange -and $transactionResult.ReasonCode -ceq 'PREFLIGHT_FAILED') -or $transactionResult.Outcome -eq 'ACTION_REQUIRED') { '  The optional plugin was not installed because a check failed, and some files or settings could not be put back. See the messages above and TeknoParrot-Manager.log.' }
             else { '  The optional plugin file changes did not complete and were rolled back where possible. See TeknoParrot-Manager.log.' }
         Write-Host $stopText -ForegroundColor Yellow
     }
@@ -49436,7 +49446,8 @@ function Invoke-TpmPrerequisiteReview {
                     }
                     Write-TpmText -Text 'The game may not start until that file is the right one. To use the right file, move your own file out of that folder, then run this step again and answer Y.' -Color DarkCyan -Indent 2 -MaxWidth 0
                 } else {
-                    Write-Host ('  The files were not all copied.{0}' -f $(if ([string]$install.Outcome -in @('SUCCEEDED', 'NO_OP')) { '' } else { ' ' + [string]$install.Summary })) -ForegroundColor Yellow
+                    # The last pass's own summary can say "Nothing was changed" although an earlier pass copied files, so it is only added when no file was copied.
+                    Write-Host ('  The files were not all copied.{0}' -f $(if ($copied -gt 0 -or [string]$install.Outcome -in @('SUCCEEDED', 'NO_OP')) { '' } else { ' ' + [string]$install.Summary })) -ForegroundColor Yellow
                     Write-Host '  Next step: open View Log from the main menu to see what stopped it.' -ForegroundColor DarkCyan
                 }
                 foreach ($line in @(Get-TpmPrerequisiteReportLines -Warning $warning -Plan $outcome.Plan -SearchFolders $SearchFolders -Install $install)) {

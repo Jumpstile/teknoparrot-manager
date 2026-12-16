@@ -462,6 +462,51 @@ Describe 'Force feedback plugin updates keep what the user owns' {
         $saved.Result.NativeRestoreAttempted | Should -BeTrue
         $saved.Result.NativeRestoreSucceeded | Should -BeTrue
     }
+
+    It 'does not say nothing was changed when a removal''s own rollback was incomplete' {
+        # Who gets hurt: a player whose old plugin files are being removed for an update when the removal's own undo cannot be checked, so files may be missing. "before any game file was changed" would tell them nothing needs attention.
+        # Mutation: throw the removal failure as plain text again, or build FAILED_BEFORE_MUTATION after the loop whatever the removal returned -> the "before any game file was changed" line returns and this fails.
+        $lib = New-R92Library -Name 'removalunverified'
+        [void](Invoke-FFBPluginSetup -UserProfilesDir $lib.Up -CacheDir $lib.Cache)
+        $script:r92Tag = 'v.10.0.0.0'
+        $script:r92Zip = @{ Arch = 'x86'; IniText = "[Settings]`r`nGameId=9`r`nDeviceGUID=`r`n" }
+        Mock Get-ExeArchitecture { 'x64' }
+        Mock Invoke-TpmFfbPluginFileTransaction { [pscustomobject]@{ Outcome = 'ACTION_REQUIRED'; ProductState = 'UNKNOWN'; ReasonCode = 'ROLLBACK_UNVERIFIED'; Summary = 'x' } } -ParameterFilter { @($Removals).Count -gt 0 }
+
+        $result = Invoke-FFBPluginSetup -UserProfilesDir $lib.Up -CacheDir $lib.Cache
+
+        $lines = @($script:r92Shown | Where-Object { $_ -notlike "*$TestDrive*" })
+        $result.Succeeded | Should -BeFalse
+        ($lines -join "`n") | Should -Not -Match 'before any game file was changed'
+        ($lines -join "`n") | Should -Match 'could not be put back'
+        $result.TransactionResult.Outcome | Should -BeExactly 'ACTION_REQUIRED'
+    }
+
+    It 'puts back what was taken out of the first game, and takes out no planned file, when the second game''s removal cannot be undone' {
+        # Who gets hurt: a player with two games when the update has already taken the first game's old files out and the second game's removal then cannot be undone. The first game's files must come back, the screen must say that some could not be put back, and the put-back must not delete the planned files of a deployment that never ran.
+        # Mutation: stop putting back what this run removed, say "were put back" after the loop, or hand the planned files to the put-back again -> one of the checks below fails.
+        $first = New-R92Library -Name 'twogames' -Game 'FirstGame'
+        [void](New-R92Library -Name 'twogames' -Game 'SecondGame')
+        $script:r92Map = [ordered]@{ FirstGame = 'd3d9.dll'; SecondGame = 'd3d9.dll' }
+        [void](Invoke-FFBPluginSetup -UserProfilesDir $first.Up -CacheDir $first.Cache)
+        $oldDll = (Get-FileHash -LiteralPath (Join-Path $first.Dir 'd3d9.dll') -Algorithm SHA256).Hash
+        $script:r92Tag = 'v.10.0.0.0'
+        $script:r92Zip = @{ Arch = 'x86'; IniText = "[Settings]`r`nGameId=9`r`nDeviceGUID=`r`n" }
+        Mock Get-ExeArchitecture { 'x64' }
+        Mock Invoke-TpmFfbPluginFileTransaction { [pscustomobject]@{ Outcome = 'ACTION_REQUIRED'; ProductState = 'UNKNOWN'; ReasonCode = 'ROLLBACK_UNVERIFIED'; Summary = 'x' } } -ParameterFilter { @($Removals | Where-Object { $_.ProfileCode -eq 'SecondGame' }).Count -gt 0 }
+        # The real put-back still runs; the mock only records what it was given.
+        $script:r92RealRestore = ${function:Restore-FFBPluginDeploymentTransaction}
+        Mock Restore-FFBPluginDeploymentTransaction { & $script:r92RealRestore -Entries $Entries -RemovedItems $RemovedItems -CacheDir $CacheDir -OwnershipSnapshot $OwnershipSnapshot -UserProfilesDir $UserProfilesDir -OverlapBackupPath $OverlapBackupPath }
+
+        $result = Invoke-FFBPluginSetup -UserProfilesDir $first.Up -CacheDir $first.Cache
+
+        $lines = @($script:r92Shown | Where-Object { $_ -notlike "*$TestDrive*" })
+        ($lines -join "`n") | Should -Not -Match 'were put back'
+        ($lines -join "`n") | Should -Match 'could not be put back'
+        $result.TransactionResult.Outcome | Should -BeExactly 'ACTION_REQUIRED'
+        (Get-FileHash -LiteralPath (Join-Path $first.Dir 'd3d9.dll') -Algorithm SHA256).Hash | Should -Be $oldDll
+        Should -Invoke Restore-FFBPluginDeploymentTransaction -Times 1 -Exactly -ParameterFilter { @($Entries).Count -eq 0 -and @($RemovedItems).Count -gt 0 }
+    }
 }
 
 Describe 'Force feedback plugin with no network' {
