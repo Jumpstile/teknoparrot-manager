@@ -41930,10 +41930,11 @@ function Get-TpmGameRulesSupportNote {
 # loaded, and each kind has one reader below that uses only its own Params: CompanionZips (Get-TpmGuideSetupIndex), TwinProfiles (Get-TpmTeknoChiTwinTable), Developer (Resolve-TpmGameMatch),
 # PackageMaker (Get-TpmMatchMaker) and EmulatorFlags (Get-TpmPrerequisiteTable). Nothing in a row is run or used to build a path.
 function Get-TpmGameRulesSteps {
-    param([Parameter(Mandatory)][string]$Kind, [string]$Target = '')
+    param([Parameter(Mandatory)][string]$Kind, [string]$Target)
     $overlay = Get-Variable -Name TpmGameRulesSupportOverlay -Scope Script -ValueOnly -ErrorAction SilentlyContinue
     if ($null -eq $overlay) { return @() }
-    return @($overlay.Steps | Where-Object { $_.Kind -ceq $Kind -and (-not $Target -or $_.Target -ieq $Target) })
+    $forOne = $PSBoundParameters.ContainsKey('Target')   # a target that is given but empty matches no row (never every row)
+    return @($overlay.Steps | Where-Object { $_.Kind -ceq $Kind -and (-not $forOne -or $_.Target -ieq $Target) })
 }
 
 # The rows of one built-in table: the table of this release plus the signed support rows, merged once when the file was loaded. A built-in row always wins. List: PathLimits or FileVersionPins.
@@ -62210,6 +62211,15 @@ function Get-TpmProfileMatchSubject {
     return (New-TpmMatchSubject -Code $Code -ProfileName $profileName -MetadataName $meta.Name -MetadataYear $meta.Year -MetadataPlatform $meta.Platform -MetadataGenre $meta.Genre -DatNames $datNames -ConfirmedDatName $confirmed -HintName $HintName)
 }
 
+# What to fill in for a subject when the game list names nothing: its own year and hardware, and the developer a Developer row of the signed game support file names for its profile
+# (none when there is no row or the row says Blank). Every caller makes its facts here first, so the row also counts when no game list is in use.
+function New-TpmMatchFacts {
+    param([Parameter(Mandatory)]$Subject)
+    $row = Get-TpmGameRulesSteps -Kind 'Developer' -Target ([string]$Subject.Code) | Select-Object -First 1
+    $developer = if ($null -ne $row -and $null -ne $row.Params.PSObject.Properties['Name']) { [string]$row.Params.Name } else { '' }
+    return [pscustomobject]@{ Year = [int]$Subject.Year; Developer = $developer; Hardware = [string]$Subject.Hardware }
+}
+
 # THE DECISION. Looks the names of a subject up in the game list one level at a time and stops at the first level that is certain.
 #   Certain    one game, found by the names of the sources, with nothing pointing elsewhere. A name that had to be worked out (level 3)
 #              or only an extra name (weak) must also be backed up by a second source, the hardware maker or the year.
@@ -62223,11 +62233,8 @@ function Get-TpmProfileMatchSubject {
 # or Blank keeps the developer empty. A new game is often not in the list yet, which is the case the row is for. LaunchBox fields are only ever filled when empty.
 function Resolve-TpmGameMatch {
     [CmdletBinding()] param([Parameter(Mandatory)]$Index, [Parameter(Mandatory)]$Subject)
-    $facts = [pscustomobject]@{ Year = [int]$Subject.Year; Developer = ''; Hardware = [string]$Subject.Hardware }
-    # A Developer row of the signed game support file: Name is used when the list gives none, and Blank keeps the field empty even when the list gives one.
-    $developerRow = Get-TpmGameRulesSteps -Kind 'Developer' -Target ([string]$Subject.Code) | Select-Object -First 1
-    $developerBlank = $null -ne $developerRow -and $null -ne $developerRow.Params.PSObject.Properties['Blank']
-    if ($null -ne $developerRow -and -not $developerBlank) { $facts.Developer = [string]$developerRow.Params.Name }
+    $facts = New-TpmMatchFacts -Subject $Subject   # holds the Name of a Developer row; Blank keeps the field empty even when the list gives a developer
+    $developerBlank = @(Get-TpmGameRulesSteps -Kind 'Developer' -Target ([string]$Subject.Code) | Where-Object { $null -ne $_.Params.PSObject.Properties['Blank'] }).Count -gt 0
     $result = [pscustomobject]@{ Status = 'NoMatch'; Reason = 'No game with this name is in the LaunchBox list.'; Level = 0; Match = $null; Options = @(); Evidence = ''; Title = [string]$Subject.DisplayTitle; Facts = $facts }
     if ($Subject.NotGame) { $result.Status = 'NotGame'; $result.Reason = [string]$Subject.NotGameReason; return $result }
     $names = @($Subject.Names | Where-Object { $_.Name -notmatch '^\s*(World|Japan|USA|Asia|Export|Korea|Europe|Euro|China|Taiwan)\s*$' })
@@ -62561,8 +62568,8 @@ function Invoke-LaunchBoxDirectWrite {
                     if ($resolution -and $resolution.Status -eq 'Certain') { $dbMatch = $resolution.Match }
                     elseif ($resolution -and $GamesDbChoices.ContainsKey($file.Name)) { $dbMatch = $GamesDbChoices[$file.Name]; $byChoice = $true }
                     $title = if ($dbMatch) { [string]$dbMatch.Name } else { [string]$subject.DisplayTitle }
-                    # The year and developer to fill in: the game list's own when the match is certain, otherwise the year and no developer (a Developer row of the support file is the exception, see Resolve-TpmGameMatch).
-                    $facts = if ($resolution) { $resolution.Facts } else { [pscustomobject]@{ Year = [int]$subject.Year; Developer = '' } }
+                    # The year and developer to fill in: the game list's own when the match is certain, otherwise the year and no developer (a Developer row of the support file is the exception, see New-TpmMatchFacts).
+                    $facts = if ($resolution) { $resolution.Facts } else { New-TpmMatchFacts -Subject $subject }
                     $relProfile = Get-RelativePath $lbRoot $file.FullName
                     $addedNow = New-LaunchBoxGameEntry $docs[$rel] $relProfile $title $name $emulatorId $lbRoot -GamesDbMatch $dbMatch -Facts $facts
                     if ($addedNow) {
@@ -63132,7 +63139,7 @@ function New-TpmLaunchBoxEnrichPlan {
             if (-not $infoCache.ContainsKey($key)) {
                 $exists = [bool](Test-Path -LiteralPath $profilePath -PathType Leaf)
                 $subject = Get-TpmProfileMatchSubject -Code $code -ProfilePath $(if ($exists) { $profilePath } else { '' }) -TpRoot $TpRoot -HintName $title -DatIndex $DatIndex -DatByCode $datByCode
-                $facts = [pscustomobject]@{ Year = [int]$subject.Year; Developer = ''; Hardware = [string]$subject.Hardware }
+                $facts = New-TpmMatchFacts -Subject $subject
                 if ($null -ne $Index -and -not $subject.NotGame) { $facts = (Resolve-TpmGameMatch -Index $Index -Subject $subject).Facts }
                 $infoCache[$key] = [pscustomobject]@{ Exists = $exists; Subject = $subject; Facts = $facts; Kind = (Get-TpmProfileGameKind -ProfilePath $(if ($exists) { $profilePath } else { '' })) }
             }

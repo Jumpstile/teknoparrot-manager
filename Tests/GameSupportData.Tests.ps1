@@ -26,8 +26,8 @@ BeforeAll {
     . (Join-Path $PSScriptRoot 'TpmExtractedScriptState.ps1')
     . (Join-Path $script:GsRepo 'scripts\TpmRequiredPatchEngine.ps1')
     # The rows this release carries itself, taken from the product (the three tables the support rows add to).
-    foreach ($name in 'RawThrillsPathLimits', 'FileVersionPins', 'GpuIncompatibleGames') {
-        $assignment = @($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.AssignmentStatementAst] -and $args[0].Left -is [System.Management.Automation.Language.VariableExpressionAst] -and $args[0].Left.VariablePath.UserPath -eq $name }, $true))
+    foreach ($name in 'RawThrillsPathLimits', 'FileVersionPins', 'GpuIncompatibleGames', 'LaunchBoxGameSkeletonFields', 'LaunchBoxGameIdentityFields') {
+        $assignment = @($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.AssignmentStatementAst] -and $args[0].Left -is [System.Management.Automation.Language.VariableExpressionAst] -and $args[0].Left.VariablePath.UserPath -in @($name, ('script:' + $name)) }, $true))
         Set-Variable -Name $name -Scope Script -Value (& ([scriptblock]::Create($assignment[0].Right.Extent.Text)))
     }
     $script:EmulatorBiosRequirements = @{}
@@ -116,6 +116,18 @@ BeforeAll {
         } finally { $zip.Dispose() }
         $world.Support = New-GsSupport -Version $Version -Recipes (New-GsRecipe -Id 'gs-patch-game-settings' -Profile 'GsPatchGame' -Target 'settings.dat' -ExeSha (Get-TpmPatchTextSha256 'made-up game program') -BeforeSha $world.Before -AfterSha $world.After -ZipSize 15 -ZipSha $world.After)
         return $world
+    }
+    # A made-up LaunchBox library with two registered games (Alpha and Beta) and no game list. Returns the folders and the platform file.
+    function New-GsLaunchBox {
+        $base = Join-Path $TestDrive ('lb-' + [guid]::NewGuid().ToString('N'))
+        $lb = [pscustomobject]@{ Root = "$base\LaunchBox"; Profiles = "$base\UserProfiles"; Tp = "$base\TeknoParrot"; Backups = "$base\LaunchBoxBackups"; Platform = "$base\LaunchBox\Data\Platforms\TeknoParrot.xml" }
+        foreach ($folder in "$($lb.Root)\Data\Platforms", $lb.Profiles, $lb.Tp) { [void][System.IO.Directory]::CreateDirectory($folder) }
+        foreach ($file in 'Emulators', 'Platforms') { [System.IO.File]::WriteAllText("$($lb.Root)\Data\$file.xml", '<LaunchBox />') }
+        foreach ($code in 'Alpha', 'Beta') {
+            [System.IO.File]::WriteAllText("$base\$code.exe", 'x')
+            [System.IO.File]::WriteAllText("$($lb.Profiles)\$code.xml", ('<GameProfile><GamePath>{0}\{1}.exe</GamePath></GameProfile>' -f $base, $code))
+        }
+        return $lb
     }
     # One visit to the Required game patches menu: the keys the player presses, then the folders the player picks, each in order. A prompt nobody planned for fails the test.
     function Invoke-GsPatchMenu {
@@ -414,6 +426,7 @@ Describe 'Game support data' {
         (& $listed 'NamedGame' 'Listed Game') | Should -Be 'Hardware Maker Inc'
         (& $listed 'QuietNamed' 'Quiet Game') | Should -Be 'Data Studio'
         (& $listed 'BlankGame' 'Listed Game') | Should -Be ''
+        (Resolve-TpmGameMatch -Index $gamesIndex -Subject (New-TpmMatchSubject -MetadataName 'Unlisted Game')).Facts.Developer | Should -Be ''   # no profile code: no row is meant for it
         (Resolve-TpmGameMatch -Index $gamesIndex -Subject (New-TpmMatchSubject -Code 'DevGame' -MetadataName 'Unlisted Game')).Facts.Developer | Should -Be 'Data Studio'
 
         # PackageMaker: a new add-on package gets its maker; the maker this release already knows for TeknoMCR is not replaced.
@@ -434,6 +447,19 @@ Describe 'Game support data' {
         $rows['BaseEmu'].Contains('PackageFolders') | Should -BeFalse
         $script:EmulatorBiosRequirements['NewEmu'].Contains('PackageFolders') | Should -BeFalse
         $script:EmulatorBiosRequirements = @{}
+    }
+
+    # Design test 15 (Developer, no game list): the row also counts when LaunchBox has no game list in use. Both games are added; only the one with a row gets a developer.
+    It 'gives a new game the developer its row names when no LaunchBox game list is used, and no other game' {
+        Mock Test-LaunchBoxRunning { $false }
+        Mock Wait-TpmForProcessClose { $true }
+        Mock Write-TpmCompactExtractionProgress {}
+        Set-GsServer -Support (New-GsSupport -Steps '{"Target":"Alpha","Kind":"Developer","Params":{"Name":"Data Studio"}}')
+        $null = Invoke-GsStart
+        $lb = New-GsLaunchBox
+        (Invoke-LaunchBoxDirectWrite -userProfilesDir $lb.Profiles -tpRoot $lb.Tp -lbRoot $lb.Root -platformNames @('TeknoParrot') -BackupRoot $lb.Backups).Outcome | Should -BeExactly 'SAVED'
+        $games = @(([xml][System.IO.File]::ReadAllText($lb.Platform)).LaunchBox.Game | Sort-Object ApplicationPath)
+        ($games | ForEach-Object { '{0}={1}' -f $_.ApplicationPath, $_.Developer }) | Should -Be @('..\UserProfiles\Alpha.xml=Data Studio', '..\UserProfiles\Beta.xml=')
     }
 
     # Design test 8: support is the default. A game with no row and no recipe needs nothing from the data.
