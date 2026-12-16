@@ -7,7 +7,9 @@
 BeforeAll {
     $script:GdRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
     $script:GdTool = Join-Path $script:GdRoot 'scripts\Test-TpmGameDataIsNewer.ps1'
-    $script:GdGit = { param([string]$Dir, [string[]]$GitArgs) & git -C $Dir -c user.name=t -c user.email=t@example.invalid @GitArgs 2>&1 | Out-Null; if ($LASTEXITCODE -ne 0) { throw "git failed: $GitArgs" } }
+    # git writes normal progress text to stderr (for example "Switched to a new branch"). Windows PowerShell 5.1 turns that text into a thrown error when the run uses
+    # ErrorActionPreference 'Stop' (the CI step does) and the call merges stderr with 2>&1, so the helper switches to Continue (inside itself only) and trusts the exit code alone.
+    $script:GdGit = { param([string]$Dir, [string[]]$GitArgs) $ErrorActionPreference = 'Continue'; & git -C $Dir -c user.name=t -c user.email=t@example.invalid @GitArgs 2>&1 | Out-Null; if ($LASTEXITCODE -ne 0) { throw "git failed: $GitArgs" } }
 
     # Makes a bare remote whose game-data-live branch holds the given files (name -> text), and a work repo that points at it.
     $script:GdNewRepos = {
@@ -39,6 +41,8 @@ BeforeAll {
         $exe = (Get-Process -Id $PID).Path
         Push-Location $Work
         try {
+            # Same reason as in GdGit: the refusal message arrives on the child's stderr and must end up in Output, not be thrown by Windows PowerShell 5.1.
+            $ErrorActionPreference = 'Continue'
             $out = & $exe -NoProfile -ExecutionPolicy Bypass -Command "& '$($script:GdTool)' -DataPath 'game-data\TpmGameRules.json'; exit `$LASTEXITCODE" 2>&1 | Out-String
             $code = $LASTEXITCODE
         } finally { Pop-Location }
