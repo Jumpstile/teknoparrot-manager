@@ -41659,9 +41659,9 @@ function Test-TpmGameRulesTypesDocument {
 # A step kind or recipe operation this TPM does not know is skipped for that one game, which then says it needs a newer TPM; every other row still works.
 
 # The data format in one place. Lists: Max rows, Key (the fields that must be unique together) and Row (field -> shape). A shape is a rule word (Test-TpmGameRulesLeaf), a hashtable
-# (an object: "Name?" is optional, "#" = 1 means exactly one of the optional fields, "*" names the field that picks the shape and "?" is the shape for any other value of it)
-# or @(min, max, shape) (a list). Kinds: the step kinds this release knows, with the release that added each (Since) and the strict shape of its Params. A kind never
-# changes meaning: a need that no kind can say gets a new kind name in a later release.
+# (an object: "Name?" is optional, "*" names the field that picks the shape and "?" is the shape for any other value of it) or @(min, max, shape) (a list). Kinds: the step kinds this
+# release acts on, each with the release that added it (Since) and the strict shape of its Params. This release has none, so every step is skipped for its game. OperationTypes is the same
+# for the operations of a data recipe: none yet. A kind never changes meaning: a need that no kind can say gets a new kind name in a later release.
 function Get-TpmGameRulesSupportSpec {
     $operation = @{
         '*' = 'Type'; '?' = 'other'; CopyFolder = 'refused'
@@ -41685,14 +41685,8 @@ function Get-TpmGameRulesSupportSpec {
             Recipes         = @{ Max = 1000; Key = 'Id'; Row = $recipe }
             Steps           = @{ Max = 4000; Key = 'Target,Kind'; Row = @{ Target = 'profile'; Kind = 'kind'; Params = 'params' } }
         }
-        Kinds = [ordered]@{
-            CompanionZips = @{ Since = 'RC9.7'; Params = @{ ZipNames = @(1, 10, 'zip') } }
-            TwinProfiles  = @{ Since = 'RC9.7'; Params = @{ TwinOf = 'profile' } }
-            Developer     = @{ Since = 'RC9.7'; Params = @{ 'Name?' = 'text80'; 'Blank?' = 'true'; '#' = 1 } }
-            PackageMaker  = @{ Since = 'RC9.7'; Params = @{ Package = 'folder'; Maker = 'text80' } }
-            EmulatorFlags = @{ Since = 'RC9.7'; Params = @{ 'PackageFolders?' = 'true'; 'StartupFilesOf?' = 'type'; '#' = 1 } }
-        }
-        OperationTypes = @($operation.Keys | Where-Object { $operation[$_] -is [hashtable] })
+        Kinds = [ordered]@{}
+        OperationTypes = @()
     }
 }
 
@@ -41702,7 +41696,7 @@ function Test-TpmGameRulesLeaf {
     $patterns = $script:TpmGameRulesLeafPatterns
     if ($null -eq $patterns) {
         $patterns = $script:TpmGameRulesLeafPatterns = @{
-            profile = [regex]'^[A-Za-z0-9][A-Za-z0-9_-]{0,79}\z'; type = [regex]'^[A-Za-z][A-Za-z0-9_]{1,63}\z'; kind = [regex]'^[A-Z][A-Za-z0-9]{1,39}\z'
+            profile = [regex]'^[A-Za-z0-9][A-Za-z0-9_-]{0,79}\z'; kind = [regex]'^[A-Z][A-Za-z0-9]{1,39}\z'
             id = [regex]'^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\z'; group = [regex]'^([A-Za-z0-9][A-Za-z0-9._-]{0,79})?\z'; filename = [regex]'^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,99}\z'
             short = [regex]'^[A-Za-z0-9_-]{1,12}\z'; crc = [regex]'^[0-9A-F]{8}\z'; sha = [regex]'^[0-9A-Fa-f]{64}\z'; vendor = [regex]'^(AMD|Intel|NVIDIA)\z'
             zip = [regex]'^[^\\/<>:"|?*\x00-\x1F\x7F]{1,100}(?i:\.zip)\z'; role = [regex]'^(Main|Supplementary|UserSelected)\z'; empty = [regex]'^\z'
@@ -41712,7 +41706,6 @@ function Test-TpmGameRulesLeaf {
         }
     }
     switch ($Rule) {
-        'true' { return ($Value -is [bool] -and [bool]$Value) }
         'size' { return (($Value -is [int] -or $Value -is [long]) -and $Value -ge 1 -and $Value -le 536870912) }
         'refused' { return $false }
         'value' { return ($Value -is [bool] -or $Value -is [int] -or $Value -is [long] -or (Test-TpmGameRulesLeaf -Value $Value -Rule 'plain') -or ($Value -is [object[]] -and $Value.Count -le 10 -and @($Value | Where-Object { -not (Test-TpmGameRulesLeaf -Value $_ -Rule 'plain') }).Count -eq 0)) }
@@ -41727,7 +41720,6 @@ function Test-TpmGameRulesLeaf {
     }
     if ($Value -isnot [string]) { return $false }
     if ($Rule.StartsWith('text')) { return ($Value.Length -le [int]$Rule.Substring(4) -and $patterns['printable'].IsMatch($Value) -and $Value -inotmatch '://|www\.|http') }
-    if ($Rule -ceq 'folder') { return (Test-TpmPlainFolderName $Value) }
     if ($Rule -ceq 'short') { return ($patterns['short'].IsMatch($Value) -and (Test-TpmPlainFolderName $Value)) }
     if ($Rule -ceq 'rel') {
         # One relative path under the game folder: forward slashes, no drive, no "..", no part Windows would change or reserve.
@@ -41758,8 +41750,7 @@ function Test-TpmGameRulesShape {
     $names = @($Value.PSObject.Properties.Name)
     $optional = @($Shape.Keys | Where-Object { $_.Length -gt 1 -and $_.EndsWith('?') } | ForEach-Object { $_.TrimEnd('?') })
     $required = @($Shape.Keys | Where-Object { $_.Length -gt 1 -and -not $_.EndsWith('?') })
-    if (@($names | Where-Object { $_ -cnotin ($required + $optional + $Extra) }).Count -gt 0 -or @($required | Where-Object { $_ -cnotin $names }).Count -gt 0 -or
-        ($Shape.ContainsKey('#') -and @($names | Where-Object { $_ -cin $optional }).Count -ne $Shape['#'])) { return "$Where has missing or unknown fields." }
+    if (@($names | Where-Object { $_ -cnotin ($required + $optional + $Extra) }).Count -gt 0 -or @($required | Where-Object { $_ -cnotin $names }).Count -gt 0) { return "$Where has missing or unknown fields." }
     foreach ($field in ($required + $optional)) {
         if ($names -cnotcontains $field) { continue }
         $why = Test-TpmGameRulesShape -Value $Value.$field -Shape $(if ($Shape.ContainsKey($field)) { $Shape[$field] } else { $Shape[$field + '?'] }) -Where "$Where.$field"
@@ -41777,8 +41768,8 @@ function Get-TpmGameRulesBuiltInRecipes {
     return [pscustomobject]@{ Ids = $ids; Profiles = $profiles }
 }
 
-# The first problem in a parsed support document, or '' when it is sound. Every list is checked row by row against the spec. A step of a known kind then gets that kind's own strict
-# Params check (an unknown kind keeps only the size check, so a later release can add kinds), and every recipe is checked against the recipes this release ships.
+# The first problem in a parsed support document, or '' when it is sound. Every list is checked row by row against the spec (a step's Params only get the size check, because this release
+# knows no step kind, so a later release can add kinds), and every recipe is checked against the recipes this release ships.
 function Get-TpmGameRulesSupportProblem {
     param($Doc, [string]$ProgramRoot)
     $spec = Get-TpmGameRulesSupportSpec
@@ -41792,11 +41783,6 @@ function Get-TpmGameRulesSupportProblem {
             if ($why) { return $why }
             if (-not $seen.Add((@($list.Key.Split(',') | ForEach-Object { [string]$rows[$i].$_ }) -join '|').ToLowerInvariant())) { return "$listName[$i] is a second row for the same game." }
         }
-    }
-    for ($i = 0; $i -lt $Doc.Steps.Count; $i++) {
-        if (@($spec.Kinds.Keys) -cnotcontains $Doc.Steps[$i].Kind) { continue }
-        $why = Test-TpmGameRulesShape -Value $Doc.Steps[$i].Params -Shape $spec.Kinds[$Doc.Steps[$i].Kind].Params -Where "Steps[$i].Params"
-        if ($why) { return $why }
     }
     if ($Doc.Recipes.Count -eq 0) { return '' }
     $builtIn = Get-TpmGameRulesBuiltInRecipes -ProgramRoot $ProgramRoot
@@ -41868,8 +41854,8 @@ function Set-TpmGameRulesTypesOverlay {
     $script:TpmGameRulesTypesOverlay = $rows
 }
 
-# Null clears. Otherwise sorts the rows of a verified support file by profile code. A step of a kind this TPM knows and a recipe whose operations it knows are kept. The rest are
-# skipped: their games get the "needs a newer TPM" line (Get-TpmGameRulesSupportNote) and one log line names each unknown kind or operation.
+# Null clears. Otherwise sorts the rows of a verified support file by profile code. A step of a kind this TPM knows and a recipe whose operations it knows are kept (this release knows none,
+# so Steps and Recipes stay empty). The rest are skipped: their games get the "needs a newer TPM" line (Get-TpmGameRulesSupportNote) and one log line names each unknown kind or operation.
 function Set-TpmGameRulesSupportOverlay {
     param($Document)
     if ($null -eq $Document) { $script:TpmGameRulesSupportOverlay = $null; return }

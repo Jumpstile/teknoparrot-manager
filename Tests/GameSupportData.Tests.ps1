@@ -145,34 +145,22 @@ Describe 'Game support data' {
         [System.IO.File]::ReadAllBytes((Join-Path $script:GsRoot 'game-support.json')) | Should -Be $good
     }
 
-    # Design test 14: a known kind with a wrong parameter is an owner mistake, so it is refused whole and never reaches a player.
-    It 'refuses a file whose <Kind> step has <Problem> and keeps the good data in use' -ForEach @(
-        @{ Kind = 'Developer'; Problem = 'both a name and Blank'; Params = '{"Name":"Acme","Blank":true}' }
-        @{ Kind = 'Developer'; Problem = 'an unknown parameter'; Params = '{"Nam":"Acme"}' }
-        @{ Kind = 'CompanionZips'; Problem = 'a ZIP name with a folder in it'; Params = '{"ZipNames":["sub/a.zip"]}' }
-        @{ Kind = 'TwinProfiles'; Problem = 'no TwinOf'; Params = '{}' }
-        @{ Kind = 'PackageMaker'; Problem = 'a web address as the maker'; Params = '{"Package":"TeknoNew","Maker":"see http://x.example"}' }
-    ) {
-        Set-GsServer -Support (New-GsSupport -Version 1 -PathLimits '{"Profile":"NewGameZ","Suggested":"NGZ"}')
-        $null = Invoke-GsStart
-        Set-GsServer -Support (New-GsSupport -Version 2 -Steps ('{{"Target":"NewGameZ","Kind":"{0}","Params":{1}}}' -f $Kind, $Params))
-        $null = Invoke-GsStart
-        Get-GsYellowCount | Should -Be 1
-        $script:TpmGameRulesSupportOverlay.Version | Should -Be 1
-    }
-
-    # Design test 13 (first half): a kind this release does not know is skipped for that one game; everything else in the file is used and no warning shows.
-    It 'skips a step of an unknown kind for that one game, uses the rest of the file and shows no warning' {
-        $steps = '{"Target":"FutureGame","Kind":"FutureKind","Params":{"Foo":"bar","Count":3}},{"Target":"OtherGame","Kind":"Developer","Params":{"Name":"Acme"}}'
-        Set-GsServer -Support (New-GsSupport -Version 1 -Steps $steps -PathLimits '{"Profile":"NewGameZ","Suggested":"NGZ"}')
+    # Design test 13 (first half): a kind or recipe operation this release does not know is skipped for that one game; everything else in the file is used and no warning shows.
+    # This release knows no step kind and no recipe operation, so a step and a recipe both give their game the "needs a newer TPM" line and nothing is changed for the player.
+    It 'skips a step and a recipe this release cannot use for their games only, uses the rest of the file and shows no warning' {
+        $steps = '{"Target":"FutureGame","Kind":"FutureKind","Params":{"Foo":"bar","Count":3}}'
+        Set-GsServer -Support (New-GsSupport -Version 1 -Steps $steps -Recipes (New-GsRecipe -Profile 'RecipeGame') -PathLimits '{"Profile":"NewGameZ","Suggested":"NGZ"}')
         $null = Invoke-GsStart
         Get-GsYellowCount | Should -Be 0
         $script:TpmGameRulesSupportOverlay.Version | Should -Be 1
         $script:TpmGameRulesSupportOverlay.PathLimits.ContainsKey('NewGameZ') | Should -BeTrue
         @($script:GsLog | Where-Object { $_ -like '*does not know the step kind FutureKind*' }).Count | Should -Be 1
+        @($script:GsLog | Where-Object { $_ -like '*does not know the recipe operation ReplaceFile*' }).Count | Should -Be 1
         $newer = 'This game needs a newer TeknoParrot Manager for one setup step. Update TPM to finish setting it up.'
         (Get-TpmGameRulesSupportNote -Code 'FutureGame') | Should -Be $newer
+        (Get-TpmGameRulesSupportNote -Code 'RecipeGame') | Should -Be $newer
         (Get-TpmGameRulesSupportNote -Code 'OtherGame') | Should -Be ''
+        (Get-TpmGameRulesSupportNote -Code 'NewGameZ') | Should -Be ''
         $notes = New-TpmGameNotesReportText -SetupNotes @([pscustomobject]@{ Code = 'FutureGame'; GameName = 'Future Game' }, [pscustomobject]@{ Code = 'OtherGame'; GameName = 'Other Game' })
         ([regex]::Matches($notes, [regex]::Escape($newer))).Count | Should -Be 1
         $notes.IndexOf($newer) | Should -BeLessThan $notes.IndexOf('Game: OtherGame')
