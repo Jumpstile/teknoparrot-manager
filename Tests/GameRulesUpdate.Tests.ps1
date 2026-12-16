@@ -129,7 +129,7 @@ Describe 'Game rules update' {
         $result.Version | Should -Be $Version
         $result.Details | Should -Be ''
         Should -Invoke Write-Host -Times 0 -Exactly
-        ($script:logLines -join "`n") | Should -Be "GameRules: no game-rules update has been published.`nGameRules: no emulator types update has been published."
+        ($script:logLines -join "`n") | Should -Be "GameRules: no game-rules update has been published.`nGameRules: no emulator types update has been published.`nGameRules: no game support update has been published."
         (Get-TpmGameRuleNote -Code 'Alpha') | Should -Be $Note
     }
 

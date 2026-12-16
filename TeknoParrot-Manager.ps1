@@ -41472,6 +41472,8 @@ $script:TpmGameRulesOverlay = $null
 $TpmGameRulesTypesBundledVersion = 1      # the built-in table is version 1; the first published file is version 2
 $TpmGameRulesTypesMaxBytes = 65536
 $script:TpmGameRulesTypesOverlay = $null  # type -> row (hashtable), or $null
+# The game support file (TpmGameSupportV1): a third signed file, same key and address. Six lists of data rows (Get-TpmGameRulesSupportSpec); docs\ADDING-NEW-GAMES.md says how a new game uses it.
+$script:TpmGameRulesSupportOverlay = $null
 
 function Get-TpmGameRulesDataRoot {
     $localAppData = [System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::LocalApplicationData)
@@ -41650,13 +41652,191 @@ function Test-TpmGameRulesTypesDocument {
     return [pscustomobject]@{ Valid = $true; Error = ''; Document = $doc }
 }
 
+# GAME SUPPORT DATA (TpmGameSupportV1): new games by a signed data update. Same key, address and checks as the two files above.
+# Six lists: PathLimits (a short folder name), FileVersionPins (a file that must keep an older CRC), GpuWarnings, ThirdPartyNotes, Recipes (a patch for a game this release
+# has no recipe for: a local ZIP only, every hash pinned) and Steps (a fixed named action with plain values). A built-in row always wins over a data row.
+# Nothing in the file is ever executed or used to build a command; no field holds a web address, an absolute path, a ".." path or a command.
+# A step kind or recipe operation this TPM does not know is skipped for that one game, which then says it needs a newer TPM; every other row still works.
+
+# The data format in one place. Lists: Max rows, Key (the fields that must be unique together) and Row (field -> shape). A shape is a rule word (Test-TpmGameRulesLeaf), a hashtable
+# (an object: "Name?" is optional, "#" = 1 means exactly one of the optional fields, "*" names the field that picks the shape and "?" is the shape for any other value of it)
+# or @(min, max, shape) (a list). Kinds: the step kinds this release knows, with the release that added each (Since) and the strict shape of its Params. A kind never
+# changes meaning: a need that no kind can say gets a new kind name in a later release.
+function Get-TpmGameRulesSupportSpec {
+    $operation = @{
+        '*' = 'Type'; '?' = 'other'; CopyFolder = 'refused'
+        CreateFile    = @{ Target = 'rel'; BeforeState = 'absent'; AfterSha256 = 'sha'; Payload = 'rel'; PayloadSha256 = 'sha' }
+        ReplaceFile   = @{ Target = 'rel'; BeforeSha256 = 'sha'; AfterSha256 = 'sha'; Payload = 'rel'; PayloadSha256 = 'sha' }
+        PatchBytes    = @{ Target = 'rel'; Size = 'size'; BeforeCrc32 = 'crc'; AfterCrc32 = 'crc'; Patches = @(1, 16, @{ Offset = 'offset'; Old = 'hex'; New = 'hex' }) }
+        SetIniValue   = @{ Target = 'rel'; LinePattern = 'line'; Value = 'text100' }
+        MoveAsideFile = @{ Target = 'rel' }
+    }
+    $recipe = @{
+        Id = 'id'; ProfileId = 'profile'; Executable = 'rel'; ExecutableSha256 = 'sha'; ExclusiveGroup = 'group'; SourceUrl = 'empty'; SourceRevision = 'empty'
+        SourceRole = 'role'; SourceSet = 'zip'; SourceEntry = 'rel'; SourceSize = 'size'; SourceSha256 = 'sha'; Operations = @(1, 40, $operation); 'BuildName?' = 'text120'
+        'Prerequisites?' = @(1, 10, @{ Id = 'id'; Type = 'filekind'; Path = 'rel'; Description = 'text300' }); 'AlternateSources?' = @(1, 10, @{ SourceSet = 'zip'; SourceEntry = 'rel' })
+    }
+    return [pscustomobject]@{
+        Lists = [ordered]@{
+            PathLimits      = @{ Max = 4000; Key = 'Profile'; Row = @{ Profile = 'profile'; Suggested = 'short' } }
+            FileVersionPins = @{ Max = 4000; Key = 'Profile'; Row = @{ Profile = 'profile'; FileName = 'filename'; RequiredCrc = 'crc' } }
+            GpuWarnings     = @{ Max = 4000; Key = 'Vendor,Profile'; Row = @{ Profile = 'profile'; Vendor = 'vendor' } }
+            ThirdPartyNotes = @{ Max = 4000; Key = 'Profile'; Row = @{ Profile = 'profile'; Game = 'text120'; Need = 'text200'; Message = 'text300'; Checks = @(0, 5, @{ Path = 'rel' }) } }
+            Recipes         = @{ Max = 1000; Key = 'Id'; Row = $recipe }
+            Steps           = @{ Max = 4000; Key = 'Target,Kind'; Row = @{ Target = 'profile'; Kind = 'kind'; Params = 'params' } }
+        }
+        Kinds = [ordered]@{
+            CompanionZips = @{ Since = 'RC9.7'; Params = @{ ZipNames = @(1, 10, 'zip') } }
+            TwinProfiles  = @{ Since = 'RC9.7'; Params = @{ TwinOf = 'profile' } }
+            Developer     = @{ Since = 'RC9.7'; Params = @{ 'Name?' = 'text80'; 'Blank?' = 'true'; '#' = 1 } }
+            PackageMaker  = @{ Since = 'RC9.7'; Params = @{ Package = 'folder'; Maker = 'text80' } }
+            EmulatorFlags = @{ Since = 'RC9.7'; Params = @{ 'PackageFolders?' = 'true'; 'StartupFilesOf?' = 'type'; '#' = 1 } }
+        }
+        OperationTypes = @($operation.Keys | Where-Object { $operation[$_] -is [hashtable] })
+    }
+}
+
+# One value against one rule word of the support format. Every pattern ends in \z, because a plain $ would also accept a trailing line break.
+function Test-TpmGameRulesLeaf {
+    param($Value, [string]$Rule)
+    $patterns = $script:TpmGameRulesLeafPatterns
+    if ($null -eq $patterns) {
+        $patterns = $script:TpmGameRulesLeafPatterns = @{
+            profile = [regex]'^[A-Za-z0-9][A-Za-z0-9_-]{0,79}\z'; type = [regex]'^[A-Za-z][A-Za-z0-9_]{1,63}\z'; kind = [regex]'^[A-Z][A-Za-z0-9]{1,39}\z'
+            id = [regex]'^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\z'; group = [regex]'^([A-Za-z0-9][A-Za-z0-9._-]{0,79})?\z'; filename = [regex]'^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,99}\z'
+            short = [regex]'^[A-Za-z0-9_-]{1,12}\z'; crc = [regex]'^[0-9A-F]{8}\z'; sha = [regex]'^[0-9A-Fa-f]{64}\z'; vendor = [regex]'^(AMD|Intel|NVIDIA)\z'
+            zip = [regex]'^[^\\/<>:"|?*\x00-\x1F\x7F]{1,100}(?i:\.zip)\z'; role = [regex]'^(Main|Supplementary|UserSelected)\z'; empty = [regex]'^\z'
+            absent = [regex]'^Absent\z'; filekind = [regex]'^File\z'; hex = [regex]'^[0-9A-F]{2}( [0-9A-F]{2}){0,63}\z'; offset = [regex]'^[0-9A-F]{1,8}\z'
+            line = [regex]'^\^(?=.*\(\?<v>)[\x20-\x7E]{0,296}\$\z'; plain = [regex]'^[\x20-\x7E]{0,300}\z'; printable = [regex]'^[\x20-\x7E]+\z'
+            relpath = [regex]'^[A-Za-z0-9 ._()\[\]-]+(/[A-Za-z0-9 ._()\[\]-]+)*\z'; name = [regex]'^[A-Za-z][A-Za-z0-9]{0,39}\z'
+        }
+    }
+    switch ($Rule) {
+        'true' { return ($Value -is [bool] -and [bool]$Value) }
+        'size' { return (($Value -is [int] -or $Value -is [long]) -and $Value -ge 1 -and $Value -le 536870912) }
+        'refused' { return $false }
+        'value' { return ($Value -is [bool] -or $Value -is [int] -or $Value -is [long] -or (Test-TpmGameRulesLeaf -Value $Value -Rule 'plain') -or ($Value -is [object[]] -and $Value.Count -le 10 -and @($Value | Where-Object { -not (Test-TpmGameRulesLeaf -Value $_ -Rule 'plain') }).Count -eq 0)) }
+        { $_ -in 'params', 'other' } {
+            # A flat object of plain values (a step's Params) or an operation this TPM does not know: only the size and the names are checked, nothing in it is ever read.
+            if ($Value -isnot [pscustomobject]) { return $false }
+            $fields = @($Value.PSObject.Properties)
+            if ($fields.Count -gt $(if ($Rule -ceq 'params') { 10 } else { 16 }) -or @($fields | Where-Object { -not $patterns['name'].IsMatch($_.Name) }).Count -gt 0) { return $false }
+            if ($Rule -ceq 'other') { return (Test-TpmGameRulesLeaf -Value $Value.Type -Rule 'kind') }
+            return (@($fields | Where-Object { -not (Test-TpmGameRulesLeaf -Value $_.Value -Rule 'value') }).Count -eq 0)
+        }
+    }
+    if ($Value -isnot [string]) { return $false }
+    if ($Rule.StartsWith('text')) { return ($Value.Length -le [int]$Rule.Substring(4) -and $patterns['printable'].IsMatch($Value) -and $Value -inotmatch '://|www\.|http') }
+    if ($Rule -ceq 'folder') { return (Test-TpmPlainFolderName $Value) }
+    if ($Rule -ceq 'short') { return ($patterns['short'].IsMatch($Value) -and (Test-TpmPlainFolderName $Value)) }
+    if ($Rule -ceq 'rel') {
+        # One relative path under the game folder: forward slashes, no drive, no "..", no part Windows would change or reserve.
+        if ($Value.Length -gt 200 -or -not $patterns['relpath'].IsMatch($Value)) { return $false }
+        foreach ($part in $Value.Split('/')) { if ($part -ceq '.' -or $part -ceq '..' -or $part -match '[. ]$' -or $part -match '^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\..*)?$') { return $false } }
+        return $true
+    }
+    return ($patterns.ContainsKey($Rule) -and $patterns[$Rule].IsMatch($Value))
+}
+
+# '' when the value fits the shape, otherwise one short plain reason that names the place (the owner tools print it).
+function Test-TpmGameRulesShape {
+    param($Value, $Shape, [string]$Where, [string]$Extra = '')
+    if ($Shape -is [string]) { if (Test-TpmGameRulesLeaf -Value $Value -Rule $Shape) { return '' }; return "$Where is not valid." }
+    if ($Shape -is [array]) {
+        if ($Value -isnot [object[]] -or $Value.Count -lt $Shape[0] -or $Value.Count -gt $Shape[1]) { return "$Where must be a list of $($Shape[0]) to $($Shape[1]) items." }
+        for ($i = 0; $i -lt $Value.Count; $i++) { $why = Test-TpmGameRulesShape -Value $Value[$i] -Shape $Shape[2] -Where "$Where[$i]"; if ($why) { return $why } }
+        return ''
+    }
+    if ($Value -isnot [pscustomobject]) { return "$Where is not an object." }
+    if ($Shape.ContainsKey('*')) {
+        $pick = [string]$Shape['*']
+        if ($Value.$pick -isnot [string]) { return "$Where.$pick is not valid." }
+        $chosen = if (@($Shape.Keys) -ccontains $Value.$pick) { $Shape[$Value.$pick] } else { $Shape['?'] }
+        if ($chosen -ceq 'refused') { return "$Where is a $($Value.$pick) operation, which a data file may not use." }
+        return (Test-TpmGameRulesShape -Value $Value -Shape $chosen -Where $Where -Extra $pick)
+    }
+    $names = @($Value.PSObject.Properties.Name)
+    $optional = @($Shape.Keys | Where-Object { $_.Length -gt 1 -and $_.EndsWith('?') } | ForEach-Object { $_.TrimEnd('?') })
+    $required = @($Shape.Keys | Where-Object { $_.Length -gt 1 -and -not $_.EndsWith('?') })
+    if (@($names | Where-Object { $_ -cnotin ($required + $optional + $Extra) }).Count -gt 0 -or @($required | Where-Object { $_ -cnotin $names }).Count -gt 0 -or
+        ($Shape.ContainsKey('#') -and @($names | Where-Object { $_ -cin $optional }).Count -ne $Shape['#'])) { return "$Where has missing or unknown fields." }
+    foreach ($field in ($required + $optional)) {
+        if ($names -cnotcontains $field) { continue }
+        $why = Test-TpmGameRulesShape -Value $Value.$field -Shape $(if ($Shape.ContainsKey($field)) { $Shape[$field] } else { $Shape[$field + '?'] }) -Where "$Where.$field"
+        if ($why) { return $why }
+    }
+    return ''
+}
+
+# The Ids and profile codes of the recipes that ship with this release, from the plain JSON (the engine checks the pinned hash when a recipe is used). Throws when the file cannot be read.
+function Get-TpmGameRulesBuiltInRecipes {
+    param([string]$ProgramRoot = $PSScriptRoot)
+    $ids = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    $profiles = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($entry in @(([System.IO.File]::ReadAllText((Join-Path $ProgramRoot 'scripts\TpmRequiredPatchRecipes.json')) | ConvertFrom-Json).Entries)) { [void]$ids.Add([string]$entry.Id); [void]$profiles.Add([string]$entry.ProfileId) }
+    return [pscustomobject]@{ Ids = $ids; Profiles = $profiles }
+}
+
+# The first problem in a parsed support document, or '' when it is sound. Every list is checked row by row against the spec. A step of a known kind then gets that kind's own strict
+# Params check (an unknown kind keeps only the size check, so a later release can add kinds), and every recipe is checked against the recipes this release ships.
+function Get-TpmGameRulesSupportProblem {
+    param($Doc, [string]$ProgramRoot)
+    $spec = Get-TpmGameRulesSupportSpec
+    foreach ($listName in $spec.Lists.Keys) {
+        $list = $spec.Lists[$listName]
+        $rows = $Doc.$listName
+        if ($rows -isnot [object[]] -or $rows.Count -gt $list.Max) { return "$listName must be a list of at most $($list.Max) rows." }
+        $seen = New-Object 'System.Collections.Generic.HashSet[string]'
+        for ($i = 0; $i -lt $rows.Count; $i++) {
+            $why = Test-TpmGameRulesShape -Value $rows[$i] -Shape $list.Row -Where "$listName[$i]"
+            if ($why) { return $why }
+            if (-not $seen.Add((@($list.Key.Split(',') | ForEach-Object { [string]$rows[$i].$_ }) -join '|').ToLowerInvariant())) { return "$listName[$i] is a second row for the same game." }
+        }
+    }
+    for ($i = 0; $i -lt $Doc.Steps.Count; $i++) {
+        if (@($spec.Kinds.Keys) -cnotcontains $Doc.Steps[$i].Kind) { continue }
+        $why = Test-TpmGameRulesShape -Value $Doc.Steps[$i].Params -Shape $spec.Kinds[$Doc.Steps[$i].Kind].Params -Where "Steps[$i].Params"
+        if ($why) { return $why }
+    }
+    if ($Doc.Recipes.Count -eq 0) { return '' }
+    $builtIn = Get-TpmGameRulesBuiltInRecipes -ProgramRoot $ProgramRoot
+    foreach ($recipe in $Doc.Recipes) {
+        if ($builtIn.Ids.Contains([string]$recipe.Id) -or $builtIn.Profiles.Contains([string]$recipe.ProfileId)) { return ('Recipe {0} is for a game that already has a built-in recipe.' -f $recipe.Id) }
+        foreach ($operation in $recipe.Operations) {
+            if ($operation.Type -cin 'CreateFile', 'ReplaceFile' -and $operation.PayloadSha256 -ine $operation.AfterSha256) { return ('Recipe {0}: a file operation has a payload hash that is not its result hash.' -f $recipe.Id) }
+            if ($operation.Type -ceq 'ReplaceFile' -and $operation.BeforeSha256 -ieq $operation.AfterSha256) { return ('Recipe {0}: a file operation changes nothing.' -f $recipe.Id) }
+        }
+    }
+    return ''
+}
+
+# Strict schema for the support file. Same result shape as Test-TpmGameRulesDocument: Valid, Error and (when valid) Document. One unknown field, wrong type, out-of-range value,
+# duplicate row or bad pattern rejects the whole file. Only a step kind or recipe operation that no release has defined yet is skipped later, for that one game.
+function Test-TpmGameRulesSupportDocument {
+    param([byte[]]$DataBytes, [string]$ProgramRoot = $PSScriptRoot)
+    $verdict = [pscustomobject]@{ Valid = $false; Error = ''; Document = $null }
+    if ($null -eq $DataBytes -or $DataBytes.Length -eq 0 -or $DataBytes.Length -gt $script:TpmGameRulesMaxBytes) { $verdict.Error = 'The file is empty or too large.'; return $verdict }
+    if ([regex]::IsMatch([System.Text.Encoding]::GetEncoding(28591).GetString($DataBytes), '[^\x09\x0A\x0D\x20-\x7E]')) { $verdict.Error = 'The file holds characters outside plain ASCII text.'; return $verdict }
+    $doc = $null
+    try { $doc = [System.Text.Encoding]::ASCII.GetString($DataBytes) | ConvertFrom-Json -ErrorAction Stop } catch { $verdict.Error = 'The file is not valid JSON.'; return $verdict }
+    $top = @('Format', 'Version') + @((Get-TpmGameRulesSupportSpec).Lists.Keys)
+    if ($doc -isnot [pscustomobject] -or @($doc.PSObject.Properties.Name).Count -ne $top.Count -or @($doc.PSObject.Properties.Name | Where-Object { $_ -cnotin $top }).Count -gt 0) { $verdict.Error = 'The file has missing or unknown top-level fields.'; return $verdict }
+    if ($doc.Format -isnot [string] -or $doc.Format -cne 'TpmGameSupportV1') { $verdict.Error = 'The file format name is not TpmGameSupportV1.'; return $verdict }
+    if (($doc.Version -isnot [int] -and $doc.Version -isnot [long]) -or $doc.Version -lt 1 -or $doc.Version -gt 100000000) { $verdict.Error = 'The version is not a whole number from 1 to 100000000.'; return $verdict }
+    try { $problem = Get-TpmGameRulesSupportProblem -Doc $doc -ProgramRoot $ProgramRoot } catch { $problem = 'The recipes could not be checked against the shipped recipe list: ' + $_.Exception.Message }
+    if ($problem) { $verdict.Error = $problem; return $verdict }
+    $verdict.Valid = $true
+    $verdict.Document = $doc
+    return $verdict
+}
+
 # Signature first, then schema. Returns Ok, Error, Document.
 function Get-TpmVerifiedGameRules {
-    param([byte[]]$DataBytes, [byte[]]$SignatureBytes, [string]$PublicKeyXml, [switch]$Types)
+    param([byte[]]$DataBytes, [byte[]]$SignatureBytes, [string]$PublicKeyXml, [switch]$Types, [switch]$Support)
     if (-not (Test-TpmGameRulesSignature -DataBytes $DataBytes -SignatureBytes $SignatureBytes -PublicKeyXml $PublicKeyXml)) {
         return [pscustomobject]@{ Ok = $false; Error = 'The signature does not match the file.'; Document = $null }
     }
-    $checked = if ($Types) { Test-TpmGameRulesTypesDocument -DataBytes $DataBytes } else { Test-TpmGameRulesDocument -DataBytes $DataBytes }
+    $checked = if ($Types) { Test-TpmGameRulesTypesDocument -DataBytes $DataBytes } elseif ($Support) { Test-TpmGameRulesSupportDocument -DataBytes $DataBytes } else { Test-TpmGameRulesDocument -DataBytes $DataBytes }
     return [pscustomobject]@{ Ok = [bool]$checked.Valid; Error = [string]$checked.Error; Document = $checked.Document }
 }
 
@@ -41686,6 +41866,57 @@ function Set-TpmGameRulesTypesOverlay {
         $rows[[string]$row.Type] = $plain
     }
     $script:TpmGameRulesTypesOverlay = $rows
+}
+
+# Null clears. Otherwise sorts the rows of a verified support file by profile code. A step of a kind this TPM knows and a recipe whose operations it knows are kept. The rest are
+# skipped: their games get the "needs a newer TPM" line (Get-TpmGameRulesSupportNote) and one log line names each unknown kind or operation.
+function Set-TpmGameRulesSupportOverlay {
+    param($Document)
+    if ($null -eq $Document) { $script:TpmGameRulesSupportOverlay = $null; return }
+    $spec = Get-TpmGameRulesSupportSpec
+    $overlay = [pscustomobject]@{
+        Version = [int64]$Document.Version; PathLimits = @{}; FileVersionPins = @{}; Gpu = @{}; Notes = @{}; Steps = @(); Recipes = @()
+        Newer = (New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase))
+    }
+    foreach ($row in $Document.PathLimits) { $overlay.PathLimits[[string]$row.Profile] = @{ Suggested = [string]$row.Suggested } }
+    foreach ($row in $Document.FileVersionPins) { $overlay.FileVersionPins[[string]$row.Profile] = @{ FileName = [string]$row.FileName; RequiredCrc = [string]$row.RequiredCrc } }
+    foreach ($row in $Document.GpuWarnings) {
+        if (-not $overlay.Gpu.ContainsKey([string]$row.Vendor)) { $overlay.Gpu[[string]$row.Vendor] = New-Object System.Collections.Generic.List[string] }
+        [void]$overlay.Gpu[[string]$row.Vendor].Add([string]$row.Profile)
+    }
+    foreach ($row in $Document.ThirdPartyNotes) { $overlay.Notes[[string]$row.Profile] = $row }
+    $unknown = @{}
+    $steps = New-Object System.Collections.Generic.List[object]
+    foreach ($row in $Document.Steps) {
+        if (@($spec.Kinds.Keys) -ccontains $row.Kind) { [void]$steps.Add($row); continue }
+        [void]$overlay.Newer.Add([string]$row.Target)
+        $unknown['step kind ' + $row.Kind] = $true
+    }
+    $recipes = New-Object System.Collections.Generic.List[object]
+    foreach ($recipe in $Document.Recipes) {
+        $other = @($recipe.Operations | Where-Object { $_.Type -cnotin $spec.OperationTypes })
+        if ($other.Count -eq 0) { [void]$recipes.Add($recipe); continue }
+        [void]$overlay.Newer.Add([string]$recipe.ProfileId)
+        foreach ($operation in $other) { $unknown['recipe operation ' + $operation.Type] = $true }
+    }
+    foreach ($name in $unknown.Keys) { Write-Log ('GameRules: this TeknoParrot Manager does not know the {0}, so the rows that use it are skipped for their games.' -f $name) }
+    $overlay.Steps = $steps.ToArray()
+    $overlay.Recipes = $recipes.ToArray()
+    $script:TpmGameRulesSupportOverlay = $overlay
+}
+
+# The one plain line for a game whose data row needs a newer TPM (a step kind or recipe operation this release does not know), or ''. A row names a profile code or an emulator type.
+function Get-TpmGameRulesSupportNote {
+    param([string]$Code, [string]$ProfilesDir = '')
+    $overlay = $script:TpmGameRulesSupportOverlay
+    if ($null -eq $overlay -or $overlay.Newer.Count -eq 0 -or [string]::IsNullOrEmpty($Code)) { return '' }
+    $note = 'This game needs a newer TeknoParrot Manager for one setup step. Update TPM to finish setting it up.'
+    if ($overlay.Newer.Contains($Code)) { return $note }
+    if ($ProfilesDir -and $Code -match '^[\w-]+$') {
+        $type = Get-TpmProfileEmulatorType -ProfilePath (Join-Path $ProfilesDir ($Code + '.xml'))
+        if ($type -and $overlay.Newer.Contains([string]$type)) { return $note }
+    }
+    return ''
 }
 
 # Extra "does not work on this card maker" profile names from the update. Add-only: the caller unions them with the shipped list.
@@ -41824,15 +42055,15 @@ function Get-TpmGuideLevelForCode {
 
 # Reads the saved good copy and verifies it again every time (a changed cache file is just ignored). Returns the document or $null.
 function Read-TpmGameRulesCache {
-    param([string]$Root, [string]$PublicKeyXml, [int64]$BundledVersion, [switch]$Types)
-    $stem = if ($Types) { 'emulator-types' } else { 'game-rules' }
+    param([string]$Root, [string]$PublicKeyXml, [int64]$BundledVersion, [switch]$Types, [switch]$Support)
+    $stem = if ($Types) { 'emulator-types' } elseif ($Support) { 'game-support' } else { 'game-rules' }
     $maxBytes = if ($Types) { $script:TpmGameRulesTypesMaxBytes } else { $script:TpmGameRulesMaxBytes }
     $dataPath = Join-Path $Root ($stem + '.json')
     $sigPath = Join-Path $Root ($stem + '.sig')
     if (-not (Test-Path -LiteralPath $dataPath -PathType Leaf) -or -not (Test-Path -LiteralPath $sigPath -PathType Leaf)) { return $null }
     try {
         if ((Get-Item -LiteralPath $dataPath).Length -gt $maxBytes -or (Get-Item -LiteralPath $sigPath).Length -gt $script:TpmGameRulesMaxSignatureBytes) { throw 'saved copy is too large' }
-        $verified = Get-TpmVerifiedGameRules -DataBytes ([System.IO.File]::ReadAllBytes($dataPath)) -SignatureBytes ([System.IO.File]::ReadAllBytes($sigPath)) -PublicKeyXml $PublicKeyXml -Types:$Types
+        $verified = Get-TpmVerifiedGameRules -DataBytes ([System.IO.File]::ReadAllBytes($dataPath)) -SignatureBytes ([System.IO.File]::ReadAllBytes($sigPath)) -PublicKeyXml $PublicKeyXml -Types:$Types -Support:$Support
         if ($verified.Ok -and [int64]$verified.Document.Version -gt $BundledVersion) { return $verified.Document }
         Write-Log ('GameRules: the saved copy ({0}) was ignored ({1}).' -f $stem, $(if ($verified.Ok) { 'not newer than the shipped rules' } else { $verified.Error }))
     } catch { Write-Log "GameRules: the saved copy ($stem) could not be read -- $($_.Exception.Message)" }
@@ -41969,6 +42200,39 @@ function Invoke-TpmGameRulesTypesUpdate {
     } catch { Write-Log "GameRules: unexpected problem with the emulator types, using the table already in use -- $($_.Exception.Message)" }
 }
 
+# The support file update (TpmGameSupportV1.json). Never throws and prints nothing: the caller shows the one yellow line. Outcome: Updated | Current | Failed | Skipped, like the rules update.
+# The saved copy is verified again first. A download is used only when its signature matches and its version is higher. -CacheOnly loads the saved copy and makes no request.
+function Invoke-TpmGameRulesSupportUpdate {
+    param([string]$Root = '', [string]$PublicKeyXml = '', [string]$BaseUrl = '', [int64]$BundledVersion = 0, [switch]$CacheOnly)
+    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Get-TpmGameRulesDataRoot }
+    if ([string]::IsNullOrWhiteSpace($PublicKeyXml)) { $PublicKeyXml = [string]$script:TpmGameRulesPublicKeyXml }
+    if ([string]::IsNullOrWhiteSpace($BaseUrl)) { $BaseUrl = [string]$script:TpmGameRulesBaseUrl }
+    $out = [pscustomobject]@{ Outcome = 'Skipped'; Version = $BundledVersion; Details = '' }
+    try {
+        Set-TpmGameRulesSupportOverlay -Document $null
+        if ([string]::IsNullOrWhiteSpace($PublicKeyXml) -or [string]::IsNullOrWhiteSpace($Root)) { return $out }
+        $cached = Read-TpmGameRulesCache -Root $Root -PublicKeyXml $PublicKeyXml -BundledVersion $BundledVersion -Support
+        if ($null -ne $cached) { Set-TpmGameRulesSupportOverlay -Document $cached; $out.Version = [int64]$cached.Version }
+        if ($CacheOnly) { return $out }
+        $dataBytes = Get-TpmGameRulesBytes -Url ($BaseUrl + 'TpmGameSupportV1.json') -MaxBytes $script:TpmGameRulesMaxBytes -TimeoutSec $script:TpmGameRulesTimeoutSec -AllowNotFound
+        if ($null -eq $dataBytes) { Write-Log 'GameRules: no game support update has been published.'; return $out }
+        $sigBytes = Get-TpmGameRulesBytes -Url ($BaseUrl + 'TpmGameSupportV1.json.sig') -MaxBytes $script:TpmGameRulesMaxSignatureBytes -TimeoutSec $script:TpmGameRulesTimeoutSec
+        $verified = Get-TpmVerifiedGameRules -DataBytes $dataBytes -SignatureBytes $sigBytes -PublicKeyXml $PublicKeyXml -Support
+        if (-not $verified.Ok) { throw ('The downloaded file was rejected: ' + $verified.Error) }
+        $newVersion = [int64]$verified.Document.Version
+        if ($newVersion -eq $out.Version) { Write-Log "GameRules: game support is already at version $newVersion."; $out.Outcome = 'Current'; return $out }
+        if ($newVersion -lt $out.Version) { throw ('The downloaded file (version {0}) is older than the one in use (version {1}).' -f $newVersion, $out.Version) }
+        Save-TpmGameRulesPair -Root $Root -Stem 'game-support' -DataBytes $dataBytes -SigBytes $sigBytes
+        Set-TpmGameRulesSupportOverlay -Document $verified.Document
+        Write-Log "GameRules: game support updated from version $($out.Version) to version $newVersion."
+        $out.Outcome = 'Updated'; $out.Version = $newVersion
+    } catch {
+        $out.Outcome = 'Failed'; $out.Details = 'Game support: ' + $_.Exception.Message
+        Write-Log "GameRules: the game support was not updated, keeping version $($out.Version) -- $($_.Exception.Message)"
+    }
+    return $out
+}
+
 # Startup wrapper: opt-out check, one-time notice, the update, and the one-line result. Never throws.
 function Invoke-TpmGameRulesStartup {
     param([bool]$Enabled = $true, [string]$Root = '', [string]$PublicKeyXml = '', [string]$BaseUrl = '', [int64]$BundledVersion = -1)
@@ -41976,6 +42240,7 @@ function Invoke-TpmGameRulesStartup {
         if (-not $Enabled) {
             Set-TpmGameRulesOverlay -Document $null
             Set-TpmGameRulesTypesOverlay -Document $null
+            Set-TpmGameRulesSupportOverlay -Document $null
             Write-Log 'GameRules: the game rules update is turned off in the settings; only the shipped rules are used.'
             return $null
         }
@@ -41993,14 +42258,17 @@ function Invoke-TpmGameRulesStartup {
             } catch { Write-Log "GameRules: could not save the one-time notice marker -- $($_.Exception.Message)" }
         }
         $outcome = Invoke-TpmGameRulesUpdate -Root $Root -PublicKeyXml $PublicKeyXml -BaseUrl $BaseUrl -BundledVersion $BundledVersion
-        # The emulator types file (separate file, same key). Silent on every outcome. When the rules download just failed, only the saved copy is
-        # loaded, so an unreachable network costs one wait, not two.
-        Invoke-TpmGameRulesTypesUpdate -Root $Root -PublicKeyXml $PublicKeyXml -BaseUrl $BaseUrl -CacheOnly:($outcome.Outcome -eq 'Failed' -and [string]$outcome.Details -like 'The download failed*')
-        if ($outcome.Outcome -eq 'Updated') {
-            Write-Host ("  Game rules updated to version {0}." -f $outcome.Version) -ForegroundColor Green
-        } elseif ($outcome.Outcome -eq 'Failed') {
+        # The emulator types file and the game support file (separate files, same key). The types file is silent on every outcome. When the rules download just failed, only the saved
+        # copies are loaded, so an unreachable network costs one wait, not three.
+        $cacheOnly = ($outcome.Outcome -eq 'Failed' -and [string]$outcome.Details -like 'The download failed*')
+        Invoke-TpmGameRulesTypesUpdate -Root $Root -PublicKeyXml $PublicKeyXml -BaseUrl $BaseUrl -CacheOnly:$cacheOnly
+        $support = Invoke-TpmGameRulesSupportUpdate -Root $Root -PublicKeyXml $PublicKeyXml -BaseUrl $BaseUrl -CacheOnly:$cacheOnly
+        if ($outcome.Outcome -eq 'Updated') { Write-Host ("  Game rules updated to version {0}." -f $outcome.Version) -ForegroundColor Green }
+        # One yellow line when either signed file could not be used this time; what went wrong goes to the log. A file that is not published yet (404) is not a failure.
+        $failures = @($outcome, $support | Where-Object { $_.Outcome -eq 'Failed' })
+        if ($failures.Count -gt 0) {
             Write-TpmText -Text 'The game rules could not be updated this time. TeknoParrot Manager is using the rules it already has.' -Color Yellow -Indent 2 -MaxWidth 0
-            Write-Log ("GameRules: not updated at startup -- {0}" -f $outcome.Details) -NoEcho
+            foreach ($failure in $failures) { Write-Log ("GameRules: not updated at startup -- {0}" -f $failure.Details) -NoEcho }
         }
         return $outcome
     } catch {
@@ -76315,6 +76583,8 @@ function New-TpmGameNotesReportText {
         $baseGame = & $textOf $sn 'BaseGame'
         if ($baseGame) { [void]$builder.AppendLine(("This is a version of: {0}. Notes for the base game are marked." -f $baseGame)) }
         $gameRuleNote = Get-TpmGameRuleNote -Code ([string]$sn.Code)
+        $supportNote = Get-TpmGameRulesSupportNote -Code ([string]$sn.Code) -ProfilesDir $profilesForLevel
+        if ($supportNote) { [void]$builder.AppendLine($supportNote) }
         if ($gameRuleNote) { [void]$builder.AppendLine($gameRuleNote) }
         else {
             # No signed row for this game (a reviewed exception would win): the support level the saved guide copy gives it, if any.
