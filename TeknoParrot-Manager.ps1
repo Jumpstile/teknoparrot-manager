@@ -41875,11 +41875,16 @@ function Set-TpmGameRulesSupportOverlay {
     if ($null -eq $Document) { $script:TpmGameRulesSupportOverlay = $null; return }
     $spec = Get-TpmGameRulesSupportSpec
     $overlay = [pscustomobject]@{
-        Version = [int64]$Document.Version; PathLimits = @{}; FileVersionPins = @{}; Gpu = @{}; Notes = @{}; Steps = @(); Recipes = @()
+        Version = [int64]$Document.Version; PathLimits = $(if ($RawThrillsPathLimits) { $RawThrillsPathLimits.Clone() } else { @{} }); FileVersionPins = $(if ($FileVersionPins) { $FileVersionPins.Clone() } else { @{} })
+        Gpu = @{}; Notes = @{}; Steps = @(); Recipes = @()
         Newer = (New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase))
     }
-    foreach ($row in $Document.PathLimits) { $overlay.PathLimits[[string]$row.Profile] = @{ Suggested = [string]$row.Suggested } }
-    foreach ($row in $Document.FileVersionPins) { $overlay.FileVersionPins[[string]$row.Profile] = @{ FileName = [string]$row.FileName; RequiredCrc = [string]$row.RequiredCrc } }
+    foreach ($list in 'PathLimits', 'FileVersionPins') {
+        foreach ($row in $Document.$list) {
+            if ($overlay.$list.ContainsKey([string]$row.Profile)) { Write-Log ('GameRules: the game support row {0} for {1} was not used, because this release already has one.' -f $list, $row.Profile); continue }
+            $overlay.$list[[string]$row.Profile] = $(if ($list -ceq 'PathLimits') { @{ Suggested = [string]$row.Suggested } } else { @{ FileName = [string]$row.FileName; RequiredCrc = [string]$row.RequiredCrc } })
+        }
+    }
     foreach ($row in $Document.GpuWarnings) {
         if (-not $overlay.Gpu.ContainsKey([string]$row.Vendor)) { $overlay.Gpu[[string]$row.Vendor] = New-Object System.Collections.Generic.List[string] }
         [void]$overlay.Gpu[[string]$row.Vendor].Add([string]$row.Profile)
@@ -41919,12 +41924,20 @@ function Get-TpmGameRulesSupportNote {
     return ''
 }
 
-# Extra "does not work on this card maker" profile names from the update. Add-only: the caller unions them with the shipped list.
+# The rows of one built-in table: the table of this release plus the signed support rows, merged once when the file was loaded. A built-in row always wins. List: PathLimits or FileVersionPins.
+function Get-TpmGameRulesSupportTable {
+    param([ValidateSet('PathLimits', 'FileVersionPins')][string]$List)
+    if ($null -ne $script:TpmGameRulesSupportOverlay) { return $script:TpmGameRulesSupportOverlay.$List }
+    if ($List -ceq 'PathLimits') { return $RawThrillsPathLimits }
+    return $FileVersionPins
+}
+
+# Extra "does not work on this card maker" profile names from the two updates (the game rules file and the game support file). Add-only: the caller unions them with the shipped list.
 function Get-TpmGameRulesGpuCodes {
     param([string]$Vendor)
-    $overlay = $script:TpmGameRulesOverlay
-    if ($null -eq $overlay -or -not $overlay.Gpu.ContainsKey($Vendor)) { return @() }
-    return @($overlay.Gpu[$Vendor])
+    $codes = @()
+    foreach ($overlay in @($script:TpmGameRulesOverlay, $script:TpmGameRulesSupportOverlay)) { if ($null -ne $overlay -and $overlay.Gpu.ContainsKey($Vendor)) { $codes += @($overlay.Gpu[$Vendor]) } }
+    return $codes
 }
 
 # The plain label of one of the four support levels (the dispositions a game rules row or the saved guide can give).
@@ -42047,8 +42060,10 @@ function Get-TpmGuideLevelForCode {
     if ($emulatorType -and $table.ContainsKey($emulatorType) -and (Test-TpmPrerequisiteNeedsFiles -Requirement $table[$emulatorType])) { $tableSignals.Add('emulator-files') }
     $gpuCodes = @(foreach ($vendor in 'AMD', 'Intel', 'NVIDIA') { if ($GpuIncompatibleGames -and $GpuIncompatibleGames.ContainsKey($vendor)) { @($GpuIncompatibleGames[$vendor]) }; @(Get-TpmGameRulesGpuCodes -Vendor $vendor) })
     if ($gpuCodes -contains $Code) { $tableSignals.Add('gpu-warning') }
-    if ($RawThrillsPathLimits -and $RawThrillsPathLimits.ContainsKey($Code)) { $tableSignals.Add('path-limit') }
-    if ($FileVersionPins -and $FileVersionPins.ContainsKey($Code)) { $tableSignals.Add('file-version') }
+    $pathLimits = Get-TpmGameRulesSupportTable -List PathLimits
+    $pins = Get-TpmGameRulesSupportTable -List FileVersionPins
+    if ($pathLimits -and $pathLimits.ContainsKey($Code)) { $tableSignals.Add('path-limit') }
+    if ($pins -and $pins.ContainsKey($Code)) { $tableSignals.Add('file-version') }
     $entry = $Context.ByCode[$Code]
     return (Get-TpmGuideSupportLevel -GuideRow $entry.Row -ParentRow $entry.Parent -TableSignals $tableSignals.ToArray())
 }
@@ -44299,13 +44314,13 @@ function Register-GamesLegacy {
             $normFolder  = Get-NormalizedGameKey $folderKey
 
             $normNotes      = ([regex]::Replace([regex]::Match($folderKey, '[\(\[].*$').Value, '[^A-Za-z0-9]', '')).ToLowerInvariant()
-            $fuzzyResult    = Resolve-BestFuzzyMatch -NormFolder $normFolder -MatchList $matchList -RawThrillsAliases $RawThrillsPathLimits -NormBaseTitle (Get-TpmBaseTitleKey $folderKey) -NormNotes $normNotes
+            $fuzzyResult    = Resolve-BestFuzzyMatch -NormFolder $normFolder -MatchList $matchList -RawThrillsAliases (Get-TpmGameRulesSupportTable -List PathLimits) -NormBaseTitle (Get-TpmBaseTitleKey $folderKey) -NormNotes $normNotes
             # A game that has no entry in the DAT (for example the newest Golden Tee years) can only be told apart by name. Where the profile code alone is
             # not enough, TeknoParrot's own game name for each candidate ("Golden Tee Live 2023-2024") is tried as a second name, under the same rules.
             if (-not $fuzzyResult.IsConfidentMatch -and $gameProfilesDir) {
                 $tpNames = Get-TpmTeknoParrotNamesForCodes -GameProfilesDir $gameProfilesDir -Codes @($matchList | ForEach-Object { [string]$_.Code })
                 if ($tpNames.Count -gt 0) {
-                    $namedResult = Resolve-BestFuzzyMatch -NormFolder $normFolder -MatchList $matchList -RawThrillsAliases $RawThrillsPathLimits -NormBaseTitle (Get-TpmBaseTitleKey $folderKey) -AlternateNames $tpNames -NormNotes $normNotes
+                    $namedResult = Resolve-BestFuzzyMatch -NormFolder $normFolder -MatchList $matchList -RawThrillsAliases (Get-TpmGameRulesSupportTable -List PathLimits) -NormBaseTitle (Get-TpmBaseTitleKey $folderKey) -AlternateNames $tpNames -NormNotes $normNotes
                     if ($namedResult.IsConfidentMatch) { $fuzzyResult = $namedResult }
                 }
             }
@@ -47535,9 +47550,10 @@ function Get-StagingFolderMap {
             }
         }
     }
-    if ($RawThrillsPathLimits) {
-        foreach ($code in $RawThrillsPathLimits.Keys) {
-            $suggested = $RawThrillsPathLimits[$code].Suggested
+    $pathLimits = Get-TpmGameRulesSupportTable -List PathLimits
+    if ($pathLimits) {
+        foreach ($code in $pathLimits.Keys) {
+            $suggested = $pathLimits[$code].Suggested
             if ($map.ContainsKey($suggested) -and -not $map.ContainsKey($code)) {
                 $map[$code] = $map[$suggested]
             }
@@ -47992,8 +48008,9 @@ function Get-TpmExtractedGameFolderCandidateKeys {
         foreach ($key in @($profileCode, (Get-NormalizedGameKey $profileCode))) {
             if (-not [string]::IsNullOrWhiteSpace($key) -and -not $candidateKeys.Contains($key)) { [void]$candidateKeys.Add($key) }
         }
-        if ($RawThrillsPathLimits -and $RawThrillsPathLimits.ContainsKey($profileCode)) {
-            $suggested = [string]$RawThrillsPathLimits[$profileCode].Suggested
+        $pathLimits = Get-TpmGameRulesSupportTable -List PathLimits
+        if ($pathLimits -and $pathLimits.ContainsKey($profileCode)) {
+            $suggested = [string]$pathLimits[$profileCode].Suggested
             foreach ($key in @($suggested, (Get-NormalizedGameKey $suggested))) {
                 if (-not [string]::IsNullOrWhiteSpace($key) -and -not $candidateKeys.Contains($key)) { [void]$candidateKeys.Add($key) }
             }
@@ -50756,7 +50773,8 @@ function Get-TpmMetadataGpuIncompatibleCodes {
 # No saved guide copy: no limit for any game (logged once). Only the codes in $RawThrillsPathLimits are read.
 function Get-TpmRawThrillsPathLimits {
     $limits = @{}
-    if (-not $RawThrillsPathLimits -or $RawThrillsPathLimits.Count -eq 0) { return $limits }
+    $pathLimits = Get-TpmGameRulesSupportTable -List PathLimits
+    if (-not $pathLimits -or $pathLimits.Count -eq 0) { return $limits }
     $guideRows = Read-TpmSavedGuideRows
     if ($null -eq $guideRows) {
         if (-not (Get-Variable -Name TpmRawThrillsNoGuideLogged -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) {
@@ -50767,7 +50785,7 @@ function Get-TpmRawThrillsPathLimits {
     }
     foreach ($row in @($guideRows) + @($guideRows | ForEach-Object { $_.variants } | Where-Object { $_ })) {
         $code = Get-TpmGuideText -Row $row -Name 'profile_name'
-        if (-not $code -or -not $RawThrillsPathLimits.ContainsKey($code)) { continue }
+        if (-not $code -or -not $pathLimits.ContainsKey($code)) { continue }
         $numbers = @(foreach ($sentence in @((@((Get-TpmGuideText -Row $row -Name 'notes'), (Get-TpmGuideText -Row $row -Name 'general_issues')) -join "`n") -split '(?<=[.!?])\s+|\r?\n')) {
             if ($sentence -notmatch '(?i)character|limit') { continue }
             foreach ($match in [regex]::Matches($sentence, '(?<![\w.])(64|80|96|128)(?!\w)')) { [int]$match.Value }
@@ -50791,6 +50809,8 @@ function Get-CompatibilityWarnings {
 
     $pathTooLong  = @()
     $rawThrillsLimits = Get-TpmRawThrillsPathLimits
+    $pathLimits = Get-TpmGameRulesSupportTable -List PathLimits
+    $pins = Get-TpmGameRulesSupportTable -List FileVersionPins
     $dllMismatch  = @()
     $gpuIncompatible = @()
     $biosMissing  = @()
@@ -50824,7 +50844,7 @@ function Get-CompatibilityWarnings {
         $profileScanCurrent++
         Write-TpmCompactExtractionProgress -Phase 'Checking' -Label 'Compatibility warning profile scan' -Current $profileScanCurrent -Total $profiles.Count -StartedAt $profileScanStarted
         $code = $pf.BaseName
-        $relevant = $rawThrillsLimits.ContainsKey($code) -or $FileVersionPins.ContainsKey($code) -or
+        $relevant = $rawThrillsLimits.ContainsKey($code) -or $pins.ContainsKey($code) -or
                     ($gpuList -and $gpuList.Contains($code))
         if (-not $relevant) { continue }
         try {
@@ -50840,13 +50860,13 @@ function Get-CompatibilityWarnings {
                 if ($curPath.Length -gt $limit) {
                     $pathTooLong += [pscustomobject]@{
                         Code = $code; Length = $curPath.Length
-                        Limit = $limit; Suggested = $RawThrillsPathLimits[$code].Suggested
+                        Limit = $limit; Suggested = $pathLimits[$code].Suggested
                     }
                 }
             }
 
-            if ($FileVersionPins.ContainsKey($code)) {
-                $pin     = $FileVersionPins[$code]
+            if ($pins.ContainsKey($code)) {
+                $pin     = $pins[$code]
                 $exeDir  = [System.IO.Path]::GetDirectoryName($curPath)
                 $dllPath = Join-Path $exeDir $pin.FileName
                 if (Test-Path -LiteralPath $dllPath) {

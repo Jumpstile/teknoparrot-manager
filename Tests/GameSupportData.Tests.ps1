@@ -20,9 +20,17 @@ BeforeAll {
     $file = Join-Path $TestDrive 'support-functions.ps1'
     [System.IO.File]::WriteAllText($file, (@($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Extent.Text }) -join "`r`n`r`n"), (New-Object System.Text.UTF8Encoding $false))
     . $file
-    # The recipes this release ships sit next to the loaded functions, so "built-in" means the real list.
+    . (Join-Path $PSScriptRoot 'TpmExtractedScriptState.ps1')
+    . (Join-Path $script:GsRepo 'scripts\TpmRequiredPatchEngine.ps1')
+    # The rows this release carries itself, taken from the product (the three tables the support rows add to).
+    foreach ($name in 'RawThrillsPathLimits', 'FileVersionPins', 'GpuIncompatibleGames') {
+        $assignment = @($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.AssignmentStatementAst] -and $args[0].Left -is [System.Management.Automation.Language.VariableExpressionAst] -and $args[0].Left.VariablePath.UserPath -eq $name }, $true))
+        Set-Variable -Name $name -Scope Script -Value (& ([scriptblock]::Create($assignment[0].Right.Extent.Text)))
+    }
+    $script:EmulatorBiosRequirements = @{}
+    # The recipes and third-party checks this release ships sit next to the loaded functions, so "built-in" means the real lists.
     [void][System.IO.Directory]::CreateDirectory((Join-Path $TestDrive 'scripts'))
-    Copy-Item -LiteralPath (Join-Path $script:GsRepo 'scripts\TpmRequiredPatchRecipes.json') -Destination (Join-Path $TestDrive 'scripts')
+    foreach ($shipped in 'TpmRequiredPatchRecipes.json', 'TpmThirdPartyChecks.json', 'TpmProgress.psm1') { Copy-Item -LiteralPath (Join-Path $script:GsRepo ('scripts\' + $shipped)) -Destination (Join-Path $TestDrive 'scripts') }
     $script:GsBuiltInId = [string](Get-Content -LiteralPath (Join-Path $script:GsRepo 'scripts\TpmRequiredPatchRecipes.json') -Raw | ConvertFrom-Json).Entries[0].Id
 
     $script:TpmGameRulesMaxBytes = 1048576
@@ -68,6 +76,17 @@ BeforeAll {
         return (Invoke-TpmGameRulesStartup -Enabled $true -Root $script:GsRoot -PublicKeyXml $script:GsPublicXml -BaseUrl $script:GsBase -BundledVersion 1)
     }
     function Get-GsYellowCount { return @($script:GsScreen | Where-Object { $_ -like '*could not be updated this time*' }).Count }
+    # One registered game: a profile whose GamePath is a real file in a folder with a long name (longer than any path limit).
+    function New-GsGame {
+        param([string]$Code, [string]$Folder = '')
+        $dir = Join-Path $TestDrive ('games\' + $(if ($Folder) { $Folder } else { $Code + '-' + ('x' * 90) }))
+        [void][System.IO.Directory]::CreateDirectory($dir)
+        [System.IO.File]::WriteAllText((Join-Path $dir 'game.exe'), 'x')
+        [void][System.IO.Directory]::CreateDirectory($script:GsProfiles)
+        [System.IO.File]::WriteAllText((Join-Path $script:GsProfiles ($Code + '.xml')), ('<GameProfile><EmulatorType>Other</EmulatorType><GamePath>{0}</GamePath></GameProfile>' -f (Join-Path $dir 'game.exe')))
+        return $dir
+    }
+    function New-GsGuideRow { param([string]$Code, [string]$Notes = '') return [pscustomobject]@{ profile_name = $Code; game_name = "Game $Code"; tp_loader = 'TeknoParrot'; status = 'Working'; notes = $Notes; general_issues = ''; variants = @() } }
 }
 
 Describe 'Game support data' {
@@ -79,7 +98,12 @@ Describe 'Game support data' {
         $script:GsLog = New-Object System.Collections.Generic.List[string]
         $script:GsScreen = New-Object System.Collections.Generic.List[string]
         $script:GsCalls = New-Object System.Collections.Generic.List[string]
+        $script:GsProfiles = Join-Path $TestDrive ('profiles-' + [guid]::NewGuid().ToString('N'))
+        $script:GsGuide = @()
+        $script:GsVendor = ''
         Mock Write-Log { [void]$script:GsLog.Add([string]$msg) }
+        Mock Read-TpmSavedGuideRows { $script:GsGuide }
+        Mock Get-DetectedGpuVendor { [pscustomobject]@{ Vendor = $script:GsVendor } }
         Mock Write-Host { [void]$script:GsScreen.Add([string]$Object) }
         Mock Get-TpmResetRestoreLineWidth { 240 }
         Set-GsServer
@@ -167,6 +191,77 @@ Describe 'Game support data' {
         $null = Invoke-TpmGameRulesStartup -Enabled $false -Root $script:GsRoot -PublicKeyXml $script:GsPublicXml -BaseUrl $script:GsBase -BundledVersion 1
         $script:GsCalls.Count | Should -Be 0
         $script:TpmGameRulesSupportOverlay | Should -BeNullOrEmpty
+    }
+
+    # Design test 1: a game this release has no row for gets the warning with the short name from the data, and a folder renamed to it is recognized.
+    It 'warns about a long path for a game this release does not know, with the short folder name from the data' {
+        Set-GsServer -Support (New-GsSupport -PathLimits '{"Profile":"NewRtGame","Suggested":"NRTG"}')
+        $null = Invoke-GsStart
+        $script:GsGuide = @(New-GsGuideRow -Code 'NewRtGame' -Notes 'This game has a 64-character path limit.')
+        $null = New-GsGame -Code 'NewRtGame'
+        $found = @((Get-CompatibilityWarnings -UserProfilesDir $script:GsProfiles).PathTooLong)
+        $found.Count | Should -Be 1
+        $found[0].Code | Should -Be 'NewRtGame'
+        $found[0].Limit | Should -Be 64
+        $found[0].Suggested | Should -Be 'NRTG'
+        $extracted = Join-Path $TestDrive 'extracted'
+        [void][System.IO.Directory]::CreateDirectory((Join-Path $extracted 'NRTG'))
+        (Get-StagingFolderMap -installFolder $extracted)['NewRtGame'] | Should -Be (Join-Path $extracted 'NRTG')
+    }
+
+    # Design test 2: a pinned file that is not the exact older one is flagged (never fixed); the right one shows nothing.
+    It 'flags a file that is not the exact older version a new game needs, and nothing once it is right' {
+        $dll = Join-Path (New-GsGame -Code 'NewPinGame') 'a.dll'
+        [System.IO.File]::WriteAllText($dll, 'the older file')
+        $older = Get-Crc32 -Path $dll
+        Set-GsServer -Support (New-GsSupport -Pins ('{{"Profile":"NewPinGame","FileName":"a.dll","RequiredCrc":"{0}"}}' -f $older))
+        $null = Invoke-GsStart
+        [System.IO.File]::WriteAllText($dll, 'a newer file')
+        $found = @((Get-CompatibilityWarnings -UserProfilesDir $script:GsProfiles).DllMismatch)
+        $found.Count | Should -Be 1
+        $found[0].FileName | Should -Be 'a.dll'
+        $found[0].Required | Should -Be $older
+        $found[0].Found | Should -Be (Get-Crc32 -Path $dll)
+        [System.IO.File]::WriteAllText($dll, 'the older file')
+        @((Get-CompatibilityWarnings -UserProfilesDir $script:GsProfiles).DllMismatch).Count | Should -Be 0
+    }
+
+    # Design test 3
+    It 'warns that a new game does not work on the graphics card maker the data names, and only on that maker' {
+        Set-GsServer -Support (New-GsSupport -Gpu '{"Profile":"NewGpuGame","Vendor":"Intel"}')
+        $null = Invoke-GsStart
+        $null = New-GsGame -Code 'NewGpuGame'
+        $script:GsVendor = 'Intel'
+        (@((Get-CompatibilityWarnings -UserProfilesDir $script:GsProfiles).GpuIncompatible) | ForEach-Object { $_.Code + '/' + $_.Vendor }) | Should -Be @('NewGpuGame/Intel')
+        $script:GsVendor = 'AMD'
+        @((Get-CompatibilityWarnings -UserProfilesDir $script:GsProfiles).GpuIncompatible).Count | Should -Be 0
+    }
+
+    # Design test 7: a built-in row is never replaced by a data row for the same game.
+    It 'shows the built-in text for a game that has a built-in row and says in the log that the data row was not used' {
+        Set-GsServer -Support (New-GsSupport -PathLimits '{"Profile":"BBHPro","Suggested":"ZZZ"}' -Pins '{"Profile":"BBCP","FileName":"other.dll","RequiredCrc":"DEADBEEF"}')
+        $null = Invoke-GsStart
+        $script:GsGuide = @(New-GsGuideRow -Code 'BBHPro' -Notes 'This game has a 64-character path limit.')
+        $null = New-GsGame -Code 'BBHPro'
+        $folder = New-GsGame -Code 'BBCP'
+        [System.IO.File]::WriteAllText((Join-Path $folder 'iDmacDrv32.dll'), 'not the pinned file')
+        [System.IO.File]::WriteAllText((Join-Path $folder 'other.dll'), 'x')
+        $found = Get-CompatibilityWarnings -UserProfilesDir $script:GsProfiles
+        @($found.PathTooLong)[0].Suggested | Should -Be 'BBHP'
+        @($found.DllMismatch).Count | Should -Be 1
+        @($found.DllMismatch)[0].FileName | Should -Be 'iDmacDrv32.dll'
+        @($found.DllMismatch)[0].Required | Should -Be 'F1FF8CC9'
+        @($script:GsLog | Where-Object { $_ -like '*was not used, because this release already has one*' }).Count | Should -Be 2
+    }
+
+    # Design test 8: support is the default. A game with no row and no recipe needs nothing from the data.
+    It 'says "Nothing extra needed" for a new game that has no row and no recipe, even when the file has rows for other games' {
+        Set-GsServer -Support (New-GsSupport -PathLimits '{"Profile":"NewRtGame","Suggested":"NRTG"}' -Steps '{"Target":"OtherGame","Kind":"Developer","Params":{"Name":"Acme"}}')
+        $null = Invoke-GsStart
+        $script:GsGuide = @(New-GsGuideRow -Code 'BrandNewGame')
+        $notes = New-TpmGameNotesReportText -SetupNotes @([pscustomobject]@{ Code = 'BrandNewGame'; GameName = 'Brand New Game'; SetupExe = ''; Notes = '' })
+        $notes | Should -Match 'Nothing extra needed\. TPM adds this game to LaunchBox\. There are no extra setup steps for it in the guide\.'
+        $notes | Should -Not -Match 'newer TeknoParrot Manager'
     }
 
     # Design test 10: nobody who runs an older TPM, or no newer file yet, sees a change.
