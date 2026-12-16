@@ -294,6 +294,19 @@ Describe 'Game support data' {
         $verdict.Valid | Should -BeTrue -Because $verdict.Error
     }
 
+    # The runbook is the one written way to add a game, so what it names must still be there, and the two lines it quotes must still be what TPM says.
+    It 'names only scripts, documents, tests and workflow files that exist, and quotes the two lines TPM shows' {
+        $runbook = [System.IO.File]::ReadAllText((Join-Path $script:GsRepo 'docs\ADDING-NEW-GAMES.md'))
+        $names = @([regex]::Matches($runbook, '(?:scripts|docs|Tests|\.github\\workflows)\\[A-Za-z0-9._-]+\.[A-Za-z0-9]+') | ForEach-Object { $_.Value } | Sort-Object -Unique)
+        $names.Count | Should -BeGreaterThan 7 -Because 'the pattern must really find the names in the runbook'
+        foreach ($name in $names) { Test-Path -LiteralPath (Join-Path $script:GsRepo $name) -PathType Leaf | Should -BeTrue -Because ($name + ' is named in docs\ADDING-NEW-GAMES.md') }
+        $product = [System.IO.File]::ReadAllText((Join-Path $script:GsRepo 'TeknoParrot-Manager.ps1'))
+        foreach ($shown in 'This game needs a newer TeknoParrot Manager for one setup step. Update TPM to finish setting it up.', 'The game rules could not be updated this time.') {
+            $runbook | Should -BeLike "*$shown*"
+            $product | Should -BeLike "*$shown*"
+        }
+    }
+
     It 'stays quiet when no game support file is published yet, and still uses the game rules file' {
         Set-GsServer -Rules '{"Format":"TpmGameRulesV1","Version":2,"Games":[{"Profile":"Alpha","Disposition":"guided","Reason":"Old file still works."}],"GpuWarnings":[]}'
         $result = Invoke-GsStart
