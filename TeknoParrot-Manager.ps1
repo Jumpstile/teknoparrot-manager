@@ -62219,6 +62219,8 @@ function Get-TpmProfileMatchSubject {
 #   NotGame    a firmware updater, drive checker, controller or board.
 # Reason is plain words for the screen; Evidence is the technical trail for Details and the log. Facts are the year, developer and hardware
 # to fill in: the list's own year and developer when the match is certain, otherwise the year and no developer (the maker is the hardware, not the developer).
+# One exception, in every status: a Developer row of the signed game support file names the developer of its own game (the list's developer wins when it gives one),
+# or Blank keeps the developer empty. A new game is often not in the list yet, which is the case the row is for. LaunchBox fields are only ever filled when empty.
 function Resolve-TpmGameMatch {
     [CmdletBinding()] param([Parameter(Mandatory)]$Index, [Parameter(Mandatory)]$Subject)
     $facts = [pscustomobject]@{ Year = [int]$Subject.Year; Developer = ''; Hardware = [string]$Subject.Hardware }
@@ -62559,7 +62561,7 @@ function Invoke-LaunchBoxDirectWrite {
                     if ($resolution -and $resolution.Status -eq 'Certain') { $dbMatch = $resolution.Match }
                     elseif ($resolution -and $GamesDbChoices.ContainsKey($file.Name)) { $dbMatch = $GamesDbChoices[$file.Name]; $byChoice = $true }
                     $title = if ($dbMatch) { [string]$dbMatch.Name } else { [string]$subject.DisplayTitle }
-                    # The year and developer to fill in: the game list's own when the match is certain, otherwise the year and no developer.
+                    # The year and developer to fill in: the game list's own when the match is certain, otherwise the year and no developer (a Developer row of the support file is the exception, see Resolve-TpmGameMatch).
                     $facts = if ($resolution) { $resolution.Facts } else { [pscustomobject]@{ Year = [int]$subject.Year; Developer = '' } }
                     $relProfile = Get-RelativePath $lbRoot $file.FullName
                     $addedNow = New-LaunchBoxGameEntry $docs[$rel] $relProfile $title $name $emulatorId $lbRoot -GamesDbMatch $dbMatch -Facts $facts

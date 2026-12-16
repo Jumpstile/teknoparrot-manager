@@ -367,6 +367,8 @@ Describe 'Game support data' {
             '{"Target":"LoneTwin","Kind":"TwinProfiles","Params":{"TwinOf":"NotInstalled"}}'
             '{"Target":"DevGame","Kind":"Developer","Params":{"Name":"Data Studio"}}'
             '{"Target":"BlankGame","Kind":"Developer","Params":{"Blank":true}}'
+            '{"Target":"NamedGame","Kind":"Developer","Params":{"Name":"Data Studio"}}'
+            '{"Target":"QuietNamed","Kind":"Developer","Params":{"Name":"Data Studio"}}'
             '{"Target":"TeknoNewPack","Kind":"PackageMaker","Params":{"Package":"TeknoNewPack","Maker":"New Maker"}}'
             '{"Target":"TeknoMCR","Kind":"PackageMaker","Params":{"Package":"TeknoMCR","Maker":"Wrong Maker"}}'
             '{"Target":"NewEmu","Kind":"EmulatorFlags","Params":{"PackageFolders":true}}'
@@ -395,13 +397,22 @@ Describe 'Game support data' {
         @($table['NewTwin']) | Should -Be @('OldTwin')
         Test-TpmKnownTwinPair -CodeA 'OldTwin' -CodeB 'NewTwin' -GameProfilesDir $profiles | Should -BeTrue
 
-        # Developer: the data name fills a game the list does not know; Blank keeps a developer the list gives out of LaunchBox; every other game keeps the list's.
-        Mock Get-TpmGamesDbPick { if ($Title -eq 'Listed Game') { return [pscustomobject]@{ Kind = 'Exact'; Id = '7'; Name = 'Listed Game'; QueryName = $Title; Level = 1; Score = 1.0 } }; return [pscustomobject]@{ Kind = 'None' } }
+        # Developer: the data name fills a game the list does not know, or a listed game whose developer the list leaves empty; the list's own developer wins over a name;
+        # Blank keeps a developer the list gives out of LaunchBox; every other game keeps the list's.
+        Mock Get-TpmGamesDbPick {
+            $id = @{ 'Listed Game' = '7'; 'Quiet Game' = '8' }[[string]$Title]
+            if ($id) { return [pscustomobject]@{ Kind = 'Exact'; Id = $id; Name = $Title; QueryName = $Title; Level = 1; Score = 1.0 } }
+            return [pscustomobject]@{ Kind = 'None' }
+        }
         Mock Get-TpmGamesDbQualifiedMap { @{} }
-        $gamesIndex = [pscustomobject]@{ ById = @{ '7' = [pscustomobject]@{ Id = '7'; Name = 'Listed Game'; Platform = 'Arcade'; Year = 1999; Developer = 'Hardware Maker Inc'; Publisher = '' } }; ByName = @{} }
-        $listed = { param($code) (Resolve-TpmGameMatch -Index $gamesIndex -Subject (New-TpmMatchSubject -Code $code -MetadataName 'Listed Game')).Facts.Developer }
-        (& $listed 'PlainGame') | Should -Be 'Hardware Maker Inc'
-        (& $listed 'BlankGame') | Should -Be ''
+        $gamesIndex = [pscustomobject]@{ ById = @{
+            '7' = [pscustomobject]@{ Id = '7'; Name = 'Listed Game'; Platform = 'Arcade'; Year = 1999; Developer = 'Hardware Maker Inc'; Publisher = '' }
+            '8' = [pscustomobject]@{ Id = '8'; Name = 'Quiet Game'; Platform = 'Arcade'; Year = 1999; Developer = ''; Publisher = '' } }; ByName = @{} }
+        $listed = { param($code, $title) (Resolve-TpmGameMatch -Index $gamesIndex -Subject (New-TpmMatchSubject -Code $code -MetadataName $title)).Facts.Developer }
+        (& $listed 'PlainGame' 'Listed Game') | Should -Be 'Hardware Maker Inc'
+        (& $listed 'NamedGame' 'Listed Game') | Should -Be 'Hardware Maker Inc'
+        (& $listed 'QuietNamed' 'Quiet Game') | Should -Be 'Data Studio'
+        (& $listed 'BlankGame' 'Listed Game') | Should -Be ''
         (Resolve-TpmGameMatch -Index $gamesIndex -Subject (New-TpmMatchSubject -Code 'DevGame' -MetadataName 'Unlisted Game')).Facts.Developer | Should -Be 'Data Studio'
 
         # PackageMaker: a new add-on package gets its maker; the maker this release already knows for TeknoMCR is not replaced.
