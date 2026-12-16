@@ -41474,6 +41474,7 @@ $TpmGameRulesTypesMaxBytes = 65536
 $script:TpmGameRulesTypesOverlay = $null  # type -> row (hashtable), or $null
 # The game support file (TpmGameSupportV1): a third signed file, same key and address. Six lists of data rows (Get-TpmGameRulesSupportSpec); docs\ADDING-NEW-GAMES.md says how a new game uses it.
 $script:TpmGameRulesSupportOverlay = $null
+$script:TpmGameRulesRoot = ''             # the GameRules folder in use; the patch engine keeps the patch lists of data recipes under it
 
 function Get-TpmGameRulesDataRoot {
     $localAppData = [System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::LocalApplicationData)
@@ -41661,7 +41662,7 @@ function Test-TpmGameRulesTypesDocument {
 # The data format in one place. Lists: Max rows, Key (the fields that must be unique together) and Row (field -> shape). A shape is a rule word (Test-TpmGameRulesLeaf), a hashtable
 # (an object: "Name?" is optional, "*" marks an object whose Type field picks the shape and "?" is the shape for any other value of it) or @(min, max, shape) (a list). Kinds: the step kinds this
 # release acts on, each with the release that added it (Since) and the strict shape of its Params. This release has none, so every step is skipped for its game. OperationTypes is the same
-# for the operations of a data recipe: none yet. A kind never changes meaning: a need that no kind can say gets a new kind name in a later release.
+# for the operations of a data recipe: the five file operations below. A kind never changes meaning: a need that no kind can say gets a new kind name in a later release.
 function Get-TpmGameRulesSupportSpec {
     $operation = @{
         '*' = 'Type'; '?' = 'other'; CopyFolder = 'refused'
@@ -41686,7 +41687,7 @@ function Get-TpmGameRulesSupportSpec {
             Steps           = @{ Max = 4000; Key = 'Target,Kind'; Row = @{ Target = 'profile'; Kind = 'kind'; Params = 'params' } }
         }
         Kinds = [ordered]@{}
-        OperationTypes = @()
+        OperationTypes = @($operation.Keys | Where-Object { $operation[$_] -is [hashtable] })
     }
 }
 
@@ -41853,8 +41854,8 @@ function Set-TpmGameRulesTypesOverlay {
     $script:TpmGameRulesTypesOverlay = $rows
 }
 
-# Null clears. Otherwise sorts the rows of a verified support file by profile code. A step of a kind this TPM knows and a recipe whose operations it knows are kept (this release knows none,
-# so Steps and Recipes stay empty). The rest are skipped: their games get the "needs a newer TPM" line (Get-TpmGameRulesSupportNote) and one log line names each unknown kind or operation.
+# Null clears. Otherwise sorts the rows of a verified support file by profile code. A step of a kind this TPM knows and a recipe whose operations it knows are kept (this release knows
+# no step kind, so Steps stays empty). The rest are skipped: their games get the "needs a newer TPM" line (Get-TpmGameRulesSupportNote) and one log line names each unknown kind or operation.
 function Set-TpmGameRulesSupportOverlay {
     param($Document)
     if ($null -eq $Document) { $script:TpmGameRulesSupportOverlay = $null; return }
@@ -42239,6 +42240,8 @@ function Invoke-TpmGameRulesSupportUpdate {
 function Invoke-TpmGameRulesStartup {
     param([bool]$Enabled = $true, [string]$Root = '', [string]$PublicKeyXml = '', [string]$BaseUrl = '', [int64]$BundledVersion = -1)
     try {
+        if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Get-TpmGameRulesDataRoot }
+        $script:TpmGameRulesRoot = $Root   # Undo of a data recipe reads its saved patch list from here, also when the update is turned off
         if (-not $Enabled) {
             Set-TpmGameRulesOverlay -Document $null
             Set-TpmGameRulesTypesOverlay -Document $null
@@ -42246,7 +42249,6 @@ function Invoke-TpmGameRulesStartup {
             Write-Log 'GameRules: the game rules update is turned off in the settings; only the shipped rules are used.'
             return $null
         }
-        if ([string]::IsNullOrWhiteSpace($Root)) { $Root = Get-TpmGameRulesDataRoot }
         $noticePath = if ($Root) { Join-Path $Root 'notice-shown.txt' } else { '' }
         $keyBuiltIn = -not [string]::IsNullOrWhiteSpace($(if ([string]::IsNullOrWhiteSpace($PublicKeyXml)) { [string]$script:TpmGameRulesPublicKeyXml } else { $PublicKeyXml }))
         if ($noticePath -and $keyBuiltIn -and -not (Test-Path -LiteralPath $noticePath)) {

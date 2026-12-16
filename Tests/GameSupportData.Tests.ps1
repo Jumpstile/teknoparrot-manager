@@ -13,6 +13,8 @@ $gsHasOld = $false
 try { $null = & git -C $gsRepoRoot cat-file -e ($gsOldTag + ':TeknoParrot-Manager.ps1') 2>$null; $gsHasOld = ($LASTEXITCODE -eq 0) } catch { $gsHasOld = $false }
 
 BeforeAll {
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
     $script:GsRepo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
     $script:GsOldTag = 'v1.0-RC9.6'   # a variable of the file's top level is not visible when the tests run, so the tag is set here
     $tokens = $null; $parseErrors = $null
@@ -50,11 +52,12 @@ BeforeAll {
     }
     # One data recipe for a game this release has no recipe for. -Fault makes it a bad one. The hashes are made up unless the caller passes real ones.
     function New-GsRecipe {
-        param([string]$Fault = 'none', [string]$Id = 'new-game-fix', [string]$Profile = 'NewGameZ', [string]$ExeSha = ('A' * 64), [string]$BeforeSha = ('A' * 64), [string]$AfterSha = ('C' * 64), [string]$Zip = 'New Game Patch.zip', [int]$ZipSize = 1000, [string]$ZipSha = ('B' * 64))
+        param([string]$Fault = 'none', [string]$Id = 'new-game-fix', [string]$Profile = 'NewGameZ', [string]$ExeSha = ('A' * 64), [string]$BeforeSha = ('A' * 64), [string]$AfterSha = ('C' * 64), [string]$Zip = 'New Game Patch.zip', [int]$ZipSize = 1000, [string]$ZipSha = ('B' * 64), [string]$Target = 'game.exe')
         if ($Fault -eq 'builtin') { $Id = $script:GsBuiltInId }
         $url = if ($Fault -eq 'url') { 'https://example.invalid/patch.zip' } else { '' }
-        $target = switch ($Fault) { 'dotdot' { '../outside.exe' } 'absolute' { 'C:/Windows/game.exe' } default { 'game.exe' } }
+        $target = switch ($Fault) { 'dotdot' { '../outside.exe' } 'absolute' { 'C:/Windows/game.exe' } default { $Target } }
         $operation = if ($Fault -eq 'copyfolder') { '{"Type":"CopyFolder","DestinationRoot":"TeknoParrot","Destination":"x","Files":[]}' }
+        elseif ($Fault -eq 'futureop') { '{"Type":"FutureOp","Foo":"bar"}' }
         else { ('{{"Type":"ReplaceFile","Target":"{0}","BeforeSha256":"{1}","AfterSha256":"{2}","Payload":"patched.bin","PayloadSha256":"{2}"}}' -f $target, $BeforeSha, $AfterSha) }
         return ('{{"Id":"{0}","ProfileId":"{1}","Executable":"game.exe","ExecutableSha256":"{2}","ExclusiveGroup":"","SourceUrl":"{3}","SourceRevision":"","SourceRole":"UserSelected","SourceSet":"{4}","SourceEntry":"patched.bin","SourceSize":{5},"SourceSha256":"{6}","Operations":[{7}]}}' -f $Id, $Profile, $ExeSha, $url, $Zip, $ZipSize, $ZipSha, $operation)
     }
@@ -95,6 +98,37 @@ BeforeAll {
         return $dir
     }
     function New-GsGuideRow { param([string]$Code, [string]$Notes = '') return [pscustomobject]@{ profile_name = $Code; game_name = "Game $Code"; tp_loader = 'TeknoParrot'; status = 'Working'; notes = $Notes; general_issues = ''; variants = @() } }
+    # A made-up registered game for the data recipe tests: its settings.dat is replaced from the exact ZIP in the source folder. Returns the folders, the hashes and the support file text.
+    function New-GsPatchWorld {
+        param([int]$Version = 1)
+        $root = Join-Path $TestDrive ('patch-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        $world = [pscustomobject]@{ Game = "$root\game"; Source = "$root\source"; Tp = "$root\tp"; Manager = "$root\manager"; Before = (Get-TpmPatchTextSha256 'original setting'); After = (Get-TpmPatchTextSha256 'patched setting'); Support = '' }
+        foreach ($folder in $world.Game, $world.Source, "$($world.Tp)\GameProfiles", "$($world.Tp)\UserProfiles", "$($world.Manager)\owned\Temp", "$($world.Manager)\owned\Backups") { [void][System.IO.Directory]::CreateDirectory($folder) }
+        [System.IO.File]::WriteAllText("$($world.Game)\game.exe", 'made-up game program')
+        [System.IO.File]::WriteAllText("$($world.Game)\settings.dat", 'original setting')
+        [System.IO.File]::WriteAllText("$($world.Tp)\TeknoParrotUi.exe", 'made-up TeknoParrot')
+        [System.IO.File]::WriteAllText("$($world.Tp)\GameProfiles\GsPatchGame.xml", '<GameProfile />')
+        [System.IO.File]::WriteAllText("$($world.Tp)\UserProfiles\GsPatchGame.xml", ('<GameProfile><GamePath>{0}\game.exe</GamePath></GameProfile>' -f $world.Game))
+        $zip = [System.IO.Compression.ZipFile]::Open("$($world.Source)\New Game Patch.zip", [System.IO.Compression.ZipArchiveMode]::Create)
+        try {
+            $stream = $zip.CreateEntry('patched.bin').Open()
+            try { $bytes = [System.Text.Encoding]::UTF8.GetBytes('patched setting'); $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
+        } finally { $zip.Dispose() }
+        $world.Support = New-GsSupport -Version $Version -Recipes (New-GsRecipe -Id 'gs-patch-game-settings' -Profile 'GsPatchGame' -Target 'settings.dat' -ExeSha (Get-TpmPatchTextSha256 'made-up game program') -BeforeSha $world.Before -AfterSha $world.After -ZipSize 15 -ZipSha $world.After)
+        return $world
+    }
+    # One visit to the Required game patches menu: the keys the player presses, then the folders the player picks, each in order. A prompt nobody planned for fails the test.
+    function Invoke-GsPatchMenu {
+        param($World, [string[]]$Keys, [string[]]$Folders = @())
+        $script:GsKeys = New-Object 'System.Collections.Generic.Queue[string]'
+        foreach ($key in $Keys) { $script:GsKeys.Enqueue($key) }
+        $script:GsFolders = New-Object 'System.Collections.Generic.Queue[string]'
+        foreach ($folder in $Folders) { $script:GsFolders.Enqueue($folder) }
+        $script:TpmOwnedLayout = [pscustomobject]@{ Root = "$($World.Manager)\owned"; Temp = "$($World.Manager)\owned\Temp"; Backups = "$($World.Manager)\owned\Backups" }
+        $script:gamesInstallFolder = $World.Game
+        $script:GsScreen.Clear()
+        $null = Invoke-TpmRequiredPatchMenu -TpRoot $World.Tp -UserProfilesDir "$($World.Tp)\UserProfiles" -ManagerRoot $World.Manager -ProgramRoot $script:GsRepo -MainSource '' -SupplementarySource ''
+    }
 }
 
 Describe 'Game support data' {
@@ -114,6 +148,9 @@ Describe 'Game support data' {
         Mock Get-DetectedGpuVendor { [pscustomobject]@{ Vendor = $script:GsVendor } }
         Mock Write-Host { [void]$script:GsScreen.Add([string]$Object) }
         Mock Get-TpmResetRestoreLineWidth { 240 }
+        Mock Read-HostSafe { $script:GsKeys.Dequeue() }
+        Mock Read-PathWithBrowse { $script:GsFolders.Dequeue() }
+        Mock Get-TpmHardwareEnvironmentEvidence { $null }
         Set-GsServer
         Mock Invoke-TpmGameRulesHttpRequest {
             $name = $Url.Substring($Url.LastIndexOf('/') + 1)
@@ -147,16 +184,18 @@ Describe 'Game support data' {
     }
 
     # Design test 13 (first half): a kind or recipe operation this release does not know is skipped for that one game; everything else in the file is used and no warning shows.
-    # This release knows no step kind and no recipe operation, so a step and a recipe both give their game the "needs a newer TPM" line and nothing is changed for the player.
+    # This release knows no step kind, and a recipe operation it does not know is not offered, so that game gets the "needs a newer TPM" line and nothing is changed for the player.
     It 'skips a step and a recipe this release cannot use for their games only, uses the rest of the file and shows no warning' {
         $steps = '{"Target":"FutureGame","Kind":"FutureKind","Params":{"Foo":"bar","Count":3}}'
-        Set-GsServer -Support (New-GsSupport -Version 1 -Steps $steps -Recipes (New-GsRecipe -Profile 'RecipeGame') -PathLimits '{"Profile":"NewGameZ","Suggested":"NGZ"}')
+        Set-GsServer -Support (New-GsSupport -Version 1 -Steps $steps -Recipes ((New-GsRecipe -Profile 'RecipeGame' -Fault 'futureop') + ',' + (New-GsRecipe -Id 'known-fix' -Profile 'KnownOpGame')) -PathLimits '{"Profile":"NewGameZ","Suggested":"NGZ"}')
         $null = Invoke-GsStart
         Get-GsYellowCount | Should -Be 0
         $script:TpmGameRulesSupportOverlay.Version | Should -Be 1
         $script:TpmGameRulesSupportOverlay.PathLimits.ContainsKey('NewGameZ') | Should -BeTrue
         @($script:GsLog | Where-Object { $_ -like '*does not know the step kind FutureKind*' }).Count | Should -Be 1
-        @($script:GsLog | Where-Object { $_ -like '*does not know the recipe operation ReplaceFile*' }).Count | Should -Be 1
+        @($script:GsLog | Where-Object { $_ -like '*does not know the recipe operation FutureOp*' }).Count | Should -Be 1
+        @($script:TpmGameRulesSupportOverlay.Recipes | ForEach-Object { [string]$_.ProfileId }) | Should -Be @('KnownOpGame')
+        (Get-TpmGameRulesSupportNote -Code 'KnownOpGame') | Should -Be ''
         $newer = 'This game needs a newer TeknoParrot Manager for one setup step. Update TPM to finish setting it up.'
         (Get-TpmGameRulesSupportNote -Code 'FutureGame') | Should -Be $newer
         (Get-TpmGameRulesSupportNote -Code 'RecipeGame') | Should -Be $newer
@@ -268,6 +307,40 @@ Describe 'Game support data' {
         @(Get-TpmThirdPartyNoteLines -Code 'NewNoteGame' -UserProfilesDir $script:GsProfiles)[1] | Should -Be 'TeknoParrot Manager looked in the game folder and found it.'
         (@(Get-TpmThirdPartyNoteLines -Code 'AliensExtermination') -join "`n") | Should -Not -BeLike '*The data text must not win*'
         (@(Get-TpmThirdPartyNoteLines -Code 'AliensExtermination') -join "`n") | Should -BeLike 'Get this yourself: Get a frame limiter*'
+    }
+
+    # Design test 4: a recipe from the data for a new game is offered, applied from the exact ZIP, and Undo puts the original file back.
+    It 'applies a recipe from the data for a new game from the exact ZIP, and Undo puts the original file back' {
+        $world = New-GsPatchWorld
+        Set-GsServer -Support $world.Support
+        $null = Invoke-GsStart
+        Invoke-GsPatchMenu -World $world -Keys 'A', 'Y', '' -Folders $world.Source
+        (Get-FileHash -LiteralPath "$($world.Game)\settings.dat" -Algorithm SHA256).Hash | Should -Be $world.After -Because ('the player saw: ' + (($script:GsScreen | Select-Object -Last 40) -join ' | ') + ' ... the log said: ' + (($script:GsLog | Select-Object -Last 12) -join ' | '))
+        ($script:GsScreen -join "`n") | Should -Match 'Installed'
+        # The patch list was saved before the game was touched. A damaged copy is not trusted: Undo then uses the recipe the file still has.
+        $saved = @(Get-ChildItem -LiteralPath (Join-Path $script:GsRoot 'recipes') -Filter '*.json')
+        $saved.Count | Should -Be 1
+        $savedText = [System.IO.File]::ReadAllText($saved[0].FullName)
+        $savedText | Should -BeLike '*"Target":"settings.dat"*'
+        [System.IO.File]::WriteAllText($saved[0].FullName, $savedText.Replace('"Target":"settings.dat"', '"Target":"other.dat"'))
+        Invoke-GsPatchMenu -World $world -Keys 'U', '1', 'Y', '' -Folders $world.Game
+        (Get-FileHash -LiteralPath "$($world.Game)\settings.dat" -Algorithm SHA256).Hash | Should -Be $world.Before
+        $script:GsKeys.Count | Should -Be 0
+        $script:GsFolders.Count | Should -Be 0
+    }
+
+    # Design test 5: a newer file that no longer has the recipe must not strand the player: Undo uses the recipe that was applied.
+    It 'still undoes the recipe after a newer game support file has dropped it' {
+        $world = New-GsPatchWorld
+        Set-GsServer -Support $world.Support
+        $null = Invoke-GsStart
+        Invoke-GsPatchMenu -World $world -Keys 'A', 'Y', '' -Folders $world.Source
+        (Get-FileHash -LiteralPath "$($world.Game)\settings.dat" -Algorithm SHA256).Hash | Should -Be $world.After
+        Set-GsServer -Support (New-GsSupport -Version 2 -PathLimits '{"Profile":"NewGameZ","Suggested":"NGZ"}')
+        $null = Invoke-GsStart
+        @($script:TpmGameRulesSupportOverlay.Recipes).Count | Should -Be 0
+        Invoke-GsPatchMenu -World $world -Keys 'U', '1', 'Y', '' -Folders $world.Game
+        (Get-FileHash -LiteralPath "$($world.Game)\settings.dat" -Algorithm SHA256).Hash | Should -Be $world.Before
     }
 
     # Design test 8: support is the default. A game with no row and no recipe needs nothing from the data.

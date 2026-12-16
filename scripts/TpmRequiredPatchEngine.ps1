@@ -1995,6 +1995,59 @@ function Read-TpmRequiredPatchCatalog {
     return [pscustomobject]@{ Path=$path; Content=$content; CatalogSha256=$sha256; Entries=@($catalog.Entries); Schema=[int]$catalog.Schema }
 }
 
+# Recipes from the signed game support file never join the shipped list: TPM writes their own catalog text and hashes it (the owner's signature was checked when the file was loaded).
+# Before one is applied that text is saved once as GameRules\recipes\<hash>.json and never deleted. A receipt names the hash, and Undo needs the exact recipe that was applied.
+function Get-TpmDataCatalogFile { param([string]$Sha256) return $(if ([string]$script:TpmGameRulesRoot) { Join-Path $script:TpmGameRulesRoot ('recipes\' + $Sha256.ToLowerInvariant() + '.json') } else { '' }) }
+
+# The text of a saved data catalog, or '' when it is missing, too big or does not match the hash in its name.
+function Read-TpmDataCatalogText {
+    param([Parameter(Mandatory)][string]$Sha256)
+    $path = Get-TpmDataCatalogFile -Sha256 $Sha256
+    $content = if ($path -and (Test-Path -LiteralPath $path -PathType Leaf) -and (Get-Item -LiteralPath $path).Length -le 2097152) { [IO.File]::ReadAllText($path) } else { '' }
+    if ($content -and (Get-TpmPatchTextSha256 $content) -ieq $Sha256) { return $content }
+    return ''
+}
+
+# The entries of one data catalog, each tagged with its catalog (text and hash), which the plan, apply and undo calls need.
+function Get-TpmCatalogDataEntries {
+    param([Parameter(Mandatory)][string]$Content)
+    $catalog = [pscustomobject]@{ Content = $Content; CatalogSha256 = (Get-TpmPatchTextSha256 $Content) }
+    foreach ($entry in @(($Content | ConvertFrom-Json -ErrorAction Stop).Entries)) { Add-Member -InputObject $entry -NotePropertyName DataCatalog -NotePropertyValue $catalog -PassThru }
+}
+
+function Get-TpmDataRecipeEntries {
+    if ($null -eq $script:TpmGameRulesSupportOverlay -or @($script:TpmGameRulesSupportOverlay.Recipes).Count -eq 0) { return @() }
+    # The engine reads a Prerequisites list on every recipe and treats a missing one as malformed; a data recipe may leave it out, so an empty list is added to a copy.
+    $recipes = @($script:TpmGameRulesSupportOverlay.Recipes | ForEach-Object { $copy = $_ | Select-Object *; if (-not $copy.PSObject.Properties['Prerequisites']) { Add-Member -InputObject $copy -NotePropertyName Prerequisites -NotePropertyValue @() }; $copy })
+    return @(Get-TpmCatalogDataEntries -Content (ConvertTo-Json -InputObject ([ordered]@{ Schema = 3; Entries = $recipes }) -Depth 12 -Compress))
+}
+
+# Saved once, then read back. A failed save stops that one recipe before anything is written to the game.
+function Save-TpmDataCatalog {
+    param([Parameter(Mandatory)]$Catalog)
+    if (Read-TpmDataCatalogText -Sha256 $Catalog.CatalogSha256) { return }
+    try {
+        $path = Get-TpmDataCatalogFile -Sha256 $Catalog.CatalogSha256
+        if (-not $path) { throw 'the folder for saved patch lists is not available' }
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+        [IO.File]::WriteAllText($path, $Catalog.Content, (New-Object Text.UTF8Encoding($false)))
+        if (-not (Read-TpmDataCatalogText -Sha256 $Catalog.CatalogSha256)) { throw 'the saved file could not be read back' }
+    } catch { throw ('The patch list for this game could not be saved, so nothing was changed: ' + $_.Exception.Message) }
+}
+
+# The recipes that can still be undone, taken from the catalog each saved copy names, not from today's game support file.
+function Get-TpmStoredDataEntries {
+    param([Parameter(Mandatory)][string]$RecoveryRoot)
+    $found = @{}
+    foreach ($record in @(Get-TpmPatchReceiptRecords -RecoveryRoot $RecoveryRoot)) {
+        $hash = [string]$record.Receipt.CatalogSha256
+        if ($hash -notmatch '^[0-9A-Fa-f]{64}$' -or ($record.Receipt.PSObject.Properties['State'] -and [string]$record.Receipt.State -cin @('Restored', 'RolledBack'))) { continue }
+        $content = Read-TpmDataCatalogText -Sha256 $hash
+        if ($content) { foreach ($entry in @(Get-TpmCatalogDataEntries -Content $content | Where-Object { $_.Id -ceq [string]$record.Receipt.PatchId })) { $found[[string]$entry.Id] = $entry } }
+    }
+    return @($found.Values)
+}
+
 # The ZIP files and member names that can supply this recipe's file: the main one first, then any alternates the recipe lists.
 # Every choice is checked against the same size and SHA-256 pins, so an alternate never weakens the check.
 function Get-TpmRequiredPatchSourceChoices {
@@ -3203,6 +3256,7 @@ function Invoke-TpmRequiredPatchMenu {
         Wait-TpmRequiredPatchReturn -DetailBlocks @(@{ Heading = 'Patch list'; Lines = @('Reason: ' + $catalogFailure) })
         return
     }
+    $catalog.Entries = @($catalog.Entries) + @(Get-TpmDataRecipeEntries)
     Write-TpmText -Text 'Required game patches' -Color Cyan -BlankBefore -BlankAfter
     Write-TpmText -Text 'A) Install patches for my registered games' -HangingIndent 3
     Write-TpmText -Text 'M) Install patches for one game I pick' -HangingIndent 3
@@ -3227,7 +3281,9 @@ function Invoke-TpmRequiredPatchMenu {
             Wait-TpmRequiredPatchReturn -DetailBlocks @(@{ Heading = 'Saved undo copies'; Lines = @('Reason: ' + $_.Exception.Message) })
             return
         }
-        $undoEntries = @($catalog.Entries | Where-Object { $undoIds -ccontains [string]$_.Id })
+        $storedEntries = @(Get-TpmStoredDataEntries -RecoveryRoot $undoRoot)
+        $storedIds = @($storedEntries | ForEach-Object { [string]$_.Id })
+        $undoEntries = @(@($catalog.Entries | Where-Object { $undoIds -ccontains [string]$_.Id -and $storedIds -cnotcontains [string]$_.Id }) + $storedEntries)
         if ($undoEntries.Count -eq 0) {
             Write-Log 'Required patch undo: no saved undo copy was found, so there is nothing to undo.'
             Write-TpmText -Text 'There is nothing to undo. TeknoParrot Manager has not installed any patches that can be undone.' -Color DarkGray -BlankBefore
@@ -3270,6 +3326,7 @@ function Invoke-TpmRequiredPatchMenu {
         $variantChoices = @{}
         foreach ($entry in $selectedEntries) {
             $chosenVariantId = ''
+            $entryCatalog = if ($entry.PSObject.Properties['DataCatalog']) { $entry.DataCatalog } else { $catalog }
             $profilePath = Join-Path $UserProfilesDir ($entry.ProfileId + '.xml')
             if ($choice -eq 'A' -and -not (Test-Path -LiteralPath $profilePath -PathType Leaf -ErrorAction SilentlyContinue)) { continue }
             if ($choice -eq 'A' -and (Test-TpmRequiredPatchOptional -Entry $entry)) { [void]$optionalSkipped.Add($entry); continue }
@@ -3349,7 +3406,7 @@ function Invoke-TpmRequiredPatchMenu {
                             $probeDirectories = if ((Test-TpmRequiredPatchProgramHashOptional -Entry $entry) -or $entry.Id -cin $script:TpmReplaceAsideRecipeIds) { @(Get-TpmPatchRecoveryDirectories -Request ([pscustomobject]@{Context=$context}) -PatchId $entry.Id) } else { @() }
                             if ($probeDirectories.Count -eq 0) { $probeDirectories = @('') }
                             foreach ($probeDirectory in $probeDirectories) {
-                                $plan = Get-TpmPatchPlan -CatalogContent $catalog.Content -CatalogSha256 $catalog.CatalogSha256 -PatchId $entry.Id -ProfileId $entry.ProfileId -GameRoot $context.GameRoot -PayloadRoot $emptyStage -RecoveryRoot $context.RecoveryRoot -ProtectedRoots $context.ProtectedRoots -ForUndo -ReceiptDirectory $probeDirectory -TeknoParrotRoot $TpRoot
+                                $plan = Get-TpmPatchPlan -CatalogContent $entryCatalog.Content -CatalogSha256 $entryCatalog.CatalogSha256 -PatchId $entry.Id -ProfileId $entry.ProfileId -GameRoot $context.GameRoot -PayloadRoot $emptyStage -RecoveryRoot $context.RecoveryRoot -ProtectedRoots $context.ProtectedRoots -ForUndo -ReceiptDirectory $probeDirectory -TeknoParrotRoot $TpRoot
                                 if ($plan.Status -ne 'Unavailable') { break }
                             }
                             if ($plan.Status -eq 'Unavailable') { throw $plan.Reason }
@@ -3373,7 +3430,7 @@ function Invoke-TpmRequiredPatchMenu {
                         $olderListCopy = ''
                         foreach ($directory in $recoveryDirectories) {
                             try {
-                                [void](Read-TpmUndoReceipt -Plan $plan -PatchId $entry.Id -ProfileId $entry.ProfileId -CatalogSha256 $catalog.CatalogSha256 -RecoveryDirectory $directory)
+                                [void](Read-TpmUndoReceipt -Plan $plan -PatchId $entry.Id -ProfileId $entry.ProfileId -CatalogSha256 $entryCatalog.CatalogSha256 -RecoveryDirectory $directory)
                                 [void]$validReceipts.Add($directory)
                             } catch {
                                 if ([string]$_.Exception.Message -clike 'ACTION REQUIRED:*') { [void]$actionRequired.Add([string]$_.Exception.Message) }
@@ -3413,7 +3470,7 @@ function Invoke-TpmRequiredPatchMenu {
                             if ($expectedPins.Count -or -not (Test-TpmRequiredPatchProgramHashOptional -Entry $entry)) { if ((Get-FileHash -LiteralPath $context.GamePath -Algorithm SHA256 -ErrorAction Stop).Hash -notin $expectedPins) { throw 'The exact game executable changed before undo.' } }
                             elseif ($context.GamePath -and -not (Test-Path -LiteralPath $context.GamePath -PathType Leaf)) { throw 'The game program was not found in this folder.' }
                         }
-                        $result = Undo-TpmCatalogPatch -CatalogContent $catalog.Content -CatalogSha256 $catalog.CatalogSha256 -PatchId $entry.Id -ProfileId $entry.ProfileId -GameRoot $context.GameRoot -PayloadRoot $emptyStage -RecoveryRoot $context.RecoveryRoot -ProtectedRoots $context.ProtectedRoots -RecoveryDirectory $validReceipts[0] -ValidationAction $validation -TeknoParrotRoot $TpRoot -Confirm:$false
+                        $result = Undo-TpmCatalogPatch -CatalogContent $entryCatalog.Content -CatalogSha256 $entryCatalog.CatalogSha256 -PatchId $entry.Id -ProfileId $entry.ProfileId -GameRoot $context.GameRoot -PayloadRoot $emptyStage -RecoveryRoot $context.RecoveryRoot -ProtectedRoots $context.ProtectedRoots -RecoveryDirectory $validReceipts[0] -ValidationAction $validation -TeknoParrotRoot $TpRoot -Confirm:$false
                         $undoText = if ([string]$entry.Id -cin @(Get-TpmTitleMovieRecipeIds)) { 'Restored the game program from the backup made before the title movie fix.' } else { 'Undo result: {0}. The receipt and current target state were verified.' -f $result.Status }
                         $undoNote = if ($result.PSObject.Properties['LeftoverNote']) { [string]$result.LeftoverNote }
                         Add-TpmRequiredPatchResult -Results $reported -Entry $entry -Status 'UNDONE' -Reason (($undoText + ' ' + $undoNote).Trim())
@@ -3424,7 +3481,7 @@ function Invoke-TpmRequiredPatchMenu {
                 }
             }
             try {
-                $plan = Get-TpmPatchPlan -CatalogContent $catalog.Content -CatalogSha256 $catalog.CatalogSha256 -PatchId $entry.Id -ProfileId $entry.ProfileId -GameRoot $context.GameRoot -PayloadRoot $stageInfo.Root -RecoveryRoot $context.RecoveryRoot -ProtectedRoots $context.ProtectedRoots -HardwareEvidence $hardwareEvidence -ChosenVariantId $chosenVariantId -TeknoParrotRoot $TpRoot
+                $plan = Get-TpmPatchPlan -CatalogContent $entryCatalog.Content -CatalogSha256 $entryCatalog.CatalogSha256 -PatchId $entry.Id -ProfileId $entry.ProfileId -GameRoot $context.GameRoot -PayloadRoot $stageInfo.Root -RecoveryRoot $context.RecoveryRoot -ProtectedRoots $context.ProtectedRoots -HardwareEvidence $hardwareEvidence -ChosenVariantId $chosenVariantId -TeknoParrotRoot $TpRoot
                 if ($plan.Status -eq 'Unavailable') {
                     if ($plan.Reason -ceq 'Grouped target conflict.') {
                         [void]$waiting.Add([pscustomobject]@{Entry=$entry;Context=$context;Stage=$stageInfo;SourceRoot=$sourceRoot;Reason=$plan.Reason;ChosenVariantId=$chosenVariantId})
@@ -3510,7 +3567,9 @@ function Invoke-TpmRequiredPatchMenu {
                         throw 'The registered TeknoParrot profile changed before publication.'
                     }
                 }
-                $result = Invoke-TpmCatalogPatch -CatalogContent $catalog.Content -CatalogSha256 $catalog.CatalogSha256 -PatchId $candidate.Entry.Id -ProfileId $candidate.Entry.ProfileId -GameRoot $candidate.Context.GameRoot -PayloadRoot $candidate.Stage.Root -RecoveryRoot $candidate.Context.RecoveryRoot -ProtectedRoots $candidate.Context.ProtectedRoots -HardwareEvidence $hardwareEvidence -ChosenVariantId $candidate.ChosenVariantId -ValidationAction $validation -TeknoParrotRoot $TpRoot -Confirm:$false
+                $applyCatalog = $catalog
+                if ($candidate.Entry.PSObject.Properties['DataCatalog']) { $applyCatalog = $candidate.Entry.DataCatalog; Save-TpmDataCatalog -Catalog $applyCatalog }
+                $result = Invoke-TpmCatalogPatch -CatalogContent $applyCatalog.Content -CatalogSha256 $applyCatalog.CatalogSha256 -PatchId $candidate.Entry.Id -ProfileId $candidate.Entry.ProfileId -GameRoot $candidate.Context.GameRoot -PayloadRoot $candidate.Stage.Root -RecoveryRoot $candidate.Context.RecoveryRoot -ProtectedRoots $candidate.Context.ProtectedRoots -HardwareEvidence $hardwareEvidence -ChosenVariantId $candidate.ChosenVariantId -ValidationAction $validation -TeknoParrotRoot $TpRoot -Confirm:$false
                 if ($result.Status -eq 'Applied') {
                     Add-TpmRequiredPatchResult -Results $applied -Entry $candidate.Entry -Status 'INSTALLED' -Reason (('Installed. The result was read back and checked. {0} {1}' -f $(if($result.PSObject.Properties['LeftoverNote']){[string]$result.LeftoverNote}), (Get-TpmRequiredPatchAfterInstallNote -Entry $candidate.Entry)).Trim()) -Receipt ([string]$result.RecoveryDirectory) -Registered ([bool]$candidate.Context.Registered)
                 } else {
