@@ -76556,6 +76556,13 @@ function Get-TpmThirdPartyNoteLines {
     if (-not (Test-Path -LiteralPath $DefinitionPath -PathType Leaf)) { Write-Log ('Third-party checks: WARNING -- the list is missing ({0}).' -f $DefinitionPath); return @() }
     try { $entry = @((Get-Content -LiteralPath $DefinitionPath -Raw -Encoding UTF8 | ConvertFrom-Json).Entries | Where-Object { [string]$_.Profile -ceq $Code } | Select-Object -First 1) }
     catch { Write-Log ('Third-party checks: the list could not be read -- {0}' -f $_.Exception.Message); return @() }
+    # A note in the signed game support file is used only for a game this release has no note for; the Checks of a data note are plain file paths under the game folder.
+    $dataNote = $(if ($null -ne $script:TpmGameRulesSupportOverlay -and $script:TpmGameRulesSupportOverlay.Notes.ContainsKey($Code)) { $script:TpmGameRulesSupportOverlay.Notes[$Code] } else { $null })
+    if ($entry.Count -gt 0 -and $null -ne $dataNote) { Write-Log ('GameRules: the game support note for {0} was not used, because this release already has one.' -f $Code) }
+    if ($entry.Count -eq 0 -and $null -ne $dataNote) {
+        $entry = @([pscustomobject]@{ Message = [string]$dataNote.Message; CanCheck = (@($dataNote.Checks).Count -gt 0); GuideLink = ''
+            Checks = @($dataNote.Checks | ForEach-Object { [pscustomobject]@{ Id = 'data-check'; Type = 'File'; Path = [string]$_.Path; Description = ('{0} is missing from the game folder.' -f $_.Path) } }) })
+    }
     if ($entry.Count -eq 0) { return @() }
     $item = $entry[0]
     $lines = New-Object System.Collections.Generic.List[string]

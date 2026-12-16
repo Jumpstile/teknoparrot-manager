@@ -57,6 +57,13 @@ BeforeAll {
         else { ('{{"Type":"ReplaceFile","Target":"{0}","BeforeSha256":"{1}","AfterSha256":"{2}","Payload":"patched.bin","PayloadSha256":"{2}"}}' -f $target, $BeforeSha, $AfterSha) }
         return ('{{"Id":"{0}","ProfileId":"{1}","Executable":"game.exe","ExecutableSha256":"{2}","ExclusiveGroup":"","SourceUrl":"{3}","SourceRevision":"","SourceRole":"UserSelected","SourceSet":"{4}","SourceEntry":"patched.bin","SourceSize":{5},"SourceSha256":"{6}","Operations":[{7}]}}' -f $Id, $Profile, $ExeSha, $url, $Zip, $ZipSize, $ZipSha, $operation)
     }
+    # A bad support file (version 2) for the refusal test: a bad recipe, or a third-party note whose check path leaves the game folder.
+    function New-GsBadFile {
+        param([string]$Fault)
+        if ($Fault -notlike 'note*') { return (New-GsSupport -Version 2 -Recipes (New-GsRecipe -Fault $Fault)) }
+        $path = if ($Fault -eq 'notedotdot') { '../outside.dll' } else { 'C:/Windows/x.dll' }
+        return (New-GsSupport -Version 2 -Notes ('{{"Profile":"NewNoteGame","Game":"G","Need":"N","Message":"M.","Checks":[{{"Path":"{0}"}}]}}' -f $path))
+    }
     # What the mocked network serves: each file under its published name with a signature made by the test key.
     function Set-GsServer {
         param([string]$Rules = '', [string]$Support = '')
@@ -122,13 +129,15 @@ Describe 'Game support data' {
         @{ Problem = 'a recipe with a drive path'; Fault = 'absolute' }
         @{ Problem = 'a recipe that copies a folder'; Fault = 'copyfolder' }
         @{ Problem = 'a recipe that reuses a built-in recipe Id'; Fault = 'builtin' }
+        @{ Problem = 'a note whose check path leaves the game folder'; Fault = 'notedotdot' }
+        @{ Problem = 'a note whose check path is a drive path'; Fault = 'noteabsolute' }
     ) {
         Set-GsServer -Support (New-GsSupport -Version 1 -PathLimits '{"Profile":"NewGameZ","Suggested":"NGZ"}')
         $null = Invoke-GsStart
         $script:TpmGameRulesSupportOverlay.Version | Should -Be 1
         $good = [System.IO.File]::ReadAllBytes((Join-Path $script:GsRoot 'game-support.json'))
 
-        Set-GsServer -Support (New-GsSupport -Version 2 -Recipes (New-GsRecipe -Fault $Fault))
+        Set-GsServer -Support (New-GsBadFile -Fault $Fault)
         $null = Invoke-GsStart
 
         Get-GsYellowCount | Should -Be 1
@@ -252,6 +261,24 @@ Describe 'Game support data' {
         @($found.DllMismatch)[0].FileName | Should -Be 'iDmacDrv32.dll'
         @($found.DllMismatch)[0].Required | Should -Be 'F1FF8CC9'
         @($script:GsLog | Where-Object { $_ -like '*was not used, because this release already has one*' }).Count | Should -Be 2
+    }
+
+    # Slice 3: a third-party note for a new game shows with the shipped ones; a shipped note is never replaced.
+    It 'shows the note of a new game and looks for its file in the game folder, and keeps the shipped note of a shipped game' {
+        $dataNote = '{"Profile":"NewNoteGame","Game":"New Note Game","Need":"A frame limiter","Message":"Set a frame limiter to 60 FPS. TeknoParrot Manager cannot see it.","Checks":[{"Path":"bin/limiter.dll"}]}'
+        $shipped = '{"Profile":"AliensExtermination","Game":"Aliens","Need":"Other","Message":"The data text must not win.","Checks":[]}'
+        Set-GsServer -Support (New-GsSupport -Notes ($dataNote + ',' + $shipped))
+        $null = Invoke-GsStart
+        $folder = New-GsGame -Code 'NewNoteGame'
+        $lines = @(Get-TpmThirdPartyNoteLines -Code 'NewNoteGame' -UserProfilesDir $script:GsProfiles)
+        $lines.Count | Should -Be 2
+        $lines[0] | Should -Be 'Get this yourself: Set a frame limiter to 60 FPS. TeknoParrot Manager cannot see it.'
+        $lines[1] | Should -Be 'TeknoParrot Manager looked in the game folder and did not find it. bin/limiter.dll is missing from the game folder.'
+        [void][System.IO.Directory]::CreateDirectory((Join-Path $folder 'bin'))
+        [System.IO.File]::WriteAllText((Join-Path $folder 'bin\limiter.dll'), 'x')
+        @(Get-TpmThirdPartyNoteLines -Code 'NewNoteGame' -UserProfilesDir $script:GsProfiles)[1] | Should -Be 'TeknoParrot Manager looked in the game folder and found it.'
+        (@(Get-TpmThirdPartyNoteLines -Code 'AliensExtermination') -join "`n") | Should -Not -BeLike '*The data text must not win*'
+        (@(Get-TpmThirdPartyNoteLines -Code 'AliensExtermination') -join "`n") | Should -BeLike 'Get this yourself: Get a frame limiter*'
     }
 
     # Design test 8: support is the default. A game with no row and no recipe needs nothing from the data.
