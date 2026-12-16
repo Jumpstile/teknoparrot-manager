@@ -373,6 +373,7 @@ Describe 'Game support data' {
             '{"Target":"TeknoMCR","Kind":"PackageMaker","Params":{"Package":"TeknoMCR","Maker":"Wrong Maker"}}'
             '{"Target":"NewEmu","Kind":"EmulatorFlags","Params":{"PackageFolders":true}}'
             '{"Target":"NewEmu2","Kind":"EmulatorFlags","Params":{"StartupFilesOf":"BaseEmu"}}'
+            '{"Target":"BaseEmu","Kind":"EmulatorFlags","Params":{"PackageFolders":true}}'
         ) -join ','
         Set-GsServer -Support (New-GsSupport -Steps $steps)
         $null = Invoke-GsStart
@@ -419,7 +420,8 @@ Describe 'Game support data' {
         Get-TpmMatchMaker -Text 'TeknoNewPack Some Board' | Should -Be 'New Maker'
         Get-TpmMatchMaker -Text 'TeknoMCR Bally Board' | Should -Be 'Bally Midway'
 
-        # EmulatorFlags: a new type's games name their own add-on folder; another new type uses a type's startup files. The built-in table itself is left as it was.
+        # EmulatorFlags: a new type's games name their own add-on folder; another new type uses a type's startup files; a row that already names startup files is never changed by data.
+        # The built-in table itself is left as it was.
         $script:EmulatorBiosRequirements = @{
             NewEmu = @{ EmulatorFolders = @('NewEmu'); NewEmulator = $true }; NewEmu2 = @{ EmulatorFolders = @('NewEmu2'); NewEmulator = $true }
             BaseEmu = @{ EmulatorFolders = @('BaseEmu'); Files = @(@{ Name = 'start.bin'; RelativeDir = '' }) }
@@ -429,6 +431,7 @@ Describe 'Game support data' {
         @($rows['NewEmu2']['FilesFolders']) | Should -Be @('BaseEmu')
         @($rows['NewEmu2']['EmulatorFolders']) | Should -Be @('NewEmu2')
         $rows['BaseEmu'].Contains('StartupFilesOf') | Should -BeFalse
+        $rows['BaseEmu'].Contains('PackageFolders') | Should -BeFalse
         $script:EmulatorBiosRequirements['NewEmu'].Contains('PackageFolders') | Should -BeFalse
         $script:EmulatorBiosRequirements = @{}
     }
