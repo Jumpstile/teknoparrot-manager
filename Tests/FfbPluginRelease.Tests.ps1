@@ -507,6 +507,43 @@ Describe 'Force feedback plugin updates keep what the user owns' {
         (Get-FileHash -LiteralPath (Join-Path $first.Dir 'd3d9.dll') -Algorithm SHA256).Hash | Should -Be $oldDll
         Should -Invoke Restore-FFBPluginDeploymentTransaction -Times 1 -Exactly -ParameterFilter { @($Entries).Count -eq 0 -and @($RemovedItems).Count -gt 0 }
     }
+
+    It 'keeps a file that appeared in a game folder during the run, even if it is exactly the new plugin file, when a check stops the run before anything is installed' {
+        # Who gets hurt: a player whose first game has no plugin yet and whose second game is being updated, when the second game's settings file changes and the run stops. A file that appeared in the first game's folder during the run, exactly the new plugin file, was not placed by TeknoParrot Manager because the install never ran, so the put-back must not delete it.
+        # Mutation: hand the planned files to the put-back again when the run ends before any game file was changed -> the file is deleted and this fails.
+        $second = New-R92Library -Name 'neverran' -Game 'SecondGame'
+        $script:r92Map = [ordered]@{ SecondGame = 'd3d9.dll' }
+        [void](Invoke-FFBPluginSetup -UserProfilesDir $second.Up -CacheDir $second.Cache)
+        $oldDll = (Get-FileHash -LiteralPath (Join-Path $second.Dir 'd3d9.dll') -Algorithm SHA256).Hash
+        # The first game is registered after that run, so the plugin is new for it.
+        $first = New-R92Library -Name 'neverran' -Game 'FirstGame'
+        $script:r92Planned = Join-Path $first.Dir 'd3d9.dll'
+        $script:r92Ini = Join-Path $second.Dir 'FFBPlugin.ini'
+        $script:r92Map = [ordered]@{ FirstGame = 'd3d9.dll'; SecondGame = 'd3d9.dll' }
+        $script:r92Tag = 'v.10.0.0.0'
+        $script:r92Zip = @{ Arch = 'x86'; IniText = "[Settings]`r`nGameId=9`r`nDeviceGUID=`r`n" }
+        Mock Get-ExeArchitecture { 'x64' }
+        # The user edits the second game's settings file after the plan is shown, so its update stops the run.
+        Mock Read-TpmYesNo { if ($Prompt -match 'Go ahead') { [IO.File]::WriteAllText($script:r92Ini, "[Settings]`r`nMyTuning=1`r`n"); 'Y' } else { 'N' } }
+        # While the second game's old files are taken out, the new plugin file appears where the first game's plugin file is planned.
+        $script:r92RealTransaction = ${function:Invoke-TpmFfbPluginFileTransaction}
+        Mock Invoke-TpmFfbPluginFileTransaction {
+            [IO.File]::WriteAllBytes($script:r92Planned, (New-FfbTestPe -Arch 'x86'))
+            $script:r92Appeared = (Get-FileHash -LiteralPath $script:r92Planned -Algorithm SHA256).Hash
+            & $script:r92RealTransaction -Removals $Removals -CacheDir $CacheDir -OwnershipEntries $OwnershipEntries
+        } -ParameterFilter { @($Removals | Where-Object { $_.ProfileCode -eq 'SecondGame' }).Count -gt 0 }
+        # The real put-back still runs; the mock only records what it was given.
+        $script:r92RealRestore = ${function:Restore-FFBPluginDeploymentTransaction}
+        Mock Restore-FFBPluginDeploymentTransaction { & $script:r92RealRestore -Entries $Entries -RemovedItems $RemovedItems -CacheDir $CacheDir -OwnershipSnapshot $OwnershipSnapshot -UserProfilesDir $UserProfilesDir -OverlapBackupPath $OverlapBackupPath }
+
+        $result = Invoke-FFBPluginSetup -UserProfilesDir $first.Up -CacheDir $first.Cache
+
+        $result.Succeeded | Should -BeFalse
+        Test-Path -LiteralPath $script:r92Planned -PathType Leaf | Should -BeTrue
+        (Get-FileHash -LiteralPath $script:r92Planned -Algorithm SHA256).Hash | Should -Be $script:r92Appeared
+        (Get-FileHash -LiteralPath (Join-Path $second.Dir 'd3d9.dll') -Algorithm SHA256).Hash | Should -Be $oldDll
+        Should -Invoke Restore-FFBPluginDeploymentTransaction -Times 1 -Exactly -ParameterFilter { @($Entries).Count -eq 0 -and @($RemovedItems).Count -gt 0 }
+    }
 }
 
 Describe 'Force feedback plugin with no network' {

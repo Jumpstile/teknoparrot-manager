@@ -36657,9 +36657,9 @@ function Invoke-FFBPluginSetup {
         # A stop in the checks can come after owned files were taken out or the overlap switch was made, so "before any change" is only true when neither happened.
         $earlierChange = [bool]($nativeSwitch -or $nativeRemovedThisRun.Count -gt 0)
         if ($earlierChange -or $transactionResult.Outcome -eq 'ACTION_REQUIRED') {
-            # When a removal could not be checked, nothing was deployed: no planned file is taken out, only what this run removed is put back.
+            # When a removal could not be checked, or the checks stopped the run before the deployment, nothing was deployed: no planned file is taken out, only what this run removed is put back.
             $nativeRestore = Restore-FFBPluginDeploymentTransaction `
-                -Entries @(if (-not $removalUnverified) { $deploymentPlans.ToArray() }) -RemovedItems $nativeRemovedThisRun.ToArray() -CacheDir $CacheDir `
+                -Entries @(if (-not $removalUnverified -and $transactionResult.Outcome -ne 'FAILED_BEFORE_MUTATION') { $deploymentPlans.ToArray() }) -RemovedItems $nativeRemovedThisRun.ToArray() -CacheDir $CacheDir `
                 -OwnershipSnapshot $ownershipSnapshot -UserProfilesDir $UserProfilesDir `
                 -OverlapBackupPath $(if ($nativeSwitch) { [string]$nativeSwitch.BackupPath } else { '' })
             if (-not $nativeRestore.Succeeded) {
