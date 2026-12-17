@@ -13,10 +13,12 @@ The file can only do two things:
 
 A second small file, the emulator types file, is fetched and checked the same way, but it never shows a line on screen. It can teach TeknoParrot Manager about TeknoParrot game types that came out after your version (which TeknoParrot folder a type runs from). It can only add a type or correct a plain one. It can never change a type that has startup files or firmware to check.
 
+A third small file, the game support file, is fetched and checked the same way. It can add a short game folder name, a file version to keep, a graphics card warning or a short note about something you must get yourself, for games that came out after your version. A row can also hold a recipe (a game patch that TeknoParrot Manager copies from a ZIP file you already have, checked against fixed fingerprints, with Undo; it appears in Required game patches) or one of five small set-up steps (`CompanionZips`, `TwinProfiles`, `Developer`, `PackageMaker`, `EmulatorFlags`). A row in it is used only for a game your version has no row for. If a row needs a step kind or a patch operation that a later version might add and your version does not know, that one game shows "This game needs a newer TeknoParrot Manager for one setup step. Update TPM to finish setting it up." and everything else works as before.
+
 ## What it cannot do
 
 - It never runs anything. The file is only text and numbers, checked against a strict list of allowed fields. One unknown or out-of-range value and the whole file is thrown away.
-- It never touches your games, your TeknoParrot folder, LaunchBox or any other program. The only files TeknoParrot Manager writes are two copies of the rules and two copies of the emulator types file in its own data folder (`%LOCALAPPDATA%\TeknoParrotManager\GameRules`), a one-time notice marker in that folder, and its own log (`TeknoParrot-Manager.log`).
+- It never touches your games, your TeknoParrot folder, LaunchBox or any other program on its own. A recipe changes a game's files only when you choose it in Required game patches, with a saved copy and Undo. The only files TeknoParrot Manager writes by itself are two copies of the rules, two copies of the emulator types file and two copies of the game support file in its own data folder (`%LOCALAPPDATA%\TeknoParrotManager\GameRules`), a one-time notice marker in that folder, and its own log (`TeknoParrot-Manager.log`).
 - It never removes a protection that came with your release. The rules that shipped with your version always stay; the update only adds to them.
 - It cannot be faked. The file carries a digital signature (RSA, SHA-256) that is checked with a public key built into TeknoParrot Manager. A file that is changed, signed by someone else, older than the one in use, too big (over 1 MB), served from another host, or not https is ignored.
 - It only talks to one fixed address on this project's own GitHub raw host (https, no redirect to another host, 15-second limit).
@@ -27,7 +29,7 @@ If anything goes wrong (no internet, bad signature, bad file), TeknoParrot Manag
 
 ## Turn it off
 
-Open `TeknoParrot-Manager.config.json` and set `GameRulesUpdate` to `false`. TeknoParrot Manager then makes no request for game rules or emulator types and ignores any saved copy of either. The default is `true`. TeknoParrot Manager tells you about this once, the first time it checks.
+Open `TeknoParrot-Manager.config.json` and set `GameRulesUpdate` to `false`. TeknoParrot Manager then makes no request for game rules, emulator types or game support and ignores any saved copy of the three. The default is `true`. TeknoParrot Manager tells you about this once, the first time it checks.
 
 ## For the project owner
 
@@ -46,6 +48,8 @@ $rsa.ToXmlString($false) | Set-Content -LiteralPath 'D:\private-keys\tpm-game-ru
 - If the private key is ever lost or leaked, make a new pair, ship a new release with the new public key, and tell users to update, or to set `GameRulesUpdate` to `false` (that makes them use only the bundled rules). Until they do, older versions of TeknoParrot Manager still accept files signed with the old key, and keep the rules they already have (the saved copy or the bundled rules) when a file fails the check.
 
 ### Each update
+
+To add support for a new game, follow `docs\ADDING-NEW-GAMES.md`. It covers the game support file and the rows file `scripts\TpmGameSupportRows.json`.
 
 1. Build the file: `.\scripts\New-TpmGameDataFile.ps1 -Version 2` (the version must be higher than the last one published; the first one is 2 because the bundled rules are version 1). Add `-PreviousPath` to see what was added, changed or removed.
 2. Sign it: `.\scripts\Sign-TpmGameData.ps1 -DataPath game-data\TpmGameRules.json -PrivateKeyPath D:\private-keys\tpm-game-rules-private.xml`

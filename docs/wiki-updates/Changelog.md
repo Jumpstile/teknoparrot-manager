@@ -19,6 +19,10 @@ The previous published release was v1.0 RC9.6: https://github.com/Jumpstile/tekn
   Midway classics, 9 Spy Hunter versions and Nitro Trucks. Library health
   and the LaunchBox "Needs setup" note name a missing midssio.zip or
   midcsd.zip.
+- Revolution X, the new TeknoParrot game, registers and shows its full name
+  even though the game list does not know it yet. Put its revx.zip in your
+  games folder and choose Register only. Which of its revisions to start is
+  chosen in TeknoParrot.
 - LaunchBox: previews end with "Games and LaunchBox were not changed." A
   folder you type is saved only after you say yes. G (add details) first
   links games already in LaunchBox to their official name and ID; titles
@@ -32,6 +36,15 @@ The previous published release was v1.0 RC9.6: https://github.com/Jumpstile/tekn
   emulator cores and each core's version.
 - Graphics card warnings now come from TeknoParrot's own game information
   (its Metadata files). An older TeknoParrot without them shows fewer.
+- TeknoParrot Manager can now learn small things about new games, such as a
+  short game folder name, a file version to keep or a graphics card warning,
+  from a signed update file, without a new TeknoParrot Manager release. The
+  same file can also carry a small set-up step for a new game, such as a
+  game patch copied from a ZIP file you already have. It is checked against
+  a fixed fingerprint first, and Undo puts the old file back. Your game
+  files change only when you choose that patch in Required game patches.
+  You can turn it off with the same GameRulesUpdate setting as the game
+  rules update.
 - Many smaller fixes: see TeknoParrot-Manager-CHANGELOG.txt.
 
 ## v1.0 RC9.6 (changes since RC9.5)

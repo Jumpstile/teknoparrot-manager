@@ -136,6 +136,7 @@ The [Quick Start guide](QUICKSTART.md) has more detail on each step, and [Start 
 | [Compatibility checklist](docs/Compatibility.md) | Use the short checklist for tester notes |
 | [Advanced users](docs/ADVANCED-USERS.md) | Use TeknoParrot Manager as a repeatable tool for cabinets and frontends |
 | [Screen inventory](docs/SCREEN-INVENTORY.md) | See how each screen handles window size and what is proven |
+| [Adding support for a new TeknoParrot game](docs/ADDING-NEW-GAMES.md) | Add support for a new game (for the project owner, not for players) |
 | [Roadmap](ROADMAP.md) | See what is planned |
 | [Wiki](https://github.com/Jumpstile/teknoparrot-manager/wiki) | Read the short guides for each feature |
 

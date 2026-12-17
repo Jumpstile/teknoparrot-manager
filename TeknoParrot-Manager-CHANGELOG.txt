@@ -56,6 +56,15 @@
     exceptions still come from the signed rules file.
   - Graphics card warnings now come from TeknoParrot's own game information
     (its Metadata files). An older TeknoParrot without them shows fewer.
+  - TeknoParrot Manager can now learn small things about new games, such
+    as a short game folder name, a file version to keep or a graphics card
+    warning, from a signed update file, without a new TeknoParrot Manager
+    release. The same file can also carry a small set-up step for a new
+    game, such as a game patch copied from a ZIP file you already have. It
+    is checked against a fixed fingerprint first, and Undo puts the old
+    file back. Your game files change only when you choose that patch in
+    Required game patches. You can turn it off with the same
+    GameRulesUpdate setting as the game rules update.
 
   Controls
   - Controller learning reads your own key files first, with no question,
@@ -142,6 +151,9 @@
   - The ReShade "new look" choice works again.
   - FFB Blaster says how many games it turned on, then goes on to the
     free plugin question.
+  - Force feedback: when the free FFB plugin was added to some games and
+    the old plugin files were removed from others, the last screen now
+    says both.
   - If AutoSync was stopped partway, it names the files and steps that
     were left.
   - Mario Kart Arcade GP DX (1.06.35-OF USA): the D3D11 fix now also
@@ -173,6 +185,10 @@
     midssio.zip or midcsd.zip for these games.
   - LaunchBox no longer lists the hardware maker as their developer.
   - Nitro Trucks: Game Notes explains its screen resolution setting.
+  - Revolution X, the new TeknoParrot game, registers and shows its full
+    name even though the game list does not know it yet. Put its revx.zip in
+    your games folder and choose Register only. Which of its revisions to
+    start is chosen in TeknoParrot.
 
   v1.0 RC9.6 (changes since RC9.5)
   ----------------------------------------------------------------

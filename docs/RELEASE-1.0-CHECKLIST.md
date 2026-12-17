@@ -25,7 +25,7 @@ Status words:
 
 ## Still to finish before publishing
 
-- Testers do the four Human check rows above (Tests 69, 70, 71, 43 and 58) and the new RC9.7 checks (Tests 93 to 98) with the Tester Guide. A row stays Human check until a tester's result is recorded for it.
+- Testers do the four Human check rows above (Tests 69, 70, 71, 43 and 58) and the new RC9.7 checks (Tests 93 to 100) with the Tester Guide. A row stays Human check until a tester's result is recorded for it.
 - Rebuild game-data\TpmGameRules.json with scripts\New-TpmGameDataFile.ps1 -Version <a number higher than the version players already have> and sign it, after the last change to scripts\TpmGameSupportDecisions.json. Check that NitroTrucks and the 23 Bally Midway and Spy Hunter profiles are in it.
 - Rebuild the pinned catalog snapshot, after the last merge (last release step).
 - Rebuild both guide PDFs and their stamps as the last local commit, after every edit to the User Guide and the Tester Guide.

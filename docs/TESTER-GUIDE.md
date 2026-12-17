@@ -8,7 +8,7 @@ Thank you for helping! You will try a program that sets up arcade games on a PC.
 
 Follow the steps in order. Take your time. If you get stuck, stop and send a screenshot to the person who gave you this guide. If something goes wrong, your backup lets us fix it.
 
-**What is in this guide?** This guide tests RC9.7. It lists only what a person still has to check on a real PC: a real game, a real controller, LaunchBox, a Windows window or the internet. Checks that automatic tests already prove are not in it, so some test numbers are missing. The numbers did not change, so an older report that names a test still makes sense. **Do Tests 93 to 98 first: they are the new things in RC9.7. If you only have a little time, also do Tests 69, 70, 71, 43 and 58.**
+**What is in this guide?** This guide tests RC9.7. It lists only what a person still has to check on a real PC: a real game, a real controller, LaunchBox, a Windows window or the internet. Checks that automatic tests already prove are not in it, so some test numbers are missing. The numbers did not change, so an older report that names a test still makes sense. **Do Tests 93 to 100 first: they are the new things in RC9.7. If you only have a little time, also do Tests 69, 70, 71, 43 and 58.**
 
 Words you will see:
 
@@ -88,6 +88,27 @@ These are new or changed in RC9.7. Automatic tests cannot prove them on a real P
 3. Open TeknoParrot and open the settings of Kollon. You passed if its second game file points to the disc image in Kollon's own folder, and not to a file from another game.
 4. Type 14 and press Enter (Library health check) and press D. You passed if Kollon is NOT listed under "Second game file". That row lists games that still have no second game file.
 5. Report back: the folder layout (names only), what TeknoParrot showed for the second game file, and the exact words on the "Second game file" row.
+
+### Test 99: Revolution X shows up with its full name
+
+1. Use this only if you have the game file `revx.zip` for Revolution X and TeknoParrot 1.0.0.2380 or newer (the first version that has the game). Testers who do not have the game skip this test: write "Not tried". Use a copy of `revx.zip` in a test games folder, and close TeknoParrotUI first.
+2. Make a new folder inside your games folder (for example one named Revolution X) and copy `revx.zip` into it as it is. Do not unpack it.
+3. At the main menu, type 2 and press Enter (Register only). Register only checks the whole games folder, so it may also add other games that are already there. Wait until it finishes.
+4. Read the lines that start with "Registered". You passed if one of them ends with "Revolution X" (its full name, not a code such as `xunit_revx`), with the path of `revx.zip` under it, and no red error words show. If there is no "Registered" line for Revolution X, write down what the screen says instead. That is a failure, unless TeknoParrot already had Revolution X set up before this test (then write "Not tried").
+5. Open TeknoParrot. You passed if Revolution X is in the game list one time.
+6. You do not need to start the game for this test. Register only does not start Revolution X and does not choose which revision of it runs. To play it, start it in TeknoParrot and choose the game revision there.
+7. Report back: the exact words of the "Registered" line for Revolution X, the folder name you used, your TeknoParrot version, and whether Revolution X showed in TeknoParrot.
+
+### Test 100: Turn the game rules update off, then on again (optional)
+
+1. This test is optional. Use it only on a test PC that you can disconnect from the internet for a few minutes. It changes one TeknoParrot Manager setting and nothing in your games. Close TeknoParrot Manager first.
+2. Open `TeknoParrot-Manager.config.json` in Notepad. It is in the `TeknoParrotManager\State` folder inside your TeknoParrot folder. Find the line with `GameRulesUpdate`, change `true` to `false`, and save the file. Change nothing else. If you cannot find the file, write "Not tried".
+3. Disconnect the test PC. Start TPM. If it asks "Use these settings?", press D first. You passed this part if the list has a "Game rules update" row that says "Disabled". Then answer Y and wait for the main menu.
+4. You passed if no yellow line "The game rules could not be updated this time." shows. With the setting off, TPM makes no request for game rules, emulator types or game support, so it has nothing to report.
+5. Open the log, `TeknoParrot-Manager.log`, in the `TeknoParrotManager\Logs` folder inside your TeknoParrot folder. You passed if the newest line that says "GameRules:" reads "the game rules update is turned off in the settings; only the shipped rules are used."
+6. Close TPM. Open `TeknoParrot-Manager.config.json` again, change `GameRulesUpdate` back to `true`, and save the file. Keep the test PC disconnected and start TPM again. You passed if the yellow line "The game rules could not be updated this time. TeknoParrot Manager is using the rules it already has." shows one time, not two or three times, and TPM goes on to the main menu.
+7. Close TPM. Connect the test PC to the internet again and start TPM once more. You passed if that yellow line shows at most one time. If it shows while the internet works, write down the exact words and make a support package (menu 17).
+8. Report back: the exact words of every yellow line you saw and how many times each one showed, what the "Game rules update" row said in step 3, and the "GameRules:" lines from the log for each start.
 
 ## The tests
 
