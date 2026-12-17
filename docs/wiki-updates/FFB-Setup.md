@@ -16,7 +16,7 @@ There are two ways to get it. You can use one or both. They cover different game
 3. You are asked whether to set up the free plugin: `[Y] Set up the free FFB plugin (the newest version; each game gets its own settings file)` or `[N] Skip the optional plugin`. The default is `N`.
 4. If you said `Y`, you are asked about your wheel. Pick it from the list of game controllers, or skip (see "Your wheel" below).
 5. If a game is covered by both, you are asked which one to use (see below).
-6. If you chose the plugin, you see what will be installed or updated and are asked `Go ahead?` The plugin is not installed until you say `Y`. The FFB Blaster step (step 2) is already finished by then.
+6. If you chose the plugin, you see what will be installed or updated and are asked `Go ahead? Y = Yes, do it. N = No, leave it as it is. Just pressing Enter means Y` The plugin is not installed until you say `Y`. The FFB Blaster step (step 2) is already finished by then.
 7. Read the result. Start a game to try it.
 
 ---

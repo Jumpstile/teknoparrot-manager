@@ -12,7 +12,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$script:DisplayVersion = 'v1.0 RC9.6'
+$script:DisplayVersion = 'v1.0 RC9.7'
 
 function Get-ViewportInfo {
     $rawWindowWidth = $null
@@ -211,7 +211,7 @@ function Get-PreviewSections {
             Header = 'APPLICATION'
             Color = 'Yellow'
             Items = @(
-                [pscustomobject]@{ Number = 16; Label = 'Check for Updates'; Desc = 'Check the latest GitHub release and install it.' }
+                [pscustomobject]@{ Number = 16; Label = 'Check for Updates'; Desc = 'Check the latest GitHub release and ask before installing it.' }
                 [pscustomobject]@{ Number = 17; Label = 'Create Support Package'; Desc = 'Gather safe logs and reports into one ZIP for support.' }
                 [pscustomobject]@{ Number = 18; Label = 'Exit'; Desc = 'Exit TeknoParrot Manager.' }
             )

@@ -70,6 +70,16 @@ Describe 'ReShade bulk result summary (issue 461)' {
         $text | Should -Not -Match 'All 35 games'
     }
 
+    It 'keeps unverified games out of the retry line and says to make a support package' {
+        # Mutation: count unverified games as ordinary failures -> "Run ReShade setup again" for games that must not be retried.
+        $result = New-Fix461Result -Failed 0
+        $result.UnverifiedItems = @('Game001', 'Game002')
+        $text = Get-Fix461Text -Result $result
+        $text | Should -Match 'Do not try again for the games that could not be confirmed'
+        $text | Should -Match 'Make a support package and ask for help'
+        $text | Should -Not -Match 'Run ReShade setup again for those games'
+    }
+
     It 'puts every per-game list behind Details once, and never lists the same games as both completed and changed' {
         $blocks = @(Get-TpmReShadeBulkDetailBlocks -Result (New-Fix461Result))
         $headings = @($blocks | ForEach-Object { $_.Heading })

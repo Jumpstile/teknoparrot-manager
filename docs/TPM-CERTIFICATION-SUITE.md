@@ -1,8 +1,8 @@
 # TPM Certification Suite
 
 The TPM Certification Suite is the canonical quality and release-validation framework for TeknoParrot Manager.
-Current release state: v1.0 RC9.5 is the latest published release;
-v1.0 RC9.4 is the previous published release; v1.0 RC9.3, RC9.2, RC9.1, RC9, RC8.4, RC8.3, RC8.2,
+Current release state: v1.0 RC9.6 is the latest published release; this tree is v1.0 RC9.7;
+v1.0 RC9.5 is the previous published release; v1.0 RC9.4, RC9.3, RC9.2, RC9.1, RC9, RC8.4, RC8.3, RC8.2,
 RC8.1, RC7 and RC6 are earlier published releases;
 final Version 1.0 has not been published yet.
 
@@ -47,7 +47,7 @@ in the gate's pass/fail decision).
 
 - **Human workflow simulation** (`VirtualBetaTester.HumanWorkflow.Tests.ps1`):
   the 4 scenarios in `testdata/human-use-scenarios.json` that have a runnable
-  screen (startup, update installs by itself, read-only update failure, main menu)
+  screen (startup, update asks before it installs, read-only update failure, main menu)
   drive real function
   calls (`Invoke-CheckForUpdates`, and the main menu's choice-validation
   block extracted via the safe temp-file AST pattern) with scripted
@@ -72,9 +72,10 @@ in the gate's pass/fail decision).
 
 ### Phase 1.5 -- expanded decision paths, AutoSync idempotency, preview safety
 
-- The startup update check installs a newer release by itself with no question,
-  shows nothing when offline or already current, and decides restart or stop
-  from the install's product state (`SweepFix55.AutomaticUpdate.Tests.ps1`).
+- The startup update check asks Y, N, V or D and installs a newer release only
+  after a typed Y, shows nothing when offline or already current, and decides
+  restart or stop from the install's product state
+  (`SweepFix55.AutomaticUpdate.Tests.ps1`).
 - `Resolve-ExtractedGameFolder` (the shared resolver AutoSync itself calls)
   gives an identical answer across two simulated passes with zero
   filesystem changes -- deliberately narrower than the full `Register-Games`
@@ -278,6 +279,7 @@ Full certification including long-duration, scale, and stress testing.
 A normal certification run (`scripts\Run-TPM-Tests.ps1`, `scripts\Run-TPM-Certification-Suite.bat`) writes these files into its report folder:
 
 - `Pester-result-v1.json`, `Pester-summary.json`, `Pester-NUnit.xml` and `Pester-Failures.txt` (Pester results, with the skipped count)
+- `Pester-progress.txt` (one line: how many test files are done) and `Pester-files\` (one result, NUnit and log file per test file)
 - `PSScriptAnalyzer.json` (static analysis results)
 - `InstallHealth\InstallHealth.md` and `InstallHealth.json`, plus `InstallHealth-console.txt` (the Install Health report)
 - `TechnicalLogs\` (the output of each helper process, such as the Pester child)
@@ -383,20 +385,35 @@ pushing, or merging.
 ## Pester regression gate: hang detection and live progress (issue #136)
 
 The Pester regression gate runs in a separate PowerShell process
-(`scripts\Invoke-TPM-PesterChild.ps1`), not on a thread of the harness. While
-it runs:
+(`scripts\Invoke-TPM-PesterChild.ps1`), not on a thread of the harness. That
+process runs **one test file per process**: every `Tests\*.Tests.ps1` gets its
+own PowerShell process, four at a time (never more than half of the logical
+processors), largest files first. It does not start another file while free
+memory is below 1.5 GB (the progress line then says it is waiting for memory),
+and it stops a file that runs longer than 40 minutes (180 minutes for
+`TeknoParrot-Manager.Tests.ps1`) together with everything that file started. A
+file that crashes, times out or
+leaves no usable result counts as one failed item with the reason; it is never
+dropped. While it runs:
 
 - The wrapper prints `Certification is still running - hh:mm:ss elapsed` every
-  30 seconds, and passes on the step lines (`[n/m] ...`), the `Pester totals:`
-  line, the final status and the report paths. It writes no progress file.
+  30 seconds, and passes on the step lines (`[n/m] ...`), the
+  `Pester progress: N of M test files done` line (at most every 30 seconds), the
+  `Pester totals:` line, the final status and the report paths.
+- `Pester-progress.txt` in the report folder is one line, rewritten about every
+  half second: test files done of all, files with problems, the running files,
+  free memory and elapsed time. `Pester-files\` next to it keeps one result
+  file, one NUnit file and one log per test file the moment that file finishes,
+  so a stopped run still shows what was done.
 - A configurable hard timeout (`-PesterRegressionTimeoutSeconds`, default
-  1800s) stops the Pester process if it is ever exceeded. The harness then
-  throws `Pester regression suite timed out after N seconds.`; that message is
-  recorded as an `Unhandled validation error` check, and the run is not
-  certified.
+  1800s) stops the whole Pester stage, every file process included, if it is
+  ever exceeded. The harness then throws `Pester regression suite timed out
+  after N seconds.`; that message is recorded as an `Unhandled validation error`
+  check, and the run is not certified. A full run needs a much bigger value
+  than the default.
 - The Pester child's own output goes to `TechnicalLogs\`, and the final results
-  go to `Pester-result-v1.json`, `Pester-NUnit.xml`, `Pester-summary.json` and
-  `Pester-Failures.txt`.
+  (the sum of the per-file results) go to `Pester-result-v1.json`,
+  `Pester-NUnit.xml`, `Pester-summary.json` and `Pester-Failures.txt`.
 
 Skipped tests: some tests skip on purpose (they need an opt-in or an optional
 tool such as 7-Zip), so a skipped test does not fail certification. The count

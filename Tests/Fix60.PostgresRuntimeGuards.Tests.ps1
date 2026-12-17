@@ -29,6 +29,7 @@ BeforeAll {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\scripts\TpmProgress.psm1') -Destination (Join-Path $progressDir 'TpmProgress.psm1') -Force
     . $functionsPath
     . (Join-Path $PSScriptRoot 'TpmExtractedScriptState.ps1')
+    Mock Get-TpmResetRestoreLineWidth { 240 }   # Write-TpmText wraps at the window width; these screens are checked unwrapped, as before
 
     # The one option-12 try statement whose finally restores the original PostgreSQL service state.
     $outer = @($ast.FindAll({ param($n)

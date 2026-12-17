@@ -66,7 +66,7 @@ BeforeAll {
         Set-Sf25Text -Path $source -Text 'MZ-tpm-reshade-runtime'
         Set-Sf25Text -Path $hook -Text $HookText
         Set-Sf25Text -Path $ini -Text ("; TPM-managed approved ReShade profile: Original`r`n[OVERLAY]`r`nTutorialProgress=4`r`n")
-        Set-Sf25Text -Path (Join-Path $profiles ($Id + '.xml')) -Text ('<GameProfile><GameName>Fixture {0}</GameName><GamePath>{1}</GamePath><EmulatorType>Default</EmulatorType></GameProfile>' -f $Id, $exe)
+        Set-Sf25Text -Path (Join-Path $profiles ($Id + '.xml')) -Text ('<GameProfile><GameNameInternal>Fixture {0}</GameNameInternal><GamePath>{1}</GamePath><EmulatorType>Default</EmulatorType></GameProfile>' -f $Id, $exe)
         $hookHash = Get-Sf25Hash -Path $hook
         $iniHash = Get-Sf25Hash -Path $ini
         $manifest = [pscustomobject]@{ SchemaVersion = 1; EffectId = 'ReShadeProfile.Original'; PinnedRevision = 'TPM-PROFILE'; RuntimeVersion = ''; RuntimeSHA256 = $hookHash; Files = @(
@@ -141,7 +141,7 @@ Describe 'F. dgVoodoo2: a run that could not check any game changed nothing, and
 
     # The two ways the real setup returns NO_ELIGIBLE_GAMES: no game file is saved for any game, or every saved game file is missing.
     It 'does not say game files may already have changed after a run that could not check any game: <Case>' -ForEach @(
-        @{ Case = 'no game file is saved'; ProfileXml = '<GameProfile><GameName>No game file saved</GameName></GameProfile>' }
+        @{ Case = 'no game file is saved'; ProfileXml = '<GameProfile><GameNameInternal>No game file saved</GameNameInternal></GameProfile>' }
         @{ Case = 'the saved game file is missing'; ProfileXml = $null }
     ) {
         # Mutation: choose "Some game files may already have changed." for every dgVoodoo2 run that did not succeed -> the registration summary alarms about files nobody wrote.
@@ -152,7 +152,8 @@ Describe 'F. dgVoodoo2: a run that could not check any game changed nothing, and
         $result.Reason | Should -BeExactly 'NO_ELIGIBLE_GAMES'
         $outcome = Get-TpmOptionalStepOutcome -Step DgVoodoo2 -Result $result
         $outcome.Done | Should -BeFalse
-        $outcome.FollowUp | Should -Match '^dgVoodoo2: did not finish as a verified success\. Nothing was changed\. Run dgVoodoo2 setup from the menu'
+        $outcome.FollowUp | Should -Match '^dgVoodoo2 did not finish\. Nothing was changed\. Open dgVoodoo2 setup from the menu'
+        $outcome.FollowUp | Should -Not -Match 'verified success'
         $outcome.FollowUp | Should -Not -Match 'may already have changed'
     }
 
@@ -164,7 +165,7 @@ Describe 'F. dgVoodoo2: a run that could not check any game changed nothing, and
     }
 
     It 'tells menu 6 that nothing was changed, with no rollback doubt, after a run that could not check any game: <Case>' -ForEach @(
-        @{ Case = 'no game file is saved'; ProfileXml = '<GameProfile><GameName>No game file saved</GameName></GameProfile>' }
+        @{ Case = 'no game file is saved'; ProfileXml = '<GameProfile><GameNameInternal>No game file saved</GameNameInternal></GameProfile>' }
         @{ Case = 'the saved game file is missing'; ProfileXml = $null }
     ) {
         # Mutation: keep the "do not assume failed operations were rolled back" data-safety sentence for NO_ELIGIBLE_GAMES -> the failure footer doubts a rollback that never had anything to undo.
@@ -435,19 +436,88 @@ Describe 'G. Remove and Undo for a ReShade install that TeknoParrot Manager made
         (Get-Sf25Class -Game $game -CurrentHash $newHash).Status | Should -BeExactly 'TPMOwnedCurrent'
     }
 
-    It 'does not overwrite a changed ReShade setting just because its path is in the ownership record' {
+    # DELIBERATE BEHAVIOR CHANGE (sweep fix N2): this used to pin a COLLISION when the player's ReShade.ini changed after TeknoParrot Manager
+    # wrote it, so a new look never applied once ReShade had saved its own settings. Now the player's settings are carried forward, only the
+    # look's own lines are replaced, and Undo puts the old file back byte for byte.
+    It 'keeps the player settings when it applies a look over a changed ReShade.ini' {
         $manifestPath = Get-TpmReShadeProfileOwnershipPath -GameId 'OwnIni' -StateRoot $script:sf25State
         $game = New-Sf25Game -Root $script:sf25Root -Id 'OwnIni' -ManifestPath $manifestPath
-        Set-Sf25Text -Path $game.Ini -Text 'user changed this setting'
+        Set-Sf25Text -Path $game.Ini -Text "[GENERAL]`r`nPerformanceMode=1`r`n[INPUT]`r`nKeyOverlay=36,0,0,0`r`n[Old.fx]`r`nX=1`r`n"
         $before = Get-Sf25Hash -Path $game.Ini
         $request = Get-TpmReShadeSetupUndoRequest -GameId 'OwnIni' -GameName 'Own Ini' -Status 'TPMOwnedStaleOutdated' -Manifest (Read-TpmReShadeOwnershipManifest -Path $manifestPath) -ProfileId 'Original'
         $request.StateRoot = $script:sf25State
 
         $result = Install-TpmReShadeProfileDeployment -ProfileDefinition (Get-TpmReShadeProfile -ProfileId 'Original') -GamePath $game.Exe -Doc ([xml]'<GameProfile><EmulatorType>Default</EmulatorType></GameProfile>') -SourceDll $game.SourceDll -SourceVersion '6.0.0' -CacheRoot (Join-Path $script:sf25Root 'cache') -OwnershipPath $manifestPath -CanonicalPreset -UndoReceipt $request
 
-        $result.State | Should -BeExactly 'COLLISION'
-        $result.Error | Should -Match 'changed after TeknoParrot Manager installed it'
+        $result.Succeeded | Should -BeTrue -Because ($result | ConvertTo-Json -Depth 3)
+        $result.State | Should -Not -BeExactly 'COLLISION'
+        $text = [IO.File]::ReadAllText($game.Ini)
+        $text | Should -Match '(?m)^PerformanceMode=1\r?$'
+        $text | Should -Match '(?m)^KeyOverlay=36,0,0,0\r?$'
+        $text | Should -Match '(?m)^Techniques=\r?$'
+        $text | Should -Not -Match '\[Old\.fx\]'
+        $text | Should -Match '(?m)^TutorialProgress=4\r?$'
+        (Complete-TpmReShadeUndoReceipt -Undo $result.UndoReceipt) | Should -BeExactly 'Ready'
+        $entry = @(Get-TpmReShadeUndoEntries -StateRoot $script:sf25State | Where-Object { $_.GameId -eq 'OwnIni' })[0]
+        (Invoke-TpmReShadeUndo -Entry $entry).Status | Should -BeExactly 'Undone'
         (Get-Sf25Hash -Path $game.Ini) | Should -BeExactly $before
+    }
+
+    It 'applies a different look over a changed ReShade.ini and keeps the player settings' {
+        $manifestPath = Get-TpmReShadeProfileOwnershipPath -GameId 'NewLook' -StateRoot $script:sf25State
+        $game = New-Sf25Game -Root $script:sf25Root -Id 'NewLook' -ManifestPath $manifestPath
+        Set-Sf25Text -Path $game.Ini -Text "[GENERAL]`r`nPerformanceMode=1`r`n[INPUT]`r`nKeyOverlay=36,0,0,0`r`n[Old.fx]`r`nX=1`r`n"
+        $levels = Get-TpmReShadeProfile -ProfileId 'Levels'
+        $gen = Join-Path $script:sf25Root 'gen.ini'
+        [IO.File]::WriteAllText($gen, (New-TpmReShadePresetContent -ProfileDefinition $levels))
+        Mock Install-TpmReShadeApprovedEffect { [pscustomobject]@{ Succeeded = $true; State = 'PREPARED'; StagingRoot = (New-Sf25Root 'effect'); Files = @() } }
+        $request = Get-TpmReShadeSetupUndoRequest -GameId 'NewLook' -GameName 'New Look' -Status 'TPMOwnedStaleOutdated' -Manifest (Read-TpmReShadeOwnershipManifest -Path $manifestPath) -ProfileId 'Levels'
+        $request.StateRoot = $script:sf25State
+
+        $result = Install-TpmReShadeProfileDeployment -ProfileDefinition $levels -GamePath $game.Exe -Doc ([xml]'<GameProfile><EmulatorType>Default</EmulatorType></GameProfile>') -SourceDll $game.SourceDll -SourceVersion '6.0.0' -PresetPath $gen -CacheRoot (Join-Path $script:sf25Root 'cache') -OwnershipPath $manifestPath -UndoReceipt $request
+
+        $result.Succeeded | Should -BeTrue -Because ($result | ConvertTo-Json -Depth 3)
+        $text = [IO.File]::ReadAllText($game.Ini)
+        $levelsTechniques = @([IO.File]::ReadAllLines($gen) | Where-Object { $_ -match '^Techniques=\S' })[0]
+        $levelsTechniques | Should -Not -BeNullOrEmpty
+        @($text -split "`r?`n" | Where-Object { $_ -match '^Techniques=' }) | Should -Be @($levelsTechniques)
+        $text | Should -Match '(?m)^PerformanceMode=1\r?$'
+        $text | Should -Match '(?m)^KeyOverlay=36,0,0,0\r?$'
+        $text | Should -Not -Match '\[Old\.fx\]'
+    }
+
+    It 'still protects a ReShade.ini that TeknoParrot Manager has no record of' {
+        $manifestPath = Get-TpmReShadeProfileOwnershipPath -GameId 'NoRec' -StateRoot $script:sf25State
+        $game = New-Sf25Game -Root $script:sf25Root -Id 'NoRec' -ManifestPath $manifestPath
+        $manifest = Read-TpmReShadeOwnershipManifest -Path $manifestPath
+        $manifest.Files = @($manifest.Files | Where-Object { [string]$_.RelativeSource -ine 'ReShade.ini' })
+        Save-TpmReShadeOwnershipManifest -Manifest $manifest -Path $manifestPath
+        Set-Sf25Text -Path $game.Ini -Text "[GENERAL]`r`nPerformanceMode=1`r`n"
+        $before = Get-Sf25Hash -Path $game.Ini
+        $request = Get-TpmReShadeSetupUndoRequest -GameId 'NoRec' -GameName 'No Record' -Status 'TPMOwnedStaleOutdated' -Manifest (Read-TpmReShadeOwnershipManifest -Path $manifestPath) -ProfileId 'Original'
+        $request.StateRoot = $script:sf25State
+
+        $result = Install-TpmReShadeProfileDeployment -ProfileDefinition (Get-TpmReShadeProfile -ProfileId 'Original') -GamePath $game.Exe -Doc ([xml]'<GameProfile><EmulatorType>Default</EmulatorType></GameProfile>') -SourceDll $game.SourceDll -SourceVersion '6.0.0' -CacheRoot (Join-Path $script:sf25Root 'cache') -OwnershipPath $manifestPath -CanonicalPreset -UndoReceipt $request
+
+        $result.State | Should -BeExactly 'COLLISION'
+        $result.Reason | Should -BeExactly 'USER_OWNED_CONTENT_PRESERVED'
+        (Get-Sf25Hash -Path $game.Ini) | Should -BeExactly $before
+    }
+
+    It 'still protects a changed ReShade DLL and leaves ReShade.ini alone too' {
+        $manifestPath = Get-TpmReShadeProfileOwnershipPath -GameId 'DllChg' -StateRoot $script:sf25State
+        $game = New-Sf25Game -Root $script:sf25Root -Id 'DllChg' -ManifestPath $manifestPath
+        Set-Sf25Text -Path $game.Ini -Text "[GENERAL]`r`nPerformanceMode=1`r`n"
+        Set-Sf25Text -Path $game.Hook -Text 'MZ-players-own-reshade'
+        $before = @{ Hook = (Get-Sf25Hash -Path $game.Hook); Ini = (Get-Sf25Hash -Path $game.Ini) }
+        $request = Get-TpmReShadeSetupUndoRequest -GameId 'DllChg' -GameName 'Dll Changed' -Status 'TPMOwnedStaleOutdated' -Manifest (Read-TpmReShadeOwnershipManifest -Path $manifestPath) -ProfileId 'Original'
+        $request.StateRoot = $script:sf25State
+
+        $result = Install-TpmReShadeProfileDeployment -ProfileDefinition (Get-TpmReShadeProfile -ProfileId 'Original') -GamePath $game.Exe -Doc ([xml]'<GameProfile><EmulatorType>Default</EmulatorType></GameProfile>') -SourceDll $game.SourceDll -SourceVersion '6.0.0' -CacheRoot (Join-Path $script:sf25Root 'cache') -OwnershipPath $manifestPath -CanonicalPreset -UndoReceipt $request
+
+        $result.State | Should -BeExactly 'COLLISION'
+        (Get-Sf25Hash -Path $game.Hook) | Should -BeExactly $before.Hook
+        (Get-Sf25Hash -Path $game.Ini) | Should -BeExactly $before.Ini
     }
 
     It 'keeps the player settings when only the first-run tutorial flag must change' {
@@ -463,6 +533,27 @@ Describe 'G. Remove and Undo for a ReShade install that TeknoParrot Manager made
         $result.Succeeded | Should -BeTrue -Because ($result | ConvertTo-Json -Depth 3)
         [IO.File]::ReadAllText($game.Ini) | Should -Match '(?m)^PerformanceMode=1\r?$'
         [IO.File]::ReadAllText($game.Ini) | Should -Match '(?m)^TutorialProgress=4\r?$'
+    }
+}
+
+Describe 'Join-TpmReShadeLookWithPlayerSettings' {
+    It 'puts the new look first and keeps only the player settings sections' {
+        $look = "PresetName=A`r`nTechniques=Levels@Levels.fx`r`n[Levels.fx]`r`nLevels_BlackPoint=16`r`n"
+        $player = "PresetName=B`r`nTechniques=Old@Old.fx`r`n[GENERAL]`r`nPerformanceMode=1`r`n[Old.fx]`r`nX=1`r`n[Levels.fx]`r`nLevels_BlackPoint=0`r`n"
+        $joined = Join-TpmReShadeLookWithPlayerSettings -LookContent $look -PlayerContent $player
+        @($joined -split "`r?`n" | Where-Object { $_ -match '^Techniques=' }) | Should -Be @('Techniques=Levels@Levels.fx')
+        $joined | Should -Not -Match 'PresetName=B'
+        $joined | Should -Match '(?m)^\[GENERAL\]\r?$'
+        $joined | Should -Match '(?m)^PerformanceMode=1\r?$'
+        $joined | Should -Not -Match '\[Old\.fx\]'
+        @([regex]::Matches($joined, '(?m)^\[Levels\.fx\]\r?$')).Count | Should -Be 1
+        $joined | Should -Match 'Levels_BlackPoint=16'
+        $joined | Should -Not -Match 'Levels_BlackPoint=0'
+        $joined | Should -Match "\r\n$"
+    }
+
+    It 'returns the look with one closing line break when the player text is empty' {
+        Join-TpmReShadeLookWithPlayerSettings -LookContent "PresetName=A`r`nTechniques=X@X.fx" -PlayerContent '' | Should -BeExactly "PresetName=A`r`nTechniques=X@X.fx`r`n"
     }
 }
 

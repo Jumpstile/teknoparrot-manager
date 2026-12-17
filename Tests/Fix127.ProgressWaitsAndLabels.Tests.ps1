@@ -260,7 +260,7 @@ Describe 'FIX127 S9 a rollback or scan with a failed or partial result is never 
         $profiles = Join-Path $TestDrive ('f127-backup-scan-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
         New-Item -ItemType Directory -Path $profiles -Force | Out-Null
         foreach ($entry in @('GameDB01', 'GameDB02')) {
-            $xml = '<GameProfile><GameName>Game {0}</GameName><ConfigValues><FieldInformation><CategoryName>Postgres</CategoryName><FieldName>DbName</FieldName><FieldValue>{0}</FieldValue></FieldInformation></ConfigValues></GameProfile>' -f $entry
+            $xml = '<GameProfile><GameNameInternal>Game {0}</GameNameInternal><ConfigValues><FieldInformation><CategoryName>Postgres</CategoryName><FieldName>DbName</FieldName><FieldValue>{0}</FieldValue></FieldInformation></ConfigValues></GameProfile>' -f $entry
             Set-Content -LiteralPath (Join-Path $profiles ($entry + '.xml')) -Value $xml
         }
         $script:F127Broken = $Broken
@@ -273,7 +273,7 @@ Describe 'FIX127 S9 a rollback or scan with a failed or partial result is never 
     }
 
     It 'closes the recovery profile scan as <Expected> when <Case>' -ForEach @(
-        @{ Case = 'no profile needed a recovery copy'; ProfileXml = '<GameProfile><GameName>Other</GameName></GameProfile>'; Expected = 'Error' }
+        @{ Case = 'no profile needed a recovery copy'; ProfileXml = '<GameProfile><GameNameInternal>Other</GameNameInternal></GameProfile>'; Expected = 'Error' }
         @{ Case = 'a profile was copied'; ProfileXml = '<GameProfile><ConfigValues><FieldInformation><CategoryName>Postgres</CategoryName><FieldName>DbName</FieldName><FieldValue>GameDB01</FieldValue></FieldInformation></ConfigValues></GameProfile>'; Expected = 'Final' }
     ) {
         # Mutation: New-PostgresRecoveryBackup closes the scan Final although it found nothing to back up (the backup is then refused).
@@ -300,7 +300,7 @@ Describe 'FIX127 S9 a rollback or scan with a failed or partial result is never 
         # Mutation: Invoke-PostgresGameSetup closes the check with the default Final outcome although a profile was blocked.
         $profiles = Join-Path $TestDrive ('f127-setup-blocked-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
         New-Item -ItemType Directory -Path $profiles -Force | Out-Null
-        $xml = '<GameProfile><GameName>Blocked Game</GameName><ConfigValues><FieldInformation><CategoryName>Postgres</CategoryName><FieldName>DbName</FieldName><FieldValue>bad name!</FieldValue></FieldInformation></ConfigValues></GameProfile>'
+        $xml = '<GameProfile><GameNameInternal>Blocked Game</GameNameInternal><ConfigValues><FieldInformation><CategoryName>Postgres</CategoryName><FieldName>DbName</FieldName><FieldValue>bad name!</FieldValue></FieldInformation></ConfigValues></GameProfile>'
         Set-Content -LiteralPath (Join-Path $profiles 'Blocked.xml') -Value $xml
         $script:PostgresBinDir = 'C:\PostgreSQL\bin'
         $result = Invoke-PostgresGameSetup -UserProfilesDir $profiles -SuperPasswordPlain 'x'
@@ -314,7 +314,7 @@ Describe 'FIX127 S9 a rollback or scan with a failed or partial result is never 
         # Mutation: the catch path of Invoke-PostgresGameSetup leaves the open step without a close.
         $profiles = Join-Path $TestDrive ('f127-setup-catch-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
         New-Item -ItemType Directory -Path $profiles -Force | Out-Null
-        $xml = '<GameProfile><GameName>Blocked Game</GameName><ConfigValues><FieldInformation><CategoryName>Postgres</CategoryName><FieldName>DbName</FieldName><FieldValue>bad name!</FieldValue></FieldInformation></ConfigValues></GameProfile>'
+        $xml = '<GameProfile><GameNameInternal>Blocked Game</GameNameInternal><ConfigValues><FieldInformation><CategoryName>Postgres</CategoryName><FieldName>DbName</FieldName><FieldValue>bad name!</FieldValue></FieldInformation></ConfigValues></GameProfile>'
         Set-Content -LiteralPath (Join-Path $profiles 'Blocked.xml') -Value $xml
         $script:PostgresBinDir = 'C:\PostgreSQL\bin'
         # The handler of a blocked profile looks the game name up; a failure there leaves the profile loop for the outer catch,

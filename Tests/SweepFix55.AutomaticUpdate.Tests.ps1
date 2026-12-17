@@ -1,8 +1,8 @@
 #Requires -Module Pester
 
-# Automatic self-update: TPM installs a newer release by itself (no Y/N/V question) and then starts the new version itself.
-#   startup check - a newer release is installed with no question; nothing is shown when offline, already current, or on a bad answer
-#   menu 16       - the same install, one result line, and one pause before the menu redraws (the redraw clears the screen)
+# Self-update: after a typed Y (Y/N/V question, see Fix435.UpdateChoices) TPM installs a newer release and then starts the new version itself.
+#   startup check - a newer release is installed after a typed Y; nothing is shown when offline, already current, or on a bad answer
+#   menu 16       - the same question and install, one result line, and one pause before the menu redraws (the redraw clears the screen)
 #   handler       - restart is decided by ProductState: an installed update restarts even when cleanup left files; only UNKNOWN stops
 #   safety        - a folder TPM cannot write to and a second window that is already updating stop the update before any download
 # The product is never run: function definitions and two named top-level statements (the startup hook and the menu 16 block) are
@@ -11,6 +11,8 @@
 # Each It names the product change that makes it fail.
 
 BeforeAll {
+    # The real New-Object, for the default mock in BeforeEach (Pester 6 throws for a call that no filtered mock matches).
+    $script:AuRealNewObject = Get-Command New-Object -CommandType Cmdlet
     $script:AuScriptPath = (Resolve-Path (Join-Path $PSScriptRoot '..\TeknoParrot-Manager.ps1')).Path
     $tokens = $null
     $parseErrors = $null
@@ -159,9 +161,14 @@ public class TpmTestAbandonedLock {
         return $lock
     }
 
+    # The Y/N/V question screen is tested in Fix435.UpdateChoices; these tests are about what follows the answer.
+    function Get-AuScreenWithoutQuestion {
+        return @($script:AuScreen | Where-Object { $_ -notmatch '^(A new version of TeknoParrot Manager is ready\.|You have: |New version: |[YNVD] = )' })
+    }
+
     # What the player sees of menu 16 apart from its header and "Checking for updates...".
     function Get-AuMenuResultLines {
-        return @($script:AuScreen | Where-Object { $_ -notin @('', '--------------------------------------------', ' Check for Updates', '  Checking for updates...') })
+        return @(Get-AuScreenWithoutQuestion | Where-Object { $_ -notin @('', '--------------------------------------------', ' Check for Updates', '  Checking for updates...') })
     }
 }
 
@@ -174,10 +181,14 @@ Describe 'Automatic self-update' {
         Mock Write-Host { [void]$script:AuScreen.Add([string]($Object -join ' ')) }
         Mock Write-TpmText { [void]$script:AuScreen.Add([string]$Text) }
         Mock Write-Log { [void]$script:AuLog.Add([string]$msg) }
-        Mock Read-TpmChoice { throw 'No question may be asked.' }
+        Mock Read-TpmChoice { 'Y' }   # the player types Y; tests about the question itself are in Fix435.UpdateChoices
         Mock Read-TpmYesNo { throw 'No question may be asked.' }
         Mock Read-HostSafe { '' }
+        Mock Test-TpmInteractiveInput { $true }
+        Mock Get-TpmManagerUpdateSkipPath { Join-Path $TestDrive 'no-skip\skipped-release.json' }
         Mock Start-TpmChildAndWait { $script:AuChild = [pscustomobject]@{ FilePath = $FilePath; Arguments = $Arguments; UpdatedFrom = $env:TPM_UPDATED_FROM }; return 0 }
+        # Every other New-Object call still runs for real: Pester 6 throws for a call no filter matches when there is no default mock.
+        Mock New-Object { & $script:AuRealNewObject @PesterBoundParameters }
         Mock New-Object { $script:AuLock } -ParameterFilter { $TypeName -eq 'System.Threading.Mutex' }
         $script:AuRoot = Join-Path $TestDrive ('au-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
         [void][System.IO.Directory]::CreateDirectory($script:AuRoot)
@@ -190,13 +201,14 @@ Describe 'Automatic self-update' {
         $script:TpmUpdatedFrom = ''
     }
 
-    Context 'The startup update check installs a newer release by itself' {
-        It 'asks no question, runs the install once and shows "Updating TeknoParrot Manager to"' {
-            # Mutation: put the Y/N/V loop (Read-TpmChoice) or the Y/N question (Read-TpmYesNo) back before the install -> the startup waits for an answer.
+    Context 'The startup update check installs a newer release after a typed Y' {
+        It 'asks Y/N/V once and, on Y, runs the install once and shows "Updating TeknoParrot Manager to"' {
+            # Mutation: drop the question (an update would install with no answer), or install on any answer but Y.
             Mock Get-ManagerUpdateRelease { New-AuRelease }
+            Mock Read-TpmChoice { 'Y' }
             Mock Invoke-ManagerUpdateInstall { New-AuInstallResult -Kind Installed }
             $null = Invoke-AuStartup -Root $script:AuRoot
-            Should -Invoke Read-TpmChoice -Times 0 -Exactly
+            Should -Invoke Read-TpmChoice -Times 1 -Exactly
             Should -Invoke Read-TpmYesNo -Times 0 -Exactly
             Should -Invoke Invoke-ManagerUpdateInstall -Times 1 -Exactly
             $script:AuScreen | Should -Contain '  Updating TeknoParrot Manager to v1.0 RC9.6...'
@@ -259,14 +271,15 @@ Describe 'Automatic self-update' {
         }
     }
 
-    Context 'Menu 16 installs a newer release by itself and keeps its result readable' {
-        It 'asks no question and installs the newer release' {
-            # Mutation: put Read-TpmYesNo ("Update to ... now? (Y/N)") back in Invoke-CheckForUpdates.
+    Context 'Menu 16 installs a newer release after a typed Y and keeps its result readable' {
+        It 'asks Y/N/V once and installs the newer release on Y' {
+            # Mutation: install without the question in Invoke-CheckForUpdates.
             Mock Get-ManagerUpdateRelease { New-AuRelease }
+            Mock Read-TpmChoice { 'Y' }
             Mock Invoke-ManagerUpdateInstall { New-AuInstallResult -Kind Installed }
             $code = Invoke-AuMenu -Root $script:AuRoot
             Should -Invoke Read-TpmYesNo -Times 0 -Exactly
-            Should -Invoke Read-TpmChoice -Times 0 -Exactly
+            Should -Invoke Read-TpmChoice -Times 1 -Exactly
             Should -Invoke Invoke-ManagerUpdateInstall -Times 1 -Exactly
             $code | Should -Be 0
             # The new TPM starts at once: no "Press Enter" stands between the update and the restart.
@@ -444,7 +457,7 @@ Describe 'Automatic self-update' {
             Mock Invoke-TpmDownload { [System.IO.File]::WriteAllBytes($DestinationPath, $script:AuZip); return $true }
             $code = Invoke-AuStartup -Root $script:AuRoot
             [System.IO.File]::ReadAllText($script:AuScript) | Should -BeExactly $newScript
-            @($script:AuScreen) | Should -BeExactly @('  Updating TeknoParrot Manager to v1.0 RC9.6...', '  TeknoParrot Manager updated to v1.0 RC9.6. Restarting.')
+            @(Get-AuScreenWithoutQuestion) | Should -BeExactly @('  Updating TeknoParrot Manager to v1.0 RC9.6...', '  TeknoParrot Manager updated to v1.0 RC9.6. Restarting.')
             Should -Invoke Start-TpmChildAndWait -Times 1 -Exactly
             $code | Should -Be 0
         }
@@ -573,7 +586,7 @@ Describe 'Restart wait and Ctrl+C' {
         # Runs harness.ps1 in a new hidden console. harness.ps1 dot-sources the extracted product functions, runs the real
         # Start-TpmChildAndWait against child.ps1, writes result.txt and exits with the child's code.
         function Invoke-CtrlCHarness {
-            param([string]$ChildBody)
+            param([string]$ChildBody, [string]$BeforeSend = '')
             $folder = Join-Path $TestDrive ('ctrl-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
             [void][System.IO.Directory]::CreateDirectory($folder)
             $utf8 = New-Object System.Text.UTF8Encoding $false
@@ -582,24 +595,32 @@ Describe 'Restart wait and Ctrl+C' {
             $childHead = @'
 Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class ChildCtrl { [DllImport("kernel32.dll")] public static extern bool SetConsoleCtrlHandler(IntPtr h, bool add); [DllImport("kernel32.dll")] public static extern bool GenerateConsoleCtrlEvent(uint ev, uint pg); }'
 '@
-            $sendCtrlC = '$sent = [ChildCtrl]::GenerateConsoleCtrlEvent(0, 0); if (-not $sent) { Set-Content -LiteralPath (Join-Path $PSScriptRoot ''nosignal.txt'') -Value ''x''; exit 99 }'
-            [System.IO.File]::WriteAllText($childPath, (($childHead, $sendCtrlC, $ChildBody) -join "`r`n"), $utf8)
+            $sendCtrlC = 'Set-Content -LiteralPath (Join-Path $PSScriptRoot ''sending.txt'') -Value ''x''; $sent = [ChildCtrl]::GenerateConsoleCtrlEvent(0, 0); if (-not $sent) { Set-Content -LiteralPath (Join-Path $PSScriptRoot ''nosignal.txt'') -Value ''x''; exit 99 }'
+            # The new copy sends its key only after the waiting window has said it ignores Ctrl+C (ready.txt, written by the harness at the moment the product makes that call),
+            # so the test does not depend on who gets going first. If that call never happens the wait ends after 60 s and the key is sent anyway, so a missing ignore still fails the test.
+            $waitReady = '$ready = Join-Path $PSScriptRoot ''ready.txt''; $clock = [System.Diagnostics.Stopwatch]::StartNew(); while (-not (Test-Path -LiteralPath $ready) -and $clock.Elapsed.TotalSeconds -lt 60) { Start-Sleep -Milliseconds 50 }'
+            [System.IO.File]::WriteAllText($childPath, (($childHead, $BeforeSend, $waitReady, $sendCtrlC, $ChildBody) -join "`r`n"), $utf8)
             $harness = @'
 # Ctrl+C must work in this console even if the test host was started ignoring it; otherwise the test could pass without the fix.
 Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class HarnessCtrl { [DllImport("kernel32.dll")] public static extern bool SetConsoleCtrlHandler(IntPtr h, bool add); }'
 [void][HarnessCtrl]::SetConsoleCtrlHandler([IntPtr]::Zero, $false)
 . '@FUNCTIONS@'
+# Same Windows call as the product's, but it also writes ready.txt when the window starts ignoring Ctrl+C.
+$realNative = Get-TpmConsoleCtrlNative
+Add-Type -TypeDefinition 'using System; public static class HarnessReadyNative { public static System.Reflection.MethodInfo Real; public static bool SetConsoleCtrlHandler(IntPtr h, bool add) { bool r = (bool)Real.Invoke(null, new object[] { h, add }); if (r && add && h == IntPtr.Zero) System.IO.File.WriteAllText(@"@READY@", "x"); return r; } }'
+[HarnessReadyNative]::Real = $realNative.GetMethod('SetConsoleCtrlHandler')
+function Get-TpmConsoleCtrlNative { return [HarnessReadyNative] }
 function Write-Log { param([string]$msg) Add-Content -LiteralPath '@LOG@' -Value $msg }
 $code = Start-TpmChildAndWait -FilePath '@HOST@' -Arguments '-NoProfile -File "@CHILD@"'
 Set-Content -LiteralPath '@RESULT@' -Value "returned $code"
 exit $code
 '@
-            $harness = $harness.Replace('@FUNCTIONS@', (Join-Path $TestDrive 'au-functions.ps1')).Replace('@LOG@', (Join-Path $folder 'harness.log')).Replace('@HOST@', $script:CtrlHostExe).Replace('@CHILD@', $childPath).Replace('@RESULT@', (Join-Path $folder 'result.txt'))
+            $harness = $harness.Replace('@FUNCTIONS@', (Join-Path $TestDrive 'au-functions.ps1')).Replace('@LOG@', (Join-Path $folder 'harness.log')).Replace('@HOST@', $script:CtrlHostExe).Replace('@CHILD@', $childPath).Replace('@RESULT@', (Join-Path $folder 'result.txt')).Replace('@READY@', (Join-Path $folder 'ready.txt'))
             [System.IO.File]::WriteAllText($harnessPath, $harness, $utf8)
 
             # Start-Process -Wait would also wait for leftover grandchildren, so wait on the harness process alone.
             $proc = Start-Process -FilePath $script:CtrlHostExe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $harnessPath)) -PassThru -WindowStyle Hidden
-            $finished = $proc.WaitForExit(60000)
+            $finished = $proc.WaitForExit(240000)
             if (-not $finished) { try { $proc.Kill() } catch { } }
             $exitCode = if ($finished) { $proc.ExitCode } else { $null }
             $proc.Dispose()
@@ -608,6 +629,8 @@ exit $code
                 ExitCode  = $exitCode
                 Result    = if (Test-Path -LiteralPath (Join-Path $folder 'result.txt')) { (Get-Content -LiteralPath (Join-Path $folder 'result.txt') -Raw).Trim() } else { $null }
                 NoSignal  = Test-Path -LiteralPath (Join-Path $folder 'nosignal.txt')
+                Ready     = Test-Path -LiteralPath (Join-Path $folder 'ready.txt')
+                Sending   = Test-Path -LiteralPath (Join-Path $folder 'sending.txt')
                 Survived  = Test-Path -LiteralPath (Join-Path $folder 'survived.txt')
                 Folder    = $folder
             }
@@ -630,12 +653,15 @@ exit $code
 
     It 'logs and returns the code of a new copy that handled a real Ctrl+C, instead of being stopped itself' {
         # Mutation: take out the ignore (or keep the old function) -> the Ctrl+C stops the waiting window; result.txt is never written.
-        $r = Invoke-CtrlCHarness -ChildBody @'
-[void][ChildCtrl]::SetConsoleCtrlHandler([IntPtr]::Zero, $true)
+        # The new copy ignores the key BEFORE it sends it. Sending first and ignoring afterwards is a race: the key can reach the new copy
+        # between the two statements and stop it (exit code not 0), which happens when that copy is slowed down, for example on a PC short of memory.
+        $r = Invoke-CtrlCHarness -BeforeSend '[void][ChildCtrl]::SetConsoleCtrlHandler([IntPtr]::Zero, $true)' -ChildBody @'
 Start-Sleep -Milliseconds 1500
 exit 0
 '@
         if ($r.NoSignal) { Set-ItResult -Skipped -Because 'Windows could not send Ctrl+C on this machine'; return }
+        $r.Ready | Should -BeTrue -Because 'the waiting window must have started ignoring Ctrl+C before the key was sent, or this run proves nothing'
+        $r.Sending | Should -BeTrue -Because 'the new copy must have reached the point of sending the key'
         $r.Finished | Should -BeTrue
         $r.ExitCode | Should -Be 0
         $r.Result | Should -Be 'returned 0'
@@ -648,6 +674,8 @@ Start-Sleep -Seconds 5
 Set-Content -LiteralPath (Join-Path $PSScriptRoot 'survived.txt') -Value 'x'
 '@
         if ($r.NoSignal) { Set-ItResult -Skipped -Because 'Windows could not send Ctrl+C on this machine'; return }
+        $r.Ready | Should -BeTrue -Because 'the waiting window must have started ignoring Ctrl+C before the key was sent, or this run proves nothing'
+        $r.Sending | Should -BeTrue -Because 'the new copy must have reached the point of sending the key'
         $r.Finished | Should -BeTrue
         $r.Survived | Should -BeFalse
         $r.Result | Should -Not -BeNullOrEmpty

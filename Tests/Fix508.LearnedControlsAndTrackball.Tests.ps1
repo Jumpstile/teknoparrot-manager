@@ -111,7 +111,6 @@ Describe 'Trackball learning' {
         Set-TpmCabinetKeys -State $cabinet -Keys @{ P1ButtonStart = @{ Key = '1'; Source = 'PressedByPlayer' } } -Players 2 -ButtonsPerPlayer 6
         Save-TpmCabinetState -State $cabinet -StateRoot $root
         Mock Read-TpmYesNo { 'Y' }
-        Mock Get-TpmPointingDeviceNames { @('Test ball') }
         Mock Read-TpmTrackballDevice { [pscustomobject]@{ Path = '\\?\HID#VID_1234&PID_5678#7&abc&0&0000#{378de44c-56ef-11d1-bc8c-00a0c91405dd}'; Name = 'Example Trackball' } }
         Mock Read-TpmMouseMove { [pscustomobject]@{ Dx = 300; Dy = 10 } }
         $script:call = 0
@@ -120,15 +119,26 @@ Describe 'Trackball learning' {
         $after = Read-TpmCabinetState -StateRoot $root
         Get-TpmCabinetKey -State $after -Control 'P1ButtonStart' | Should -Be '1'
         $after.Players | Should -Be 2
-        (Get-TpmCabinetTrackball -State $after -Axis 'X').Device | Should -Be 'Test ball'
+        (Get-TpmCabinetTrackball -State $after -Axis 'X').Device | Should -Be ''
         (Get-TpmCabinetTrackball -State $after -Axis 'Y').Source | Should -Be 'PointerMovement'
         (Get-TpmCabinetTrackball -State $after -Axis 'X').DeviceName | Should -Be 'Example Trackball'
+    }
+
+    It 'saves a plain name, never the vendor and product numbers, for a mouse Windows gave no name' {
+        # Mutation: name an unnamed mouse after its vendor and product numbers again -> they are saved in the cabinet file and later copied into support packages.
+        $root = New-StateFolder
+        Mock Read-TpmYesNo { 'Y' }
+        Mock Read-TpmRawInputMousePaths { @('\\?\HID#VID_AAAA&PID_BBBB&MI_00#8&1&0&0000#{378de44c-56ef-11d1-bc8c-00a0c91405dd}') }
+        Mock Get-CimInstance { @() }
+        Mock Invoke-TpmLearnTrackballAxes { [pscustomobject]@{ Learned = @('X', 'Y'); Stopped = $false } }
+        Invoke-TpmTrackballLearning -StateRoot $root
+        (Get-TpmCabinetTrackball -State (Read-TpmCabinetState -StateRoot $root) -Axis 'X').DeviceName | Should -Be 'Mouse 1'
+        [System.IO.File]::ReadAllText((Get-TpmControlStatePath -StateRoot $root).Cabinet) | Should -Not -Match 'VID_|PID_'
     }
 
     It 'saves nothing when the player says no' {
         $root = New-StateFolder
         Mock Read-TpmYesNo { param($Prompt) if ($Prompt -match 'Save this trackball') { 'N' } else { 'Y' } }
-        Mock Get-TpmPointingDeviceNames { @() }
         Mock Read-TpmTrackballDevice { $null }
         Mock Invoke-TpmLearnTrackballAxes { [pscustomobject]@{ Learned = @('X'); Stopped = $false } }
         Invoke-TpmTrackballLearning -StateRoot $root
@@ -191,6 +201,18 @@ Describe 'The trackball device is written into the game file' {
         $after[0].OuterXml | Should -Be $before[0].OuterXml
     }
 
+    It 'a safety backup that fails while TeknoParrotUI saves the game leaves the newer settings alone' {
+        # Mutation: put the earlier bytes back in the failure path -> the newer settings are overwritten.
+        $f = New-Profile $script:LayoutA
+        $script:NewerPath = $f.Path
+        $script:NewerText = [System.IO.File]::ReadAllText($f.Path) + '<!-- saved by TeknoParrotUI meanwhile -->'
+        Mock New-TpmVerifiedUserProfilesBackup { [System.IO.File]::WriteAllText($script:NewerPath, $script:NewerText, (New-Object System.Text.UTF8Encoding $false)); [pscustomobject]@{ Verified = $false; Path = '' } }
+        $r = Bind $f
+        $r.Status | Should -Be 'Failed'
+        $r.Reason | Should -Match 'safety backup'
+        [System.IO.File]::ReadAllText($f.Path) | Should -BeExactly $script:NewerText
+    }
+
     It 'fills in only the P1 Trackball node of layout B and leaves the X, Y and relative nodes alone' {
         $f = New-Profile $script:LayoutB
         $before = Get-Nodes $f.Path
@@ -216,7 +238,8 @@ Describe 'The trackball device is written into the game file' {
     It 'puts the old file back when the saved file does not read back' {
         $f = New-Profile $script:LayoutA
         $bytes = [System.IO.File]::ReadAllBytes($f.Path)
-        Mock Save-XmlMaybe { param($doc, $path, $dry) [System.IO.File]::WriteAllText($path, '<GameProfile/>') }
+        $script:RealReadXml = ${function:Read-Xml}; $script:ReadCount = 0
+        Mock Read-Xml { $script:ReadCount++; if ($script:ReadCount -gt 1) { [xml]'<GameProfile/>' } else { & $script:RealReadXml $args[0] } }
         $r = Bind $f
         $r.Status | Should -Be 'Failed'
         [System.Convert]::ToBase64String([System.IO.File]::ReadAllBytes($f.Path)) | Should -Be ([System.Convert]::ToBase64String($bytes))
@@ -267,7 +290,8 @@ Describe 'Finding the trackball in the Raw Input device list' {
         $found.Count | Should -Be 2
         $found[0].Name | Should -Be 'Example Trackball'
         $found[0].Path | Should -Be '\\?\HID#VID_1234&PID_5678#7&abc&0&0000#{378de44c-56ef-11d1-bc8c-00a0c91405dd}'
-        $found[1].Name | Should -Be 'Mouse (VID_AAAA&PID_BBBB)'
+        $found[1].Name | Should -Be 'Mouse 2'
+        ($found | ForEach-Object { $_.Name }) -join ' ' | Should -Not -Match 'VID_|PID_'
     }
     It 'returns no device when Windows would not give the list, and the player picks none' {
         @(Get-TpmRawMouseDevices -ReadPaths { $null } -ReadNames { @() }).Count | Should -Be 0

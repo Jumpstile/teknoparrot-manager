@@ -28,7 +28,7 @@ BeforeAll {
         $fields = '<FieldInformation><CategoryName>General</CategoryName><FieldName>Input API</FieldName><FieldValue>DirectInput</FieldValue><FieldOptions><string>DirectInput</string><string>XInput</string></FieldOptions></FieldInformation>'
         $fields += '<FieldInformation><CategoryName>General</CategoryName><FieldName>HideCursor</FieldName><FieldType>Bool</FieldType><FieldValue>0</FieldValue></FieldInformation>'
         $fields += '<FieldInformation><CategoryName>General</CategoryName><FieldName>Outputs</FieldName><FieldType>Dropdown</FieldType><FieldValue>None</FieldValue><FieldOptions><string>None</string><string>Network</string></FieldOptions><VisibleWhen>HideCursor=1</VisibleWhen></FieldInformation>'
-        return ('<?xml version="1.0" encoding="utf-8"?><GameProfile><GameName>New Game</GameName><EmulationProfile>Emu</EmulationProfile><GameProfileRevision>7</GameProfileRevision><ExecutableName>game</ExecutableName><ConfigValues>{0}</ConfigValues><JoystickButtons>{1}</JoystickButtons></GameProfile>' -f $fields, $buttons)
+        return ('<?xml version="1.0" encoding="utf-8"?><GameProfile><GameNameInternal>New Game</GameNameInternal><EmulationProfile>Emu</EmulationProfile><GameProfileRevision>7</GameProfileRevision><ExecutableName>game</ExecutableName><ConfigValues>{0}</ConfigValues><JoystickButtons>{1}</JoystickButtons></GameProfile>' -f $fields, $buttons)
     }
 }
 

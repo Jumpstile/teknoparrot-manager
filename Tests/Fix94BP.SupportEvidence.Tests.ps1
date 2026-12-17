@@ -79,13 +79,20 @@ BeforeAll {
 }
 
 Describe 'Support package system facts (R94BP item 1)' {
+    BeforeAll {
+        $script:f94RealTestPath = Get-Command Test-Path -CommandType Cmdlet
+        $script:f94RealNoReparse = Get-Command Test-TpmNoReparsePath -CommandType Function
+    }
     BeforeEach {
         Mock Write-Log {}
         Mock Get-WinEvent { throw [System.Exception]::new('no events here') }
         Mock Get-TpmSupportRegistryValue { if ($Name -eq 'ProductName') { 'Fixture Windows' } else { 0 } }
+        # Pester 6 fails a call that no filter of a mock matches (Pester 5 hands it to the real command), so every call the filters below do not name goes to the real command.
+        Mock Test-Path { & $script:f94RealTestPath @PesterBoundParameters }
         Mock Test-Path { $false } -ParameterFilter { $LiteralPath -like 'HKLM:*' }
         Mock Get-Service { }
         Mock Get-MpComputerStatus { }
+        Mock Test-TpmNoReparsePath { & $script:f94RealNoReparse @PesterBoundParameters }
         Mock Test-TpmNoReparsePath { $false } -ParameterFilter { $Path -like 'C:\Program Files*\PostgreSQL\*' }
     }
     It 'writes system-facts.json and a plain manifest section from real probes and fake machine answers' {
@@ -97,11 +104,11 @@ Describe 'Support package system facts (R94BP item 1)' {
         }
         Mock Get-MpComputerStatus { [pscustomobject]@{ RealTimeProtectionEnabled = $true; AntivirusEnabled = $true } }
         $f = New-SupportFixture
-        Write-SupportText (Join-Path $f.Script 'State\Controls\cabinet.json') '{"Version":1,"Devices":{"XboxStylePad":true},"Players":2,"ButtonsPerPlayer":6,"Keys":{}}'
+        Write-SupportText (Join-Path $f.Script 'State\Controls\cabinet.json') '{"Version":1,"Devices":{"XboxStylePad":true},"Players":2,"ButtonsPerPlayer":6,"Keys":{"Test":{"Key":"F2","Source":"TeknoParrotSettings","From":"TeknoParrot game settings: mapping Test, 2 of 3 games"},"Card":{"Key":"C","Source":"PressedByPlayer","From":"pressed"}},"Trackball":{"X":{"DeviceName":"Example Trackball"}}}'
         Write-SupportText (Join-Path $f.Tp 'Downloaded.exe') 'MZ not a real program'
         Set-Content -LiteralPath (Join-Path $f.Tp 'Downloaded.exe') -Stream 'Zone.Identifier' -Value "[ZoneTransfer]`r`nZoneId=3"
         Write-SupportText (Join-Path $f.Tp 'Clean.dll') 'plain'
-        $r = New-TpmSupportPackage -ScriptRoot $f.Script -TeknoParrotRoot $f.Tp -ApprovedGamesRoot $f.Games -OutputRoot $f.Output
+        $r = New-TpmSupportPackage -ScriptRoot $f.Script -TeknoParrotRoot $f.Tp -ApprovedGamesRoot $f.Games -OutputRoot $f.Output -ComputerName 'TESTPC01' -UserName 'TesterAnna'
         $r.Succeeded | Should -BeTrue
         $facts = (Get-SupportZipText $r.PackagePath 'metadata/system-facts.json') | ConvertFrom-Json
         $facts.Windows.Is64BitOperatingSystem | Should -Be ([Environment]::Is64BitOperatingSystem)
@@ -117,6 +124,9 @@ Describe 'Support package system facts (R94BP item 1)' {
         $facts.GameControllers.Names | Should -Not -Contain 'Fixture Keyboard Hub'
         $facts.ControlsChoice.Players | Should -Be 2
         $facts.ControlsChoice.ControllerKinds | Should -Contain 'XboxStylePad'
+        (@($facts.ControlsChoice.Keys | Where-Object Control -eq 'Test')[0]).From | Should -Be 'TeknoParrot game settings: mapping Test, 2 of 3 games'
+        $facts.ControlsChoice.CardSet | Should -BeTrue
+        $facts.ControlsChoice.TrackballDevice | Should -Be 'Example Trackball'
         $facts.Drives.Games.IsNetworkOrMapped | Should -BeFalse
         $facts.Drives.TeknoParrot.FreeGB | Should -BeGreaterThan 0
         $facts.Drives.Scratch.FreeGB | Should -BeGreaterThan 0
@@ -130,6 +140,26 @@ Describe 'Support package system facts (R94BP item 1)' {
         $manifest | Should -Match 'About this PC'
         $manifest | Should -Match 'Video card: Fixture GPU 9000 \(driver 31\.0\.1\.2\)'
         $manifest | Should -Match 'Windows Defender real-time protection on: yes'
+    }
+
+    It 'records the TeknoParrot version and, on separate lines, whether GameDiscovery\catalog.json and Metadata.catalog.json exist, by name and size only' {
+        # Mutation: drop the CatalogFiles probes or the two lines -> a report about a new game cannot say whether TeknoParrot's catalog files were there.
+        Mock Get-CimInstance { }
+        Mock Get-TpmInstalledTeknoParrotVersion { '1.0.0.2365' }
+        $fx = New-SupportFixture
+        [System.IO.File]::WriteAllText((Join-Path $fx.Tp 'TeknoParrotUi.exe'), 'x')
+        [void][System.IO.Directory]::CreateDirectory((Join-Path $fx.Tp 'GameDiscovery'))
+        [System.IO.File]::WriteAllText((Join-Path $fx.Tp 'GameDiscovery\catalog.json'), 'SECRET-CONTENT')
+        $facts = Get-TpmSupportSystemFacts -ScriptRoot $fx.Script -TeknoParrotRoot $fx.Tp
+        $facts['TeknoParrot'].Version | Should -BeExactly '1.0.0.2365'
+        $facts['TeknoParrot'].GameDiscoveryCatalog.Exists | Should -BeTrue
+        $facts['TeknoParrot'].GameDiscoveryCatalog.SizeBytes | Should -Be 14
+        $facts['TeknoParrot'].MetadataCatalog.Exists | Should -BeFalse
+        ($facts['TeknoParrot'].GameDiscoveryCatalog | ConvertTo-Json -Compress) | Should -Not -Match 'SECRET'
+        $lines = @(Get-TpmSupportSystemFactLines -Facts $facts) -join "`n"
+        $lines | Should -Match 'TeknoParrot: version 1\.0\.0\.2365'
+        $lines | Should -Match 'TeknoParrot file GameDiscovery\\catalog\.json: found, 14 bytes \(name and size only\)'
+        $lines | Should -Match 'TeknoParrot file Metadata\.catalog\.json: not found'
     }
 
     It 'reports a running legacy PostgreSQL service and its default folder' {
@@ -152,13 +182,16 @@ Describe 'Support package system facts (R94BP item 1)' {
         Mock Get-Service {
             if ($Name -contains 'postgresql*') { [pscustomobject]@{ Name = 'postgresql-x64-16'; Status = 'Running' } }
         }
+        # A made-up folder under a user profile (nothing is created on disk), so redaction applies wherever TEMP is.
+        $fakeRoot = 'C:\Users\F94Tester\Program Files'
+        $script:f94Existing = @((Join-Path $fakeRoot 'PostgreSQL\17'))
+        Mock Test-TpmNoReparsePath { $true } -ParameterFilter { $Path -like 'C:\Users\F94Tester\*' }
+        Mock Test-Path { $script:f94Existing -contains $LiteralPath } -ParameterFilter { $LiteralPath -like 'C:\Users\F94Tester\*' }
         $saved = $env:ProgramW6432
         try {
-            $env:ProgramW6432 = Join-Path $TestDrive 'Program Files'
-            $folder = Join-Path $env:ProgramW6432 'PostgreSQL\16'
-            [void][IO.Directory]::CreateDirectory((Join-Path $env:ProgramW6432 'PostgreSQL\17'))
+            $env:ProgramW6432 = $fakeRoot
             (Get-TpmSupportSystemFacts -ScriptRoot $TestDrive).PostgreSql.Services[0].InstallFolder | Should -BeExactly 'not available'
-            [void][IO.Directory]::CreateDirectory($folder)
+            $script:f94Existing += (Join-Path $fakeRoot 'PostgreSQL\16')
             $pg = (Get-TpmSupportSystemFacts -ScriptRoot $TestDrive).PostgreSql
             $pg.Found | Should -BeTrue
             $pg.Services[0].ServiceName | Should -BeExactly 'postgresql-x64-16'
@@ -454,7 +487,7 @@ Describe 'Support package games outside the Games folder (R94BP item 5)' {
         [void](Add-SupportGame $f 'INSIDE')
         $outside = Join-Path $f.Root 'Elsewhere\OUT1'
         Write-SupportText (Join-Path $outside 'BepInEx\LogOutput.log') 'OUTSIDE FOLDER SECRET LOG'
-        Write-SupportText (Join-Path $f.Profiles 'OUT1.xml') ('<GameProfile><GamePath>' + (Join-Path $outside 'game.exe') + '</GamePath><JoystickButtons><JoystickButtons><ButtonName>Fire</ButtonName><InputMapping>Button1</InputMapping></JoystickButtons><JoystickButtons><ButtonName>Start</ButtonName><InputMapping></InputMapping></JoystickButtons></JoystickButtons></GameProfile>')
+        Write-SupportText (Join-Path $f.Profiles 'OUT1.xml') ('<GameProfile><GamePath>' + (Join-Path $outside 'game.exe') + '</GamePath><JoystickButtons><JoystickButtons><ButtonName>Fire</ButtonName><InputMapping>Button1</InputMapping><XInputButton><Button>A</Button></XInputButton></JoystickButtons><JoystickButtons><ButtonName>Start</ButtonName><InputMapping>Button2</InputMapping></JoystickButtons></JoystickButtons></GameProfile>')
         Write-SupportText (Join-Path $f.Profiles 'OUT2.xml') '<GameProfile><GamePath>C:\Users\Bob\Games\Gone\game.exe</GamePath></GameProfile>'
         $r = New-TpmSupportPackage -ScriptRoot $f.Script -TeknoParrotRoot $f.Tp -UserProfilesDir $f.Profiles -ApprovedGamesRoot $f.Games -OutputRoot $f.Output
         $r.Succeeded | Should -BeTrue
@@ -505,17 +538,6 @@ Describe 'Support package games outside the Games folder (R94BP item 5)' {
         $r = New-TpmSupportPackage -ScriptRoot $f.Script -UserProfilesDir $f.Profiles -ApprovedGamesRoot $f.Games -OutputRoot $f.Output
         (Get-SupportZipEntries $r.PackagePath) | Should -Not -Contain 'metadata/games-outside-games-folder.txt'
         (Get-SupportZipText $r.PackagePath 'MANIFEST.txt') | Should -Match '1 registered game; none have game folders outside the Games folder'
-    }
-    It 'does not say none are outside when a game past the collection limit was never checked' {
-        # Who gets hurt: a support engineer reads "none outside" for a game that was never compared with the Games folder.
-        $f = New-SupportFixture
-        [void](Add-SupportGame $f 'INSIDE1')
-        Write-SupportText (Join-Path $f.Profiles 'OUT1.xml') ('<GameProfile><GamePath>' + (Join-Path $f.Root 'Elsewhere\OUT1\game.exe') + '</GamePath></GameProfile>')
-        $r = New-TpmSupportPackage -ScriptRoot $f.Script -UserProfilesDir $f.Profiles -ApprovedGamesRoot $f.Games -OutputRoot $f.Output -MaximumGameCollections 1
-        $r.Succeeded | Should -BeTrue
-        $manifest = Get-SupportZipText $r.PackagePath 'MANIFEST.txt'
-        $manifest | Should -Match '2 registered games; none of the games that could be checked have game folders outside the Games folder\. 1 could not be checked \(see metadata\\profile-inventory\.json\)\.'
-        $manifest | Should -Not -Match 'none have game folders outside the Games folder'
     }
     It 'does not call a game folder inside the Games folder outside it when the folder is a link, and still keeps its registration details' {
         $f = New-SupportFixture

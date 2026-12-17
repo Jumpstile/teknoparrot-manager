@@ -46,6 +46,15 @@ Describe 'FIX133B backup names: one clock (UTC) and a kind for AutoSync copies' 
         $nearby | Should -Match "\(Get-Date\)\.ToUniversalTime\(\)\.ToString\('yyyy-MM-dd_HH-mm-ss(_fff)?'|\(Get-Date\)\.ToUniversalTime\(\)\.ToString\(""yyyy-MM-dd_HH-mm-ss_fff"""
         $nearby | Should -Match 'InvariantCulture'
     }
+
+    It 'gives every backup the product makes under a fixed label a plain name in the Restore list, not "Saved copy"' {
+        # Who gets hurt: a player choosing a copy in Restore backup. A label with no entry showed as "Saved copy, <time>" (CD Image Folder, region, removing games, ...), so those copies could not be told apart.
+        # Mutation: make a backup under a new -Label without an entry in Get-TpmSavedCopyKindText, or delete one of the entries.
+        $labels = @([regex]::Matches($script:F133BSource, "New-TpmVerifiedUserProfilesBackup[^\r\n]*-Label '([A-Za-z0-9]+)'") | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
+        $labels.Count | Should -BeGreaterThan 10
+        $unnamed = @($labels | Where-Object { (Get-TpmSavedCopyKindText -Kind $_) -ceq 'Saved copy' })
+        $unnamed | Should -BeNullOrEmpty -Because ('these backups would show as "Saved copy": ' + ($unnamed -join ', '))
+    }
 }
 
 Describe 'FIX133B config.json and the overrides file are read as UTF-8' {

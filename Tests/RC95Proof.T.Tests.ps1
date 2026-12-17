@@ -220,7 +220,7 @@ Describe 'The controls screen with a config file and without LEDBlinky' {
         Mock Get-TpmEncoderCount { 0 }
         Mock Get-TpmEncoderFingerprints { @() }
         Mock Invoke-TpmLearnKeys { [pscustomobject]@{ Keys = @{}; Skipped = @() } }
-        Mock Read-TpmYesNo { [void]$script:prompts.Add($Prompt); if ($Prompt -match 'Read my cabinet files|Save this') { 'Y' } else { 'N' } }
+        Mock Read-TpmYesNo { [void]$script:prompts.Add($Prompt); if ($Prompt -match 'Save this') { 'Y' } else { 'N' } }
     }
 
     It 'shows what it found in plain words, asks the player to confirm, and saves it as found in the config' {
@@ -231,7 +231,8 @@ Describe 'The controls screen with a config file and without LEDBlinky' {
         $text = $script:said -join "`n"
         $text | Should -Match 'Found your RetroArch controller file \(udev_Ultimarc_J-PAC\.cfg\)'
         $text | Should -Match 'Found your WinIPAC file \(Documents_WinIPAC\.ipc\)'
-        @($script:prompts | Where-Object { $_ -match 'Read my cabinet files' }).Count | Should -Be 1
+        $text | Should -Match 'Looking for button files already on this PC\. TeknoParrot Manager only reads them\.'
+        @($script:prompts | Where-Object { $_ -match 'Read my cabinet files' }).Count | Should -Be 0
         $saved = Read-TpmCabinetState -StateRoot $state
         (Get-TpmCabinetKey -State $saved -Control 'Coin1') | Should -Be '5'
         (Get-TpmCabinetKey -State $saved -Control 'P1ButtonStart') | Should -Be '1'
@@ -266,6 +267,7 @@ Describe 'The controls screen with a config file and without LEDBlinky' {
         Mock Get-TpmControlConfigFiles { @() }
         Invoke-TpmButtonLearning -StateRoot (script:New-RcFolder)
         @($script:prompts | Where-Object { $_ -match 'Read my cabinet files' }).Count | Should -Be 0
+        ($script:said -join "`n") | Should -Match 'No button files with keys were found\. You will press each button yourself\.'
         ($script:said -join "`n") | Should -Not -Match 'TeknoParrot Manager found button files'
     }
 

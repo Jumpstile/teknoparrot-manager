@@ -74,8 +74,17 @@ BeforeAll {
         return $map
     }
 
+    # Every TeknoParrot game in the fixture is looked after, except the IDs in -NotOwned (an entry the user made or imported).
+    function Set-Lb420Owned {
+        param($Fixture, [string[]]$NotOwned = @())
+        $doc = [xml][System.IO.File]::ReadAllText($Fixture.Platform)
+        $games = @($doc.SelectNodes('/LaunchBox/Game') | Where-Object { $_.Emulator -eq 'emu-1' -and $NotOwned -notcontains $_.ID } | ForEach-Object { [pscustomobject]@{ Id = [string]$_.ID; Platform = 'TeknoParrot'; ProfileFile = [System.IO.Path]::GetFileName([string]$_.ApplicationPath) } })
+        [void](Add-TpmLaunchBoxOwnedGames -LbRoot $Fixture.Root -BackupRoot $Fixture.Backups -Games $games)
+    }
+
     function Invoke-Lb420 {
-        param($Fixture, [switch]$PlanOnly, [hashtable]$DatIndex = $null)
+        param($Fixture, [switch]$PlanOnly, [hashtable]$DatIndex = $null, [string[]]$NotOwned = @())
+        Set-Lb420Owned -Fixture $Fixture -NotOwned $NotOwned
         $result = Invoke-TpmLaunchBoxEnrich -UserProfilesDir $Fixture.Profiles -LbRoot $Fixture.Root -PlatformNames @('TeknoParrot') -BackupRoot $Fixture.Backups -TpRoot $Fixture.Tp -DatIndex $DatIndex -PlanOnly:$PlanOnly
         if ($result.Outcome -eq 'FAILED') { throw ('LaunchBox step failed: ' + ($result.Errors -join '; ')) }
         return $result
@@ -121,8 +130,8 @@ Describe 'LB420/421: details and playlists' {
         $r = Invoke-Lb420 -Fixture $fx -PlanOnly
         $r.Reason | Should -BeExactly 'PREVIEW'
         $r.WouldChangeFiles | Should -BeGreaterThan 0
-        (Format-TpmLaunchBoxEnrichTitle -Plan $r.EnrichPlan -Preview) | Should -BeLike '*Nothing was changed*'
-        (@(Format-TpmLaunchBoxEnrichLine -Plan $r.EnrichPlan) -join "`n") | Should -Match 'Ghost Squad: will fill in year 2004, developer Sega'
+        (Format-TpmLaunchBoxEnrichTitle -Plan $r.EnrichPlan -Preview) | Should -BeLike '*Games and LaunchBox were not changed*'
+        (@(Format-TpmLaunchBoxEnrichLine -Plan $r.EnrichPlan) -join "`n") | Should -Match '(?m)^Ghost Squad: will fill in year 2004\r?$'   # no developer is guessed from the hardware maker
         $after = Get-Lb420Hashes -Root $fx.Root
         ($after.Keys -join '|') | Should -BeExactly ($before.Keys -join '|')
         ($after.Values -join '|') | Should -BeExactly ($before.Values -join '|')
@@ -140,12 +149,12 @@ Describe 'LB420/421: details and playlists' {
         (@(Format-TpmLaunchBoxEnrichLine -Plan $r.EnrichPlan) -join "`n") | Should -BeExactly (@(Format-TpmLaunchBoxEnrichLine -Plan $preview.EnrichPlan) -join "`n")
         $r.BackupVerified | Should -BeTrue
         (Get-Lb420Game $fx 'g1').ReleaseDate | Should -BeExactly '2004-01-01'
-        (Get-Lb420Game $fx 'g1').Developer | Should -BeExactly 'Sega'
+        (Get-Lb420Game $fx 'g1').Developer | Should -BeNullOrEmpty
         (Get-Lb420Game $fx 'g3').ReleaseDate | Should -BeExactly '1998-01-01'
-        (Get-Lb420Game $fx 'g3').Developer | Should -BeExactly 'Namco'
+        (Get-Lb420Game $fx 'g3').Developer | Should -BeNullOrEmpty
         $other = Get-Lb420Game $fx 'g4'
         $other.SelectSingleNode('ReleaseDate') | Should -BeNullOrEmpty
-        @(Get-ChildItem -LiteralPath $fx.Playlists -Filter '*.xml' | Select-Object -ExpandProperty BaseName | Sort-Object) | Should -Be @('TeknoParrot Driving games', 'TeknoParrot Light gun games', 'TeknoParrot Namco Super System 23', 'TeknoParrot Sega Lindbergh')
+        @(Get-ChildItem -LiteralPath $fx.Playlists -Filter '*.xml' | Select-Object -ExpandProperty BaseName | Sort-Object) | Should -Be @('TeknoParrot Driving games', 'TeknoParrot Light gun games', 'TeknoParrot Sega Lindbergh')
         $second = Invoke-Lb420 -Fixture $fx
         $second.Outcome | Should -BeExactly 'NO_CHANGES'
     }
@@ -160,7 +169,36 @@ Describe 'LB420/421: details and playlists' {
         (Get-Lb420Game $fx 'g5').ReleaseDate | Should -BeExactly '1999-06-07'
         (Get-Lb420Game $fx 'g5').Developer | Should -BeExactly 'My Studio'
         (Get-Lb420Game $fx 'g6').ReleaseDate | Should -BeExactly '2005-05-05T00:00:00-04:00'
-        (Get-Lb420Game $fx 'g6').Developer | Should -BeExactly 'Sega'
+        (Get-Lb420Game $fx 'g6').Developer | Should -BeNullOrEmpty
+    }
+
+    It 'an entry TeknoParrot Manager does not look after gets no year or developer, and the preview says so' {
+        # Mutation: fill every TeknoParrot-emulator entry -> an entry the user made or imported gets details it did not ask for.
+        $fx = New-Lb420Fixture -ExtraGameXml (New-Lb420Game 'g5' 'My own Tekken' 'Tekken')
+        $preview = Invoke-Lb420 -Fixture $fx -PlanOnly -NotOwned @('g5')
+        (@(Format-TpmLaunchBoxEnrichLine -Plan $preview.EnrichPlan) -join "`n") | Should -Match 'Left as they are: 1 game that TeknoParrot Manager does not look after'
+        $w = Invoke-Lb420 -Fixture $fx -NotOwned @('g5')
+        $w.Outcome | Should -BeExactly 'SAVED'
+        $mine = Get-Lb420Game $fx 'g5'
+        $mine.SelectSingleNode('ReleaseDate') | Should -BeNullOrEmpty
+        $mine.SelectSingleNode('Developer') | Should -BeNullOrEmpty
+        (Get-Lb420Game $fx 'g3').ReleaseDate | Should -BeExactly '1998-01-01'
+    }
+
+    It 'with no list nothing is filled in, and a list that cannot be read stops the step before any change' {
+        # Mutation: treat a missing or damaged list as "everything is looked after" -> details land on entries nobody agreed to.
+        $fx = New-Lb420Fixture
+        $none = Invoke-TpmLaunchBoxEnrich -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups -TpRoot $fx.Tp -PlanOnly
+        $none.EnrichPlan.FilledGames | Should -Be 0
+        (@(Format-TpmLaunchBoxEnrichLine -Plan $none.EnrichPlan) -join "`n") | Should -Match 'Left as they are: 3 games'
+        Set-Lb420Owned -Fixture $fx
+        [System.IO.File]::WriteAllText((Get-TpmLaunchBoxOwnedPath -LbRoot $fx.Root -BackupRoot $fx.Backups), 'broken')
+        $hash = (Get-FileHash -LiteralPath $fx.Platform).Hash
+        $bad = Invoke-TpmLaunchBoxEnrich -UserProfilesDir $fx.Profiles -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups -TpRoot $fx.Tp
+        $bad.Outcome | Should -BeExactly 'FAILED'
+        ($bad.Errors -join ' ') | Should -Match 'could not be read'
+        (Get-FileHash -LiteralPath $fx.Platform).Hash | Should -BeExactly $hash
+        Test-Path -LiteralPath $fx.Playlists | Should -BeFalse
     }
 
     It 'puts games in the right playlists using only tags the script already knows' {
@@ -169,7 +207,7 @@ Describe 'LB420/421: details and playlists' {
         [void](Invoke-Lb420 -Fixture $fx)
         function Get-Ids($name) { return @(([xml][System.IO.File]::ReadAllText((Join-Path $fx.Playlists ('TeknoParrot ' + $name + '.xml')))).SelectNodes('//PlaylistGame/GameId') | ForEach-Object { $_.InnerText } | Sort-Object) }
         (Get-Ids 'Sega Lindbergh') | Should -Be @('g1', 'g2')
-        (Get-Ids 'Namco Super System 23') | Should -Be @('g3')
+        Test-Path -LiteralPath (Join-Path $fx.Playlists 'TeknoParrot Namco Super System 23.xml') | Should -BeFalse   # one game only: no hardware playlist
         (Get-Ids 'Light gun games') | Should -Be @('g1')
         (Get-Ids 'Driving games') | Should -Be @('g2')
         Test-Path -LiteralPath (Join-Path $fx.Playlists 'TeknoParrot Needs setup.xml') | Should -BeFalse
@@ -252,7 +290,7 @@ Describe 'LB420: the Eggman list and the LaunchBox game list as sources' {
         $w = Invoke-Lb420 -Fixture $fx -DatIndex $dat
         $w.Outcome | Should -BeExactly 'SAVED'
         (Get-Lb420Game $fx 'g8').ReleaseDate | Should -BeExactly '2010-01-01'
-        (Get-Lb420Game $fx 'g8').Developer | Should -BeExactly 'Sega'
+        (Get-Lb420Game $fx 'g8').Developer | Should -BeNullOrEmpty
     }
 
     It 'ignores an Eggman entry that belongs to a different profile' {
@@ -338,13 +376,45 @@ Describe 'LB425: games that are not ready to play' {
         $fixed.Outcome | Should -BeExactly 'SAVED'
         (@(Format-TpmLaunchBoxEnrichLine -Plan $fixed.EnrichPlan) -join "`n") | Should -Match 'Broken: is ready now'
         [string](Get-Lb420Game $fx 'g5').Notes | Should -BeExactly 'My own note'
-        @(([xml][System.IO.File]::ReadAllText((Join-Path $fx.Playlists 'TeknoParrot Needs setup.xml'))).SelectNodes('//PlaylistGame')).Count | Should -Be 0
+        Test-Path -LiteralPath (Join-Path $fx.Playlists 'TeknoParrot Needs setup.xml') | Should -BeFalse   # nothing is left in it, so the playlist TeknoParrot Manager made is removed
     }
 
     It 'says the profile is missing when a LaunchBox game has no profile any more' {
         $fx = New-Lb420Fixture -ExtraGameXml (New-Lb420Game 'g6' 'Gone' 'Gone')
         $r = Invoke-Lb420 -Fixture $fx -PlanOnly
-        (@(Format-TpmLaunchBoxEnrichLine -Plan $r.EnrichPlan) -join "`n") | Should -Match 'Gone: will be marked Needs setup. The TeknoParrot profile for this game is missing'
+        (@(Format-TpmLaunchBoxEnrichLine -Plan $r.EnrichPlan) -join "`n") | Should -Match 'Gone: will be marked Needs setup. The game was removed from TeknoParrot. Choose S in the LaunchBox step'
+    }
+
+    It 'says the real reason when it takes an old Needs setup note off a game it does not look after' {
+        # Mutation: always name the Ignore list as the reason for taking a note out -> an entry the user made is said to be on the Ignore list.
+        $fx = New-Lb420Fixture -ExtraGameXml (New-Lb420Game 'g5' 'My own Tekken' 'Tekken')
+        $doc = [xml][System.IO.File]::ReadAllText($fx.Platform)
+        [void](Update-TpmLaunchBoxSetupNote -Node $doc.SelectSingleNode("/LaunchBox/Game[ID='g5']") -Problems @('The game file was not found.'))
+        $doc.Save($fx.Platform)
+        $said = @(Format-TpmLaunchBoxEnrichLine -Plan (Invoke-Lb420 -Fixture $fx -PlanOnly -NotOwned @('g5')).EnrichPlan) -join "`n"
+        $said | Should -Match 'My own Tekken: its Needs setup note will be taken out, because TeknoParrot Manager does not look after this game'
+        $said | Should -Not -Match 'Ignore list'
+    }
+
+    It 'a TeknosArcade game whose add-on package folder is missing is marked Needs setup, and one with no package name is listed as not checked' {
+        # Mutation: drop the package check from Get-TpmSetupProblems -> LaunchBox calls a game ready when TeknoParrot cannot start it (as Library health says).
+        $fx = New-Lb420Fixture
+        $table = @{ TeknosArcade = @{ PackageFolders = $true; NewEmulator = $true } }
+        Mock Get-TpmPrerequisiteTable { $table }
+        $original = [System.IO.File]::ReadAllText((Join-Path $fx.Profiles 'Tekken.xml'))
+        [System.IO.File]::WriteAllText((Join-Path $fx.Profiles 'Tekken.xml'), $original.Replace('<GameProfile>', '<GameProfile><EmulatorType>TeknosArcade</EmulatorType><ArcadePackage>TeknoBankP</ArcadePackage>'))
+        $files = @(Get-ChildItem -LiteralPath $fx.Profiles -Filter '*.xml')
+        $problems = Get-TpmSetupProblems -ProfileFiles $files -TpRoot $fx.Tp
+        @($problems['tekken'])[0] | Should -Match 'add-on TeknoBankP is not in your TeknoParrot folder'
+        # With the package folder in place the game is ready.
+        [void][System.IO.Directory]::CreateDirectory((Join-Path $fx.Tp 'TeknoBankP'))
+        (Get-TpmSetupProblems -ProfileFiles $files -TpRoot $fx.Tp).ContainsKey('tekken') | Should -BeFalse
+        # A game that names no package cannot be checked: it is listed, never called ready.
+        [System.IO.File]::WriteAllText((Join-Path $fx.Profiles 'Tekken.xml'), $original.Replace('<GameProfile>', '<GameProfile><EmulatorType>TeknosArcade</EmulatorType>'))
+        $notChecked = New-Object System.Collections.Generic.List[string]
+        $none = Get-TpmSetupProblems -ProfileFiles $files -TpRoot $fx.Tp -NotChecked $notChecked
+        $none.ContainsKey('tekken') | Should -BeFalse
+        $notChecked | Should -Contain 'tekken'
     }
 
     It 'a game with startup files missing for its emulator is marked with the file names' {
@@ -367,6 +437,92 @@ Describe 'LB425: games that are not ready to play' {
         Update-TpmLaunchBoxSetupNote -Node $doc.DocumentElement -Problems @('The game file was not found.') | Should -BeExactly 'Flagged'
         Update-TpmLaunchBoxSetupNote -Node $doc.DocumentElement -Problems @() | Should -BeExactly 'Cleared'
         (Get-XmlChildText $doc.DocumentElement 'Notes') | Should -BeExactly $mine
+    }
+}
+
+# A game the player put on the Ignore list is left out of every step. In LaunchBox that means no playlist TeknoParrot Manager makes holds it, whatever the playlist is for.
+Describe 'LB420/425: a game on your Ignore list' {
+    BeforeEach {
+        Mock Write-Log {}
+        Mock Test-LaunchBoxRunning { $false }
+        Mock Wait-TpmForProcessClose { $true }
+        Mock Write-TpmCompactExtractionProgress {}
+    }
+
+    BeforeAll {
+        # g5 would be in every kind of playlist: its hardware family (with g1 and g2), Light gun games, Driving games and Needs setup (its game file is missing).
+        function New-Lb420IgnoreFixture {
+            $fx = New-Lb420Fixture -ExtraGameXml (New-Lb420Game 'g5' 'Ignored One' 'IgnoredOne' -Extra '<Notes>My own note</Notes>')
+            New-Lb420Profile -Dir $fx.Profiles -Code 'IgnoredOne' -GameFolder 'Ignored One (2006)[Sega Lindbergh][TP]' -Gun -Wheel -Missing
+            New-Lb420Metadata -Tp $fx.Tp -Code 'IgnoredOne' -Name 'Ignored One' -Year '2006' -Platform 'SEGA Lindbergh Red'
+            return $fx
+        }
+        function Set-Lb420Ignored {
+            param($Fixture, [string[]]$Codes)
+            $state = Join-Path $Fixture.Tp 'TeknoParrotManager\State'
+            [void][System.IO.Directory]::CreateDirectory($state)
+            [System.IO.File]::WriteAllText((Join-Path $state 'IgnoredGames.json'), ('{{"Schema":1,"Games":[{0}]}}' -f (($Codes | ForEach-Object { '"' + $_ + '"' }) -join ',')))
+        }
+        # The playlists TeknoParrot Manager made: list name -> its game IDs as one comma separated text.
+        function Get-Lb420Lists {
+            param($Fixture)
+            $lists = [ordered]@{}
+            foreach ($file in @(Get-ChildItem -LiteralPath $Fixture.Playlists -Filter 'TeknoParrot *.xml' -ErrorAction SilentlyContinue | Sort-Object Name)) {
+                $lists[$file.BaseName.Substring('TeknoParrot '.Length)] = (@(([xml][System.IO.File]::ReadAllText($file.FullName)).SelectNodes('//PlaylistGame/GameId') | ForEach-Object { $_.InnerText } | Sort-Object) -join ',')
+            }
+            return $lists
+        }
+    }
+
+    It 'is in none of the playlists TeknoParrot Manager makes, and the games that are not ignored stay in theirs' {
+        # Mutation: leave the Ignore-list check out of the playlist step (the Needs setup check alone skipped it) -> the ignored game is in its hardware, Light gun games and Driving games playlists.
+        # Mutation: let the check match every game -> g1 and g2 are missing from their playlists.
+        $fx = New-Lb420IgnoreFixture
+        Set-Lb420Ignored -Fixture $fx -Codes @('ignoredone')
+        (Invoke-Lb420 -Fixture $fx).Outcome | Should -BeExactly 'SAVED'
+        $lists = Get-Lb420Lists $fx
+        (@($lists.Keys) -join '|') | Should -BeExactly 'Driving games|Light gun games|Sega Lindbergh'
+        $lists['Sega Lindbergh'] | Should -BeExactly 'g1,g2'
+        $lists['Light gun games'] | Should -BeExactly 'g1'
+        $lists['Driving games'] | Should -BeExactly 'g2'
+        [string](Get-Lb420Game $fx 'g5').Notes | Should -BeExactly 'My own note'
+        (Invoke-Lb420 -Fixture $fx).Outcome | Should -BeExactly 'NO_CHANGES'
+    }
+
+    It 'is taken out of every playlist it was already in when you put it on the list, whatever capitals the saved name has' {
+        # Mutation: only rebuild the Needs setup playlist when a game becomes ignored -> the game stays in its hardware, Light gun games and Driving games playlists.
+        # Mutation: call the playlist entries taken out "games TeknoParrot Manager did not add" -> the preview says TeknoParrot Manager did not put in a game that it put in itself.
+        $fx = New-Lb420IgnoreFixture
+        [void](Invoke-Lb420 -Fixture $fx)
+        $first = Get-Lb420Lists $fx
+        $first['Sega Lindbergh'] | Should -BeExactly 'g1,g2,g5'
+        $first['Light gun games'] | Should -BeExactly 'g1,g5'
+        $first['Driving games'] | Should -BeExactly 'g2,g5'
+        $first['Needs setup'] | Should -BeExactly 'g5'
+        [string](Get-Lb420Game $fx 'g5').Notes | Should -Match 'not ready to play'
+        Set-Lb420Ignored -Fixture $fx -Codes @('IGNOREDONE')
+        $said = @(Format-TpmLaunchBoxEnrichLine -Plan (Invoke-Lb420 -Fixture $fx -PlanOnly).EnrichPlan) -join "`n"
+        $said | Should -Match 'Taken out of TeknoParrot playlists: entries that do not belong in them \(4\)'   # the game leaves four playlists
+        $said | Should -Not -Match 'did not add'
+        (Invoke-Lb420 -Fixture $fx).Outcome | Should -BeExactly 'SAVED'
+        $lists = Get-Lb420Lists $fx
+        (@($lists.Keys) -join '|') | Should -BeExactly 'Driving games|Light gun games|Sega Lindbergh'   # Needs setup held only this game, so TeknoParrot Manager removes that playlist
+        $lists['Sega Lindbergh'] | Should -BeExactly 'g1,g2'
+        $lists['Light gun games'] | Should -BeExactly 'g1'
+        $lists['Driving games'] | Should -BeExactly 'g2'
+        [string](Get-Lb420Game $fx 'g5').Notes | Should -BeExactly 'My own note'
+    }
+
+    It 'is not marked Needs setup when its TeknoParrot profile is gone' {
+        # Mutation: look at the profile before the Ignore list -> the ignored game gets "removed from TeknoParrot" in its notes and a Needs setup playlist.
+        $fx = New-Lb420Fixture -ExtraGameXml (New-Lb420Game 'g6' 'Gone' 'Gone')
+        Set-Lb420Ignored -Fixture $fx -Codes @('Gone')
+        $preview = Invoke-Lb420 -Fixture $fx -PlanOnly
+        $preview.EnrichPlan.NeedsSetup | Should -Be 0
+        (@(Format-TpmLaunchBoxEnrichLine -Plan $preview.EnrichPlan) -join "`n") | Should -Not -Match 'Gone'
+        [void](Invoke-Lb420 -Fixture $fx)
+        [string](Get-Lb420Game $fx 'g6').Notes | Should -Not -Match 'removed from TeknoParrot'
+        @((Get-Lb420Lists $fx).Keys) | Should -Not -Contain 'Needs setup'
     }
 }
 
@@ -413,7 +569,7 @@ Describe 'LB420/421: the real LaunchBox file format' {
         $fx = New-Lb420Fixture -ExtraGameXml $extra
         [void](Invoke-Lb420 -Fixture $fx)
         (Get-Lb420Game $fx 'g5').ReleaseDate | Should -BeExactly '2006-02-03'
-        (Get-Lb420Game $fx 'g5').Developer | Should -BeExactly 'Namco'
+        (Get-Lb420Game $fx 'g5').Developer | Should -BeNullOrEmpty
     }
 
     It 'writes a manual playlist with every tag LaunchBox writes, and the games beside it, not inside it' {
@@ -482,5 +638,50 @@ Describe 'LB420/421: the real LaunchBox file format' {
         @($doc.SelectNodes('/LaunchBox/PlaylistGame')).Count | Should -Be 1
         $doc.SelectSingleNode('/LaunchBox/Playlist/PlaylistId').InnerText | Should -BeExactly 'x'
         $doc.SelectSingleNode('/LaunchBox/Playlist/AutoPopulate').InnerText | Should -BeExactly 'false'
+    }
+}
+
+Describe 'LB420: the one question that lets TeknoParrot Manager look after entries already in LaunchBox' {
+    BeforeEach {
+        Mock Write-Log {}
+        Mock Write-TpmText {}
+        Mock Read-TpmYesNo { 'Y' }
+    }
+
+    It 'asks once with yes as the default, adopts every unlisted TeknoParrot entry, and asks again only when more appear' {
+        # Mutation: ask on every run, default to no, or adopt another emulator's entry -> nagging, a silent no, or entries nobody agreed to.
+        $fx = New-Lb420Fixture
+        Invoke-TpmLaunchBoxAdoptStep -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups
+        Should -Invoke Read-TpmYesNo -Times 1 -Exactly -ParameterFilter { $Default -eq 'Y' }
+        $owned = Read-TpmLaunchBoxOwned -LbRoot $fx.Root -BackupRoot $fx.Backups
+        (@($owned.Games | ForEach-Object { $_.Id } | Sort-Object)) | Should -Be @('g1', 'g2', 'g3')
+        $owned.Games[0].How | Should -BeExactly 'Adopted'
+        $owned.AdoptAskedCount | Should -Be 0
+        Invoke-TpmLaunchBoxAdoptStep -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups
+        Should -Invoke Read-TpmYesNo -Times 1 -Exactly
+        [System.IO.File]::WriteAllText($fx.Platform, [System.IO.File]::ReadAllText($fx.Platform).Replace('</LaunchBox>', ((New-Lb420Game 'g7' 'Newer' 'GhostSquad') + '</LaunchBox>')))
+        Invoke-TpmLaunchBoxAdoptStep -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups
+        Should -Invoke Read-TpmYesNo -Times 2 -Exactly
+        @((Read-TpmLaunchBoxOwned -LbRoot $fx.Root -BackupRoot $fx.Backups).Games).Count | Should -Be 4
+    }
+
+    It 'answering no leaves the entries alone and the same entries are not asked about again' {
+        Mock Read-TpmYesNo { 'N' }
+        $fx = New-Lb420Fixture
+        Invoke-TpmLaunchBoxAdoptStep -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups
+        $owned = Read-TpmLaunchBoxOwned -LbRoot $fx.Root -BackupRoot $fx.Backups
+        @($owned.Games).Count | Should -Be 0
+        $owned.AdoptAskedCount | Should -Be 3
+        Invoke-TpmLaunchBoxAdoptStep -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups
+        Should -Invoke Read-TpmYesNo -Times 1 -Exactly
+    }
+
+    It 'does not offer an entry that is already listed but now points at another profile' {
+        # Mutation: offer it again -> the user's re-pointed entry is pulled back under care by one Enter.
+        $fx = New-Lb420Fixture
+        Invoke-TpmLaunchBoxAdoptStep -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -BackupRoot $fx.Backups
+        [System.IO.File]::WriteAllText($fx.Platform, [System.IO.File]::ReadAllText($fx.Platform).Replace('UserProfiles\GhostSquad.xml', 'UserProfiles\Tekken.xml'))
+        $owned = Read-TpmLaunchBoxOwned -LbRoot $fx.Root -BackupRoot $fx.Backups
+        @(Get-TpmLaunchBoxUnlistedGames -LbRoot $fx.Root -PlatformNames @('TeknoParrot') -Owned $owned).Count | Should -Be 0
     }
 }

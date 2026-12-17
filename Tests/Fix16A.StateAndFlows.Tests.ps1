@@ -22,7 +22,7 @@ BeforeAll {
 
     $wanted = @(
         'Test-TpmAutoSyncStateFile', 'Save-TpmInvalidAutoSyncStateCopy', 'Invoke-AutoSync', 'Write-TpmSkippedArchiveNotice',
-        'Test-TpmNoReparsePath', 'Assert-TpmNoReparseWriteTarget', 'Test-PathInside',
+        'Test-TpmNoReparsePath', 'Assert-TpmNoReparseWriteTarget', 'Test-PathInside', 'Get-TpmLongPathText', 'Get-TpmSupportNativeType',
         'Get-TpmTransactionOutcomeNames', 'Get-TpmTransactionProductStateNames', 'Get-TpmTransactionField',
         'Get-TpmTransactionItemKey', 'Get-TpmTransactionItemKeys', 'Test-TpmTransactionUserSafeSummary',
         'Assert-TpmTransactionItemSets', 'Assert-TpmTransactionResult', 'New-TpmTransactionResult',
@@ -144,7 +144,7 @@ BeforeAll {
         throw 'Unprotect-PostgresRecoveryEnvelope must be mocked by the test.'
     }
     function Read-TpmYesNo {
-        param([Parameter(Mandatory)][string]$Prompt, [string]$Default = '', [object]$WorkflowContext = $null, [scriptblock]$DetailsAction = $null)
+        param([Parameter(Mandatory)][string]$Prompt, [string]$Default = '', [object]$WorkflowContext = $null, [scriptblock]$DetailsAction = $null, [string]$AnswerKind, [System.Collections.IDictionary]$AnswerWords = $null)
         throw 'Read-TpmYesNo must be mocked by the test.'
     }
 
@@ -819,6 +819,98 @@ Describe 'Saved-settings locator (Finding K)' {
         Test-Path -LiteralPath (Join-Path $script:f16Base 'L') | Should -BeFalse
         @($script:fix16Log | Where-Object { $_ -like '*settings locator could not be saved*' }).Count | Should -Be 1
     }
+
+    It 'the player''s own locator file is never written for a folder inside the temp folder, a folder that does not exist, or through an unusable test variable, and an existing normal folder still is' {
+        # Who it protects: the player's own ConfigLocator.json. A test run or throwaway copy that forgot TPM_TEST_CONFIG_LOCATOR_PATH, or set it in a form the product does not accept, must not replace the folder the player uses.
+        # The product asks Windows for the player's folder (GetFolderPath), which ignores LOCALAPPDATA, so this test runs the product's own Get-TpmConfigLocatorPath text with that one call
+        # changed to read LOCALAPPDATA: even a failing run writes under TestDrive and never into the real folder.
+        $needle = '[System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::LocalApplicationData)'
+        $definition = $script:fix16Ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq 'Get-TpmConfigLocatorPath' }, $true)
+        $definition.Extent.Text.Contains($needle) | Should -BeTrue -Because 'the product no longer asks Windows for the folder in the expected way; update this test'
+        . ([scriptblock]::Create($definition.Extent.Text.Replace($needle, '$env:LOCALAPPDATA')))
+        $player = Join-Path $script:f16Base 'player'
+        $playerFile = Join-Path $player 'TeknoParrotManager\State\ConfigLocator.json'
+        $savedLocalAppData = $env:LOCALAPPDATA
+        $savedOverride = $env:TPM_TEST_CONFIG_LOCATOR_PATH
+        try {
+            $env:LOCALAPPDATA = $player
+            $env:TPM_TEST_CONFIG_LOCATOR_PATH = $null
+            Get-TpmConfigLocatorPath | Should -BeExactly $playerFile -Because 'the stand-in must be in place before anything is written, or this test could reach the real file'
+
+            foreach ($unusable in @('C:/forward/slash/ConfigLocator.json', 'TestDrive:\x\ConfigLocator.json', 'relative\ConfigLocator.json')) {
+                $env:TPM_TEST_CONFIG_LOCATOR_PATH = $unusable
+                Get-TpmConfigLocatorPath | Should -BeNullOrEmpty -Because ('a test variable set to ' + $unusable + ' is not a full path: it gives no file, never the player''s own')
+            }
+            $env:TPM_TEST_CONFIG_LOCATOR_PATH = $null
+
+            $inTempFolder = Join-Path ([System.IO.Path]::GetTempPath()) ('tpm-locator-fixture-' + [guid]::NewGuid().ToString('N') + '\fake-tp-root')
+            Write-TpmConfigLocator -TeknoParrotRoot $inTempFolder | Should -BeFalse
+            Test-Path -LiteralPath $playerFile | Should -BeFalse -Because 'a throwaway folder must not become the folder the player is offered at the next start'
+
+            $existingInTemp = Join-Path ([System.IO.Path]::GetTempPath()) ('tpm-locator-existing-' + [guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $existingInTemp -Force | Out-Null
+            Write-TpmConfigLocator -TeknoParrotRoot $existingInTemp | Should -BeFalse
+            Get-TpmConfigLocatorPath -TeknoParrotRoot $existingInTemp | Should -BeNullOrEmpty -Because 'the path rule gives no path for an existing folder inside the temp folder, even with the test variable unset'
+            Remove-Item -LiteralPath $existingInTemp -Recurse -Force
+            Test-Path -LiteralPath $playerFile | Should -BeFalse -Because 'an existing throwaway folder inside the temp folder must not become the folder the player is offered at the next start'
+
+            $missingFolder = Join-Path ([System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::Windows)) ('tpm-no-such-folder-' + [guid]::NewGuid().ToString('N'))
+            Write-TpmConfigLocator -TeknoParrotRoot $missingFolder | Should -BeFalse
+            Test-Path -LiteralPath $playerFile | Should -BeFalse -Because 'a folder that does not exist must not become the folder the player is offered at the next start'
+            Get-TpmConfigLocatorPath -TeknoParrotRoot $missingFolder | Should -BeNullOrEmpty -Because 'the path rule gives no path for a folder that does not exist'
+
+            $normalFolder = [System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::Windows)
+            Get-TpmConfigLocatorPath -TeknoParrotRoot $normalFolder | Should -BeExactly $playerFile -Because 'the path rule names the player''s own file for an existing folder outside the temp folder'
+            # Under Pester the locator is written only through the test variable, so the normal-folder case names the player's file there.
+            $env:TPM_TEST_CONFIG_LOCATOR_PATH = $playerFile
+            Write-TpmConfigLocator -TeknoParrotRoot $normalFolder | Should -BeTrue
+            ([System.IO.File]::ReadAllText($playerFile) | ConvertFrom-Json).TeknoParrotRoot | Should -BeExactly $normalFolder
+        } finally {
+            $env:LOCALAPPDATA = $savedLocalAppData
+            $env:TPM_TEST_CONFIG_LOCATOR_PATH = $savedOverride
+        }
+    }
+
+    It 'a folder outside the temp folder writes no locator under Pester when the test variable is unset' {
+        # Who it protects: the player's own ConfigLocator.json. A test fixture or throwaway copy outside the temp folder (for example a worktree under a REPOS folder) must not replace it when TPM_TEST_CONFIG_LOCATOR_PATH is forgotten.
+        $fixture = $PSScriptRoot
+        [System.IO.Path]::GetFullPath($fixture).StartsWith([System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath()), [System.StringComparison]::OrdinalIgnoreCase) | Should -BeFalse -Because 'the fixture must be outside the temp folder for this test to mean anything'
+        $needle = '[System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::LocalApplicationData)'
+        $definition = $script:fix16Ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq 'Get-TpmConfigLocatorPath' }, $true)
+        . ([scriptblock]::Create($definition.Extent.Text.Replace($needle, '$env:LOCALAPPDATA')))
+        $playerFile = Join-Path (Join-Path $TestDrive 'player') 'TeknoParrotManager\State\ConfigLocator.json'
+        $savedLocalAppData = $env:LOCALAPPDATA
+        $savedOverride = $env:TPM_TEST_CONFIG_LOCATOR_PATH
+        try {
+            $env:LOCALAPPDATA = Join-Path $TestDrive 'player'
+            $env:TPM_TEST_CONFIG_LOCATOR_PATH = $null
+            Write-TpmConfigLocator -TeknoParrotRoot $fixture | Should -BeFalse
+            Test-Path -LiteralPath $playerFile | Should -BeFalse -Because 'a fixture outside temp must not become the folder the player is offered at the next start'
+        } finally {
+            $env:LOCALAPPDATA = $savedLocalAppData
+            $env:TPM_TEST_CONFIG_LOCATOR_PATH = $savedOverride
+        }
+    }
+
+    It 'Test-PathInside sees a folder reached by its 8.3 short name as the same folder' {
+        # Who it protects: the player's own ConfigLocator.json. Windows can report a folder by its short name (for example TP2DED~1). Compared as plain text that is another path, so a copy reached that way could slip past the temp guard.
+        $folder = Join-Path $TestDrive 'A folder with a long name'
+        New-Item -ItemType Directory -Path $folder -Force | Out-Null
+        $short = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($folder).ShortPath
+        if ($short -eq $folder) { Set-ItResult -Skipped -Because 'this volume gives no 8.3 short name, so there is no short-name path to test'; return }
+        Test-PathInside -child (Join-Path $short 'child') -parent $folder | Should -BeTrue
+        Test-PathInside -child (Join-Path $short 'child') -parent (Join-Path $TestDrive 'another folder') | Should -BeFalse
+
+        $tempFolder = Join-Path ([System.IO.Path]::GetTempPath()) ('tpm r1 short name ' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $tempFolder -Force | Out-Null
+        try {
+            $tempShort = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($tempFolder).ShortPath
+            if ($tempShort -eq $tempFolder) { Set-ItResult -Skipped -Because 'the temp folder gives no 8.3 short name here, so there is no short-name temp path to test'; return }
+            Test-PathInside -child $tempShort -parent ([System.IO.Path]::GetTempPath()) | Should -BeTrue
+        } finally {
+            Remove-Item -LiteralPath $tempFolder -Recurse -Force
+        }
+    }
 }
 
 Describe 'Startup settings selection (FIX21A R3)' {
@@ -1093,7 +1185,7 @@ Describe 'Startup settings selection (FIX21A R3)' {
 
             . $offer
 
-            Should -Invoke Read-TpmYesNo -Times 1 -Exactly -ParameterFilter { $Prompt -eq 'Use these settings? (Y/N, D = show them)' }
+            Should -Invoke Read-TpmYesNo -Times 1 -Exactly -ParameterFilter { $Prompt -eq 'Use these settings?' }
             # The saved settings are no longer listed on screen (they are in the log and behind the D key).
             Should -Invoke Write-Host -Times 0 -Exactly -ParameterFilter { $Object -eq 'Saved configuration found:' -or $Object -like '*TeknoParrot root*' }
             Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -eq 'TeknoParrot Manager found your saved settings.' }
@@ -1105,7 +1197,7 @@ Describe 'Startup settings selection (FIX21A R3)' {
 
             . $offer
 
-            Should -Invoke Read-TpmYesNo -Times 2 -Exactly -ParameterFilter { $Prompt -eq 'Use these settings? (Y/N, D = show them)' }
+            Should -Invoke Read-TpmYesNo -Times 2 -Exactly -ParameterFilter { $Prompt -eq 'Use these settings?' }
             Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -eq 'Using your saved settings.' }
             $configAccepted | Should -BeTrue
             $tpRoot | Should -BeExactly 'D:\TPX'
@@ -1247,7 +1339,7 @@ Describe 'Top-level FIX16A flows' {
             Where-Object { $_.Member.Extent.Text -eq 'CreateDirectory' }).Count | Should -Be 0
     }
 
-    It 'Finding K: startup re-offers saved settings only for a true first run without accepted settings and not unattended (structural)' {
+    It 'Finding K: startup re-offers saved settings only without accepted settings and not unattended (structural)' {
         $dotSources = @(Get-Fix16TopLevelNodes -Type ([System.Management.Automation.Language.CommandAst]) | Where-Object {
             $_.InvocationOperator -eq [System.Management.Automation.Language.TokenKind]::Dot -and
                 $_.CommandElements[0] -is [System.Management.Automation.Language.VariableExpressionAst] -and
@@ -1260,7 +1352,7 @@ Describe 'Top-level FIX16A flows' {
 
         $guards = @(Get-Fix16TopLevelNodes -Type ([System.Management.Automation.Language.IfStatementAst]) | Where-Object {
             $operands = @(Get-Fix16AndOperandTexts -Expression $_.Clauses[0].Item1)
-            ($operands -contains '$isTrueFirstRun') -and ($operands -contains '-not $configAccepted') -and ($operands -contains '-not $Unattended')
+            ($operands -contains '-not $configAccepted') -and ($operands -contains '-not $Unattended') -and ($operands -contains '-not $isPostgresRecoveryResume')
         })
         $guards.Count | Should -BeGreaterThan 0
         foreach ($reOffer in $reOffers) {

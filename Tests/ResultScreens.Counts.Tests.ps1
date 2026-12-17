@@ -112,12 +112,12 @@ Describe 'The backup line' {
 Describe 'The Action Required list is grouped by feature' {
     It 'puts each line under its feature and keeps a numbered list with its opening line' {
         $lines = @(
-            'ReShade: did not finish as a verified success.',
+            'ReShade did not finish. Nothing was changed.',
             'Drive not connected: the GPU fix skipped games. Connect the drive.',
             'TeknoParrot has its own first-time setup, and it is not finished yet.',
             'Before you start a game, open TeknoParrot and finish it:',
             '  1. Open this file: C:\TP\TeknoParrotUi.exe',
-            'dgVoodoo2: did not finish as a verified success.'
+            'dgVoodoo2 did not finish. Nothing was changed.'
         )
         $groups = @(Get-TpmActionRequiredGroups -Lines $lines)
         @($groups | ForEach-Object { $_.Heading }) | Should -Be @('Drive not connected', 'dgVoodoo2', 'ReShade', 'TeknoParrot first-time setup')

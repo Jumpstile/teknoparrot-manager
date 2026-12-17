@@ -20,10 +20,10 @@ BeforeAll {
     New-Item -ItemType Directory -Force -Path $script:userDir | Out-Null
     Set-Content -LiteralPath (Join-Path $script:tpRoot 'Metadata\stv_batmanfr.json') -Value '{"game_name":"Batman Forever"}' -Encoding ascii
     # TeknoParrot's own profile and the user's copy both carry only the code as GameName.
-    $profileXml = '<GameProfile><GameName>stv_batmanfr</GameName></GameProfile>'
+    $profileXml = '<GameProfile><GameNameInternal>stv_batmanfr</GameNameInternal></GameProfile>'
     Set-Content -LiteralPath (Join-Path $script:tpRoot 'GameProfiles\stv_batmanfr.xml') -Value $profileXml -Encoding ascii
     Set-Content -LiteralPath (Join-Path $script:userDir 'stv_batmanfr.xml') -Value $profileXml -Encoding ascii
-    Set-Content -LiteralPath (Join-Path $script:userDir 'nometa_game.xml') -Value '<GameProfile><GameName>Plain Name</GameName></GameProfile>' -Encoding ascii
+    Set-Content -LiteralPath (Join-Path $script:userDir 'nometa_game.xml') -Value '<GameProfile><GameNameInternal>Plain Name</GameNameInternal></GameProfile>' -Encoding ascii
 }
 
 Describe 'Full game names' {

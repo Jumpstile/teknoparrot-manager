@@ -20,7 +20,7 @@ One section of the script, "TPM GAME MATCHING ENGINE", answers "which game is th
 | Level | What counts | Certain by itself? |
 | --- | --- | --- |
 | 1 | The same name. Accents, capitals, punctuation, "&" and release tags (region, version, board code) are ignored. | Yes |
-| 2 | The same name spelled a little differently: Roman numerals, "the", "Ver.", an "Arcade" or "Edition" tail. | Yes |
+| 2 | The same name spelled a little differently: Roman numerals, "the", "Ver.", an "Arcade" or "Edition" tail, or the maker the list adds in brackets ("Demolition Derby (Bally Midway)"). | Yes |
 | 3 | A name worked out from the given one: a note, "A / B" sides, a trailing "1", a point revision, an extra name in brackets, an alternate name in the game list, the brand word "Live". | Only when a second source, the hardware maker or the year backs it up |
 | 4 | Only a close name. | Never; it is a suggestion for the user |
 
@@ -33,8 +33,9 @@ Rules the engine keeps:
 - A game folder is a source only when the Eggman list confirms it: the folder name is the exact name of a list game for this profile code, and the file the profile starts is the file the list names in that folder (`Get-TpmConfirmedDatName`). It then picks the one list game of a code that has several.
 - Another name in brackets in an Eggman name ("Aero Fighters 2 (Sonic Wings 2)") and the title typed in LaunchBox are weak names: used only when nothing else matches.
 - Two games with one name (also on another platform, or "Frogger" next to "Frogger (Raw Thrills)") are told apart by the release year and the hardware maker. When they cannot be told apart the user decides.
+- A maker the list adds to a title in brackets ("Demolition Derby (Bally Midway)") is the same game when no game has the plain name, only one game is written that way, and the bracket fits the profile's own maker or hardware text ("Midway" fits "Bally Midway"; the TeknoMCR package counts as Bally Midway). A profile with no maker or hardware text, or a bracket that is not that maker ("Cocktail", "Atari"), never counts.
 - The same name with release years far apart, or years apart and a developer that does not fit, may be another game. The user decides, unless the hardware is a re-release platform (NESiCAxLive, G-NET) that explains the gap.
-- When the match is certain the engine returns the game list's own year and developer to fill in; otherwise the year and maker from the Eggman list and TeknoParrot.
+- When the match is certain the engine returns the game list's own year and developer to fill in; otherwise the year from the Eggman list and TeknoParrot and no developer. Developer comes only from LaunchBox or a certain match; the hardware maker only helps matching.
 - Firmware updaters, drive checkers, controllers and boards (a NAOMI DIMM firmware updater, "AS-1 Controller") are `NotGame`. They are never matched and never added to LaunchBox. TeknoParrot's genre "Utility" says the same.
 
 ## Evidence

@@ -331,7 +331,8 @@ Describe 'FIX52 ReShade chooser and main menu follow every size change' {
 
         # The FIX46 surface: "WindowsTerminal" has buffer height == window height, "Conhost" a tall buffer and a moving window.
         function New-Fix52Surface {
-            param([int]$Width = 110, [int]$Height = 30, [string]$Kind = 'WindowsTerminal')
+            # FIX347: tall enough for the whole list at every width used here; the short-window forms are in Fix347.ReShadeChooserPages.Tests.ps1.
+            param([int]$Width = 110, [int]$Height = 150, [string]$Kind = 'WindowsTerminal')
             $rowsInBuffer = if ($Kind -eq 'WindowsTerminal') { $Height } else { 400 }
             $rows = New-Object 'string[]' $rowsInBuffer
             for ($i = 0; $i -lt $rowsInBuffer; $i++) { $rows[$i] = '' }
@@ -524,13 +525,23 @@ Describe 'FIX52 ReShade chooser and main menu follow every size change' {
             { Set-Fix52SurfaceSize -Width 200 }, $null, { Save-Fix52Snapshot 'W200' },
             { Set-Fix52SurfaceSize -Width 79 }, $null, { Save-Fix52Snapshot 'W79' },
             { Set-Fix52SurfaceSize -Width 120 }, $null, { Save-Fix52Snapshot 'W120' },
+            { Set-Fix52SurfaceSize -Width 120 -Height 140 }, $null, { Save-Fix52Snapshot 'H140' },
             { Set-Fix52SurfaceSize -Width 120 -Height 20 }, $null, { Save-Fix52Snapshot 'H20' },
             'BS', 'B', 'ENTER')
         $result = Read-TpmReShadeTerminalProfile -Profiles @($script:session['Profiles']) -DefaultProfileId 'Original' -PreviewSession $script:session
-        foreach ($name in @('W40', 'W200', 'W79', 'W120', 'H20')) {
+        foreach ($name in @('W40', 'W200', 'W79', 'W120', 'H140')) {
             $script:snap.ContainsKey($name) | Should -BeTrue -Because "the script reached $name"
             Assert-Fix52ChooserScreen -Snapshot $script:snap[$name] -CurrentText $script:currentOriginal -PromptText '  Choice: 1' -LastNumber $script:lastNumber
         }
+        # FIX347: a height-only change down to 20 rows switches to the paged list: one page heading, one Current selection, the Choose
+        # rows with M, one marker and the typed text on the prompt, nothing wider than the window.
+        $short = $script:snap['H20']
+        @($short.Buffer | Where-Object { $_ -match '^  ReShade profiles \(page 1 of \d+\)$' }).Count | Should -Be 1
+        @($short.Buffer | Where-Object { $_ -match '^\s*Current selection:' }).Count | Should -Be 1
+        @($short.Buffer | Where-Object { $_ -match '\[M\] More profiles' }).Count | Should -Be 1
+        @($short.Buffer | Where-Object { $_ -match '^\s*\[\d+\] \*' }).Count | Should -Be 1
+        $short.Buffer[[int]$short.CursorRow] | Should -BeExactly '  Choice: 1'
+        foreach ($row in @($short.Buffer)) { $row.Length | Should -BeLessOrEqual 119 }
         $result.Cancelled | Should -BeTrue
     }
 
@@ -596,5 +607,28 @@ Describe 'FIX52 ReShade chooser and main menu follow every size change' {
             if ($script:menuSize.Width -ge 46) { foreach ($row in $screen.Rows) { $row.Text.Length | Should -BeLessOrEqual $script:menuSize.Width } }
             $screen.Rows.Count | Should -BeLessOrEqual $script:menuSize.Height
         }
+    }
+
+    It 'keeps the digits already typed at the main menu when the window changes size, so 1, a resize and 7 is still 17' {
+        # Who it protects: a player who types 17 (Support) and resizes or maximizes the window between the two digits. The reader threw the
+        # first digit away, so the menu opened option 7 (dgVoodoo2) instead of Support.
+        # Mutation: return Value = '' on the size change (the old reader) -> the second question ends with 7, not 17.
+        # Mutation: do not echo the restored digits -> the prompt after the redraw shows no 1 before the 7.
+        $script:MainMenuTypedBeforeResize = $null
+        Mock Get-ConsoleContentWidth { [int]$script:surface.Width }
+        Mock Get-ConsoleContentHeight { [int]$script:surface.Height }
+        Set-Fix52Script -Steps @('1', { Set-Fix52SurfaceSize -Width 100 }, $null, $null, '7', 'ENTER')
+        $first = Read-MainMenuChoiceResponsive -Prompt 'Enter 1-18: ' -InitialWidth 110 -InitialHeight 150
+        $first.Redraw | Should -BeTrue
+        $first.Value | Should -Be '1'
+        # The menu loop draws the menu at the new size and asks the same question again.
+        $script:surface = New-Fix52Surface -Width 100
+        $second = Read-MainMenuChoiceResponsive -Prompt 'Enter 1-18: ' -InitialWidth 100 -InitialHeight 150
+        $second.Redraw | Should -BeFalse
+        $second.Value | Should -Be '17'
+        @($script:surface.Rows | Where-Object { ([string]$_).TrimEnd() -eq 'Enter 1-18: 17' }).Count | Should -Be 1 -Because 'the player sees the first digit again before typing the second'
+        # Nothing typed, nothing carried over: a later question that has no typed digits starts empty.
+        Set-Fix52Script -Steps @('ENTER')
+        (Read-MainMenuChoiceResponsive -Prompt 'Enter 1-18: ' -InitialWidth 100 -InitialHeight 150).Value | Should -Be ''
     }
 }

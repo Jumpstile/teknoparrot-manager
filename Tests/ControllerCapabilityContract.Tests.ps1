@@ -1,4 +1,4 @@
-﻿#Requires -Module Pester
+#Requires -Module Pester
 # Controller capability contract (issue #303, docs/architecture/CONTROLLER_CAPABILITY_CONTRACT.md).
 # What a user sees or loses: later controller features can only call a control ready or verified when real evidence says so,
 # and a user's own choice of controller is never replaced by a guess. These tests check the contract file itself.

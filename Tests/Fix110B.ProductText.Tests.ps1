@@ -187,6 +187,19 @@ Describe 'FIX110B S-7 a guided rebuild that accepted the known vendor limitation
         @($result.TechnicalDetails.AcceptedRestoreLimitations).Count | Should -Be 0
     }
 
+    It 'does not roll back a database it cannot prove it made, and says it was left in place' {
+        # Who gets hurt: a database TPM never made is rolled back on a guess, and the user is told a database is gone.
+        # Mutation: send this receipt to the rollback -> the rollback count is 1 and the test fails.
+        $script:F110Receipts['GameDB19'] = New-F110Receipt -Database 'GameDB19' -ItemId 'item-1' -Succeeded $false
+        $script:F110Receipts['GameDB19'].FailureStage = 'Create'
+        $script:F110Receipts['GameDB19'].PreStateExists = $false
+        $script:F110Receipts['GameDB19'].CreateOwnedForRollback = $false
+        $result = Invoke-PostgresRestoreTransaction -BackupFiles @([pscustomobject]@{ BackupFile = 'C:\fixture\one.backup'; Database = 'GameDB19' }) -SuperPasswordPlain 'pw' -AcceptConstraintOnlyRestoreWarnings
+        $result.Outcome | Should -Not -BeExactly 'SUCCEEDED'
+        (@($result.TechnicalDetails.RollbackError) -join ' ') | Should -Match 'GameDB19: TeknoParrot Manager was not sure it made this database, so it was left in place'
+        Should -Invoke Restore-Postgres83DatabaseFromReceipt -Times 0 -Exactly
+    }
+
     It 'does not call the limitation part of the final state after a verified rollback, but keeps it in the evidence' {
         # Mutation: attach the warning whatever the outcome -> a rolled-back restore claims a limitation of a state that no longer exists.
         $script:F110Items = @(
@@ -549,6 +562,7 @@ Describe 'FIX110B N-1 plain product names in ordinary output' {
         [IO.File]::WriteAllText($ini, '[USB1]')
         Mock Write-Host {}
         Mock Write-Log {}
+        Mock Get-TpmResetRestoreLineWidth { 240 }
         [void](Invoke-F110Block -Text $branch -Variables @{
             pcsx2AssetDir = $TestDrive; pcsx2IniPath = $ini; pcsx2Dir = $TestDrive
             transactionResult = @{ Outcome = 'SUCCEEDED' }; crosshairEmulatorNotes = [System.Collections.Generic.List[string]]::new()

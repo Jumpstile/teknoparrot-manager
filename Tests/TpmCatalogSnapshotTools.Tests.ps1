@@ -41,15 +41,15 @@ BeforeAll {
         [System.IO.File]::WriteAllText($PinPath, ($pin | ConvertTo-Json -Depth 5), $utf8)
     }
 
-    $script:profileA = '<GameProfile><GameName>A</GameName></GameProfile>'
-    $script:profileB = '<GameProfile><GameName>B</GameName></GameProfile>'
-    $script:profileC = '<GameProfile><GameName>C</GameName></GameProfile>'
-    $script:profileX = '<GameProfile><GameName>X</GameName></GameProfile>'
+    $script:profileA = '<GameProfile><GameNameInternal>A</GameNameInternal></GameProfile>'
+    $script:profileB = '<GameProfile><GameNameInternal>B</GameNameInternal></GameProfile>'
+    $script:profileC = '<GameProfile><GameNameInternal>C</GameNameInternal></GameProfile>'
+    $script:profileX = '<GameProfile><GameNameInternal>X</GameNameInternal></GameProfile>'
     $script:installA = Join-Path $script:work 'installA'
     $script:installB = Join-Path $script:work 'installB'
     New-FixtureInstall -Path $script:installA -ExeText 'exe-A' -Profiles @{ a = $script:profileA; b = $script:profileB; c = $script:profileC; x = $script:profileX }
     # B: a same, b changed in content, c only re-indented, x gone, d new.
-    New-FixtureInstall -Path $script:installB -ExeText 'exe-B' -Profiles @{ a = $script:profileA; b = '<GameProfile><GameName>B2</GameName></GameProfile>'; c = "<GameProfile>`r`n  <GameName>C</GameName>`r`n</GameProfile>"; d = '<GameProfile><GameName>D</GameName></GameProfile>' }
+    New-FixtureInstall -Path $script:installB -ExeText 'exe-B' -Profiles @{ a = $script:profileA; b = '<GameProfile><GameNameInternal>B2</GameNameInternal></GameProfile>'; c = "<GameProfile>`r`n  <GameNameInternal>C</GameNameInternal>`r`n</GameProfile>"; d = '<GameProfile><GameNameInternal>D</GameNameInternal></GameProfile>' }
 
     $stub = [ordered]@{
         SnapshotId = 'TPM-GAME-SUPPORT-RELEASE-1.0.0.1000-ASSET-00000000'
@@ -119,7 +119,7 @@ Describe 'Snapshot from an installed folder' {
     It 'refuses a profile that changed after the snapshot, and a manifest edited by hand' {
         $tampered = Join-Path $script:work 'installB-tampered'
         Copy-Item -LiteralPath $script:installB -Destination $tampered -Recurse
-        [System.IO.File]::WriteAllText((Join-Path $tampered 'GameProfiles\a.xml'), '<GameProfile><GameName>A-changed</GameName></GameProfile>', (New-Object System.Text.UTF8Encoding($false)))
+        [System.IO.File]::WriteAllText((Join-Path $tampered 'GameProfiles\a.xml'), '<GameProfile><GameNameInternal>A-changed</GameNameInternal></GameProfile>', (New-Object System.Text.UTF8Encoding($false)))
         $bad = & $script:verifier -ManifestPath (Join-Path $script:out2 'snapshot-manifest.json') -PinPath $script:pin2 -CatalogRoot $tampered | ConvertFrom-Json
         $bad.Valid | Should -BeFalse
         @($bad.Errors) -join ';' | Should -Match 'File hash/length mismatch: GameProfiles/a.xml'

@@ -18,7 +18,7 @@ BeforeAll {
         'Save-XmlMaybe', 'Get-TpmProfileWriteFingerprint', 'Resolve-TpmRegistrationSaveFailure',
         'New-TpmVerifiedUserProfilesBackup', 'Assert-TpmRegisteredGamePath', 'Set-TpmRegistrationGamePath',
         'Test-PathInside', 'Get-DatEntryForZipName', 'Get-TpmZipBaseName', 'Get-TpmBezelNumberText', 'Get-MeaningfulTitleTokens',
-        'Get-TpmProfileFileExtensions', 'Get-TpmDatNamedProfileCodes', 'Register-TpmDatSecondProfiles', 'Get-TpmTeknoChiTwinTable', 'Register-TpmTeknoChiTwins',
+        'Get-TpmProfileFileExtensions', 'Get-TpmDatNamedProfileCodes', 'Register-TpmDatSecondProfiles', 'Get-TpmTeknoChiTwinTable', 'Get-TpmGameRulesSteps', 'Register-TpmTeknoChiTwins',
         'Update-TpmProfileToOwnGameFolder'
     )
     $functions = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in $wanted }, $true))
@@ -35,6 +35,7 @@ BeforeAll {
     $script:TitleTokenStopWords = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 
     function Write-Log { param([string]$msg) }
+    function Get-TpmGuideSetupExecutables { param($ProfileSet, $ProfileIndex) @{} }   # no saved guide copy in this test
     function Write-TpmCompactExtractionProgress {
         param([string]$Phase, [string]$Label, [int]$Current, [int]$Total, [datetime]$StartedAt, [switch]$Complete, [string]$Outcome = 'Final')
     }

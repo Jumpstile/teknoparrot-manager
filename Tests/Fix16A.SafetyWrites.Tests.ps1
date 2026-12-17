@@ -42,7 +42,11 @@ BeforeAll {
         'Test-PostgresInstallationsRegistry',
         'Get-PostgresPartialInstallInventory',
         'Show-PostgresPartialInstallRefusal',
-        'Install-Postgres83'
+        'Install-Postgres83',
+        'Write-TpmText',
+        'Split-TextForMenuWidth',
+        'Get-TpmResetRestoreLineWidth',
+        'Get-ConsoleContentWidth'
     )
     $functions = @(
         $ast.FindAll({

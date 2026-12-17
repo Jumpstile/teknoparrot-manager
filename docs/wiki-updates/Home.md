@@ -2,11 +2,11 @@
 
 ![TeknoParrot Manager](banner.png)
 
-TeknoParrot Manager sets up your extracted TeknoParrot games for you. It registers them, sets up their controls from your controller layout, and keeps your library tidy. It backs up your game settings before it changes them, with one exception (see Staying safe below). Every game profile in your TeknoParrot is supported, including the ten extra emulator types (Tekno3DO, TeknoCoJag, TeknoEagle, TeknoFL, TeknoG3D, TeknoGRE, TeknoPNet, TeknoPsikyo, TeknoTZ and TeknoVP). Checked with TeknoParrot 1.0.0.2349 (2,599 profiles).
+TeknoParrot Manager sets up your extracted TeknoParrot games for you. It registers them, sets up their controls from your controller layout, and keeps your library tidy. It backs up your game settings before it changes them, with one exception (see Staying safe below). Every game profile in your TeknoParrot is supported, including the ten extra emulator types (Tekno3DO, TeknoCoJag, TeknoEagle, TeknoFL, TeknoG3D, TeknoGRE, TeknoPNet, TeknoPsikyo, TeknoTZ and TeknoVP). Checked with TeknoParrot 1.0.0.2370 (2,626 profiles).
 
 It is made for beginners and is also useful if you already know TeknoParrot. It hides complexity, not detail: repeatable bulk steps save manual work, and Details and the log show what was done.
 
-This page is for v1.0 RC9.6. RC9.6 is the latest published release: https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.6. The previous release was RC9.5, after RC9.4, RC9.3 and RC9.2. Versions from RC8.1 on can update themselves in place with Check for Updates.
+This page is for v1.0 RC9.7. RC9.7 is the latest published release: https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.7. The previous release was RC9.6, after RC9.5, RC9.4 and RC9.3. Versions from RC8.1 on can update themselves in place with Check for Updates.
 What is new in v1.0 is listed at the top of the [[Changelog]].
 
 Test one game after each run before you trust the rest.

@@ -24,6 +24,8 @@ BeforeAll {
     }
     $script:ActiveTpmWorkflowStatus = $null
     $script:TpmWorkflowRendering = $false
+    # The real repair lock is machine-wide; a private name keeps another TeknoParrot process on this PC from failing these tests with POSTGRES_BUSY.
+    $script:PostgresRecoveryLockName = 'Local\TpmFix69Test-' + [guid]::NewGuid().ToString('N')
 
     $productionPath = (Resolve-Path (Join-Path $PSScriptRoot '..\TeknoParrot-Manager.ps1')).Path
     $source = [System.IO.File]::ReadAllText($productionPath)
@@ -105,7 +107,7 @@ BeforeAll {
         [void]$fields.Add(@('Pass', $Pass))
         if ($AutoCreate -ne '') { [void]$fields.Add(@('Automatically create Database', $AutoCreate)) }
         # The game path goes into XML text: escape it so a valid folder name with an ampersand (A&B) still gives well-formed XML.
-        $xml = '<GameProfile><GameName>' + $label + '</GameName><GamePath>' + [System.Security.SecurityElement]::Escape([string]$exe) + '</GamePath><ConfigValues>'
+        $xml = '<GameProfile><GameNameInternal>' + $label + '</GameNameInternal><GamePath>' + [System.Security.SecurityElement]::Escape([string]$exe) + '</GamePath><ConfigValues>'
         foreach ($field in $fields) {
             $xml += '<FieldInformation><CategoryName>Postgres</CategoryName><FieldName>' + $field[0] + '</FieldName><FieldValue>' + $field[1] + '</FieldValue></FieldInformation>'
         }
@@ -151,6 +153,7 @@ BeforeAll {
                 if ($state.Empty.Contains($database)) { return (New-F69CommandResult -ToolName $ToolName -Arguments $Arguments -ExitCode 0 -Output '0') }
                 return (New-F69CommandResult -ToolName $ToolName -Arguments $Arguments -ExitCode 0 -Output '24')
             }
+            if ($query -match 'pg_encoding_to_char') { return (New-F69CommandResult -ToolName $ToolName -Arguments $Arguments -ExitCode 0 -Output 'UTF8') }
             $wanted = ''
             if ($query -match "lower\('([^']+)'\)\s*$") { $wanted = $Matches[1] }
             $names = @($state.Exists.Keys | Where-Object { $state.Exists[$_] -and [string]::Equals($_, $wanted, [System.StringComparison]::OrdinalIgnoreCase) })
@@ -935,7 +938,7 @@ Describe 'FIX69 Library Health lists only the games TeknoParrot still has to cre
             [System.IO.File]::WriteAllBytes('\\?\' + $exe, [byte[]]([System.Text.Encoding]::ASCII.GetBytes('MZ d3d8.dll')))
             [System.IO.File]::WriteAllBytes('\\?\' + (Join-Path $deep 'dxgi.dll'), [byte[]](1, 2, 3))
             [System.IO.File]::Copy((Join-Path $env:SystemRoot 'System32\kernel32.dll'), '\\?\' + (Join-Path $bepDir 'BepInEx.dll'))
-            $xml = '<GameProfile><GameName>Long Game</GameName><GamePath>' + [System.Security.SecurityElement]::Escape([string]$exe) + '</GamePath><ConfigValues /></GameProfile>'
+            $xml = '<GameProfile><GameNameInternal>Long Game</GameNameInternal><GamePath>' + [System.Security.SecurityElement]::Escape([string]$exe) + '</GamePath><ConfigValues /></GameProfile>'
             [System.IO.File]::WriteAllText((Join-Path $script:profiles 'LongGame.xml'), $xml, (New-Object System.Text.UTF8Encoding $false))
 
             $result = Invoke-LibraryHealthCheck -UserProfilesDir $script:profiles -TpRoot $script:healthRoot

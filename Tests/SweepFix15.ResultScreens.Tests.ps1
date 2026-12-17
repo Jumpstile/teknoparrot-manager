@@ -184,7 +184,7 @@ Describe 'ReShade setup: the one-by-one question and the cancel line' {
         foreach ($answer in @('S', 'N')) { $script:sf15Answers.Enqueue($answer) }
         $result = Invoke-ReShadeSetupLegacy -UserProfilesDir $script:sf15Profiles -SourceDll $script:sf15Dll
         $script:sf15Prompts.Count | Should -Be 2
-        $script:sf15Prompts[1] | Should -BeLike '*Install for*(game 1 of 1, default Y)'
+        $script:sf15Prompts[1] | Should -BeLike '*Install for*(game 1 of 1) Y = Yes, install it. N = No, skip this game. B = Go back. Just pressing Enter means Y.'
         $result.Cancelled | Should -BeTrue
         $result.Reason | Should -BeExactly 'USER_CANCELLED'
         Should -Invoke Install-TpmReShadeProfileDeployment -Times 0 -Exactly
@@ -346,7 +346,7 @@ Describe 'dgVoodoo2 setup: results that say only what is true' {
 
     It 'does not say no setup is needed when not one game could be checked' {
         # Mutation: remove the "could not check any game" branch -> NOT_NEEDED with a green "No dgVoodoo2 setup is needed right now." for games nobody looked at.
-        [System.IO.File]::WriteAllText((Join-Path $script:sf15DgProfiles 'NOPATH.xml'), '<GameProfile><GameName>No game file saved</GameName></GameProfile>')
+        [System.IO.File]::WriteAllText((Join-Path $script:sf15DgProfiles 'NOPATH.xml'), '<GameProfile><GameNameInternal>No game file saved</GameNameInternal></GameProfile>')
         Mock Read-Host { 'Q' }
         $result = Invoke-DgVoodoo2Setup -UserProfilesDir $script:sf15DgProfiles -SourceDir $script:sf15DgSource
         $result.Succeeded | Should -BeFalse
@@ -362,7 +362,7 @@ Describe 'dgVoodoo2 setup: results that say only what is true' {
     It 'still says no setup is needed when games were checked and none of them needs dgVoodoo2' {
         # Mutation: take the "could not check any game" branch for every run with no game to set up -> a checked library is told it could not be checked.
         [void](Add-Sf15DgGame -Code 'MODERN' -Text 'inert executable fixture with no legacy imports')
-        [System.IO.File]::WriteAllText((Join-Path $script:sf15DgProfiles 'NOPATH.xml'), '<GameProfile><GameName>No game file saved</GameName></GameProfile>')
+        [System.IO.File]::WriteAllText((Join-Path $script:sf15DgProfiles 'NOPATH.xml'), '<GameProfile><GameNameInternal>No game file saved</GameNameInternal></GameProfile>')
         Mock Read-Host { 'Q' }
         $result = Invoke-DgVoodoo2Setup -UserProfilesDir $script:sf15DgProfiles -SourceDir $script:sf15DgSource
         $result.Succeeded | Should -BeTrue

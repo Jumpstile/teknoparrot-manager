@@ -107,11 +107,11 @@ BeforeAll {
         $root = Join-Path $TestDrive ('f83b-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
         $profiles = Join-Path $root 'UserProfiles'
         [void][System.IO.Directory]::CreateDirectory($profiles)
-        [System.IO.File]::WriteAllText((Join-Path $profiles 'CURRENT.xml'), '<GameProfile><GameName>Current</GameName></GameProfile>')
+        [System.IO.File]::WriteAllText((Join-Path $profiles 'CURRENT.xml'), '<GameProfile><GameNameInternal>Current</GameNameInternal></GameProfile>')
         foreach ($name in $Names) {
             $folder = Join-Path (Join-Path $profiles 'FullBackup') $name
             [void][System.IO.Directory]::CreateDirectory($folder)
-            [System.IO.File]::WriteAllText((Join-Path $folder 'G.xml'), '<GameProfile><GameName>Backed up</GameName></GameProfile>')
+            [System.IO.File]::WriteAllText((Join-Path $folder 'G.xml'), '<GameProfile><GameNameInternal>Backed up</GameNameInternal></GameProfile>')
         }
         return $profiles
     }
@@ -135,7 +135,7 @@ BeforeAll {
         [void][System.IO.Directory]::CreateDirectory($backup)
         foreach ($code in $Codes) {
             $gameName = if ($Names.ContainsKey($code)) { [string]$Names[$code] } else { ('Game {0}' -f $code) }
-            $xml = ('<GameProfile><GameName>{0}</GameName></GameProfile>' -f $gameName)
+            $xml = ('<GameProfile><GameNameInternal>{0}</GameNameInternal></GameProfile>' -f $gameName)
             [System.IO.File]::WriteAllText((Join-Path $profiles ($code + '.xml')), $xml)
             [System.IO.File]::WriteAllText((Join-Path $backup ($code + '.xml')), $xml)
         }
@@ -416,7 +416,7 @@ Describe 'FIX83 item 11: Library health check default view' {
         foreach ($choice in @('[R] Try automatic path repair', '[M] Let me pick the correct executable manually', '[S] Search another game folder', '[D] Details', '[B] Back to main menu')) {
             @(Get-F83Lines) | Should -Contain ('  ' + $choice)
         }
-        $script:F83Prompts[0] | Should -BeLike '*Choose R, M, S, D, or B*'
+        $script:F83Prompts[0] | Should -BeLike '*Choose R, M, S, I, D, or B*'
     }
 
     It 'hides the PostgreSQL setup choice when the game check was incomplete' {
@@ -775,11 +775,13 @@ Describe 'FIX83 item 18: Check for Updates' {
         @($lines | Where-Object { $_ -like '*older*' }).Count | Should -Be 0
     }
 
-    It 'starts the update when a newer release exists and does not call it the newest version' {
+    It 'asks, then on Y starts the update when a newer release exists and does not call it the newest version' {
         # Mutation: treat every release as not newer.
         Install-F83Mocks
         Mock Get-ManagerUpdateRelease { return [pscustomobject]@{ TagName = 'v1.0-RC9'; Name = 'v1.0 RC9'; Body = 'Notes.'; AssetName = 'x.zip'; DownloadUrl = 'https://github.com/Jumpstile/teknoparrot-manager/releases/download/v1.0-RC9/x.zip'; SizeBytes = 1; Digest = ('sha256:' + ('0' * 64)) } }
         Mock Install-TpmManagerRelease { return [pscustomobject]@{ Marker = 'install started' } }
+        Mock Test-TpmInteractiveInput { $true }
+        Mock Read-TpmChoice { 'Y' }
         $result = Invoke-CheckForUpdates -ScriptPath $script:F83UpdatePath
         $result.Marker | Should -BeExactly 'install started'
         Should -Invoke Install-TpmManagerRelease -Times 1 -Exactly -ParameterFilter { $TargetDisplay -eq 'v1.0 RC9' }

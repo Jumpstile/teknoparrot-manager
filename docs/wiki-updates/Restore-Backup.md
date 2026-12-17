@@ -27,10 +27,12 @@ TeknoParrot Manager saves copies for you:
 6) Undo a firmware install: remove the firmware folder that TeknoParrot
    Manager installed for an emulator. You see how many files and about how
    many MB will be removed, and type YES.
+7) Undo TeknoParrot Manager's last Quake key change: put back the copy of
+   Quake's settings file it saved first
 B) Back to the main menu
 ```
 
-3. At `Enter 1-6, or B to go back`, type a number and press Enter. Type `B`, or just press Enter, to go back to the main menu.
+3. At `Enter 1-7, or B to go back`, type a number and press Enter. Type `B`, or just press Enter, to go back to the main menu.
 
 Every list of backups is shown newest first. You pick every backup yourself, so restore cannot run in an unattended run.
 
@@ -95,7 +97,7 @@ Backups are in `<your TeknoParrot folder>\TeknoParrotManager\Backups\LaunchBoxBa
 2. Choose option 3. If no LaunchBox folder is saved, you are asked for it (the folder with `LaunchBox.exe`).
 3. Pick a backup. Press Enter (or `B`) to cancel.
 4. You see the files that will be put back and a warning that any LaunchBox changes made to them since the backup will be replaced.
-5. Answer `Restore these files into <folder> after a verified backup of their current state? (Y/N)`. The default is `N`. This restore does not ask for `YES`. A file that TeknoParrot Manager added earlier and you have not changed gets its own `Remove the file ...? (Y/N)` question, because removing it deletes it.
+5. Answer `Restore these files into <folder> after a verified backup of their current state? Y = Yes, do it. N = No, leave it as it is. Just pressing Enter means N`. The default is `N`. This restore does not ask for `YES`. A file that TeknoParrot Manager added earlier and you have not changed gets its own `Remove the file ...? Y = Yes, do it. N = No, leave it as it is. Just pressing Enter means N` question, because removing it deletes it.
 
 TeknoParrot Manager checks the backup, saves a copy of your current files, restores, and reads every file back. If the backup came from another LaunchBox folder, the same single question says so and asks whether to restore it into the target folder anyway.
 
@@ -124,4 +126,10 @@ Puts one game folder back to exactly what is in its original ZIP. You can also r
 
 ---
 
-Options 1 to 4 never touch game files on your games drive. Option 5 replaces one game folder with a fresh copy from its ZIP, and keeps your old folder aside.
+## 7) Undo TeknoParrot Manager's last Quake key change
+
+Puts back the copy of Quake's settings file (`ID1\config.cfg`) that TeknoParrot Manager saved just before it set your Quake Arcade keys. It does nothing while Quake Arcade or TeknoParrotUI is open. If Quake has saved its settings since, you see a warning and must type `YES`; TeknoParrot Manager keeps a copy of the file as it is now before it puts the old one back. If TeknoParrot Manager has not changed Quake's keys, it says there is nothing to undo.
+
+---
+
+Options 1 to 4 never touch game files on your games drive. Option 5 replaces one game folder with a fresh copy from its ZIP, and keeps your old folder aside. Option 7 only puts back Quake's own settings file.

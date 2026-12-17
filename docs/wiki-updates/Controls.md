@@ -8,7 +8,7 @@ AutoSync and Register only use the same controller layout. Their last step is th
 
 ## Your choices
 
-Menu 4 says "This sets up your games with your controller layout and checks which games have all their controls." Then it asks "Choose 1, 2, 3, 4 or 5". Pressing Enter picks 3, which changes nothing.
+Menu 4 says "This sets up your games with your controller layout and checks which games have all their controls." Then it asks "Choose 1, 2, 3, 4 or 5, or B to go back". B, Q or Enter takes you back to the main menu without doing anything.
 
 - **1 - Set up games with my controller layout.** The first time, choose a layout once: Xbox, PlayStation, Nintendo, arcade stick or "My learned arcade controls". You can change any single button. Test and Service start empty. Volume Up and Volume Down use the left and right stick clicks (L3 and R3). Then set up one game, all your games at once (one preview, one `Y`), or game by game (a `Y` for each game). A saved copy of your `UserProfiles` is made first. You can put it back with [[Restore Backup]].
 - **2 - Choose or change my controller layout.** TPM saves your choice. If your arcade controls send keyboard keys, choose **My learned arcade controls**. TPM does not change the game's input type.
@@ -53,6 +53,6 @@ After every real run, `TeknoParrot-Manager-controls.txt` in `<your TeknoParrot f
 .\TeknoParrot-Manager.ps1 -MappingEvidenceFile "<list>" -ValidationRoot "<TeknoParrot folder>" [-ValidationJsonPath "<details file>"]
 ```
 
-It only reads. It prints plain counts: how many games are in the list, how many are found in your TeknoParrot, how many are ready for a person to review, and how many are held back. Nothing in the list is trusted or applied, and no profile is changed. The only file it writes is the details file you name. A game is held back with a plain reason: the game is not in your TeknoParrot, the list names the game twice, the list sets one control twice, the list sets a control the game does not have, the list uses a button name TeknoParrot Manager does not know, or two game actions share one controller button. Five known spelling mistakes in the list are corrected and counted. The same inputs give the same details file.
+It only reads. It prints plain counts: how many games are in the list, how many are found in your TeknoParrot, how many are ready for a person to review, and how many are held back. Nothing in the list is trusted or applied, and no profile is changed. The only file it writes is the details file you name. A game is held back with a plain reason: the game is not in your TeknoParrot, the list names the game twice, the list sets one control twice, the list sets a control the game does not have, the list uses a button name TeknoParrot Manager does not know, or two game actions share one controller button. Five known spelling mistakes in the list are corrected and counted. The same inputs give the same details file. It also prints the list's fingerprint (SHA-256), and the commit if you gave one with -MappingEvidenceCommit, so you can tell whether two checks used the same list.
 
 </details>

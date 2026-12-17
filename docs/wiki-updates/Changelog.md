@@ -2,12 +2,50 @@
 
 Full version history is kept in `TeknoParrot-Manager-CHANGELOG.txt`. It comes in every release ZIP and is in the [repository](https://github.com/Jumpstile/teknoparrot-manager/blob/main/TeknoParrot-Manager-CHANGELOG.txt).
 
-This guide set is for v1.0 RC9.6. RC9.6 is the latest published version: https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.6. Final Version 1.0 has not been published yet. RC8.1 is the first version that can update itself in place. RC8 was a tester build and was never published.
-The previous published release was v1.0 RC9.5: https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.5. RC9.4, RC9.3, RC9.2, RC9.1, RC9, RC8.4 and older are earlier published releases. RC4 and RC5 are historical; RC4 is superseded.
+This guide set is for v1.0 RC9.7. RC9.7 is the latest published version: https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.7. Final Version 1.0 has not been published yet. RC8.1 is the first version that can update itself in place. RC8 was a tester build and was never published.
+The previous published release was v1.0 RC9.6: https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.6. RC9.5, RC9.4, RC9.3, RC9.2, RC9.1, RC9, RC8.4 and older are earlier published releases. RC4 and RC5 are historical; RC4 is superseded.
 
 **Note:** this page has a gap between v0.99.32 and v0.99.41. See `TeknoParrot-Manager-CHANGELOG.txt` for the full history.
 
 ---
+
+## v1.0 RC9.7 (changes since RC9.6)
+
+- Check for Updates (menu 16) and the check at startup ask again before
+  TeknoParrot Manager updates itself: Y = Yes, update now; N = No, not now;
+  V = View what's new (opens in your web browser); D = Details. Just
+  pressing Enter means N.
+- 24 more games are supported (TeknoParrot 1.0.0.2375 or newer): 14 Bally
+  Midway classics, 9 Spy Hunter versions and Nitro Trucks. Library health
+  and the LaunchBox "Needs setup" note name a missing midssio.zip or
+  midcsd.zip.
+- Revolution X, the new TeknoParrot game, registers and shows its full name
+  even though the game list does not know it yet. Put its revx.zip in your
+  games folder and choose Register only. Which of its revisions to start is
+  chosen in TeknoParrot.
+- LaunchBox: previews end with "Games and LaunchBox were not changed." A
+  folder you type is saved only after you say yes. G (add details) first
+  links games already in LaunchBox to their official name and ID; titles
+  you typed stay. Picture import finds a game by its ID even without a user
+  profile.
+- TeknoParrot Manager can offer to open TeknoParrot when TeknoParrot's own
+  first-time setup is not finished.
+- Library health has Fix, Remove, Skip and Ignore. Type ? at almost any
+  question to make a support package and come back to the same question.
+- The support package now includes the newest session logs of TeknoParrot's
+  emulator cores and each core's version.
+- Graphics card warnings now come from TeknoParrot's own game information
+  (its Metadata files). An older TeknoParrot without them shows fewer.
+- TeknoParrot Manager can now learn small things about new games, such as a
+  short game folder name, a file version to keep or a graphics card warning,
+  from a signed update file, without a new TeknoParrot Manager release. The
+  same file can also carry a small set-up step for a new game, such as a
+  game patch copied from a ZIP file you already have. It is checked against
+  a fixed fingerprint first, and Undo puts the old file back. Your game
+  files change only when you choose that patch in Required game patches.
+  You can turn it off with the same GameRulesUpdate setting as the game
+  rules update.
+- Many smaller fixes: see TeknoParrot-Manager-CHANGELOG.txt.
 
 ## v1.0 RC9.6 (changes since RC9.5)
 

@@ -62,13 +62,11 @@ Describe 'Invoke-TpmAutoUpdate.ps1 -Apply refusal changes nothing on disk' {
 
         foreach ($attempt in 1..2) {
             $caught = $null
-            try {
-                & $orchestratorPath -Apply -Confirm:$false -ScriptPath $scriptPath -Owner 'Jumpstile' -Repository 'teknoparrot-manager' 6>&1 | Out-Null
-            } catch {
-                $caught = $_
-            }
+            $global:LASTEXITCODE = 0
+            $refusalOutput = @(& $orchestratorPath -Apply -Confirm:$false -ScriptPath $scriptPath -Owner 'Jumpstile' -Repository 'teknoparrot-manager' 6>&1 | ForEach-Object { [string]$_ })
+            if ($global:LASTEXITCODE -eq 1) { $caught = [System.Management.Automation.ErrorRecord]::new([Exception]::new(($refusalOutput -join "`n")), 'UpdaterExit', 'NotSpecified', $null) }
             $caught | Should -Not -BeNullOrEmpty
-            $caught.Exception.Message | Should -BeLike 'This release is a multi-file package.*nothing was installed*'
+            $caught.Exception.Message | Should -BeLike '*This release is a multi-file package.*nothing was installed*'
         }
 
         Should -Invoke Save-TpmReleaseAsset -Times 2 -Exactly
@@ -106,11 +104,9 @@ Describe 'Invoke-TpmAutoUpdate.ps1 -Apply refusal changes nothing on disk' {
         Mock Expand-TpmReleaseZipEntry { throw 'stop after the backup step' }
 
         $caught = $null
-        try {
-            & $orchestratorPath -Apply -Confirm:$false -ScriptPath $scriptPath -Owner 'Jumpstile' -Repository 'teknoparrot-manager' 6>&1 | Out-Null
-        } catch {
-            $caught = $_
-        }
+        $global:LASTEXITCODE = 0
+        $stopOutput = @(& $orchestratorPath -Apply -Confirm:$false -ScriptPath $scriptPath -Owner 'Jumpstile' -Repository 'teknoparrot-manager' 6>&1 | ForEach-Object { [string]$_ })
+        if ($global:LASTEXITCODE -eq 1) { $caught = [System.Management.Automation.ErrorRecord]::new([Exception]::new(($stopOutput -join "`n")), 'UpdaterExit', 'NotSpecified', $null) }
         $caught.Exception.Message | Should -BeLike '*stop after the backup step*'
         Should -Invoke Assert-TpmWritableTarget -Times 1 -Exactly
         Should -Invoke New-TpmUpdateBackup -Times 1 -Exactly

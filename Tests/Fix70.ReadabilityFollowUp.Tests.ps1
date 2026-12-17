@@ -323,7 +323,7 @@ Describe 'FIX70 reason codes for the PostgreSQL screens' {
             'EMPTY_PATH', 'INVALID',
             # Manager updater.
             'UPDATE_ALREADY_CURRENT', 'UPDATE_ANOTHER_WINDOW_UPDATING', 'UPDATE_CURRENT_VERSION_INVALID', 'UPDATE_FOLDER_NOT_WRITABLE',
-            'UPDATE_RELEASE_UNAVAILABLE', 'UPDATE_RELEASE_VERSION_INVALID',
+            'UPDATE_RELEASE_UNAVAILABLE', 'UPDATE_RELEASE_VERSION_INVALID', 'UPDATE_NEEDS_ANSWER', 'UPDATE_REMIND_LATER', 'UPDATE_SKIPPED_BY_PLAYER',
             # Game-file transactions: CPS3, crosshair, dgVoodoo, FFB.
             'CPS3_FILE_TRANSACTION_FAILED', 'CROSSHAIR_FILE_TRANSACTION_FAILED', 'CROSSHAIR_SOURCE_UNAVAILABLE',
             'CROSSHAIR_TARGET_UNAVAILABLE', 'DGV_FILE_TRANSACTION_FAILED', 'FFB_FILE_TRANSACTION_FAILED',
@@ -336,6 +336,8 @@ Describe 'FIX70 reason codes for the PostgreSQL screens' {
             'BEZEL_FILE_TRANSACTION_FAILED', 'BEZEL_UNDO_FAILED', 'S11_FILE_TRANSACTION_FAILED',
             # Controller layout baseline row: its screen words the reason with Get-TpmBaselineReasonText.
             'UNREADABLE',
+            # Controller layout screen warnings: the code is only a log reason (WARN [CONTROLS] <code>), not a transaction reason.
+            'CABINET_UNREADABLE', 'CABINET_SAVE_FAILED', 'TEKNOPARROTUI_RUNNING', 'ARRANGEMENT_SAVE_FAILED',
             # Controls, profile writes and paths.
             'PATHS_PROCESSED', 'NO_ELIGIBLE_CHANGES',
             'PROFILE_CHANGED_BEFORE_WRITE', 'PROFILE_PLAN_CHANGED',

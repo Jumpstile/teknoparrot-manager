@@ -1,7 +1,7 @@
 #Requires -Module Pester
 
 # RC9.5 lane B: proof for the AutoSync staging difference message (#467) and every option for an unresolved game (#507).
-# Synthetic folders under $TestDrive only. Prompts, the Ignore list, profile removal and the manual repair are mocked.
+# Synthetic folders under $TestDrive only. Prompts, the Ignore list and profile removal are mocked; the manual repair (Fix) runs for real on a disposable profile.
 # Each game folder is created and must still exist after the option runs: no option may delete game files.
 # What this CANNOT prove: a run on the tester's real library, or the real prompt screens.
 
@@ -150,11 +150,18 @@ Describe 'RC95 lane B #507: every option for an unresolved game keeps the game f
     }
 
     It 'fix: a game saved by hand is reported as fixed and keeps its files' {
-        Mock Read-TpmChoice { 'F' }
+        # The real manual repair is run (only its questions are mocked), so its result has the real shape: the saved games are under Mutation.
+        # F once, then S: a game that is still listed is skipped, so the test fails instead of asking for F for ever.
+        $script:proofBChoices = @('F')
+        Mock Read-TpmChoice { if ($script:proofBChoices.Count -gt 0) { $script:proofBChoices[0]; $script:proofBChoices = @($script:proofBChoices | Select-Object -Skip 1) } else { 'S' } }
         Mock Read-HostSafe { '1' }
-        Mock Invoke-LibraryHealthManualPathRepair { [pscustomobject]@{ ChangedItems = @('ProofGame'); FailedItems = @(); Backup = [pscustomobject]@{ RootPath = $null } } }
+        Mock Read-TpmYesNo { 'Y' }
+        Mock Read-PathWithBrowse { $script:proofBGameFile }
+        $profilePath = Join-Path $script:proofBProfiles 'ProofGame.xml'
+        [IO.File]::WriteAllText($profilePath, ('<GameProfile><GamePath>{0}</GamePath><ExecutableName>proof.exe</ExecutableName></GameProfile>' -f $script:proofBRow.PreviousPath))
         $result = Invoke-TpmUnresolvedGameOptions -Reports @($script:proofBRow) -UserProfilesDir $script:proofBProfiles -GamesInstallFolder $script:proofBGames -Interactive
         @($result.Fixed) | Should -Be @('ProofGame')
+        (Read-Xml -Path $profilePath).GameProfile.GamePath | Should -Be ([IO.Path]::GetFullPath($script:proofBGameFile))
         Test-Path -LiteralPath $script:proofBGameFile | Should -BeTrue
     }
 
@@ -181,7 +188,7 @@ Describe 'RC95 lane B #507: every option for an unresolved game keeps the game f
     }
 }
 
-Describe 'RC95 lane B #495: all 19 TeknoChi profiles get the Chihiro prerequisite, and no TeknoChi folder is expected' {
+Describe 'RC95 lane B #495: all 21 TeknoChi profiles are checked in the TeknoChi folder and get the Chihiro startup files from the cxbxr folder' {
     BeforeAll {
         $scriptPath = Join-Path $PSScriptRoot '..\TeknoParrot-Manager.ps1'
         $source = [System.IO.File]::ReadAllText((Resolve-Path $scriptPath).Path)
@@ -202,35 +209,46 @@ Describe 'RC95 lane B #495: all 19 TeknoChi profiles get the Chihiro prerequisit
         $script:proofRoot = Join-Path $TestDrive 'teknochi'
         $script:proofProfiles = Join-Path $script:proofRoot 'UserProfiles'
         [void][System.IO.Directory]::CreateDirectory($script:proofProfiles)
-        # A real TeknoParrot install has the Chihiro emulator folder; without it the check correctly reports the emulator as missing.
+        # A real TeknoParrot install has the Chihiro emulator folder and, since 1.0.0.2355, the TeknoChi folder; without them the check correctly reports the emulator as missing.
         [void][System.IO.Directory]::CreateDirectory((Join-Path $script:proofRoot 'cxbxr'))
-        $script:teknoCodes = 1..19 | ForEach-Object { 'ProofTeknoChi{0:D2}' -f $_ }
+        [void][System.IO.Directory]::CreateDirectory((Join-Path $script:proofRoot 'TeknoChi'))
+        $script:teknoCodes = 1..21 | ForEach-Object { 'ProofTeknoChi{0:D2}' -f $_ }
         foreach ($code in $script:teknoCodes) {
-            $xml = '<?xml version="1.0" encoding="utf-8"?><GameProfile><GameName>{0}</GameName><GamePath></GamePath><EmulatorType>TeknoChi</EmulatorType><EmulationProfile>TeknoChi</EmulationProfile><ExecutableName>game.zip</ExecutableName><DevOnly>true</DevOnly></GameProfile>' -f $code
+            $xml = '<?xml version="1.0" encoding="utf-8"?><GameProfile><GameNameInternal>{0}</GameNameInternal><GamePath></GamePath><EmulatorType>TeknoChi</EmulatorType><EmulationProfile>TeknoChi</EmulationProfile><ExecutableName>game.zip</ExecutableName><DevOnly>true</DevOnly></GameProfile>' -f $code
             [System.IO.File]::WriteAllText((Join-Path $script:proofProfiles ($code + '.xml')), $xml)
         }
     }
 
-    It 'the production table gives TeknoChi the cxbxr startup-file row, not a folder of its own' {
-        $script:EmulatorBiosRequirements.ContainsKey('TeknoChi') | Should -BeTrue
-        $script:EmulatorBiosRequirements['TeknoChi'].SameAs | Should -BeExactly 'cxbxr'
+    It 'the production table checks the TeknoChi folder and uses the startup files of the cxbxr row, which stay in the cxbxr folder' {
+        $row = $script:EmulatorBiosRequirements['TeknoChi']
+        @($row['EmulatorFolders']) | Should -Be @('TeknoChi')
+        $row['NewEmulator'] | Should -BeTrue
+        $row['StartupFilesOf'] | Should -BeExactly 'cxbxr'
+        $table = Get-TpmPrerequisiteTable
+        $built = $table['TeknoChi']
+        @($built['EmulatorFolders']) | Should -Be @('TeknoChi')
+        @($built['FilesFolders']) | Should -Be @('cxbxr')
+        $built['NewEmulator'] | Should -BeTrue
+        $files = { param($requirement) (@(Get-TpmPrerequisiteFileSpecs -Requirement $requirement) | ForEach-Object { $_.RelativeDir + '\' + $_.Name }) -join ',' }
+        (& $files $built) | Should -Not -BeNullOrEmpty
+        (& $files $built) | Should -BeExactly (& $files $table['cxbxr'])
     }
 
-    It 'all 19 TeknoChi profiles are read as TeknoChi and none is missing an emulator or not available' {
+    It 'all 21 TeknoChi profiles are read as TeknoChi and none is missing an emulator or not available' {
         $report = Get-TpmGameTypeReport -Profiles @(Get-ChildItem -LiteralPath $script:proofProfiles -Filter '*.xml') -TeknoParrotRoot $script:proofRoot
-        @(Get-ChildItem -LiteralPath $script:proofProfiles -Filter '*.xml').Count | Should -Be 19
+        @(Get-ChildItem -LiteralPath $script:proofProfiles -Filter '*.xml').Count | Should -Be 21
         @($report.EmulatorMissing).Count | Should -Be 0
         @($report.NotAvailable).Count | Should -Be 0
     }
 
-    It 'the startup-file check expects the cxbxr files for TeknoChi and never a TeknoChi folder' {
-        New-Item -ItemType Directory -Path (Join-Path $script:proofRoot 'cxbxr') -Force | Out-Null
+    It 'the startup-file check expects the cxbxr files for TeknoChi: every missing file is under the cxbxr folder, none under the TeknoChi folder' {
         $found = @(Get-TpmMissingPrerequisites -Profiles @(Get-ChildItem -LiteralPath $script:proofProfiles -Filter '*.xml') -TeknoParrotRoot $script:proofRoot)
         $found.Count | Should -Be 1
         $found[0].EmulatorType | Should -BeExactly 'TeknoChi'
-        $found[0].AffectedGames.Count | Should -Be 19
-        ($found[0].MissingFiles -join ',') | Should -Not -Match 'TeknoChi'
-        ($found[0].MissingFiles -join ',') | Should -Not -Match 'TeknoChi'
+        $found[0].AffectedGames.Count | Should -Be 21
+        @($found[0].MissingItems).Count | Should -Be 4
+        $cxbxr = (Join-Path $script:proofRoot 'cxbxr') + '\'
+        @($found[0].MissingItems | Where-Object { -not ([string]$_.Path).StartsWith($cxbxr, [System.StringComparison]::OrdinalIgnoreCase) }).Count | Should -Be 0
     }
 }
 

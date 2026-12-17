@@ -35,7 +35,7 @@ BeforeAll {
         }
         $btn = if ($RawButton) { '<JoystickButtons><ButtonName>Test</ButtonName><RawInputButton><DeviceName>pad</DeviceName></RawInputButton></JoystickButtons>' } else { '<JoystickButtons><ButtonName>Test</ButtonName></JoystickButtons>' }
         $x = New-Object System.Xml.XmlDocument
-        $x.LoadXml("<GameProfile><GameName>Game $GamePath</GameName><GamePath>$GamePath</GamePath><ConfigValues>$api$pg</ConfigValues><JoystickButtons>$btn</JoystickButtons>$Extra</GameProfile>")
+        $x.LoadXml("<GameProfile><GameNameInternal>Game $GamePath</GameNameInternal><GamePath>$GamePath</GamePath><ConfigValues>$api$pg</ConfigValues><JoystickButtons>$btn</JoystickButtons>$Extra</GameProfile>")
         return $x
     }
 
@@ -172,6 +172,79 @@ Describe 'Validation report' {
         $report.Library.NoGameFile | Should -Be 1
         $report.Library.PostgresNotSetUp | Should -Be 1
         $report.Settings.State | Should -Be 'None'
+    }
+
+    It 'does not ask for action (exit code 0) for an ignored game with a missing file: it counts it as left out, not as a missing game file' {
+        $root = New-TpFixture
+        Save-Settings -Root $root
+        $good = Join-Path $root 'Games\a.exe'
+        New-Item -ItemType Directory -Path (Split-Path $good) -Force | Out-Null
+        Set-Content -LiteralPath $good -Value 'x'
+        Save-Profile -Root $root -Code 'Game1' -Doc (New-ProfileXml -GamePath $good)
+        Save-Profile -Root $root -Code 'Hidden' -Doc (New-ProfileXml -GamePath (Join-Path $TestDrive 'gone\hidden.exe'))
+        $state = Join-Path $root 'TeknoParrotManager\State'
+        New-Item -ItemType Directory -Path $state -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $state 'IgnoredGames.json') -Value '{"Schema":1,"Games":["Hidden"]}'
+        $json = Join-Path $TestDrive 'ignored.json'
+        (Invoke-TpmValidationReport -ScriptPath $productScript -ScriptRoot $productRoot -TeknoParrotRoot $root -JsonPath $json) | Should -Be 0
+        $report = Get-Content -LiteralPath $json -Raw | ConvertFrom-Json
+        $report.Result | Should -Be 'Pass'
+        $report.Library.Registered | Should -Be 2
+        $report.Library.NoGameFile | Should -Be 0
+        $report.Games.LeftOut.Ignored | Should -Be 1
+        $report.Games.Eligible | Should -Be 1
+        Should -Invoke Write-Host -ParameterFilter { $Object -eq 'Games left out of setup steps: 0 on a drive that is not connected; 0 with no game file; 1 on your Ignore list. Games ready: 1.' } -Times 1 -Exactly
+    }
+
+    It 'does not ask for action (exit code 0) for an ignored game that still needs PostgreSQL settings' {
+        $root = New-TpFixture
+        Save-Settings -Root $root
+        $good = Join-Path $root 'Games\a.exe'
+        New-Item -ItemType Directory -Path (Split-Path $good) -Force | Out-Null
+        Set-Content -LiteralPath $good -Value 'x'
+        Save-Profile -Root $root -Code 'Game1' -Doc (New-ProfileXml -GamePath $good)
+        Save-Profile -Root $root -Code 'DbGame' -Doc (New-ProfileXml -GamePath $good -Postgres)
+        $state = Join-Path $root 'TeknoParrotManager\State'
+        New-Item -ItemType Directory -Path $state -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $state 'IgnoredGames.json') -Value '{"Schema":1,"Games":["DbGame"]}'
+        $json = Join-Path $TestDrive 'ignored-db.json'
+        (Invoke-TpmValidationReport -ScriptPath $productScript -ScriptRoot $productRoot -TeknoParrotRoot $root -JsonPath $json) | Should -Be 0
+        $report = Get-Content -LiteralPath $json -Raw | ConvertFrom-Json
+        $report.Library.PostgresNotSetUp | Should -Be 0
+        @($report.ActionRequired).Count | Should -Be 0
+    }
+
+    It 'names the drive letter once for two games on a drive that is not connected' {
+        $missing = @('X', 'Y', 'Z', 'W', 'V', 'U', 'T', 'S', 'R', 'Q' | Where-Object { -not (Test-Path -LiteralPath ($_ + ':\')) }) | Select-Object -First 1
+        $missing | Should -Not -BeNullOrEmpty -Because 'the test needs one unused drive letter'
+        $root = New-TpFixture
+        Save-Profile -Root $root -Code 'Game1' -Doc (New-ProfileXml -GamePath ($missing + ':\Games\one\a.exe'))
+        Save-Profile -Root $root -Code 'Game2' -Doc (New-ProfileXml -GamePath ($missing + ':\Games\two\b.exe'))
+        $json = Join-Path $TestDrive 'drive.json'
+        [void](Invoke-TpmValidationReport -ScriptPath $productScript -ScriptRoot $productRoot -TeknoParrotRoot $root -JsonPath $json)
+        $report = Get-Content -LiteralPath $json -Raw | ConvertFrom-Json
+        $report.Games.LeftOut.DriveNotConnected.Count | Should -Be 2
+        @($report.Games.LeftOut.DriveNotConnected.Drives) | Should -Be @($missing + ':')
+        $report.Games.LeftOut.NoGameFile | Should -Be 0
+        $report.Games.Eligible | Should -Be 0
+        $report.Library.NoGameFile | Should -Be 2
+        Should -Invoke Write-Host -ParameterFilter { $Object -eq ('Games left out of setup steps: 2 on a drive that is not connected ({0}:); 0 with no game file; 0 on your Ignore list. Games ready: 0.' -f $missing) } -Times 1 -Exactly
+    }
+
+    It 'says when no "Action required" list was saved yet, and where and when the last one was saved' {
+        $root = New-TpFixture
+        $json = Join-Path $TestDrive 'last.json'
+        [void](Invoke-TpmValidationReport -ScriptPath $productScript -ScriptRoot $productRoot -TeknoParrotRoot $root -JsonPath $json)
+        (Get-Content -LiteralPath $json -Raw | ConvertFrom-Json).LastActionItems.Path | Should -BeExactly ''
+        Should -Invoke Write-Host -ParameterFilter { $Object -eq 'Last saved "Action required" list: none yet.' } -Times 1 -Exactly
+
+        $reports = Join-Path $root 'TeknoParrotManager\Reports'
+        New-Item -ItemType Directory -Path $reports -Force | Out-Null
+        $saved = Join-Path $reports 'TeknoParrot-Manager-ActionItems.txt'
+        Set-Content -LiteralPath $saved -Value 'x'
+        [void](Invoke-TpmValidationReport -ScriptPath $productScript -ScriptRoot $productRoot -TeknoParrotRoot $root -JsonPath $json)
+        (Get-Content -LiteralPath $json -Raw | ConvertFrom-Json).LastActionItems.Path | Should -BeExactly $saved
+        Should -Invoke Write-Host -ParameterFilter { $Object -like ('Last saved "Action required" list: ' + $saved + ' (saved 20*).') } -Times 1 -Exactly
     }
 
     It 'changes nothing in the TeknoParrot folder and writes no log' {

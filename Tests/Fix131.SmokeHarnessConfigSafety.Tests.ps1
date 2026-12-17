@@ -345,7 +345,7 @@ Describe 'FIX131 N10 the UserProfiles backup copy keeps no saved password' {
         $script:backupDir = New-F131Folder -Name 'backupdir'
         $xml = {
             param($Db, $Pass)
-            '<?xml version="1.0" encoding="utf-8"?><GameProfile><GameName>G</GameName><ConfigValues>' +
+            '<?xml version="1.0" encoding="utf-8"?><GameProfile><GameNameInternal>G</GameNameInternal><ConfigValues>' +
             '<FieldInformation><CategoryName>Postgres</CategoryName><FieldName>DbName</FieldName><FieldValue>' + $Db + '</FieldValue></FieldInformation>' +
             '<FieldInformation><CategoryName>Postgres</CategoryName><FieldName>User</FieldName><FieldValue>postgres</FieldValue></FieldInformation>' +
             '<FieldInformation><CategoryName>Postgres</CategoryName><FieldName>Pass</FieldName><FieldValue>' + $Pass + '</FieldValue></FieldInformation>' +

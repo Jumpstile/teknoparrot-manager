@@ -305,7 +305,7 @@ Describe 'FIX80 last screen: Next (audit item 2)' {
         $text = Get-F80BlockText -Blocks @($steps.DetailBlocks | Where-Object { $_.Heading -eq 'Your game ZIP files' })
         $text | Should -Match 'never deletes them'
         $text | Should -Match 'needs the original ZIP'
-        $text | Should -Match 'archive or delete the ZIP files yourself'
+        $text | Should -Match 'delete them yourself to save space'
         $steps.Next | Should -Not -Match 'ZIP'
     }
 
@@ -339,9 +339,9 @@ Describe 'FIX80 last screen: Next (audit item 2)' {
 
 Describe 'FIX80 optional steps (audit item 3)' {
     It 'asks one short question for <Step> and nothing else by default' -TestCases @(
-        @{ Step = 'ReShade'; Prompt = 'Optional: ReShade visuals. Set up now? (Y/N, D = what is this, default N)'; Default = 'N' },
-        @{ Step = 'DgVoodoo2'; Prompt = 'Optional: dgVoodoo2 for old games. Set up now? (Y/N, D = what is this, default N)'; Default = 'N' },
-        @{ Step = 'GpuFix'; Prompt = 'Optional: graphics card fixes. Apply now? (Y/N, D = what is this)'; Default = '' }
+        @{ Step = 'ReShade'; Prompt = 'Optional: ReShade visuals. Set up now? Y = Yes, do it. N = No, leave it as it is. D = Show what this is. Just pressing Enter means N.'; Default = 'N' },
+        @{ Step = 'DgVoodoo2'; Prompt = 'Optional: dgVoodoo2 for old games. Set up now? Y = Yes, do it. N = No, leave it as it is. D = Show what this is. Just pressing Enter means N.'; Default = 'N' },
+        @{ Step = 'GpuFix'; Prompt = 'Optional: graphics card fixes. Apply now? Y = Yes, do it. N = No, leave it as it is. D = Show what this is.'; Default = '' }
     ) {
         param($Step, $Prompt, $Default)
         # Mutation: print the old explanation page first, or change the default (the graphics card question has none).
@@ -430,9 +430,9 @@ Describe 'FIX80 Create Support Package (audit item 14)' {
         $lines | Should -Contain '  3) Return to the main menu'
         (Get-F80Flat) | Should -Not -Match 'allowlisted|ambient|intake|beside this script|\bTPM\b'
         (Get-F80Flat) | Should -Match 'Press D to see how'
-        # Mutation: say TPM hides a user name -> a name that sits in a log as plain text is still in the ZIP and the player is told otherwise.
-        (Get-F80Flat) | Should -Match 'hides passwords and Windows user folder paths'
-        (Get-F80Flat) | Should -Not -Match 'user name'
+        # Mutation: say TPM removes something it does not remove (the PC name, the Windows user name, e-mail addresses) -> the player shares a ZIP believing it is clean.
+        (Get-F80Flat) | Should -Match 'Passwords, your Windows user name, your PC name and e-mail addresses are removed'
+        (Get-F80Flat) | Should -Match 'the games that need attention'
         (Get-F80Flat) | Should -Match 'Look through the ZIP before you share it in public'
     }
 
@@ -455,7 +455,7 @@ Describe 'FIX80 Create Support Package (audit item 14)' {
         $script:F80Prompts.Count | Should -Be 2
         $script:F80Prompts[0] | Should -BeExactly '  Choose 1-3, or D for the steps'
         $text = Get-F80Flat
-        foreach ($fact in @('Troubleshooting', 'Save information to a text file', 'TeknoParrot-Manager-TeknoParrotUI-Troubleshooting.txt', 'Included: allowlisted current-run evidence plus labeled ambient diagnostics.', 'Never included: game files, credentials, or arbitrary folders.')) {
+        foreach ($fact in @('Troubleshooting', 'Save information to a text file', 'TeknoParrot-Manager-TeknoParrotUI-Troubleshooting.txt', 'Included: TeknoParrot Manager logs and reports, TeknoParrot logs, your control settings, and the settings and folder lists of games that need attention.', 'Never included: game files, save files, passwords, or your TeknoParrot Online sign-in.')) {
             $text | Should -Match ([regex]::Escape($fact))
         }
     }
@@ -503,6 +503,34 @@ Describe 'FIX80 Create Support Package (audit item 14)' {
         $script:F80Log | Should -Contain 'Result detail [Support package]: Reason: Access to the path is denied.'
     }
 
+    It 'keeps the reason on screen until Enter when a package was not created and the player opened Details (<Case>)' -TestCases @(
+        @{ Case = 'menu 17, Details'; Answers = @('D', ''); FromShortcut = $false; Prompts = 2 }
+        @{ Case = 'menu 17, Enter'; Answers = @(''); FromShortcut = $false; Prompts = 1 }
+        @{ Case = 'the ? shortcut, Details'; Answers = @('D'); FromShortcut = $true; Prompts = 1 }
+    ) {
+        param($Case, $Answers, $FromShortcut, $Prompts)
+        # Who it protects: a player whose package could not be made and who presses D to see why. The main menu clears the screen
+        # when it comes back, so the reason was gone before it could be read. The ? shortcut goes back to the same question without
+        # clearing anything, and a player who only pressed Enter has read all there is.
+        # Mutation: drop the Read-HostSafe pause after Details in Invoke-TpmSupportPackageNow -> menu 17 + D asks only one question.
+        Mock Write-TpmUnhandledErrorsToLog { }
+        Mock Invoke-TpmProgressGroup { & $Action }
+        Mock New-TpmSupportPackage { [pscustomobject]@{ Succeeded = $false; PackagePath = ''; Errors = @('There is not enough space on the disk.') } }
+        Install-F80Mocks -Interactive $true -Answers $Answers
+        $script:F80ScreenAtPrompt = New-Object System.Collections.Generic.List[string]
+        Mock Read-HostSafe {
+            [void]$script:F80ScreenAtPrompt.Add((Get-F80Flat))
+            [void]$script:F80Prompts.Add([string]$Prompt)
+            return $script:F80Answers.Dequeue()
+        }
+        Invoke-TpmSupportPackageNow -Layout ([pscustomobject]@{ Root = $TestDrive; SupportPackages = $TestDrive }) -FromShortcut:$FromShortcut
+        $script:F80Prompts.Count | Should -Be $Prompts
+        if ($Prompts -eq 2) {
+            $script:F80Prompts[1] | Should -BeExactly '  Press Enter to return to menu'
+            $script:F80ScreenAtPrompt[1] | Should -Match 'Reason: There is not enough space on the disk\.'
+        }
+    }
+
     It 'keeps the support results inside the console at <Width> columns' -TestCases @(
         @{ Width = 40 }, @{ Width = 60 }, @{ Width = 120 }
     ) {
@@ -524,7 +552,7 @@ Describe 'FIX80 Create Support Package (audit item 14)' {
     It 'no longer redraws the workflow footer after the support package' {
         # Mutation: restore the Render-TpmWorkflowStatus call that leaked the footer into the output.
         @(Get-F80Calls -Name 'Render-TpmWorkflowStatus').Count | Should -Be 0
-        @(Get-F80Calls -Name 'Write-TpmSupportPackageResult').Count | Should -Be 1
+        @(Get-F80Calls -Name 'Write-TpmSupportPackageResult' -AnyScope).Count | Should -Be 1
     }
 }
 
@@ -564,8 +592,8 @@ Describe 'FIX80 LaunchBox step (audit item 16)' {
     }
 
     It 'words a preview in plain words with the right plural: <Count> games' -TestCases @(
-        @{ Count = 1; Expected = 'Preview: LaunchBox would get 1 game. Nothing was changed.' },
-        @{ Count = 3; Expected = 'Preview: LaunchBox would get 3 games. Nothing was changed.' }
+        @{ Count = 1; Expected = 'Preview: LaunchBox would get 1 game. Games and LaunchBox were not changed.' },
+        @{ Count = 3; Expected = 'Preview: LaunchBox would get 3 games. Games and LaunchBox were not changed.' }
     ) {
         param($Count, $Expected)
         # Mutation: print the old "A write would add N game entries and change M file(s)" sentence.
@@ -675,7 +703,7 @@ Describe 'FIX80 LaunchBox step (audit item 16)' {
         (Get-F80Flat) | Should -Not -Match 'would get'
         Install-F80Mocks
         Write-TpmLaunchBoxPlan -Result $result -AlreadyShownSummary 'A different preview' -Unattended
-        (Get-F80Flat) | Should -Match 'Preview: LaunchBox would get 3 games\. Nothing was changed\.'
+        (Get-F80Flat) | Should -Match 'Preview: LaunchBox would get 3 games\. Games and LaunchBox were not changed\.'
         (Get-F80Flat) | Should -Not -Match 'same preview'
     }
 
@@ -723,6 +751,7 @@ Describe 'FIX80 LaunchBox step (audit item 16)' {
         Set-Content -LiteralPath (Join-Path $script:lbRoot 'LaunchBox.exe') -Value 'fixture'
         Mock Get-TpmGamesDbPath { Join-Path $script:lbRoot 'LaunchBox.exe' }
         Mock Invoke-TpmLaunchBoxMediaStep {}
+        Mock Invoke-TpmLaunchBoxStartMinimizedStep {}
         Mock Invoke-LaunchBoxDirectWrite {
             if (-not $PlanOnly) { throw 'Add wrote without approval.' }
             $result = New-F80LaunchBoxResult
@@ -738,6 +767,7 @@ Describe 'FIX80 LaunchBox step (audit item 16)' {
         (Get-F80Flat) | Should -Match 'same preview you just saw.*Add 4 new game entries'
         $script:F80Prompts[-1] | Should -Match 'Make these changes after a verified backup'
         $script:F80Defaults[-1] | Should -BeExactly 'N'
+        Should -Invoke Invoke-TpmLaunchBoxStartMinimizedStep -Times 1 -Exactly -ParameterFilter { $LbRoot -eq $script:lbRoot }
     }
 }
 
@@ -745,9 +775,9 @@ Describe 'FIX80 migration question (audit item 17)' {
     BeforeAll {
         $script:F80Layout = [pscustomobject]@{ Root = 'C:\Tpm\TeknoParrot\TeknoParrotManager' }
         $script:F80Destinations = @(
-            [pscustomobject]@{ Item = [pscustomobject]@{ Name = 'TeknoParrot-Manager.config.json' }; Bucket = 'State'; Destination = 'C:\Tpm\TeknoParrot\TeknoParrotManager\State\TeknoParrot-Manager.config.json' },
-            [pscustomobject]@{ Item = [pscustomobject]@{ Name = 'TeknoParrot-Manager.log' }; Bucket = 'Logs'; Destination = 'C:\Tpm\TeknoParrot\TeknoParrotManager\Logs\TeknoParrot-Manager.log' },
-            [pscustomobject]@{ Item = [pscustomobject]@{ Name = 'CustomThumbnails' }; Bucket = 'Assets'; Destination = 'C:\Tpm\TeknoParrot\TeknoParrotManager\Assets\CustomThumbnails' }
+            [pscustomobject]@{ Item = [pscustomobject]@{ Name = 'TeknoParrot-Manager.config.json'; IsDirectory = $false }; Bucket = 'State'; Destination = 'C:\Tpm\TeknoParrot\TeknoParrotManager\State\TeknoParrot-Manager.config.json' },
+            [pscustomobject]@{ Item = [pscustomobject]@{ Name = 'TeknoParrot-Manager.log'; IsDirectory = $false }; Bucket = 'Logs'; Destination = 'C:\Tpm\TeknoParrot\TeknoParrotManager\Logs\TeknoParrot-Manager.log' },
+            [pscustomobject]@{ Item = [pscustomobject]@{ Name = 'CustomThumbnails'; IsDirectory = $true }; Bucket = 'Assets'; Destination = 'C:\Tpm\TeknoParrot\TeknoParrotManager\Assets\CustomThumbnails' }
         )
     }
 
@@ -758,7 +788,7 @@ Describe 'FIX80 migration question (audit item 17)' {
         $lines = @(Get-F80Lines)
         $lines | Should -Contain '  TeknoParrot Manager can tidy its own files into one folder.'
         $lines | Should -Contain '  Your games and TeknoParrot files are not touched.'
-        $lines | Should -Contain '  Files you put in the old SupportPackages folder will be moved too.'
+        $lines | Should -Contain '  Everything inside these old folders moves too, even files you added yourself: CustomThumbnails.'
         $lines | Should -Contain '  If you say N, nothing changes. It will ask again next time.'
         @($lines | Where-Object { $_.Trim() }).Count | Should -Be 4
         (Get-F80Flat) | Should -Not -Match 'C:\\|->|Destination root|Not moved|State:|Logs:'
@@ -791,7 +821,8 @@ Describe 'FIX80 migration question (audit item 17)' {
         @($blocks | ForEach-Object { $_.Heading }) | Should -Be @('Where the files go', 'TeknoParrot-Manager.config.json', 'TeknoParrot-Manager.log', 'CustomThumbnails')
         $general = @($blocks[0].Lines)
         $general | Should -Contain 'Folder: C:\Tpm\TeknoParrot\TeknoParrotManager'
-        $general | Should -Contain 'Not moved: games, ROM ZIP sources, TeknoParrot installation files, LaunchBox data, and other frontend data. Everything inside the old SupportPackages folder is moved with it.'
+        $general | Should -Contain 'Not moved: games, ROM ZIP sources, TeknoParrot installation files, LaunchBox data, and other frontend data.'
+        $general | Should -Contain 'Everything inside these old folders moves with them, even files you added yourself: CustomThumbnails.'
         $general | Should -Contain 'If you choose N: nothing is moved. TeknoParrot Manager starts normally and asks again next time.'
         $general | Should -Contain 'Report, saved only if you choose Y: C:\Tpm\Reports\TPM-migration-1.md'
         @($blocks[2].Lines) | Should -Be @('Group: Logs', 'Goes to: C:\Tpm\TeknoParrot\TeknoParrotManager\Logs\TeknoParrot-Manager.log')
@@ -812,8 +843,8 @@ Describe 'FIX80 migration question (audit item 17)' {
         $result.ReasonCode | Should -BeExactly 'DECLINED'
         [System.IO.File]::ReadAllText($config) | Should -BeExactly '{}'
         $script:F80Prompts.Count | Should -Be 2
-        $script:F80Prompts[0] | Should -BeExactly 'Tidy up now? (Y/N, D = show the list)'
-        $script:F80Prompts[1] | Should -BeExactly 'Tidy up now? (Y/N, D = show the list)'
+        $script:F80Prompts[0] | Should -BeExactly 'Tidy up now? Y = Yes, do it. N = No, leave it as it is. D = Show the details. Just pressing Enter means N.'
+        $script:F80Prompts[1] | Should -BeExactly 'Tidy up now? Y = Yes, do it. N = No, leave it as it is. D = Show the details. Just pressing Enter means N.'
         $script:F80Defaults[0] | Should -BeExactly 'N'
         (Get-F80Flat) | Should -Match 'Goes to:'
         (Get-F80Flat) | Should -Match 'TeknoParrot-Manager\.config\.json'

@@ -32,9 +32,9 @@ BeforeAll {
         $privateTemp = Join-Path $root 'Temp'
         $folder = Join-Path (Join-Path $profiles 'FullBackup') $script:F110BackupName
         foreach ($dir in @($profiles, $outside, $privateTemp, $folder)) { [void][System.IO.Directory]::CreateDirectory($dir) }
-        [System.IO.File]::WriteAllText((Join-Path $profiles 'CURRENT.xml'), '<GameProfile><GameName>Current</GameName></GameProfile>')
-        [System.IO.File]::WriteAllText((Join-Path $folder 'G.xml'), '<GameProfile><GameName>Backed up</GameName></GameProfile>')
-        [System.IO.File]::WriteAllText((Join-Path $outside 'Outside.xml'), '<GameProfile><GameName>Not ours</GameName></GameProfile>')
+        [System.IO.File]::WriteAllText((Join-Path $profiles 'CURRENT.xml'), '<GameProfile><GameNameInternal>Current</GameNameInternal></GameProfile>')
+        [System.IO.File]::WriteAllText((Join-Path $folder 'G.xml'), '<GameProfile><GameNameInternal>Backed up</GameNameInternal></GameProfile>')
+        [System.IO.File]::WriteAllText((Join-Path $outside 'Outside.xml'), '<GameProfile><GameNameInternal>Not ours</GameNameInternal></GameProfile>')
         $link = Join-Path $profiles 'LinkedFolder'
         if ($WithLink) { [void](New-Item -ItemType Junction -Path $link -Target $outside) }
         return [pscustomobject]@{ Profiles = $profiles; Outside = $outside; Link = $link; BackupFolder = $folder; PrivateTemp = $privateTemp }

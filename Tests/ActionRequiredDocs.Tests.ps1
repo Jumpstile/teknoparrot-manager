@@ -7,7 +7,7 @@ BeforeAll {
     $names = @(
         'Get-TeknoParrotWizardAdviceLines', 'Get-TpmActionRequiredGroups', 'Get-TpmActionRequiredPlainLines',
         'Get-TpmExecutableDisplayName', 'Get-TpmRepairFileFollowUpBlocks', 'Get-TpmTransactionField',
-        'New-TpmActionRequiredReportText', 'Get-TpmPrerequisiteScreenLines', 'Format-TpmNameList', 'Join-TpmPostgresSetupNames'
+        'New-TpmActionRequiredReportText', 'Get-TpmPrerequisiteScreenLines', 'Format-TpmNameList', 'Join-TpmPostgresSetupNames', 'Test-TpmStandaloneFolderName'
     )
     foreach ($function in $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -in $names }, $true)) {
         . ([scriptblock]::Create($function.Extent.Text))
@@ -17,6 +17,7 @@ BeforeAll {
     function Write-TpmText { param($Text, $Color, [switch]$BreakLongWords, [switch]$BlankBefore, [switch]$BlankAfter) }
     function Write-Log {}
     function Get-TpmGameTitle { param($Code) $Code }
+    function Get-TpmGuideStandaloneGames { @() }
     $script:docs = @(
         @{ Name = 'README.md'; Text = [IO.File]::ReadAllText((Join-Path $root 'README.md')) }
         @{ Name = 'docs/USER-GUIDE.md'; Text = [IO.File]::ReadAllText((Join-Path $root 'docs/USER-GUIDE.md')) }
@@ -75,5 +76,62 @@ Describe 'Action Required rows match the program' {
             })
             $missing | Should -BeNullOrEmpty -Because ("{0} uses these titles not shown by TPM: {1}" -f $doc.Name, ($missing -join ' | '))
         }
+    }
+}
+
+Describe 'Issue 260: the open-TeknoParrot question comes after the first-time setup steps' {
+    BeforeAll {
+        # The saved report and the run id are not what is tested here; the real screen block runs with these stand-ins.
+        function Write-TpmActionRequiredReports { param([Parameter(ValueFromRemainingArguments)]$Ignored) $true }
+        function Get-TpmSessionRunId { 'fixture-run' }
+        function Read-TpmYesNo { param([string]$Prompt, [string]$Default) }
+        function Invoke-ActionScreenFixture {
+            param([string]$State = 'Incomplete', [bool]$Unattended = $false, [bool]$DryRun = $false)
+            $tpRoot = Join-Path $TestDrive 'tp-fixture'
+            [void][System.IO.Directory]::CreateDirectory($tpRoot)
+            [System.IO.File]::WriteAllText((Join-Path $tpRoot 'TeknoParrotUi.exe'), '')
+            $script:FixtureExe = Join-Path $tpRoot 'TeknoParrotUi.exe'
+            $hasAnyAction = $true
+            $dryRunActive = $DryRun
+            $wizardAdviceLines = @(Get-TeknoParrotWizardAdviceLines -WizardState @{ State = $State } -TeknoParrotRoot $tpRoot)
+            $onboardingFollowUp = [System.Collections.Generic.List[string]]::new()
+            $onboardingFollowUp.AddRange([string[]]$wizardAdviceLines)
+            $result = [pscustomobject]@{ Unmatched = @() }
+            $manualRegData = @{}; $amb2 = @(); $nf = @()
+            $compatWarnings = @{ PathTooLong = @(); DllMismatch = @(); GpuIncompatible = @(); BiosMissing = @(); ExeMissing = @() }
+            $controlReadinessItems = @()
+            & $script:ActionScreen
+        }
+    }
+    BeforeEach {
+        $script:Shown = [System.Collections.Generic.List[string]]::new()
+        $script:Answer = 'N'
+        Mock Write-Host { [void]$script:Shown.Add(([string]$Object).Trim()) }
+        Mock Write-TpmText { [void]$script:Shown.Add($Text.Trim()) }
+        Mock Read-TpmYesNo { [void]$script:Shown.Add('QUESTION: ' + $Prompt.Trim()); $script:Answer }
+        Mock Start-Process {}
+    }
+
+    It 'shows the numbered steps first and only then asks, and N opens nothing' {
+        # Who it protects: a new player who must read why TeknoParrot should be opened before being asked to open it.
+        Invoke-ActionScreenFixture
+        $steps = $script:Shown.IndexOf('1. Open this file: ' + $script:FixtureExe)
+        $question = $script:Shown.IndexOf('QUESTION: Open TeknoParrot now?')
+        $steps | Should -BeGreaterOrEqual 0
+        $question | Should -BeGreaterThan $steps
+        Should -Invoke Start-Process -Times 0 -Exactly
+    }
+
+    It 'starts only TeknoParrotUi.exe when the answer is Y' {
+        $script:Answer = 'Y'
+        Invoke-ActionScreenFixture
+        Should -Invoke Start-Process -Times 1 -Exactly -ParameterFilter { $FilePath -eq $script:FixtureExe }
+    }
+
+    It 'does not ask when the run is unattended or a preview, or when TeknoParrot says its setup is complete' {
+        Invoke-ActionScreenFixture -Unattended $true
+        Invoke-ActionScreenFixture -DryRun $true
+        Invoke-ActionScreenFixture -State 'Complete'
+        Should -Invoke Read-TpmYesNo -Times 0 -Exactly
     }
 }

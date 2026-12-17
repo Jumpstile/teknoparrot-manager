@@ -246,21 +246,27 @@ Describe 'Controller layout apply' {
         function script:Invoke-CtlApply { param([string]$Path, [bool]$DryRun = $false, [string]$Signature = '', $Layout = $script:Layout) Invoke-TpmBaselineApply -UserProfilesDir $script:Dir -ProfilePath $Path -GameProfilesDir $script:Game -Layout $Layout -DryRun $DryRun -ExpectedSignature $Signature }
     }
 
-    It 'the learned arcade layout leaves a DirectInput game exactly as it is, with no Xbox switch and no changed bindings' {
+    It 'the learned keys leave an XInput game exactly as it is, with a refused result for every control and no Xbox switch' {
         [void](New-CtlTemplate -Dir $script:Game -Name 'GameL')
-        $path = New-CtlProfile -Dir $script:Dir -Name 'GameL'
+        $path = New-CtlProfile -Dir $script:Dir -Name 'GameL' -Api XInput
         $before = [System.IO.File]::ReadAllBytes($path)
         $layout = @(Get-TpmBaselineLayout -Baseline (New-TpmBaseline -Preset 'LearnedArcade'))
         $plan = Get-TpmBaselineGamePlan -ProfilePath $path -GameProfilesDir $script:Game -Layout $layout
         $plan.NeedsApiChange | Should -BeFalse
         $plan.Status | Should -Be 'NoChange'
-        $r = Invoke-CtlApply -Path $path -Layout $layout
-        $r.Status | Should -Be 'NoChange'
+        $learned = @{ UserProfilesDir = $script:Dir; ProfilePath = $path; GameProfilesDir = $script:Game; StateRoot = $script:Root; Layout = @(); LearnedPolicy = 'Fill'
+            LearnedKeys = @{ 'Test|None' = 'F12'; 'P1Button2|None' = 'B' } }
+        $preview = Invoke-TpmBaselineApply @learned
+        $result = Invoke-TpmBaselineApply @learned -ExpectedSignature $preview.Signature -DryRun $false
+        $result.Status | Should -Be 'Refused'
+        $result.Reason | Should -Match 'uses XInput'
+        (@($result.Slots | Where-Object { $_.Label -eq 'Test' })[0]).Outcome | Should -Be 'Refused'
+        @($result.Slots | Where-Object Outcome -in @('Changed', 'Planned')).Count | Should -Be 0
         [System.Convert]::ToBase64String([System.IO.File]::ReadAllBytes($path)) | Should -Be ([System.Convert]::ToBase64String($before))
-        (Get-ProfileInputApi (Read-Xml $path)) | Should -Be 'DirectInput'
+        (Get-ProfileInputApi (Read-Xml $path)) | Should -Be 'XInput'
     }
 
-    It 'reports missing shared controls and leaves an unverified RawInput game alone' {
+    It 'reports a plain reason for every control and leaves an unverified RawInput game alone' {
         [void](New-CtlTemplate -Dir $script:Game -Name 'GameUnverified')
         $path = New-CtlProfile -Dir $script:Dir -Name 'GameUnverified' -Api RawInput
         $before = [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
@@ -270,8 +276,16 @@ Describe 'Controller layout apply' {
             $preview = Invoke-TpmBaselineApply @argsForGame -LearnedPolicy $policy
             $result = Invoke-TpmBaselineApply @argsForGame -LearnedPolicy $policy -ExpectedSignature $preview.Signature -DryRun $false
             $result.Status | Should -Be $(if ($policy -eq 'Keep') { 'NoChange' } else { 'Refused' })
-            if ($policy -ne 'Keep') { $preview.Reason | Should -Match 'set the controls there' }
             $result.StillNeeds | Should -Contain 'Service1: not in this game.'
+            # Every control has one result with a reason. A game TPM cannot confirm is "refused", a game the player keeps is "kept".
+            $slots = @($result.Slots | Where-Object Outcome -ne 'Absent')
+            $slots.Count | Should -Be 7
+            foreach ($slot in $slots) { $slot.Reason | Should -Not -BeNullOrEmpty }
+            if ($policy -eq 'Keep') { @($slots | Where-Object Outcome -ne 'Kept').Count | Should -Be 0; $result.Reason | Should -Be 'You chose to keep your game settings.' }
+            else {
+                $result.Reason | Should -Match 'does not use a confirmed RawInput or DirectInput setting'
+                @($slots | Where-Object Outcome -eq 'Refused').Count | Should -BeGreaterThan 0
+            }
             [Convert]::ToBase64String([IO.File]::ReadAllBytes($path)) | Should -BeExactly $before
         }
     }
@@ -467,7 +481,7 @@ Describe 'Controller layout apply' {
         $backupName = [IO.Path]::GetFileName([string]$result.Backup.Path)
         $backupInfo = Get-TpmUserProfilesBackupInfo -Name $backupName
         $clock = $backupInfo.WhenUtc.ToLocalTime().ToString('HH:mm', [Globalization.CultureInfo]::InvariantCulture)
-        $result.Reason | Should -Match "^The game settings file is missing\. In Restore backup, look for Saved copy, .+ $clock\. Restoring it replaces all game settings\.$"
+        $result.Reason | Should -Match "^The game settings file is missing\. In Restore backup, look for Before setting up your controller layout, .+ $clock\. Restoring it replaces all game settings\.$"
         $backupFile = Join-Path $result.Backup.Path 'GameSaveFailed.xml'
         [Convert]::ToBase64String([IO.File]::ReadAllBytes($backupFile)) | Should -BeExactly $before
         $kept = Get-ChildItem -LiteralPath $script:Dir -Filter 'GameSaveFailed.xml.*.tmp' -File
@@ -689,10 +703,58 @@ Describe 'Controller layout apply' {
         Test-Path (Join-Path $script:Dir 'FullBackup') | Should -BeFalse
     }
 
+    It 'records what happened to each approved game for the support package, and writes nothing for a game that was not approved' {
+        # Who it protects: a tester who sends a support package after the layout was applied: it must say which games were changed (the file before and after) and which were left alone.
+        # Mutation: take the call to Add-TpmChangeRecord out of the batch -> no record is written and the support package never shows a last apply.
+        foreach ($n in 'GameA', 'GameB', 'GameC') { [void](New-CtlTemplate -Dir $script:Game -Name $n) }
+        $a = New-CtlProfile -Dir $script:Dir -Name 'GameA'
+        $b = New-CtlProfile -Dir $script:Dir -Name 'GameB'
+        $c = New-CtlProfile -Dir $script:Dir -Name 'GameC'
+        $stateFolder = Join-Path $script:Root 'State'
+        $script:TpmOwnedLayout = [pscustomobject]@{ State = $stateFolder }
+        try {
+            $preview = Invoke-TpmBaselineBatch -UserProfilesDir $script:Dir -ProfilePaths @($a, $b) -GameProfilesDir $script:Game -Layout $script:Layout -DryRun $true
+            $signatures = @{}
+            foreach ($row in $preview.Results) { $signatures[$row.Path] = $row.Signature }
+            [void](Invoke-TpmBaselineBatch -UserProfilesDir $script:Dir -ProfilePaths @($a, $b, $c) -GameProfilesDir $script:Game -Layout $script:Layout -DryRun $false -Signatures $signatures)
+            $records = @((Get-TpmSupportChangeRecords -StateDirectory $stateFolder).Records)
+        } finally { $script:TpmOwnedLayout = $null }
+        @($records | Where-Object { $_.Step -eq 'ControlsApply' }).Count | Should -Be 2
+        @($records | ForEach-Object { $_.Code } | Sort-Object) | Should -Be @('GameA', 'GameB')
+        $one = @($records | Where-Object { $_.Code -eq 'GameA' })[0]
+        $one.Result | Should -Be 'Changed'
+        $one.TeknoParrotUiRunning | Should -BeFalse
+        $one.Files[0].Path | Should -Be 'GameA.xml'
+        $one.Files[0].Before.Sha256 | Should -Not -Be $one.Files[0].After.Sha256
+        $one.Files[0].After.Sha256 | Should -Be (Get-FileHash -LiteralPath $a -Algorithm SHA256).Hash
+        $one.Files[0].Backup | Should -Match '^ControllerLayout_'
+    }
+
+    It 'records a refusal for an approved game while TeknoParrotUI is open, and the game file stays as it was' {
+        # Who it protects: a tester whose layout was not saved because TeknoParrotUI was open: the package must say so for that game.
+        [void](New-CtlTemplate -Dir $script:Game -Name 'GameA')
+        $path = New-CtlProfile -Dir $script:Dir -Name 'GameA'
+        $before = [IO.File]::ReadAllBytes($path)
+        $stateFolder = Join-Path $script:Root 'State'
+        $script:TpmOwnedLayout = [pscustomobject]@{ State = $stateFolder }
+        try {
+            $preview = Invoke-TpmBaselineBatch -UserProfilesDir $script:Dir -ProfilePaths @($path) -GameProfilesDir $script:Game -Layout $script:Layout -DryRun $true
+            Mock Get-Process { [pscustomobject]@{ Id = 1 } } -ParameterFilter { $Name -eq 'TeknoParrotUi' }
+            [void](Invoke-TpmBaselineBatch -UserProfilesDir $script:Dir -ProfilePaths @($path) -GameProfilesDir $script:Game -Layout $script:Layout -DryRun $false -Signatures @{ $path = $preview.Results[0].Signature })
+            $records = @((Get-TpmSupportChangeRecords -StateDirectory $stateFolder).Records)
+        } finally { $script:TpmOwnedLayout = $null }
+        $records.Count | Should -Be 1
+        $records[0].Step | Should -Be 'ControlsApply'
+        $records[0].Code | Should -Be 'GameA'
+        $records[0].Result | Should -Be 'Refused'
+        $records[0].TeknoParrotUiRunning | Should -BeTrue
+        [IO.File]::ReadAllBytes($path) | Should -Be $before
+    }
+
     It 'keeps a newer profile when a change during the safety backup makes it fail' {
         [void](New-CtlTemplate -Dir $script:Game -Name 'GameA')
         $script:CtlChangedDuringBackup = New-CtlProfile -Dir $script:Dir -Name 'GameA'
-        $newer = '<GameProfile><GameName>Newer settings</GameName></GameProfile>'
+        $newer = '<GameProfile><GameNameInternal>Newer settings</GameNameInternal></GameProfile>'
         Mock New-TpmVerifiedUserProfilesBackup {
             [IO.File]::WriteAllText($script:CtlChangedDuringBackup, $newer)
             [pscustomobject]@{ Verified = $false }

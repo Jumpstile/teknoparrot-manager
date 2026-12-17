@@ -361,7 +361,7 @@ Describe 'FIX72 result screen: a short plain summary, a plain choice, every fact
         $screen.Choice | Should -BeExactly $Choice -Because $Case
         if ($null -eq $Mode) { $screen.PendingApplyMode | Should -BeNullOrEmpty -Because $Case } else { $screen.PendingApplyMode | Should -BeExactly $Mode -Because $Case }
         if ($null -eq $Action) { $screen.PendingReShadeAction | Should -BeNullOrEmpty -Because $Case } else { $screen.PendingReShadeAction | Should -BeExactly $Action -Because $Case }
-        @($script:fix72Prompts | Where-Object { $_ -like '*(Y/N)*' }).Count | Should -Be 0
+        @($script:fix72Prompts | Where-Object { $_ -match '\(Y/N\)|Y = Yes' }).Count | Should -Be 0
         if ($Case -eq 'A') { (Get-Fix72Text -Rows $script:fix72Rows) | Should -Match 'a copy of the old files is saved, so you can undo it' }
     }
 
@@ -460,7 +460,7 @@ Describe 'FIX72 how a protected game is classified and worded' {
         (Get-TpmReShadeProtectedGroupText -Code 'RESHADE_NOT_OWNED' -Count 61) | Should -BeExactly '61 games already have a ReShade that TeknoParrot Manager did not install.'
         (Get-TpmReShadeProtectedGroupText -Code 'RESHADE_EARLIER_VERSION' -Count 1) | Should -BeExactly '1 game has ReShade files from an earlier version of TeknoParrot Manager.'
         (Get-TpmReShadeProtectedGroupText -Code 'RESHADE_PREINSTALLED' -Count 2) | Should -BeExactly '2 games came with ReShade files of their own.'
-        (Get-TpmReShadeProtectedGroupText -Code 'RESHADE_FILE_NOT_OWNED' -Count 1) | Should -BeExactly '1 game has a file in its folder that TeknoParrot Manager did not install.'
+        (Get-TpmReShadeProtectedGroupText -Code 'RESHADE_FILE_NOT_OWNED' -Count 1) | Should -BeExactly '1 game has a ReShade file in its folder that is not the one TeknoParrot Manager put there.'
         (Get-TpmReShadeProtectedGroupText -Code 'RESHADE_OWNER_UNKNOWN' -Count 3) | Should -BeExactly 'TeknoParrot Manager could not tell who installed the ReShade files in 3 games.'
     }
 
@@ -542,7 +542,7 @@ Describe 'FIX72 the real setup records the reason a game is protected' {
         $result.Protected | Should -Be 1
         $result.ProtectedRecords[0].Code | Should -BeExactly 'RESHADE_FILE_NOT_OWNED'
         $result.ProtectedRecords[0].Detail | Should -BeExactly 'Existing file not managed by TeknoParrot Manager was preserved: dxgi.dll'
-        $result.ProtectedDetails | Should -Contain 'Game: protected existing ReShade files'
+        $result.ProtectedDetails | Should -Contain 'Game: a ReShade file in the game folder is not the one TeknoParrot Manager put there'
     }
 }
 

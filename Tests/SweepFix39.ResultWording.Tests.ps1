@@ -78,7 +78,7 @@ BeforeAll {
         if ($FolderOnly) { [void][System.IO.Directory]::CreateDirectory((Join-Path $dir 'BepInEx')) }
         # A left-over shim: winhttp.dll is there but there is no BepInEx folder.
         if ($ShimOnly) { [System.IO.File]::WriteAllText((Join-Path $dir 'winhttp.dll'), 'fixture') }
-        [System.IO.File]::WriteAllText((Join-Path $Library.Profiles ($Code + '.xml')), ('<GameProfile><GameName>{0}</GameName><GamePath>{1}</GamePath></GameProfile>' -f $Label, [System.Security.SecurityElement]::Escape($exe)))
+        [System.IO.File]::WriteAllText((Join-Path $Library.Profiles ($Code + '.xml')), ('<GameProfile><GameNameInternal>{0}</GameNameInternal><GamePath>{1}</GamePath></GameProfile>' -f $Label, [System.Security.SecurityElement]::Escape($exe)))
     }
 }
 
