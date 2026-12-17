@@ -41687,11 +41687,11 @@ function Get-TpmGameRulesSupportSpec {
             Steps           = @{ Max = 4000; Key = 'Target,Kind'; Row = @{ Target = 'profile'; Kind = 'kind'; Params = 'params' } }
         }
         Kinds = [ordered]@{
-            CompanionZips = @{ Since = 'RC9.8'; Params = @{ ZipNames = @(1, 10, 'zip') } }
-            TwinProfiles  = @{ Since = 'RC9.8'; Params = @{ TwinOf = 'profile' } }
-            Developer     = @{ Since = 'RC9.8'; Params = @{ 'Name?' = 'text80'; 'Blank?' = 'true'; '#' = 1 } }
-            PackageMaker  = @{ Since = 'RC9.8'; Params = @{ Package = 'folder'; Maker = 'text80' } }
-            EmulatorFlags = @{ Since = 'RC9.8'; Params = @{ 'PackageFolders?' = 'true'; 'StartupFilesOf?' = 'type'; '#' = 1 } }
+            CompanionZips = @{ Since = 'RC9.7'; Params = @{ ZipNames = @(1, 10, 'zip') } }
+            TwinProfiles  = @{ Since = 'RC9.7'; Params = @{ TwinOf = 'profile' } }
+            Developer     = @{ Since = 'RC9.7'; Params = @{ 'Name?' = 'text80'; 'Blank?' = 'true'; '#' = 1 } }
+            PackageMaker  = @{ Since = 'RC9.7'; Params = @{ Package = 'folder'; Maker = 'text80' } }
+            EmulatorFlags = @{ Since = 'RC9.7'; Params = @{ 'PackageFolders?' = 'true'; 'StartupFilesOf?' = 'type'; '#' = 1 } }
         }
         OperationTypes = @($operation.Keys | Where-Object { $operation[$_] -is [hashtable] })
     }

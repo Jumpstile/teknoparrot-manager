@@ -11,8 +11,8 @@ The rule behind everything here: support is the default. A new game with no spec
 | The signed game support file `TpmGameSupportV1.json` and its `.sig`: downloaded when TPM starts, strict check, saved copy, 1 MB limit, same off switch as the game rules file | Built |
 | The rows TPM uses: `PathLimits`, `FileVersionPins`, `GpuWarnings`, `ThirdPartyNotes` | Built |
 | `Recipes` (a patch for a game that has no built-in recipe) and `Steps` (a named action with plain values) | Built: the file format and the strict check |
-| Applying a data recipe, and its Undo | Built in RC9.8: from a local ZIP only, with every hash pinned. TPM saves the patch list it applied, so Undo still works after a newer data file drops the recipe |
-| The five step kinds (`CompanionZips`, `TwinProfiles`, `Developer`, `PackageMaker`, `EmulatorFlags`) | Built in RC9.8. A TPM from before RC9.8 shows "This game needs a newer TeknoParrot Manager for one setup step. Update TPM to finish setting it up." for a game with such a row, and nothing else changes |
+| Applying a data recipe, and its Undo | Built in RC9.7: from a local ZIP only, with every hash pinned. TPM saves the patch list it applied, so Undo still works after a newer data file drops the recipe |
+| The five step kinds (`CompanionZips`, `TwinProfiles`, `Developer`, `PackageMaker`, `EmulatorFlags`) | Built in RC9.7. A TPM from before RC9.7 shows "This game needs a newer TeknoParrot Manager for one setup step. Update TPM to finish setting it up." for a game with such a row, and nothing else changes |
 | The owner tools `scripts\New-TpmGameDataFile.ps1`, `scripts\Sign-TpmGameData.ps1`, `scripts\Test-TpmGameDataIsNewer.ps1` and the workflow `.github\workflows\game-data-publish.yml` | Built |
 
 ## 1. A new TeknoParrot version arrived: find the new games
@@ -39,7 +39,7 @@ Everything else (new games listed as "New profiles") needs nothing from you.
 | A file that must stay at an older version | A `FileVersionPins` row | `{ "Profile": "BBCP", "FileName": "iDmacDrv32.dll", "RequiredCrc": "F1FF8CC9" }` |
 | A warning that it does not work on one graphics card maker | A `GpuWarnings` row | `{ "Profile": "ActionDeka", "Vendor": "Intel" }` |
 | Something the player must get from someone else, with a file TPM can look for | A `ThirdPartyNotes` row (the message is plain text of 300 characters or less, with no web address) | `{ "Profile": "PigsMightFly", "Game": "Pigs Might Fly", "Need": "Two Sega folders, each with game.ini and Install.ini", "Message": "The game needs two folders, Sega\\Shell and Sega\\PigsMightFly, each with a game.ini and an Install.ini. Get them from your own copy of the game.", "Checks": [ { "Path": "Sega/Shell/game.ini" } ] }` |
-| A patch for the game's files (local ZIP only, every hash pinned) | A `Recipes` row, in the same shape as an entry of `scripts\TpmRequiredPatchRecipes.json` with `SourceUrl` and `SourceRevision` empty. It uses only the operations `CreateFile`, `ReplaceFile`, `PatchBytes`, `SetIniValue` and `MoveAsideFile`. A TPM before RC9.8 does not offer it | the entry `mars-sortie-bepinex-plugin-restore` in `scripts\TpmRequiredPatchRecipes.json` |
+| A patch for the game's files (local ZIP only, every hash pinned) | A `Recipes` row, in the same shape as an entry of `scripts\TpmRequiredPatchRecipes.json` with `SourceUrl` and `SourceRevision` empty. It uses only the operations `CreateFile`, `ReplaceFile`, `PatchBytes`, `SetIniValue` and `MoveAsideFile`. A TPM before RC9.7 does not offer it | the entry `mars-sortie-bepinex-plugin-restore` in `scripts\TpmRequiredPatchRecipes.json` |
 | A named action that a step kind can say | A `Steps` row: `{ "Target": <profile code>, "Kind": <name>, "Params": { ... } }` with a kind from section 8 | `{ "Target": "NewGameZ", "Kind": "CompanionZips", "Params": { "ZipNames": [ "midssio.zip" ] } }` |
 | Something no row can say (see section 9) | A TPM release. Mark the game `new kind` | none |
 
@@ -122,11 +122,11 @@ A version number never goes down, so you do not delete a published file. Remove 
 
 | Kind | `Target` is | `Params` | What the player gets | Added in |
 |---|---|---|---|---|
-| `CompanionZips` | a profile code | `ZipNames`: 1 to 10 ZIP names | TPM checks that the named ZIPs sit beside the game ZIP and names any that are missing. It never downloads them | RC9.8 |
-| `TwinProfiles` | the newer profile code | `TwinOf`: one profile code | Two installed profiles of one game are added as one LaunchBox game with two versions. A pair TPM finds itself always wins, and a row whose twin is not installed does nothing | RC9.8 |
-| `Developer` | a profile code | `Name` (up to 80 characters) or `Blank` (true), exactly one | The LaunchBox developer for a game the game list does not name, or none even when the list names one | RC9.8 |
-| `PackageMaker` | the package name | `Package`: a plain folder name, `Maker`: up to 80 characters | The maker for every game of one TeknoParrot add-on package. A maker this release already knows is never replaced | RC9.8 |
-| `EmulatorFlags` | an emulator type that already has a plain row | `PackageFolders` (true) or `StartupFilesOf`: another emulator type, exactly one | For a new emulator type: each game names its own add-on folder, or the type uses another type's startup files | RC9.8 |
+| `CompanionZips` | a profile code | `ZipNames`: 1 to 10 ZIP names | TPM checks that the named ZIPs sit beside the game ZIP and names any that are missing. It never downloads them | RC9.7 |
+| `TwinProfiles` | the newer profile code | `TwinOf`: one profile code | Two installed profiles of one game are added as one LaunchBox game with two versions. A pair TPM finds itself always wins, and a row whose twin is not installed does nothing | RC9.7 |
+| `Developer` | a profile code | `Name` (up to 80 characters) or `Blank` (true), exactly one | The LaunchBox developer for a game the game list does not name, or none even when the list names one | RC9.7 |
+| `PackageMaker` | the package name | `Package`: a plain folder name, `Maker`: up to 80 characters | The maker for every game of one TeknoParrot add-on package. A maker this release already knows is never replaced | RC9.7 |
+| `EmulatorFlags` | an emulator type that already has a plain row | `PackageFolders` (true) or `StartupFilesOf`: another emulator type, exactly one | For a new emulator type: each game names its own add-on folder, or the type uses another type's startup files | RC9.7 |
 
 A kind never changes meaning. A need for a new parameter becomes a new kind name, so an older TPM skips it safely.
 
