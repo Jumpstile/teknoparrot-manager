@@ -1995,7 +1995,7 @@ function Read-TpmRequiredPatchCatalog {
     return [pscustomobject]@{ Path=$path; Content=$content; CatalogSha256=$sha256; Entries=@($catalog.Entries); Schema=[int]$catalog.Schema }
 }
 
-# Recipes from the signed game support file never join the shipped list: TPM writes their own catalog text and hashes it (the owner's signature was checked when the file was loaded).
+# Recipes from the signed game support file never join the shipped list: TeknoParrot Manager writes their own catalog text and hashes it (the owner's signature was checked when the file was loaded).
 # Before one is applied that text is saved once as GameRules\recipes\<hash>.json and never deleted. A receipt names the hash, and Undo needs the exact recipe that was applied.
 function Get-TpmDataCatalogFile { param([string]$Sha256) return $(if ([string]$script:TpmGameRulesRoot) { Join-Path $script:TpmGameRulesRoot ('recipes\' + $Sha256.ToLowerInvariant() + '.json') } else { '' }) }
 
