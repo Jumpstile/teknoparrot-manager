@@ -17,7 +17,7 @@ BeforeAll {
         'Save-XmlMaybe', 'Get-TpmProfileWriteFingerprint', 'Resolve-TpmRegistrationSaveFailure',
         'New-TpmVerifiedUserProfilesBackup', 'Assert-TpmRegisteredGamePath', 'Set-TpmRegistrationGamePath',
         'Test-PathInside', 'Get-DatEntryForZipName', 'Get-TpmZipBaseName', 'Get-TpmBezelNumberText',
-        'Get-TpmProfileFileExtensions', 'Get-TpmDatNamedProfileCodes', 'Register-TpmDatSecondProfiles', 'Register-TpmTeknoChiTwins', 'Get-TpmTeknoChiTwinTable',
+        'Get-TpmProfileFileExtensions', 'Get-TpmDatNamedProfileCodes', 'Register-TpmDatSecondProfiles', 'Register-TpmTeknoChiTwins', 'Get-TpmTeknoChiTwinTable', 'Get-TpmGameRulesSteps',
         'Build-ProfileIndex', 'Get-TpmDirectoryEntriesWithDiscoveryProgress',
         'Get-TpmGameTitle', 'Get-TpmTeknoParrotGameName', 'Get-TpmTeknoParrotMetadataFacts', 'Get-TpmGameDisplayLabel', 'Split-TpmRunTogetherGameName'
     )
