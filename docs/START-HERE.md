@@ -6,7 +6,7 @@ It is not TeknoParrot. It does not install or set up TeknoParrot itself.
 
 Allow about 10 minutes for TeknoParrot Manager setup and your first small game, once the downloads are ready. Installing TeknoParrot, downloading updates, extracting large games, and setting up a wheel or lightgun can take longer.
 
-This guide describes v1.0 RC9.6. If your menu looks different, follow the menu names.
+This guide describes v1.0 RC9.7. If your menu looks different, follow the menu names.
 
 Each step below has one action. "You will see" tells you what should appear. "Next" tells you what to do after that.
 
@@ -217,7 +217,7 @@ Close TeknoParrotUI before TeknoParrot Manager changes UserProfiles.
 
    Next: go to section 4.
 
-Keeping TeknoParrot up to date is your job, not TeknoParrot Manager's. TeknoParrot Manager does not update TeknoParrot, does not check whether the setup files in `GameProfiles` are current, and never opens TeknoParrotUI for you.
+Keeping TeknoParrot up to date is your job, not TeknoParrot Manager's. TeknoParrot Manager does not update TeknoParrot and does not check whether the setup files in `GameProfiles` are current. It opens TeknoParrotUI only if you answer Y to `Open TeknoParrot now? Y = Yes, do it. N = No, leave it as it is. Just pressing Enter means N`, which it asks only while TeknoParrot's own first-time setup is not finished.
 
 Stuck? See [Missing or old profiles](TROUBLESHOOTING.md#3-teknoparrot-profiles-are-missing-or-old).
 
@@ -284,7 +284,7 @@ Type each answer, then press **Enter**.
 
    Next: if you see **TeknoParrot Manager found your saved settings.**, go to step 2. If not, go to step 5.
 
-2. Look at the saved-settings question: **Use these settings? (Y/N, D = show them)**.
+2. Look at the saved-settings question: **Use these settings? Y = Yes, use them. N = No, enter your settings again. D = Show the details**.
 
    You will see: the line **TeknoParrot Manager found your saved settings.** and then this question. The list of settings is not printed on its own.
 
@@ -320,13 +320,25 @@ Type each answer, then press **Enter**.
 
 7. If none of the rows is correct, or you see **No TeknoParrot folder was found (a folder needs TeknoParrotUi.exe in it).**, type **B**. Then type the folder path, type **B** to browse for it, or type **Q** to quit. Nothing is changed if you quit.
 
-   You will see: the prompt **Type the path of your TeknoParrot folder, the one with TeknoParrotUi.exe in it, or Q to quit (or type B to browse)**, then the games-folder question.
+   You will see:
+
+   ```
+     TeknoParrot folder
+     The folder where TeknoParrot is installed. It has TeknoParrotUi.exe in it.
+     Your choices:
+       - Type the folder path
+       - Type B to browse for the folder
+       - Type Q to quit
+     TeknoParrot folder (or type B to browse)
+   ```
+
+   Then you see the games-folder question.
 
    If you close the browse window without choosing, the question comes back. If the folder does not exist, you see **That folder does not exist. Check the spelling, or type B to browse.** If it has no `TeknoParrotUi.exe`, you see **TeknoParrotUi.exe is not in that folder. Pick the folder that has TeknoParrotUi.exe in it.** Choose again.
 
    Next: go to step 8.
 
-8. At **Games folder (also called the staging folder)**, choose the folder that holds your games.
+8. At **Staging folder for game files** (your games folder), choose the folder that holds your games.
 
    AutoSync extracts games into it, one folder per game, and leaves your original ZIPs where they are. It never deletes them. Keep them until your games work and you have your own backup; resetting a game folder, or unpacking a game again, needs the original ZIP. Register only looks there for games you already extracted.
 
@@ -346,7 +358,7 @@ Type each answer, then press **Enter**.
 
     Next: go to step 11.
 
-11. At **Use RetroBat folder naming? (Y/N, default N)**, press **Enter** for ordinary folder names.
+11. At **Use RetroBat folder naming? Y = Yes, use the RetroBat style. N = No, use the standard style. Just pressing Enter means N**, press **Enter** for ordinary folder names.
 
     Choose **Y** only if you use RetroBat or Batocera. Then `.teknoparrot` is added to new extracted folder names.
 
@@ -370,7 +382,7 @@ Type each answer, then press **Enter**.
 
     Next: your choices are saved. Go to section 6.
 
-Your choices are saved and written to the log file. TeknoParrot Manager does not print them again. To check them later, type **D** at **Use these settings? (Y/N, D = show them)** the next time you start.
+Your choices are saved and written to the log file. TeknoParrot Manager does not print them again. To check them later, type **D** at **Use these settings? Y = Yes, use them. N = No, enter your settings again. D = Show the details** the next time you start.
 
 A save warning means your choices will not be remembered.
 
@@ -381,7 +393,7 @@ Stuck? See [Nothing found](TROUBLESHOOTING.md#1-nothing-is-found) or [Network dr
 - The settings list that **D** shows includes, for example, TeknoParrot root, ZIP source folder, and Games install folder. A row appears only if that setting is saved.
 - Letters are not case sensitive, and extra spaces are ignored.
 - If TeknoParrot Manager has no saved settings yet, it shows the welcome screen and does not ask the saved-settings question.
-- On a first run, if you type a TeknoParrot folder that already holds saved settings, the same question **Use these settings? (Y/N, D = show them)** is asked after you choose the folder.
+- On a first run, if you type a TeknoParrot folder that already holds saved settings, the same question **Use these settings? Y = Yes, use them. N = No, enter your settings again. D = Show the details** is asked after you choose the folder.
 - With unattended mode, TeknoParrot Manager prints **TeknoParrot Manager found your saved settings.** and then **[Unattended] Using saved settings.** without a question.
 - If the saved file is empty or damaged, you see **WARNING: Saved configuration could not be read (file may be corrupt).** and the first-time questions follow.
 - A staging folder for Register only is the existing parent folder that contains each game's own folder. For AutoSync, it is where games will be extracted; it can be new.
@@ -405,7 +417,7 @@ Pick the route that matches your game. Use route A if the game is already extrac
 
    You will see: the preview question or a folder check.
 
-   Next: if you see `The games folder TeknoParrot Manager recommended does not exist yet.`, go to step 2. If not, go to step 3.
+   Next: if you see `The games folder was not found:` followed by a folder path, go to step 2. If not, go to step 3.
 
    ![TeknoParrot Manager Register only: the Preview, Run now and Back choices](images/10-tpm-register-only-menu.png)
 
@@ -491,9 +503,9 @@ Pick the route that matches your game. Use route A if the game is already extrac
 
    You will see: backup, extraction, and registration results. A failed backup stops extraction.
 
-   Next: answer any "New game only" question.
+   Next: answer the "What should I do next?" question.
 
-10. If asked **New game only / Check all games / Back**, press **Enter** for **N**, new game only.
+10. If asked **What should I do next?** with **N** (New games only), **A** (All games) or **B** (Back), press **Enter** for **N**, new games only.
 
     You will see: the registration result, then the optional LaunchBox menu, then a return to the menu, without whole-library maintenance.
 
@@ -501,11 +513,11 @@ Pick the route that matches your game. Use route A if the game is already extrac
 
 AutoSync does not extract `.rar` or `.7z` game archives. Extract those yourself first, then use Register only. AutoSync tells you when it skips one.
 
-Keep the original game files and ZIPs. Never delete leftover marker files just to clear an error.
+Keep the original game files and ZIPs. Never delete leftover marker files just to clear an error, unless TeknoParrot Manager's own numbered steps ask you to delete one.
 
 ### Finish either route
 
-Some of these questions are not asked on every route. After **New game only**, steps 2, 3, 4 and 6 are skipped. If a question does not appear, go on to the next step.
+Some of these questions are not asked on every route. After **New games only**, steps 2, 3, 4 and 6 are skipped. If a question does not appear, go on to the next step.
 
 1. If TeknoParrot Manager offers a choice for an uncertain game match, select only a candidate you can identify. Otherwise leave it unresolved.
 
@@ -567,7 +579,7 @@ Stuck? See [Game not matched](TROUBLESHOOTING.md#2-a-game-is-not-matched).
 - Before its first real write, Register makes a safety backup of your game settings (UserProfiles). AutoSync backs up before extraction on a real run. Preview skips these backups.
 - When a game folder already exists, the AutoSync game list does not show that game, even if its ZIP changed, so your saves and settings stay. To replace one game from its ZIP, open Restore backup and choose 5 (Rebuild one game from its ZIP); the old folder is kept. Health Check repair can also replace a folder from a changed ZIP. When it does, extra or different files in it (saves, settings, ReShade files) are first copied to `Backups\AutoSyncReplaced`. If they cannot be saved, or no Backups folder is set up, that game is not updated and nothing is changed for it.
 - A matching game means TeknoParrot Manager found a ready-made setup file in `GameProfiles` for it.
-- "Whole-library maintenance" means the **Check all games** choice. It is not needed for one new game.
+- "Whole-library maintenance" means the **All games** choice. It is not needed for one new game.
 
 ## 7. Make one game work well, then copy what is safe
 
@@ -631,7 +643,7 @@ Extras, only if needed:
 - dgVoodoo2: choose **7) dgVoodoo2 setup** only when an older game crashes or has a graphics problem that its documentation names. It is not a universal crash fix.
 - ReShade: choose **6) ReShade setup** only if you want optional visual effects after the game works.
 - Force feedback (FFB): choose **9) Force feedback setup** only for supported wheel or controller feedback.
-- Region: choose **11) Region setup** if you want your games to start in a country such as USA or Europe. Pick a country, pick all games or some, then type **Y** to confirm. A restore point is saved first. Only countries a game really offers are used. Details are in the Region Setup part of the [User Guide](../TeknoParrot-Manager-User-Guide.pdf).
+- Region: choose **11) Region setup** if you want your games to start in a country such as USA or Europe. Pick a country, pick all games or some, then type **Y** to confirm. A backup of your game settings is saved first. To undo it, choose **15) Restore backup**, then **1**, and pick the copy named "Before changing the game region". Only countries a game really offers are used. Details are in the Region Setup part of the [User Guide](../TeknoParrot-Manager-User-Guide.pdf).
 
 Do not apply unrelated fixes all at once.
 
@@ -643,7 +655,7 @@ Stuck? Start with [Troubleshooting](TROUBLESHOOTING.md), the game's official com
 - For laptops with two GPUs, the official legacy guide also recommends selecting the dedicated GPU for the game's process. That is a Windows or driver setting, not the same as TeknoParrot Manager's GPU fix.
 - See the [official guide](https://teknoparrot.com/wiki/getstarted.html) for game-specific guidance, including BudgieLoader for Lindbergh/Linux games.
 - ReShade, change the look at any time: choose **6) ReShade setup** again. Every change can be undone, for all games or for one game (see "undo" below).
-- ReShade, change the look for all games: choose **6) ReShade setup**, then **S**. Pick the new look, choose **[U]** to use it, then **[Y]** to confirm. Then choose **A) All** registered games and **[Y] Yes**.
+- ReShade, change the look for all games: choose **6) ReShade setup**, then **S**. Pick the new look, choose **[U]** to use it, then **[Y]** to confirm. Then choose **A) All** registered games and **[Y] Yes, apply it**.
 - ReShade, change the look for one game: follow the same steps, but choose **L) Browse and select specific games**. Type that game's number, then type **D** (here **D** means "done").
 - ReShade, undo: choose **6**, then **U) Undo ReShade changes**. The games are listed newest first. Pick one game's number and type **YES**, or choose **[A] Undo all** and type **ALL**. Any other answer cancels, and nothing is changed.
 - ReShade, bezels: a bezel is a picture that frames the game on a wide screen. The first screen of menu 6 has four choices: **S**, **R**, **U** and **B) Use my bezel folder (bezels you already have)**.

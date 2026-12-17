@@ -20,6 +20,7 @@ BeforeAll {
     $progressModuleDirectory = Join-Path $TestDrive 'scripts'
     [void][System.IO.Directory]::CreateDirectory($progressModuleDirectory)
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\scripts\TpmProgress.psm1') -Destination (Join-Path $progressModuleDirectory 'TpmProgress.psm1') -Force
+    $script:F387Ast = $ast
     $assignment = @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -eq '$EmulatorBiosRequirements' })
     if ($assignment.Count -ne 1) { throw 'FIX387 tests expected exactly one production assignment of $EmulatorBiosRequirements.' }
     $script:EmulatorBiosRequirements = & ([scriptblock]::Create($assignment[0].Right.Extent.Text))
@@ -141,6 +142,27 @@ Describe 'The startup-file check covers more than PCSX2x6 and Chihiro (issue 387
         $result = Get-CompatibilityWarnings -UserProfilesDir $fixture.Profiles -TeknoParrotRoot $fixture.Root
         @($result.BiosMissing).Count | Should -Be 0
         $result.StartupFilesLine | Should -Be 'Startup files for your Sega Chihiro games: all there.'
+    }
+
+    It 'wants the iDmacDrv32.dll that the BlazBlue Chronophantasma repair puts in, not the one the 2.03 files ship (BB1)' {
+        $assignment = @($script:F387Ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -eq '$FileVersionPins' })
+        $assignment.Count | Should -Be 1
+        $script:FileVersionPins = & ([scriptblock]::Create($assignment[0].Right.Extent.Text))
+        try {
+            $fixture = New-F387Root -Games @()
+            $gameDir = Join-Path $fixture.Root 'game'
+            [void][System.IO.Directory]::CreateDirectory($gameDir)
+            [System.IO.File]::WriteAllText((Join-Path $gameDir 'game.exe'), 'x')
+            [System.IO.File]::WriteAllText((Join-Path $gameDir 'iDmacDrv32.dll'), 'x')
+            [System.IO.File]::WriteAllText((Join-Path $fixture.Profiles 'BBCP.xml'), ('<GameProfile><EmulatorType>Lindbergh</EmulatorType><GamePath>' + (Join-Path $gameDir 'game.exe') + '</GamePath></GameProfile>'))
+            Mock Get-Crc32 { 'F1FF8CC9' }
+            @((Get-CompatibilityWarnings -UserProfilesDir $fixture.Profiles -TeknoParrotRoot $fixture.Root).DllMismatch).Count | Should -Be 0
+            Mock Get-Crc32 { 'BCB0E7FE' }
+            $bad = @((Get-CompatibilityWarnings -UserProfilesDir $fixture.Profiles -TeknoParrotRoot $fixture.Root).DllMismatch)
+            $bad.Count | Should -Be 1
+            $bad[0].Code | Should -Be 'BBCP'
+            $bad[0].Required | Should -Be 'F1FF8CC9'
+        } finally { $script:FileVersionPins = @{} }
     }
 
     It 'says nothing when no games are registered' {

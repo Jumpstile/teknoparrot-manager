@@ -101,7 +101,7 @@ if (-not $NoPwshRelaunch -and $PSVersionTable.PSEdition -ne 'Core') {
     $result=Invoke-TPMIsolatedProcessV1 -FilePath $pwshCommand.Source -ArgumentList $argsList -WorkingDirectoryRoot $RepoPath -WorkingDirectory $RepoPath -LogDirectoryRoot $reportDirectory -LogDirectory $logDirectory -Identity 'pwsh-relaunch' -TimeoutSeconds $relaunchTimeoutSeconds -OperatorStatusPath $statusPath -RelayOperatorStatus
     # The step lines and the "still running" lines were shown while the run went on, so only the rest of the child's text is shown now (the final status is in it).
     $safeOutput=Get-Content -LiteralPath $result.StdOutPath -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
-    if($safeOutput){foreach($line in ($safeOutput.TrimEnd() -split "`r?`n")){if($line -notmatch '^(\[\d+/\d+\] |Pester totals:|Certification is still running)'){Write-Host $line}}}
+    if($safeOutput){foreach($line in ($safeOutput.TrimEnd() -split "`r?`n")){if($line -notmatch '^(\[\d+/\d+\] |Pester progress:|Pester totals:|Certification is still running)'){Write-Host $line}}}
     if($result.TimedOut){Stop-TPMTimedOutV1 -TimeoutSeconds $relaunchTimeoutSeconds -ReportDirectory $reportDirectory -LogDirectory $logDirectory}
     exit [int]$result.ExitCode
 }

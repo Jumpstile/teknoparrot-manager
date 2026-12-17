@@ -7,13 +7,16 @@
 
 BeforeAll {
     $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-    # Top-level files, every docs\*.md (START-HERE, TROUBLESHOOTING, the guides) and every file directly in scripts\.
+    # Top-level files, every .md under docs (START-HERE, TROUBLESHOOTING, the guides, wiki-updates, subfolders), every file directly in scripts\, and the text files under .github.
     $names = New-Object System.Collections.Generic.List[string]
     $names.AddRange([string[]]@(
         'TeknoParrot-Manager.ps1', 'TeknoParrot-Manager-README.txt', 'TeknoParrot-Manager-QuickStart.txt',
         'TeknoParrot-Manager-CHANGELOG.txt', 'README.md', 'QUICKSTART.md', 'ROADMAP.md', 'SECURITY.md', 'PATCH-DESCRIPTIONS.md', 'docs\wiki-updates\Changelog.md'
     ))
-    foreach ($extra in @(Get-ChildItem -LiteralPath (Join-Path $root 'docs') -Filter '*.md' -File) + @(Get-ChildItem -LiteralPath (Join-Path $root 'scripts') -File)) {
+    $extraFiles = @(Get-ChildItem -LiteralPath (Join-Path $root 'docs') -Filter '*.md' -File -Recurse) +
+        @(Get-ChildItem -LiteralPath (Join-Path $root 'scripts') -File) +
+        @(Get-ChildItem -LiteralPath (Join-Path $root '.github') -File -Recurse | Where-Object { $_.Extension -in '.md', '.yml', '.yaml', '.json', '.txt' })
+    foreach ($extra in $extraFiles) {
         $names.Add($extra.FullName.Substring($root.Length + 1))
     }
     $script:f386Files = @($names | ForEach-Object { [pscustomobject]@{ Name = $_; Text = [System.IO.File]::ReadAllText((Join-Path $root $_)) } })
@@ -24,9 +27,14 @@ Describe 'Shipped text uses American spelling (issue 386)' {
         foreach ($required in 'docs\USER-GUIDE.md', 'README.md', 'QUICKSTART.md') { @($script:f386Files.Name) | Should -Contain $required }
     }
 
+    It 'scans docs subfolders and the .github folder' {
+        @($script:f386Files.Name) | Should -Contain 'docs\wiki-updates\ReShade.md'
+        @($script:f386Files.Name | Where-Object { $_ -like '.github\*' }).Count | Should -BeGreaterThan 0
+    }
+
     It 'has no British spellings in any shipped text file' {
         # Case-sensitive on purpose so identifiers such as Get-PostgresRestoreJudgement and the shader name Colourfulness do not count.
-        $pattern = '(recognis|Recognis|normalis|Normalis|behaviour|(?<!Mono)Behaviour|organis|Organis|labelled|Labelled|judgement|licence|Licence|centre|Centre|initialis|Initialis|cancelling|colour(?!_space)|Colour(?!fulness))'
+        $pattern = '(recognis|Recognis|normalis|Normalis|behaviour|(?<!Mono)Behaviour|organis|Organis|labelled|Labelled|judgement|licence|Licence|centre|Centre|initialis|Initialis|cancelling|colour(?!_space)|Colour(?!fulness)|travell|modell|signall|levell|\bgrey\b|favour|honour|catalogue|whilst|artefact|analys(e|ed|ing)\b)'
         $found = New-Object System.Collections.Generic.List[string]
         foreach ($file in $script:f386Files) {
             foreach ($m in [regex]::Matches($file.Text, $pattern)) {

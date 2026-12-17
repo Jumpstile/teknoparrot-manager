@@ -1,0 +1,31 @@
+{
+    "EvidenceSchemaVersion":  "1.0.0",
+    "CapturedAtUtc":  "2026-12-10T12:23:51Z",
+    "Repository":  "installed-folder",
+    "SourceKind":  "INSTALLED_FOLDER",
+    "Current":  {
+                    "Version":  "1.0.0.2365",
+                    "Tag":  "INSTALLED-FOLDER",
+                    "ReleaseId":  0,
+                    "AssetName":  "TeknoParrotUi.exe",
+                    "AssetUrl":  "",
+                    "AssetSize":  13354664,
+                    "AssetSha256":  "cf87e0feb37ef675ee93ae6dc5ffffd0231e05146b9fc45b888ccb1db46d627b",
+                    "AssetUpdatedAt":  "2026-12-09T17:38:43Z",
+                    "PublishedAt":  "",
+                    "TargetCommitish":  ""
+                },
+    "PreviousStableObservation":  {
+                                      "Version":  "1.0.0.2349",
+                                      "Tag":  "INSTALLED-FOLDER",
+                                      "AssetName":  "TeknoParrotUi.exe",
+                                      "AssetSize":  13337256,
+                                      "AssetSha256":  "4ed678ee59be43822e0203117a1c587464b514853b1b53b393f66e5136ce0fce",
+                                      "AssetUpdatedAt":  "2026-12-03T16:10:44Z"
+                                  },
+    "SourceProof":  {
+                        "Commit":  "installed-semantic-sha256:0d7f37cceb32af82cac2d68b0f463ef13552a0b8aa0c668700b63b9fb1bd10cc",
+                        "Tree":  ""
+                    },
+    "Note":  "Captured from an installed TeknoParrot folder, not from an upstream release. AssetSha256 and AssetSize are those of TeknoParrotUi.exe in that folder."
+}

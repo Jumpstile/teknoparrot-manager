@@ -54,6 +54,8 @@ public static class FakePgTool {
   public static int Main(string[] args) {
     string name = System.IO.Path.GetFileNameWithoutExtension(System.Reflection.Assembly.GetEntryAssembly().Location).ToUpperInvariant();
     string output = Environment.GetEnvironmentVariable("FAKE_" + name + "_OUT");
+    string encOutput = Environment.GetEnvironmentVariable("FAKE_" + name + "_ENCOUT");
+    foreach (string a in args) { if (a.Contains("pg_encoding_to_char") && !String.IsNullOrEmpty(encOutput)) { output = encOutput; } }
     if (!String.IsNullOrEmpty(output)) { Console.WriteLine(output); }
     string envFile = Environment.GetEnvironmentVariable("FAKE_" + name + "_ENVFILE");
     if (!String.IsNullOrEmpty(envFile)) {
@@ -79,10 +81,11 @@ public static class FakePgTool {
     $script:PostgresBinDir = $script:FakeBin
 
     function Set-FakeTool {
-        param([string]$Name, [string]$Exit = '', [string]$Out = '', [string]$EnvFile = '')
+        param([string]$Name, [string]$Exit = '', [string]$Out = '', [string]$EnvFile = '', [string]$EncOut = '')
         [Environment]::SetEnvironmentVariable("FAKE_$($Name.ToUpperInvariant())_EXIT", $Exit, 'Process')
         [Environment]::SetEnvironmentVariable("FAKE_$($Name.ToUpperInvariant())_OUT", $Out, 'Process')
         [Environment]::SetEnvironmentVariable("FAKE_$($Name.ToUpperInvariant())_ENVFILE", $EnvFile, 'Process')
+        [Environment]::SetEnvironmentVariable("FAKE_$($Name.ToUpperInvariant())_ENCOUT", $EncOut, 'Process')
     }
     function Set-ProcessEnvironmentValue {
         # $null removes the variable; any other value is set as is.
@@ -305,7 +308,7 @@ Describe 'PostgreSQL helper result contract (issue #370)' {
             @{ Out = ''; Exists = $false }
         ) {
             param($Out, $Exists)
-            Set-FakeTool -Name psql -Exit '0' -Out $Out
+            Set-FakeTool -Name psql -Exit '0' -Out $Out -EncOut 'UTF8'
             $result = @(Get-PostgresDatabaseState -DbName 'GameDB06' -SuperPasswordPlain 'pw')
             $result.Count | Should -Be 1
             $result[0].Verified | Should -BeExactly $true
@@ -341,7 +344,7 @@ Describe 'PostgreSQL helper result contract (issue #370)' {
         }
 
         It 'returns one structured failure without mutation when the database is not verified absent' {
-            Set-FakeTool -Name psql -Exit '0' -Out '1'
+            Set-FakeTool -Name psql -Exit '0' -Out '1' -EncOut 'UTF8'
             $result = @(New-PostgresDatabaseFromBackup -DbName 'GameDB06' -Encoding 'UTF8' -BackupFile $script:BackupFile -SuperPasswordPlain 'pw')
             $result.Count | Should -Be 1
             @($result[0].PSTypeNames) | Should -Contain 'TPM.PostgresSetupDatabaseResult.v1'

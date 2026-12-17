@@ -1,0 +1,215 @@
+{
+    "Source":  "Facts only (profile code, emulator type, executable name, Metadata game name) of the TeknoChi profiles and the profiles that share their game file.",
+    "Profiles":  [
+                     {
+                         "Code":  "CTHR",
+                         "EmulatorType":  "cxbxr",
+                         "ExecutableName":  "ctx_ac[r].xbe",
+                         "GameName":  "Crazy Taxi High Roller"
+                     },
+                     {
+                         "Code":  "GBOS",
+                         "EmulatorType":  "cxbxr",
+                         "ExecutableName":  "gs.xbe",
+                         "GameName":  "Gundam Battle Operating Simulator"
+                     },
+                     {
+                         "Code":  "HOTD3",
+                         "EmulatorType":  "cxbxr",
+                         "ExecutableName":  "hod3xb.xbe",
+                         "GameName":  "The House of the Dead III"
+                     },
+                     {
+                         "Code":  "OllieKing",
+                         "EmulatorType":  "cxbxr",
+                         "ExecutableName":  "OllieKing.xbe",
+                         "GameName":  "Ollie King"
+                     },
+                     {
+                         "Code":  "or2",
+                         "EmulatorType":  "cxbxr",
+                         "ExecutableName":  "outrun2.xbe",
+                         "GameName":  "OutRun 2"
+                     },
+                     {
+                         "Code":  "or2b",
+                         "EmulatorType":  "cxbxr",
+                         "ExecutableName":  "outrun2.xbe",
+                         "GameName":  "OutRun 2 Beta"
+                     },
+                     {
+                         "Code":  "or2sp",
+                         "EmulatorType":  "cxbxr",
+                         "ExecutableName":  "outrun2.xbe",
+                         "GameName":  "OutRun 2 Special Tours"
+                     },
+                     {
+                         "Code":  "SGC05",
+                         "EmulatorType":  "cxbxr",
+                         "ExecutableName":  "golf.xbe",
+                         "GameName":  "Sega Golf Club Network Pro Tour 2005"
+                     },
+                     {
+                         "Code":  "SGC06",
+                         "EmulatorType":  "cxbxr",
+                         "ExecutableName":  "golf.xbe",
+                         "GameName":  "Sega Golf Club Version 2006: Next Tours"
+                     },
+                     {
+                         "Code":  "TeknoChiCrazyTaxi",
+                         "EmulatorType":  "TeknoChi",
+                         "ExecutableName":  "ctx_ac[r].xbe",
+                         "GameName":  "Crazy Taxi High Roller"
+                     },
+                     {
+                         "Code":  "TeknoChiGhostSquad",
+                         "EmulatorType":  "TeknoChi",
+                         "ExecutableName":  "vsg.xbe",
+                         "GameName":  "Ghost Squad"
+                     },
+                     {
+                         "Code":  "TeknoChiGolf2005",
+                         "EmulatorType":  "TeknoChi",
+                         "ExecutableName":  "golf.xbe",
+                         "GameName":  "Sega Golf Club Network Pro Tour 2005"
+                     },
+                     {
+                         "Code":  "TeknoChiGolfNextTours",
+                         "EmulatorType":  "TeknoChi",
+                         "ExecutableName":  "golf.xbe",
+                         "GameName":  "Sega Golf Club Version 2006: Next Tours"
+                     },
+                     {
+                         "Code":  "TeknoChiGundam",
+                         "EmulatorType":  "TeknoChi",
+                         "ExecutableName":  "gs.xbe",
+                         "GameName":  "Gundam Battle Operating Simulator"
+                     },
+                     {
+                         "Code":  "TeknoChiMJ2",
+                         "EmulatorType":  "TeknoChi",
+                         "ExecutableName":  "mj2.xbe",
+                         "GameName":  "Sega Network Taisen Mahjong MJ2"
+                     },
+                     {
+                         "Code":  "TeknoChiMJ3",
+                         "EmulatorType":  "TeknoChi",
+                         "ExecutableName":  "mj3.xbe",
+                         "GameName":  "Sega Network Taisen Mahjong MJ3"
+                     },
+                     {
+                         "Code":  "TeknoChiMJ3Evolution",
+                         "EmulatorType":  "TeknoChi",
+                         "ExecutableName":  "mj3.xbe",
+                         "GameName":  "Sega Network Taisen Mahjong MJ3 Evolution"
+                     },
+                     {
+                         "Code":  "TeknoChiOllieKing",
+                         "EmulatorType":  "TeknoChi",
+                         "ExecutableName":  "OllieKing.xbe",
+                         "GameName":  "Ollie King"
+                     },
+                     {
+                         "Code":  "TeknoChiOutRun2",
+                         "EmulatorType":  "TeknoChi",
+                         "ExecutableName":  "outrun2.xbe",
+                         "GameName":  "OutRun 2"
+                     },
+                     {
+                         "Code":  "TeknoChiOutRun2RevB",
+                         "EmulatorType":  "TeknoChi",
+                         "ExecutableName":  "outrun2.xbe",
+                         "GameName":  "OutRun 2 Rev. B"
+                     },
+                     {
+                         "Code":  "TeknoChiOutRun2SP",
+                         "EmulatorType":  "TeknoChi",
+                         "ExecutableName":  "outrun2.xbe",
+                         "GameName":  "OutRun 2 Special Tours"
+                     },
+                     {
+                         "Code":  "TeknoChiQuestOfD",
+                         "EmulatorType":  "TeknoChi",
+                         "ExecutableName":  "project_d.xbe",
+                         "GameName":  "Quest of D"
+                     },
+                     {
+                         "Code":  "TeknoChiQuestOfDTheBattleKingdom",
+                         "EmulatorType":  "TeknoChi",
+                         "ExecutableName":  "project_d.xbe",
+                         "GameName":  "Quest of D The Battle Kingdom"
+                     },
+                     {
+                         "Code":  "TeknoChiQuestOfDVer302",
+                         "EmulatorType":  "TeknoChi",
+                         "ExecutableName":  "project_d.xbe",
+                         "GameName":  "Quest of D Oukoku no Syugosya Ver. 3.02"
+                     },
+                     {
+                         "Code":  "TeknoChiTheHouseOfTheDeadIII",
+                         "EmulatorType":  "TeknoChi",
+                         "ExecutableName":  "hod3xb.xbe",
+                         "GameName":  "The House of the Dead III"
+                     },
+                     {
+                         "Code":  "TeknoChiVirtuaCop3",
+                         "EmulatorType":  "TeknoChi",
+                         "ExecutableName":  "vc3.xbe",
+                         "GameName":  "Virtua Cop 3"
+                     },
+                     {
+                         "Code":  "TeknoChiWanganMidnightMaximumTune",
+                         "EmulatorType":  "TeknoChi",
+                         "ExecutableName":  "V307.xbe",
+                         "GameName":  "Wangan Midnight Maximum Tune (Export)"
+                     },
+                     {
+                         "Code":  "TeknoChiWanganMidnightMaximumTune2",
+                         "EmulatorType":  "TeknoChi",
+                         "ExecutableName":  "V322.xbe",
+                         "GameName":  "Wangan Midnight Maximum Tune 2 (Export)"
+                     },
+                     {
+                         "Code":  "TeknoChiWanganMidnightMaximumTune2Japan",
+                         "EmulatorType":  "TeknoChi",
+                         "ExecutableName":  "V322.xbe",
+                         "GameName":  "Wangan Midnight Maximum Tune 2 (Japan)"
+                     },
+                     {
+                         "Code":  "TeknoChiWanganMidnightMaximumTuneJapan",
+                         "EmulatorType":  "TeknoChi",
+                         "ExecutableName":  "V307.xbe",
+                         "GameName":  "Wangan Midnight Maximum Tune (Japan)"
+                     },
+                     {
+                         "Code":  "vc3",
+                         "EmulatorType":  "cxbxr",
+                         "ExecutableName":  "vc3.xbe",
+                         "GameName":  "Virtua Cop 3"
+                     },
+                     {
+                         "Code":  "WMMT1",
+                         "EmulatorType":  "cxbxr",
+                         "ExecutableName":  "V307.xbe",
+                         "GameName":  "Wangan Midnight Maximum Tune (Export)"
+                     },
+                     {
+                         "Code":  "WMMT1J",
+                         "EmulatorType":  "cxbxr",
+                         "ExecutableName":  "V307.xbe",
+                         "GameName":  "Wangan Midnight Maximum Tune (Japan)"
+                     },
+                     {
+                         "Code":  "WMMT2",
+                         "EmulatorType":  "cxbxr",
+                         "ExecutableName":  "V322.xbe",
+                         "GameName":  "Wangan Midnight Maximum Tune 2 (Export)"
+                     },
+                     {
+                         "Code":  "WMMT2j",
+                         "EmulatorType":  "cxbxr",
+                         "ExecutableName":  "V322.xbe",
+                         "GameName":  "Wangan Midnight Maximum Tune 2 (Japan)"
+                     }
+                 ]
+}

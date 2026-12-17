@@ -539,7 +539,7 @@ Describe 'FIX66 start-up saved settings' {
         ($script:F66Screen.Count + $script:F66Prompts.Count) | Should -BeLessOrEqual 6
         @(Get-F66Lines) | Should -Contain 'TeknoParrot Manager found your saved settings.'
         @(Get-F66Lines) | Should -Contain 'Using your saved settings.'
-        $script:F66Prompts[0] | Should -Match 'Use these settings\? \(Y/N, D = show them\)'
+        $script:F66Prompts[0] | Should -Match 'Use these settings\? Y = Yes, use them\. N = No, enter your settings again\. D = Show the details\.'
     }
 
     It 'keeps the full paths in the log' {

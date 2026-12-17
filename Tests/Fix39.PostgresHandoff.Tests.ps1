@@ -30,6 +30,7 @@ BeforeAll {
     $script:Fix39FunctionFile = Join-Path $TestDrive 'tpm-fix39-functions.ps1'
     [System.IO.File]::WriteAllText($script:Fix39FunctionFile, $functionText, (New-Object System.Text.UTF8Encoding $false))
     . $script:Fix39FunctionFile
+    Mock Get-TpmResetRestoreLineWidth { 240 }   # Write-TpmText wraps at the window width; these screens are checked unwrapped, as before
     $progressModuleDirectory = Join-Path $TestDrive 'scripts'
     [void][System.IO.Directory]::CreateDirectory($progressModuleDirectory)
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\scripts\TpmProgress.psm1') -Destination (Join-Path $progressModuleDirectory 'TpmProgress.psm1') -Force
@@ -243,7 +244,7 @@ Describe 'FIX39 elevated PostgreSQL hand-off' {
         }
 
         # Mutations: show the old "Windows allowed ... did not finish" text or the
-        # fallback notice as well, or prompt "Try again? (Y/N)" for this used request.
+        # fallback notice as well, or prompt "Try again?" for this used request.
         It 'shows the one backup-failed message and no Try again for the owner case' {
             $script:Fix39ExitCode = 0
             $script:Fix39BeforeExit = { Write-Fix39Result -Result (New-Fix39OwnerResult) }
@@ -274,7 +275,7 @@ Describe 'FIX39 elevated PostgreSQL hand-off' {
             Should -Invoke Get-PostgresTrustRuleMarkerState -Times 1 -Exactly -ParameterFilter { $ReadOnly }
         }
 
-        # Mutation: restore the unconditional "Try again? (Y/N)" after a used request.
+        # Mutation: restore the unconditional "Try again?" question after a used request.
         It 'never offers Try again when the request was used and no result or fresh retry exists' {
             $report = $null
 

@@ -2174,10 +2174,13 @@ try {
     $pesterNUnitPath = Join-Path $reportDir 'Pester-NUnit.xml'
     $technicalLogDirectory = Join-Path $reportDir 'TechnicalLogs'
     $emptyGitConfigPath = New-TPMEmptyGitConfigFile -Path (Join-Path $reportDir ('git-empty-global-{0}.config' -f [guid]::NewGuid().ToString('N')))
-    $pesterProcess = Invoke-TPMIsolatedProcessV1 -FilePath (Get-Command pwsh).Source -ArgumentList @(
+    # The child runs one test file per process and appends "Pester progress: N of M test files done" to the operator status text; it also keeps Pester-progress.txt and Pester-files\ in the report folder.
+    $pesterArguments = @(
         '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$pesterChild,
         '-RepositoryPath',$RepoPath,'-ResultPath',$pesterResultPath,'-NUnitPath',$pesterNUnitPath,'-VerbosityLevel',$VerbosityLevel
-    ) -WorkingDirectoryRoot $RepoPath -WorkingDirectory $RepoPath -LogDirectoryRoot $reportDir -LogDirectory $technicalLogDirectory -Identity 'pester' -TimeoutSeconds $PesterRegressionTimeoutSeconds -Environment (New-TPMPesterChildEnvironment -RepositoryPath $RepoPath -EmptyGlobalConfigPath $emptyGitConfigPath)
+    )
+    if (-not [string]::IsNullOrWhiteSpace($script:OperatorStatusPath)) { $pesterArguments += @('-OperatorStatusPath',$script:OperatorStatusPath) }
+    $pesterProcess = Invoke-TPMIsolatedProcessV1 -FilePath (Get-Command pwsh).Source -ArgumentList $pesterArguments -WorkingDirectoryRoot $RepoPath -WorkingDirectory $RepoPath -LogDirectoryRoot $reportDir -LogDirectory $technicalLogDirectory -Identity 'pester' -TimeoutSeconds $PesterRegressionTimeoutSeconds -Environment (New-TPMPesterChildEnvironment -RepositoryPath $RepoPath -EmptyGlobalConfigPath $emptyGitConfigPath)
     if ($pesterProcess.TimedOut) { throw "Pester regression suite timed out after $PesterRegressionTimeoutSeconds seconds." }
     $pesterContract = Read-TPMPesterResultV1 -Path $pesterResultPath
     if (($pesterProcess.ExitCode -eq 0) -ne ($pesterContract.Failed -eq 0 -and $pesterContract.FailedContainers -eq 0)) {

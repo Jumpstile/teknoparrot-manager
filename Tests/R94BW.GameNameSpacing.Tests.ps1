@@ -19,7 +19,7 @@ BeforeAll {
     $script:R94Root = Join-Path $TestDrive 'TeknoParrot'
     New-Item -ItemType Directory -Path (Join-Path $script:R94Root 'GameProfiles') -Force | Out-Null
     [System.IO.File]::WriteAllText((Join-Path $script:R94Root 'Metadata.catalog.json'), '{ "GoldenTeeLive2019": { "game_name": "Golden Tee Live 2019", "release_year": "2019" }, "Other": { "game_name": "Other Game" } }')
-    [System.IO.File]::WriteAllText((Join-Path $script:R94Root 'GameProfiles\PowerPuttLive2012.xml'), '<GameProfile><GameName>PowerPuttLive2012</GameName></GameProfile>')
+    [System.IO.File]::WriteAllText((Join-Path $script:R94Root 'GameProfiles\PowerPuttLive2012.xml'), '<GameProfile><GameNameInternal>PowerPuttLive2012</GameNameInternal></GameProfile>')
     $script:tpRoot = $script:R94Root
     $script:TpmGameTitleCache = $null
 }

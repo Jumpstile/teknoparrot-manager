@@ -146,6 +146,48 @@ Describe 'Rebuild one game from its ZIP (FIX412)' {
         Should -Invoke Read-TpmResetRestoreAnswer -Times 0 -Exactly
     }
 
+    It 'names the ZIP the game needs when only another ZIP is in the ZIP folder' {
+        $fx = New-F412Fixture
+        Remove-Item -LiteralPath $fx.Zip -Force
+        New-F412Zip -Path (Join-Path $fx.Zips 'Other Game.zip') -Entries ([ordered]@{ 'game.bin' = 'x' })
+        $profile = Join-Path $fx.Root 'DemoProfile.xml'
+        [IO.File]::WriteAllText($profile, '<GameProfile><GameNameInternal>Demolition Derby</GameNameInternal><ExecutableName>demoderb.zip</ExecutableName></GameProfile>')
+        $game = [pscustomobject]@{ Code = 'PAPA'; Name = 'Papa Game'; Folder = $fx.Target; GamePath = (Join-Path $fx.Target 'game.exe'); ProfilePath = $profile }
+
+        $result = Invoke-TpmRebuildOneGame -Game $game -InstallFolder $fx.Games -ZipSources @($fx.Zips) -SyncStatePath $fx.SyncState
+
+        $result.ReasonCode | Should -Be 'ZIP_NOT_FOUND'
+        $result.Summary | Should -Match 'could not find the ZIP for Papa Game \(demoderb\.zip\)'
+    }
+
+    It 'names every ZIP a set profile needs when none is in the ZIP folder' {
+        $fx = New-F412Fixture
+        Remove-Item -LiteralPath $fx.Zip -Force
+        New-F412Zip -Path (Join-Path $fx.Zips 'Other Game.zip') -Entries ([ordered]@{ 'other.exe' = 'x' })
+        $profile = Join-Path $fx.Root 'SetProfile.xml'
+        [IO.File]::WriteAllText($profile, '<GameProfile><GameNameInternal>Demolition Derby</GameNameInternal><ExecutableName>child.zip;parent.zip</ExecutableName></GameProfile>')
+        $game = [pscustomobject]@{ Code = 'PAPA'; Name = 'Papa Game'; Folder = $fx.Target; GamePath = (Join-Path $fx.Target 'game.exe'); ProfilePath = $profile }
+
+        $result = Invoke-TpmRebuildOneGame -Game $game -InstallFolder $fx.Games -ZipSources @($fx.Zips) -SyncStatePath $fx.SyncState
+
+        $result.ReasonCode | Should -Be 'ZIP_NOT_FOUND'
+        $result.Summary | Should -Match 'could not find the ZIP for Papa Game \(child\.zip and parent\.zip\)'
+    }
+
+    It 'names no ZIP when the profile needs an exe file, not a ZIP' {
+        $fx = New-F412Fixture
+        Remove-Item -LiteralPath $fx.Zip -Force
+        New-F412Zip -Path (Join-Path $fx.Zips 'Other Game.zip') -Entries ([ordered]@{ 'other.exe' = 'x' })
+        $profile = Join-Path $fx.Root 'ExeProfile.xml'
+        [IO.File]::WriteAllText($profile, '<GameProfile><GameNameInternal>Demolition Derby</GameNameInternal><ExecutableName>game.bin</ExecutableName></GameProfile>')
+        $game = [pscustomobject]@{ Code = 'PAPA'; Name = 'Papa Game'; Folder = $fx.Target; GamePath = (Join-Path $fx.Target 'game.exe'); ProfilePath = $profile }
+
+        $result = Invoke-TpmRebuildOneGame -Game $game -InstallFolder $fx.Games -ZipSources @($fx.Zips) -SyncStatePath $fx.SyncState
+
+        $result.ReasonCode | Should -Be 'ZIP_NOT_FOUND'
+        $result.Summary | Should -Match 'could not find the ZIP for Papa Game\. Nothing was changed'
+    }
+
     It 'refuses a ZIP whose files do not match the DAT checksum and changes nothing' {
         $fx = New-F412Fixture
         Mock Get-TpmDatFilesForGame { , @([pscustomobject]@{ Name = 'game.exe'; Size = '7'; Sha1 = ('A' * 40) }) }
@@ -167,7 +209,19 @@ Describe 'Rebuild one game from its ZIP (FIX412)' {
         $result = Invoke-TpmRebuildOneGame -Game (New-F412Game -Fixture $fx) -InstallFolder $fx.Games -ZipSources @($fx.Zips) -SyncStatePath $fx.SyncState
 
         $result.Outcome | Should -Be 'SUCCEEDED'
+        $result.Summary | Should -Match 'and checked'
         [IO.File]::ReadAllText((Join-Path $fx.Target 'game.exe')) | Should -BeExactly 'new exe'
+    }
+
+    It 'does not claim a DAT check when no DAT list was used' {
+        $fx = New-F412Fixture
+        Mock Get-TpmDatFilesForGame { $null }
+
+        $result = Invoke-TpmRebuildOneGame -Game (New-F412Game -Fixture $fx) -InstallFolder $fx.Games -ZipSources @($fx.Zips) -SyncStatePath $fx.SyncState
+
+        $result.Outcome | Should -Be 'SUCCEEDED'
+        $result.Summary | Should -Match 'not checked against a DAT list'
+        $result.Summary | Should -Not -Match 'and checked'
     }
 
     It 'refuses before asking when there is not enough free space, and changes nothing' {
@@ -234,6 +288,25 @@ Describe 'Rebuild one game from its ZIP (FIX412)' {
         $keptAt = [string]($result.Summary -replace '^.*It is kept here: ', '')
         Test-Path -LiteralPath $keptAt -PathType Container | Should -BeTrue
         [IO.File]::ReadAllText((Join-Path $keptAt 'save.dat')) | Should -BeExactly 'my save'
+    }
+
+    It 'tells the player Undo is not available when the note about the kept folder could not be saved' {
+        # Mutation: report a plain success -> the player expects Undo to list the old folder, and it never does.
+        $fx = New-F412Fixture
+        $script:f412RealWrite = ${function:Write-TpmAtomicTextFile}
+        Mock Write-TpmAtomicTextFile {
+            if ([string]$Operation -eq 'rebuild record write') { throw 'simulated full disk' }
+            & $script:f412RealWrite @PesterBoundParameters
+        }
+
+        $result = Invoke-TpmRebuildGame -Game (New-F412Game -Fixture $fx) -ZipPath $fx.Zip -InstallFolder $fx.Games -SyncStatePath $fx.SyncState
+
+        $kept = @(Get-ChildItem -LiteralPath $fx.KeptRoot -Directory)
+        $kept.Count | Should -Be 1
+        $result.Summary | Should -Match ([regex]::Escape($kept[0].FullName))
+        $result.Summary | Should -Match 'Undo'
+        $result.Summary | Should -Match 'not available'
+        @(Get-TpmRebuildKeptFolders -InstallFolder $fx.Games).Count | Should -Be 0
     }
 
     It 'says so when only the AutoSync record of an up-to-date game was repaired' {

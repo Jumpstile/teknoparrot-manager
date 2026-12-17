@@ -25,8 +25,10 @@ BeforeAll {
     $script:logPath = Join-Path $TestDrive 'fix46.log'
     $script:logWarnShown = $false
 
+    # FIX347: 84 rows holds the whole list at the 80 and 110 columns used here (at most 79 rows with the prompt), so these tests keep
+    # checking the full chooser; the short-window forms are in Fix347.ReShadeChooserPages.Tests.ps1.
     function New-Fix46Surface {
-        param([int]$Width = 110, [int]$Height = 30, [ValidateSet('WindowsTerminal', 'Conhost')][string]$Kind = 'WindowsTerminal', [int]$BufferHeight = 400)
+        param([int]$Width = 110, [int]$Height = 84, [ValidateSet('WindowsTerminal', 'Conhost')][string]$Kind = 'WindowsTerminal', [int]$BufferHeight = 400)
         $rowsInBuffer = if ($Kind -eq 'WindowsTerminal') { $Height } else { [Math]::Max($Height, $BufferHeight) }
         $rows = New-Object 'string[]' $rowsInBuffer
         for ($i = 0; $i -lt $rowsInBuffer; $i++) { $rows[$i] = '' }

@@ -30,7 +30,7 @@ For **A**, **G**, **V**, **S**, **L**, and **C**, press Enter for the preview or
 
 1. Close LaunchBox and BigBox. TeknoParrot Manager never closes them for you.
 2. Type the path to the folder with `LaunchBox.exe`, or type **B** to browse. If a folder is saved, Enter uses it and **X** goes back. Without a saved folder, Enter goes back. Pick Arcade, TeknoParrot, both, or a custom platform name.
-3. Press Enter for the preview or **S** to skip it. Answer `Make these changes after a verified backup? (Y/N, D = details)` after checking the counts.
+3. Press Enter for the preview or **S** to skip it. Answer `Make these changes after a verified backup? Y = Yes, do it. N = No, leave it as it is. D = Show the details. Just pressing Enter means N` after checking the counts.
 
 Only missing games are added. Your own entries are kept. A game you add gets its real game name (for example "Too Spicy", not "2Spicy"), and its release year and developer when LaunchBox's own game list or the Eggman list knows them. Firmware updaters, drive checkers and test boards are never added.
 
@@ -48,13 +48,13 @@ A game that cannot start yet (its game file, firmware or BepInEx is missing) get
 
 ## Group regions and versions (V)
 
-V turns the regions and versions of one game into a single LaunchBox game with a version picker. Only games that are certainly the same game are grouped. The default version follows the country you chose in [[Region Setup]]. Restore puts everything back.
+V turns the regions and versions of one game into a single LaunchBox game with a version picker. Only games that are certainly the same game are grouped. The default version follows the country you chose in [[Region Setup]] when the game is grouped. A game that is already grouped keeps its default. Restore puts everything back.
 
 ---
 
 ## Keep LaunchBox in step (S)
 
-S fixes moved profile paths and cleans up old TPM names. It keeps entries without a TeknoParrot profile; open Details to see them. Use LaunchBox to remove an entry yourself. Names you typed and games with a Games Database ID are not renamed. If most or all games in a platform file have no profile, that file is left alone (it might be the wrong folder). Restore undoes the changes.
+S fixes moved profile paths and cleans up old TPM names. It keeps entries without a TeknoParrot profile; open Details to see them. For games it looks after, S can offer to remove them (default No). Names you typed and games with a Games Database ID are not renamed. If most or all games in a platform file have no profile, that file is left alone (it might be the wrong folder). Restore undoes the changes.
 
 ---
 
@@ -86,7 +86,7 @@ After I, pick the folder, then the picture type (`1 Clear logos, 2 Box front`) a
 
 ## Lighting for your cabinet (LEDBlinky)
 
-If you use LEDBlinky, a full run (not "New game only") ends with `Optional: lighting for your cabinet.` TPM looks for LEDBlinky on your drives and in Program Files, or asks where it is and remembers the folder.
+If you use LEDBlinky, a full run (not "New games only") ends with `Optional: lighting for your cabinet.` TPM looks for LEDBlinky on your drives and in Program Files, or asks where it is and remembers the folder.
 
 | Key | What it does |
 |---|---|

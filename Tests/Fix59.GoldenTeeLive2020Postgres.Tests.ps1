@@ -36,6 +36,7 @@ BeforeAll {
     . $script:Fix59FunctionFile
     . (Join-Path $PSScriptRoot 'TpmExtractedScriptState.ps1')
     . (Join-Path $PSScriptRoot 'TpmFakePostgresInterpret.ps1')
+    Mock Get-TpmResetRestoreLineWidth { 240 }   # Write-TpmText wraps at the window width; these screens are checked unwrapped, as before
     $progressModuleDirectory = Join-Path $TestDrive 'scripts'
     [void][System.IO.Directory]::CreateDirectory($progressModuleDirectory)
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\scripts\TpmProgress.psm1') -Destination (Join-Path $progressModuleDirectory 'TpmProgress.psm1') -Force
@@ -95,7 +96,7 @@ BeforeAll {
         [void]$fields.Add(@('User', $(if ($Complete) { 'postgres' } else { '' })))
         [void]$fields.Add(@('Pass', $Pass))
         if ($AutoCreate -ne '') { [void]$fields.Add(@('Automatically create Database', $AutoCreate)) }
-        $xml = '<GameProfile><GameName>' + $GameName + '</GameName><GamePath>' + $exe + '</GamePath><ConfigValues>'
+        $xml = '<GameProfile><GameNameInternal>' + $GameName + '</GameNameInternal><GamePath>' + $exe + '</GamePath><ConfigValues>'
         if ($Storage -ne '') { $xml += '<FieldInformation><CategoryName>Database</CategoryName><FieldName>Storage</FieldName><FieldValue>' + $Storage + '</FieldValue></FieldInformation>' }
         foreach ($field in $fields) {
             $xml += '<FieldInformation><CategoryName>Postgres</CategoryName><FieldName>' + $field[0] + '</FieldName><FieldValue>' + $field[1] + '</FieldValue></FieldInformation>'

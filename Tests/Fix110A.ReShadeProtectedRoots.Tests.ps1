@@ -34,7 +34,7 @@ BeforeAll {
             $exe = Join-Path $dir 'game.exe'
             [System.IO.File]::WriteAllText($exe, 'MZ-test-game')
             $profile = Join-Path $library.Profiles ($spec.Code + '.xml')
-            [System.IO.File]::WriteAllText($profile, ('<GameProfile><GameName>Game {0}</GameName><GamePath>{1}</GamePath></GameProfile>' -f $spec.Code, [System.Security.SecurityElement]::Escape($exe)), (New-Object System.Text.UTF8Encoding $false))
+            [System.IO.File]::WriteAllText($profile, ('<GameProfile><GameNameInternal>Game {0}</GameNameInternal><GamePath>{1}</GamePath></GameProfile>' -f $spec.Code, [System.Security.SecurityElement]::Escape($exe)), (New-Object System.Text.UTF8Encoding $false))
             $library.Files[$spec.Code] = $profile
             $library.Dirs[$spec.Code] = $dir
         }
@@ -110,9 +110,9 @@ Describe 'FIX110A S-22 ReShade removal preview does not promise a removal the wo
         Mock Select-RegisteredGamesInteractive { @($records | ForEach-Object { $_.ProfileFile }) }
         $null = Invoke-TpmReShadeRemoval -UserProfilesDir $library.Profiles -ProtectedRoots @($library.Main)
         $text = @($script:f110aRows) -join "`n"
-        $text | Should -Not -Match 'REMOVE InsideGame'
-        $text | Should -Match 'KEEP\s+InsideGame: the game is inside your source folder'
-        $text | Should -Match 'REMOVE OutsideGame: dxgi\.dll'
+        $text | Should -Not -Match 'Remove from InsideGame'
+        $text | Should -Match 'Keep InsideGame: this game is in your game source folder, so TeknoParrot Manager will not touch it\.'
+        $text | Should -Match 'Remove from OutsideGame: dxgi\.dll'
         ($script:f110aLog -join "`n") | Should -Match 'ReShade removal preview KEEP source folder: InsideGame'
         Should -Invoke Remove-TpmReShadeOwnedDeployment -Times 0 -Exactly
     }
@@ -130,7 +130,7 @@ Describe 'FIX110A S-22 ReShade removal preview does not promise a removal the wo
         Mock Get-TpmReShadeRemovalScan { $scan }
         Mock Select-RegisteredGamesInteractive { @($file) }
         $null = Invoke-TpmReShadeRemoval -UserProfilesDir $library.Profiles
-        (@($script:f110aRows) -join "`n") | Should -Match 'REMOVE InsideGame: dxgi\.dll'
+        (@($script:f110aRows) -join "`n") | Should -Match 'Remove from InsideGame: dxgi\.dll'
     }
 
     It 'does not say all clear when a game with ReShade files could not be checked' {

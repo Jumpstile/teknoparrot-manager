@@ -20,7 +20,13 @@ BeforeAll {
         $args[0].Left -is [System.Management.Automation.Language.VariableExpressionAst] -and
         $args[0].Left.VariablePath.UserPath -eq 'GpuIncompatibleGames' }, $true))
     if ($assignment.Count -ne 1) { throw 'Fix412 could not find the graphics card warning table.' }
-    $script:f412GpuTable = & ([scriptblock]::Create($assignment[0].Right.Extent.Text))
+    # The graphics card warnings are TeknoParrot's Metadata NO lists (committed as facts in TestData) plus the product's two human overrides.
+    $f412GpuOverrides = & ([scriptblock]::Create($assignment[0].Right.Extent.Text))
+    $f412NoLists = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'TestData\gpu-metadata-no-lists.json')) | ConvertFrom-Json
+    $script:f412GpuTable = @{
+        AMD   = @(@($f412NoLists.AMD) + @($f412GpuOverrides['AMD']) | Where-Object { $_ } | Select-Object -Unique)
+        Intel = @(@($f412NoLists.Intel) + @($f412GpuOverrides['Intel']) | Where-Object { $_ } | Select-Object -Unique)
+    }
 
     $script:f412Decisions = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\scripts\TpmGameSupportDecisions.json') -Raw | ConvertFrom-Json
     $script:f412Recipes = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\scripts\TpmRequiredPatchRecipes.json') -Raw | ConvertFrom-Json
@@ -40,6 +46,10 @@ BeforeAll {
 }
 
 Describe 'Game support decisions file' {
+    It 'never shows "owner decision" in any reason' {
+        foreach ($row in @($script:f412Decisions.Profiles)) { [string]$row.Reason | Should -Not -Match '(?i)owner decision' -Because $row.Profile }
+    }
+
     It 'has one row per profile, every field filled and only known dispositions' {
         $allowed = @($script:f412Decisions.Dispositions.PSObject.Properties.Name)
         $allowed | Should -Contain 'register-only'
@@ -53,6 +63,17 @@ Describe 'Game support decisions file' {
             $allowed | Should -Contain $row.Disposition
             foreach ($other in @($row.Also)) { $allowed | Should -Contain $other }
         }
+    }
+
+    It 'gives each new 2375 profile a decision row, or leaves it to the register-only TeknosArcade loader' {
+        $rows = @($script:f412Decisions.Profiles)
+        $newArcade = @('mcr_demoderb', 'mcr_domino', 'mcr_dotron', 'mcr_dpoker', 'mcr_journey', 'mcr_kick', 'mcr_kroozr', 'mcr_shollow', 'mcr_solarfox', 'mcr_tapper', 'mcr_timber', 'mcr_tron', 'mcr_twotiger', 'mcr_wacko', 'spyhunter_crater', 'spyhunter_demoderm', 'spyhunter_maxrpm', 'spyhunter_powerdrv', 'spyhunter_rampage', 'spyhunter_sarge', 'spyhunter_spyhunt', 'spyhunter_stargrds', 'spyhunter_turbotag')
+        @($script:f412Decisions.Scope.RegisterOnlyLoaders) | Should -Contain 'TeknosArcade'
+        @($rows | Where-Object { $newArcade -contains $_.Profile }).Count | Should -Be 0 -Because 'TeknosArcade profiles have no row by scope'
+        $nitro = @($rows | Where-Object { $_.Profile -eq 'NitroTrucks' })
+        $nitro.Count | Should -Be 1
+        $nitro[0].Disposition | Should -BeExactly 'guided'
+        $nitro[0].Reason | Should -Match 'native 1280x720'
     }
 
     It 'keeps no ROM-set loader in these rows' {
@@ -93,15 +114,15 @@ Describe 'Third-party items for the guided games' {
         $script:f412Checks = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\scripts\TpmThirdPartyChecks.json') -Raw | ConvertFrom-Json
     }
 
-    It 'covers exactly the 16 games with a plain third-party or firewall message, each a guided row, with a message in plain words' {
+    It 'covers exactly the 17 games with a plain third-party or firewall message, each a guided row, with a message in plain words' {
         $names = @($script:f412Checks.Entries | ForEach-Object { $_.Profile } | Sort-Object)
-        $names.Count | Should -Be 16
-        @($names | Sort-Object -Unique).Count | Should -Be 16
+        $names.Count | Should -Be 17
+        @($names | Sort-Object -Unique).Count | Should -Be 17
         foreach ($entry in @($script:f412Checks.Entries)) {
             $row = @($script:f412Decisions.Profiles | Where-Object { $_.Profile -eq $entry.Profile })
             $row.Count | Should -Be 1 -Because $entry.Profile
-            # A game whose file part has a recipe (Block King game.exe, Dragon Dance game_liong.exe, Street Fighter V 3.53) is a patch row that is still guided for the rest.
-            if ($entry.Profile -cin @('DragonDanceNesica', 'BlockKing', 'StreetFighterVTypeArcade353')) { $row[0].Disposition | Should -BeExactly 'tpm-applies-patch'; @($row[0].Also) | Should -Contain 'guided'; $row[0].Reason | Should -Match 'catalog' } else { $row[0].Disposition | Should -BeExactly 'guided'; $row[0].Reason | Should -Match 'never downloads' }
+            # A game whose file part has a recipe (Block King game.exe, Dragon Dance game_liong.exe, Street Fighter V 3.53) is a patch row that is still guided for the rest. ChaosBreaker and The Swarm are marked broken in the saved guide copy now, so they are not-supported rows that still carry guided.
+            if ($entry.Profile -cin @('DragonDanceNesica', 'BlockKing', 'StreetFighterVTypeArcade353', 'GSEVOELF2')) { $row[0].Disposition | Should -BeExactly 'tpm-applies-patch'; @($row[0].Also) | Should -Contain 'guided'; $row[0].Reason | Should -Match 'catalog' } elseif ($entry.Profile -cin @('ChaosBreaker', 'Swarm')) { $row[0].Disposition | Should -BeExactly 'not-supported'; @($row[0].Also) | Should -Contain 'guided' } else { $row[0].Disposition | Should -BeExactly 'guided'; $row[0].Reason | Should -Match 'never downloads' }
             $entry.Message | Should -Match 'never (downloads|installs|replaces|runs)' -Because $entry.Profile
         }
     }
@@ -133,7 +154,10 @@ Describe 'Graphics card decisions agree with the warning table' {
         $rows = @($script:f412Decisions.Graphics)
         foreach ($vendor in @('AMD', 'Intel')) {
             foreach ($game in @($script:f412GpuTable[$vendor] | Where-Object { $profileNames -contains $_ })) {
-                @($rows | Where-Object { $_.Profile -eq $game -and $_.Vendor -eq $vendor -and $_.Action -eq 'warning' }).Count | Should -Be 1 -Because ("$game $vendor")
+                # An entry the guide marks as no longer used (IDZ, IDZv2) is in TeknoParrot's Metadata but is not a warning row: it is not-applicable.
+                $ignored = @($script:f412Decisions.Profiles | Where-Object { $_.Profile -eq $game -and @($_.Signals) -contains 'ignored-entry' }).Count -gt 0
+                $action = if ($ignored) { 'not-applicable' } else { 'warning' }
+                @($rows | Where-Object { $_.Profile -eq $game -and $_.Vendor -eq $vendor -and $_.Action -eq $action }).Count | Should -Be 1 -Because ("$game $vendor")
             }
         }
         foreach ($row in @($rows | Where-Object { $_.Action -eq 'warning' -and ($_.Status -eq 'NO' -or $_.Text -like 'notes:*') })) {
@@ -228,7 +252,7 @@ Describe 'Game Notes names the extra archives, the linked profile and a game tha
 Describe 'TeknoChi decisions match the markdown table' {
     It 'has one JSON row per TeknoChi profile with every field filled, and the markdown table has the same rows word for word' {
         $rows = @($script:f412Decisions.Profiles | Where-Object { $_.Loader -eq 'TeknoChi' })
-        $rows.Count | Should -Be 19
+        $rows.Count | Should -Be 21
         $markdown = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\docs\GAME-SUPPORT-DECISIONS.md') -Raw
         foreach ($row in $rows) {
             $row.Profile | Should -Not -BeNullOrEmpty
@@ -239,6 +263,6 @@ Describe 'TeknoChi decisions match the markdown table' {
             $markdown.Contains($line) | Should -BeTrue -Because ('markdown table row for ' + $row.Profile)
         }
         $tableRows = @($markdown -split "`r?`n" | Where-Object { $_ -match '^\| TeknoChi' })
-        $tableRows.Count | Should -Be 19
+        $tableRows.Count | Should -Be 21
     }
 }

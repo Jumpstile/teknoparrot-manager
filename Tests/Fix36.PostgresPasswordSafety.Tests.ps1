@@ -152,7 +152,7 @@ public static class Fix36FakePsql {
         [void][System.IO.Directory]::CreateDirectory((Join-Path $fixtureRoot 'scripts'))
         [void][System.IO.Directory]::CreateDirectory((Join-Path $fixtureRoot 'bin'))
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\scripts\TpmProgress.psm1') -Destination (Join-Path $fixtureRoot 'scripts\TpmProgress.psm1') -Force
-        $profileXml = '<GameProfile><GameName>FIX36 PostgreSQL Fixture</GameName><ConfigValues><FieldInformation><CategoryName>Postgres</CategoryName><FieldName>DbName</FieldName><FieldValue>GameDB01</FieldValue></FieldInformation></ConfigValues></GameProfile>'
+        $profileXml = '<GameProfile><GameNameInternal>FIX36 PostgreSQL Fixture</GameNameInternal><ConfigValues><FieldInformation><CategoryName>Postgres</CategoryName><FieldName>DbName</FieldName><FieldValue>GameDB01</FieldValue></FieldInformation></ConfigValues></GameProfile>'
         [System.IO.File]::WriteAllText((Join-Path $profilesRoot 'Game1.xml'), $profileXml, (New-Object System.Text.UTF8Encoding $false))
         $harnessTemplate = @'
 $ErrorActionPreference = 'Stop'
@@ -212,7 +212,7 @@ function Read-HostSafe {
 function Read-Host { param([string]$Prompt) Add-Fix36Event 'RAW_READ_HOST'; return '' }
 function Read-ConfirmedPostgresPassword { param([string]$WhatFor, [switch]$RejectDoubleQuote) return [string]$env:TPM_FIX36_TYPED }
 function ConvertTo-PostgresEncryptedPassword { param([string]$PlainText) return ('enc:' + $PlainText) }
-function ConvertTo-SecureString { param([string]$String) return [pscustomobject]@{ Value = $String } }
+function ConvertTo-SecureString { param([string]$String) return ([pscustomobject]@{ Value = $String } | Add-Member -MemberType ScriptMethod -Name Dispose -Value { } -PassThru) }
 function ConvertFrom-SecureStringPlain { param([object]$Secure) return ([string]$Secure.Value -replace '^enc:', '') }
 function Get-PostgresPasswordProbe {
     param([string]$SuperPasswordPlain)
@@ -321,6 +321,7 @@ Describe 'FIX36 PostgreSQL password safety' {
         $script:Fix36Out = New-Object System.Collections.Generic.List[string]
         $script:Fix36ServiceStatus = 'Running'
         Mock Write-Host { [void]$script:Fix36Out.Add([string]$Object) }
+        Mock Get-TpmResetRestoreLineWidth { 200 }
         Mock Write-Log {}
         Mock Get-Service { [pscustomobject]@{ Name = $Name; Status = $script:Fix36ServiceStatus } }
     }
@@ -656,7 +657,7 @@ Describe 'FIX36 PostgreSQL password safety' {
             $script:Fix36Profiles = Join-Path $TestDrive ('s4-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
             [void][System.IO.Directory]::CreateDirectory($script:Fix36Profiles)
             $script:PostgresBinDir = 'C:\PostgreSQL\bin'
-            $template = '<GameProfile><GameName>{0}</GameName><ConfigValues><FieldInformation><CategoryName>Postgres</CategoryName><FieldName>DbName</FieldName><FieldValue>GameDB01</FieldValue></FieldInformation><FieldInformation><CategoryName>Postgres</CategoryName><FieldName>Path</FieldName><FieldValue>C:\PostgreSQL\bin\</FieldValue></FieldInformation><FieldInformation><CategoryName>Postgres</CategoryName><FieldName>Address</FieldName><FieldValue>{1}</FieldValue></FieldInformation><FieldInformation><CategoryName>Postgres</CategoryName><FieldName>Port</FieldName><FieldValue>5432</FieldValue></FieldInformation><FieldInformation><CategoryName>Postgres</CategoryName><FieldName>User</FieldName><FieldValue>{2}</FieldValue></FieldInformation><FieldInformation><CategoryName>Postgres</CategoryName><FieldName>Pass</FieldName><FieldValue>{3}</FieldValue></FieldInformation><FieldInformation><CategoryName>Postgres</CategoryName><FieldName>Automatically create Database</FieldName><FieldValue>1</FieldValue></FieldInformation></ConfigValues></GameProfile>'
+            $template = '<GameProfile><GameNameInternal>{0}</GameNameInternal><ConfigValues><FieldInformation><CategoryName>Postgres</CategoryName><FieldName>DbName</FieldName><FieldValue>GameDB01</FieldValue></FieldInformation><FieldInformation><CategoryName>Postgres</CategoryName><FieldName>Path</FieldName><FieldValue>C:\PostgreSQL\bin\</FieldValue></FieldInformation><FieldInformation><CategoryName>Postgres</CategoryName><FieldName>Address</FieldName><FieldValue>{1}</FieldValue></FieldInformation><FieldInformation><CategoryName>Postgres</CategoryName><FieldName>Port</FieldName><FieldValue>5432</FieldValue></FieldInformation><FieldInformation><CategoryName>Postgres</CategoryName><FieldName>User</FieldName><FieldValue>{2}</FieldValue></FieldInformation><FieldInformation><CategoryName>Postgres</CategoryName><FieldName>Pass</FieldName><FieldValue>{3}</FieldValue></FieldInformation><FieldInformation><CategoryName>Postgres</CategoryName><FieldName>Automatically create Database</FieldName><FieldValue>1</FieldValue></FieldInformation></ConfigValues></GameProfile>'
             $script:Fix36Blank = Join-Path $script:Fix36Profiles 'BlankLocal.xml'
             $script:Fix36Different = Join-Path $script:Fix36Profiles 'DifferentPass.xml'
             $script:Fix36Custom = Join-Path $script:Fix36Profiles 'CustomUser.xml'

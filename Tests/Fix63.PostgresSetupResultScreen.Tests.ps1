@@ -93,7 +93,7 @@ BeforeAll {
         [void]$fields.Add(@('Pass', $Pass))
         if ($AutoCreate -ne '') { [void]$fields.Add(@('Automatically create Database', $AutoCreate)) }
         # The game path goes into XML text: escape it so a valid folder name with an ampersand (A&B) still gives well-formed XML.
-        $xml = '<GameProfile><GameName>' + $GameName + '</GameName><GamePath>' + [System.Security.SecurityElement]::Escape([string]$exe) + '</GamePath><ConfigValues>'
+        $xml = '<GameProfile><GameNameInternal>' + $GameName + '</GameNameInternal><GamePath>' + [System.Security.SecurityElement]::Escape([string]$exe) + '</GamePath><ConfigValues>'
         foreach ($field in $fields) {
             $xml += '<FieldInformation><CategoryName>Postgres</CategoryName><FieldName>' + $field[0] + '</FieldName><FieldValue>' + $field[1] + '</FieldValue></FieldInformation>'
         }
@@ -133,6 +133,7 @@ BeforeAll {
         if ($ToolName -eq 'psql.exe' -and $Arguments -contains '-tAc') {
             $query = [string]$Arguments[$Arguments.Count - 1]
             if ($query -match 'count\(\*\)') { return (New-F63CommandResult -ToolName $ToolName -Arguments $Arguments -ExitCode 0 -Output '24') }
+            if ($query -match 'pg_encoding_to_char') { return (New-F63CommandResult -ToolName $ToolName -Arguments $Arguments -ExitCode 0 -Output 'UTF8') }
             $wanted = ''
             if ($query -match "lower\('([^']+)'\)\s*$") { $wanted = $Matches[1] }
             $names = @($state.Exists.Keys | Where-Object { $state.Exists[$_] -and [string]::Equals($_, $wanted, [System.StringComparison]::OrdinalIgnoreCase) })

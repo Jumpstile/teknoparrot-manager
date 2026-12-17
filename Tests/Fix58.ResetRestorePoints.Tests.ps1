@@ -104,8 +104,8 @@ BeforeAll {
     # Baseline fixture: two games and a settings file, then one start-up restore point.
     function New-F58Baseline {
         param([Parameter(Mandatory)]$Fixture)
-        Set-F58File -Path (Join-Path $Fixture.Profiles 'GameA.xml') -Text '<GameProfile><GameName>Game A</GameName><Value>a-old</Value></GameProfile>'
-        Set-F58File -Path (Join-Path $Fixture.Profiles 'GameB.xml') -Text '<GameProfile><GameName>Game B</GameName><Value>b-old</Value></GameProfile>'
+        Set-F58File -Path (Join-Path $Fixture.Profiles 'GameA.xml') -Text '<GameProfile><GameNameInternal>Game A</GameNameInternal><Value>a-old</Value></GameProfile>'
+        Set-F58File -Path (Join-Path $Fixture.Profiles 'GameB.xml') -Text '<GameProfile><GameNameInternal>Game B</GameNameInternal><Value>b-old</Value></GameProfile>'
         Set-F58File -Path $Fixture.Config -Text '{"TeknoParrotRoot":"C:\\TP","Marker":"settings-old"}'
         $startup = Invoke-TpmStartupRestorePoint -UserProfilesDir $Fixture.Profiles -ConfigPath $Fixture.Config -RestorePointsRoot $Fixture.Points
         if (-not $startup.Succeeded) { throw ('Fixture baseline failed: ' + $startup.Reason) }
@@ -166,7 +166,7 @@ Describe 'FIX58 start-up restore points' {
         $second.Path | Should -BeExactly $first.Path
         @(Get-F58BackupFolders -Fixture $fx).Count | Should -Be 1
 
-        Set-F58File -Path (Join-Path $fx.Profiles 'GameB.xml') -Text '<GameProfile><GameName>Game B</GameName><Value>b-new</Value></GameProfile>'
+        Set-F58File -Path (Join-Path $fx.Profiles 'GameB.xml') -Text '<GameProfile><GameNameInternal>Game B</GameNameInternal><Value>b-new</Value></GameProfile>'
         $third = Invoke-TpmStartupRestorePoint -UserProfilesDir $fx.Profiles -ConfigPath $fx.Config -RestorePointsRoot $fx.Points
         $third.Created | Should -BeTrue
         $third.Kind | Should -BeExactly 'Startup'
@@ -257,8 +257,8 @@ Describe 'FIX58 Reset and Restore for one game' {
         $gameA = Join-Path $fx.Profiles 'GameA.xml'
         $gameB = Join-Path $fx.Profiles 'GameB.xml'
         $oldA = Get-F58Text -Path $gameA
-        Set-F58File -Path $gameA -Text '<GameProfile><GameName>Game A</GameName><Value>a-new</Value></GameProfile>'
-        Set-F58File -Path $gameB -Text '<GameProfile><GameName>Game B</GameName><Value>b-new</Value></GameProfile>'
+        Set-F58File -Path $gameA -Text '<GameProfile><GameNameInternal>Game A</GameNameInternal><Value>a-new</Value></GameProfile>'
+        Set-F58File -Path $gameB -Text '<GameProfile><GameNameInternal>Game B</GameNameInternal><Value>b-new</Value></GameProfile>'
         $newASha = Get-F58Sha -Path $gameA
 
         $result = Restore-TpmRestorePointGame -RestorePoint $baseline -UserProfilesDir $fx.Profiles -RelativePath 'GameA.xml' -ExpectedCurrentSha256 $newASha -ConfigPath $fx.Config -RestorePointsRoot $fx.Points
@@ -335,7 +335,7 @@ Describe 'FIX58 Reset and Restore for one game' {
         $startup = Invoke-TpmStartupRestorePoint -UserProfilesDir $fx.Profiles -ConfigPath $fx.Config -RestorePointsRoot $fx.Points
         $startup.Succeeded | Should -BeTrue
         $baseline = Read-TpmRestorePoint -Path $startup.Path
-        $good = '<GameProfile><GameName>Current</GameName></GameProfile>'
+        $good = '<GameProfile><GameNameInternal>Current</GameNameInternal></GameProfile>'
         Set-F58File -Path $profile -Text $good
 
         $result = Restore-TpmRestorePointGame -RestorePoint $baseline -UserProfilesDir $fx.Profiles -RelativePath 'GameA.xml' -ConfigPath $fx.Config -RestorePointsRoot $fx.Points
@@ -382,7 +382,7 @@ Describe 'FIX58 Reset and Restore for one game' {
         $baseline = New-F58Baseline -Fixture $fx
         $gameA = Join-Path $fx.Profiles 'GameA.xml'
         $oldA = [System.IO.File]::ReadAllText((Join-Path (Join-Path (Join-Path $fx.Profiles 'FullBackup') ([string]$baseline.Record.UserProfilesBackup)) 'GameA.xml'))
-        Set-F58File -Path $gameA -Text '<GameProfile><GameName>Game A</GameName><Value>a-new</Value></GameProfile>'
+        Set-F58File -Path $gameA -Text '<GameProfile><GameNameInternal>Game A</GameNameInternal><Value>a-new</Value></GameProfile>'
 
         $declined = Invoke-TpmResetRestoreMenu -UserProfilesDir $fx.Profiles -ConfigPath $fx.Config -RestorePointsRoot $fx.Points
         $declined.Result.ReasonCode | Should -BeExactly 'USER_DECLINED'

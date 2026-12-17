@@ -142,6 +142,7 @@ Describe 'Learning arcade buttons by pressing them' {
 
     It 'records each key, skips on Esc, and refuses a key another control already has' {
         $controls = @(Get-TpmCabinetControlList -Players 1 -Buttons 2 | Where-Object { $_.Control -in @('Coin1', 'P1ButtonStart', 'P1Button1', 'P1Button2') })
+        Mock Read-TpmChoice { 'T' }
         $presses = New-Object System.Collections.Generic.Queue[string]
         foreach ($k in @('5', '1', '1', 'Left Ctrl', 'Escape')) { $presses.Enqueue($k) }
         $result = Invoke-TpmLearnKeys -Controls $controls -ReadKey { $presses.Dequeue() }
@@ -152,27 +153,14 @@ Describe 'Learning arcade buttons by pressing them' {
         $result.Skipped | Should -Contain 'Player 1 button 2'
     }
 
-    It 'asks before stopping when nothing is pressed, and keeps what was learned so far' {
+    It 'offers T, S or Q when nothing is pressed, and Q keeps what was learned so far' {
         $controls = @(Get-TpmCabinetControlList -Players 1 -Buttons 1 | Select-Object -First 3)
         $presses = New-Object System.Collections.Generic.Queue[string]
         foreach ($k in @('5', '')) { $presses.Enqueue($k) }
-        Mock Read-TpmYesNo { 'Y' }
+        Mock Read-TpmChoice { 'Q' }
         $result = Invoke-TpmLearnKeys -Controls $controls -ReadKey { $presses.Dequeue() }
         $result.Stopped | Should -BeTrue
         @($result.Keys.Keys) | Should -Be @('Coin1')
-    }
-
-    It 'proposes keys from LEDBlinky only for labels it recognizes and key codes it understands' {
-        $map = [pscustomobject]@{ Found = $true; Controls = @(
-            [pscustomobject]@{ Control = 'P1B1'; InputCodes = @('KEYCODE_LCONTROL') }
-            [pscustomobject]@{ Control = 'P1START'; InputCodes = @('JOYCODE_1_BUTTON9', 'KEYCODE_1') }
-            [pscustomobject]@{ Control = 'P1B2'; InputCodes = @('KEYCODE_SOMETHINGODD') }
-            [pscustomobject]@{ Control = 'LOGO'; InputCodes = @('KEYCODE_L') }) }
-        $proposed = Get-TpmKeysFromLedBlinkyMap -KeyMap $map -Controls @(Get-TpmCabinetControlList -Players 1 -Buttons 2)
-        $proposed['P1Button1'] | Should -Be 'Left Ctrl'
-        $proposed['P1ButtonStart'] | Should -Be '1'
-        $proposed.Contains('P1Button2') | Should -BeFalse
-        $proposed.Count | Should -Be 2
     }
 }
 
@@ -269,10 +257,10 @@ Describe 'Control guides' {
         $guide = Get-TpmGameControlGuide -Doc $doc -Title 'Test Game' -Cabinet $cabinet -Verification (Get-TpmControlVerificationState -Code 'g1' -Doc $doc -StateRoot $script:State)
         $start = @($guide.Rows | Where-Object { $_.Cells[3] -eq 'P1ButtonStart' })[0]
         $start.Cells[0] | Should -Be 'Start'
-        $start.Cells[1] | Should -Be 'Key: Left Ctrl'
+        $start.Cells[1] | Should -Be 'Start (key: Left Ctrl)'
         $start.Cells[2] | Should -Be 'Set up'
         $punch = @($guide.Rows | Where-Object { $_.Cells[3] -eq 'P1Button1' })[0]
-        $punch.Cells[1] | Should -Be 'Not learned yet'
+        $punch.Cells[1] | Should -Be 'Button 1 (key not learned yet)'
         $punch.Cells[2] | Should -Be 'Not set up yet'
         ($guide.Lines -join ' ') | Should -Match 'no record that you played'
     }
@@ -391,6 +379,12 @@ Describe 'Standard arcade keys' {
         # Start and Button 1 are both open, so both are pressed to check.
         $two = & $run @('P1ButtonStart', 'P1Button1', 'P1Button2') @('1', 'Left Ctrl')
         $two | Should -Match 'Both buttons sent the standard keys'
+        # Start and Button 1 are both cleared by hand, so no press is asked to check: the plain "no check button" line shows, the "did not see" line does not, and the standard keys are not used.
+        $none = & $run @('P1Button2') @('Left Ctrl') @('P1ButtonStart', 'P1Button1')
+        $none | Should -Match 'No check button is set'
+        $none | Should -Not -Match 'did not see the check button'
+        $none | Should -Not -Match 'To check, press'
+        $none | Should -Not -Match 'sent the standard key'
     }
 }
 
@@ -410,6 +404,15 @@ Describe 'A different encoder than when the buttons were learned' {
             [pscustomobject]@{ DeviceClass = 'ArcadeEncoder'; Confidence = 'Low'; Count = 3 }) }
         (Get-TpmEncoderCount -Evidence $seen) | Should -Be 1
         (Get-TpmEncoderCount -Evidence ([pscustomobject]@{ EvidenceStatus = 'SourceUnavailable'; DeviceObservations = @() })) | Should -Be -1
+    }
+
+    It 'a device list that could not be read is saved as unknown, so a later encoder is not called a change' {
+        # Mutation: count 0 when the device list failed -> the later look says it saw none when the buttons were learned.
+        $failed = [pscustomobject]@{ EvidenceStatus = 'Observed'; ReasonCodes = @('DeviceListUnavailable'); DeviceObservations = @() }
+        $then = Get-TpmEncoderCount -Evidence $failed
+        $then | Should -Be -1
+        $cabinet = [pscustomobject]@{ EncodersWhenLearned = $then; Keys = [pscustomobject]@{ Coin1 = 'x' } }
+        (Get-TpmEncoderChangeNotice -Cabinet $cabinet -EncodersNow 1) | Should -Be ''
     }
 
     It 'loads a saved cabinet file from before this field existed as "unknown"' {
@@ -569,7 +572,7 @@ Describe 'Key suggestions and light colors in a game guide' {
         $cabinet = Read-TpmCabinetState -StateRoot (New-Folder)
         Set-TpmCabinetKeys -State $cabinet -Keys @{ P1ButtonUp = @{ Key = 'Up arrow'; Source = 'PressedByPlayer' }; P1ButtonDown = @{ Key = 'Down arrow'; Source = 'PressedByPlayer' } }
         $guide = Get-TpmGameControlGuide -Doc (Read-Xml (Join-Path $dir 'g2.xml')) -Title 'G2' -Cabinet $cabinet
-        @($guide.Rows | Where-Object { $_.Cells[3] -eq 'P1ButtonUp' })[0].Cells[1] | Should -Be 'Key: Up arrow'
+        @($guide.Rows | Where-Object { $_.Cells[3] -eq 'P1ButtonUp' })[0].Cells[1] | Should -Be 'Joystick up (key: Up arrow)'
         @($guide.Rows | Where-Object { $_.Cells[3] -eq 'P1ButtonDown' })[0].Cells[1] | Should -Match 'not sure'
         ($guide.Lines -join ' ') | Should -Match 'TeknoParrot Manager can suggest a key for 1 of the 2 controls'
         ($guide.Lines -join ' ') | Should -Match 'not sure what to suggest for: Menu Down'
@@ -619,9 +622,9 @@ Describe 'Does the cabinet fit the game, and shared controls (issue #267)' {
         $guide = Get-TpmGameControlGuide -Doc $doc -Title 'Fight' -Cabinet $cabinet
         ($guide.FitLines -join ' ') | Should -Match 'controls for 2 players. Your cabinet has 1 player'
         ($guide.FitLines -join ' ') | Should -Match 'up to 3 buttons for each player. Your cabinet has 2 buttons'
-        @($guide.Rows | Where-Object { $_.Cells[3] -eq 'P1Button3' })[0].Cells[1] | Should -Be 'Your cabinet has no button 3'
-        @($guide.Rows | Where-Object { $_.Cells[3] -eq 'P2Button1' })[0].Cells[1] | Should -Be 'Your cabinet has no player 2'
-        @($guide.Rows | Where-Object { $_.Cells[3] -eq 'P1Button1' })[0].Cells[1] | Should -Be 'Key: Left Ctrl'
+        @($guide.Rows | Where-Object { $_.Cells[3] -eq 'P1Button3' })[0].Cells[1] | Should -Be 'Your cabinet has no button for this'
+        @($guide.Rows | Where-Object { $_.Cells[3] -eq 'P2Button1' })[0].Cells[1] | Should -Be 'Your cabinet has no button for this'
+        @($guide.Rows | Where-Object { $_.Cells[3] -eq 'P1Button1' })[0].Cells[1] | Should -Be 'Button 1 (key: Left Ctrl)'
     }
 
     It 'says the cabinet is big enough, and says it does not know when the player never gave the size' {
@@ -744,7 +747,7 @@ Describe 'Learning arcade buttons from the cabinet files first' {
 
     It 'saves nothing when the player does not confirm, and only asks for the controls with no suggested key' {
         $state = New-Folder
-        Mock Read-TpmYesNo { if ($Prompt -match 'Read my cabinet files') { 'Y' } else { 'N' } }
+        Mock Read-TpmYesNo { 'N' }
         Invoke-TpmButtonLearning -StateRoot $state
         @((Read-TpmCabinetState -StateRoot $state).Keys.PSObject.Properties).Count | Should -Be 0
         @($script:asked) | Should -Not -Contain 'P1Button1'
@@ -754,7 +757,7 @@ Describe 'Learning arcade buttons from the cabinet files first' {
 
     It 'saves the suggested keys with their source after the player confirms' {
         $state = New-Folder
-        Mock Read-TpmYesNo { if ($Prompt -match 'Read my cabinet files|Save this') { 'Y' } else { 'N' } }
+        Mock Read-TpmYesNo { if ($Prompt -match 'Save this') { 'Y' } else { 'N' } }
         Invoke-TpmButtonLearning -StateRoot $state
         $saved = Read-TpmCabinetState -StateRoot $state
         (Get-TpmCabinetKey -State $saved -Control 'P1Button1') | Should -Be 'Left Ctrl'
@@ -766,7 +769,7 @@ Describe 'Learning arcade buttons from the cabinet files first' {
         $cabinet = Read-TpmCabinetState -StateRoot $state
         Set-TpmCabinetKeys -State $cabinet -Keys @{ P1Button1 = @{ Key = 'Q'; Source = 'PressedByPlayer' } } -Players 1 -ButtonsPerPlayer 1
         Save-TpmCabinetState -State $cabinet -StateRoot $state
-        Mock Read-TpmYesNo { if ($Prompt -match 'Read my cabinet files|Keep those|Save this') { 'Y' } else { 'N' } }
+        Mock Read-TpmYesNo { if ($Prompt -match 'Keep those|Save this') { 'Y' } else { 'N' } }
         Invoke-TpmButtonLearning -StateRoot $state
         $saved = Read-TpmCabinetState -StateRoot $state
         (Get-TpmCabinetKey -State $saved -Control 'P1Button1') | Should -Be 'Q'

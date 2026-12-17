@@ -18,11 +18,12 @@ BeforeAll {
     $tokens = $null; $parseErrors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:GrProduction, [ref]$tokens, [ref]$parseErrors)
     if ($parseErrors.Count -gt 0) { throw 'Game rules tests could not parse the production script.' }
-    $functionText = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and ($n.Name -like '*TpmGameRule*' -or $n.Name -in @('Get-TpmVerifiedGameRules', 'Test-TpmPlainFolderName')) }, $true) | ForEach-Object { $_.Extent.Text }) -join "`r`n`r`n"
+    $functionText = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and ($n.Name -like '*TpmGameRule*' -or $n.Name -in @('Get-TpmVerifiedGameRules', 'Test-TpmPlainFolderName', 'Write-TpmText', 'Split-TextForMenuWidth', 'Get-TpmResetRestoreLineWidth', 'Get-ConsoleContentWidth', 'Get-TpmSupportLevelLabel')) }, $true) | ForEach-Object { $_.Extent.Text }) -join "`r`n`r`n"
     $file = Join-Path $TestDrive 'game-rules-functions.ps1'
     [System.IO.File]::WriteAllText($file, $functionText, (New-Object System.Text.UTF8Encoding $false))
     . $file
-    function Write-Log { param([string]$msg) }   # stand-in so the product logger can be mocked; the real one is not loaded
+    Mock Get-TpmResetRestoreLineWidth { 240 }   # Write-TpmText wraps at the window width; these screens are checked unwrapped, as before
+    function Write-Log { param([string]$msg, [switch]$NoEcho) }   # stand-in so the product logger can be mocked; the real one is not loaded
 
     $script:TpmGameRulesMaxBytes = 1048576
     $script:TpmGameRulesMaxSignatureBytes = 4096
@@ -85,6 +86,15 @@ Describe 'Game rules update' {
         [System.IO.File]::ReadAllBytes((Join-Path $script:GrRoot 'game-rules.json')) | Should -Be $data
     }
 
+    It 'shows a guided game''s reason without a label and keeps the label for the other kinds' {
+        $games = '[{"Profile":"Gd","Disposition":"guided","Reason":"Nothing for TPM to change."},{"Profile":"Ro","Disposition":"register-only","Reason":"Register it."}]'
+        $data = ConvertTo-GrBytes (New-GrJson -Version 3 -Games $games)
+        Set-GrNetwork -Data $data -Sig (New-GrSignature $data)
+        (Invoke-GrUpdate -Root $script:GrRoot).Outcome | Should -Be 'Updated'
+        (Get-TpmGameRuleNote -Code 'Gd') | Should -BeExactly 'Game rules (version 3): Nothing for TPM to change.'
+        (Get-TpmGameRuleNote -Code 'Ro') | Should -BeExactly 'Game rules (version 3): Nothing extra needed. Register it.'
+    }
+
     It 'shows the one-line result and the one-time notice only once' {
         $data = ConvertTo-GrBytes (New-GrJson -Version 2)
         Set-GrNetwork -Data $data -Sig (New-GrSignature $data)
@@ -119,7 +129,7 @@ Describe 'Game rules update' {
         $result.Version | Should -Be $Version
         $result.Details | Should -Be ''
         Should -Invoke Write-Host -Times 0 -Exactly
-        ($script:logLines -join "`n") | Should -Be "GameRules: no game-rules update has been published.`nGameRules: no emulator types update has been published."
+        ($script:logLines -join "`n") | Should -Be "GameRules: no game-rules update has been published.`nGameRules: no emulator types update has been published.`nGameRules: no game support update has been published."
         (Get-TpmGameRuleNote -Code 'Alpha') | Should -Be $Note
     }
 
@@ -142,12 +152,15 @@ Describe 'Game rules update' {
         }
         $script:GrScreen = New-Object System.Collections.Generic.List[string]
         Mock Write-Host { [void]$script:GrScreen.Add([string]$Object) }
+        $script:logLines = New-Object System.Collections.Generic.List[string]
+        Mock Write-Log { [void]$script:logLines.Add([string]$msg) }
         $result = Invoke-TpmGameRulesStartup -Root $script:GrRoot -PublicKeyXml $script:GrPublicXml -BaseUrl $script:GrBase -BundledVersion 1
 
         $result.Outcome | Should -Be 'Failed'
         $result.Details | Should -Be $Details
         $script:GrScreen | Should -Contain '  The game rules could not be updated this time. TeknoParrot Manager is using the rules it already has.'
-        $script:GrScreen | Should -Contain "  Details: $Details"
+        @($script:GrScreen | Where-Object { $_ -match 'Details:' }) | Should -BeNullOrEmpty
+        ($script:logLines -join "`n") | Should -Match ([regex]::Escape($Details))
     }
 
     It 'rejects a signature made by another key and keeps the rules in use' {

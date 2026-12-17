@@ -2,7 +2,7 @@
 
 Find the problem below that matches what you see. Each problem has a short fix with numbered steps.
 
-Before you try again, keep the exact error message and the log. Do not delete game setup files, saved copies, records, or leftover marker files just to force a retry.
+Before you try again, keep the exact error message and the log. Do not delete game setup files, saved copies, records, or leftover marker files just to force a retry. The one exception is an `.extracting` file that TeknoParrot Manager's own numbered steps ask you to delete.
 
 [Start here](START-HERE.md) explains setup. Its [glossary](START-HERE.md#glossary) explains the words.
 
@@ -23,7 +23,7 @@ Symptom: TeknoParrot Manager cannot find any games to add. You may see one of th
 
 - AutoSync says `No game ZIPs found directly in this ZIP folder.` (sometimes followed by `Tip: these folders inside it contain ZIPs -- choose one of them as your game ZIP folder:`)
 - AutoSync says `All games in this ZIP folder are already extracted. Nothing left to extract.` followed by `To register games that are already extracted, choose Register only from the main menu.`
-- Register only says `The games folder TeknoParrot Manager recommended does not exist yet.`
+- Register only says `The games folder was not found:` followed by a folder path.
 
 Cause: you picked the wrong folder, your games are already extracted, or the folder you gave does not exist.
 
@@ -125,7 +125,7 @@ Expected result: a checked registration, or a clear unresolved item. The optiona
 
 - Other possible causes: several games share the same executable name, the wrong game build was selected, or the folder is a utility rather than a supported game.
 - Preserve the affected UserProfile and its settings outside UserProfiles before correcting the profile or path.
-- TeknoParrot Manager does not update TeknoParrot, check profile freshness, or open TeknoParrotUI for you.
+- TeknoParrot Manager does not update TeknoParrot or check profile freshness. It offers to open TeknoParrotUI only when TeknoParrot's first-time setup is not finished.
 
 ## 3. TeknoParrot profiles are missing or old
 
@@ -169,7 +169,7 @@ Expected result: the ready-made game setup files are available for matching. Tek
 
 ### More detail
 
-- TeknoParrot Manager no longer runs a separate check for stale or missing profile notices. It no longer offers to open TeknoParrotUI.
+- TeknoParrot Manager no longer runs a separate check for stale or missing profile notices. It offers to open TeknoParrotUI only when TeknoParrot's first-time setup is not finished ("Open TeknoParrot now?", Enter means No).
 - Verified on 2026-10-31: the official installer delivers TeknoParrotUI including `GameProfiles`.
 - How TeknoParrotUI updates itself later was not verified. Re-running the installer over an existing folder was not verified either.
 
@@ -426,17 +426,17 @@ Fix:
 
    Next: check your saved settings if the path changed.
 
-4. If the saved path changed, type **D** at **Use these settings? (Y/N, D = show them)** to see the saved folders. Then type **N** and pick the folders again. Do not delete settings or backups.
+4. If the saved path changed, type **D** at **Use these settings? Y = Yes, use them. N = No, enter your settings again. D = Show the details** to see the saved folders. Then type **N** and pick the folders again. Do not delete settings or backups.
 
    You will see: your saved settings listed, then the question again. After **N**, you will see the folder questions.
 
    Next: choose the right folders.
 
-5. After an interrupted extraction, keep its marker files and the paths it shows. Look at Details (type **D** when offered) and the log. Fix the reported problem before you try again.
+5. After an interrupted extraction, run AutoSync again. TeknoParrot Manager puts the old game folder back itself when it can. When it cannot, it shows numbered steps: move the old game folder back, delete the `.extracting` file it names, then run AutoSync again. If it keeps an old game folder, copy your saves and settings out of it before you delete it.
 
-   You will see: the reason in Details and the log.
+   You will see: "An earlier unpack of this game was stopped partway", or the numbered steps after "To fix it:".
 
-   Next: retry once it is fixed.
+   Next: follow the steps on the screen, then run AutoSync again.
 
 Expected result: the source can be reached and extraction goes where you intended. Or the operation stops with a clear error. A network source affects copying speed. A network games folder also affects play.
 
@@ -448,7 +448,7 @@ Expected result: the source can be reached and extraction goes where you intende
 
 Symptom: you need your earlier controls or settings back after a change.
 
-Choose **15) Restore backup** from the main menu. It shows six choices:
+Choose **15) Restore backup** from the main menu. It shows seven choices:
 
 - `TeknoParrot UserProfiles backup`
 - `Postgres database backup`
@@ -456,6 +456,7 @@ Choose **15) Restore backup** from the main menu. It shows six choices:
 - `Reset and Restore: put back one game or all games from a restore point saved when TeknoParrot Manager started`
 - `Rebuild one game from its ZIP: put one game folder back to exactly what its ZIP holds (your old folder is kept)`
 - `Undo a firmware install: remove the firmware folder that TeknoParrot Manager installed for an emulator. You see how many files and about how many MB will be removed, and type YES`
+- `Undo TeknoParrot Manager's last Quake key change: put back the copy of Quake's settings file it saved first`
 
 Cause: the current settings are no longer what you want. These are separate kinds of saved copy.
 
@@ -477,9 +478,9 @@ Fix:
 
 3. At the main menu, type **15** to choose **15) Restore backup**.
 
-   You will see: the **Restore from Backup** screen with six numbered choices, plus **B** to go back.
+   You will see: the **Restore from Backup** screen with seven numbered choices, plus **B** to go back.
 
-   Next: type **1**, **2**, **3**, **4**, **5**, or **6**. Pressing only **Enter** goes back to the main menu.
+   Next: type **1**, **2**, **3**, **4**, **5**, **6**, or **7**. Pressing only **Enter** goes back to the main menu.
 
 4. Type **1** for your game settings (UserProfiles).
 
@@ -753,7 +754,7 @@ Expected result: each game is fixed by you or by a safe repair, skipped, ignored
 ### More detail
 
 - There is no Undo key on the Remove screen. The safety backup folder is the way back. Keep the folder path it shows.
-- TeknoParrot Manager does not remember removed games. If the game's files are still in your games folder later, the next scan registers it again.
+- TeknoParrot Manager does not remember removed games. A later Register only or AutoSync may register one again, but only if its files are in your games folder and TeknoParrot Manager is sure which game they are.
 - If your version of the game is not on the drive, copy or extract that version first. Then run Library Health Check again.
 
 ## A game works in TeknoParrot but not from RetroBat
@@ -822,11 +823,11 @@ Check these things first:
 - The required runtimes are installed.
 - Startup files are present. Some games need them from your own collection: firmware for the arcade games that run on PlayStation 3 style hardware (RPCS3), four files for Chihiro games, or firmware for PCSX2x6 games. If one is missing, the Action Required list names the games that will not start and the next step. Put the matching file in your game collection and run TeknoParrot Manager again. It never downloads these files.
 - AutoSync said a game was not updated. It could not save the extra files in the old folder (saves, settings, ReShade files), or no Backups folder is set up. Nothing was changed for that game. Fix the Backups folder or free some space, then run AutoSync again.
-- Check for Updates cannot install in place (you run a build before RC8.1, such as RC8 or RC7). Install the newest release by hand once: download its ZIP from the Releases page and extract all of its files over your TeknoParrot Manager folder. RC8.1 and later can update themselves.
+- Check for Updates cannot install in place (you run a build before RC8.1, such as RC8 or RC7). Install the newest release by hand once: download its ZIP from the Releases page and extract all of its files over your TeknoParrot Manager folder. RC8.1 and later can install an update in place after you answer Y.
 - TeknoParrot Manager said `TeknoParrot Manager cannot update itself here because its folder is read-only`. TeknoParrot Manager is in a folder you cannot write to (for example under Program Files). Move the whole TeknoParrot Manager folder to a folder you can write to, then start it from there.
 - TeknoParrot Manager said `Another TeknoParrot Manager window is updating right now`. Wait a minute and try again, or close the other TeknoParrot Manager window.
 - TeknoParrot Manager said `TeknoParrot Manager could not update this time. Your current version is unchanged.` Nothing was changed, or every changed file was put back the way it was. Try again later. The log says why.
-- TeknoParrot Manager updated itself but the new version will not start. Your old files are in the `UpdateBackups` folder next to TeknoParrot Manager. Copy the files from the newest folder there back over the program folder (same folder names), then start TeknoParrot Manager again.
+- TeknoParrot Manager installed an update after you answered Y, but the new version will not start. Your old files are in the `UpdateBackups` folder next to TeknoParrot Manager. Copy the files from the newest folder there back over the program folder (same folder names), then start TeknoParrot Manager again.
 
 Then read that game's official compatibility information and TeknoParrot Manager's Game Notes documentation. Do this before you try any game-specific fix.
 

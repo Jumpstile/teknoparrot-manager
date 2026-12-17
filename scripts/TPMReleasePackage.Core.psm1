@@ -10,14 +10,14 @@ function Get-TPMReleasePackageFileMapV1 {
     foreach ($name in $rootFiles) { $map.Add([pscustomobject]@{ ZipPath = $name; SourcePath = $name }) }
     # Written by the builder from the source commit; it has no source file.
     $map.Add([pscustomobject]@{ ZipPath = 'TPM-PackageIdentity.json'; SourcePath = ''; Generated = $true })
-    # The tester guide ships only in release candidate builds (label starts with RC), never in version 1.0.
+    # The tester guide ships only in release candidate and beta builds (label starts with RC or Beta), never in a stable build such as 1.0.
     $candidateLabel = ''
     $mainScript = Join-Path $SourceRoot 'TeknoParrot-Manager.ps1'
     if (Test-Path -LiteralPath $mainScript -PathType Leaf) {
         $labelLine = Select-String -LiteralPath $mainScript -Pattern '^\s*\$ReleaseCandidateLabel\s*=\s*"([^"]*)"' -List
         if ($labelLine) { $candidateLabel = [string]$labelLine.Matches[0].Groups[1].Value }
     }
-    if ($candidateLabel -like 'RC*') {
+    if ($candidateLabel -like 'RC*' -or $candidateLabel -like 'Beta*') {
         $map.Add([pscustomobject]@{ ZipPath = 'TeknoParrot-Manager-Tester-Guide.pdf'; SourcePath = 'TeknoParrot-Manager-Tester-Guide.pdf'; AssetType = 'Guide' })
     }
     foreach ($item in (Get-TPMReleasePackageDocumentationFileMapV1)) {
@@ -200,12 +200,39 @@ function Get-TPMReleasePackageSourceCommitV1 {
     return [string]$head[0]
 }
 
+# A link in a PDF that points at a drive path (file:///C:/..., C:\...) or a network path (file://server/share, \\server\share) works only on the PC that
+# built the PDF. This reads the plain link entries Edge writes (/URI, and the file names /F and /UF, as text or as hex) and returns how many of them point at
+# such a path. The text itself is never returned, so a private path cannot reach an error message or a log. Only the start of a value decides, and the closing
+# bracket is not needed, so a very long value is still judged. A PDF that keeps objects in compressed object streams (PDF 1.5 and newer) cannot be read this
+# way: -1 is returned for it and the package check refuses it. The PDFs Edge prints are PDF 1.4 and have none.
+function Get-TPMReleasePackagePdfAbsoluteLinkCountV1 {
+    param([Parameter(Mandatory = $true)][byte[]]$Bytes)
+    $latin1 = [System.Text.Encoding]::GetEncoding(28591)
+    $text = $latin1.GetString($Bytes)
+    if ($text -match '/Type\s*/ObjStm') { return -1 }
+    $count = 0
+    foreach ($match in [regex]::Matches($text, '/(?:URI|UF|F)\s*(?:\((?<literal>(?:[^()\\]|\\.){0,4096})|<(?<hex>[0-9A-Fa-f\s]{0,8192}))')) {
+        if ($match.Groups['hex'].Success) {
+            $digits = $match.Groups['hex'].Value -replace '\s', ''
+            if ($digits.Length % 2 -eq 1) { $digits += '0' }
+            $decoded = New-Object byte[] ($digits.Length / 2)
+            for ($index = 0; $index -lt $decoded.Length; $index++) { $decoded[$index] = [Convert]::ToByte($digits.Substring(2 * $index, 2), 16) }
+            $value = $latin1.GetString($decoded)
+        } else {
+            $value = $match.Groups['literal'].Value.Replace('\\', '\')
+        }
+        $value = $value -replace '[^\x20-\x7E]', ''
+        if ($value -match '(?i)^\s*(?:file:/{0,3}[A-Za-z]:|file://[^/]|file:/{4}|[A-Za-z]:[\\/]|\\\\|//)') { $count++ }
+    }
+    return $count
+}
+
 function Test-TPMReleasePackageArchiveV1 {
 
     param(
         [Parameter(Mandatory = $true)][string]$ZipPath,
         [string]$SourceRoot = (Split-Path -Parent $PSScriptRoot),
-        [string]$ExpectedDisplayVersion = 'v1.0 RC9.6'
+        [string]$ExpectedDisplayVersion = 'v1.0 RC9.7'
     )
     Set-StrictMode -Version Latest
     $sourceRootFull = [System.IO.Path]::GetFullPath($SourceRoot)
@@ -326,6 +353,17 @@ function Test-TPMReleasePackageArchiveV1 {
         }
         if ($pathLeaks.Count -gt 0) { throw "PACKAGE_PATH_LEAK: $($pathLeaks -join ', ')" }
 
+        # Edge writes every link as an absolute address of the PC that built the PDF; such a link works nowhere else, so a PDF that still has one must not ship.
+        foreach ($pdfEntry in @($archive.Entries | Where-Object { $_.FullName -cmatch '\.pdf$' })) {
+            $pdfMemory = New-Object System.IO.MemoryStream
+            $pdfStream = $pdfEntry.Open()
+            try { $pdfStream.CopyTo($pdfMemory) } finally { $pdfStream.Dispose() }
+            $absoluteLinkCount = Get-TPMReleasePackagePdfAbsoluteLinkCountV1 -Bytes $pdfMemory.ToArray()
+            $pdfMemory.Dispose()
+            if ($absoluteLinkCount -lt 0) { throw "PACKAGE_PDF_LINKS_UNCHECKABLE: '$($pdfEntry.FullName)' keeps some of its objects in compressed object streams, so its links cannot be checked. The package check reads only plain PDF objects." }
+            if ($absoluteLinkCount -gt 0) { throw "PACKAGE_PDF_ABSOLUTE_LINK: '$($pdfEntry.FullName)' has $absoluteLinkCount link(s) to a drive or network path. They work only on the PC that built the PDF. Rebuild the PDF with scripts\New-UserGuidePdf.ps1." }
+        }
+
         $scriptEntry = $entryMap['TeknoParrot-Manager.ps1']
         $scriptStream = $scriptEntry.Open()
         try {
@@ -333,8 +371,10 @@ function Test-TPMReleasePackageArchiveV1 {
             try { $scriptContent = $reader.ReadToEnd() } finally { $reader.Dispose() }
         } finally { $scriptStream.Dispose() }
         if ($scriptContent -notmatch [regex]::Escape("# TeknoParrot Manager  |  $ExpectedDisplayVersion")) { throw "PACKAGE_VERSION_INVALID: expected '$ExpectedDisplayVersion' in script header" }
-        if ($ExpectedDisplayVersion -notmatch '^v[\d.]+\s+(\S+)$') { throw 'PACKAGE_VERSION_INVALID: cannot derive release-candidate label' }
-        if ($scriptContent -notmatch ('\$ReleaseCandidateLabel\s*=\s*"{0}"' -f [regex]::Escape($Matches[1]))) { throw 'PACKAGE_VERSION_INVALID: ReleaseCandidateLabel mismatch' }
+        if ($ExpectedDisplayVersion -match '^v[\d.]+\s*$') { $expectedLabel = '' }
+        elseif ($ExpectedDisplayVersion -match '^v[\d.]+\s+(\S+)$') { $expectedLabel = $Matches[1] }
+        else { throw 'PACKAGE_VERSION_INVALID: cannot derive release-candidate label' }
+        if ($scriptContent -notmatch ('\$ReleaseCandidateLabel\s*=\s*"{0}"' -f [regex]::Escape($expectedLabel))) { throw 'PACKAGE_VERSION_INVALID: ReleaseCandidateLabel mismatch' }
         if ($scriptContent -notmatch 'Get-ManagerVersionLine' -or $scriptContent -match 'TeknoParrot Manager\s+v\$ScriptVersion RC1') { throw 'PACKAGE_VERSION_INVALID: stale or inconsistent product banner' }
 
         # The identity file tells the shipped TPM which package and source commit it came from. It must match the script in this ZIP.

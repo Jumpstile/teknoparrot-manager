@@ -22,6 +22,10 @@ BeforeAll {
     $script:TpmWorkflowRendering = $false
     $script:logPath = Join-Path $TestDrive 'test.log'
     $script:logWarnShown = $false
+    if (-not (Get-Command Get-MpThreatDetection -ErrorAction SilentlyContinue)) { function global:Get-MpThreatDetection { } }
+    # The real validation report and Windows Security lookup take about 10 seconds per package; they have their own tests.
+    Mock Get-MpThreatDetection { @() }
+    Mock Get-TpmValidationReport { [pscustomobject]@{ Result = 'Pass' } }
 
     function New-SupportFixture {
         $root = Join-Path $TestDrive ('support-' + [guid]::NewGuid().ToString('N'))
@@ -68,6 +72,48 @@ BeforeAll {
             try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
         } finally { $zip.Dispose() }
     }
+
+    # Frozen reference for 'Support text check gives the same answers, faster' below: the support text check exactly as it was in commit de54264
+    # (TeknoParrot-Manager.ps1 lines 3521-3559), with only the function name changed. It is the yardstick, never product code. Do not edit or reformat it.
+function Test-ReferenceSupportTextContent {
+    param([Parameter(Mandatory)][AllowEmptyCollection()][byte[]]$Bytes)
+    if ($Bytes.Length -ge 2 -and $Bytes[0] -eq 0x4d -and $Bytes[1] -eq 0x5a) { return [pscustomobject]@{ Safe = $false; Reason = 'PE/DOS executable signature (MZ)'; Encoding = $null; Text = $null } }
+    if ($Bytes.Length -ge 4 -and (($Bytes[0] -eq 0x50 -and $Bytes[1] -eq 0x4b -and $Bytes[2] -eq 0x03 -and $Bytes[3] -eq 0x04) -or ($Bytes[0] -eq 0x50 -and $Bytes[1] -eq 0x4b -and $Bytes[2] -eq 0x05 -and $Bytes[3] -eq 0x06) -or ($Bytes[0] -eq 0x50 -and $Bytes[1] -eq 0x4b -and $Bytes[2] -eq 0x07 -and $Bytes[3] -eq 0x08))) { return [pscustomobject]@{ Safe = $false; Reason = 'ZIP archive signature (PK)'; Encoding = $null; Text = $null } }
+    if ($Bytes.Length -ge 6 -and $Bytes[0] -eq 0x37 -and $Bytes[1] -eq 0x7a -and $Bytes[2] -eq 0xbc -and $Bytes[3] -eq 0xaf -and $Bytes[4] -eq 0x27 -and $Bytes[5] -eq 0x1c) { return [pscustomobject]@{ Safe = $false; Reason = '7z archive signature'; Encoding = $null; Text = $null } }
+    if ($Bytes.Length -ge 6 -and $Bytes[0] -eq 0x52 -and $Bytes[1] -eq 0x61 -and $Bytes[2] -eq 0x72 -and $Bytes[3] -eq 0x21 -and $Bytes[4] -eq 0x1a -and $Bytes[5] -eq 0x07) { return [pscustomobject]@{ Safe = $false; Reason = 'RAR archive signature'; Encoding = $null; Text = $null } }
+    if ($Bytes.Length -ge 2 -and $Bytes[0] -eq 0x1f -and $Bytes[1] -eq 0x8b) { return [pscustomobject]@{ Safe = $false; Reason = 'gzip archive signature'; Encoding = $null; Text = $null } }
+    if ($Bytes.Length -ge 4 -and $Bytes[0] -eq 0x4d -and $Bytes[1] -eq 0x53 -and $Bytes[2] -eq 0x43 -and $Bytes[3] -eq 0x46) { return [pscustomobject]@{ Safe = $false; Reason = 'CAB archive signature'; Encoding = $null; Text = $null } }
+    if ($Bytes.Length -ge 4 -and $Bytes[0] -eq 0x7f -and $Bytes[1] -eq 0x45 -and $Bytes[2] -eq 0x4c -and $Bytes[3] -eq 0x46) { return [pscustomobject]@{ Safe = $false; Reason = 'ELF executable signature'; Encoding = $null; Text = $null } }
+    if ($Bytes.Length -ge 4 -and $Bytes[0] -eq 0xd0 -and $Bytes[1] -eq 0xcf -and $Bytes[2] -eq 0x11 -and $Bytes[3] -eq 0xe0) { return [pscustomobject]@{ Safe = $false; Reason = 'OLE compound binary signature'; Encoding = $null; Text = $null } }
+    $encoding = $null
+    $offset = 0
+    if ($Bytes.Length -ge 3 -and $Bytes[0] -eq 0xef -and $Bytes[1] -eq 0xbb -and $Bytes[2] -eq 0xbf) {
+        $encoding = New-Object System.Text.UTF8Encoding($true, $true)
+        $offset = 3
+        $encodingName = 'UTF-8 BOM'
+    } elseif ($Bytes.Length -ge 2 -and $Bytes[0] -eq 0xff -and $Bytes[1] -eq 0xfe) {
+        $encoding = New-Object System.Text.UnicodeEncoding($false, $true, $true)
+        $offset = 2
+        $encodingName = 'UTF-16 LE BOM'
+    } elseif ($Bytes.Length -ge 2 -and $Bytes[0] -eq 0xfe -and $Bytes[1] -eq 0xff) {
+        $encoding = New-Object System.Text.UnicodeEncoding($true, $true, $true)
+        $offset = 2
+        $encodingName = 'UTF-16 BE BOM'
+    } else {
+        $encoding = New-Object System.Text.UTF8Encoding($false, $true)
+        $encodingName = 'UTF-8'
+        $nulCount = @($Bytes | Where-Object { $_ -eq 0 }).Count
+        if ($nulCount -gt 0) { return [pscustomobject]@{ Safe = $false; Reason = 'Material NUL-byte content without a text BOM'; Encoding = $null; Text = $null } }
+    }
+    try {
+        $text = $encoding.GetString($Bytes, $offset, $Bytes.Length - $offset)
+        $controlCount = @([char[]]$text | Where-Object { [int]$_ -lt 32 -and [int]$_ -notin @(9,10,13,27) }).Count
+        if ($controlCount -gt 0) { return [pscustomobject]@{ Safe = $false; Reason = 'Material binary/control-byte content'; Encoding = $null; Text = $null } }
+        return [pscustomobject]@{ Safe = $true; Reason = 'text'; Encoding = $encodingName; Text = $text }
+    } catch {
+        return [pscustomobject]@{ Safe = $false; Reason = 'Invalid or materially non-text encoding'; Encoding = $null; Text = $null }
+    }
+}
 }
 
 Describe 'New-TpmSupportPackage' {
@@ -120,16 +166,20 @@ Describe 'New-TpmSupportPackage' {
         ($health.Problems | Where-Object Code -eq 'Large').Problem | Should -Match 'larger than 16 MB'
     }
 
-    It 'checks more than 200 profiles even when the game collection limit is reached' {
+    It 'has no limit on how many games it checks' {
+        # Who it protects: a tester with a large library whose broken game sorts late in the alphabet.
         $f = New-SupportFixture
-        [void](Add-SupportGame $f 'P001')
-        foreach ($index in 2..204) {
+        foreach ($index in 1..3) { [void](Add-SupportGame $f ('P{0:D3}' -f $index)) }
+        foreach ($index in 4..204) {
             Write-SupportText (Join-Path $f.Profiles ('P{0:D3}.xml' -f $index)) '<GameProfile/>'
         }
         Write-SupportText (Join-Path $f.Profiles 'P205.xml') '<GameProfile>'
-        $r = New-TpmSupportPackage -ScriptRoot $f.Script -OutputRoot $f.Output -UserProfilesDir $f.Profiles -ApprovedGamesRoot $f.Games -MaximumGameCollections 1
+        $r = New-TpmSupportPackage -ScriptRoot $f.Script -OutputRoot $f.Output -UserProfilesDir $f.Profiles -ApprovedGamesRoot $f.Games
         $r.Succeeded | Should -BeTrue
-        $r.ProfileInventory.OmittedByCollectionLimit | Should -Be 204
+        $r.ProfileInventory.DispositionCounts.SNAPSHOT_INCLUDED | Should -Be 3
+        @($r.ProfileInventory.Profiles).Count | Should -Be 205
+        $r.ProfileInventory.Contains('OmittedByCollectionLimit') | Should -BeFalse
+        @($r.ProfileInventory.Profiles | Where-Object { $_.Reason -like 'COLLECTION_LIMIT*' }).Count | Should -Be 0
         $health = (Get-SupportZipText $r.PackagePath 'metadata/userprofiles-health.json') | ConvertFrom-Json
         $health.Summary.Total | Should -Be 205
         $health.HealthyCodes | Should -HaveCount 204
@@ -356,8 +406,8 @@ Describe 'New-TpmSupportPackage' {
     It 'keeps the newest part of a main log that is over the size limit' {
         $f = New-SupportFixture
         $filler = ('x' * 98) + "`r`n"
-        $text = 'OLDEST-MARKER' + "`r`n" + ($filler * 56000) + 'NEWEST-MARKER' + "`r`n"
-        $text.Length | Should -BeGreaterThan 5242880
+        $text = 'OLDEST-MARKER' + "`r`n" + ($filler * 110000) + 'NEWEST-MARKER' + "`r`n"
+        $text.Length | Should -BeGreaterThan 10485760
         Write-SupportText (Join-Path $f.Script 'TeknoParrot-Manager.log') $text
         $r = New-TpmSupportPackage -ScriptRoot $f.Script -OutputRoot $f.Output
         $r.Succeeded | Should -BeTrue
@@ -375,8 +425,8 @@ Describe 'New-TpmSupportPackage' {
         $f = New-SupportFixture
         $gameRoot = Add-SupportGame -Fixture $f -Code 'TMNT'
         $filler = ('x' * 98) + "`r`n"
-        $text = 'OLDEST-MARKER' + "`r`n" + ($filler * 56000) + 'password=topsecret NEWEST-MARKER' + "`r`n"
-        $text.Length | Should -BeGreaterThan 5242880
+        $text = 'OLDEST-MARKER' + "`r`n" + ($filler * 110000) + 'password=topsecret NEWEST-MARKER' + "`r`n"
+        $text.Length | Should -BeGreaterThan 10485760
         Write-SupportText (Join-Path $f.Tp 'TeknoParrotUI.log') $text
         Write-SupportText (Join-Path $gameRoot 'BepInEx\LogOutput.log') $text
         $r = New-TpmSupportPackage -ScriptRoot $f.Script -TeknoParrotRoot $f.Tp -UserProfilesDir $f.Profiles -ApprovedGamesRoot $f.Games -OutputRoot $f.Output
@@ -397,7 +447,7 @@ Describe 'New-TpmSupportPackage' {
         # Mutation: treat an oversize file that is not kept as an intended exclusion -> the package says nothing is missing.
         $f = New-SupportFixture
         $filler = ('x' * 98) + "`r`n"
-        Write-SupportText (Join-Path $f.Script 'Reports\TeknoParrot-Manager-TeknoParrotUI-Troubleshooting.txt') ($filler * 56000)
+        Write-SupportText (Join-Path $f.Script 'Reports\TeknoParrot-Manager-TeknoParrotUI-Troubleshooting.txt') ($filler * 110000)
         $r = New-TpmSupportPackage -ScriptRoot $f.Script -OutputRoot $f.Output
         $r.Succeeded | Should -BeTrue
         $r.Partial | Should -BeTrue
@@ -976,5 +1026,119 @@ Describe 'New-TpmSupportPackage' {
         $manifest = Get-SupportZipText $r.PackagePath 'MANIFEST.txt'
         $manifest | Should -Match 'TeknoParrotUI:Troubleshooting intake'
         (Get-SupportZipText $r.PackagePath 'README.txt') | Should -Match $intakeName
+    }
+}
+
+Describe 'Support text check gives the same answers, faster' {
+    BeforeAll {
+        # Returns a short description of the first difference between the reference and the product check, or nothing when all four answer fields agree.
+        function Compare-SupportTextAnswer {
+            param([string]$Name, [byte[]]$Bytes)
+            $expected = Test-ReferenceSupportTextContent -Bytes $Bytes
+            $actual = Test-TpmSupportTextContent -Bytes $Bytes
+            foreach ($field in 'Safe', 'Reason', 'Encoding', 'Text') {
+                if (-not [object]::Equals($expected.$field, $actual.$field)) { return ('{0}: {1} differs (reference "{2}", product "{3}")' -f $Name, $field, $expected.$field, $actual.$field) }
+            }
+        }
+    }
+
+    It 'gives the same answers as the reference on named signature, BOM, NUL, control-byte and encoding cases' {
+        $ascii = [System.Text.Encoding]::ASCII
+        $utf8Bom = [byte[]](0xEF, 0xBB, 0xBF); $utf16Le = [byte[]](0xFF, 0xFE); $utf16Be = [byte[]](0xFE, 0xFF)
+        $cases = [ordered]@{
+            'empty'                           = [byte[]]@()
+            'MZ'                              = [byte[]](0x4D, 0x5A, 1, 2)
+            'PK 03 04'                        = [byte[]](0x50, 0x4B, 0x03, 0x04, 1)
+            'PK 05 06'                        = [byte[]](0x50, 0x4B, 0x05, 0x06, 1)
+            'PK 07 08'                        = [byte[]](0x50, 0x4B, 0x07, 0x08, 1)
+            'PK near miss'                    = [byte[]](0x50, 0x4B, 0x03, 0x05)
+            '7z'                              = [byte[]](0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C, 1)
+            'RAR'                             = [byte[]](0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 1)
+            'gzip'                            = [byte[]](0x1F, 0x8B, 1, 2)
+            'CAB'                             = [byte[]](0x4D, 0x53, 0x43, 0x46, 1)
+            'ELF'                             = [byte[]](0x7F, 0x45, 0x4C, 0x46, 1)
+            'OLE'                             = [byte[]](0xD0, 0xCF, 0x11, 0xE0, 1)
+            'UTF-8 BOM only'                  = $utf8Bom
+            'UTF-8 BOM text'                  = [byte[]]($utf8Bom + $ascii.GetBytes('valid text'))
+            'UTF-8 BOM then NUL'              = [byte[]]($utf8Bom + $ascii.GetBytes('a') + [byte]0 + $ascii.GetBytes('b'))
+            'UTF-16 LE BOM only'              = $utf16Le
+            'UTF-16 LE BOM text'              = [byte[]]($utf16Le + [System.Text.Encoding]::Unicode.GetBytes('unicode text'))
+            'UTF-16 BE BOM text'              = [byte[]]($utf16Be + [System.Text.Encoding]::BigEndianUnicode.GetBytes('unicode text'))
+            'UTF-16 LE BOM control char'      = [byte[]]($utf16Le + [System.Text.Encoding]::Unicode.GetBytes('a' + [char]1 + 'b'))
+            'UTF-16 LE BOM lone surrogate'    = [byte[]]($utf16Le + 0x00 + 0xD8)
+            'UTF-16 LE BOM odd length'        = [byte[]]($utf16Le + 0x41)
+            'NUL at start'                    = [byte[]](0x00, 0x61, 0x62)
+            'NUL in the middle'               = [byte[]](0x61, 0x00, 0x62)
+            'NUL at end'                      = [byte[]](0x61, 0x62, 0x00)
+            'NUL only'                        = [byte[]](0x00)
+            'DEL in text'                     = $ascii.GetBytes('abc' + [char]0x7F + 'def')
+            'invalid UTF-8 (C3 28)'           = [byte[]](0x61, 0xC3, 0x28)
+            'invalid UTF-8 overlong'          = [byte[]](0xC0, 0xAF)
+            'invalid UTF-8 lone continuation' = [byte[]](0x80)
+            'invalid UTF-8 truncated'         = [byte[]](0x61, 0xE2, 0x82)
+            'multi-byte UTF-8 text'           = [System.Text.Encoding]::UTF8.GetBytes('caf' + [char]0xE9 + ' ' + [char]0x65E5 + [char]0x672C)
+            'tab, LF, CR and ESC in text'     = $ascii.GetBytes("a`tb`nc`rd" + [char]27 + 'e')
+        }
+        foreach ($code in 0x80..0x9F) { $cases[('C1 U+{0:X4} as UTF-8' -f $code)] = [System.Text.Encoding]::UTF8.GetBytes('a' + [char]$code + 'b') }
+        foreach ($code in 0..31) {
+            $cases[('control 0x{0:X2} alone' -f $code)] = [byte[]]@($code)
+            $cases[('control 0x{0:X2} in text' -f $code)] = [byte[]]($ascii.GetBytes('abc') + [byte]$code + $ascii.GetBytes('def'))
+        }
+        $mismatches = New-Object System.Collections.Generic.List[string]
+        foreach ($name in $cases.Keys) {
+            $found = Compare-SupportTextAnswer -Name $name -Bytes ([byte[]]$cases[$name])
+            if ($found) { [void]$mismatches.Add($found) }
+        }
+        $cases.Count | Should -BeGreaterThan 100
+        $mismatches.Count | Should -Be 0 -Because ($mismatches -join '; ')
+    }
+
+    It 'gives the same answers as the reference on 300 seeded random inputs' {
+        $random = New-Object System.Random 468
+        $boms = @([byte[]](0xEF, 0xBB, 0xBF), [byte[]](0xFF, 0xFE), [byte[]](0xFE, 0xFF))
+        $mismatches = New-Object System.Collections.Generic.List[string]
+        for ($i = 0; $i -lt 300; $i++) {
+            $length = $random.Next(0, 513)
+            $bytes = New-Object byte[] $length
+            if ($i % 3 -eq 0) {
+                $random.NextBytes($bytes)
+            } else {
+                # Printable ASCII with a few control bytes mixed in; every third input also gets a UTF-8 or UTF-16 BOM in front.
+                for ($j = 0; $j -lt $length; $j++) { $bytes[$j] = [byte]$random.Next(32, 127) }
+                foreach ($k in 0..$random.Next(0, 4)) { if ($length -gt 0) { $bytes[$random.Next(0, $length)] = [byte]$random.Next(0, 32) } }
+                if ($i % 3 -eq 2) { $bytes = [byte[]]($boms[$random.Next(0, 3)] + $bytes) }
+            }
+            $found = Compare-SupportTextAnswer -Name ('case {0}' -f $i) -Bytes $bytes
+            if ($found) {
+                $firstBytes = if ($bytes.Length -gt 0) { [BitConverter]::ToString($bytes, 0, [Math]::Min(32, $bytes.Length)) } else { '(empty)' }
+                [void]$mismatches.Add(('{0}; first bytes {1}' -f $found, $firstBytes))
+            }
+        }
+        $mismatches.Count | Should -Be 0 -Because ($mismatches -join '; ')
+    }
+
+    It 'treats byte 0x<Hex> inside plain text as the product intends' -ForEach @(
+        foreach ($code in 0..31) {
+            @{ Code = $code; Hex = ('{0:X2}' -f $code); Safe = ($code -in 9, 10, 13, 27); Reason = $(if ($code -eq 0) { 'Material NUL-byte content without a text BOM' } else { 'Material binary/control-byte content' }) }
+        }
+    ) {
+        # Tab, line feed, carriage return and escape are text; NUL has its own reason; every other control byte is binary content.
+        $bytes = [byte[]]([System.Text.Encoding]::ASCII.GetBytes('abc') + [byte]$Code + [System.Text.Encoding]::ASCII.GetBytes('def'))
+        $answer = Test-TpmSupportTextContent -Bytes $bytes
+        $answer.Safe | Should -Be $Safe
+        if (-not $Safe) { $answer.Reason | Should -BeExactly $Reason }
+    }
+
+    It 'checks 4 MB of plain text in under 15 seconds' {
+        # In Windows PowerShell 5.1 the old byte-by-byte check took 86 s for 4 MB of plain text and the new check took 0.5 s
+        # (measured on a PC with other work running). The limit is generous on purpose so a slow CI runner does not fail it.
+        $line = [System.Text.Encoding]::ASCII.GetBytes(('x' * 98) + "`r`n")
+        $bytes = New-Object byte[] ($line.Length * 42000)
+        for ($i = 0; $i -lt 42000; $i++) { [Array]::Copy($line, 0, $bytes, $i * $line.Length, $line.Length) }
+        $watch = [System.Diagnostics.Stopwatch]::StartNew()
+        $answer = Test-TpmSupportTextContent -Bytes $bytes
+        $watch.Stop()
+        $answer.Safe | Should -BeTrue
+        $watch.Elapsed.TotalSeconds | Should -BeLessThan 15 -Because 'the check must not look at each byte through the PowerShell pipeline'
     }
 }

@@ -50,7 +50,7 @@ BeforeAll {
         $profileSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
         foreach ($profile in $script:fix431Facts.Profiles) {
             # The newer profile shape: HideCursor and an Outputs dropdown that is only visible for one setting, and a higher revision number.
-            $xml = '<?xml version="1.0" encoding="utf-8"?><GameProfile><GameName>{0}</GameName><GamePath></GamePath><EmulatorType>{1}</EmulatorType><ExecutableName>{2}</ExecutableName><GameProfileRevision>{3}</GameProfileRevision>' -f $profile.Code, $profile.EmulatorType, $profile.ExecutableName, $profile.GameProfileRevision
+            $xml = '<?xml version="1.0" encoding="utf-8"?><GameProfile><GameNameInternal>{0}</GameNameInternal><GamePath></GamePath><EmulatorType>{1}</EmulatorType><ExecutableName>{2}</ExecutableName><GameProfileRevision>{3}</GameProfileRevision>' -f $profile.Code, $profile.EmulatorType, $profile.ExecutableName, $profile.GameProfileRevision
             $xml += '<ConfigValues>'
             $xml += '<FieldInformation><CategoryName>General</CategoryName><FieldName>HideCursor</FieldName><FieldType>Bool</FieldType><FieldValue>0</FieldValue></FieldInformation>'
             $xml += '<FieldInformation><CategoryName>General</CategoryName><FieldName>Outputs</FieldName><FieldType>Dropdown</FieldType><FieldValue>None</FieldValue><FieldOptions><string>None</string><string>Network</string></FieldOptions><VisibleWhen>HideCursor=1</VisibleWhen></FieldInformation>'
@@ -177,7 +177,7 @@ Describe 'TeknoParrot update notice' {
         $script:fix431Out = New-Object System.Collections.Generic.List[string]
         function Write-Host { param($Object, [Parameter(ValueFromRemainingArguments)]$Ignored) [void]$script:fix431Out.Add([string]$Object) }
         Show-TpmTeknoParrotUpdateNotice -Result $second -Interactive $false
-        $script:fix431Out -join "`n" | Should -Match 'TeknoParrot was updated\. 71 new games, 1 game changed\.'
+        $script:fix431Out -join "`n" | Should -Match 'TeknoParrot was updated\. 71 new games, 1 game with a changed revision\.'
         $script:fix431Out -join "`n" | Should -Match 'could not read 1 of them'
         (Invoke-TpmTeknoParrotUpdateCheck -TeknoParrotRoot $tp -GameProfilesDir $profiles -StatePath $state).Status | Should -Be 'Unchanged'
     }

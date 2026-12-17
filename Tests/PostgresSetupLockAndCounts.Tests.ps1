@@ -36,6 +36,7 @@ BeforeAll {
             Calls = New-Object System.Collections.Generic.List[object]
             AlreadyExists = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
             FailCreate = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+            ExistsAfterFailedCreate = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
             JournalAtCreate = @{}
             JournalPath = Join-Path $root 'PostgresSetupCreatedDatabases.journal.json'
         }
@@ -53,7 +54,7 @@ BeforeAll {
         New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
         [System.IO.File]::WriteAllText((Join-Path $backupDir '0001.backup'), 'synthetic bundled backup', (New-Object System.Text.UTF8Encoding $false))
         $values = if ($Connected) { @(($Fixture.Bin.TrimEnd('\') + '\'), '127.0.0.1', '5432', 'postgres', 'fixture-password') } else { @('', '', '', '', '') }
-        $xml = '<GameProfile><GameName>' + $Name + '</GameName><GamePath>' + $exe + '</GamePath><ConfigValues>'
+        $xml = '<GameProfile><GameNameInternal>' + $Name + '</GameNameInternal><GamePath>' + $exe + '</GamePath><ConfigValues>'
         $fields = @(@('Path', $values[0]), @('Address', $values[1]), @('Port', $values[2]), @('DbName', $DbName), @('User', $values[3]), @('Pass', $values[4]))
         foreach ($field in $fields) { $xml += '<FieldInformation><CategoryName>Postgres</CategoryName><FieldName>' + $field[0] + '</FieldName><FieldValue>' + $field[1] + '</FieldValue></FieldInformation>' }
         $file = Join-Path $Fixture.Profiles ($Name + '.xml')
@@ -83,7 +84,7 @@ BeforeAll {
         elseif ($ToolName -eq 'createdb.exe') {
             $state.JournalAtCreate[$database] = if ([System.IO.File]::Exists($state.JournalPath)) { [System.IO.File]::ReadAllText($state.JournalPath) } else { $null }
             if ($state.AlreadyExists.Contains($database)) { $state.Exists[$database] = $true; $exit = 1; $output = 'ERROR: database "' + $database + '" already exists' }
-            elseif ($state.FailCreate.Contains($database)) { $exit = 1; $output = 'createdb failed' }
+            elseif ($state.FailCreate.Contains($database)) { $state.Exists[$database] = $state.ExistsAfterFailedCreate.Contains($database); $exit = 1; $output = 'createdb failed' }
             else { $state.Exists[$database] = $true }
         }
         elseif ($ToolName -eq 'dropdb.exe') { $state.Exists[$database] = $false }
@@ -200,6 +201,27 @@ Describe 'PostgreSQL setup while another window is changing PostgreSQL' {
         $result.Outcome | Should -Not -BeExactly 'SUCCEEDED'
         @(Get-PSLCalls -Tool 'createdb.exe').Count | Should -Be 1
         Should -Invoke Exit-PostgresRecoveryLock -Times 1 -Exactly
+    }
+}
+
+Describe 'PostgreSQL setup when createdb fails with other text and the database exists afterwards' {
+    It 'clears the drop note, because this run did not make the database' {
+        # Who gets hurt: a leftover "being built" note for a database this run never made lets a later setup drop someone else's data.
+        # Mutation: clear the note only for the already-exists text (the old match) -> the file still names GameDBA as being created.
+        # createdb reports a different error, yet the database exists (another window or a create that finished before the error), so absence is not proven.
+        $fx = New-PSLFixture
+        $null = New-PSLProfile -Fixture $fx -Name 'AGame' -DbName 'GameDBA'
+        $fx.State.FailCreate.Add('GameDBA') | Out-Null
+        $fx.State.ExistsAfterFailedCreate.Add('GameDBA') | Out-Null
+        Install-PSLMocks -Fixture $fx
+
+        $result = Invoke-PSLSetup -Fixture $fx
+
+        $fx.State.JournalAtCreate['GameDBA'] | Should -Match 'Creating'
+        $result.Outcome | Should -Not -BeExactly 'SUCCEEDED'
+        @(Get-PSLCalls -Tool 'dropdb.exe').Count | Should -Be 0
+        $left = if ([System.IO.File]::Exists($fx.State.JournalPath)) { [System.IO.File]::ReadAllText($fx.State.JournalPath) } else { '' }
+        $left | Should -Not -Match 'GameDBA'
     }
 }
 

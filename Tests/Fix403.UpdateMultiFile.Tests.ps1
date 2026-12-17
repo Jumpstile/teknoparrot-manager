@@ -17,6 +17,7 @@ BeforeAll {
     Get-Module -Name TpmProgress -All | Remove-Module -Force -ErrorAction SilentlyContinue
     . $functionFile
     . (Join-Path $PSScriptRoot 'TpmExtractedScriptState.ps1')
+    Mock Get-TpmResetRestoreLineWidth { 240 }   # Write-TpmText wraps at the window width; these screens are checked unwrapped, as before
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $script:ActiveTpmWorkflowStatus = $null
@@ -231,6 +232,28 @@ Describe 'Check for Updates installs a multi-file release (FIX403)' {
         @(Get-ChildItem -LiteralPath $script:f403Temp -Force -Filter 'tpm-update-*').Count | Should -Be 0
     }
 
+    It 'writes the name of its own backup into its staging folder before the first file is replaced' {
+        # Mutation: leave the name out -> a later cut-off cannot say which backup is this update's own.
+        $program = New-F403Program
+        $script:f403ZipToServe = New-F403Zip -Path (Join-Path $TestDrive ('rel-' + [guid]::NewGuid().ToString('N') + '.zip')) -Entries (New-F403PackageEntries)
+        $script:f403AppDir = $program.App
+        $script:f403RecordAtFirstMove = $null
+        Mock Move-Item {
+            if ($null -eq $script:f403RecordAtFirstMove) {
+                $recordFile = @(Get-ChildItem -LiteralPath $script:f403AppDir -Force -Filter 'tpm-update-staging-*' | ForEach-Object { Join-Path $_.FullName '.tpm-update-backup' })[0]
+                $script:f403RecordAtFirstMove = [System.IO.File]::ReadAllText($recordFile)
+            }
+            [System.IO.File]::Move([string]@($LiteralPath)[0], [string]$Destination)
+        }
+
+        $result = Invoke-ManagerUpdateInstall -ScriptPath $program.Script -Release (New-F403Release)
+
+        $result.Outcome | Should -BeExactly 'SUCCEEDED'
+        $backups = @(Get-ChildItem -LiteralPath (Join-Path $program.App 'UpdateBackups') -Directory)
+        $backups.Count | Should -Be 1
+        $script:f403RecordAtFirstMove | Should -BeExactly $backups[0].Name
+    }
+
     It 'refuses a ZIP entry named <Name> before anything is extracted or changed' -TestCases @(
         @{ Name = '..\evil.txt' }
         @{ Name = '../evil.txt' }
@@ -396,6 +419,7 @@ Describe 'Check for Updates installs a multi-file release (FIX403)' {
         $cutOff = Join-Path $program.App ('tpm-update-staging-' + [guid]::NewGuid().ToString('N'))
         [void][System.IO.Directory]::CreateDirectory($cutOff)
         [System.IO.File]::WriteAllText((Join-Path $cutOff '.tpm-update-running'), '')
+        [System.IO.File]::WriteAllText((Join-Path $cutOff '.tpm-update-backup'), 'TeknoParrotManager_2026-01-01_10-00-00')
         [System.IO.Directory]::SetCreationTimeUtc($cutOff, [datetime]::UtcNow.AddMinutes(-10))
         # The cut-off update made its own backup after its staging folder; the rolled-back run below makes a newer one that holds the files as they are now.
         $cutOffBackup = Join-Path $program.App 'UpdateBackups\TeknoParrotManager_2026-01-01_10-00-00'
@@ -498,6 +522,7 @@ Describe 'An update that was cut off is noticed at the next start (FIX403)' {
         $staging = Join-Path $script:f403Prog 'tpm-update-staging-aaaa'
         [void][System.IO.Directory]::CreateDirectory($staging)
         [System.IO.File]::WriteAllText((Join-Path $staging '.tpm-update-running'), '')
+        [System.IO.File]::WriteAllText((Join-Path $staging '.tpm-update-backup'), 'TeknoParrotManager_2026-01-01_10-00-00')
         [System.IO.File]::WriteAllText((Join-Path $staging 'moved-aside.txt'), 'the only copy')
         # This update started before the backup folder was made, so the backup belongs to it.
         [System.IO.Directory]::SetCreationTimeUtc($staging, [datetime]::UtcNow.AddMinutes(-10))
@@ -519,6 +544,7 @@ Describe 'An update that was cut off is noticed at the next start (FIX403)' {
         $staging = Join-Path $script:f403Prog 'tpm-update-staging-dddd'
         [void][System.IO.Directory]::CreateDirectory($staging)
         [System.IO.File]::WriteAllText((Join-Path $staging '.tpm-update-running'), '')
+        [System.IO.File]::WriteAllText((Join-Path $staging '.tpm-update-backup'), '')
         [System.IO.File]::WriteAllText((Join-Path $staging 'part.txt'), 'kept')
 
         Write-TpmInterruptedUpdateNotice -ProgramDir $script:f403Prog
@@ -534,11 +560,45 @@ Describe 'An update that was cut off is noticed at the next start (FIX403)' {
         Get-F403Text (Join-Path $staging 'part.txt') | Should -BeExactly 'kept'
     }
 
+    It 'does not point at a backup when it cannot tell which update made it (a folder from an older version), and says what it knows' {
+        # Mutation: name the oldest backup made after the folder -> it may belong to a later update, and copying it back could change nothing or the wrong files.
+        $staging = Join-Path $script:f403Prog 'tpm-update-staging-ffff'
+        [void][System.IO.Directory]::CreateDirectory($staging)
+        [System.IO.File]::WriteAllText((Join-Path $staging '.tpm-update-running'), '')
+        [System.IO.Directory]::SetCreationTimeUtc($staging, [datetime]::UtcNow.AddMinutes(-10))
+
+        Write-TpmInterruptedUpdateNotice -ProgramDir $script:f403Prog
+
+        $text = ($script:f403Notice -join ' ') -replace '\s+', ' '
+        $text | Should -Match 'cannot tell whether it changed any program file'
+        $text | Should -Match 'TeknoParrotManager_2026-01-01_10-00-00'
+        $text | Should -Match 'does not point at one'
+        $text | Should -Not -Match 'Backup to copy back'
+        $text | Should -Not -Match 'It stopped before it changed any program file'
+        @($script:f403NoticeLog | Where-Object { $_ -like 'Interrupted update:*Backup to copy back: unknown*' }).Count | Should -Be 1
+    }
+
+    It 'says so when the backup the update named is gone, and does not offer another one' {
+        $staging = Join-Path $script:f403Prog 'tpm-update-staging-gggg'
+        [void][System.IO.Directory]::CreateDirectory($staging)
+        [System.IO.File]::WriteAllText((Join-Path $staging '.tpm-update-running'), '')
+        [System.IO.File]::WriteAllText((Join-Path $staging '.tpm-update-backup'), 'TeknoParrotManager_2030-01-01_00-00-00')
+        [System.IO.Directory]::SetCreationTimeUtc($staging, [datetime]::UtcNow.AddMinutes(-10))
+
+        Write-TpmInterruptedUpdateNotice -ProgramDir $script:f403Prog
+
+        $text = ($script:f403Notice -join ' ') -replace '\s+', ' '
+        $text | Should -Match 'TeknoParrotManager_2030-01-01_00-00-00, is not in the UpdateBackups folder any more'
+        $text | Should -Not -Match 'Backup to copy back'
+        $text | Should -Not -Match 'TeknoParrotManager_2026'
+    }
+
     It 'gives the same plain notice when there is no UpdateBackups folder at all (the first update ever)' {
         Remove-Item -LiteralPath (Join-Path $script:f403Prog 'UpdateBackups') -Recurse -Force
         $staging = Join-Path $script:f403Prog 'tpm-update-staging-eeee'
         [void][System.IO.Directory]::CreateDirectory($staging)
         [System.IO.File]::WriteAllText((Join-Path $staging '.tpm-update-running'), '')
+        [System.IO.File]::WriteAllText((Join-Path $staging '.tpm-update-backup'), '')
 
         { Write-TpmInterruptedUpdateNotice -ProgramDir $script:f403Prog } | Should -Not -Throw
 

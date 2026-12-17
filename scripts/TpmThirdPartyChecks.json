@@ -81,6 +81,16 @@
       "Details": "Link is from the guide. Get it yourself; TPM does not open or download it."
     },
     {
+      "Profile": "GSEVOELF2",
+      "Game": "Ghost Squad Evolution (Elfloader2)",
+      "Need": "OpenAL 1.1 (only if the game has no sound)",
+      "CanCheck": false,
+      "Checks": [],
+      "Message": "If the game has no sound, install OpenAL 1.1 from its official site, then start the game again. TeknoParrot Manager cannot check for it and never installs it.",
+      "GuideLink": "",
+      "Details": "Guide: if no sound, install OpenAL v1.1. OpenAL is a Windows component, not a file in the game folder, and the guide gives no link, so none is listed."
+    },
+    {
       "Profile": "HauntedMuseum",
       "Game": "Haunted Museum",
       "Need": "Movie-fix codecs and Windows XP (SP2) mode for game.exe",

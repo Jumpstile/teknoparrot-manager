@@ -22,6 +22,8 @@ BeforeAll {
     function Write-Log { param([string]$msg) }
     function Read-TpmChoice { param($Prompt, $Choices, $Default) return 'B' }
     function Invoke-TpmLaunchBoxMediaStep { param($lbRoot, $userProfilesDir, [switch]$Unattended, [switch]$DryRun, $TpRoot, $DatIndex) }
+    function Get-TpmLaunchBoxStatusLine { param($UserProfilesDir, $TpRoot, $DatIndex) '' }
+    function Update-TpmLaunchBoxOwnedIdentities { param($UserProfilesDir) }
 }
 
 Describe 'LaunchBox integration main-menu item' {

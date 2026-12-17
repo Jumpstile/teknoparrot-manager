@@ -7,7 +7,7 @@ Inputs (all read-only; nothing in them is ever executed, and guide text is only 
   -RecipesPath           scripts\TpmRequiredPatchRecipes.json (the reviewed fixes TPM applies)
   -ProductScriptPath     TeknoParrot-Manager.ps1 (its check tables are read as syntax, never run)
   -ProfilesDir           optional: saved official profile XML files (adds the executable name and emulator)
-Outputs: -OutputDir gets game-coverage.csv and game-coverage-summary.json; -MarkdownPath gets docs\GAME-SUPPORT.md.
+Outputs: -OutputDir gets game-coverage.csv and game-coverage-summary.json; -MarkdownPath gets a game support page (use a scratch file; docs\GAME-SUPPORT.md is written by hand and is refused).
 
 Dispositions (first match wins):
   Applied  a reviewed recipe exists for the profile ID
@@ -63,11 +63,11 @@ function Get-TpmCoverageCheckTables {
                 $row = $_.Item2.Find({ param($n) $n -is [System.Management.Automation.Language.HashtableAst] }, $true)
                 $null -ne $row -and @($row.KeyValuePairs | Where-Object { $needs -contains [string]$_.Item1.Value }).Count -gt 0
             } | ForEach-Object { [string]$_.Item1.Value })
-        # A row that says SameAs <another row> (TeknoChi -> cxbxr) is checked exactly when that row is.
+        # A row that says SameAs or StartupFilesOf <another row> (TeknoChi -> cxbxr) is checked exactly when that row is.
         $aliases = @($h.KeyValuePairs | Where-Object {
                 $row = $_.Item2.Find({ param($n) $n -is [System.Management.Automation.Language.HashtableAst] }, $true)
                 $null -ne $row -and @($row.KeyValuePairs | Where-Object {
-                        [string]$_.Item1.Value -eq 'SameAs' -and
+                        @('SameAs', 'StartupFilesOf') -contains [string]$_.Item1.Value -and
                         @($_.Item2.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true) | Where-Object { $direct -contains [string]$_.Value }).Count -gt 0
                     }).Count -gt 0
             } | ForEach-Object { [string]$_.Item1.Value })
@@ -283,11 +283,19 @@ function Get-TpmCoverageMarkdown {
     [void]$sb.Append('- **Second profile not written**: four games (House of the Dead 4, Raiden III, Raiden IV and Densha de GO) have a first profile that TeknoParrot Manager registers, and the guide also names a second profile for them. The guide does not say what that second profile is for, so TeknoParrot Manager does not write it. These four are not Gap rows. They stay on this page so they are not forgotten. (The one exception is a game whose first profile TeknoParrot has retired: its second profile is written when the game folder has the file that profile starts.)' + $nl)
     [void]$sb.Append(('- **Profiles the guide does not list**: {0} TeknoParrot profiles have no guide entry. TeknoParrot Manager registers them like any other game, so a game TeknoParrot adds later needs no TeknoParrot Manager update. The Game Notes file gives each one a plain entry, with the platform, release year and known issues from TeknoParrot''s own game information when it has them.' -f $t.CatalogOnly) + $nl + $nl)
     [void]$sb.Append('## Details (for testers)' + $nl + $nl)
-    [void]$sb.Append('Run `scripts\New-TpmGameCoverage.ps1 -GuidePath <guide page or game-data JSON> -SnapshotManifestPath <snapshot-manifest.json> -ProfilesDir <saved profile XML folder> -OutputDir <folder> -MarkdownPath docs\GAME-SUPPORT.md`. The tool writes one row per game ID with its loader, what the guide says, and the exact missing data for each gap. Guide text is only read, never run. A refresh is needed whenever the guide, the catalog snapshot or the reviewed recipe list changes. `scripts\Test-TpmCatalogDrift.ps1 -ProfilesPath <TeknoParrot folder or clone of the official repository> -GuidePath <guide> -MarkdownPath docs\GAME-SUPPORT.md` makes the same page from a current TeknoParrot folder, and lists new, removed and changed profiles; a weekly workflow runs it and opens one issue when a new profile needs a decision.' + $nl)
+    [void]$sb.Append('Run `scripts\New-TpmGameCoverage.ps1 -GuidePath <guide page or game-data JSON> -SnapshotManifestPath <snapshot-manifest.json> -ProfilesDir <saved profile XML folder> -OutputDir <folder> -MarkdownPath <scratch file>.md`. The tool writes one row per game ID with its loader, what the guide says, and the exact missing data for each gap. Guide text is only read, never run. A refresh is needed whenever the guide, the catalog snapshot or the reviewed recipe list changes. `scripts\Test-TpmCatalogDrift.ps1 -ProfilesPath <TeknoParrot folder or clone of the official repository> -GuidePath <guide> -MarkdownPath <scratch file>.md` makes the same page from a current TeknoParrot folder, and lists new, removed and changed profiles. It exits with code 1 when a new profile needs a decision.' + $nl)
     return $sb.ToString()
 }
 
 if ($MyInvocation.InvocationName -eq '.') { return }
+
+if ($MarkdownPath) {
+    $handPage = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\docs\GAME-SUPPORT.md'))
+    $target = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($MarkdownPath)
+    if ([string]::Equals([System.IO.Path]::GetFullPath($target), $handPage, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw 'docs\GAME-SUPPORT.md is written by hand. Give -MarkdownPath a scratch file instead.'
+    }
+}
 
 if (-not $GuidePath -or -not $SnapshotManifestPath) { throw 'Give -GuidePath and -SnapshotManifestPath.' }
 $toolFolder = Split-Path -Parent $PSCommandPath
@@ -311,6 +319,11 @@ if ($ProfilesDir -and (Test-Path -LiteralPath $ProfilesDir -PathType Container))
     }
 }
 $tables = Get-TpmCoverageCheckTables -ProductScriptPath $ProductScriptPath
+# The graphics card lists are TeknoParrot's Metadata NO lists, which are the guide's NO statuses, plus the product's two human overrides (read above).
+foreach ($vendorField in @(@('AMD', 'amd_status'), @('Intel', 'intel_status'))) {
+    $noCodes = @($guide | Where-Object { (Get-TpmCoverageText -Row $_ -Name $vendorField[1]) -ieq 'NO' } | ForEach-Object { Get-TpmCoverageText -Row $_ -Name 'profile_name' })
+    $tables.GpuIncompatible[$vendorField[0]] = @(@($tables.GpuIncompatible[$vendorField[0]]) + $noCodes | Where-Object { $_ } | Select-Object -Unique)
+}
 $rows = @(Get-TpmCoverageRows -Guide $guide -CatalogCodes $catalog -RecipeIds $recipeIds -Tables $tables -ProfileInfo $profileInfo)
 $summary = Get-TpmCoverageSummary -Rows $rows
 if ($OutputDir) {

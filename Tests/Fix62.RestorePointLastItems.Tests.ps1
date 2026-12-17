@@ -79,7 +79,7 @@ BeforeAll {
 
     function Get-F62GameXml {
         param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string]$Value)
-        return ('<GameProfile><GameName>{0}</GameName><Value>{1}</Value></GameProfile>' -f $Name, $Value)
+        return ('<GameProfile><GameNameInternal>{0}</GameNameInternal><Value>{1}</Value></GameProfile>' -f $Name, $Value)
     }
 
     function Get-F62ScreenText {

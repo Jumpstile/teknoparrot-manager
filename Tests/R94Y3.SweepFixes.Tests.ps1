@@ -130,6 +130,15 @@ Describe 'A CRT setting that was already off is not reported as turned off (item
         $script:r94y3Outcome.Title | Should -Match 'turned off for 1 game\.'
         $script:r94y3Outcome.Title | Should -Match 'already had it off'
     }
+
+    It 'does not say nothing needed to change when another game was left as it was' {
+        # Mutation: print "Nothing needed to change." whenever no game was turned off -> a game left unchanged hides behind a clean title.
+        $records = @((New-R94Y3CrtRecord -Game 'GameOne' -Outcome 'AlreadyOff'), (New-R94Y3CrtRecord -Game 'GameTwo' -Outcome 'ChangedMeanwhile'))
+        $state = [pscustomobject]@{ Requested = $true; Items = @{ GameOne = $null; GameTwo = $null }; NotOffered = @(); BackupTried = $true; BackupOk = $true; BackupPath = 'C:\Backup'; BackupReason = ''; Records = $records }
+        Write-TpmReShadeNativeCrtOutcome -State $state
+        $script:r94y3Outcome.Title | Should -Match 'already off for 1 game\.'
+        $script:r94y3Outcome.Title | Should -Not -Match 'Nothing needed to change'
+    }
 }
 
 Describe 'The crosshair preview answers an empty list gracefully (item 2, bug 1)' {

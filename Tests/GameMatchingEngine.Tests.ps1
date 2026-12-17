@@ -67,14 +67,22 @@ INSERT INTO Games VALUES (21, 'Wheel of Fortune (Raw Thrills)', 'Arcade', 2010, 
 INSERT INTO Games VALUES (22, 'Console Only Game', 'Sony Playstation 2', 2001, NULL, 'X', 'X');
 INSERT INTO Games VALUES (23, 'Jurassic Park', 'Arcade', 1994, NULL, 'Sega', 'Sega');
 INSERT INTO Games VALUES (24, 'Carrier Air Wing', 'Arcade', 1990, NULL, 'Capcom', 'Capcom');
+INSERT INTO Games VALUES (25, 'Demolition Derby (Bally Midway)', 'Arcade', NULL, NULL, NULL, NULL);
+INSERT INTO Games VALUES (26, 'Draw Poker: Joker''s Wild', 'Arcade', NULL, NULL, NULL, NULL);
+INSERT INTO Games VALUES (27, 'Zorbo (Midway)', 'Arcade', NULL, NULL, NULL, NULL);
+INSERT INTO Games VALUES (28, 'Blorp (Bally)', 'Arcade', NULL, NULL, NULL, NULL);
+INSERT INTO Games VALUES (29, 'Quibble (Midway)', 'Arcade', NULL, NULL, 'Bally Midway', 'Bally Midway');
+INSERT INTO Games VALUES (30, 'Quibble (Bally Midway)', 'Arcade', NULL, NULL, 'Bally Midway', 'Bally Midway');
+INSERT INTO Games VALUES (31, 'Flurb (Cocktail)', 'Arcade', NULL, NULL, NULL, NULL);
+INSERT INTO Games VALUES (32, 'Gorp (SNK)', 'Arcade', NULL, NULL, NULL, NULL);
 INSERT INTO GameAlternateTitles VALUES ('U.S. Navy', 24, '', 'x');
 "@)
     $script:GmeHashBefore = (Get-FileHash -LiteralPath $script:GmeDb -Algorithm SHA256).Hash
     $script:GmeIndex = Get-TpmGamesDbIndex -DbPath $script:GmeDb
 
     function Resolve-GmeCase {
-        param([string]$MetadataName = '', [string]$ProfileName = '', [string[]]$DatNames = @(), [int]$Year = 0, [string]$Platform = '', [string]$Genre = '', [string]$Confirmed = '')
-        $subject = New-TpmMatchSubject -Code 'case' -ProfileName $ProfileName -MetadataName $MetadataName -MetadataYear $Year -MetadataPlatform $Platform -MetadataGenre $Genre -DatNames $DatNames -ConfirmedDatName $Confirmed
+        param([string]$MetadataName = '', [string]$ProfileName = '', [string[]]$DatNames = @(), [int]$Year = 0, [string]$Platform = '', [string]$Genre = '', [string]$Confirmed = '', [string]$Code = 'case')
+        $subject = New-TpmMatchSubject -Code $Code -ProfileName $ProfileName -MetadataName $MetadataName -MetadataYear $Year -MetadataPlatform $Platform -MetadataGenre $Genre -DatNames $DatNames -ConfirmedDatName $Confirmed
         return (Resolve-TpmGameMatch -Index $script:GmeIndex -Subject $subject)
     }
 }
@@ -88,6 +96,16 @@ Describe 'Game matching engine: certain only when the names say so' {
         $result.Match.Id | Should -Be '1'
         $result.Level | Should -Be 1
         $result.Evidence | Should -Match 'TeknoParrot'
+    }
+
+    It 'never takes a TeknoParrot package name as the maker, but keeps it as the hardware' {
+        # Mutation: drop the Tekno check in Get-TpmMatchMaker -> LaunchBox Developer is filled with "TeknoBankP".
+        foreach ($package in @('TeknoBankP', 'TeknoFunkyBee', 'TeknoTimeLimit')) {
+            $subject = New-TpmMatchSubject -Code 'bankp_bankp' -MetadataName 'Bank Panic' -MetadataYear 1984 -MetadataPlatform $package
+            $subject.Maker | Should -BeExactly ''
+            $subject.Hardware | Should -BeExactly $package
+        }
+        (New-TpmMatchSubject -Code 'x' -MetadataName 'Too Spicy' -MetadataPlatform 'SEGA Chihiro').Maker | Should -BeExactly 'Sega'
     }
 
     It 'a different year or number is a different game: Golden Tee Live 2020 is not 2022, and 2021 is not in the list at all' {
@@ -175,6 +193,64 @@ Describe 'Game matching engine: games that share a name' {
     }
 }
 
+Describe 'Game matching engine: the maker the list adds to a title in brackets' {
+    BeforeEach { Mock Write-Log {} }
+
+    It 'links Demolition Derby to "Demolition Derby (Bally Midway)" when the profile says it is a Bally Midway game' {
+        # Mutation: drop the Find-TpmGamesDbMakerTagged call in Get-TpmGamesDbPickByScore -> "Only a close name was found" and the game is never linked.
+        # TeknoMCR is TeknoParrot's package for Bally Midway's boards (Mutation: drop that name from Get-TpmMatchMaker -> the TeknoMCR case below fails);
+        # the single-game packages (TeknoBankP and the like) name no maker.
+        $package = New-TpmMatchSubject -Code 'mcr_demoderb' -MetadataName 'Demolition Derby' -MetadataPlatform 'TeknoMCR'
+        $package.Maker | Should -BeExactly 'Bally Midway'
+        $package.Hardware | Should -BeExactly 'TeknoMCR'
+        foreach ($hardware in @('Bally Midway', 'MIDWAY PC Based', 'TeknoMCR')) {
+            $result = Resolve-GmeCase -Code 'mcr_demoderb' -MetadataName 'Demolition Derby' -Year 1984 -Platform $hardware
+            $result.Status | Should -Be 'Certain' -Because $hardware
+            $result.Match.Id | Should -Be '25' -Because $hardware
+            $result.Match.Name | Should -Be 'Demolition Derby (Bally Midway)' -Because $hardware
+            $result.Level | Should -Be 2 -Because $hardware
+            $result.Facts.Year | Should -Be 1984 -Because $hardware
+        }
+        # The bracket may be shorter than the hardware text ("Midway", "Bally" in a Bally Midway profile). Match is also the best suggestion of
+        # an undecided game, so the status is checked too.
+        $midway = Resolve-GmeCase -MetadataName 'Zorbo' -Platform 'Bally Midway'
+        $midway.Status | Should -Be 'Certain'
+        $midway.Match.Id | Should -Be '27'
+        $bally = Resolve-GmeCase -MetadataName 'Blorp' -Platform 'Bally Midway'
+        $bally.Status | Should -Be 'Certain'
+        $bally.Match.Id | Should -Be '28'
+        # A maker written in capitals ("SNK") looks like a board code, but it fits the profile's maker, so it is a maker.
+        $snk = Resolve-GmeCase -MetadataName 'Gorp' -Platform 'SNK Neo Geo MVS'
+        $snk.Status | Should -Be 'Certain'
+        $snk.Match.Id | Should -Be '32'
+    }
+
+    It 'a bracket that names another maker, or a profile with no hardware text, is not enough, and Draw Poker is not Draw Poker: Joker''s Wild: the user decides' {
+        # Mutation: accept any bracket -> a Sega game called Demolition Derby is linked to the Bally Midway one.
+        $sega = Resolve-GmeCase -MetadataName 'Demolition Derby' -Year 1984 -Platform 'SEGA Lindbergh Red'
+        $sega.Status | Should -Be 'Ambiguous'
+        @($sega.Options | ForEach-Object { $_.Id }) | Should -Contain '25'
+        # Mutation: let a profile with no maker or hardware text count as "nothing clashes" -> a lone "(Cocktail)" game is linked on its name alone.
+        $blank = Resolve-GmeCase -MetadataName 'Demolition Derby' -Year 1984
+        $blank.Status | Should -Be 'Ambiguous'
+        @($blank.Options | ForEach-Object { $_.Id }) | Should -Contain '25'
+        (Resolve-GmeCase -MetadataName 'Flurb').Status | Should -Not -Be 'Certain'
+        (Resolve-GmeCase -MetadataName 'Flurb' -Platform 'TeknoMCR').Status | Should -Not -Be 'Certain'
+        $poker = Resolve-GmeCase -Code 'mcr_dpoker' -MetadataName 'Draw Poker' -Year 1982 -Platform 'TeknoMCR'
+        $poker.Status | Should -Be 'Ambiguous'
+        $poker.Reason | Should -Be 'Only a close name was found.'
+        @($poker.Options).Count | Should -Be 1
+        @($poker.Options)[0].Id | Should -Be '26'
+    }
+
+    It 'two games that could be it are left to the user' {
+        # Both rows name Bally Midway as developer, so the same-title developer check cannot tell them apart or object.
+        # Mutation: take one of several games -> one of the two Bally Midway entries is linked on a guess.
+        (Resolve-GmeCase -MetadataName 'Quibble' -Platform 'TeknoMCR').Status | Should -Be 'Ambiguous'
+        (Resolve-GmeCase -MetadataName 'Quibble' -Platform 'Bally Midway').Status | Should -Be 'Ambiguous'
+    }
+}
+
 Describe 'Game matching engine: what a profile is' {
     BeforeEach { Mock Write-Log {} }
 
@@ -199,7 +275,25 @@ Describe 'Game matching engine: what a profile is' {
         $certain.Facts.Developer | Should -Be 'Namco'
         $none = Resolve-GmeCase -MetadataName 'Zzzz Qqqq' -Year 2012 -Platform 'Taito Type X2'
         $none.Facts.Year | Should -Be 2012
-        $none.Facts.Developer | Should -Be 'Taito'
+        $none.Facts.Developer | Should -BeNullOrEmpty
+    }
+
+    It 'no certain match and no LaunchBox developer gives an empty Developer, never the hardware maker' {
+        # Mutation: return the maker as the developer again -> "Taito" and "Bally Midway" land in the LaunchBox Developer field.
+        $taito = Resolve-GmeCase -MetadataName 'Zzzz Qqqq' -Year 2012 -Platform 'Taito Type X2'
+        $taito.Facts.Developer | Should -BeNullOrEmpty
+        $bally = Resolve-GmeCase -Code 'mcr_tron' -MetadataName 'Zzzz Qqqq' -Year 1983 -Platform 'Bally Midway'
+        $bally.Facts.Developer | Should -BeNullOrEmpty
+        $oldBally = Resolve-GmeCase -MetadataName 'Zzzz Qqqq' -Year 1983 -Platform 'Bally Midway'
+        $oldBally.Facts.Developer | Should -BeNullOrEmpty
+    }
+
+    It 'an empty Developer writes nothing to the LaunchBox game' {
+        $game = New-Object System.Xml.XmlDocument
+        $game.LoadXml('<Game><ID>g1</ID><Title>Zzzz Qqqq</Title></Game>')
+        (Set-TpmLaunchBoxFieldIfEmpty -Node $game.DocumentElement -Field 'Developer' -Value ([string](Resolve-GmeCase -MetadataName 'Zzzz Qqqq' -Platform 'Taito Type X2').Facts.Developer)) | Should -BeFalse
+        $game.DocumentElement.ChildNodes.Count | Should -Be 2
+        $game.DocumentElement.SelectSingleNode('Developer') | Should -BeNullOrEmpty
     }
 
     It 'reads the title, other names, year and hardware out of an Eggman game name' {

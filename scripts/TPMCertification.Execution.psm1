@@ -650,7 +650,7 @@ function Invoke-TPMIsolatedProcessV1 {
                     try{
                         while(-not$reader.EndOfStream){
                             $line=$reader.ReadLine()
-                            if($line-match '^(\[\d+/\d+\] |Pester totals:|FINAL STATUS:|Reason:|Total elapsed:|Report:|Technical log:)'){Write-Host $line}
+                            if($line-match '^(\[\d+/\d+\] |Pester progress:|Pester totals:|FINAL STATUS:|Reason:|Total elapsed:|Report:|Technical log:)'){Write-Host $line}
                         }
                         $statusOffset=$stream.Position
                     }finally{$reader.Dispose()}

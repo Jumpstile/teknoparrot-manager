@@ -19,7 +19,7 @@ BeforeAll {
     function New-GsProfile {
         param([string]$Dir, [string]$Code, [string]$Emulator = 'TeknoParrot', [string]$GamePath = '', [switch]$TwoExe, [string]$GamePath2 = '')
         $two = if ($TwoExe) { '<HasTwoExecutables>true</HasTwoExecutables>' } else { '' }
-        Set-Content -LiteralPath (Join-Path $Dir "$Code.xml") -Value "<GameProfile><GameName>Game $Code</GameName><EmulatorType>$Emulator</EmulatorType>$two<GamePath>$GamePath</GamePath><GamePath2>$GamePath2</GamePath2></GameProfile>"
+        Set-Content -LiteralPath (Join-Path $Dir "$Code.xml") -Value "<GameProfile><GameNameInternal>Game $Code</GameNameInternal><EmulatorType>$Emulator</EmulatorType>$two<GamePath>$GamePath</GamePath><GamePath2>$GamePath2</GamePath2></GameProfile>"
     }
 }
 
@@ -78,6 +78,68 @@ Describe 'Library Health game support' {
         $summary = Get-TpmGameSupportSummary -ProfileFiles @(Get-ChildItem -LiteralPath $dir -Filter '*.xml') -ValidCodes @('HasBios', 'LacksBios') -GuideRows $guide
         @($summary.NeedsYouNames) | Should -Contain 'Game LacksBios'
         @($summary.NeedsYouNames) | Should -Not -Contain 'Game HasBios'
+    }
+
+    It 'flags a split-set ZIP the install Metadata file names when there is no saved guide copy' {
+        $dir = Join-Path $TestDrive 'up3'
+        $tp = Join-Path $TestDrive 'tp3'
+        $games = Join-Path $TestDrive 'spy'
+        New-Item -ItemType Directory -Path $dir, (Join-Path $tp 'Metadata'), $games | Out-Null
+        Set-Content -LiteralPath (Join-Path $tp 'Metadata\spyhunter_spyhunt.json') -Value '{"game_name":"Spy Hunter","platform":"TeknoSpyHunter","general_issues":"Select spyhunt.zip and choose the Game Revision in Game Settings. For a split set, keep spyhuntp.zip beside spyhunt.zip."}'
+        $game = Join-Path $games 'spyhunt.zip'; Set-Content -LiteralPath $game -Value 'x'
+        $profile = Join-Path $dir 'spyhunter_spyhunt.xml'
+        Set-Content -LiteralPath $profile -Value "<GameProfile><GameNameInternal>Spy Hunter</GameNameInternal><EmulatorType>TeknosArcade</EmulatorType><GamePath>$game</GamePath><ExecutableName>spyhunt.zip</ExecutableName></GameProfile>"
+        $summary = Get-TpmGameSupportSummary -ProfileFiles @(Get-ChildItem -LiteralPath $dir -Filter '*.xml') -ValidCodes @('spyhunter_spyhunt') -TeknoParrotRoot $tp
+        @($summary.NeedsYouNames) | Should -Contain 'Spy Hunter'
+        Set-Content -LiteralPath (Join-Path $games 'spyhuntp.zip') -Value 'x'
+        foreach ($n in 'midssio.zip', 'midcsd.zip') { Set-Content -LiteralPath (Join-Path $games $n) -Value 'x' }
+        $summary = Get-TpmGameSupportSummary -ProfileFiles @(Get-ChildItem -LiteralPath $dir -Filter '*.xml') -ValidCodes @('spyhunter_spyhunt') -TeknoParrotRoot $tp
+        @($summary.NeedsYouNames) | Should -Not -Contain 'Spy Hunter'
+    }
+
+    It 'warns about the Rampage partner ZIP (rampage2.zip) until it sits beside rampage.zip' {
+        $dir = Join-Path $TestDrive 'up4'
+        $tp = Join-Path $TestDrive 'tp4'
+        $games = Join-Path $TestDrive 'rampage'
+        New-Item -ItemType Directory -Path $dir, (Join-Path $tp 'Metadata'), $games | Out-Null
+        Set-Content -LiteralPath (Join-Path $tp 'Metadata\spyhunter_rampage.json') -Value '{"game_name":"Rampage","platform":"TeknoSpyHunter","general_issues":"Select rampage.zip. For a split set, keep rampage2.zip beside rampage.zip."}'
+        $game = Join-Path $games 'rampage.zip'; Set-Content -LiteralPath $game -Value 'x'
+        $profile = Join-Path $dir 'spyhunter_rampage.xml'
+        Set-Content -LiteralPath $profile -Value "<GameProfile><GameNameInternal>Rampage</GameNameInternal><EmulatorType>TeknosArcade</EmulatorType><GamePath>$game</GamePath><ExecutableName>rampage.zip</ExecutableName></GameProfile>"
+        $summary = Get-TpmGameSupportSummary -ProfileFiles @(Get-ChildItem -LiteralPath $dir -Filter '*.xml') -ValidCodes @('spyhunter_rampage') -TeknoParrotRoot $tp
+        @($summary.NeedsYouNames) | Should -Contain 'Rampage'
+        Set-Content -LiteralPath (Join-Path $games 'rampage2.zip') -Value 'x'
+        $summary = Get-TpmGameSupportSummary -ProfileFiles @(Get-ChildItem -LiteralPath $dir -Filter '*.xml') -ValidCodes @('spyhunter_rampage') -TeknoParrotRoot $tp
+        @($summary.NeedsYouNames) | Should -Not -Contain 'Rampage'
+    }
+
+    It 'warns about the companion ZIP (midssio.zip) a Bally Midway set needs beside its game ZIP, until it is there' {
+        $dir = Join-Path $TestDrive 'up5'
+        $games = Join-Path $TestDrive 'mcr'
+        New-Item -ItemType Directory -Path $dir, $games | Out-Null
+        $script:TpmDatCompanionZips = @{ mcr_domino = @('midssio.zip') }   # what the loaded game list says (see Rc97.DatCompanionZips.Tests.ps1)
+        $game = Join-Path $games 'domino.zip'; Set-Content -LiteralPath $game -Value 'x'
+        Set-Content -LiteralPath (Join-Path $dir 'mcr_domino.xml') -Value "<GameProfile><GameNameInternal>Domino Man</GameNameInternal><EmulatorType>TeknosArcade</EmulatorType><GamePath>$game</GamePath><ExecutableName>domino.zip</ExecutableName></GameProfile>"
+        $summary = Get-TpmGameSupportSummary -ProfileFiles @(Get-ChildItem -LiteralPath $dir -Filter '*.xml') -ValidCodes @('mcr_domino')
+        @($summary.NeedsYouNames) | Should -Contain 'Domino Man'
+        Set-Content -LiteralPath (Join-Path $games 'midssio.zip') -Value 'x'
+        $summary = Get-TpmGameSupportSummary -ProfileFiles @(Get-ChildItem -LiteralPath $dir -Filter '*.xml') -ValidCodes @('mcr_domino')
+        @($summary.NeedsYouNames) | Should -Not -Contain 'Domino Man'
+    }
+
+    It 'warns about a Spy Hunter set until both companion ZIPs (midcsd.zip and midssio.zip) are beside the game ZIP' {
+        $dir = Join-Path $TestDrive 'up6'
+        $games = Join-Path $TestDrive 'spy2'
+        New-Item -ItemType Directory -Path $dir, $games | Out-Null
+        $script:TpmDatCompanionZips = @{ spyhunter_spyhunt = @('midcsd.zip', 'midssio.zip') }   # what the loaded game list says
+        $game = Join-Path $games 'spyhunt.zip'; Set-Content -LiteralPath $game -Value 'x'
+        Set-Content -LiteralPath (Join-Path $dir 'spyhunter_spyhunt.xml') -Value "<GameProfile><GameNameInternal>Spy Hunter</GameNameInternal><EmulatorType>TeknosArcade</EmulatorType><GamePath>$game</GamePath><ExecutableName>spyhunt.zip</ExecutableName></GameProfile>"
+        Set-Content -LiteralPath (Join-Path $games 'midssio.zip') -Value 'x'
+        $summary = Get-TpmGameSupportSummary -ProfileFiles @(Get-ChildItem -LiteralPath $dir -Filter '*.xml') -ValidCodes @('spyhunter_spyhunt')
+        @($summary.NeedsYouNames) | Should -Contain 'Spy Hunter'
+        Set-Content -LiteralPath (Join-Path $games 'midcsd.zip') -Value 'x'
+        $summary = Get-TpmGameSupportSummary -ProfileFiles @(Get-ChildItem -LiteralPath $dir -Filter '*.xml') -ValidCodes @('spyhunter_spyhunt')
+        @($summary.NeedsYouNames) | Should -Not -Contain 'Spy Hunter'
     }
 
     It 'says the steps were not counted when there is no saved guide copy' {
@@ -146,7 +208,9 @@ Describe 'Coverage tool' {
         $t = Get-TpmCoverageCheckTables -ProductScriptPath $productScript
         $t.PathLimits | Should -Contain 'BBHPro'
         $t.FirmwareEmulators | Should -Contain 'Pcsx2x6'
-        $t.GpuIncompatible.Keys | Should -Contain 'AMD'
+        $t.FirmwareEmulators | Should -Contain 'TeknoChi'
+        # The product table only holds the two human overrides; the Metadata NO lists come from the guide (see New-TpmGameCoverage.ps1).
+        @($t.GpuIncompatible['Intel']) | Should -Be @('ActionDeka', 'CSNEO')
     }
 
     It 'keeps docs\GAME-SUPPORT.md naming the DAT game count and the profile count' {

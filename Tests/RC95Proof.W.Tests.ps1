@@ -89,10 +89,11 @@ Describe 'RC95PRW #387: RPCS3 firmware check' {
             New-Item -ItemType Directory -Path $external -Force | Out-Null
             if ($script:prwMarker) { [System.IO.File]::WriteAllText((Join-Path $external 'liblv2.sprx'), 'x') }
             1..$script:prwFiles | ForEach-Object { [System.IO.File]::WriteAllText((Join-Path $flash ('f{0}.bin' -f $_)), 'x') }
-            return [pscustomobject]@{ HasExited = $true; ExitCode = -1073740791; Id = 0 }
+            return [pscustomobject]@{ HasExited = -not $script:prwNeverExits; ExitCode = -1073740791; Id = 0 }
         }
         $script:prwStarts = 0
         $script:prwArgs = @()
+        $script:prwNeverExits = $false
     }
 
     It 'asks for 1000 files and gives the emulator 10 minutes' {
@@ -137,6 +138,37 @@ Describe 'RC95PRW #387: RPCS3 firmware check' {
         $result.ReasonCode | Should -Be 'FIRMWARE_INSTALL_INCOMPLETE'
         (Test-Path -LiteralPath $fixture.Flash) | Should -BeFalse
         ($result.Reasons -join ' ') | Should -Match 'half-finished firmware folder that this run created was removed'
+    }
+
+    It 'a run that hit the time limit is not a success, even with the file count and marker; the new dev_flash is removed' {
+        # Mutation: drop the finished check from the success test -> a run stopped by the time limit reports SUCCEEDED and keeps a half-written firmware folder.
+        $script:prwNeverExits = $true
+        Mock Stop-Process { }
+        $via = $script:EmulatorBiosRequirements['RPCS3']['InstallVia']
+        $savedMinutes = $via['MaxMinutes']
+        $via['MaxMinutes'] = 0
+        try {
+            $fixture = New-PrwRoot -EmulatorType 'RPCS3' -Folder 'RPCS3' -Program 'rpcs3.exe'
+            $found = Get-PrwPlan -Fixture $fixture -Collection (New-PrwCollection)
+            $result = Invoke-TpmPrerequisiteInstall -Plan $found.Plan -TpRoot $fixture.Root
+        } finally { $via['MaxMinutes'] = $savedMinutes }
+        $result.Outcome | Should -Be 'FAILED_AFTER_MUTATION'
+        $result.Complete | Should -BeFalse
+        $result.ReasonCode | Should -Be 'FIRMWARE_INSTALL_INCOMPLETE'
+        ($result.Reasons -join ' ') | Should -Match 'did not finish in time'
+        (Test-Path -LiteralPath $fixture.Flash) | Should -BeFalse
+    }
+
+    It 'a finished run stays a success when the emulator keeps running; the emulator is stopped' {
+        $script:prwNeverExits = $true
+        Mock Stop-Process { }
+        $fixture = New-PrwRoot -EmulatorType 'RPCS3' -Folder 'RPCS3' -Program 'rpcs3.exe'
+        $found = Get-PrwPlan -Fixture $fixture -Collection (New-PrwCollection)
+        $result = Invoke-TpmPrerequisiteInstall -Plan $found.Plan -TpRoot $fixture.Root
+        $result.Outcome | Should -Be 'SUCCEEDED'
+        $result.ReasonCode | Should -Be 'FIRMWARE_INSTALLED'
+        Should -Invoke Stop-Process -Times 1 -Exactly
+        (Test-Path -LiteralPath $fixture.Flash) | Should -BeTrue
     }
 
     It 'fails without the marker file, whatever the file count' {

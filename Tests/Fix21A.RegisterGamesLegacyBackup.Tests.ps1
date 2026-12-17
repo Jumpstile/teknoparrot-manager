@@ -50,15 +50,15 @@ BeforeAll {
         'Get-PrimaryExecutableName',
         'Get-NormalizedGameKey',
         'Get-DiceSimilarity',
-        'Get-TpmBaseTitleKey', 'Resolve-BestFuzzyMatch', 'Get-TpmTeknoParrotNamesForCodes', 'Get-TpmTeknoParrotGameName', 'Get-TpmTeknoParrotMetadataFacts',
+        'Get-TpmBaseTitleKey', 'Resolve-BestFuzzyMatch', 'Get-TpmTeknoParrotNamesForCodes', 'Get-TpmTeknoParrotGameName', 'Get-TpmTeknoParrotMetadataFacts', 'Get-TpmGameRulesSupportTable',
         'Resolve-ProfileCode',
         'Get-GameFiles',
         'Save-XmlMaybe', 'Get-TpmProfileWriteFingerprint', 'Resolve-TpmRegistrationSaveFailure',
         'New-TpmVerifiedUserProfilesBackup',
         'Assert-TpmRegisteredGamePath',
         'Set-TpmRegistrationGamePath', 'Get-DatEntryForZipName', 'Get-TpmZipBaseName', 'Get-TpmBezelNumberText',
-        'Get-TpmProfileFileExtensions', 'Get-TpmDatNamedProfileCodes', 'Register-TpmDatSecondProfiles', 'Get-TpmTeknoChiTwinTable', 'Register-TpmTeknoChiTwins',
-        'Update-TpmProfileToOwnGameFolder', 'Test-TpmPathInOtherGameFolder', 'Test-PathInside',
+        'Get-TpmProfileFileExtensions', 'Get-TpmDatNamedProfileCodes', 'Register-TpmDatSecondProfiles', 'Get-TpmTeknoChiTwinTable', 'Get-TpmGameRulesSteps', 'Register-TpmTeknoChiTwins',
+        'Update-TpmProfileToOwnGameFolder', 'Test-TpmPathInOtherGameFolder', 'Get-TpmPathFolderGame', 'Get-TpmDatEntryForPathFolder', 'Test-PathInside',
         'Get-TpmGameTitle', 'Get-TpmGameTitleWithCode', 'Get-TpmGameDisplayLabel', 'Split-TpmRunTogetherGameName'
     )
     $functions = @(
@@ -88,8 +88,9 @@ BeforeAll {
 
     # Logging, compact progress and the registration evidence ledger are outside
     # this backup-gate test: keep them inert (no ledger configured, never stopped).
+    function Get-TpmGuideSetupExecutables { param($ProfileSet, $ProfileIndex) @{} }   # no saved guide copy in this test
     function Write-Log {
-        param([string]$msg)
+        param([string]$msg, [switch]$NoEcho)
         [void]$script:fix21aLog.Add($msg)
     }
     function Write-TpmCompactExtractionProgress {
@@ -208,9 +209,8 @@ BeforeAll {
         }
         $profilePath = Join-Path $userProfiles ($code + '.xml')
         $failureChannel = 'Host'
-        $failurePrefix = '  FAILED to register {0} : ' -f $code
+        $failurePrefix = ''
         $failureReason = 'REGISTRATION_NOT_VERIFIED'
-        if ($Site -eq 'SubFolderMap') { $failurePrefix = '  FAILED to register {0} (subFolderMap) : ' -f $code }
         if ($kind -eq 'Backfill') {
             $failureChannel = 'Log'
             $failurePrefix = "Backfill-SecondaryExecutablePath: could not check/update '{0}' -- " -f $profilePath
@@ -268,9 +268,16 @@ BeforeAll {
         $expectedAlready = ''
         if ($Scenario.Kind -eq 'Backfill') { $expectedAlready = $Scenario.Code }
         (@($Result.Already) -join ',') | Should -BeExactly $expectedAlready
-        $pattern = [System.Management.Automation.WildcardPattern]::Escape($Scenario.FailurePrefix) + $MessageLike
-        $channel = if ($Scenario.FailureChannel -eq 'Host') { @($script:fix21aHost) } else { @($script:fix21aLog) }
-        @($channel | Where-Object { $_ -like $pattern }).Count | Should -Be 1
+        if ($Scenario.FailureChannel -eq 'Host') {
+            # The screen says in plain words that the game was not added and never shows the reason; the reason is in the log.
+            $screenLine = '  {0} could not be added to TeknoParrot. The log has the technical reason.' -f (Get-TpmGameTitle $Scenario.Code)
+            @($script:fix21aHost | Where-Object { $_ -eq $screenLine }).Count | Should -Be 1
+            @($script:fix21aHost | Where-Object { $_ -like ('*' + $MessageLike + '*') }).Count | Should -Be 0
+            @($script:fix21aLog | Where-Object { $_ -like ('*FAILED ' + $Scenario.Code + '*-- ' + $MessageLike) }).Count | Should -Be 1
+        } else {
+            $pattern = [System.Management.Automation.WildcardPattern]::Escape($Scenario.FailurePrefix) + $MessageLike
+            @($script:fix21aLog | Where-Object { $_ -like $pattern }).Count | Should -Be 1
+        }
         @(Get-ChildItem -LiteralPath $Scenario.UserProfiles -Filter '*.xml' -File).Count | Should -Be $Scenario.PreExistingProfileCount
     }
 }
@@ -404,5 +411,48 @@ Describe 'FIX21A R4 Register-GamesLegacy requires a verified backup before every
         $scenario = New-Fix21AScenario -Site 'ExeDat'
         $null = Invoke-Fix21ARegistration -Scenario $scenario -DryRun $true -OmitBackupState
         ($script:fix21aLog -join "`n") | Should -Match 'Registered \(dat/exact\) ZetaQuest -> '
+    }
+}
+
+Describe 'Register only: a game file the list names that is missing is never replaced by an unrelated file' {
+    BeforeEach {
+        $script:fix21aEvents = New-Object System.Collections.Generic.List[string]
+        $script:fix21aHost = New-Object System.Collections.Generic.List[string]
+        $script:fix21aLog = New-Object System.Collections.Generic.List[string]
+        Mock Write-Host { [void]$script:fix21aHost.Add([string]$Object) }
+        Mock Save-XmlMaybe { [void]$script:fix21aEvents.Add(('save {0}' -f $path)) }
+        Mock Assert-TpmRegisteredGamePath {}
+        Mock New-TpmVerifiedUserProfilesBackup { [pscustomobject]@{ Required = $true; Attempted = $true; Created = $true; Succeeded = $true; Verified = $true; Path = 'fixture-verified-backup'; Reason = $null; Manifest = @() } }
+    }
+
+    It 'registers nothing and says the game is not complete when the list names neon-main.exe and only another program (neon.exe) is in the folder' {
+        # Who gets hurt: an incomplete extract that still holds a helper program (amdaemon.exe) was reported as a verified registration of the game.
+        # Mutation: take the first file of the folder whatever the list names -> NeonHarbor is registered on the helper program.
+        $scenario = New-Fix21AScenario -Site 'DatPass2'
+        @($scenario.Params.datIndex.Values)[0].Executable = 'neon-main.exe'
+
+        $result = Invoke-Fix21ARegistration -Scenario $scenario -DryRun $false -BackupState (New-Fix21ABackupState)
+
+        (@($result.Registered | ForEach-Object { $_.Code }) -join ',') | Should -BeExactly ''
+        $failures = @($result.MutationRecords.Failures)
+        $failures.Count | Should -Be 1
+        $failures[0].Code | Should -BeExactly 'NeonHarbor'
+        $failures[0].Reason | Should -BeExactly 'EXECUTABLE_MISSING'
+        $failures[0].WriteAttempted | Should -BeFalse
+        Should -Invoke Save-XmlMaybe -Times 0 -Exactly
+        @(Get-ChildItem -LiteralPath $scenario.UserProfiles -Filter '*.xml' -File).Count | Should -Be $scenario.PreExistingProfileCount
+        @($script:fix21aHost | Where-Object { $_ -like '*not complete*neon-main.exe*' }).Count | Should -Be 1
+    }
+
+    It 'still registers the file the list names when it sits in another folder level than the list says' {
+        # Mutation: refuse every fallback once the list names a file -> a game whose extract is laid out differently stops registering.
+        $scenario = New-Fix21AScenario -Site 'DatPass2'
+        @($scenario.Params.datIndex.Values)[0].Executable = 'Binaries\neon.exe'
+
+        $result = Invoke-Fix21ARegistration -Scenario $scenario -DryRun $false -BackupState (New-Fix21ABackupState)
+
+        (@($result.Registered | ForEach-Object { $_.Code }) -join ',') | Should -BeExactly 'NeonHarbor'
+        @($result.MutationRecords.Failures).Count | Should -Be 0
+        @($result.Registered)[0].GamePath | Should -BeLike '*\Neon Harbor\neon.exe'
     }
 }

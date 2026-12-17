@@ -15,6 +15,7 @@ Describe 'LaunchBox offer after New game only' {
         $script:Calls = New-Object System.Collections.Generic.List[string]
         function Write-Log { param([string]$msg) }
         function Write-Host { param([Parameter(ValueFromRemainingArguments)]$a) }
+        function Write-TpmText { param([Parameter(ValueFromRemainingArguments)]$a) }
         function Write-TpmLaunchBoxOffer { $script:Calls.Add('offer') }
         function Read-TpmChoice { param($Prompt, $Choices, $Default) $script:Calls.Add('choice'); return $script:NextChoice }
         function Export-LaunchBoxXml { param($userProfilesDir, $outputPath) $script:Calls.Add('export'); return -1 }
@@ -22,6 +23,8 @@ Describe 'LaunchBox offer after New game only' {
 function Invoke-TpmLaunchBoxEnrichStep { param($UserProfilesDir, $LbRoot, $TpRoot, $DatIndex) }
 function Invoke-TpmLaunchBoxChangeStep { param($Kind, $UserProfilesDir, $LbRoot, $TpRoot, $DatIndex) }
 function Invoke-TpmLaunchBoxMediaStep { param($lbRoot, $userProfilesDir, [switch]$Unattended, [switch]$DryRun, $TpRoot, $DatIndex) }
+function Get-TpmLaunchBoxStatusLine { param($UserProfilesDir, $TpRoot, $DatIndex) '' }
+function Update-TpmLaunchBoxOwnedIdentities { param($UserProfilesDir) }
         $script:TpmOwnedLayout = @{ Reports = $TestDrive }
         $script:NextChoice = 'B'
     }

@@ -462,6 +462,88 @@ Describe 'Force feedback plugin updates keep what the user owns' {
         $saved.Result.NativeRestoreAttempted | Should -BeTrue
         $saved.Result.NativeRestoreSucceeded | Should -BeTrue
     }
+
+    It 'does not say nothing was changed when a removal''s own rollback was incomplete' {
+        # Who gets hurt: a player whose old plugin files are being removed for an update when the removal's own undo cannot be checked, so files may be missing. "before any game file was changed" would tell them nothing needs attention.
+        # Mutation: throw the removal failure as plain text again, or build FAILED_BEFORE_MUTATION after the loop whatever the removal returned -> the "before any game file was changed" line returns and this fails.
+        $lib = New-R92Library -Name 'removalunverified'
+        [void](Invoke-FFBPluginSetup -UserProfilesDir $lib.Up -CacheDir $lib.Cache)
+        $script:r92Tag = 'v.10.0.0.0'
+        $script:r92Zip = @{ Arch = 'x86'; IniText = "[Settings]`r`nGameId=9`r`nDeviceGUID=`r`n" }
+        Mock Get-ExeArchitecture { 'x64' }
+        Mock Invoke-TpmFfbPluginFileTransaction { [pscustomobject]@{ Outcome = 'ACTION_REQUIRED'; ProductState = 'UNKNOWN'; ReasonCode = 'ROLLBACK_UNVERIFIED'; Summary = 'x' } } -ParameterFilter { @($Removals).Count -gt 0 }
+
+        $result = Invoke-FFBPluginSetup -UserProfilesDir $lib.Up -CacheDir $lib.Cache
+
+        $lines = @($script:r92Shown | Where-Object { $_ -notlike "*$TestDrive*" })
+        $result.Succeeded | Should -BeFalse
+        ($lines -join "`n") | Should -Not -Match 'before any game file was changed'
+        ($lines -join "`n") | Should -Match 'could not be put back'
+        $result.TransactionResult.Outcome | Should -BeExactly 'ACTION_REQUIRED'
+    }
+
+    It 'puts back what was taken out of the first game, and takes out no planned file, when the second game''s removal cannot be undone' {
+        # Who gets hurt: a player with two games when the update has already taken the first game's old files out and the second game's removal then cannot be undone. The first game's files must come back, the screen must say that some could not be put back, and the put-back must not delete the planned files of a deployment that never ran.
+        # Mutation: stop putting back what this run removed, say "were put back" after the loop, or hand the planned files to the put-back again -> one of the checks below fails.
+        $first = New-R92Library -Name 'twogames' -Game 'FirstGame'
+        [void](New-R92Library -Name 'twogames' -Game 'SecondGame')
+        $script:r92Map = [ordered]@{ FirstGame = 'd3d9.dll'; SecondGame = 'd3d9.dll' }
+        [void](Invoke-FFBPluginSetup -UserProfilesDir $first.Up -CacheDir $first.Cache)
+        $oldDll = (Get-FileHash -LiteralPath (Join-Path $first.Dir 'd3d9.dll') -Algorithm SHA256).Hash
+        $script:r92Tag = 'v.10.0.0.0'
+        $script:r92Zip = @{ Arch = 'x86'; IniText = "[Settings]`r`nGameId=9`r`nDeviceGUID=`r`n" }
+        Mock Get-ExeArchitecture { 'x64' }
+        Mock Invoke-TpmFfbPluginFileTransaction { [pscustomobject]@{ Outcome = 'ACTION_REQUIRED'; ProductState = 'UNKNOWN'; ReasonCode = 'ROLLBACK_UNVERIFIED'; Summary = 'x' } } -ParameterFilter { @($Removals | Where-Object { $_.ProfileCode -eq 'SecondGame' }).Count -gt 0 }
+        # The real put-back still runs; the mock only records what it was given.
+        $script:r92RealRestore = ${function:Restore-FFBPluginDeploymentTransaction}
+        Mock Restore-FFBPluginDeploymentTransaction { & $script:r92RealRestore -Entries $Entries -RemovedItems $RemovedItems -CacheDir $CacheDir -OwnershipSnapshot $OwnershipSnapshot -UserProfilesDir $UserProfilesDir -OverlapBackupPath $OverlapBackupPath }
+
+        $result = Invoke-FFBPluginSetup -UserProfilesDir $first.Up -CacheDir $first.Cache
+
+        $lines = @($script:r92Shown | Where-Object { $_ -notlike "*$TestDrive*" })
+        ($lines -join "`n") | Should -Not -Match 'were put back'
+        ($lines -join "`n") | Should -Match 'could not be put back'
+        $result.TransactionResult.Outcome | Should -BeExactly 'ACTION_REQUIRED'
+        (Get-FileHash -LiteralPath (Join-Path $first.Dir 'd3d9.dll') -Algorithm SHA256).Hash | Should -Be $oldDll
+        Should -Invoke Restore-FFBPluginDeploymentTransaction -Times 1 -Exactly -ParameterFilter { @($Entries).Count -eq 0 -and @($RemovedItems).Count -gt 0 }
+    }
+
+    It 'keeps a file that appeared in a game folder during the run, even if it is exactly the new plugin file, when a check stops the run before anything is installed' {
+        # Who gets hurt: a player whose first game has no plugin yet and whose second game is being updated, when the second game's settings file changes and the run stops. A file that appeared in the first game's folder during the run, exactly the new plugin file, was not placed by TeknoParrot Manager because the install never ran, so the put-back must not delete it.
+        # Mutation: hand the planned files to the put-back again when the run ends before any game file was changed -> the file is deleted and this fails.
+        $second = New-R92Library -Name 'neverran' -Game 'SecondGame'
+        $script:r92Map = [ordered]@{ SecondGame = 'd3d9.dll' }
+        [void](Invoke-FFBPluginSetup -UserProfilesDir $second.Up -CacheDir $second.Cache)
+        $oldDll = (Get-FileHash -LiteralPath (Join-Path $second.Dir 'd3d9.dll') -Algorithm SHA256).Hash
+        # The first game is registered after that run, so the plugin is new for it.
+        $first = New-R92Library -Name 'neverran' -Game 'FirstGame'
+        $script:r92Planned = Join-Path $first.Dir 'd3d9.dll'
+        $script:r92Ini = Join-Path $second.Dir 'FFBPlugin.ini'
+        $script:r92Map = [ordered]@{ FirstGame = 'd3d9.dll'; SecondGame = 'd3d9.dll' }
+        $script:r92Tag = 'v.10.0.0.0'
+        $script:r92Zip = @{ Arch = 'x86'; IniText = "[Settings]`r`nGameId=9`r`nDeviceGUID=`r`n" }
+        Mock Get-ExeArchitecture { 'x64' }
+        # The user edits the second game's settings file after the plan is shown, so its update stops the run.
+        Mock Read-TpmYesNo { if ($Prompt -match 'Go ahead') { [IO.File]::WriteAllText($script:r92Ini, "[Settings]`r`nMyTuning=1`r`n"); 'Y' } else { 'N' } }
+        # While the second game's old files are taken out, the new plugin file appears where the first game's plugin file is planned.
+        $script:r92RealTransaction = ${function:Invoke-TpmFfbPluginFileTransaction}
+        Mock Invoke-TpmFfbPluginFileTransaction {
+            [IO.File]::WriteAllBytes($script:r92Planned, (New-FfbTestPe -Arch 'x86'))
+            $script:r92Appeared = (Get-FileHash -LiteralPath $script:r92Planned -Algorithm SHA256).Hash
+            & $script:r92RealTransaction -Removals $Removals -CacheDir $CacheDir -OwnershipEntries $OwnershipEntries
+        } -ParameterFilter { @($Removals | Where-Object { $_.ProfileCode -eq 'SecondGame' }).Count -gt 0 }
+        # The real put-back still runs; the mock only records what it was given.
+        $script:r92RealRestore = ${function:Restore-FFBPluginDeploymentTransaction}
+        Mock Restore-FFBPluginDeploymentTransaction { & $script:r92RealRestore -Entries $Entries -RemovedItems $RemovedItems -CacheDir $CacheDir -OwnershipSnapshot $OwnershipSnapshot -UserProfilesDir $UserProfilesDir -OverlapBackupPath $OverlapBackupPath }
+
+        $result = Invoke-FFBPluginSetup -UserProfilesDir $first.Up -CacheDir $first.Cache
+
+        $result.Succeeded | Should -BeFalse
+        Test-Path -LiteralPath $script:r92Planned -PathType Leaf | Should -BeTrue
+        (Get-FileHash -LiteralPath $script:r92Planned -Algorithm SHA256).Hash | Should -Be $script:r92Appeared
+        (Get-FileHash -LiteralPath (Join-Path $second.Dir 'd3d9.dll') -Algorithm SHA256).Hash | Should -Be $oldDll
+        Should -Invoke Restore-FFBPluginDeploymentTransaction -Times 1 -Exactly -ParameterFilter { @($Entries).Count -eq 0 -and @($RemovedItems).Count -gt 0 }
+    }
 }
 
 Describe 'Force feedback plugin with no network' {
@@ -676,7 +758,8 @@ Describe 'FFB Blaster setup with profiles that need review' {
         [IO.File]::WriteAllText((Join-Path $up 'GoodGame.xml'), $good, $enc)
         [IO.File]::WriteAllText((Join-Path $up 'OddGame.xml'), $odd, $enc)
         $oddHash = (Get-FileHash -LiteralPath (Join-Path $up 'OddGame.xml') -Algorithm SHA256).Hash
-        Mock Write-Host {}
+        $script:ffbScreen = New-Object 'System.Collections.Generic.List[string]'
+        Mock Write-Host { [void]$script:ffbScreen.Add([string]($Object -join ' ')) }
         Mock Write-Log {}
         Mock Read-TpmYesNo { 'Y' }
         Mock Get-FFBBlasterFieldNames { @('FFB Blaster') }
@@ -691,5 +774,106 @@ Describe 'FFB Blaster setup with profiles that need review' {
         (Read-Xml (Join-Path $up 'GoodGame.xml')).SelectSingleNode('//FieldInformation[CategoryName="FFB Blaster"]/FieldValue').InnerText | Should -Be '1'
         (Get-FileHash -LiteralPath (Join-Path $up 'OddGame.xml') -Algorithm SHA256).Hash | Should -Be $oddHash
         { Assert-TpmTransactionResult -Result $result } | Should -Not -Throw
+        # The result screen lists the game that was left alone in plain words, and no raw "Unknown :" or "FAILED " line was printed.
+        $view = Get-TpmFfbNativeResultView -Result $result
+        $view.Status | Should -BeExactly 'Attention'
+        $view.Title | Should -BeExactly 'FFB Blaster is now on for 1 game.'
+        @($view.Needs).Count | Should -Be 1
+        @($view.Needs)[0] | Should -Match 'was not turned on for .*could not check its FFB Blaster setting\. It was left as it was\.'
+        @($view.DetailBlocks | ForEach-Object { $_.Heading }) | Should -Contain 'Games left as they were (1)'
+        @($script:ffbScreen | Where-Object { $_ -match '^\s*Unknown\s*:' -or $_ -match 'FAILED ' }) | Should -BeNullOrEmpty
+    }
+
+    It 'asks for review when the only game cannot be checked, and the ending says nothing was turned on' {
+        $root = Join-Path $TestDrive 'blaster-only-odd'
+        $up = Join-Path $root 'UserProfiles'; $tp = Join-Path $root 'TeknoParrot'
+        New-Item -ItemType Directory -Path $up, (Join-Path $tp 'GameProfiles') -Force | Out-Null
+        $odd = '<GameProfile><EmulationProfile>Daytona3</EmulationProfile><ConfigValues><FieldInformation><CategoryName>FFB Blaster</CategoryName><FieldName>Enable</FieldName><FieldType>Text</FieldType><FieldValue>0</FieldValue></FieldInformation></ConfigValues></GameProfile>'
+        [IO.File]::WriteAllText((Join-Path $up 'OddGame.xml'), $odd, (New-Object System.Text.UTF8Encoding $false))
+        Mock Write-Host {}
+        Mock Write-Log {}
+        Mock Read-TpmYesNo { 'Y' }
+        Mock Get-FFBBlasterFieldNames { @('FFB Blaster') }
+
+        $result = Invoke-FFBBlasterSetup -UserProfilesDir $up -TpRoot $tp
+
+        $result.Outcome | Should -BeExactly 'ACTION_REQUIRED'
+        $result.ReasonCode | Should -BeExactly 'FFB_PROFILE_REVIEW_REQUIRED'
+        @($result.Mutation.UnattemptedItems) | Should -Be @('OddGame')
+        $ending = Get-TpmFfbSetupEndingView -NativeResult $result -PluginChosen $false
+        @($ending.Done) | Should -Contain 'FFB Blaster was not turned on for any game.'
+        @($ending.Done) | Should -Not -Contain 'FFB Blaster: no game needed a change.'
+        $ending.Status | Should -BeExactly 'Attention'
+    }
+
+    It 'the ending for a partial run says FFB Blaster is on for the game that worked and lists the one left alone' {
+        $partial = New-TpmProfileTransactionResult -WorkflowKey 'FFBSetup' -OperationKey 'FFBBlaster' -Outcome 'PARTIAL_APPLIED' -ProductState 'PARTIAL_KNOWN' -Summary 's' -Items @('GoodGame') -ChangedItems @('GoodGame') -CompletedItems @('GoodGame') -UnattemptedItems @('OddGame') -MutationStarted $true -ReasonCode 'PROFILE_UPDATES_PARTIAL_REVIEW'
+        $ending = Get-TpmFfbSetupEndingView -NativeResult $partial -PluginChosen $false
+        @($ending.Done) | Should -Contain 'FFB Blaster is on for 1 game.'
+        @($ending.Needs).Count | Should -Be 1
+    }
+}
+
+Describe 'Invoke-TpmFfbSetupMode with games left alone' {
+    BeforeEach {
+        $script:ffbSteps = @()
+        Mock Write-TpmFfbIntro {}
+        Mock New-TpmWorkflowStatusContext { $script:ffbSteps = @($Steps); [pscustomobject]@{} }
+        Mock Start-TpmWorkflowStatus {}
+        Mock Start-TpmWorkflowStep {}
+        Mock Complete-TpmWorkflowStep {}
+        Mock Clear-TpmWorkflowFooter {}
+        Mock Set-TpmWorkflowWaiting {}
+        Mock Resume-TpmWorkflowStatus {}
+        Mock Complete-TpmWorkflowStatus {}
+        Mock Close-TpmWorkflowStatus {}
+        Mock Set-TpmWorkflowFailure {}
+        Mock Read-HostSafe {}
+        Mock Acknowledge-TpmWorkflowFailure {}
+        Mock Stop-TpmWorkflowStatus {}
+        Mock Invoke-TpmProgressGroup { & $Action }
+        Mock Show-TpmFfbNativeResult {}
+        Mock Write-TpmText {}
+        Mock Write-Host {}
+        Mock Write-Log {}
+        Mock Get-TpmAnswerHelp { '[Y/N]' }
+        Mock Read-TpmYesNo { 'N' }
+        $script:Unattended = $false
+    }
+
+    It 'goes on to the plugin question when some games were left as they were: <Name>' -ForEach @(
+        @{ Name = 'some games turned on'; Outcome = 'PARTIAL_APPLIED'; Reason = 'PROFILE_UPDATES_PARTIAL_REVIEW'; State = 'PARTIAL_KNOWN'; Final = $true; Started = $true; Done = @('GoodGame') }
+        @{ Name = 'no game could be checked'; Outcome = 'ACTION_REQUIRED'; Reason = 'FFB_PROFILE_REVIEW_REQUIRED'; State = 'UNKNOWN'; Final = $false; Started = $false; Done = @() }
+    ) {
+        $script:ffbCase = $_
+        Mock Invoke-FFBBlasterSetup { New-TpmProfileTransactionResult -WorkflowKey 'FFBSetup' -OperationKey 'FFBBlaster' -Outcome $script:ffbCase.Outcome -ProductState $script:ffbCase.State -Summary 's' -Items @('GoodGame') -ChangedItems $script:ffbCase.Done -CompletedItems $script:ffbCase.Done -UnattemptedItems @('OddGame') -MutationStarted $script:ffbCase.Started -FinalPassed $script:ffbCase.Final -ReasonCode $script:ffbCase.Reason }
+
+        $result = Invoke-TpmFfbSetupMode -UserProfilesDir (Join-Path $TestDrive 'up') -TpRoot (Join-Path $TestDrive 'tp') -ScriptRoot $TestDrive
+
+        $result.Completed | Should -BeTrue
+        Should -Invoke Read-TpmYesNo -Times 1 -Exactly
+        Should -Invoke Set-TpmWorkflowFailure -Times 0 -Exactly
+        Should -Invoke Show-TpmFfbNativeResult -Times 1 -Exactly
+        @($script:ffbSteps | Where-Object { [string]$_.Label -match 'native' }) | Should -BeNullOrEmpty
+    }
+
+    It 'still stops when a game settings file changed while TeknoParrot Manager was working' {
+        Mock Invoke-FFBBlasterSetup { New-TpmProfileTransactionResult -WorkflowKey 'FFBSetup' -OperationKey 'FFBBlaster' -Outcome 'ACTION_REQUIRED' -ProductState 'UNKNOWN' -Summary 's' -Items @('GoodGame') -MutationStarted $false -FinalPassed $false -ReasonCode 'PROFILE_CHANGED_BEFORE_WRITE' }
+
+        $result = Invoke-TpmFfbSetupMode -UserProfilesDir (Join-Path $TestDrive 'up') -TpRoot (Join-Path $TestDrive 'tp') -ScriptRoot $TestDrive
+
+        $result.Completed | Should -BeFalse
+        Should -Invoke Read-TpmYesNo -Times 0 -Exactly
+        Should -Invoke Set-TpmWorkflowFailure -Times 1 -Exactly -ParameterFilter { $Message -ceq 'FFB Blaster was not set up, because a game settings file changed while TeknoParrot Manager was working. Nothing was changed. Run Force feedback again.' }
+    }
+}
+
+Describe 'Progress bar end state for an FFB Blaster run with games left alone' {
+    It 'ends as Incomplete when games were left as they were, and as Error when a save really failed: <Outcome> <Reason>' -ForEach @(
+        @{ Outcome = 'ACTION_REQUIRED'; Reason = 'FFB_PROFILE_REVIEW_REQUIRED'; Expected = 'Incomplete' }
+        @{ Outcome = 'PARTIAL_APPLIED'; Reason = 'PROFILE_UPDATES_PARTIAL_REVIEW'; Expected = 'Incomplete' }
+        @{ Outcome = 'PARTIAL_APPLIED'; Reason = 'PROFILE_SAVE_PARTIAL'; Expected = 'Error' }
+    ) {
+        Get-TpmProgressCloseState -Result ([pscustomobject]@{ Outcome = $Outcome; ReasonCode = $Reason }) | Should -BeExactly $Expected
     }
 }

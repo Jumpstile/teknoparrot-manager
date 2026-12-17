@@ -1,8 +1,8 @@
 # Auto-Update System
 
-Status: the standalone helper and the Check for Updates menu item (16) are part of v1.0 RC8.1, v1.0 RC8.2, v1.0 RC8.3, v1.0 RC8.4, v1.0 RC9, v1.0 RC9.1, v1.0 RC9.2, v1.0 RC9.3, v1.0 RC9.4, v1.0 RC9.5 and v1.0 RC9.6. This guide is for v1.0 RC9.6. The latest published release is v1.0 RC9.5: https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.5. The previous published release is v1.0 RC9.4: https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.4. The older published releases are v1.0 RC9.3, RC9.2, RC9.1, RC9, RC8.4, RC8.3, RC8.2, RC8.1 and RC7. RC8 was a tester build and was never published. Final Version 1.0 has not been published yet. All releases: https://github.com/Jumpstile/teknoparrot-manager/releases
+Status: the standalone helper and the Check for Updates menu item (16) are part of v1.0 RC8.1, v1.0 RC8.2, v1.0 RC8.3, v1.0 RC8.4, v1.0 RC9, v1.0 RC9.1, v1.0 RC9.2, v1.0 RC9.3, v1.0 RC9.4, v1.0 RC9.5 and v1.0 RC9.6. This guide is for v1.0 RC9.7. The latest published release is v1.0 RC9.6: https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.6. The previous published release is v1.0 RC9.5: https://github.com/Jumpstile/teknoparrot-manager/releases/tag/v1.0-RC9.5. The older published releases are v1.0 RC9.4, RC9.3, RC9.2, RC9.1, RC9, RC8.4, RC8.3, RC8.2, RC8.1 and RC7. RC8 was a tester build and was never published. Final Version 1.0 has not been published yet. All releases: https://github.com/Jumpstile/teknoparrot-manager/releases
 
-RC8.1 to RC9.5 show the new version and ask before they install it. From RC9.6 on, Check for Updates and the startup check install the newer release by themselves and restart.
+RC8.1 to RC9.5 show the new version and ask before they install it. RC9.6 installed it without asking. From RC9.7 on, Check for Updates and the startup check ask again: Y = Yes, update now; N = No, not now; V = View what's new. Only a typed Y installs the update.
 
 The v0.99.38 and v1.0-RC3 live-verification references below are historical.
 They are not current download instructions.
@@ -11,9 +11,9 @@ The asset-name pattern is version-agnostic.
 
 **In plain words:**
 
-TeknoParrot Manager uses a **backup-first auto-update model**: it installs a newer release by itself and says so on screen.
+TeknoParrot Manager uses a **backup-first auto-update model**: it asks before it installs a newer release (Y = Yes, update now; N = No, not now; V = View what's new) and says so on screen.
 
-The updater must never silently replace files. When a newer release exists, it says `Updating TeknoParrot Manager to <version>...` and does these things in order:
+The updater must never silently replace files. It asks first, and after a typed Y it says `Updating TeknoParrot Manager to <version>...`. In order, it does these things:
 
 1. It finds the latest release on GitHub.
 2. It downloads the release ZIP and checks its SHA-256 (a fingerprint check) against the one GitHub published.
@@ -291,7 +291,7 @@ It follows the flow originally planned here.
 
 1. Choose "Check for Updates" (option 16) at the main menu. You will see "Check for Updates", then `Checking for updates...`. Next: wait for the check to finish. The check itself changes nothing and saves no backup.
 2. If you are up to date, you will see `You have the newest version (...).` Next: press Enter to return to the menu.
-3. If a newer version exists, you will see `Updating TeknoParrot Manager to <latest>...` and a progress bar. You are not asked anything: TPM downloads the update and checks it, checks what is inside, backs up every file it replaces, and installs it and checks it.
+3. If a newer version exists, you will see `A new version of TeknoParrot Manager is ready.` and the question `Type Y, N, V or D, then press Enter. Just pressing Enter means N.` Y = Yes, update now. N = No, not now. V = View what's new: it opens the release page in your web browser. D shows details. Only a typed Y goes on: you then see `Updating TeknoParrot Manager to <latest>...` and a progress bar while TPM downloads the update and checks it, checks what is inside, backs up every file it replaces, and installs it and checks it. After N you see `Not updated.` and go back to the menu.
 4. When it is done you will see `TeknoParrot Manager updated to <latest>. Restarting.` The new version starts in the same window. Next: nothing; you do not start it again yourself.
 
 **If it cannot update** (one plain line, and your current version is unchanged):
@@ -338,7 +338,7 @@ Before anything is replaced, or when a failed install was fully undone, you see 
 - The staging folder (created by this run) and the downloaded ZIP are removed at the end, success or failure, except after `UPDATE_ROLLBACK_UNVERIFIED`, when the staging folder is kept.
 - `tools/Invoke-TpmAutoUpdate.ps1 -Apply` still refuses a multi-file ZIP and changes nothing. Its message now says to use menu 16 (Check for Updates) or the startup update, which install the whole release through the verified code above (there is no second implementation).
 - While an update runs, the staging folder holds an open marker file (`.tpm-update-running`). Each file's checksum is taken while it is written to staging and must equal the staged file before anything is installed, so a file damaged on its way to disk is never installed. The ZIP's SHA-256 from GitHub already covers every byte of every file in the ZIP; a list of per-file checksums inside the same ZIP would have the same trust root and add no protection, so none is shipped.
-- If an update is cut off (power loss, window closed), the staging folder is left behind. At the next start `Write-TpmInterruptedUpdateNotice` says so in plain words and logs it. It names a backup folder only when that `UpdateBackups` folder was made by the cut-off run (made after its staging folder); an older backup from an earlier update is never offered, because copying it back would put an older version over this one. If the cut-off run made no backup, the notice says it stopped before it changed any program file. A folder whose marker is still held open belongs to a running update (for example in a second window) and gets no notice. The folder is never deleted automatically, because it can hold the only copy of files that were moved aside; a guided restore is not offered because it cannot be verified. When a later update installs the whole release and every installed file checks out, no mix of old and new files is left: that update puts an empty `.tpm-update-superseded` file in each such folder, and the notice skips a folder that has one. The folder and everything in it stay. An update that is rolled back, or that installs only the main script, proves nothing about the files an earlier update left, so it marks nothing.
+- If an update is cut off (power loss, window closed), the staging folder is left behind. At the next start `Write-TpmInterruptedUpdateNotice` says so in plain words and logs it. Each update writes a `.tpm-update-backup` file into its staging folder: empty until its backup exists, then the name of that backup folder. The notice names exactly that backup, so a backup from another update is never offered. If the file is empty, the notice says the update stopped before it changed any program file. If the file is missing (a folder from an older version) or names a backup that is gone, the notice says it cannot tell whether any program file changed, says what it knows (when the update started and which backups exist), and does not point at a backup. A folder whose marker is still held open belongs to a running update (for example in a second window) and gets no notice. The folder is never deleted automatically, because it can hold the only copy of files that were moved aside; a guided restore is not offered because it cannot be verified. When a later update installs the whole release and every installed file checks out, no mix of old and new files is left: that update puts an empty `.tpm-update-superseded` file in each such folder, and the notice skips a folder that has one. The folder and everything in it stay. An update that is rolled back, or that installs only the main script, proves nothing about the files an earlier update left, so it marks nothing.
 
 **Actual flow (single-file ZIP), checking:**
 
@@ -346,7 +346,7 @@ Before anything is replaced, or when a failed install was fully undone, you see 
 2. Query latest GitHub Release.
 3. If no newer version exists, report that the user is current and return to the menu.
 4. If a newer version exists, check that TPM's own folder accepts a new file (reason code `UPDATE_FOLDER_NOT_WRITABLE`) and that no other TPM window is updating (reason code `UPDATE_ANOTHER_WINDOW_UPDATING`). Either one stops the update before anything is downloaded.
-5. Show `Updating TeknoParrot Manager to <version>...`. Nothing is asked.
+5. Ask Y, N, V or D (`Read-TpmManagerUpdateChoice`). Enter means N. Only Y goes on: show `Updating TeknoParrot Manager to <version>...`. N prints `Not updated.` and returns to the menu. V opens that release's own GitHub page (or shows its notes when the page address did not pass the checks), then asks again. Without an interactive window, nothing is installed (reason code `UPDATE_NEEDS_ANSWER`).
 
 **Actual flow, downloading and backing up:**
 
@@ -376,7 +376,7 @@ Before anything is replaced, or when a failed install was fully undone, you see 
 
 When TeknoParrot Manager starts, it quietly checks for updates once.
 
-You can switch this off with `CheckForUpdatesOnStartup` in `State\TeknoParrot-Manager.config.json` inside your TPM folder (default `true`).
+You can switch this off with `CheckForUpdatesOnStartup` in `TeknoParrot-Manager.config.json` (default `true`). That file is in `<your TeknoParrot folder>\TeknoParrotManager\State\`. An older install may still keep it next to `TeknoParrot-Manager.ps1`; TeknoParrot Manager reads that copy first when it is there.
 
 It never runs in `-Unattended` mode.
 
@@ -384,7 +384,7 @@ It never runs in `-Unattended` mode.
 
 1. If you are already up to date, nothing is shown. The menu appears.
 2. If GitHub cannot be reached or the check is too slow, nothing is shown. The menu appears.
-3. If a newer version exists, you will see `Updating TeknoParrot Manager to <latest>...` and a progress bar. You are not asked anything. Then you will see `TeknoParrot Manager updated to <latest>. Restarting.` and the new version starts in the same window.
+3. If a newer version exists and you have not already answered N for that release, TPM asks the same question as menu 16 (`Type Y, N, V or D, then press Enter. Just pressing Enter means N.`). Only a typed Y goes on: you then see `Updating TeknoParrot Manager to <latest>...` and a progress bar. Then you will see `TeknoParrot Manager updated to <latest>. Restarting.` and the new version starts in the same window. N is remembered for that release, so TPM asks again only when a newer release exists.
 4. If the update does not work, you will see `TeknoParrot Manager could not update this time. Your current version is unchanged.` and TPM starts as usual.
 5. If TPM's folder is read-only, or another TPM window is already updating, nothing is shown (it is logged) and TPM starts as usual.
 
@@ -397,7 +397,7 @@ The startup check is skipped (and logged) on the one run that an update just sta
 1. Runs once, right after the program starts, before the saved-settings question and before any TeknoParrot-root prompts. Never runs in `-Unattended` mode (Unattended is meant to be fast and non-interactive) or in the elevated PostgreSQL resume.
 2. Queries the latest release with a single short-timeout attempt (`-MaxAttempts 1 -TimeoutSec 5`, vs. the menu option's patient 3x/20s retry) so an unreachable GitHub cannot meaningfully delay startup. A failed or timed-out check is logged and the script continues straight to the menu -- no error is shown to the user for what is, from their perspective, an unrequested background check.
 3. If already current: nothing is shown, continues directly to the menu (optionally logged).
-4. If a newer version exists: installs it by itself (`Install-TpmManagerRelease`, the same backup-first install as the menu). Nothing is asked.
+4. If a newer version exists: if the player already chose N for this exact release, nothing is shown (reason code `UPDATE_SKIPPED_BY_PLAYER`). Otherwise it asks Y, N, V or D, the same question as the menu. Y runs `Install-TpmManagerRelease` (the same backup-first install as the menu). N saves the release tag in `%LOCALAPPDATA%\TeknoParrotManager\Updates\skipped-release.json` (never in config.json), so TPM asks again only when a different release is the latest. If the answer cannot be asked, nothing is installed (`UPDATE_NEEDS_ANSWER`). Menu 16 never reads the skip file.
 5. A read-only target uses the same approved main-menu handling as the menu option; the standalone helper stops after download verification but before backup or replacement.
 
 **How the result is handled:**
@@ -420,7 +420,7 @@ TeknoParrot Manager will not do these things in 1.0.
 
 **No silent behavior:**
 
-- No hidden updating. TPM installs a newer release by itself, but it always says so on screen.
+- No hidden updating. TPM never installs a newer release without a typed Y.
 - No updater service.
 - No scheduled task.
 

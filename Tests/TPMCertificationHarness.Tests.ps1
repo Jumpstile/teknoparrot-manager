@@ -443,6 +443,10 @@ Describe "NAS Git safe-directory certification boundary (issue #154)" {
         [void][System.IO.Directory]::CreateDirectory($fakeHome)
         [System.IO.File]::WriteAllText((Join-Path $fakeHome '.gitconfig'), "[user]`n`tname = LEAKED-GLOBAL-CONFIG`n")
         $emptyConfig = New-TPMEmptyGitConfigFile -Path (Join-Path $TestDrive ('git-empty-' + [guid]::NewGuid().ToString('N') + '.config'))
+        # A fresh repo with no local user.name: the worktree's shared repo config can carry a local identity that GIT_CONFIG_GLOBAL does not isolate.
+        $isolatedRepo = Join-Path $TestDrive ('git-isolated-repo-' + [guid]::NewGuid().ToString('N'))
+        [void][System.IO.Directory]::CreateDirectory($isolatedRepo)
+        & git init --quiet $isolatedRepo
         $environment = New-TPMPesterChildEnvironment -RepositoryPath $TestDrive -EmptyGlobalConfigPath $emptyConfig
         $names = @('HOME', 'USERPROFILE', 'XDG_CONFIG_HOME') + @($environment.Keys)
         $saved = @{}
@@ -457,7 +461,7 @@ Describe "NAS Git safe-directory certification boundary (issue #154)" {
             foreach ($name in @($environment.Keys)) { & $setEnv $name $null }
             $control = @(& git config --global --get user.name 2>&1)
             foreach ($name in @($environment.Keys)) { & $setEnv $name $environment[$name] }
-            $isolated = @(& git config --get user.name 2>&1)
+            $isolated = @(& git -C $isolatedRepo config --get user.name 2>&1)
             $isolatedExit = $LASTEXITCODE
             $safeDirectory = @(& git config --get-all safe.directory 2>&1)
         } finally {
@@ -2988,6 +2992,8 @@ Describe 'a pre-Pester collection failure genuinely aborts the real harness chil
             Copy-Item -Path (Join-Path $sourceRepo 'scripts\*') -Destination $scripts -Force
             Copy-Item -Path (Join-Path $sourceRepo 'tools\*') -Destination $tools -Force
             Copy-Item -LiteralPath (Join-Path $sourceRepo 'PSScriptAnalyzerSettings.psd1') -Destination $repo
+            # Same line-ending rules as the real repository, so git does not print an LF/CRLF warning when it stages the LF-only recipe file.
+            Copy-Item -LiteralPath (Join-Path $sourceRepo '.gitattributes') -Destination $repo
 
             @'
 param([switch]$Unattended)
@@ -3140,6 +3146,8 @@ Describe 'late collection failures cannot enter production composition' {
             Copy-Item -Path (Join-Path $sourceRepo 'scripts\*') -Destination $scripts -Force
             Copy-Item -Path (Join-Path $sourceRepo 'tools\*') -Destination $tools -Force
             Copy-Item -LiteralPath (Join-Path $sourceRepo 'PSScriptAnalyzerSettings.psd1') -Destination $repo
+            # Same line-ending rules as the real repository, so git does not print an LF/CRLF warning when it stages the LF-only recipe file.
+            Copy-Item -LiteralPath (Join-Path $sourceRepo '.gitattributes') -Destination $repo
 
             @'
 param([switch]$Unattended)
@@ -3307,6 +3315,8 @@ Describe 'Run-TPM-Tests.ps1 real HarnessRoot bootstrap (Item 2, ADR155-0309 foll
             Copy-Item -Path (Join-Path $sourceRepo 'scripts\*') -Destination $scripts -Force
             Copy-Item -Path (Join-Path $sourceRepo 'tools\*') -Destination $tools -Force
             Copy-Item -LiteralPath (Join-Path $sourceRepo 'PSScriptAnalyzerSettings.psd1') -Destination $repo
+            # Same line-ending rules as the real repository, so git does not print an LF/CRLF warning when it stages the LF-only recipe file.
+            Copy-Item -LiteralPath (Join-Path $sourceRepo '.gitattributes') -Destination $repo
             'placeholder'|Set-Content -LiteralPath (Join-Path $tests 'Placeholder.Tests.ps1') -Encoding ascii
             @'
 param([switch]$Unattended)

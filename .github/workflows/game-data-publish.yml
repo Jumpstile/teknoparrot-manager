@@ -2,10 +2,11 @@ name: Game data publish
 
 # Manual start only. The owner signs the data files on their own computer first (scripts\Sign-TpmGameData.ps1) and commits
 # game-data\TpmGameRules.json and game-data\TpmGameRules.json.sig, and (when there is one) game-data\TpmEmulatorTypes.json and
-# game-data\TpmEmulatorTypes.json.sig. This workflow only CHECKS those files (the same strict
+# game-data\TpmEmulatorTypes.json.sig and game-data\TpmGameSupportV1.json and game-data\TpmGameSupportV1.json.sig. This workflow only CHECKS those files (the same strict
 # rules and the same public key TeknoParrot Manager uses) and then copies them, unchanged, to the game-data-live branch,
 # which is the address TeknoParrot Manager reads. No private key is stored in the repository or used here; this workflow
-# cannot sign anything, so a file that was not signed by the owner's key fails the check and is not published.
+# cannot sign anything, so a file that was not signed by the owner's key fails the check and is not published. It also refuses a file whose
+# version is lower than the published one (or equal with other content), so a re-run of an old publish cannot put old data back.
 
 on:
   workflow_dispatch:
@@ -13,7 +14,7 @@ on:
 permissions:
   contents: write
 
-# One publish at a time. Runs queue behind each other, so an older run cannot force-push over newer data on game-data-live.
+# One publish at a time. Runs queue behind each other, so two runs never push at the same moment. A stale run is stopped by the version check below.
 concurrency:
   group: game-data-publish
   cancel-in-progress: false
@@ -35,9 +36,20 @@ jobs:
             if (-not (Test-Path -LiteralPath $name -PathType Leaf)) { throw "Missing $name. Sign the file first and commit both files." }
           }
           .\scripts\Sign-TpmGameData.ps1 -DataPath game-data\TpmGameRules.json -Verify
-          if (Test-Path -LiteralPath 'game-data\TpmEmulatorTypes.json' -PathType Leaf) {
-            if (-not (Test-Path -LiteralPath 'game-data\TpmEmulatorTypes.json.sig' -PathType Leaf)) { throw 'Missing game-data\TpmEmulatorTypes.json.sig. Sign the file first and commit both files.' }
-            .\scripts\Sign-TpmGameData.ps1 -DataPath game-data\TpmEmulatorTypes.json -Verify
+          foreach ($optional in @('TpmEmulatorTypes', 'TpmGameSupportV1')) {
+            if (Test-Path -LiteralPath "game-data\$optional.json" -PathType Leaf) {
+              if (-not (Test-Path -LiteralPath "game-data\$optional.json.sig" -PathType Leaf)) { throw "Missing game-data\$optional.json.sig. Sign the file first and commit both files." }
+              .\scripts\Sign-TpmGameData.ps1 -DataPath "game-data\$optional.json" -Verify
+            }
+          }
+
+      - name: Refuse data that is not newer than the published data
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\scripts\Test-TpmGameDataIsNewer.ps1 -DataPath game-data\TpmGameRules.json
+          foreach ($optional in @('TpmEmulatorTypes', 'TpmGameSupportV1')) {
+            if (Test-Path -LiteralPath "game-data\$optional.json" -PathType Leaf) { .\scripts\Test-TpmGameDataIsNewer.ps1 -DataPath "game-data\$optional.json" }
           }
 
       - name: Copy the signed files to the game-data-live branch
@@ -48,7 +60,9 @@ jobs:
           New-Item -ItemType Directory -Path $stage | Out-Null
           # The live branch is rebuilt from scratch, so every pair that is committed in game-data must be copied or it disappears from the live address.
           $names = @('TpmGameRules.json', 'TpmGameRules.json.sig')
-          if (Test-Path -LiteralPath 'game-data\TpmEmulatorTypes.json' -PathType Leaf) { $names += @('TpmEmulatorTypes.json', 'TpmEmulatorTypes.json.sig') }
+          foreach ($optional in @('TpmEmulatorTypes', 'TpmGameSupportV1')) {
+            if (Test-Path -LiteralPath "game-data\$optional.json" -PathType Leaf) { $names += @("$optional.json", "$optional.json.sig") }
+          }
           foreach ($name in $names) { Copy-Item -LiteralPath (Join-Path 'game-data' $name) -Destination $stage }
           [System.IO.File]::WriteAllText((Join-Path $stage '.gitattributes'), "* -text`n")
           git config user.name "github-actions[bot]"

@@ -1,0 +1,22 @@
+{
+    "RecordSchemaVersion":  "1.0.0",
+    "Repository":  "installed-folder",
+    "Commit":  "installed-semantic-sha256:0d7f37cceb32af82cac2d68b0f463ef13552a0b8aa0c668700b63b9fb1bd10cc",
+    "Tree":  "",
+    "Role":  "Content read from an installed TeknoParrot folder; no independent source proof exists",
+    "CatalogPaths":  {
+                         "GameProfiles":  "GameProfiles",
+                         "GameSetup":  "GameSetup",
+                         "Metadata":  "Metadata"
+                     },
+    "SemanticEquality":  {
+                             "GameProfilesCompared":  0,
+                             "GameSetupCompared":  0,
+                             "MetadataCompared":  0,
+                             "MismatchCount":  0
+                         },
+    "SkippedFiles":  [
+
+                     ],
+    "RuntimeScope":  "None. Read-only catalog capture."
+}

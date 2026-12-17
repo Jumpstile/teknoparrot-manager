@@ -185,12 +185,11 @@ Describe 'Invoke-TpmAutoUpdate.ps1 -Apply multi-file refusal' {
 
         $captured = New-Object System.Collections.Generic.List[string]
         $caught = $null
-        try {
-            & $orchestratorPath -Apply -Confirm:$false -ScriptPath $scriptPath -Owner 'Jumpstile' -Repository 'teknoparrot-manager' 6>&1 |
-                ForEach-Object { $captured.Add([string]$_) }
-        } catch {
-            $caught = $_
-        }
+        # The updater ends with exit code 1 and plain text (no stack trace); the refusal text is in its output.
+        $global:LASTEXITCODE = 0
+        & $orchestratorPath -Apply -Confirm:$false -ScriptPath $scriptPath -Owner 'Jumpstile' -Repository 'teknoparrot-manager' 6>&1 |
+            ForEach-Object { $captured.Add([string]$_) }
+        if ($global:LASTEXITCODE -eq 1) { $caught = [System.Management.Automation.ErrorRecord]::new([Exception]::new(($captured -join "`n")), 'UpdaterExit', 'NotSpecified', $null) }
 
         $caught | Should -Not -BeNullOrEmpty
         $caught.Exception.Message | Should -BeLike '*This release is a multi-file package.*nothing was installed*'
@@ -238,15 +237,13 @@ Describe 'Invoke-TpmAutoUpdate.ps1 -Apply multi-file refusal' {
 
         $captured = New-Object System.Collections.Generic.List[string]
         $caught = $null
-        try {
-            & $orchestratorPath -Apply -Confirm:$false -ScriptPath $scriptPath -Owner 'Jumpstile' -Repository 'teknoparrot-manager' 6>&1 |
-                ForEach-Object { $captured.Add([string]$_) }
-        } catch {
-            $caught = $_
-        }
+        $global:LASTEXITCODE = 0
+        & $orchestratorPath -Apply -Confirm:$false -ScriptPath $scriptPath -Owner 'Jumpstile' -Repository 'teknoparrot-manager' 6>&1 |
+            ForEach-Object { $captured.Add([string]$_) }
+        if ($global:LASTEXITCODE -eq 1) { $caught = [System.Management.Automation.ErrorRecord]::new([Exception]::new(($captured -join "`n")), 'UpdaterExit', 'NotSpecified', $null) }
 
         $caught | Should -Not -BeNullOrEmpty
-        $caught.Exception.Message | Should -BeLike 'This release is a multi-file package.*nothing was installed*'
+        $caught.Exception.Message | Should -BeLike '*This release is a multi-file package.*nothing was installed*'
         @($captured | Where-Object { $_ -ceq ('[TeknoParrot Manager updater] Package contains 1 other file(s), for example: ' + $Extra) }).Count | Should -Be 1
         $captured -join "`n" | Should -Not -Match 'Update installed successfully'
         Should -Invoke Save-TpmReleaseAsset -Times 1 -Exactly
@@ -284,15 +281,13 @@ Describe 'Invoke-TpmAutoUpdate.ps1 -Apply multi-file refusal' {
 
         $captured = New-Object System.Collections.Generic.List[string]
         $caught = $null
-        try {
-            & $orchestratorPath -Apply -Confirm:$false -ScriptPath $scriptPath -Owner 'Jumpstile' -Repository 'teknoparrot-manager' 6>&1 |
-                ForEach-Object { $captured.Add([string]$_) }
-        } catch {
-            $caught = $_
-        }
+        $global:LASTEXITCODE = 0
+        & $orchestratorPath -Apply -Confirm:$false -ScriptPath $scriptPath -Owner 'Jumpstile' -Repository 'teknoparrot-manager' 6>&1 |
+            ForEach-Object { $captured.Add([string]$_) }
+        if ($global:LASTEXITCODE -eq 1) { $caught = [System.Management.Automation.ErrorRecord]::new([Exception]::new(($captured -join "`n")), 'UpdaterExit', 'NotSpecified', $null) }
 
         $caught | Should -Not -BeNullOrEmpty
-        $caught.Exception.Message | Should -BeLike 'This release is a multi-file package.*nothing was installed*'
+        $caught.Exception.Message | Should -BeLike '*This release is a multi-file package.*nothing was installed*'
         @($captured | Where-Object { $_ -ceq '[TeknoParrot Manager updater] Package contains 1 other file(s), for example: TeknoParrot-Manager.ps1' }).Count | Should -Be 1
         $captured -join "`n" | Should -Not -Match 'Update installed successfully'
         Should -Invoke Save-TpmReleaseAsset -Times 1 -Exactly
@@ -328,11 +323,9 @@ Describe 'Invoke-TpmAutoUpdate.ps1 -Apply stages beside the script (FIXM2B)' {
         Mock Test-TpmExtractedScript { throw 'forced validation failure' }
 
         $caught = $null
-        try {
-            & $orchestratorPath -Apply -Confirm:$false -ScriptPath $scriptPath -Owner 'Jumpstile' -Repository 'teknoparrot-manager' 6>&1 | Out-Null
-        } catch {
-            $caught = $_
-        }
+        $global:LASTEXITCODE = 0
+        $stagedOutput = @(& $orchestratorPath -Apply -Confirm:$false -ScriptPath $scriptPath -Owner 'Jumpstile' -Repository 'teknoparrot-manager' 6>&1 | ForEach-Object { [string]$_ })
+        if ($global:LASTEXITCODE -eq 1) { $caught = [System.Management.Automation.ErrorRecord]::new([Exception]::new(($stagedOutput -join "`n")), 'UpdaterExit', 'NotSpecified', $null) }
 
         $caught | Should -Not -BeNullOrEmpty
         $global:f16StagedPath | Should -Not -BeNullOrEmpty

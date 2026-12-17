@@ -5,7 +5,7 @@ param(
     [string]$OutputPath,
 
     [string]$SourceRoot = (Split-Path -Parent $PSScriptRoot),
-    [string]$ExpectedDisplayVersion = 'v1.0 RC9.6',
+    [string]$ExpectedDisplayVersion = 'v1.0 RC9.7',
 
     [string]$SourceCommit = ''
 )
@@ -27,12 +27,12 @@ $modulePath = Join-Path $PSScriptRoot 'TPMReleasePackage.Core.psm1'
 Import-Module $modulePath -Force -ErrorAction Stop
 $fileMap = @(Get-TPMReleasePackageFileMapV1 -SourceRoot $sourceRootFull)
 Assert-TPMReleasePackageRequiredScreenshotSourceV1 -SourceRoot $sourceRootFull
-# The commit is the git HEAD of a clean source folder. A caller that already knows the commit from its frozen checkout may pass it.
-if ($SourceCommit) {
-    if ($SourceCommit -cnotmatch '^[0-9a-f]{40}$') { throw 'PACKAGE_SOURCE_COMMIT_INVALID: SourceCommit must be a 40-character lowercase commit SHA' }
-} else {
-    $SourceCommit = Get-TPMReleasePackageSourceCommitV1 -SourceRoot $sourceRootFull
-}
+# The commit is the git HEAD of a clean source folder. A caller that already knows the approved commit may pass it, but it must be that HEAD: a SHA
+# that belongs to another checkout, or a folder with a change that is not committed, would stamp the package with a commit its files were not built from.
+if ($SourceCommit -and $SourceCommit -cnotmatch '^[0-9a-f]{40}$') { throw 'PACKAGE_SOURCE_COMMIT_INVALID: SourceCommit must be a 40-character lowercase commit SHA' }
+$sourceHead = Get-TPMReleasePackageSourceCommitV1 -SourceRoot $sourceRootFull
+if (-not $SourceCommit) { $SourceCommit = $sourceHead }
+elseif ($SourceCommit -cne $sourceHead) { throw 'PACKAGE_SOURCE_COMMIT_MISMATCH: -SourceCommit is not the commit that the source folder is on, so no package was built. Check out that commit in the source folder, or leave -SourceCommit out.' }
 $directoryEntries = @(Get-TPMReleasePackageDirectoryEntriesV1 -FileMap $fileMap)
 $temporaryPath = Join-Path $outputParent ('.tpm-package-{0}.tmp' -f [guid]::NewGuid().ToString('N'))
 Add-Type -AssemblyName System.IO.Compression

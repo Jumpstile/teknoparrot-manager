@@ -149,7 +149,7 @@ All of these start at menu 6.
 
 - **Change the look:** press `S` again, pick another look and games.
 - **Undo:** press `U` at the first screen. You see the games TeknoParrot Manager changed, newest first. Type a game's number, then `YES` to undo that game. Press `A`, then type `ALL`, to undo every game. Undo puts files back only while they are exactly as TeknoParrot Manager left them. If a game was changed after that, it is left as it is.
-- **Remove:** press `R` at the first screen and pick the games. You see a preview of what will be removed (`REMOVE`) and what is kept (`KEEP`). Type `REMOVE` to confirm; a backup is made first. Only files TeknoParrot Manager made are removed. A ReShade you installed yourself stays.
+- **Remove:** press `R` at the first screen and pick the games. You see a preview of what will be removed (rows that start `Remove from`) and what is kept (rows that start `Keep`). Type `REMOVE` to confirm; a backup is made first. Only files TeknoParrot Manager made are removed. A ReShade you installed yourself stays.
 
 [[Health Check]] shows how many registered games have ReShade installed. It does not treat that as a problem.
 

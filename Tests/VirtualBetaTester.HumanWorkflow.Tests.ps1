@@ -201,6 +201,12 @@ function Invoke-VbtUpdateInstall {
 
 Describe "Virtual Beta Tester: human workflow simulation (issue #88 phase 1)" {
 
+    BeforeEach {
+        # The update question needs a person at the window; the skip file is never the real one.
+        Mock Test-TpmInteractiveInput { $true }
+        Mock Get-TpmManagerUpdateSkipPath { Join-Path $TestDrive 'no-skip\skipped-release.json' }
+    }
+
     It "startup-calm-current-version: reports already current, no error/warning noise" {
         # The release tag must be the RUNNING identity (version plus release-candidate label): a bare $ScriptVersion tag is the later FINAL release, which the product correctly offers as an update.
         Set-VbtUpdateWebResponse -Response ([pscustomobject]@{ Content = (New-UpdateCheckReleaseJson -TagName (Get-ManagerVersionIdentity -ScriptVersion $ScriptVersion -ReleaseCandidateLabel $ReleaseCandidateLabel)) })
@@ -226,6 +232,7 @@ Describe "Virtual Beta Tester: human workflow simulation (issue #88 phase 1)" {
     }
 
     It "startup-calm-current-version: a bare FINAL tag is offered as a later release, so the update starts (proves the no-update test is live)" {
+        Mock Read-TpmChoice { 'Y' }
         Set-VbtUpdateWebResponse -Response ([pscustomobject]@{ Content = (New-UpdateCheckReleaseJson -TagName $ScriptVersion) })
         Set-VbtUpdateInstallResult -Result $true
         $fixturePath = Join-Path $TestDrive 'startup-final-offer.ps1'
@@ -234,24 +241,26 @@ Describe "Virtual Beta Tester: human workflow simulation (issue #88 phase 1)" {
         Get-VbtUpdateInstallCallCount | Should -Be 1
     }
 
-    It "update-available-installs-by-itself: says it is updating and asks nothing" {
+    It "update-available-asks-first: shows the choices, and a typed Y starts the update" {
+        Mock Read-TpmChoice { 'Y' }
         Set-VbtUpdateWebResponse -Response ([pscustomobject]@{ Content = (New-UpdateCheckReleaseJson) })
         Set-VbtUpdateInstallResult -Result $true
-        Mock Read-Host { throw "Read-Host should not be called: an update installs without a question" }
+        Mock Read-Host { throw "Read-Host should not be called: the question is asked through Read-TpmChoice" }
 
         $fixturePath = Join-Path $TestDrive 'update-offer.ps1'
         Set-Content -LiteralPath $fixturePath -Value '$ScriptVersion = "0.0.1"' -Encoding ascii
 
-        $text = Assert-ScenarioOutput -ScenarioId 'update-available-installs-by-itself' -Action {
+        $text = Assert-ScenarioOutput -ScenarioId 'update-available-asks-first' -Action {
             Invoke-CheckForUpdates -ScriptPath $fixturePath | Out-Null
         }
         # Mutation: put "SHA-256" (or any other hash term) into the update line -> a novice reads an implementation term on the main screen.
         $text | Should -Not -Match 'SHA-?256|digest|hash'
-        Get-VbtUpdateInstallCallCount | Should -Be 1 -Because "a newer release must start the install exactly once, with no question"
+        Get-VbtUpdateInstallCallCount | Should -Be 1 -Because "a newer release must start the install exactly once, after a typed Y"
         Should -Invoke Read-Host -Times 0 -Exactly
     }
 
     It "read-only-update-failure-actionable: a failed update of a read-only script shows the one plain result line, changes nothing and keeps the protection" {
+        Mock Read-TpmChoice { 'Y' }
         # The ZIP holds only the script, so it passes the package check (that now comes first); the SHA-256 check passes too.
         # The script inside is not a real manager script, so the update fails after the read-only flag was cleared and
         # the backup was made, and it is the read-only handling and the failure cleanup that are exercised.

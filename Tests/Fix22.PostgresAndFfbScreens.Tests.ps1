@@ -135,6 +135,14 @@ Describe 'Force feedback ending after old plugin files were removed' {
         $view = Get-TpmFfbSetupEndingView -NativeResult $null -Plugin $plugin -PluginChosen $true
         $view.Done | Should -Contain 'The free FFB plugin: no game needed a change.'
     }
+
+    It 'shows both lines when the plugin went into one game and old files were removed from another' {
+        # Mutation: restore the exclusive elseif chain -> the removal line disappears whenever the plugin was added.
+        $plugin = [pscustomobject]@{ Deployed = 1; NoOp = $false; SkippedCollision = 0; NativeCleaned = 1; NativeSwitched = @() }
+        $view = Get-TpmFfbSetupEndingView -NativeResult $null -Plugin $plugin -PluginChosen $true
+        $view.Done | Should -Contain 'The free FFB plugin was added for 1 game.'
+        $view.Done | Should -Contain 'The old free FFB plugin files were removed from 1 game. FFB Blaster stays on.'
+    }
 }
 
 Describe 'Library Health when FFB Blaster is off' {

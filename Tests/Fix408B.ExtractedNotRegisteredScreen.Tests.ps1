@@ -31,8 +31,8 @@ Describe 'The screen after extraction says what happened and what each choice do
         $text = $script:Screen -join "`n"
         $text | Should -Match ([regex]::Escape($Line))
         $text | Should -Match 'What should I do next\?'
-        $text | Should -Match '\[N\] New game only \(default\) -- stop here, skip the rest of your games'
-        $text | Should -Match '\[A\] Check all games -- also repair your whole library, then set up controls'
+        $text | Should -Match '\[N\] New games only \(default\) -- set up controls for the new games, then stop'
+        $text | Should -Match '\[A\] All games -- also repair your library, then set up controls for all of it'
         $text | Should -Match '\[B\] Back'
         Should -Invoke Read-TpmChoice -Times 1 -Exactly -ParameterFilter { ($Choices -join '/') -eq 'N/A/B' -and $Default -eq 'N' }
         if ($Outcome -eq 'SUCCEEDED') { $text | Should -Not -Match 'not that the game is ready' }

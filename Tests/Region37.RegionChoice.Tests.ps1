@@ -32,7 +32,7 @@ BeforeAll {
         $fields = ''
         if ($Options.Count -gt 0 -or $FieldType -ne 'Dropdown') { $fields += New-Rg37FieldXml -Name $FieldName -Options $Options -Value $Value -FieldType $FieldType }
         if ($null -ne $Second) { $fields += New-Rg37FieldXml -Name $Second.Name -Options $Second.Options -Value $Second.Value }
-        $name = if ($GameName) { '<GameName>' + $GameName + '</GameName>' } else { '' }
+        $name = if ($GameName) { '<GameNameInternal>' + $GameName + '</GameNameInternal>' } else { '' }
         $xml = '<?xml version="1.0" encoding="utf-8"?><GameProfile>' + $name + '<GamePath>C:\Games\' + $Code + '\game.exe</GamePath><ConfigValues>' + $fields + '</ConfigValues></GameProfile>'
         [System.IO.File]::WriteAllText((Join-Path $Dir ($Code + '.xml')), $xml, (New-Object System.Text.UTF8Encoding $false))
     }

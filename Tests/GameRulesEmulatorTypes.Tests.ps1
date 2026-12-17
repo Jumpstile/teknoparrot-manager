@@ -18,7 +18,7 @@ BeforeAll {
     $tokens = $null; $parseErrors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:EtProduction, [ref]$tokens, [ref]$parseErrors)
     if ($parseErrors.Count -gt 0) { throw 'Emulator types tests could not parse the production script.' }
-    $names = @('Get-TpmVerifiedGameRules', 'Test-TpmPlainFolderName', 'Get-TpmPrerequisiteTable')
+    $names = @('Get-TpmVerifiedGameRules', 'Test-TpmPlainFolderName', 'Get-TpmPrerequisiteTable', 'Get-TpmGameRulesSteps', 'Write-TpmText', 'Split-TextForMenuWidth', 'Get-TpmResetRestoreLineWidth', 'Get-ConsoleContentWidth')
     $functionText = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and ($n.Name -like '*TpmGameRule*' -or $n.Name -in $names) }, $true) | ForEach-Object { $_.Extent.Text }) -join "`r`n`r`n"
     $file = Join-Path $TestDrive 'emulator-types-functions.ps1'
     [System.IO.File]::WriteAllText($file, $functionText, (New-Object System.Text.UTF8Encoding $false))
@@ -168,6 +168,19 @@ Describe 'Emulator types update' {
         @($table['cxbxr']['EmulatorFolders']) | Should -Be @('cxbxr')
         ($table['cxbxr'].Contains('Files') -or $table['cxbxr'].Contains('RequiredFiles')) | Should -BeTrue
         [object]::ReferenceEquals($table['Pcsx2x6'], $script:EmulatorBiosRequirements['Pcsx2x6']) | Should -BeTrue
+    }
+
+    It 'ignores a signed row for TeknoChi: it keeps the TeknoChi folder, NewEmulator and the cxbxr startup files' {
+        $rows = '[{"Type":"TeknoChi","Folders":["Evil"],"NewEmulator":false}]'
+        $data = ConvertTo-EtBytes (New-EtJson -Version 2 -Rows $rows)
+        Set-EtNetwork -Data $data -Sig (New-EtSignature $data)
+        Invoke-EtUpdate -Root $script:EtRoot
+        $script:TpmGameRulesTypesOverlay.Count | Should -Be 1
+        $row = (Get-TpmPrerequisiteTable)['TeknoChi']
+        @($row['EmulatorFolders']) | Should -Be @('TeknoChi')
+        $row['NewEmulator'] | Should -BeTrue
+        @($row['FilesFolders']) | Should -Be @('cxbxr')
+        $row.Contains('Files') | Should -BeTrue
     }
 
     It 'keeps the last good saved copy when the new copy cannot be saved' {

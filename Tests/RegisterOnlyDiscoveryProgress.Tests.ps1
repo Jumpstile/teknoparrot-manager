@@ -43,7 +43,8 @@ BeforeAll {
         param([string]$Phase, [string]$Label, [int]$Current, [int]$Total, [datetime]$StartedAt, [switch]$Complete, [string]$Outcome = 'Final')
     }
     function Write-Log {
-        param([string]$Message)
+        param([string]$Message, [switch]$NoEcho)
+        if ($null -ne $script:registerLogLines) { [void]$script:registerLogLines.Add($Message) }
     }
 }
 
@@ -130,6 +131,7 @@ Describe 'Get-GameFiles discovery progress' {
 }
 
 Describe 'Register-GamesLegacy discovery progress' {
+    BeforeEach { $script:registerLogLines = New-Object System.Collections.Generic.List[string] }
     It 'shows truthful unknown-total progress during a dry-run with no candidates' {
         $root = Join-Path $TestDrive 'register-discovery-progress'
         $userProfiles = Join-Path $root 'UserProfiles'
@@ -165,8 +167,9 @@ Describe 'Register-GamesLegacy discovery progress' {
         $calls[$calls.Count - 1].Complete | Should -BeTrue
         $calls[$calls.Count - 1].Current | Should -Be 1
         $calls[$calls.Count - 1].Outcome | Should -Not -Be 'Error'
-        (@($script:registerDiscoveryMessages) -join "`n") |
-            Should -Match 'Game-file discovery: ended; candidates=0; visited=1'
+        (@($script:registerDiscoveryMessages) -join "`n") | Should -Match 'Finished looking for game files\.'
+        (@($script:registerDiscoveryMessages) -join "`n") | Should -Not -Match 'candidates=|visited='
+        (@($script:registerLogLines) -join "`n") | Should -Match 'Game-file discovery: ended; candidates=0; visited=1'
         (@($script:registerDiscoveryMessages) -join "`n") | Should -Not -Match '\d+%'
         @(Get-ChildItem -LiteralPath $userProfiles -File).Count | Should -Be 0
     }
@@ -206,7 +209,8 @@ Describe 'Register-GamesLegacy discovery progress' {
         $calls[$calls.Count - 1].Complete | Should -BeTrue
         $calls[$calls.Count - 1].Current | Should -Be 260
         $calls[$calls.Count - 1].Outcome | Should -Not -Be 'Error'
-        (@($script:registerDiscoveryMessages) -join "`n") | Should -Match 'ended; candidates=0; visited=260'
+        (@($script:registerDiscoveryMessages) -join "`n") | Should -Match 'Finished looking for game files\.'
+        (@($script:registerLogLines) -join "`n") | Should -Match 'ended; candidates=0; visited=260'
         (@($script:registerDiscoveryMessages) -join "`n") | Should -Not -Match '\d+%'
     }
     It 'closes the status as interrupted and propagates cancellation' {
@@ -237,8 +241,9 @@ Describe 'Register-GamesLegacy discovery progress' {
         }
 
         $caught | Should -BeOfType [System.OperationCanceledException]
-        (@($script:registerDiscoveryMessages) -join "`n") |
-            Should -Match 'Game-file discovery: interrupted; last-reported-visited=1'
+        (@($script:registerDiscoveryMessages) -join "`n") | Should -Match 'Looking for game files stopped before it finished\.'
+        (@($script:registerDiscoveryMessages) -join "`n") | Should -Not -Match 'last-reported-visited'
+        (@($script:registerLogLines) -join "`n") | Should -Match 'Game-file discovery: interrupted; last-reported-visited=1'
         @(Get-ChildItem -LiteralPath $userProfiles -File).Count | Should -Be 0
     }
 }

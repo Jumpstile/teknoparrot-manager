@@ -51,12 +51,13 @@ Describe 'Controller screens and cabinet sheets' {
         (@($guide.Lines) -join ' ') | Should -Match 'no registered games yet'
     }
 
-    It 'tells a DirectInput game how to use learned keys' {
+    It 'does not tell a DirectInput game to switch its Input API, and leaves the joystick button Test holds alone' {
         $path = New-F31Game $script:Dir $script:Game 'GameDi' 'DirectInput'
+        $before = [IO.File]::ReadAllBytes($path)
         $r = Invoke-TpmBaselineApply -UserProfilesDir $script:Dir -ProfilePath $path -GameProfilesDir $script:Game -StateRoot $script:Root -Layout @() -LearnedPolicy Fill -LearnedKeys @{ 'Test|None' = 'F12' }
-        $r.Status | Should -Be 'Refused'
-        $r.Reason | Should -Match 'uses DirectInput'
-        $r.Reason | Should -Match 'set Input API to RawInput in TeknoParrotUI'
+        $r.Reason | Should -Not -Match 'Input API'
+        (@($r.Slots | Where-Object Label -eq 'Test')[0]).Outcome | Should -BeIn @('Kept', 'Unknown')
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($path)) | Should -BeExactly ([Convert]::ToBase64String($before))
     }
 
     It 'says on the main screen that Test was not set, and says nothing was saved when the player answers N' {
@@ -93,7 +94,7 @@ Describe 'Controller screens and cabinet sheets' {
         Mock Read-TpmChoice { if ($Prompt -match 'players') { '1' } elseif ($Prompt -match 'action buttons') { '1' } else { $Default } }
         Mock Read-TpmYesNo { 'Y' }
         $script:n = 0
-        Mock Read-TpmLearnKey { $script:n++; 'F' + (($script:n % 12) + 1) }
+        Mock Read-TpmLearnKey { $script:n++; 'F' + (($script:n % 24) + 1) }
         Invoke-TpmButtonLearning -StateRoot $script:Root
         ($script:said -join ' ') | Should -Match 'No game uses these keys yet'
     }

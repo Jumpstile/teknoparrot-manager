@@ -19,7 +19,7 @@ TPM does not install TeknoParrot and does not provide game files, firmware, or B
 
 ## First-time questions
 
-On the first run TPM asks a few things. Your answers are saved, so later runs only ask `Use these settings? (Y/N, D = show them)`.
+On the first run TPM asks a few things. Your answers are saved, so later runs only ask `Use these settings? Y = Yes, use them. N = No, enter your settings again. D = Show the details`.
 
 | Question | What it means |
 |---|---|
@@ -55,7 +55,7 @@ Your UserProfiles are backed up inside TeknoParrot, in `UserProfiles\FullBackup\
 
 The AutoSync record `TeknoParrot-Manager.syncstate.json` is in your games (staging) folder. The overrides file `TeknoParrot-Manager.overrides.json` is next to the script.
 
-On start-up TPM can offer `Tidy up now?` to move older files from beside the script into the folders above. Answer `N` and none of your files move and your settings stay as they were. TPM may still move its own start-up log into its Logs folder without asking.
+On start-up TPM can offer `Tidy up now?` to move older files from beside the script into the folders above. Answer `N` and none of your files move and your settings stay as they were. If you answer Y, everything inside each old folder moves with it, even files you added yourself; the question names each folder. TPM may still move its own start-up log into its Logs folder without asking.
 
 ### Add-on files in Assets
 

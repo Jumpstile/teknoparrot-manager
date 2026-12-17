@@ -75,6 +75,24 @@ Describe 'Invoke-TpmLogRotation' {
         $script:rotated | Should -BeFalse
         (Get-Item -LiteralPath $p).Length | Should -Be 2000
     }
+    It 'uses a 10 MB cap when no cap is given: keeps a log up to 10 MB and moves a log over 10 MB' {
+        $d = New-LogFolder; $p = Join-Path $d 'TeknoParrot-Manager.log'
+        $previous = Join-Path $d 'TeknoParrot-Manager.previous.log'
+        # Just over the old 5 MB cap: left alone.
+        Write-Bytes $p (5MB + 1) 'a'
+        Invoke-TpmLogRotation -Path $p | Should -BeFalse
+        (Get-Item -LiteralPath $p).Length | Should -Be (5MB + 1)
+        # Exactly 10 MB: left alone.
+        Write-Bytes $p 10MB 'b'
+        Invoke-TpmLogRotation -Path $p | Should -BeFalse
+        (Get-Item -LiteralPath $p).Length | Should -Be 10MB
+        Test-Path -LiteralPath $previous | Should -BeFalse
+        # One byte over 10 MB: moved to the previous file.
+        Write-Bytes $p (10MB + 1) 'c'
+        Invoke-TpmLogRotation -Path $p | Should -BeTrue
+        Test-Path -LiteralPath $p | Should -BeFalse
+        (Get-Item -LiteralPath $previous).Length | Should -Be (10MB + 1)
+    }
 }
 
 Describe 'Support package with a previous log' {

@@ -103,7 +103,7 @@ BeforeAll {
             $folder = [IO.Path]::GetDirectoryName($path)
             if ($folder -and $folder.StartsWith($Fixture.Games, [System.StringComparison]::OrdinalIgnoreCase)) { New-Item -ItemType Directory -Path $folder -Force | Out-Null }
         }
-        $xml = if ($GamePath -eq '<none>') { '<GameProfile><GameName>' + $Code + '</GameName></GameProfile>' } else { '<GameProfile><GamePath>' + $path + '</GamePath></GameProfile>' }
+        $xml = if ($GamePath -eq '<none>') { '<GameProfile><GameNameInternal>' + $Code + '</GameNameInternal></GameProfile>' } else { '<GameProfile><GamePath>' + $path + '</GamePath></GameProfile>' }
         [IO.File]::WriteAllText((Join-Path $Fixture.Profiles ($Code + '.xml')), $xml, (New-Object System.Text.UTF8Encoding($false)))
     }
 
@@ -709,30 +709,28 @@ Describe 'Restart and fatal evidence' {
 
 Describe 'Support profile inventory' {
     AfterEach { Reset-LedgerScriptState }
-    It 'lists every profile with a disposition, bounds per-game collection and marks the package partial' {
+    It 'lists every profile with a disposition and collects every readable game' {
         $fx = New-LedgerFixture
         Add-ProfileFile $fx 'A_Broken'
         [IO.File]::WriteAllText((Join-Path $fx.Profiles 'A_Broken.xml'), '<not xml', (New-Object System.Text.UTF8Encoding($false)))
         Add-ProfileFile $fx 'A_NoPath' '<none>'
         Add-ProfileFile $fx 'A_Outside' (Join-Path $fx.Root 'Elsewhere\game.exe')
         foreach ($index in 1..8) { Add-ProfileFile $fx ('G{0}' -f $index) }
-        $package = Invoke-FakeSupportPackage $fx @{ MaximumGameCollections = 3 }
+        $package = Invoke-FakeSupportPackage $fx
         $package.Succeeded | Should -BeTrue
         $package.Partial | Should -BeTrue
         $inventory = (Get-SupportZipText $package.PackagePath 'metadata/profile-inventory.json') | ConvertFrom-Json
         $inventory.EnumerationComplete | Should -BeTrue
         $inventory.Discovered | Should -Be 11
-        $inventory.DispositionCounts.SNAPSHOT_INCLUDED | Should -Be 3
+        $inventory.DispositionCounts.SNAPSHOT_INCLUDED | Should -Be 8
         $inventory.DispositionCounts.UNREADABLE_OR_MALFORMED | Should -Be 1
         $inventory.DispositionCounts.NOT_PRESENT | Should -Be 1
-        $inventory.DispositionCounts.INTENTIONALLY_OMITTED | Should -Be 6
-        $inventory.OmittedByCollectionLimit | Should -Be 5
+        $inventory.DispositionCounts.INTENTIONALLY_OMITTED | Should -Be 1
         @($inventory.Profiles).Count | Should -Be 11
-        @($package.PartialReasons) -join ' ' | Should -Match 'limited to 3'
         (Get-SupportZipText $package.PackagePath 'MANIFEST.txt') | Should -Match 'PARTIAL EVIDENCE'
     }
 
-    It 'inventories more than 200 profiles and states exactly what was omitted' {
+    It 'collects more than 200 profiles and drops none of them' {
         $fx = New-LedgerFixture
         foreach ($index in 1..205) { Add-ProfileFile $fx ('P{0:D3}' -f $index) }
         $package = Invoke-FakeSupportPackage $fx
@@ -740,23 +738,20 @@ Describe 'Support profile inventory' {
         $inventory = (Get-SupportZipText $package.PackagePath 'metadata/profile-inventory.json') | ConvertFrom-Json
         $inventory.Discovered | Should -Be 205
         @($inventory.Profiles).Count | Should -Be 205
-        $inventory.DispositionCounts.SNAPSHOT_INCLUDED | Should -Be 200
-        $inventory.OmittedByCollectionLimit | Should -Be 5
-        $package.Partial | Should -BeTrue
+        $inventory.DispositionCounts.SNAPSHOT_INCLUDED | Should -Be 205
     }
 
-    It 'collects ledger-affected profiles first and correlates them with the verified saved mapping' {
+    It 'correlates ledger-affected profiles with the verified saved mapping' {
         $fx = New-LedgerFixture
         [void](Add-FakeGame $fx 'Alpha Game' 'alpha.exe' 'ALPHA')
         [void](Invoke-FakeRegistration $fx)
         foreach ($index in 1..6) { Add-ProfileFile $fx ('A{0}' -f $index) }
-        $package = Invoke-FakeSupportPackage $fx @{ MaximumGameCollections = 1 }
+        $package = Invoke-FakeSupportPackage $fx
         $inventory = (Get-SupportZipText $package.PackagePath 'metadata/profile-inventory.json') | ConvertFrom-Json
         $row = @($inventory.Profiles | Where-Object Code -eq 'ALPHA')[0]
         $row.LedgerAffected | Should -BeTrue
         $row.Disposition | Should -Be 'SNAPSHOT_INCLUDED'
         $row.LedgerMappings | Should -Be 'VERIFIED/MATCHES_INTENT'
-        @($inventory.Profiles | Where-Object { $_.Code -ne 'ALPHA' -and $_.Disposition -eq 'SNAPSHOT_INCLUDED' }).Count | Should -Be 0
         (Get-SupportZipText $package.PackagePath 'metadata/profile-ALPHA.txt') | Should -Match 'GamePath'
     }
 

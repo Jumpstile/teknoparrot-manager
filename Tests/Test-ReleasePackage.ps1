@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$ZipPath,
 
-    [string]$ExpectedDisplayVersion = 'v1.0 RC9.6'
+    [string]$ExpectedDisplayVersion = 'v1.0 RC9.7'
 )
 
 Set-StrictMode -Version Latest

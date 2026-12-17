@@ -100,7 +100,7 @@ A progress bar shows each game while it unzips. If a run stops in the middle (po
 
 ## RetroBat / Batocera folder names
 
-During first setup you are asked `Use RetroBat folder naming? (Y/N, default N)`. With `Y`, new game folders are named `GameName.teknoparrot`. Folders you already have are recognized (including `.parrot` and `.game` endings) and are not unzipped a second time.
+During first setup you are asked `Use RetroBat folder naming? Y = Yes, use the RetroBat style. N = No, use the standard style. Just pressing Enter means N`. With `Y`, new game folders are named `GameName.teknoparrot`. Folders you already have are recognized (including `.parrot` and `.game` endings) and are not unzipped a second time.
 
 <details><summary>Details</summary>
 
@@ -116,7 +116,7 @@ You do not have to delete, move or reset anything first. Pick your TeknoParrot f
 
 RetroBat mode only changes the folder names TeknoParrot Manager makes. It does not change RetroBat. TeknoParrot runs the games and keeps each game's controls and input type; RetroBat keeps its own list and starts games its own way.
 
-TeknoParrot Manager does not set up mouse or keyboard input. Set one game's controls in TeknoParrotUI (RawInput is the Windows way of reading mouse and keyboard input), start it from TeknoParrot first, and test it. Starting from TeknoParrot and from RetroBat are two different ways to start a game, and TeknoParrot Manager cannot tell you why one works and the other does not. It can notice something that looks like a Sinden lightgun (a light gun that acts like a mouse), but it does not set one up.
+TeknoParrot Manager does not set up a mouse and does not aim for you. After you teach it your buttons, it can put your keyboard keys into a game, but only after you say yes and with a backup first. Set one game's controls in TeknoParrotUI (RawInput is the Windows way of reading mouse and keyboard input), start it from TeknoParrot first, and test it. Starting from TeknoParrot and from RetroBat are two different ways to start a game, and TeknoParrot Manager cannot tell you why one works and the other does not. It can notice something that looks like a Sinden lightgun (a light gun that acts like a mouse), but it does not set one up.
 
 ---
 

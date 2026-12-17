@@ -271,6 +271,16 @@ Describe 'FIX132 the check finds missing startup files before the game does' {
         $notChecked.Count | Should -Be 1
         (Get-TpmLibraryHealthPrerequisiteRow -Result ([pscustomobject]@{ PrerequisiteChecked = $true; PrerequisiteCheckFailed = $false; PrerequisiteMissing = @($missing); PrerequisiteNotChecked = @($notChecked) })).Text | Should -Match '^Not checked - 1 emulator is not set up yet'
     }
+
+    It 'reads Not checked for a TeknoChi game when the TeknoChi folder is there but the cxbxr folder, where its Chihiro files are checked, is not (B7h)' {
+        # Who gets hurt: a player with the TeknoChi folder and no cxbxr folder read "OK" although the Chihiro files were never looked at. Mutation: test the TeknoChi folder instead of the cxbxr folder in the not-checked step -> no Not checked entry.
+        $fixture = New-F132Root -Name 'chi' -NoEmulator -EmulatorType 'TeknoChi' -Games @('A')
+        New-Item -ItemType Directory -Path (Join-Path $fixture.Root 'TeknoChi') -Force | Out-Null
+        $notChecked = New-Object System.Collections.ArrayList
+        $missing = @(Get-TpmMissingPrerequisites -Profiles @(Get-ChildItem -LiteralPath $fixture.Profiles -Filter '*.xml') -TeknoParrotRoot $fixture.Root -NotChecked $notChecked)
+        $missing.Count | Should -Be 0
+        @($notChecked) | Should -Be @('TeknoChi')
+    }
 }
 
 Describe 'FIX132 the DAT readers return the [EMU] sets' {
@@ -469,8 +479,8 @@ Describe 'FIX132 the fix step copies from the player''s own archive after checki
         Mock Read-TpmYesNo { 'N' }
         [void](Invoke-TpmPrerequisiteReview -Warnings @(Get-F132Warning -Fixture $fixture) -TpRoot $fixture.Root -SearchFolders @($collection.Folder) -SupplementaryDatPath $collection.Dat -Interactive)
         @(Get-F132Warning -Fixture $fixture).Count | Should -Be 0
-        ($hostLines -join "`n") | Should -Not -Match 'answer Y to replace it'
-        ($hostLines -join "`n") | Should -Match 'move your own file out of that folder'
+        (@($hostLines) + @($script:screen) -join "`n") | Should -Not -Match 'answer Y to replace it'
+        (@($hostLines) + @($script:screen) -join "`n") | Should -Match 'move your own file out of that folder'
         # Doing what the screen says brings the question back.
         Move-Item -LiteralPath $mineFile -Destination (Join-Path $TestDrive ('mine-' + [guid]::NewGuid().ToString('N') + '.bin'))
         $warnings = @(Get-F132Warning -Fixture $fixture)
@@ -493,6 +503,47 @@ Describe 'FIX132 the fix step copies from the player''s own archive after checki
         [System.IO.File]::ReadAllBytes((Join-Path $fixture.Bios 'r27v1602f.7d')) | Should -Be $script:F132Bytes7d
         ($hostLines -join "`n") | Should -Match 'not all copied'
         ($hostLines -join "`n") | Should -Not -Match 'not all copied[^\n]*copied and checked'
+    }
+
+    It 'says "The files were not all copied." after a partial copy, and prints no success line at all (issue 563)' {
+        # Who gets hurt: a player who reads the recap after one startup file was copied and another was refused. "copied and checked" or "can start now" would say the game is ready while a file is missing.
+        # Mutation: print a success line for a copy that was not complete, or change the sentence (the test above only looks for the words "not all copied").
+        $fixture = New-F132Root
+        $collection = New-F132Collection
+        New-Item -ItemType Directory -Path (Join-Path $fixture.Bios 'r27v1602f.8g') -Force | Out-Null
+        $hostLines = New-Object System.Collections.ArrayList
+        Mock Write-Host { [void]$hostLines.Add([string]$Object) }
+        Mock Read-TpmChoice { 'Y' }
+        Mock Read-TpmYesNo { 'N' }
+        [void](Invoke-TpmPrerequisiteReview -Warnings @(Get-F132Warning -Fixture $fixture) -TpRoot $fixture.Root -SearchFolders @($collection.Folder) -SupplementaryDatPath $collection.Dat -Interactive)
+        [System.IO.File]::ReadAllBytes((Join-Path $fixture.Bios 'r27v1602f.7d')) | Should -Be $script:F132Bytes7d
+        $recap = $hostLines -join "`n"
+        $recap | Should -Match '(?m)^  The files were not all copied\.'
+        $recap | Should -Not -Match 'copied and checked'
+        $recap | Should -Not -Match 'can start now'
+    }
+
+    It 'does not say nothing was changed when a file was copied first and the replacement then could not be saved (issue 563)' {
+        # Who gets hurt: a player who answers Y to "Replace it?" after one startup file was already copied. When the backup of the file to replace cannot be checked, the second pass copies nothing and its own summary says "Nothing was changed", which is not true for the whole run.
+        # Mutation: add the last pass's summary after "not all copied" whatever an earlier pass copied -> the recap ends with "No file was copied. Nothing was changed." and this fails.
+        $fixture = New-F132Root
+        $collection = New-F132Collection
+        New-Item -ItemType Directory -Path $fixture.Bios -Force | Out-Null
+        $mine = [System.Text.Encoding]::ASCII.GetBytes('a different dump of the second file')
+        [System.IO.File]::WriteAllBytes((Join-Path $fixture.Bios 'r27v1602f.8g'), $mine)
+        $hostLines = New-Object System.Collections.ArrayList
+        Mock Write-Host { [void]$hostLines.Add([string]$Object) }
+        Mock Read-TpmChoice { 'Y' }
+        Mock Read-TpmYesNo { 'Y' }
+        # The saved copy of the player's own file does not check out, so the second pass keeps that file and copies nothing.
+        Mock Get-TpmAutoSyncSha256 { '0' * 64 } -ParameterFilter { $Path -like '*\Backups\Prerequisites\*' }
+        [void](Invoke-TpmPrerequisiteReview -Warnings @(Get-F132Warning -Fixture $fixture) -TpRoot $fixture.Root -SearchFolders @($collection.Folder) -SupplementaryDatPath $collection.Dat -Interactive)
+        [System.IO.File]::ReadAllBytes((Join-Path $fixture.Bios 'r27v1602f.7d')) | Should -Be $script:F132Bytes7d
+        [System.IO.File]::ReadAllBytes((Join-Path $fixture.Bios 'r27v1602f.8g')) | Should -Be $mine
+        $recap = $hostLines -join "`n"
+        $recap | Should -Match '(?m)^  The files were not all copied\.'
+        $recap | Should -Not -Match 'Nothing was changed'
+        $recap | Should -Not -Match 'No file was copied'
     }
 
     It 'counts the file copied first and the file replaced after the question in one Done line' {
@@ -731,8 +782,8 @@ Describe 'FIX132 the DAT and Game Notes sources fall back to a saved copy with a
         $offline = @(Get-EggmanGameData -CacheRoot $root)
         $offline.Count | Should -Be 1
         $offline[0].profile_name | Should -Be 'abc'
-        ($hostLines -join ' ') | Should -Match 'using the copy it saved earlier'
-        ($hostLines -join ' ') | Should -Not -Match 'offline|Exception'
+        (@($hostLines) + @($script:screen) -join ' ') | Should -Match 'using the copy it saved earlier'
+        (@($hostLines) + @($script:screen) -join ' ') | Should -Not -Match 'offline|Exception'
         ($script:logLines -join ' ') | Should -Match 'using the saved copy'
     }
 
@@ -745,7 +796,7 @@ Describe 'FIX132 the DAT and Game Notes sources fall back to a saved copy with a
         $hostLines = New-Object System.Collections.Generic.List[string]
         Mock Write-Host { [void]$hostLines.Add([string]$Object) }
         Get-EggmanGameData -CacheRoot $root | Should -BeNullOrEmpty
-        ($hostLines -join ' ') | Should -Match 'no saved copy'
+        (@($hostLines) + @($script:screen) -join ' ') | Should -Match 'no saved copy'
     }
 }
 
@@ -825,6 +876,22 @@ Describe 'Startup files: one folder question, one Y, and a plain report per pack
         Should -Invoke Read-PathWithBrowse -Times 1 -Exactly
     }
 
+    It 'says a different file is already in place, not missing, when a wrong file sits at the destination' {
+        # Mutation: show the old "Missing ... not found" text for the wrong file, or drop the line -> this fails.
+        $fixture = New-F387Root
+        $collection = New-F387Collection -LeaveOut @('pc20_g24lc64.bin', 'fpr21042_m29w160et.bin')
+        $chihiro = Join-Path $fixture.Root 'cxbxr\TeknoParrot\EmuMediaBoard\Chihiro'
+        New-Item -ItemType Directory -Path $chihiro -Force | Out-Null
+        [System.IO.File]::WriteAllBytes((Join-Path $chihiro 'pc20_g24lc64.bin'), [byte[]](1, 2, 3))
+        $warnings = @(Get-F132Warning -Fixture $fixture)
+        Mock Read-PathWithBrowse { '' }
+        Mock Read-TpmChoice { 'N' }
+        [void](Invoke-TpmPrerequisiteReview -Warnings $warnings -TpRoot $fixture.Root -SearchFolders @($collection.Folder) -SupplementaryDatPath $collection.Dat -Interactive)
+        $screenText = $script:screen -join "`n"
+        $screenText | Should -Match 'Different file already in place: pc20_g24lc64\.bin'
+        $screenText | Should -Not -Match 'Missing: pc20_g24lc64\.bin'
+    }
+
     It 'names the exact missing Chihiro files, where they belong and the folders searched, and offers no install; a skip changes and saves nothing' {
         # Mutation: leave the names, the destination or the searched folders out of the screen, or save a skipped answer -> this fails.
         $fixture = New-F387Root
@@ -880,5 +947,39 @@ Describe 'Startup files: one folder question, one Y, and a plain report per pack
         $review = Invoke-TpmPrerequisiteReview -Warnings @(Get-F132Warning -Fixture $fixture) -TpRoot $fixture.Root
         $review.Reviewed | Should -Be 1
         ($script:screen -join "`n") | Should -Match 'Folders searched: none'
+    }
+
+    It 'copies a Chihiro file for a TeknoChi game into the cxbxr folder the warning names, and writes nothing under the TeknoChi folder (B7h)' {
+        # Mutation: check and copy the startup files in the TeknoChi folder instead of the cxbxr folder -> the warning names the TeknoChi folder and the file lands there.
+        $fixture = New-F132Root -Name 'chi' -NoEmulator -EmulatorType 'TeknoChi' -Games @('TeknoChiVirtuaCop3')
+        New-Item -ItemType Directory -Path (Join-Path $fixture.Root 'cxbxr'), (Join-Path $fixture.Root 'TeknoChi') -Force | Out-Null
+        $collection = New-F387Collection
+        $warnings = @(Get-F132Warning -Fixture $fixture)
+        $warnings.Count | Should -Be 1
+        $warnings[0].EmulatorType | Should -Be 'TeknoChi'
+        $chihiro = Join-Path $fixture.Root 'cxbxr\TeknoParrot\EmuMediaBoard\Chihiro'
+        $warnings[0].EmulatorDir | Should -Be (Join-Path $fixture.Root 'cxbxr')
+        $warnings[0].ExpectedDir | Should -Be $chihiro
+        $result = Invoke-TpmPrerequisiteInstall -Plan (Get-F132Plan -Fixture $fixture -Collection $collection) -TpRoot $fixture.Root
+        @($result.Installed).Count | Should -Be 4
+        [System.IO.File]::ReadAllBytes((Join-Path $chihiro 'ic10_g24lc64.bin')) | Should -Be (Get-F387Bytes -Name 'ic10_g24lc64.bin')
+        @(Get-ChildItem -LiteralPath (Join-Path $fixture.Root 'TeknoChi') -Recurse -Force).Count | Should -Be 0
+    }
+
+    It 'finds the Chihiro file for a TeknoChi game in the cxbxr folder of another TeknoParrot copy (B7h)' {
+        # Mutation: look in the other copy's TeknoChi folder -> no source is found for the file.
+        $fixture = New-F132Root -Name 'chi' -NoEmulator -EmulatorType 'TeknoChi' -Games @('TeknoChiVirtuaCop3')
+        New-Item -ItemType Directory -Path (Join-Path $fixture.Root 'cxbxr'), (Join-Path $fixture.Root 'TeknoChi') -Force | Out-Null
+        $other = New-F132Root -Name 'other' -NoEmulator -EmulatorType 'TeknoChi' -Games @()
+        $otherFiles = Join-Path $other.Root 'cxbxr\TeknoParrot\EmuMediaBoard\Chihiro'
+        New-Item -ItemType Directory -Path $otherFiles, (Join-Path $other.Root 'TeknoChi') -Force | Out-Null
+        [System.IO.File]::WriteAllBytes((Join-Path $otherFiles 'ic10_g24lc64.bin'), (Get-F387Bytes -Name 'ic10_g24lc64.bin'))
+        $collection = New-F387Collection
+        Remove-Item -LiteralPath (Join-Path $collection.Folder ($script:F387Zip + '.zip')) -Force
+        $plan = Get-F132Plan -Fixture $fixture -Collection $collection -OtherRoots @($other.Root)
+        $byName = @{}; foreach ($item in $plan.Items) { $byName[$item.Name] = $item }
+        $byName['ic10_g24lc64.bin'].Source | Should -Be 'OtherInstall'
+        $byName['ic10_g24lc64.bin'].SourcePath | Should -Be (Join-Path $otherFiles 'ic10_g24lc64.bin')
+        $byName['pc20_g24lc64.bin'].Source | Should -Be 'None'
     }
 }

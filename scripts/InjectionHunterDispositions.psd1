@@ -741,5 +741,13 @@
             Disposition = 'FalsePositive'
             Reasoning   = 'The regex pattern and replacement string are both fixed literals (the ": not set." ending and the reason after it are cut from a control line that TPM builds from a control name read from a game profile, so the Not set list shows only the control name). Only the left-hand operand is a variable, and no outside value can pick the pattern or the replacement.'
         }
+        @{
+            File        = 'TeknoParrot-Manager.ps1'
+            RuleName    = 'InjectionRisk.UnsafeEscaping'
+            Line        = 46545
+            Extent      = '$RawZipName -replace ''\.zip$'', '''''
+            Disposition = 'FalsePositive'
+            Reasoning   = 'The regex pattern and replacement string are both fixed literals (the ".zip" ending is cut from a game zip name so the name can be looked up in the game list). Only the left-hand operand is a variable, and no outside value can pick the pattern or the replacement. Not a regex/replacement injection vector.'
+        }
     )
 }

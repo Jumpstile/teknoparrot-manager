@@ -103,7 +103,7 @@ BeforeAll {
         [void]$fields.Add(@('Pass', $Pass))
         if ($AutoCreate -ne '') { [void]$fields.Add(@('Automatically create Database', $AutoCreate)) }
         # The game path goes into XML text: escape it so a valid folder name with an ampersand (A&B) still gives well-formed XML.
-        $xml = '<GameProfile><GameName>' + $label + '</GameName><GamePath>' + [System.Security.SecurityElement]::Escape([string]$exe) + '</GamePath><ConfigValues>'
+        $xml = '<GameProfile><GameNameInternal>' + $label + '</GameNameInternal><GamePath>' + [System.Security.SecurityElement]::Escape([string]$exe) + '</GamePath><ConfigValues>'
         foreach ($field in $fields) {
             $xml += '<FieldInformation><CategoryName>Postgres</CategoryName><FieldName>' + $field[0] + '</FieldName><FieldValue>' + $field[1] + '</FieldValue></FieldInformation>'
         }
