@@ -15890,6 +15890,12 @@
                          "GameProfileRevision":  "14"
                      },
                      {
+                         "Code":  "xunit_revx",
+                         "EmulatorType":  "TeknoXUnit",
+                         "ExecutableName":  "revx.zip",
+                         "GameProfileRevision":  "3"
+                     },
+                     {
                          "Code":  "Yatagarasu",
                          "EmulatorType":  "TeknoParrot",
                          "ExecutableName":  "game.exe",
